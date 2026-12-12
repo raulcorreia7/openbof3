@@ -4,7 +4,7 @@ This is the early P21 development build. The synthetic route exercises movement,
 
 ## Build
 
-Use a C++20 compiler, CMake 3.21 or newer, Ninja, libzip and json-c. The desktop provider also uses SDL3 and FreeType. The engine pins EnTT. Keep the Engine, Content and Libs checkouts in adjacent directories called `engine`, `content` and `libs`. The cache paths `ENGINE_DIR`, `CONTENT_DIR` and `LIBS_DIR` override these defaults.
+Use a C++23 compiler, CMake 3.21 or newer, Ninja, libzip and json-c. The desktop provider also uses SDL3 and FreeType. The engine pins EnTT. Keep the Engine, Content and Libs checkouts in adjacent directories called `engine`, `content` and `libs`. The cache paths `ENGINE_DIR`, `CONTENT_DIR` and `LIBS_DIR` override these defaults.
 
 ```sh
 cmake --preset native
@@ -14,6 +14,8 @@ cmake --preset desktop
 cmake --build --preset desktop
 ctest --preset desktop
 ```
+
+Run `ci/check.sh` from the repository root to build and test both presets with GCC and Clang. It accepts extra CMake configure arguments for sibling paths.
 
 Pass a prepared directory or PK4 containing a validated `campaign.json` to `build/desktop/reborn --pack PATH`. Use `--verify` to run a route without opening a window. Content stays outside the checkout. The runtime consumes semantic data and has no Port, Decomp or disc dependency.
 
