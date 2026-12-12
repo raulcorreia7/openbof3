@@ -30,6 +30,9 @@ bool valid(const Items& items, const ShopDefinition& shop, ShopState live) {
 
 std::int64_t price(const ItemDefinition& item, const ShopDefinition& shop,
                    Trade trade, Discount discount) {
+	if ((trade != Trade::Buy && trade != Trade::Sell) ||
+	    discount < Discount::None || discount > Discount::Both) return -1;
+
 	const std::int64_t base = item.price;
 	if (trade == Trade::Sell) {
 		return shop.antique_dealer && item.antique ? base * 50 : base / 2;
@@ -48,6 +51,7 @@ Receipt transact(Bag& bag, const Items& items, const ShopDefinition& shop,
 
 	const auto& item = items.at(order.item);
 	const auto unit = price(item, shop, order.trade, order.discount);
+	if (unit < 0) return {TradeError::Invalid};
 	const auto pos = bag.stacks.find(order.item);
 	const Stack stack = pos == bag.stacks.end() ? Stack{} : pos->second;
 	if (order.trade == Trade::Buy) {

@@ -32,6 +32,13 @@ int main() {
 	check(shop.initial_count == 11 && bag.coins == 6 && bag.stacks.at(last).held == 2, "live stock");
 	reject({Trade::Buy, first, 1}, TradeError::Full);
 	reject({Trade::Buy, last, 1}, TradeError::InsufficientFunds);
+	const auto unknown_trade = static_cast<Trade>(2);
+	const auto unknown_discount = static_cast<Discount>(4);
+	reject({unknown_trade, last, 1}, TradeError::Invalid);
+	reject({Trade::Sell, last, 1, unknown_discount}, TradeError::Invalid);
+	reject({Trade::Buy, last, 1, unknown_discount}, TradeError::Invalid);
+	check(price(items.at(last), shop, unknown_trade, Discount::None) < 0 &&
+	      price(items.at(last), shop, Trade::Buy, unknown_discount) < 0, "invalid quote");
 	reject({Trade::Sell, last, 3}, TradeError::InsufficientItems);
 	reject({Trade::Sell, last, 0}, TradeError::Invalid);
 	check(transact(bag, items, shop, live, {Trade::Sell, last, 2}).delta == 10 &&
