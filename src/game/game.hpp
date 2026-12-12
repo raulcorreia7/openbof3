@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace reborn {
+namespace reborn::game {
 enum class Phase { Field, Shop, Battle, Choice, Result, Ending, Defeat };
 enum class Action { Left, Right, Interact, Primary, Secondary, Tonic };
 struct State {
@@ -17,4 +17,15 @@ State start(const content::data::Campaign& campaign);
 void step(const content::data::Campaign& campaign, State& state, Action action);
 std::string save(const content::data::Campaign& campaign, const State& state);
 State load(const content::data::Campaign& campaign, std::string_view bytes);
+}
+
+// Compatibility names for one release cycle.
+namespace reborn {
+using game::Phase;
+using game::Action;
+using game::State;
+using game::start;
+using game::step;
+using game::save;
+using game::load;
 }
