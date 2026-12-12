@@ -1,10 +1,10 @@
-add_library(reborn_scenario events.cpp script.cpp)
+add_library(reborn_scenario events.cpp script.cpp dialogue.cpp)
 add_library(reborn::scenario ALIAS reborn_scenario)
 target_compile_features(reborn_scenario PUBLIC cxx_std_23)
 target_include_directories(reborn_scenario PUBLIC ..)
 
 if(BUILD_TESTING)
-    foreach(module events script)
+    foreach(module events script dialogue)
         add_executable(reborn_${module}_test ../../tests/${module}.cpp)
         target_link_libraries(reborn_${module}_test PRIVATE reborn::scenario)
         add_test(NAME reborn_${module} COMMAND reborn_${module}_test)

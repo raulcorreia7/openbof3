@@ -51,8 +51,12 @@ std::expected<Yield, EventError> Script::tick(Events& events) {
 	return std::get<Move>(op);
 }
 
+bool Script::pending(DialogueId id) const {
+	return pending_ && program_[cursor_] == Instruction{id};
+}
+
 bool Script::acknowledge(DialogueId id) {
-	if (!pending_ || program_[cursor_] != Instruction{id}) return false;
+	if (!pending(id)) return false;
 	pending_ = false;
 	++cursor_;
 	return true;
