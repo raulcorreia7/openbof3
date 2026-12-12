@@ -64,7 +64,7 @@ struct Receipt {
 bool valid(const Items&, const Bag&);
 // All stock IDs must resolve once, even those hidden by the current count.
 bool valid(const Items&, const ShopDefinition&, ShopState);
-// Returns the unit quote before quantity and availability checks.
+// Returns the unit quote or -1 for an unknown trade or discount.
 std::int64_t price(const ItemDefinition&, const ShopDefinition&, Trade, Discount);
 // Apply a confirmed order atomically. The caller supplies earned discounts and live stock.
 Receipt transact(Bag&, const Items&, const ShopDefinition&, ShopState, Order);
