@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bof3/content/campaign.hpp>
+#include <content/campaign.hpp>
 #include <engine/canvas.hpp>
 
 #include "game/crest.hpp"
@@ -8,7 +8,7 @@
 
 namespace reborn {
 
-void draw_scene(engine::Canvas& canvas, const bof3::Campaign& campaign, const State& state,
+void draw_scene(engine::Canvas& canvas, const content::data::Campaign& campaign, const State& state,
                 unsigned frame, bool detailed, const Crest* crest = nullptr);
 
 }

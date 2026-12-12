@@ -22,7 +22,7 @@ constexpr std::size_t max_save_bytes = 1024;
 constexpr int campaign_version = 1;
 constexpr int save_version = 1;
 
-void enter_chapter(const bof3::Campaign& campaign, State& state, int charge) {
+void enter_chapter(const content::data::Campaign& campaign, State& state, int charge) {
     state.phase = Phase::Field;
     state.x = 0;
     state.hp = campaign.max_hp;
@@ -32,7 +32,7 @@ void enter_chapter(const bof3::Campaign& campaign, State& state, int charge) {
     state.message = campaign.chapters[state.chapter].intro;
 }
 
-void field(const bof3::Campaign& campaign, const bof3::Chapter& chapter, State& state,
+void field(const content::data::Campaign& campaign, const content::data::Chapter& chapter, State& state,
            Action action) {
     if (action == Action::Left) {
         state.x = std::max(0, state.x - 1);
@@ -48,7 +48,7 @@ void field(const bof3::Campaign& campaign, const bof3::Chapter& chapter, State& 
     }
 }
 
-void shop(const bof3::Campaign& campaign, const bof3::Chapter& chapter, State& state,
+void shop(const content::data::Campaign& campaign, const content::data::Chapter& chapter, State& state,
           Action action) {
     if (action == Action::Secondary) {
         state.phase = Phase::Field;
@@ -63,7 +63,7 @@ void shop(const bof3::Campaign& campaign, const bof3::Chapter& chapter, State& s
     }
 }
 
-void battle(const bof3::Campaign& campaign, const bof3::Chapter& chapter, State& state,
+void battle(const content::data::Campaign& campaign, const content::data::Chapter& chapter, State& state,
             Action action) {
     int damage = 0;
     int counterattack = chapter.power;
@@ -112,7 +112,7 @@ void battle(const bof3::Campaign& campaign, const bof3::Chapter& chapter, State&
     }
 }
 
-void choose(const bof3::Campaign& campaign, const bof3::Chapter& chapter, State& state,
+void choose(const content::data::Campaign& campaign, const content::data::Chapter& chapter, State& state,
             Action action) {
     if (action != Action::Primary && action != Action::Secondary) {
         return;
@@ -163,7 +163,7 @@ private:
     std::uint64_t value_ = 14695981039346656037ULL;
 };
 
-std::uint64_t campaign_checksum(const bof3::Campaign& campaign) {
+std::uint64_t campaign_checksum(const content::data::Campaign& campaign) {
     Checksum digest;
     digest.add(campaign_version);
     for (const std::string* field : {&campaign.id, &campaign.title, &campaign.tagline, &campaign.hero,
@@ -200,7 +200,7 @@ int chapter_charge(const State& state) {
     return state.chapter > 0 && (state.decisions & (1U << (state.chapter - 1))) != 0 ? 1 : 0;
 }
 
-bool valid_state(const bof3::Campaign& campaign, const State& state) {
+bool valid_state(const content::data::Campaign& campaign, const State& state) {
     if (campaign.chapters.size() > max_chapters || state.chapter < 0 ||
         static_cast<std::size_t>(state.chapter) >= campaign.chapters.size()) {
         return false;
@@ -265,7 +265,7 @@ std::istringstream read_line(std::string_view bytes, std::string_view& remainder
 
 } // namespace
 
-State start(const bof3::Campaign& campaign) {
+State start(const content::data::Campaign& campaign) {
     if (campaign.chapters.empty()) {
         throw std::runtime_error("Campaign has no chapters.");
     }
@@ -275,7 +275,7 @@ State start(const bof3::Campaign& campaign) {
     return state;
 }
 
-void step(const bof3::Campaign& campaign, State& state, Action action) {
+void step(const content::data::Campaign& campaign, State& state, Action action) {
     if (state.chapter < 0 || static_cast<std::size_t>(state.chapter) >= campaign.chapters.size()) {
         return;
     }
@@ -314,7 +314,7 @@ void step(const bof3::Campaign& campaign, State& state, Action action) {
     }
 }
 
-std::string save(const bof3::Campaign& campaign, const State& state) {
+std::string save(const content::data::Campaign& campaign, const State& state) {
     if (!valid_state(campaign, state)) {
         throw std::runtime_error("Invalid game state.");
     }
@@ -333,7 +333,7 @@ std::string save(const bof3::Campaign& campaign, const State& state) {
     return output.str();
 }
 
-State load(const bof3::Campaign& campaign, std::string_view bytes) {
+State load(const content::data::Campaign& campaign, std::string_view bytes) {
     if (bytes.size() > max_save_bytes) {
         throw std::runtime_error("Save is too large.");
     }
