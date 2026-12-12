@@ -1,4 +1,4 @@
-#include "presentation/meadow.hpp"
+#include "ui/menu.hpp"
 #include <engine/render_presenter.hpp>
 #include <engine/fixed_step_clock.hpp>
 #include <SDL3/SDL.h>
@@ -11,7 +11,40 @@ using namespace reborn::field;
 using namespace reborn::presentation;
 using namespace engine::render;
 
+namespace reborn::app {
+const ItemId herb{1}, leaf{2}, seed{3};
+const ui::Market market{
+	{{herb,{7,9}}, {leaf,{12,5}}, {seed,{35,3}}},
+	{ShopId{1}, {herb,leaf,seed}, 3}, {ShopId{1},3},
+	{{herb,"HERB"}, {leaf,"TEA LEAF"}, {seed,"LOTUS SEED"}}
+};
+
+void navigate(ui::Menu& menu, Inventory& bag, SDL_Keycode key) {
+	using ui::Input;
+	Input action;
+	switch (key) {
+	case SDLK_I: action = Input::Bag; break;
+	case SDLK_UP: action = Input::Up; break;
+	case SDLK_DOWN: action = Input::Down; break;
+	case SDLK_RETURN: action = Input::Accept; break;
+	case SDLK_ESCAPE: action = Input::Back; break;
+	default: return;
+	}
+	if (auto order = menu.input(action, market, bag)) {
+		const auto receipt = transact(bag, market.items, market.shop, market.stock, *order);
+		switch (receipt.error) {
+		case TradeError::None: menu.notice = "BOUGHT"; break;
+		case TradeError::InsufficientFunds: menu.notice = "NOT ENOUGH COINS"; break;
+		case TradeError::Full: menu.notice = "BAG FULL"; break;
+		default: menu.notice = "UNAVAILABLE"; break;
+		}
+	}
+}
+}
+
 int main(int argc, char** argv) try {
+	using namespace reborn::app;
+	using reborn::ui::Screen;
 	Settings settings;
 	bool gpu = false, verify = false;
 	for (int i = 1; i < argc; ++i) {
@@ -32,6 +65,8 @@ int main(int argc, char** argv) try {
 	const auto mode = !gpu ? Presentation::software : verify ? Presentation::offscreen_gpu : Presentation::gpu;
 	Presenter display(width, height, "Meadow", mode);
 	Meadow meadow;
+	reborn::ui::Menu menu;
+	reborn::Inventory bag{30, 4};
 	using Clock = std::chrono::steady_clock;
 	engine::FixedStepClock clock(step_time);
 	auto last = Clock::now();
@@ -44,11 +79,16 @@ int main(int argc, char** argv) try {
 		while (ticks > 0) {
 			previous = meadow.player;
 			if (moves.empty()) break;
-			meadow.walk(moves.front());
+			const auto trigger = meadow.walk(moves.front());
 			moves.pop_front();
+			if (trigger == Trigger::Market) {
+				moves.clear();
+				menu = {Screen::Dialogue};
+			}
 			--ticks;
 		}
-		const auto scene = sample(previous, meadow, view, clock.remainder(), settings.reduced_motion);
+		auto scene = sample(previous, meadow, view, clock.remainder(), settings.reduced_motion);
+		menu.draw({scene, view}, market, bag);
 		if (verify) {
 			Framebuffer frame(width, height);
 			frame.clear(scene.background);
@@ -63,6 +103,11 @@ int main(int argc, char** argv) try {
 		while (SDL_PollEvent(&event)) {
 			if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) return 0;
 			if (event.type != SDL_EVENT_KEY_DOWN) continue;
+			if (menu.screen != Screen::Field || event.key.key == SDLK_I) {
+				moves.clear();
+				if (!event.key.repeat) navigate(menu, bag, event.key.key);
+				continue;
+			}
 			if (event.key.key == SDLK_ESCAPE) return 0;
 			if (moves.size() >= 2) continue;
 			switch (event.key.key) {
