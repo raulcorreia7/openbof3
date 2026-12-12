@@ -8,6 +8,7 @@ set(CONTENT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../content" CACHE PATH "Semantic da
 set(ENGINE_SDL3 ${REBORN_DESKTOP} CACHE BOOL "Build the SDL3 host" FORCE)
 add_subdirectory("${ENGINE_DIR}" engine)
 add_subdirectory("${CONTENT_DIR}" content)
+add_subdirectory(src/scenario)
 
 add_library(reborn_game src/game/game.cpp)
 target_sources(reborn_game PRIVATE src/battle/battle.cpp)

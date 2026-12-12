@@ -1,0 +1,10 @@
+add_library(reborn_scenario events.cpp)
+add_library(reborn::scenario ALIAS reborn_scenario)
+target_compile_features(reborn_scenario PUBLIC cxx_std_23)
+target_include_directories(reborn_scenario PUBLIC ..)
+
+if(BUILD_TESTING)
+    add_executable(reborn_events_test ../../tests/events.cpp)
+    target_link_libraries(reborn_events_test PRIVATE reborn::scenario)
+    add_test(NAME reborn_events COMMAND reborn_events_test)
+endif()
