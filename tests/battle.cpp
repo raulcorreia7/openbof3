@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-using namespace reborn;
+using namespace reborn::battle;
 
 void check(bool success, const char* message) {
 	if (!success) throw std::runtime_error(message);
@@ -11,7 +11,7 @@ void check(bool success, const char* message) {
 int main() {
 	const CombatantId a{1}, b{2}, c{3}, d{4};
 	const AbilityId bolt{11}, mend{12}, venom{13}, strike{14};
-	BattleRules rules{};
+	Rules rules{};
 	rules.slots = {
 		{a, Side::Party, 100, 10, 4, 50, 20},
 		{b, Side::Party, 100, 9, 10, 0},
@@ -27,7 +27,7 @@ int main() {
 	rules.spell_percent.fill(100);
 	rules.spell_percent[6] = 110;
 	rules.melee_scale.fill(256);
-	const BattleState initial{1, {{a, {95}}, {b, {50}}, {c, {100}}, {d, {0}}}};
+	const State initial{1, {{a, {95}}, {b, {50}}, {c, {100}}, {d, {0}}}};
 	auto state = initial;
 	check(turn_order(rules, state, {{a, bolt}}) == std::vector{c, b, a} &&
 	      state.seed == 1103527590u, "11 displaces first of two 10s, skip KO");

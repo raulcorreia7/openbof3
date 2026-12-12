@@ -6,7 +6,7 @@
 #include <optional>
 #include <vector>
 
-namespace reborn {
+namespace reborn::battle {
 enum class CombatantId : std::uint32_t {};
 enum class AbilityId : std::uint32_t {};
 enum class Side { Party, Enemy };
@@ -29,7 +29,7 @@ struct CombatantDefinition {
 	bool guarded = false, immune = false, disabled = false, preemptive = false;
 };
 
-struct BattleRules {
+struct Rules {
 	// Slot order within each side breaks ties and determines enemy draws.
 	std::vector<CombatantDefinition> slots;
 	std::map<AbilityId, AbilityDefinition> abilities;
@@ -48,13 +48,13 @@ struct CombatantState {
 	bool operator==(const CombatantState&) const = default;
 };
 
-struct BattleState {
+struct State {
 	std::uint32_t seed;
 	std::map<CombatantId, CombatantState> members;
-	bool operator==(const BattleState&) const = default;
+	bool operator==(const State&) const = default;
 };
 
-struct BattleCommand {
+struct Command {
 	CombatantId actor;
 	AbilityId ability;
 	std::vector<CombatantId> targets;
@@ -69,8 +69,30 @@ struct ActionResult {
 	bool operator==(const ActionResult&) const = default;
 };
 
-bool valid(const BattleRules&, const BattleState&);
-std::optional<std::vector<CombatantId>> turn_order(const BattleRules&, BattleState&,
+// Requires one state per defined slot with HP in range.
+bool valid(const Rules&, const State&);
+// Missing choices use normal priority. Only eligible enemies advance the seed.
+std::optional<std::vector<CombatantId>> turn_order(const Rules&, State&,
 	const std::map<CombatantId, AbilityId>& choices, bool preemptive = false);
-std::optional<std::vector<ActionResult>> resolve(const BattleRules&, BattleState&, const BattleCommand&);
+// Apply in the supplied target order. Invalid commands return nullopt without consuming draws.
+std::optional<std::vector<ActionResult>> resolve(const Rules&, State&, const Command&);
+}
+
+// Compatibility names for one release cycle.
+namespace reborn {
+using BattleRules = battle::Rules;
+using BattleCommand = battle::Command;
+using BattleState = battle::State;
+using battle::CombatantId;
+using battle::AbilityId;
+using battle::Side;
+using battle::Priority;
+using battle::Effect;
+using battle::AbilityDefinition;
+using battle::CombatantDefinition;
+using battle::CombatantState;
+using battle::ActionResult;
+using battle::valid;
+using battle::turn_order;
+using battle::resolve;
 }

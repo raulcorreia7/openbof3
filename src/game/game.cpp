@@ -7,7 +7,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace reborn {
+namespace reborn::game {
 namespace {
 
 constexpr int shop_tile = 3;
@@ -372,4 +372,4 @@ State load(const content::data::Campaign& campaign, std::string_view bytes) {
     return state;
 }
 
-} // namespace reborn
+} // namespace reborn::game

@@ -3,7 +3,7 @@
 #include <limits>
 #include <stdexcept>
 
-using namespace reborn;
+using namespace reborn::inventory;
 
 void check(bool success, const char* message) {
 	if (!success) throw std::runtime_error(message);
@@ -19,7 +19,7 @@ int main() {
 		shop.stock.push_back(ItemId{i});
 	}
 	ShopState live{shop.id, shop.initial_count};
-	Inventory bag{20, 1, {}};
+	Bag bag{20, 1, {}};
 	auto reject = [&](Order order, TradeError reason) {
 		const auto before = bag;
 		const auto receipt = transact(bag, items, shop, live, order);
