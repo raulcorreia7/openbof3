@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <stdexcept>
 
 namespace reborn::presentation {
 using namespace field;
@@ -34,9 +35,20 @@ constexpr auto ground(int id) {
 }
 
 constexpr std::array terrain{ground(0), ground(1), ground(2), ground(3), ground(4), ground(5)};
-const Texture tiles[]{
-	{tile, tile, terrain[0]}, {tile, tile, terrain[1]}, {tile, tile, terrain[2]},
-	{tile, tile, terrain[3]}, {tile, tile, terrain[4]}, {tile, tile, terrain[5]},
+struct Terrain {
+	std::array<std::vector<Color>, terrain.size()> pixels;
+	std::vector<Texture> textures;
+
+	explicit Terrain(int scale) {
+		const int edge = tile * scale;
+		for (std::size_t i = 0; i < terrain.size(); ++i) {
+			pixels[i].reserve(edge * edge);
+			for (int y = 0; y < edge; ++y)
+				for (int x = 0; x < edge; ++x)
+					pixels[i].push_back(terrain[i][(y / scale) * tile + x / scale]);
+			textures.emplace_back(edge, edge, pixels[i]);
+		}
+	}
 };
 
 constexpr auto cloak = [] {
@@ -63,19 +75,36 @@ int origin(int focus, int extent, int viewport) {
 }
 }
 
-Scene compose(const Meadow& area, int width, int height) {
-	Scene scene;
-	scene.camera.x = origin(area.player.x * tile + tile / 2, columns * tile, width);
-	scene.camera.y = origin(area.player.y * tile + tile / 2, rows * tile, height);
-	scene.draws.push_back({0, 0, 0, 0, TileLayer{columns, rows, tiles, cells}});
-	auto actor = [&](Cell cell, const Palette& palette) {
-		const int feet = cell.y * tile + 27;
-		const int center = cell.x * tile + tile / 2;
-		scene.draws.push_back({1, feet, center - 11, feet - 30, Sprite{{11, 15, cloak, palette}, 2}});
+Scene sample(Cell previous, const Meadow& current, const Viewport& view,
+             std::chrono::nanoseconds elapsed, bool reduced_motion) {
+	const int scale = view.scale;
+	if (scale < 1 || scale > 3) throw std::invalid_argument("Invalid resolution scale");
+	static const Terrain grounds[]{Terrain(1), Terrain(2), Terrain(3)};
+	const int edge = tile * scale;
+	const auto interval = std::chrono::duration_cast<std::chrono::nanoseconds>(step_time);
+	const auto progress = reduced_motion ? interval : std::clamp(elapsed, elapsed.zero(), interval);
+	auto interpolate = [&](int from, int to) {
+		return from * edge + int((to - from) * edge * progress.count() / interval.count());
 	};
-	actor(keeper, lake);
-	actor(lookout, dusk);
-	actor(area.player, amber);
+	const int x = interpolate(previous.x, current.player.x);
+	const int y = interpolate(previous.y, current.player.y);
+
+	Scene scene;
+	scene.camera.x = origin(x + edge / 2, columns * edge, view.width);
+	scene.camera.y = origin(y + edge / 2, rows * edge, view.height);
+	scene.draws.push_back({0, 0, 0, 0, TileLayer{columns, rows, grounds[scale - 1].textures, cells}});
+	auto actor = [&](int left, int top, const Palette& palette) {
+		const int feet = top + 27 * scale;
+		scene.draws.push_back({1, feet, left + 5 * scale, feet - 30 * scale,
+		                       Sprite{{11, 15, cloak, palette}, 2 * scale}});
+	};
+	actor(keeper.x * edge, keeper.y * edge, lake);
+	actor(lookout.x * edge, lookout.y * edge, dusk);
+	actor(x, y, amber);
 	return scene;
+}
+
+Scene compose(const Meadow& area, int width, int height) {
+	return sample(area.player, area, {width, height, 1, {}}, step_time, true);
 }
 }
