@@ -9,9 +9,9 @@
 #include <stdexcept>
 #include <string_view>
 
+namespace reborn::app {
 namespace {
 namespace fs = std::filesystem;
-using namespace reborn;
 
 void verify(const content::data::Campaign& campaign, Action choice) {
     auto state = start(campaign);
@@ -68,7 +68,10 @@ Options options(int argc, char** argv) {
 }
 }
 
+}
+
 int main(int argc, char** argv) try {
+    using namespace reborn::app;
     if (argc == 1 || std::string_view(argv[1]) == "--help") {
         std::cout << "Play an original RPG campaign from a directory or PK4.\n"
                      "reborn --pack PATH [--verify] [--saves DIR] [--screenshot FILE.bmp] [--reduced-motion]\n"
@@ -78,12 +81,12 @@ int main(int argc, char** argv) try {
     auto opts = options(argc, argv);
     const auto campaign = content::data::parse_campaign(engine::read_resource(opts.pack, "campaign.json"));
     if (opts.verify) {
-        verify(campaign, Action::Primary);
-        verify(campaign, Action::Secondary);
+        verify(campaign, reborn::Action::Primary);
+        verify(campaign, reborn::Action::Secondary);
         return 0;
     }
 #ifdef REBORN_DESKTOP
-    play(campaign, opts.save_dir, opts.screenshot, opts.reduced_motion);
+    reborn::ui::play(campaign, opts.save_dir, opts.screenshot, opts.reduced_motion);
 #else
     throw std::runtime_error("headless build requires --verify");
 #endif

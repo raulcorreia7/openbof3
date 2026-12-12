@@ -7,7 +7,7 @@
 #include <initializer_list>
 #include <string_view>
 
-namespace reborn {
+namespace reborn::ui {
 namespace {
 
 constexpr int left = 48;
