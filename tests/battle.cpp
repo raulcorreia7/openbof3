@@ -2,16 +2,52 @@
 
 #include <stdexcept>
 
-using namespace reborn;
+using namespace reborn::battle;
 
 void check(bool success, const char* message) {
 	if (!success) throw std::runtime_error(message);
 }
 
+void consecutive_actions() {
+	const CombatantId hero{11}, foe{12};
+	const AbilityId strike{1}, poison{2};
+	Rules rules{};
+	rules.slots = {
+		{hero, Side::Party, 100, 1, 10, 0, 0, 10},
+		{foe, Side::Enemy, 100, 10, 8, 0, 24},
+	};
+	rules.slots[0].evasion = 43;
+	rules.slots[1].status_percent = -1;
+	rules.abilities = {{strike, {Effect::Strike}}, {poison, {Effect::Poison}}};
+	rules.priority_percent[0] = 100;
+	rules.enemy_bonus[0][10] = 3;
+	rules.enemy_level_divisor = 5;
+	rules.melee_scale[1] = 320;
+
+	// Synthetic draws in source call order. Distinct indices make swaps observable.
+	State state{98, {{hero, {100}}, {foe, {100}}}};
+	auto expected = state;
+	expected.seed = 770323955; // 11754 & 15 selects +3.
+	check(turn_order(rules, state, {}) == std::vector{foe, hero} && state == expected,
+	      "initiative trace");
+
+	// 22043 selects a level bonus of 6, 22310 adds zero, 29921 selects scale 320.
+	// 16744 gives 44, just above evasion. Round (24 - 10 + 6) * 205 * 320 / 65536.
+	expected.seed = 1097350735;
+	expected.members.at(hero).hp = 80;
+	check(resolve(rules, state, {foe, strike, {hero}}) ==
+	      std::vector<ActionResult>{{hero, -20, true, false}} && state == expected, "hit trace");
+
+	expected.members.at(foe).poisoned = true;
+	check(resolve(rules, state, {hero, poison, {foe}}) ==
+	      std::vector<ActionResult>{{foe, 0, true, true}} && state == expected, "no-draw trace");
+}
+
 int main() {
+	consecutive_actions();
 	const CombatantId a{1}, b{2}, c{3}, d{4};
 	const AbilityId bolt{11}, mend{12}, venom{13}, strike{14};
-	BattleRules rules{};
+	Rules rules{};
 	rules.slots = {
 		{a, Side::Party, 100, 10, 4, 50, 20},
 		{b, Side::Party, 100, 9, 10, 0},
@@ -27,7 +63,7 @@ int main() {
 	rules.spell_percent.fill(100);
 	rules.spell_percent[6] = 110;
 	rules.melee_scale.fill(256);
-	const BattleState initial{1, {{a, {95}}, {b, {50}}, {c, {100}}, {d, {0}}}};
+	const State initial{1, {{a, {95}}, {b, {50}}, {c, {100}}, {d, {0}}}};
 	auto state = initial;
 	check(turn_order(rules, state, {{a, bolt}}) == std::vector{c, b, a} &&
 	      state.seed == 1103527590u, "11 displaces first of two 10s, skip KO");
