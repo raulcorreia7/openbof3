@@ -75,6 +75,11 @@ int origin(int focus, int extent, int viewport) {
 }
 }
 
+engine::render::Sprite figure(Figure id, int scale) {
+	const auto& palette = id == Figure::Traveler ? amber : id == Figure::Keeper ? lake : dusk;
+	return {{11, 15, cloak, palette}, scale};
+}
+
 Scene sample(Cell previous, const Meadow& current, const Viewport& view,
              std::chrono::nanoseconds elapsed, bool reduced_motion) {
 	const int scale = view.scale;
@@ -93,14 +98,14 @@ Scene sample(Cell previous, const Meadow& current, const Viewport& view,
 	scene.camera.x = origin(x + edge / 2, columns * edge, view.width);
 	scene.camera.y = origin(y + edge / 2, rows * edge, view.height);
 	scene.draws.push_back({0, 0, 0, 0, TileLayer{columns, rows, grounds[scale - 1].textures, cells}});
-	auto actor = [&](int left, int top, const Palette& palette) {
+	auto actor = [&](int left, int top, Figure id) {
 		const int feet = top + 27 * scale;
 		scene.draws.push_back({1, feet, left + 5 * scale, feet - 30 * scale,
-		                       Sprite{{11, 15, cloak, palette}, 2 * scale}});
+		                       figure(id, 2 * scale)});
 	};
-	actor(keeper.x * edge, keeper.y * edge, lake);
-	actor(lookout.x * edge, lookout.y * edge, dusk);
-	actor(x, y, amber);
+	actor(keeper.x * edge, keeper.y * edge, Figure::Keeper);
+	actor(lookout.x * edge, lookout.y * edge, Figure::Lookout);
+	actor(x, y, Figure::Traveler);
 	return scene;
 }
 
