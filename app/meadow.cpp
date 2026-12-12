@@ -1,3 +1,4 @@
+#include "crossing.hpp"
 #include "ui/menu.hpp"
 #include <engine/render_presenter.hpp>
 #include <engine/fixed_step_clock.hpp>
@@ -66,6 +67,7 @@ int main(int argc, char** argv) try {
 	Presenter display(width, height, "Meadow", mode);
 	Meadow meadow;
 	reborn::ui::Menu menu;
+	std::optional<reborn::ui::Duel> duel;
 	reborn::Inventory bag{30, 4};
 	using Clock = std::chrono::steady_clock;
 	engine::FixedStepClock clock(step_time);
@@ -74,6 +76,7 @@ int main(int argc, char** argv) try {
 	std::deque<Direction> moves;
 	for (;;) {
 		const auto now = Clock::now();
+		const auto time = std::chrono::duration_cast<reborn::ui::Duel::Time>(now.time_since_epoch());
 		auto ticks = clock.advance(now - last);
 		last = now;
 		while (ticks > 0) {
@@ -84,11 +87,15 @@ int main(int argc, char** argv) try {
 			if (trigger == Trigger::Market) {
 				moves.clear();
 				menu = {Screen::Dialogue};
+			} else if (trigger == Trigger::Crossing) {
+				moves.clear();
+				duel = crossing();
 			}
 			--ticks;
 		}
 		auto scene = sample(previous, meadow, view, clock.remainder(), settings.reduced_motion);
-		menu.draw({scene, view}, market, bag);
+		if (duel) duel->draw({scene, view}, time, settings.reduced_motion);
+		else menu.draw({scene, view}, market, bag);
 		if (verify) {
 			Framebuffer frame(width, height);
 			frame.clear(scene.background);
@@ -103,6 +110,13 @@ int main(int argc, char** argv) try {
 		while (SDL_PollEvent(&event)) {
 			if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) return 0;
 			if (event.type != SDL_EVENT_KEY_DOWN) continue;
+			if (duel) {
+				if (event.key.key == SDLK_ESCAPE) return 0;
+				if (event.key.key != SDLK_RETURN || event.key.repeat || duel->busy(time)) continue;
+				if (duel->finished()) duel.reset();
+				else duel->act(time);
+				continue;
+			}
 			if (menu.screen != Screen::Field || event.key.key == SDLK_I) {
 				moves.clear();
 				if (!event.key.repeat) navigate(menu, bag, event.key.key);

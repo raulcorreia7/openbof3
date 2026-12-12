@@ -10,6 +10,10 @@ struct Scene {
 	engine::render::Color background{17, 43, 61};
 };
 
+enum class Figure { Traveler, Keeper, Lookout };
+// Screen-facing sprite with a palette and scale for staging on the field or in a duel.
+engine::render::Sprite figure(Figure, int scale);
+
 // Render between two committed cells. Only the player and camera interpolate.
 Scene sample(field::Cell previous, const field::Meadow& current, const Viewport& view,
              std::chrono::nanoseconds elapsed, bool reduced_motion);
