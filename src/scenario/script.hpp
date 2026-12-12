@@ -39,6 +39,7 @@ public:
 	// including this one. Failed events leave the cursor in place for retry.
 	// Dialogue and movement yield repeatedly until explicitly acknowledged.
 	[[nodiscard]] std::expected<Yield, EventError> tick(Events& events);
+	[[nodiscard]] bool pending(DialogueId id) const;
 	[[nodiscard]] bool acknowledge(DialogueId id);
 	[[nodiscard]] bool acknowledge(Move move);
 
