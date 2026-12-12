@@ -4,8 +4,8 @@
 #include <limits>
 #include <set>
 
-namespace reborn {
-bool valid(const Items& items, const Inventory& bag) {
+namespace reborn::inventory {
+bool valid(const Items& items, const Bag& bag) {
 	if (bag.coins < 0 || bag.stacks.size() > bag.capacity) return false;
 	for (const auto& [id, stack] : bag.stacks) {
 		const auto item = items.find(id);
@@ -41,7 +41,7 @@ std::int64_t price(const ItemDefinition& item, const ShopDefinition& shop,
 	return std::max<std::int64_t>(1, base * percent / 100);
 }
 
-Receipt transact(Inventory& bag, const Items& items, const ShopDefinition& shop,
+Receipt transact(Bag& bag, const Items& items, const ShopDefinition& shop,
                  ShopState live, Order order) {
 	if (!valid(items, bag) || !valid(items, shop, live) || !order.quantity ||
 	    order.item == ItemId{} || !items.contains(order.item)) return {TradeError::Invalid};

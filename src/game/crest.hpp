@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace reborn {
+namespace reborn::game {
 
 struct Crest {
     static constexpr int extent = 17;
@@ -55,4 +55,10 @@ inline Crest parse_crest(std::string_view source) {
     return crest;
 }
 
+}
+
+// Compatibility names for one release cycle.
+namespace reborn {
+using game::Crest;
+using game::parse_crest;
 }
