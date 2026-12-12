@@ -18,8 +18,8 @@ void expect(bool condition, std::string_view description) {
     }
 }
 
-bof3::Campaign make_campaign() {
-    const bof3::Chapter chapter{
+content::data::Campaign make_campaign() {
+    const content::data::Chapter chapter{
         "River Gate", "A lantern drifts away.", "Brass Wren", "Follow the light", "Shelter the wren",
         "The river grows quiet.", 18, 4, 7,
     };
@@ -30,25 +30,25 @@ bof3::Campaign make_campaign() {
     };
 }
 
-void move(const bof3::Campaign& campaign, State& state, int steps, Action direction = Action::Right) {
+void move(const content::data::Campaign& campaign, State& state, int steps, Action direction = Action::Right) {
     for (int i = 0; i < steps; ++i) {
         step(campaign, state, direction);
     }
 }
 
-void round_trip(const bof3::Campaign& campaign, const State& state) {
+void round_trip(const content::data::Campaign& campaign, const State& state) {
     const auto bytes = reborn::save(campaign, state);
     const auto loaded = reborn::load(campaign, bytes);
     expect(reborn::save(campaign, loaded) == bytes, "save round trip should preserve every field");
 }
 
-void reach_battle(const bof3::Campaign& campaign, State& state) {
+void reach_battle(const content::data::Campaign& campaign, State& state) {
     move(campaign, state, 9 - state.x);
     step(campaign, state, Action::Interact);
     expect(state.phase == Phase::Battle, "field interaction should open the battle on tile 9");
 }
 
-void win(const bof3::Campaign& campaign, State& state) {
+void win(const content::data::Campaign& campaign, State& state) {
     reach_battle(campaign, state);
     for (int i = 0; i < 10 && state.phase == Phase::Battle; ++i) {
         step(campaign, state, state.charge == 2 ? Action::Secondary : Action::Primary);
@@ -119,7 +119,7 @@ void shop_and_battle() {
     round_trip(campaign, state);
 }
 
-void check_ending(const bof3::Campaign& campaign, std::string_view decisions, bool ending_a) {
+void check_ending(const content::data::Campaign& campaign, std::string_view decisions, bool ending_a) {
     State state = reborn::start(campaign);
     for (std::size_t chapter = 0; chapter < decisions.size(); ++chapter) {
         win(campaign, state);
@@ -158,7 +158,7 @@ void retry_after_defeat() {
            "defeat interaction should reset the run");
 }
 
-void expect_rejected(const bof3::Campaign& campaign, std::string_view bytes) {
+void expect_rejected(const content::data::Campaign& campaign, std::string_view bytes) {
     try {
         reborn::load(campaign, bytes);
     } catch (const std::runtime_error&) {
@@ -182,25 +182,25 @@ void save_validation() {
     altered[altered.find('\n') + 1] = '1';
     expect_rejected(campaign, altered);
 
-    for (const auto field : {&bof3::Campaign::id, &bof3::Campaign::title, &bof3::Campaign::tagline,
-                             &bof3::Campaign::hero, &bof3::Campaign::ability, &bof3::Campaign::item,
-                             &bof3::Campaign::ending_a, &bof3::Campaign::ending_b}) {
+    for (const auto field : {&content::data::Campaign::id, &content::data::Campaign::title, &content::data::Campaign::tagline,
+                             &content::data::Campaign::hero, &content::data::Campaign::ability, &content::data::Campaign::item,
+                             &content::data::Campaign::ending_a, &content::data::Campaign::ending_b}) {
         auto changed = campaign;
         (changed.*field).front() ^= 1;
         expect_rejected(changed, bytes);
     }
-    for (const auto field : {&bof3::Campaign::max_hp, &bof3::Campaign::attack, &bof3::Campaign::heal}) {
+    for (const auto field : {&content::data::Campaign::max_hp, &content::data::Campaign::attack, &content::data::Campaign::heal}) {
         auto changed = campaign;
         ++(changed.*field);
         expect_rejected(changed, bytes);
     }
-    for (const auto field : {&bof3::Chapter::place, &bof3::Chapter::intro, &bof3::Chapter::foe,
-                             &bof3::Chapter::choice_a, &bof3::Chapter::choice_b, &bof3::Chapter::outro}) {
+    for (const auto field : {&content::data::Chapter::place, &content::data::Chapter::intro, &content::data::Chapter::foe,
+                             &content::data::Chapter::choice_a, &content::data::Chapter::choice_b, &content::data::Chapter::outro}) {
         auto changed = campaign;
         (changed.chapters.back().*field).front() ^= 1;
         expect_rejected(changed, bytes);
     }
-    for (const auto field : {&bof3::Chapter::hp, &bof3::Chapter::power, &bof3::Chapter::price}) {
+    for (const auto field : {&content::data::Chapter::hp, &content::data::Chapter::power, &content::data::Chapter::price}) {
         auto changed = campaign;
         ++(changed.chapters.back().*field);
         expect_rejected(changed, bytes);
