@@ -1,7 +1,5 @@
 #pragma once
 
-#include <engine/render.hpp>
-
 namespace reborn::field {
 struct Cell {
 	int x, y;
@@ -13,14 +11,7 @@ enum class Trigger { None, Market, Crossing };
 
 struct Meadow {
 	Cell player{8, 6};
+	// Only a successful step onto a marked tile emits a trigger.
 	Trigger walk(Direction direction);
 };
-
-struct Scene {
-	engine::render::Camera camera;
-	std::vector<engine::render::Draw> draws;
-	engine::render::Color background{17, 43, 61};
-};
-
-Scene compose(const Meadow&, int width, int height);
 }

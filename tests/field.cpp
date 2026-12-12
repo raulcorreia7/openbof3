@@ -1,9 +1,10 @@
-#include "field/meadow.hpp"
+#include "presentation/meadow.hpp"
 #include <engine/render_headless.hpp>
 #include <iostream>
 #include <stdexcept>
 
 using namespace reborn::field;
+using reborn::presentation::compose;
 using namespace engine::render;
 
 void check(bool ok, const char* message) {
