@@ -1,6 +1,6 @@
 #include "ui/play.hpp"
 #include "ui/scene.hpp"
-#include <bof3/host/files.hpp>
+#include <foundation/host/files.hpp>
 #include <engine/fixed_step_clock.hpp>
 #include <algorithm>
 #include <chrono>
@@ -11,7 +11,7 @@ namespace reborn {
 namespace {
 using engine::Canvas;
 using engine::Key;
-using bof3::Campaign;
+using content::data::Campaign;
 using std::to_string;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
@@ -109,7 +109,7 @@ bool input(const Campaign& game, State& state, Key key) {
 }
 
 void play(const Campaign& game, const fs::path& save_dir, const fs::path& screenshot, bool reduced_motion) {
-    using namespace bof3::host;
+    using namespace foundation::host;
     using Clock = std::chrono::steady_clock;
     Canvas canvas(game.title);
     auto state = start(game);
