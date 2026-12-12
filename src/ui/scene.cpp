@@ -696,7 +696,7 @@ void draw_crest(const Scene& scene, const Crest& crest) {
 
 }
 
-void draw_scene(engine::Canvas& canvas, const bof3::Campaign& campaign, const State& state,
+void draw_scene(engine::Canvas& canvas, const content::data::Campaign& campaign, const State& state,
                 unsigned frame, bool detailed, const Crest* crest) {
 	const Scene scene{canvas, campaign.palette, frame, noise(static_cast<unsigned>(state.chapter)), detailed};
 	if (campaign.id == "tideglass") {

@@ -13,7 +13,7 @@ namespace {
 namespace fs = std::filesystem;
 using namespace reborn;
 
-void verify(const bof3::Campaign& campaign, Action choice) {
+void verify(const content::data::Campaign& campaign, Action choice) {
     auto state = start(campaign);
     auto act = [&](Action action) { step(campaign, state, action); };
     for (std::size_t chapter = 0; chapter < campaign.chapters.size(); ++chapter) {
@@ -76,7 +76,7 @@ int main(int argc, char** argv) try {
         return argc == 1 ? 2 : 0;
     }
     auto opts = options(argc, argv);
-    const auto campaign = bof3::parse_campaign(engine::read_resource(opts.pack, "campaign.json"));
+    const auto campaign = content::data::parse_campaign(engine::read_resource(opts.pack, "campaign.json"));
     if (opts.verify) {
         verify(campaign, Action::Primary);
         verify(campaign, Action::Secondary);
