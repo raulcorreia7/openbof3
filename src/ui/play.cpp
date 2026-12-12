@@ -7,7 +7,7 @@
 #include <optional>
 #include <thread>
 
-namespace reborn {
+namespace reborn::ui {
 namespace {
 using engine::Canvas;
 using engine::Key;

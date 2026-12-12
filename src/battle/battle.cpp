@@ -4,21 +4,21 @@
 #include <iterator>
 #include <set>
 
-namespace reborn {
+namespace reborn::battle {
 namespace {
-unsigned draw(BattleState& battle) {
+unsigned draw(State& battle) {
 	battle.seed = battle.seed * 1103515245u + 12345u;
 	return (battle.seed >> 16) & 32767u;
 }
 
-const CombatantDefinition* find(const BattleRules& rules, CombatantId id) {
+const CombatantDefinition* find(const Rules& rules, CombatantId id) {
 	for (const auto& member : rules.slots) {
 		if (member.id == id) return &member;
 	}
 	return nullptr;
 }
 
-std::int64_t spell(const BattleRules& rules, BattleState& state, const CombatantDefinition& target,
+std::int64_t spell(const Rules& rules, State& state, const CombatantDefinition& target,
                    std::int64_t base) {
 	const int resistance = std::max(50, 100 - target.intelligence / 5);
 	const auto scaled = base * resistance / 100 * target.damage_percent / 100;
@@ -28,7 +28,7 @@ std::int64_t spell(const BattleRules& rules, BattleState& state, const Combatant
 	return target.immune ? 0 : amount;
 }
 
-int party_defense(const BattleRules& rules, const CombatantDefinition& target) {
+int party_defense(const Rules& rules, const CombatantDefinition& target) {
 	std::int64_t total = 0, count = 0;
 	for (const auto& member : rules.slots) {
 		if (member.side != Side::Party) continue;
@@ -38,7 +38,7 @@ int party_defense(const BattleRules& rules, const CombatantDefinition& target) {
 	return (total / count + target.defense) / 2;
 }
 
-int strike(const BattleRules& rules, BattleState& state, const CombatantDefinition& actor,
+int strike(const Rules& rules, State& state, const CombatantDefinition& actor,
            const CombatantDefinition& target, bool critical, bool& hit) {
 	const bool enemy = actor.side == Side::Enemy;
 	auto roll = [&](int defense) {
@@ -64,7 +64,7 @@ int strike(const BattleRules& rules, BattleState& state, const CombatantDefiniti
 	return target.immune ? 0 : std::clamp<std::int64_t>(amount, -9999, 9999);
 }
 
-ActionResult apply(const BattleRules& rules, BattleState& state, const CombatantDefinition& actor,
+ActionResult apply(const Rules& rules, State& state, const CombatantDefinition& actor,
                    const CombatantDefinition& target, AbilityDefinition ability, bool critical) {
 	auto& member = state.members.at(target.id);
 	const auto base = std::int64_t(ability.power) * (100 + actor.intelligence);
@@ -97,7 +97,7 @@ ActionResult apply(const BattleRules& rules, BattleState& state, const Combatant
 }
 }
 
-bool valid(const BattleRules& rules, const BattleState& state) {
+bool valid(const Rules& rules, const State& state) {
 	if (rules.slots.empty() || rules.slots.size() != state.members.size()) return false;
 	std::set<CombatantId> seen;
 	for (const auto& slot : rules.slots) {
@@ -107,7 +107,7 @@ bool valid(const BattleRules& rules, const BattleState& state) {
 	return true;
 }
 
-std::optional<std::vector<CombatantId>> turn_order(const BattleRules& rules, BattleState& state,
+std::optional<std::vector<CombatantId>> turn_order(const Rules& rules, State& state,
 	const std::map<CombatantId, AbilityId>& choices, bool preemptive) {
 	if (!valid(rules, state) || !rules.priority_percent.contains(0) ||
 	    !rules.enemy_bonus.contains(0)) return std::nullopt;
@@ -145,8 +145,8 @@ std::optional<std::vector<CombatantId>> turn_order(const BattleRules& rules, Bat
 	return order;
 }
 
-std::optional<std::vector<ActionResult>> resolve(const BattleRules& rules, BattleState& state,
-                                                  const BattleCommand& command) {
+std::optional<std::vector<ActionResult>> resolve(const Rules& rules, State& state,
+                                                  const Command& command) {
 	if (!valid(rules, state) || command.targets.empty() ||
 	    !rules.abilities.contains(command.ability)) return std::nullopt;
 	const auto actor = find(rules, command.actor);
