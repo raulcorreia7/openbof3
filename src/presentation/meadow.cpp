@@ -11,6 +11,9 @@ namespace {
 using namespace engine::render;
 constexpr int tile = 32;
 
+// std::abs is not constexpr under every standard library.
+constexpr int gap(int a, int b) { return a > b ? a - b : b - a; }
+
 constexpr auto ground(int id) {
 	std::array<Color, tile * tile> pixels{};
 	for (int y = 0; y < tile; ++y) {
@@ -26,7 +29,7 @@ constexpr auto ground(int id) {
 					pixel = {254, 211, 132};
 			} else {
 				pixel = grain < 5 ? Color{196, 146, 97} : Color{232, 188, 130};
-				if (id > 3 && std::abs(x - 16) + std::abs(y - 16) < 12)
+				if (id > 3 && gap(x, 16) + gap(y, 16) < 12)
 					pixel = id == 4 ? Color{186, 72, 81} : Color{87, 67, 125};
 			}
 		}
