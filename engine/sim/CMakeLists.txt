@@ -8,6 +8,9 @@ add_library(engine_sim SHARED
 	src/scheduler.cpp
 	src/snapshot.cpp
 	src/game_host.cpp
+	src/luau_host.cpp
+	src/luau_ecs_bridge.cpp
+	src/luau_dts_emitter.cpp
 )
 add_library(engine::sim ALIAS engine_sim)
 target_compile_features(engine_sim PUBLIC cxx_std_23)
@@ -26,6 +29,7 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/snapshot.hpp
 		include/engine/sim/game_api_abi.h
 		include/engine/sim/game_host.hpp
+		include/engine/sim/luau_host.hpp
 )
 target_compile_definitions(engine_sim
 	PUBLIC
@@ -44,6 +48,9 @@ target_link_libraries(engine_sim
 		EnTT::EnTT
 	PRIVATE
 		openbof3::warnings
+		Luau::Compiler
+		Luau::VM
+		Luau::Ast
 		${CMAKE_DL_LIBS}
 )
 
@@ -58,6 +65,7 @@ if(BUILD_TESTING)
 	engine_sim_test(hierarchy_relations_prefab tests/hierarchy_relations_prefab.cpp)
 	engine_sim_test(reflection_snapshot tests/reflection_snapshot.cpp)
 	engine_sim_test(events_scheduler tests/events_scheduler.cpp)
+	engine_sim_test(luau_mod tests/luau_mod_test.cpp)
 
 	if(ENGINE_STATIC_GAME)
 		add_executable(engine_sim_hot_reload_test tests/hot_reload_test.cpp tests/test_game_v1.cpp)

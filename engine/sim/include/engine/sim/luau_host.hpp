@@ -1,0 +1,113 @@
+#pragma once
+
+// Persistent sandboxed Luau 0.750 scripting host, zero-alloc ECS/reflection bridge,
+// Factorio two-stage mod loader (Stage 1 Data -> Stage 2 Control), and .d.luau emitter.
+
+#include <engine/core/strings.hpp>
+#include <engine/core/types.hpp>
+#include <engine/sim/world.hpp>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace engine::sim {
+
+using namespace engine::types;
+using engine::core::Str;
+using engine::core::StrId;
+using engine::core::StrView;
+
+struct LuauQuotas {
+    usize max_memory_bytes = usize{64} * 1024 * 1024;
+    u64 max_interrupt_ticks = 200'000;
+};
+
+struct LuauError {
+    Str message;
+};
+
+struct ModScriptSet {
+    Str mod_id;
+    Str data_luau;
+    Str data_updates_luau;
+    Str data_final_fixes_luau;
+    Str control_luau;
+};
+
+struct PrototypeRecord {
+    Str category;
+    Str id;
+    std::unordered_map<Str, f64> numbers;
+    std::unordered_map<Str, Str> strings;
+    std::unordered_map<Str, bool> flags;
+};
+
+// Uncapped Stage-1 prototype database populated by data.luau -> data-updates.luau -> data-final-fixes.luau.
+class PrototypeDb {
+public:
+    void upsert(PrototypeRecord record);
+    bool patch(StrView category, StrView id, const PrototypeRecord& delta);
+    bool remove(StrView category, StrView id);
+    [[nodiscard]] const PrototypeRecord* find(StrView category, StrView id) const noexcept;
+    [[nodiscard]] usize count(StrView category) const noexcept;
+    [[nodiscard]] usize total_count() const noexcept;
+    void clear();
+
+private:
+    std::unordered_map<Str, std::unordered_map<Str, PrototypeRecord>> categories_;
+};
+
+// Shared C++/Luau rule context for RulePipeline<LuauRuleContext>.
+struct LuauRuleContext {
+    f64 value = 0.0;
+    Str tag;
+    std::unordered_map<Str, f64> params;
+};
+
+// Generic named event for EventQueue <-> Luau bridge.
+struct LuauNamedEvent {
+    StrId name{};
+    f64 payload = 0.0;
+};
+
+class LuauHost {
+public:
+    explicit LuauHost(SimWorld& world, LuauQuotas quotas = {});
+    ~LuauHost();
+
+    LuauHost(const LuauHost&) = delete;
+    LuauHost& operator=(const LuauHost&) = delete;
+
+    // Evaluates a sandboxed Luau chunk inside a mod's isolated environment.
+    [[nodiscard]] Expected<void, LuauError> eval_mod_chunk(StrView mod_id, StrView chunk_name, StrView source);
+
+    // Factorio Stage 1 (Data): runs data.luau -> data-updates.luau -> data-final-fixes.luau in pack order.
+    [[nodiscard]] Expected<void, LuauError> run_stage1_data(Span<const ModScriptSet> ordered_mods);
+
+    // Factorio Stage 2 (Runtime): runs control.luau per pack with isolated saves.mods[mod_id].
+    [[nodiscard]] Expected<void, LuauError> run_stage2_control(Span<const ModScriptSet> ordered_mods);
+
+    // Live hot-reload (< 5 ms) of a single mod's control script preserving saves.mods[mod_id] and world state.
+    [[nodiscard]] Expected<void, LuauError> reload_mod(StrView mod_id, StrView new_control_source);
+
+    // Flushes all live mod save tables into SimWorld::mod_saves().
+    void persist_mod_saves();
+
+    [[nodiscard]] PrototypeDb& prototypes() noexcept;
+    [[nodiscard]] const PrototypeDb& prototypes() const noexcept;
+    [[nodiscard]] usize memory_used() const noexcept;
+
+    // Emits strict .d.luau definitions from ReflectionCatalog, RelationStore, and RulePipelineRegistry.
+    [[nodiscard]] static Str emit_dts(const SimWorld& world, StrView module_title = "Engine SDK");
+
+    // Validates Luau source syntax using Luau's Ast parser.
+    [[nodiscard]] static Expected<void, LuauError> validate_luau_syntax(StrView source);
+
+    struct Impl;
+
+private:
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace engine::sim

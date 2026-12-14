@@ -1,0 +1,393 @@
+#include "luau_internal.hpp"
+
+#include <cstdlib>
+#include <cstring>
+#include <sstream>
+
+namespace engine::sim {
+
+namespace {
+
+void* luau_quota_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
+    auto* impl = static_cast<LuauHost::Impl*>(ud);
+    if (nsize == 0) {
+        if (ptr != nullptr) {
+            if (impl->bytes_allocated >= osize) {
+                impl->bytes_allocated -= osize;
+            } else {
+                impl->bytes_allocated = 0;
+            }
+            std::free(ptr);
+        }
+        return nullptr;
+    }
+
+    const usize old_bytes = ptr != nullptr ? osize : 0u;
+    if (nsize > old_bytes) {
+        const usize delta = nsize - old_bytes;
+        if (delta > impl->quotas.max_memory_bytes || impl->bytes_allocated > impl->quotas.max_memory_bytes - delta) {
+            return nullptr;
+        }
+    }
+
+    void* mem = std::realloc(ptr, nsize);
+    if (mem == nullptr) return nullptr;
+
+    if (nsize >= old_bytes) {
+        impl->bytes_allocated += (nsize - old_bytes);
+    } else {
+        const usize shrink = old_bytes - nsize;
+        impl->bytes_allocated = impl->bytes_allocated >= shrink ? (impl->bytes_allocated - shrink) : 0u;
+    }
+    return mem;
+}
+
+void luau_interrupt_cb(lua_State* L, int gc) {
+    if (gc >= 0) return;
+    auto* impl = static_cast<LuauHost::Impl*>(lua_getthreaddata(L));
+    if (impl == nullptr || !impl->interrupt_armed) return;
+    if (++impl->interrupt_ticks > impl->quotas.max_interrupt_ticks) {
+        luaL_error(L, "luau instruction quota exceeded");
+    }
+}
+
+int luau_safe_require(lua_State* L) {
+    size_t len = 0;
+    const char* raw = luaL_checklstring(L, 1, &len);
+    const StrView path{raw, len};
+    if (path.empty() || path.front() == '/' || path.front() == '\\' || path.find("..") != StrView::npos ||
+        path.find(':') != StrView::npos) {
+        luaL_error(L, "sandbox: blocked unsafe require path");
+    }
+    luaL_error(L, "sandbox: module not found");
+}
+
+Str serialize_kv_blob(const std::unordered_map<Str, Str>& kv) {
+    std::ostringstream oss;
+    for (const auto& [k, v] : kv) {
+        oss << k.size() << ':' << k << v.size() << ':' << v << '\n';
+    }
+    return oss.str();
+}
+
+void deserialize_kv_blob(ByteSpan blob, std::unordered_map<Str, Str>& out) {
+    out.clear();
+    const StrView sv{reinterpret_cast<const char*>(blob.data()), blob.size()};
+    usize pos = 0;
+    while (pos < sv.size()) {
+        auto read_len_str = [&](Str& dst) -> bool {
+            const usize colon = sv.find(':', pos);
+            if (colon == StrView::npos) return false;
+            usize len = 0;
+            for (usize i = pos; i < colon; ++i) {
+                if (sv[i] < '0' || sv[i] > '9') return false;
+                len = len * 10u + static_cast<usize>(sv[i] - '0');
+            }
+            pos = colon + 1;
+            if (pos + len > sv.size()) return false;
+            dst.assign(sv.data() + pos, len);
+            pos += len;
+            return true;
+        };
+
+        Str key;
+        Str val;
+        if (!read_len_str(key) || !read_len_str(val)) break;
+        if (pos < sv.size() && sv[pos] == '\n') ++pos;
+        out.insert_or_assign(std::move(key), std::move(val));
+    }
+}
+
+} // namespace
+
+// --- PrototypeDb ---
+
+void PrototypeDb::upsert(PrototypeRecord record) {
+    if (record.category.empty() || record.id.empty()) return;
+    categories_[record.category][record.id] = std::move(record);
+}
+
+bool PrototypeDb::patch(StrView category, StrView id, const PrototypeRecord& delta) {
+    const auto cat_it = categories_.find(Str(category));
+    if (cat_it == categories_.end()) return false;
+    const auto it = cat_it->second.find(Str(id));
+    if (it == cat_it->second.end()) return false;
+
+    PrototypeRecord& dst = it->second;
+    for (const auto& [k, v] : delta.numbers) dst.numbers[k] = v;
+    for (const auto& [k, v] : delta.strings) dst.strings[k] = v;
+    for (const auto& [k, v] : delta.flags) dst.flags[k] = v;
+    return true;
+}
+
+bool PrototypeDb::remove(StrView category, StrView id) {
+    const auto cat_it = categories_.find(Str(category));
+    if (cat_it == categories_.end()) return false;
+    return cat_it->second.erase(Str(id)) > 0;
+}
+
+const PrototypeRecord* PrototypeDb::find(StrView category, StrView id) const noexcept {
+    const auto cat_it = categories_.find(Str(category));
+    if (cat_it == categories_.end()) return nullptr;
+    const auto it = cat_it->second.find(Str(id));
+    return it != cat_it->second.end() ? &it->second : nullptr;
+}
+
+usize PrototypeDb::count(StrView category) const noexcept {
+    const auto cat_it = categories_.find(Str(category));
+    return cat_it != categories_.end() ? cat_it->second.size() : 0u;
+}
+
+usize PrototypeDb::total_count() const noexcept {
+    usize total = 0;
+    for (const auto& [_, map] : categories_) {
+        total += map.size();
+    }
+    return total;
+}
+
+void PrototypeDb::clear() {
+    categories_.clear();
+}
+
+// --- LuauHost::Impl ---
+
+LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : world(w), quotas(q) {
+    L = lua_newstate(&luau_quota_alloc, this);
+    lua_setthreaddata(L, this);
+    lua_callbacks(L)->interrupt = &luau_interrupt_cb;
+
+    luaL_openlibs(L);
+
+    // Strip any unsafe or host-escaping globals before sandboxing.
+    for (const char* blocked : {"os", "io", "dofile", "loadfile", "load", "loadstring", "collectgarbage", "debug"}) {
+        lua_pushnil(L);
+        lua_setglobal(L, blocked);
+    }
+
+    // Install capability-gated safe require that rejects path traversal.
+    lua_pushcfunction(L, &luau_safe_require, "require");
+    lua_setglobal(L, "require");
+
+    register_luau_ecs_bridge(L, this);
+
+    // Freeze shared globals and protect metatables.
+    luaL_sandbox(L);
+}
+
+LuauHost::Impl::~Impl() {
+    for (auto& [mod_id, rt] : mods) {
+        persist_single_mod_save(mod_id, rt);
+        release_mod_hooks(rt);
+        if (rt.env_ref != LUA_NOREF && L != nullptr) {
+            lua_unref(L, rt.env_ref);
+            rt.env_ref = LUA_NOREF;
+        }
+    }
+    mods.clear();
+
+    if (L != nullptr) {
+        lua_close(L);
+        L = nullptr;
+    }
+}
+
+void LuauHost::Impl::load_mod_save_from_world(StrView mod_id, ModRuntime& rt) {
+    if (auto blob = world.mod_saves().get(mod_id)) {
+        deserialize_kv_blob(*blob, rt.save_kv);
+    }
+}
+
+void LuauHost::Impl::persist_single_mod_save(StrView mod_id, const ModRuntime& rt) {
+    if (rt.save_kv.empty()) return;
+    const Str encoded = serialize_kv_blob(rt.save_kv);
+    world.mod_saves().set(mod_id, ByteSpan{reinterpret_cast<const byte*>(encoded.data()), encoded.size()});
+}
+
+void LuauHost::Impl::release_mod_hooks(ModRuntime& rt) {
+    for (const StrId sys_id : rt.registered_systems) {
+        (void)world.scheduler().unregister_system(sys_id);
+    }
+    rt.registered_systems.clear();
+
+    for (const auto& [pipe_id, rule_id] : rt.registered_rules) {
+        (void)world.rules().get_or_create<LuauRuleContext>(pipe_id).remove_rule(rule_id);
+    }
+    rt.registered_rules.clear();
+
+    for (const int ref : rt.lua_fn_refs) {
+        if (ref != LUA_NOREF && L != nullptr) {
+            lua_unref(L, ref);
+        }
+    }
+    rt.lua_fn_refs.clear();
+}
+
+int LuauHost::Impl::get_or_create_mod_env(StrView mod_id) {
+    auto& rt = mods[Str(mod_id)];
+    if (rt.env_ref == LUA_NOREF) {
+        load_mod_save_from_world(mod_id, rt);
+        lua_newtable(L);
+        lua_newtable(L);
+        lua_pushvalue(L, LUA_GLOBALSINDEX);
+        lua_setfield(L, -2, "__index");
+        lua_setmetatable(L, -2);
+        rt.env_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
+    }
+    return rt.env_ref;
+}
+
+Expected<void, LuauError> LuauHost::Impl::compile_and_run(StrView mod_id, StrView chunk_name, StrView source) {
+    if (L == nullptr) {
+        return std::unexpected(LuauError{"Luau VM not initialized"});
+    }
+
+    lua_CompileOptions opts{};
+    opts.optimizationLevel = 2;
+    opts.debugLevel = 1;
+
+    size_t bytecode_size = 0;
+    char* bytecode = luau_compile(source.data(), source.size(), &opts, &bytecode_size);
+    if (bytecode == nullptr) {
+        return std::unexpected(LuauError{"luau_compile returned null"});
+    }
+
+    const Str cname = "@" + Str(chunk_name);
+    const int load_rc = luau_load(L, cname.c_str(), bytecode, bytecode_size, 0);
+    std::free(bytecode);
+
+    if (load_rc != 0) {
+        const char* err = lua_tostring(L, -1);
+        LuauError out{err != nullptr ? Str(err) : Str("luau load error")};
+        lua_pop(L, 1);
+        return std::unexpected(std::move(out));
+    }
+
+    const int env_ref = get_or_create_mod_env(mod_id);
+    lua_getref(L, env_ref);
+    lua_setfenv(L, -2);
+
+    const Str prev_mod = current_mod_id;
+    current_mod_id = Str(mod_id);
+    interrupt_ticks = 0;
+    interrupt_armed = true;
+
+    const int call_rc = lua_pcall(L, 0, 0, 0);
+
+    interrupt_armed = false;
+    current_mod_id = prev_mod;
+
+    if (call_rc != 0) {
+        const char* err = lua_tostring(L, -1);
+        LuauError out{err != nullptr ? Str(err) : Str("luau runtime error")};
+        lua_pop(L, 1);
+        return std::unexpected(std::move(out));
+    }
+    return {};
+}
+
+int LuauHost::Impl::call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults) {
+    if (L == nullptr || fn_ref == LUA_NOREF) return LUA_ERRRUN;
+    const Str prev_mod = current_mod_id;
+    current_mod_id = Str(mod_id);
+    interrupt_ticks = 0;
+    interrupt_armed = true;
+
+    const int rc = lua_pcall(L, nargs, nresults, 0);
+
+    interrupt_armed = false;
+    current_mod_id = prev_mod;
+    return rc;
+}
+
+// --- LuauHost public API ---
+
+LuauHost::LuauHost(SimWorld& world, LuauQuotas quotas) : impl_(std::make_unique<Impl>(world, quotas)) {}
+
+LuauHost::~LuauHost() = default;
+
+Expected<void, LuauError> LuauHost::eval_mod_chunk(StrView mod_id, StrView chunk_name, StrView source) {
+    return impl_->compile_and_run(mod_id, chunk_name, source);
+}
+
+Expected<void, LuauError> LuauHost::run_stage1_data(Span<const ModScriptSet> ordered_mods) {
+    // Stage 1a: data.luau across all packs in topological order
+    for (const ModScriptSet& mod : ordered_mods) {
+        if (!mod.data_luau.empty()) {
+            if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/data.luau", mod.data_luau); !r) {
+                return r;
+            }
+        }
+    }
+    // Stage 1b: data-updates.luau across all packs in topological order
+    for (const ModScriptSet& mod : ordered_mods) {
+        if (!mod.data_updates_luau.empty()) {
+            if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/data-updates.luau", mod.data_updates_luau);
+                !r) {
+                return r;
+            }
+        }
+    }
+    // Stage 1c: data-final-fixes.luau across all packs in topological order
+    for (const ModScriptSet& mod : ordered_mods) {
+        if (!mod.data_final_fixes_luau.empty()) {
+            if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/data-final-fixes.luau",
+                                                mod.data_final_fixes_luau);
+                !r) {
+                return r;
+            }
+        }
+    }
+    return {};
+}
+
+Expected<void, LuauError> LuauHost::run_stage2_control(Span<const ModScriptSet> ordered_mods) {
+    for (const ModScriptSet& mod : ordered_mods) {
+        if (!mod.control_luau.empty()) {
+            if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/control.luau", mod.control_luau); !r) {
+                return r;
+            }
+        }
+    }
+    persist_mod_saves();
+    return {};
+}
+
+Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_control_source) {
+    const Str key(mod_id);
+    auto& rt = impl_->mods[key];
+    impl_->persist_single_mod_save(mod_id, rt);
+    impl_->release_mod_hooks(rt);
+
+    if (rt.env_ref != LUA_NOREF) {
+        lua_unref(impl_->L, rt.env_ref);
+        rt.env_ref = LUA_NOREF;
+    }
+
+    auto res = impl_->compile_and_run(mod_id, key + "/control.luau", new_control_source);
+    if (res) {
+        impl_->persist_single_mod_save(mod_id, rt);
+    }
+    return res;
+}
+
+void LuauHost::persist_mod_saves() {
+    for (const auto& [mod_id, rt] : impl_->mods) {
+        impl_->persist_single_mod_save(mod_id, rt);
+    }
+}
+
+PrototypeDb& LuauHost::prototypes() noexcept {
+    return impl_->prototypes;
+}
+
+const PrototypeDb& LuauHost::prototypes() const noexcept {
+    return impl_->prototypes;
+}
+
+usize LuauHost::memory_used() const noexcept {
+    return impl_->bytes_allocated;
+}
+
+} // namespace engine::sim
