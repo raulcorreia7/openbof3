@@ -104,3 +104,13 @@ license = "MIT"
 notice = "docs/notices/mimalloc.txt"
 path = "third_party/mimalloc"
 override_var = "OPENBOF3_MIMALLOC_SOURCE_DIR"
+
+[doctest]
+version = "v2.5.3"
+tag = "v2.5.3"
+commit = "2d0a9359a60c51affe2a9bebb1be1dca47868151"
+sha256 = "cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421"
+license = "MIT"
+notice = "docs/notices/doctest.txt"
+path = "third_party/doctest"
+override_var = "OPENBOF3_DOCTEST_SOURCE_DIR"
