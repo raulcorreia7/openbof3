@@ -1,0 +1,197 @@
+#include <engine/sim/world.hpp>
+
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+
+using namespace engine::sim;
+using namespace engine::core::literals;
+
+void check(bool cond, const char* msg) {
+    if (!cond) throw std::runtime_error(msg);
+}
+
+struct SampleHealth {
+    i32 current = 0;
+    i32 maximum = 0;
+    f32 regen = 0.0f;
+};
+
+struct SampleHealthV2 {
+    i32 current = 0;
+    i32 maximum = 0;
+    f32 regen = 0.0f;
+    i32 shield = 0; // newly added field in V2
+};
+
+void test_reflection_and_schema_roundtrip() {
+    SimWorld world;
+    auto& catalog = world.reflection();
+
+    SchemaDesc schema{};
+    schema.fields = {
+        FieldDesc{"current", "current"_id, offsetof(SampleHealth, current), sizeof(i32), FieldKind::I32},
+        FieldDesc{"maximum", "maximum"_id, offsetof(SampleHealth, maximum), sizeof(i32), FieldKind::I32},
+        FieldDesc{"regen", "regen"_id, offsetof(SampleHealth, regen), sizeof(f32), FieldKind::F32},
+    };
+
+    constexpr StrId kTypeId = "SampleHealth"_id;
+    catalog.register_type<SampleHealth>(kTypeId, "SampleHealth", schema);
+
+    // Verify entt::meta resolve by 64-bit StrId hash
+    const entt::meta_type mt = entt::resolve(world.meta_ctx(), kTypeId.hash);
+    check(static_cast<bool>(mt), "entt::resolve failed for registered StrId");
+
+    const SchemaDesc* desc = catalog.find(kTypeId);
+    check(desc != nullptr && desc->layout_hash != 0, "SchemaDesc lookup failed");
+
+    SampleHealth src{75, 100, 2.5f};
+    const auto bin = ReflectionCatalog::serialize_binary(*desc, &src);
+    SampleHealth from_bin{};
+    check(ReflectionCatalog::deserialize_binary(*desc, ByteSpan{bin.data(), bin.size()}, &from_bin),
+          "binary deserialize failed");
+    check(from_bin.current == 75 && from_bin.maximum == 100 && std::abs(from_bin.regen - 2.5f) < 1e-5f,
+          "binary roundtrip mismatch");
+
+    const Str json = ReflectionCatalog::serialize_json(*desc, &src);
+    SampleHealth from_json{};
+    check(ReflectionCatalog::deserialize_json(*desc, json, &from_json), "JSON deserialize failed");
+    check(from_json.current == 75 && from_json.maximum == 100 && std::abs(from_json.regen - 2.5f) < 1e-5f,
+          "JSON roundtrip mismatch");
+
+    // Clean DLL unload reset via entt::meta_reset
+    catalog.unregister_type(kTypeId);
+    check(!static_cast<bool>(entt::resolve(world.meta_ctx(), kTypeId.hash)), "meta_reset did not clear type");
+    check(catalog.find(kTypeId) == nullptr, "catalog did not remove unregistered schema");
+}
+
+void test_dynamic_pod_migration() {
+    SimWorld world;
+    auto& reg = world.registry();
+    auto& dyn = world.dynamic_storage();
+
+    constexpr StrId kDynId = "ModHealth"_id;
+    SchemaDesc v1{};
+    v1.type_id = kDynId;
+    v1.name = "ModHealth";
+    v1.size = sizeof(SampleHealth);
+    v1.align = alignof(SampleHealth);
+    v1.fields = {
+        FieldDesc{"current", "current"_id, offsetof(SampleHealth, current), sizeof(i32), FieldKind::I32},
+        FieldDesc{"maximum", "maximum"_id, offsetof(SampleHealth, maximum), sizeof(i32), FieldKind::I32},
+        FieldDesc{"regen", "regen"_id, offsetof(SampleHealth, regen), sizeof(f32), FieldKind::F32},
+    };
+    check(dyn.register_component(v1), "DynamicPodStorage register v1 failed");
+
+    const entt::entity e1 = reg.create();
+    const entt::entity e2 = reg.create();
+
+    SampleHealth h1{40, 80, 1.5f};
+    SampleHealth h2{90, 120, 3.0f};
+    check(dyn.emplace(kDynId, e1, ByteSpan{reinterpret_cast<const byte*>(&h1), sizeof(h1)}) != nullptr, "emplace e1 failed");
+    check(dyn.emplace(kDynId, e2, ByteSpan{reinterpret_cast<const byte*>(&h2), sizeof(h2)}) != nullptr, "emplace e2 failed");
+
+    // Live schema migration: add `shield` field in V2
+    SchemaDesc v2{};
+    v2.type_id = kDynId;
+    v2.name = "ModHealth";
+    v2.size = sizeof(SampleHealthV2);
+    v2.align = alignof(SampleHealthV2);
+    v2.fields = {
+        FieldDesc{"current", "current"_id, offsetof(SampleHealthV2, current), sizeof(i32), FieldKind::I32},
+        FieldDesc{"maximum", "maximum"_id, offsetof(SampleHealthV2, maximum), sizeof(i32), FieldKind::I32},
+        FieldDesc{"regen", "regen"_id, offsetof(SampleHealthV2, regen), sizeof(f32), FieldKind::F32},
+        FieldDesc{"shield", "shield"_id, offsetof(SampleHealthV2, shield), sizeof(i32), FieldKind::I32},
+    };
+    check(dyn.migrate_schema(kDynId, v2), "migrate_schema v1->v2 failed");
+
+    SampleHealthV2 out1{};
+    SampleHealthV2 out2{};
+    std::memcpy(&out1, dyn.get(kDynId, e1), sizeof(out1));
+    std::memcpy(&out2, dyn.get(kDynId, e2), sizeof(out2));
+
+    check(out1.current == 40 && out1.maximum == 80 && std::abs(out1.regen - 1.5f) < 1e-5f && out1.shield == 0,
+          "migrated e1 fields mismatch");
+    check(out2.current == 90 && out2.maximum == 120 && std::abs(out2.regen - 3.0f) < 1e-5f && out2.shield == 0,
+          "migrated e2 fields mismatch");
+}
+
+void test_snapshot_clone_and_mod_saves() {
+    SimWorld src;
+    auto& reg = src.registry();
+
+    const entt::entity e1 = reg.create();
+    const entt::entity e2 = reg.create();
+    reg.emplace<Transform>(e1, Transform{Vec3{3.0f, 4.0f, 5.0f}});
+    reg.emplace<Name>(e1, Name{"hero"_id});
+    reg.emplace<Teleported>(e1);
+    reg.emplace<Transform>(e2, Transform{Vec3{7.0f, 8.0f, 9.0f}});
+    reg.emplace<Name>(e2, Name{"companion"_id});
+    check(attach_child(reg, e2, e1), "attach_child failed");
+    propagate_transforms(reg);
+
+    // Dynamic component + saves.mods[mod_id]
+    constexpr StrId kTagComp = "ModCounter"_id;
+    SchemaDesc sc{};
+    sc.type_id = kTagComp;
+    sc.name = "ModCounter";
+    sc.size = sizeof(u64);
+    sc.align = alignof(u64);
+    sc.fields = {FieldDesc{"value", "value"_id, 0, sizeof(u64), FieldKind::U64}};
+    check(src.dynamic_storage().register_component(sc), "register ModCounter failed");
+    const u64 counter_val = 987654321ULL;
+    check(src.dynamic_storage().emplace(kTagComp, e1, ByteSpan{reinterpret_cast<const byte*>(&counter_val), sizeof(counter_val)}) != nullptr,
+          "emplace ModCounter failed");
+
+    const Str mod_blob_str = "mod_quest_state_v1";
+    src.mod_saves().set("cool_mod", ByteSpan{reinterpret_cast<const byte*>(mod_blob_str.data()), mod_blob_str.size()});
+
+    // 1. Binary snapshot roundtrip
+    const WorldSnapshotBinary bin = save_world_binary(src.registry(), &src.dynamic_storage(), &src.mod_saves());
+    SimWorld from_bin;
+    check(load_world_binary(from_bin.registry(), ByteSpan{bin.bytes.data(), bin.bytes.size()},
+                            &from_bin.dynamic_storage(), &from_bin.mod_saves()),
+          "load_world_binary failed");
+    check(from_bin.registry().valid(e1) && from_bin.registry().valid(e2), "binary snapshot entities missing");
+    check(from_bin.registry().all_of<Teleported>(e1), "binary snapshot Teleported tag missing");
+    check(from_bin.registry().get<Transform>(e1).position.x == 3.0f, "binary snapshot Transform mismatch");
+    u64 restored_counter = 0;
+    std::memcpy(&restored_counter, from_bin.dynamic_storage().get(kTagComp, e1), sizeof(u64));
+    check(restored_counter == counter_val, "binary snapshot DynamicPodStorage mismatch");
+    auto mod_opt = from_bin.mod_saves().get("cool_mod");
+    check(mod_opt.has_value() && mod_opt->size() == mod_blob_str.size(), "binary snapshot saves.mods mismatch");
+
+    // 2. JSON snapshot roundtrip
+    const Str json = save_world_json(src.registry(), &src.dynamic_storage(), &src.mod_saves());
+    SimWorld from_json;
+    check(load_world_json(from_json.registry(), json, &from_json.dynamic_storage(), &from_json.mod_saves()),
+          "load_world_json failed");
+    check(from_json.registry().valid(e1) && from_json.registry().get<Name>(e2).id == "companion"_id,
+          "JSON snapshot roundtrip mismatch");
+    check(from_json.mod_saves().get("cool_mod").has_value(), "JSON snapshot saves.mods missing");
+
+    // 3. Full clone_world (for saves & PIE)
+    SimWorld cloned;
+    check(clone_world(src, cloned), "clone_world failed");
+    check(cloned.registry().valid(e1) && cloned.registry().valid(e2), "cloned entities missing");
+    check(cloned.registry().get<Parent>(e2).parent == e1, "cloned Parent link mismatch");
+    check(cloned.mod_saves().get("cool_mod").has_value(), "cloned saves.mods missing");
+}
+
+} // namespace
+
+int main() {
+    try {
+        test_reflection_and_schema_roundtrip();
+        test_dynamic_pod_migration();
+        test_snapshot_clone_and_mod_saves();
+    } catch (const std::exception& err) {
+        std::cerr << err.what() << '\n';
+        return 1;
+    }
+    return 0;
+}

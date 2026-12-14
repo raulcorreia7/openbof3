@@ -1,0 +1,347 @@
+#include <engine/sim/snapshot.hpp>
+
+#include <engine/sim/world.hpp>
+
+#include <entt/entity/snapshot.hpp>
+
+#include <algorithm>
+#include <charconv>
+#include <cstring>
+#include <iomanip>
+#include <sstream>
+
+namespace engine::sim {
+
+namespace {
+
+inline constexpr u32 kSnapshotMagic = 0x534E4150u; // "SNAP"
+inline constexpr u32 kSnapshotVersion = 1u;
+
+class BinaryOutArchive {
+public:
+    std::vector<byte> buf;
+
+    template <class T>
+        requires std::is_trivially_copyable_v<T>
+    void operator()(const T& value) {
+        const usize old = buf.size();
+        buf.resize(old + sizeof(T));
+        std::memcpy(buf.data() + old, &value, sizeof(T));
+    }
+
+    void write_bytes(ByteSpan data) {
+        const u64 len = static_cast<u64>(data.size());
+        (*this)(len);
+        if (!data.empty()) {
+            const usize old = buf.size();
+            buf.resize(old + data.size());
+            std::memcpy(buf.data() + old, data.data(), data.size());
+        }
+    }
+
+    void write_string(StrView s) {
+        write_bytes(ByteSpan{reinterpret_cast<const byte*>(s.data()), s.size()});
+    }
+};
+
+class BinaryInArchive {
+public:
+    explicit BinaryInArchive(ByteSpan data) noexcept : data_(data) {}
+
+    template <class T>
+        requires std::is_trivially_copyable_v<T>
+    void operator()(T& value) {
+        if (!ok_ || pos_ + sizeof(T) > data_.size()) {
+            ok_ = false;
+            return;
+        }
+        std::memcpy(&value, data_.data() + pos_, sizeof(T));
+        pos_ += sizeof(T);
+    }
+
+    [[nodiscard]] bool read_bytes(std::vector<byte>& out) {
+        u64 len = 0;
+        (*this)(len);
+        if (!ok_ || len > data_.size() - pos_) {
+            ok_ = false;
+            return false;
+        }
+        out.resize(static_cast<usize>(len));
+        if (len > 0) {
+            std::memcpy(out.data(), data_.data() + pos_, static_cast<usize>(len));
+            pos_ += static_cast<usize>(len);
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool read_string(Str& out) {
+        std::vector<byte> raw;
+        if (!read_bytes(raw)) return false;
+        out.resize(raw.size());
+        if (!raw.empty()) std::memcpy(out.data(), raw.data(), raw.size());
+        return true;
+    }
+
+    [[nodiscard]] bool ok() const noexcept { return ok_; }
+
+private:
+    ByteSpan data_;
+    usize pos_ = 0;
+    bool ok_ = true;
+};
+
+[[nodiscard]] Str bytes_to_hex(ByteSpan bytes) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    Str out;
+    out.reserve(bytes.size() * 2);
+    for (const byte b : bytes) {
+        const u8 v = static_cast<u8>(b);
+        out.push_back(kHex[v >> 4]);
+        out.push_back(kHex[v & 0x0Fu]);
+    }
+    return out;
+}
+
+[[nodiscard]] bool hex_to_bytes(StrView hex, std::vector<byte>& out) {
+    if ((hex.size() % 2) != 0) return false;
+    out.resize(hex.size() / 2);
+    auto nibble = [](char c) -> i32 {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+        if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+        return -1;
+    };
+    for (usize i = 0; i < out.size(); ++i) {
+        const i32 hi = nibble(hex[i * 2]);
+        const i32 lo = nibble(hex[i * 2 + 1]);
+        if (hi < 0 || lo < 0) return false;
+        out[i] = static_cast<byte>((hi << 4) | lo);
+    }
+    return true;
+}
+
+void write_schema(BinaryOutArchive& ar, const SchemaDesc& s) {
+    ar(s.type_id.hash);
+    ar.write_string(s.name);
+    ar(static_cast<u64>(s.size));
+    ar(static_cast<u64>(s.align));
+    ar(s.layout_hash);
+    ar(static_cast<u64>(s.fields.size()));
+    for (const FieldDesc& f : s.fields) {
+        ar.write_string(f.name);
+        ar(f.id.hash);
+        ar(static_cast<u64>(f.offset));
+        ar(static_cast<u64>(f.size));
+        ar(static_cast<u8>(f.kind));
+    }
+}
+
+[[nodiscard]] bool read_schema(BinaryInArchive& ar, SchemaDesc& s) {
+    u64 type_hash = 0;
+    u64 size = 0;
+    u64 align = 0;
+    u64 field_count = 0;
+    ar(type_hash);
+    if (!ar.read_string(s.name)) return false;
+    ar(size);
+    ar(align);
+    ar(s.layout_hash);
+    ar(field_count);
+    if (!ar.ok()) return false;
+
+    s.type_id = StrId{type_hash};
+    s.size = static_cast<usize>(size);
+    s.align = static_cast<usize>(align);
+    s.fields.clear();
+    s.fields.reserve(static_cast<usize>(field_count));
+    for (u64 i = 0; i < field_count; ++i) {
+        FieldDesc f{};
+        u64 fid = 0;
+        u64 foff = 0;
+        u64 fsize = 0;
+        u8 fkind = 0;
+        if (!ar.read_string(f.name)) return false;
+        ar(fid);
+        ar(foff);
+        ar(fsize);
+        ar(fkind);
+        if (!ar.ok()) return false;
+        f.id = StrId{fid};
+        f.offset = static_cast<usize>(foff);
+        f.size = static_cast<usize>(fsize);
+        f.kind = static_cast<FieldKind>(fkind);
+        s.fields.push_back(std::move(f));
+    }
+    return true;
+}
+
+} // namespace
+
+WorldSnapshotBinary save_world_binary(const entt::registry& registry, const DynamicPodStorage* dyn,
+                                      const ModSaveStore* mod_saves) {
+    BinaryOutArchive ar{};
+    ar(kSnapshotMagic);
+    ar(kSnapshotVersion);
+
+    entt::snapshot{registry}
+        .get<entt::entity>(ar)
+        .get<Transform>(ar)
+        .get<PrevTransform>(ar)
+        .get<WorldTransform>(ar)
+        .get<Teleported>(ar)
+        .get<Name>(ar)
+        .get<Parent>(ar)
+        .get<Children>(ar)
+        .get<PrefabRef>(ar);
+
+    // DynamicPodStorage pools
+    if (dyn != nullptr) {
+        auto comp_ids = dyn->component_ids();
+        std::sort(comp_ids.begin(), comp_ids.end());
+        ar(static_cast<u64>(comp_ids.size()));
+        for (const StrId cid : comp_ids) {
+            const SchemaDesc* s = dyn->schema(cid);
+            write_schema(ar, *s);
+            const auto ents = dyn->entities(cid);
+            ar(static_cast<u64>(ents.size()));
+            for (const entt::entity e : ents) {
+                ar(e);
+                const void* ptr = dyn->get(cid, e);
+                ar.write_bytes(ByteSpan{static_cast<const byte*>(ptr), s->size});
+            }
+        }
+    } else {
+        ar(u64{0});
+    }
+
+    // saves.mods[mod_id]
+    if (mod_saves != nullptr) {
+        std::vector<Str> keys;
+        keys.reserve(mod_saves->blobs.size());
+        for (const auto& [k, _] : mod_saves->blobs) keys.push_back(k);
+        std::sort(keys.begin(), keys.end());
+        ar(static_cast<u64>(keys.size()));
+        for (const Str& k : keys) {
+            ar.write_string(k);
+            const auto& blob = mod_saves->blobs.at(k);
+            ar.write_bytes(ByteSpan{blob.data(), blob.size()});
+        }
+    } else {
+        ar(u64{0});
+    }
+
+    return WorldSnapshotBinary{std::move(ar.buf)};
+}
+
+bool load_world_binary(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
+    BinaryInArchive ar{data};
+    u32 magic = 0;
+    u32 version = 0;
+    ar(magic);
+    ar(version);
+    if (!ar.ok() || magic != kSnapshotMagic || version != kSnapshotVersion) {
+        return false;
+    }
+
+    registry.clear();
+    entt::snapshot_loader{registry}
+        .get<entt::entity>(ar)
+        .get<Transform>(ar)
+        .get<PrevTransform>(ar)
+        .get<WorldTransform>(ar)
+        .get<Teleported>(ar)
+        .get<Name>(ar)
+        .get<Parent>(ar)
+        .get<Children>(ar)
+        .get<PrefabRef>(ar);
+
+    if (!ar.ok()) return false;
+
+    u64 pool_count = 0;
+    ar(pool_count);
+    if (!ar.ok()) return false;
+
+    if (dyn != nullptr) dyn->clear();
+    for (u64 p = 0; p < pool_count; ++p) {
+        SchemaDesc s{};
+        if (!read_schema(ar, s)) return false;
+        if (dyn != nullptr) {
+            (void)dyn->register_component(s);
+        }
+        u64 ent_count = 0;
+        ar(ent_count);
+        if (!ar.ok()) return false;
+        for (u64 i = 0; i < ent_count; ++i) {
+            entt::entity e = entt::null;
+            std::vector<byte> raw;
+            ar(e);
+            if (!ar.read_bytes(raw)) return false;
+            if (dyn != nullptr) {
+                (void)dyn->emplace(s.type_id, e, ByteSpan{raw.data(), raw.size()});
+            }
+        }
+    }
+
+    u64 mod_count = 0;
+    ar(mod_count);
+    if (!ar.ok()) return false;
+
+    if (mod_saves != nullptr) mod_saves->clear();
+    for (u64 m = 0; m < mod_count; ++m) {
+        Str mod_id;
+        std::vector<byte> blob;
+        if (!ar.read_string(mod_id) || !ar.read_bytes(blob)) return false;
+        if (mod_saves != nullptr) {
+            mod_saves->set(mod_id, ByteSpan{blob.data(), blob.size()});
+        }
+    }
+
+    return ar.ok();
+}
+
+Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn, const ModSaveStore* mod_saves) {
+    const WorldSnapshotBinary bin = save_world_binary(registry, dyn, mod_saves);
+    const auto* ent_storage = registry.storage<entt::entity>();
+    const usize ent_count = ent_storage != nullptr ? ent_storage->free_list() : 0u;
+    std::ostringstream oss;
+    oss << "{\"format\":\"open_world_snapshot\",\"version\":" << kSnapshotVersion
+        << ",\"entity_count\":" << ent_count << ",\"saves\":{\"mods\":{";
+
+    if (mod_saves != nullptr) {
+        std::vector<Str> keys;
+        keys.reserve(mod_saves->blobs.size());
+        for (const auto& [k, _] : mod_saves->blobs) keys.push_back(k);
+        std::sort(keys.begin(), keys.end());
+        for (usize i = 0; i < keys.size(); ++i) {
+            if (i > 0) oss << ',';
+            const auto& blob = mod_saves->blobs.at(keys[i]);
+            oss << '"' << keys[i] << "\":\"" << bytes_to_hex(ByteSpan{blob.data(), blob.size()}) << '"';
+        }
+    }
+
+    oss << "}},\"payload_hex\":\"" << bytes_to_hex(ByteSpan{bin.bytes.data(), bin.bytes.size()}) << "\"}";
+    return oss.str();
+}
+
+bool load_world_json(entt::registry& registry, StrView json, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
+    constexpr StrView kKey = "\"payload_hex\":\"";
+    const usize start = json.find(kKey);
+    if (start == StrView::npos) return false;
+    const usize hex_begin = start + kKey.size();
+    const usize hex_end = json.find('"', hex_begin);
+    if (hex_end == StrView::npos) return false;
+
+    std::vector<byte> raw;
+    if (!hex_to_bytes(json.substr(hex_begin, hex_end - hex_begin), raw)) {
+        return false;
+    }
+    return load_world_binary(registry, ByteSpan{raw.data(), raw.size()}, dyn, mod_saves);
+}
+
+bool clone_world(const SimWorld& src, SimWorld& dst) {
+    const WorldSnapshotBinary snap = save_world_binary(src.registry(), &src.dynamic_storage(), &src.mod_saves());
+    return load_world_binary(dst.registry(), ByteSpan{snap.bytes.data(), snap.bytes.size()}, &dst.dynamic_storage(),
+                             &dst.mod_saves());
+}
+
+} // namespace engine::sim

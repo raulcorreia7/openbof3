@@ -26,6 +26,7 @@ include(cmake/tomlplusplus.cmake)
 
 add_subdirectory(engine/foundation)
 add_subdirectory(engine/core)
+add_subdirectory(engine/sim)
 add_subdirectory(sdk)
 
 if(BUILD_TESTING)
