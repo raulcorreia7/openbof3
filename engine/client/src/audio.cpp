@@ -95,8 +95,8 @@ bool AudioEngine::set_listener(Vec3 position, Vec3 right_axis) noexcept {
     return cmd_ring_.push(cmd);
 }
 
-bool AudioEngine::attach_synth_node(const AudioSynthNodeV1& node) noexcept {
-    if (node.abi_version != ENGINE_AUDIO_SYNTH_ABI_VERSION || node.struct_size < sizeof(AudioSynthNodeV1) ||
+bool AudioEngine::attach_synth_node(const AudioSynthNode& node) noexcept {
+    if (node.abi_version != ENGINE_AUDIO_SYNTH_ABI_VERSION || node.struct_size < sizeof(AudioSynthNode) ||
         node.render_fn == nullptr) {
         return false;
     }
@@ -142,7 +142,7 @@ void AudioEngine::drain_commands_rt() noexcept {
             }
             case CmdKind::DetachSynth: {
                 has_synth_ = false;
-                active_synth_ = AudioSynthNodeV1{};
+                active_synth_ = AudioSynthNode{};
                 break;
             }
         }
@@ -209,7 +209,7 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
         }
     }
 
-    // 3. Mix custom C-ABI AudioSynthNodeV1 (uses pre-allocated synth_scratch_, zero heap allocs!).
+    // 3. Mix custom C-ABI AudioSynthNode (uses pre-allocated synth_scratch_, zero heap allocs!).
     if (has_synth_ && active_synth_.render_fn != nullptr) {
         const usize max_scratch_frames = synth_scratch_.size() / channels;
         u32 offset = 0;

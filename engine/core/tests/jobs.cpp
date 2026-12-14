@@ -110,7 +110,7 @@ void test_concurrent_scratch_and_interner_stress() {
     jobs.parallel_for(kTasks, 4, [&](u32 start, u32 end, u32) {
         for (u32 i = start; i < end; ++i) {
             ScratchGuard s1 = acquire_scratch();
-            const std::array<const IVirtualArena*, 1> conflicts{&s1.arena()};
+            const std::array<const VirtualArena*, 1> conflicts{&s1.arena()};
             ScratchGuard s2 = acquire_scratch(conflicts);
             if (&s1.arena() == &s2.arena()) {
                 failed.store(true, std::memory_order_relaxed);

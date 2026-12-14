@@ -151,33 +151,27 @@ struct TextId {
 
 static_assert(sizeof(TextId) == 8 && std::is_trivially_copyable_v<TextId>);
 
-// Process-wide string intern table contract (owned by libengine_core, backed by VirtualArena)
-class IStringInterner {
-public:
-    virtual ~IStringInterner() = default;
-    // Interns UTF-8 text into engine-owned permanent arena and returns its canonical StrId.
-    virtual StrId intern(StrView text) = 0;
-    // Reverse-resolves StrId for inspector, serialization, and logs; empty if unknown/stripped.
-    [[nodiscard]] virtual ZStrView resolve(StrId id) const noexcept = 0;
-};
-
-// Concrete thread-safe string interner backed by a contiguous VirtualArena (stable NUL-terminated storage).
-class StringInterner final : public IStringInterner {
+// Concrete thread-safe string interner backed by a contiguous VirtualArena (zero-vtable concrete type).
+class StringInterner {
 public:
     explicit StringInterner(usize reserve_bytes = usize{64} * 1024 * 1024);
-    ~StringInterner() override;
+    ~StringInterner();
 
     StringInterner(const StringInterner&) = delete;
     StringInterner& operator=(const StringInterner&) = delete;
 
-    StrId intern(StrView text) override;
-    [[nodiscard]] ZStrView resolve(StrId id) const noexcept override;
+    // Interns UTF-8 text into engine-owned permanent arena and returns its canonical StrId.
+    StrId intern(StrView text);
+    // Reverse-resolves StrId for inspector, serialization, and logs; empty if unknown/stripped.
+    [[nodiscard]] ZStrView resolve(StrId id) const noexcept;
     [[nodiscard]] usize count() const noexcept;
 
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remain a zero-vtable concrete type");
 
 // Process-wide singleton interner owned by libengine_core.
 [[nodiscard]] StringInterner& global_interner() noexcept;

@@ -22,7 +22,7 @@ void stats_tick_v2(void* reg_ptr, f64, void*) {
     }
 }
 
-bool game_on_load_v2(const EngineApiV1* api, bool) {
+bool game_on_load_v2(const EngineApi* api, bool) {
     bind_game_meta_context(api);
 
     SchemaDesc schema{};
@@ -38,13 +38,13 @@ bool game_on_load_v2(const EngineApiV1* api, bool) {
     return register_game_system(api, SimPhase::Sim, "stats_tick"_id, &stats_tick_v2);
 }
 
-void game_on_unload_v2(const EngineApiV1*, bool) {}
+void game_on_unload_v2(const EngineApi*, bool) {}
 
-void game_on_tick_v2(const EngineApiV1*, f64) {}
+void game_on_tick_v2(const EngineApi*, f64) {}
 
-const GameApiV1 kGameApiV2{
+const GameApi kGameApiV2{
     ENGINE_GAME_API_VERSION,
-    static_cast<u32>(sizeof(GameApiV1)),
+    static_cast<u32>(sizeof(GameApi)),
     "test_game_v2",
     &game_on_load_v2,
     &game_on_unload_v2,
@@ -57,7 +57,7 @@ extern "C" {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((visibility("default")))
 #endif
-const GameApiV1* engine_game_get_api(void) {
+const GameApi* engine_game_get_api(void) {
     return &kGameApiV2;
 }
 }

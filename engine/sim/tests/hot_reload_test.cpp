@@ -7,7 +7,7 @@
 #include <stdexcept>
 
 #if defined(ENGINE_STATIC_GAME)
-extern "C" const GameApiV1* engine_game_get_api(void);
+extern "C" const GameApi* engine_game_get_api(void);
 #endif
 
 namespace {

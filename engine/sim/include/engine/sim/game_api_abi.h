@@ -17,7 +17,7 @@ typedef void (*EngineGameSnapshotEmitFn)(void* out_ctx, uint64_t entity_bits, co
 typedef void (*EngineGameSnapshotFn)(void* registry, void* out_ctx, EngineGameSnapshotEmitFn emit);
 typedef void (*EngineGameRestoreFn)(void* registry, uint64_t entity_bits, const void* data, size_t size);
 
-typedef struct EngineApiV1 {
+typedef struct EngineApi {
     uint32_t abi_version;
     uint32_t struct_size;
     void* host;
@@ -35,18 +35,18 @@ typedef struct EngineApiV1 {
     bool (*register_system)(void* host, uint8_t phase, uint64_t system_id, EngineGameSystemFn fn, void* user_data,
                             int32_t priority);
     void (*track_connection)(void* host, void* scoped_conn_ptr);
-} EngineApiV1;
+} EngineApi;
 
-typedef struct GameApiV1 {
+typedef struct GameApi {
     uint32_t abi_version;
     uint32_t struct_size;
     const char* game_id;
-    bool (*on_load)(const EngineApiV1* api, bool is_reload);
-    void (*on_unload)(const EngineApiV1* api, bool is_reload);
-    void (*on_tick)(const EngineApiV1* api, double dt);
-} GameApiV1;
+    bool (*on_load)(const EngineApi* api, bool is_reload);
+    void (*on_unload)(const EngineApi* api, bool is_reload);
+    void (*on_tick)(const EngineApi* api, double dt);
+} GameApi;
 
-typedef const GameApiV1* (*EngineGameGetApiFn)(void);
+typedef const GameApi* (*EngineGameGetApiFn)(void);
 
 #ifdef __cplusplus
 }

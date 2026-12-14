@@ -1,7 +1,7 @@
 #pragma once
 
 // Lock-free 3D audio mixer, SPSC command ring buffer (zero RT-thread allocations/mutexes),
-// C-ABI AudioSynthNodeV1 custom DSP hook, WAV/FLAC/OGG decoding via miniaudio,
+// C-ABI AudioSynthNode custom DSP hook, WAV/FLAC/OGG decoding via miniaudio,
 // Google Highway SIMD mixing, and optional SDL_AudioStream output seam.
 
 #include <engine/core/strings.hpp>
@@ -22,13 +22,13 @@ extern "C" {
 typedef void (*AudioSynthRenderFn)(void* userdata, float* out_interleaved, uint32_t frames, uint32_t channels,
                                    uint32_t sample_rate);
 
-typedef struct AudioSynthNodeV1 {
+typedef struct AudioSynthNode {
     uint32_t abi_version;
     uint32_t struct_size;
     const char* node_id;
     void* userdata;
     AudioSynthRenderFn render_fn;
-} AudioSynthNodeV1;
+} AudioSynthNode;
 
 #ifdef __cplusplus
 }
@@ -100,7 +100,7 @@ public:
     // Game-thread API (pushes lock-free commands over SPSC ring; never blocks RT audio thread).
     [[nodiscard]] bool play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f, bool looping = false) noexcept;
     [[nodiscard]] bool set_listener(Vec3 position, Vec3 right_axis) noexcept;
-    [[nodiscard]] bool attach_synth_node(const AudioSynthNodeV1& node) noexcept;
+    [[nodiscard]] bool attach_synth_node(const AudioSynthNode& node) noexcept;
     [[nodiscard]] bool detach_synth_node() noexcept;
 
     // Real-time audio callback: ZERO heap allocations, ZERO mutexes, ZERO syscalls.
@@ -130,7 +130,7 @@ private:
         Vec3 right{1.0f, 0.0f, 0.0f};
         f32 gain = 1.0f;
         bool looping = false;
-        AudioSynthNodeV1 synth{};
+        AudioSynthNode synth{};
     };
 
     struct Voice {
@@ -152,7 +152,7 @@ private:
 
     Vec3 listener_pos_{0.0f};
     Vec3 listener_right_{1.0f, 0.0f, 0.0f};
-    AudioSynthNodeV1 active_synth_{};
+    AudioSynthNode active_synth_{};
     bool has_synth_ = false;
 
     std::atomic<u64> xrun_count_{0};

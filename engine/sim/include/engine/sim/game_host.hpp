@@ -22,7 +22,7 @@ namespace engine::sim {
 class GameHost {
 public:
     explicit GameHost(SimWorld& world, core::JobSystem* jobs = nullptr, core::AssetStore* assets = nullptr,
-                      core::IStringInterner* interner = nullptr, core::RngHub* rng = nullptr);
+                      core::StringInterner* interner = nullptr, core::RngHub* rng = nullptr);
     ~GameHost();
 
     GameHost(const GameHost&) = delete;
@@ -45,8 +45,8 @@ public:
     [[nodiscard]] bool is_static() const noexcept { return is_static_; }
     [[nodiscard]] u64 reload_generation() const noexcept { return reload_generation_; }
     [[nodiscard]] const Str& shadow_path() const noexcept { return shadow_path_; }
-    [[nodiscard]] const EngineApiV1& engine_api() const noexcept { return api_; }
-    [[nodiscard]] const GameApiV1* game_api() const noexcept { return game_api_; }
+    [[nodiscard]] const EngineApi& engine_api() const noexcept { return api_; }
+    [[nodiscard]] const GameApi* game_api() const noexcept { return game_api_; }
 
     // Linux dl_iterate_phdr verification that a shared library path is no longer mapped in this process.
     [[nodiscard]] static bool is_library_mapped(StrView path_substring) noexcept;
@@ -78,12 +78,12 @@ private:
     void cleanup_shadow_file() noexcept;
 
     SimWorld& world_;
-    EngineApiV1 api_{};
+    EngineApi api_{};
 
     void* dl_handle_ = nullptr;
     Str shadow_path_;
     u64 reload_generation_ = 0;
-    const GameApiV1* game_api_ = nullptr;
+    const GameApi* game_api_ = nullptr;
     bool is_static_ = false;
 
     std::vector<StrId> registered_systems_;
@@ -95,14 +95,14 @@ private:
 
 void bind_meta_ctx_locator(entt::meta_ctx* ctx) noexcept;
 
-inline void bind_game_meta_context(const EngineApiV1* api) noexcept {
+inline void bind_game_meta_context(const EngineApi* api) noexcept {
     if (api != nullptr && api->meta_ctx != nullptr) {
         bind_meta_ctx_locator(static_cast<entt::meta_ctx*>(api->meta_ctx));
     }
 }
 
 template <class GameT>
-[[nodiscard]] inline bool register_game_component(const EngineApiV1* api, StrId type_id, cstr name, SchemaDesc schema) {
+[[nodiscard]] inline bool register_game_component(const EngineApi* api, StrId type_id, cstr name, SchemaDesc schema) {
     static_assert(std::is_trivially_copyable_v<GameT>, "Game-owned hot-reloadable components must be trivially copyable PODs");
     if (api == nullptr || api->register_component == nullptr || api->meta_ctx == nullptr) return false;
 
@@ -142,14 +142,14 @@ template <class GameT>
                                    restore_thunk);
 }
 
-[[nodiscard]] inline bool register_game_system(const EngineApiV1* api, SimPhase phase, StrId system_id,
+[[nodiscard]] inline bool register_game_system(const EngineApi* api, SimPhase phase, StrId system_id,
                                                EngineGameSystemFn fn, void* user_data = nullptr,
                                                i32 priority = 0) noexcept {
     if (api == nullptr || api->register_system == nullptr || fn == nullptr) return false;
     return api->register_system(api->host, static_cast<u8>(phase), system_id.hash, fn, user_data, priority);
 }
 
-inline void track_game_connection(const EngineApiV1* api, entt::scoped_connection conn) noexcept {
+inline void track_game_connection(const EngineApi* api, entt::scoped_connection conn) noexcept {
     if (api != nullptr && api->track_connection != nullptr) {
         api->track_connection(api->host, &conn);
     }

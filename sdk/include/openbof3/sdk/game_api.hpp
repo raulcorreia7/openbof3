@@ -1,6 +1,6 @@
 #pragma once
 
-// OpenBOF3 C++23 typed helpers for game modules implementing GameApiV1.
+// OpenBOF3 C++23 typed helpers for game modules implementing GameApi.
 
 #include <engine/sim/game_host.hpp>
 #include <openbof3/sdk/ecs.hpp>
@@ -8,13 +8,13 @@
 
 namespace openbof3::sdk {
 
-using ::EngineApiV1;
+using ::EngineApi;
 using ::EngineGameGetApiFn;
 using ::EngineGameRestoreFn;
 using ::EngineGameSnapshotEmitFn;
 using ::EngineGameSnapshotFn;
 using ::EngineGameSystemFn;
-using ::GameApiV1;
+using ::GameApi;
 
 using engine::sim::bind_game_meta_context;
 using engine::sim::GameHost;

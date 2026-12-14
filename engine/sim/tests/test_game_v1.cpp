@@ -27,7 +27,7 @@ void stats_tick_v1(void* reg_ptr, f64, void*) {
     }
 }
 
-bool game_on_load_v1(const EngineApiV1* api, bool is_reload) {
+bool game_on_load_v1(const EngineApi* api, bool is_reload) {
     bind_game_meta_context(api);
 
     SchemaDesc schema{};
@@ -57,13 +57,13 @@ bool game_on_load_v1(const EngineApiV1* api, bool is_reload) {
     return true;
 }
 
-void game_on_unload_v1(const EngineApiV1*, bool) {}
+void game_on_unload_v1(const EngineApi*, bool) {}
 
-void game_on_tick_v1(const EngineApiV1*, f64) {}
+void game_on_tick_v1(const EngineApi*, f64) {}
 
-const GameApiV1 kGameApiV1{
+const GameApi kGameApi{
     ENGINE_GAME_API_VERSION,
-    static_cast<u32>(sizeof(GameApiV1)),
+    static_cast<u32>(sizeof(GameApi)),
     "test_game_v1",
     &game_on_load_v1,
     &game_on_unload_v1,
@@ -76,7 +76,7 @@ extern "C" {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((visibility("default")))
 #endif
-const GameApiV1* engine_game_get_api(void) {
-    return &kGameApiV1;
+const GameApi* engine_game_get_api(void) {
+    return &kGameApi;
 }
 }

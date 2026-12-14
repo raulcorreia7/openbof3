@@ -45,11 +45,11 @@ void bind_meta_ctx_locator(entt::meta_ctx* ctx) noexcept {
     }
 }
 
-GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* assets, core::IStringInterner* interner,
+GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* assets, core::StringInterner* interner,
                    core::RngHub* rng)
     : world_(world) {
     api_.abi_version = ENGINE_GAME_API_VERSION;
-    api_.struct_size = static_cast<u32>(sizeof(EngineApiV1));
+    api_.struct_size = static_cast<u32>(sizeof(EngineApi));
     api_.host = this;
     api_.world = &world_;
     api_.registry = &world_.registry();
@@ -284,8 +284,8 @@ bool GameHost::load_dynamic(StrView so_path, cstr entry_symbol) {
         return false;
     }
 
-    const GameApiV1* gapi = get_api();
-    if (gapi == nullptr || gapi->abi_version != ENGINE_GAME_API_VERSION || gapi->struct_size < sizeof(GameApiV1)) {
+    const GameApi* gapi = get_api();
+    if (gapi == nullptr || gapi->abi_version != ENGINE_GAME_API_VERSION || gapi->struct_size < sizeof(GameApi)) {
         ::dlclose(handle);
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
@@ -343,8 +343,8 @@ bool GameHost::reload_dynamic(StrView new_so_path, cstr entry_symbol) {
         return false;
     }
 
-    const GameApiV1* gapi = get_api();
-    if (gapi == nullptr || gapi->abi_version != ENGINE_GAME_API_VERSION || gapi->struct_size < sizeof(GameApiV1)) {
+    const GameApi* gapi = get_api();
+    if (gapi == nullptr || gapi->abi_version != ENGINE_GAME_API_VERSION || gapi->struct_size < sizeof(GameApi)) {
         ::dlclose(handle);
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
@@ -369,8 +369,8 @@ bool GameHost::load_static(EngineGameGetApiFn get_api_fn) {
     if (is_loaded()) unload();
     if (get_api_fn == nullptr) return false;
 
-    const GameApiV1* gapi = get_api_fn();
-    if (gapi == nullptr || gapi->abi_version != ENGINE_GAME_API_VERSION || gapi->struct_size < sizeof(GameApiV1)) {
+    const GameApi* gapi = get_api_fn();
+    if (gapi == nullptr || gapi->abi_version != ENGINE_GAME_API_VERSION || gapi->struct_size < sizeof(GameApi)) {
         return false;
     }
 

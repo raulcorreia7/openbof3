@@ -117,7 +117,7 @@ void test_scratch_conflict_avoidance() {
     check(a1 != nullptr, "scratch g1 alloc failed");
     a1[0] = 101u;
 
-    const std::array<const IVirtualArena*, 1> conflicts{&g1.arena()};
+    const std::array<const VirtualArena*, 1> conflicts{&g1.arena()};
     {
         ScratchGuard g2 = acquire_scratch(conflicts);
         check(&g2.arena() != &g1.arena(), "ScratchGuard aliased conflicted arena");
@@ -132,8 +132,8 @@ void test_scratch_conflict_avoidance() {
 
 void test_frame_and_area_arenas() {
     FrameArena frames{usize{2} * 1024 * 1024, usize{64} * 1024};
-    IVirtualArena* buf_a = &frames.current();
-    IVirtualArena* buf_b = &frames.previous();
+    VirtualArena* buf_a = &frames.current();
+    VirtualArena* buf_b = &frames.previous();
     check(buf_a != buf_b, "FrameArena current and previous must be distinct");
 
     auto* frame0_data = buf_a->alloc<u32>(8);

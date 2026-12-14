@@ -203,16 +203,22 @@ struct VirtualArenaConfig {
     MemTag tag = MemTag::General;
 };
 
-class IVirtualArena {
+// Concrete Tier-1 virtual-memory linear arena (zero-vtable concrete type).
+class VirtualArena {
 public:
-    virtual ~IVirtualArena() = default;
-    [[nodiscard]] virtual void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept = 0;
-    [[nodiscard]] virtual LinearArena::Mark mark() const noexcept = 0;
-    virtual void rewind(LinearArena::Mark saved) noexcept = 0;
-    virtual void reset(bool decommit_excess = false) noexcept = 0;
-    [[nodiscard]] virtual usize used() const noexcept = 0;
-    [[nodiscard]] virtual usize committed() const noexcept = 0;
-    [[nodiscard]] virtual usize reserved() const noexcept = 0;
+    explicit VirtualArena(VirtualArenaConfig config = {}) noexcept;
+    ~VirtualArena() noexcept;
+
+    VirtualArena(const VirtualArena&) = delete;
+    VirtualArena& operator=(const VirtualArena&) = delete;
+
+    VirtualArena(VirtualArena&& other) noexcept;
+    VirtualArena& operator=(VirtualArena&& other) noexcept;
+
+    [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept;
+    [[nodiscard]] LinearArena::Mark mark() const noexcept { return LinearArena::Mark{offset_}; }
+    void rewind(LinearArena::Mark saved) noexcept;
+    void reset(bool decommit_excess = false) noexcept;
 
     template <class T>
         requires std::is_trivially_destructible_v<T>
@@ -238,16 +244,35 @@ public:
         dst[text.size()] = '\0';
         return ZStrView{dst, text.size()};
     }
+
+    [[nodiscard]] usize used() const noexcept { return offset_; }
+    [[nodiscard]] usize committed() const noexcept { return committed_; }
+    [[nodiscard]] usize reserved() const noexcept { return reserved_; }
+    [[nodiscard]] usize high_water() const noexcept { return high_water_; }
+    [[nodiscard]] cstr debug_name() const noexcept { return debug_name_; }
+    [[nodiscard]] MemTag tag() const noexcept { return tag_; }
+
+private:
+    byte* base_ = nullptr;
+    usize reserved_ = 0;
+    usize committed_ = 0;
+    usize commit_granularity_ = usize{64} * 1024;
+    usize offset_ = 0;
+    usize high_water_ = 0;
+    cstr debug_name_ = "arena";
+    MemTag tag_ = MemTag::General;
 };
 
-// Connects any LinearArena or IVirtualArena to C++23 std::pmr containers (ArenaVec, ArenaStr, pmr maps).
+static_assert(!std::is_polymorphic_v<VirtualArena>, "VirtualArena must remain a zero-vtable concrete type");
+
+// Connects any LinearArena or VirtualArena to C++23 std::pmr containers (ArenaVec, ArenaStr, pmr maps).
 class ArenaMemoryResource final : public std::pmr::memory_resource {
 public:
     explicit ArenaMemoryResource(LinearArena& arena,
                                  std::pmr::memory_resource* overflow = std::pmr::null_memory_resource()) noexcept
         : linear_(&arena), virtual_(nullptr), overflow_(overflow) {}
 
-    explicit ArenaMemoryResource(IVirtualArena& arena,
+    explicit ArenaMemoryResource(VirtualArena& arena,
                                  std::pmr::memory_resource* overflow = std::pmr::null_memory_resource()) noexcept
         : linear_(nullptr), virtual_(&arena), overflow_(overflow) {}
 
@@ -270,52 +295,17 @@ protected:
 
 private:
     LinearArena* linear_;
-    IVirtualArena* virtual_;
+    VirtualArena* virtual_;
     std::pmr::memory_resource* overflow_;
 };
 
 template <class T>
 using ArenaVec = std::pmr::vector<T>;
 
-// Concrete Tier-1 virtual-memory linear arena.
-class VirtualArena final : public IVirtualArena {
-public:
-    explicit VirtualArena(VirtualArenaConfig config = {}) noexcept;
-    ~VirtualArena() noexcept override;
-
-    VirtualArena(const VirtualArena&) = delete;
-    VirtualArena& operator=(const VirtualArena&) = delete;
-
-    VirtualArena(VirtualArena&& other) noexcept;
-    VirtualArena& operator=(VirtualArena&& other) noexcept;
-
-    [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept override;
-    [[nodiscard]] LinearArena::Mark mark() const noexcept override { return LinearArena::Mark{offset_}; }
-    void rewind(LinearArena::Mark saved) noexcept override;
-    void reset(bool decommit_excess = false) noexcept override;
-
-    [[nodiscard]] usize used() const noexcept override { return offset_; }
-    [[nodiscard]] usize committed() const noexcept override { return committed_; }
-    [[nodiscard]] usize reserved() const noexcept override { return reserved_; }
-    [[nodiscard]] usize high_water() const noexcept { return high_water_; }
-    [[nodiscard]] cstr debug_name() const noexcept { return debug_name_; }
-    [[nodiscard]] MemTag tag() const noexcept { return tag_; }
-
-private:
-    byte* base_ = nullptr;
-    usize reserved_ = 0;
-    usize committed_ = 0;
-    usize commit_granularity_ = usize{64} * 1024;
-    usize offset_ = 0;
-    usize high_water_ = 0;
-    cstr debug_name_ = "arena";
-    MemTag tag_ = MemTag::General;
-};
-
 // Tier-2: Dual thread-local scratch arena guard (zero aliasing with caller-owned conflict arenas).
 class ScratchGuard {
 public:
-    explicit ScratchGuard(IVirtualArena& arena) noexcept : arena_(&arena), mark_(arena.mark()) {}
+    explicit ScratchGuard(VirtualArena& arena) noexcept : arena_(&arena), mark_(arena.mark()) {}
     ~ScratchGuard() noexcept {
         if (arena_ != nullptr) arena_->rewind(mark_);
     }
@@ -325,15 +315,15 @@ public:
     ScratchGuard(ScratchGuard&& other) noexcept
         : arena_(std::exchange(other.arena_, nullptr)), mark_(other.mark_) {}
 
-    [[nodiscard]] IVirtualArena& arena() noexcept { return *arena_; }
+    [[nodiscard]] VirtualArena& arena() noexcept { return *arena_; }
 
 private:
-    IVirtualArena* arena_;
+    VirtualArena* arena_;
     LinearArena::Mark mark_;
 };
 
 // Acquires a thread-local scratch arena guaranteed not to alias any arena in `conflicts`.
-[[nodiscard]] ScratchGuard acquire_scratch(Span<const IVirtualArena*> conflicts = {}) noexcept;
+[[nodiscard]] ScratchGuard acquire_scratch(Span<const VirtualArena*> conflicts = {}) noexcept;
 
 // Tier-3: Double-buffered ping-pong frame arena (A/B).
 class FrameArena {
@@ -344,10 +334,10 @@ public:
     FrameArena(const FrameArena&) = delete;
     FrameArena& operator=(const FrameArena&) = delete;
 
-    [[nodiscard]] IVirtualArena& current() noexcept { return buffers_[active_]; }
-    [[nodiscard]] const IVirtualArena& current() const noexcept { return buffers_[active_]; }
-    [[nodiscard]] IVirtualArena& previous() noexcept { return buffers_[1 - active_]; }
-    [[nodiscard]] const IVirtualArena& previous() const noexcept { return buffers_[1 - active_]; }
+    [[nodiscard]] VirtualArena& current() noexcept { return buffers_[active_]; }
+    [[nodiscard]] const VirtualArena& current() const noexcept { return buffers_[active_]; }
+    [[nodiscard]] VirtualArena& previous() noexcept { return buffers_[1 - active_]; }
+    [[nodiscard]] const VirtualArena& previous() const noexcept { return buffers_[1 - active_]; }
 
     void swap(bool decommit_excess = false) noexcept;
 
@@ -360,7 +350,7 @@ private:
 };
 
 [[nodiscard]] FrameArena& global_frame_arena() noexcept;
-[[nodiscard]] IVirtualArena& current_frame_arena() noexcept;
+[[nodiscard]] VirtualArena& current_frame_arena() noexcept;
 
 // Tier-4a: Scoped resettable area arena.
 class AreaArena {

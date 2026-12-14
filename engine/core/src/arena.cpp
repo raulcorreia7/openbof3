@@ -139,16 +139,16 @@ void VirtualArena::reset(bool decommit_excess) noexcept {
     }
 }
 
-ScratchGuard acquire_scratch(Span<const IVirtualArena*> conflicts) noexcept {
+ScratchGuard acquire_scratch(Span<const VirtualArena*> conflicts) noexcept {
     thread_local std::array<VirtualArena, 2> tls_scratch{
         VirtualArena{VirtualArenaConfig{usize{64} * 1024 * 1024, usize{64} * 1024, "scratch_0", MemTag::Scratch}},
         VirtualArena{VirtualArenaConfig{usize{64} * 1024 * 1024, usize{64} * 1024, "scratch_1", MemTag::Scratch}},
     };
 
     for (VirtualArena& candidate : tls_scratch) {
-        const IVirtualArena* ptr = &candidate;
+        const VirtualArena* ptr = &candidate;
         bool has_conflict = false;
-        for (const IVirtualArena* conflict : conflicts) {
+        for (const VirtualArena* conflict : conflicts) {
             if (conflict == ptr) {
                 has_conflict = true;
                 break;
@@ -179,7 +179,7 @@ FrameArena& global_frame_arena() noexcept {
     return instance;
 }
 
-IVirtualArena& current_frame_arena() noexcept {
+VirtualArena& current_frame_arena() noexcept {
     return global_frame_arena().current();
 }
 

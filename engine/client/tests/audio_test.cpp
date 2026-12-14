@@ -107,9 +107,9 @@ void test_wav_decode_and_10s_lock_free_mix() {
     // 2. Render 10 seconds of 48 kHz stereo audio (480,000 frames) with concurrent game-thread SPSC commands
     AudioEngine engine{48000, 2, 128, 512};
     SineSynthState synth_state{};
-    AudioSynthNodeV1 synth{};
+    AudioSynthNode synth{};
     synth.abi_version = ENGINE_AUDIO_SYNTH_ABI_VERSION;
-    synth.struct_size = static_cast<u32>(sizeof(AudioSynthNodeV1));
+    synth.struct_size = static_cast<u32>(sizeof(AudioSynthNode));
     synth.node_id = "test_sine_synth";
     synth.userdata = &synth_state;
     synth.render_fn = &sine_synth_render;

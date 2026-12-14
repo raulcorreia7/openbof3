@@ -1,6 +1,6 @@
 #pragma once
 
-// Public OpenBOF3 SDK UI (Flexbox + HarfBuzz/FreeType shaping + DebugHud) and Audio (AudioSynthNodeV1) surface.
+// Public OpenBOF3 SDK UI (Flexbox + HarfBuzz/FreeType shaping + DebugHud) and Audio (AudioSynthNode) surface.
 
 #include <engine/client/audio.hpp>
 #include <engine/client/ui.hpp>
@@ -8,7 +8,7 @@
 
 namespace openbof3::sdk {
 
-using ::AudioSynthNodeV1;
+using ::AudioSynthNode;
 using ::AudioSynthRenderFn;
 
 using engine::client::AudioClip;
