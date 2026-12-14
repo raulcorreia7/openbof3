@@ -5,6 +5,7 @@ add_library(bof3_slice STATIC
 	src/scenario_dialogue_menus.cpp
 	src/battle_engine.cpp
 	src/minigames_presentation.cpp
+	src/enhanced_services.cpp
 )
 add_library(bof3::slice ALIAS bof3_slice)
 target_compile_features(bof3_slice PUBLIC cxx_std_23)
@@ -18,10 +19,12 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/scenario_dialogue_menus.hpp
 		include/bof3/battle_engine.hpp
 		include/bof3/minigames_presentation.hpp
+		include/bof3/enhanced_services.hpp
 )
 target_link_libraries(bof3_slice
 	PUBLIC
 		openbof3::sdk_api
+		openbof3::sdk_pack
 	PRIVATE
 		openbof3::warnings
 )
@@ -85,4 +88,8 @@ if(BUILD_TESTING)
 			openbof3::warnings
 	)
 	add_test(NAME bof3_battle_minigames_campaign_parity COMMAND bof3_battle_minigames_campaign_parity_test)
+
+	add_executable(bof3_enhanced_parity_test tests/enhanced_parity_test.cpp)
+	target_link_libraries(bof3_enhanced_parity_test PRIVATE bof3::slice openbof3::warnings)
+	add_test(NAME bof3_enhanced_parity COMMAND bof3_enhanced_parity_test)
 endif()

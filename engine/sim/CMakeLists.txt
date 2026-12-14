@@ -1,3 +1,6 @@
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(OPENBOF3_LZ4 REQUIRED IMPORTED_TARGET liblz4)
+
 add_library(engine_sim SHARED
 	src/world.cpp
 	src/hierarchy.cpp
@@ -12,6 +15,7 @@ add_library(engine_sim SHARED
 	src/luau_ecs_bridge.cpp
 	src/luau_dts_emitter.cpp
 	src/physics.cpp
+	src/rewind.cpp
 )
 add_library(engine::sim ALIAS engine_sim)
 target_compile_features(engine_sim PUBLIC cxx_std_23)
@@ -32,6 +36,7 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/game_host.hpp
 		include/engine/sim/luau_host.hpp
 		include/engine/sim/physics.hpp
+		include/engine/sim/rewind.hpp
 )
 target_compile_definitions(engine_sim
 	PUBLIC
@@ -53,6 +58,7 @@ target_link_libraries(engine_sim
 		Luau::Compiler
 		Luau::VM
 		Luau::Ast
+		PkgConfig::OPENBOF3_LZ4
 		${CMAKE_DL_LIBS}
 )
 
