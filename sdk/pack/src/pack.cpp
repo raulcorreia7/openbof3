@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <set>
+#include <sstream>
 #include <unordered_map>
 
 namespace openbof3::sdk {
@@ -169,16 +170,22 @@ Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text) {
     auto ver = parse_semver(*ver_str, "version");
     if (!ver) return std::unexpected(ver.error());
 
-    const auto sdk_ver_str = (*section)["sdk_api_version"].value<StrView>();
+    auto sdk_ver_str = (*section)["sdk_api_version"].value<StrView>();
     if (!sdk_ver_str) {
-        return std::unexpected(PackError{"pack manifest missing required 'sdk_api_version'"});
+        sdk_ver_str = (*section)["requires_sdk"].value<StrView>();
+    }
+    if (!sdk_ver_str) {
+        return std::unexpected(PackError{"pack manifest missing required 'sdk_api_version' / 'requires_sdk'"});
     }
     auto sdk_ver = parse_semver(*sdk_ver_str, "sdk_api_version");
     if (!sdk_ver) return std::unexpected(sdk_ver.error());
 
-    const auto kind_str = (*section)["kind"].value<StrView>();
+    auto kind_str = (*section)["kind"].value<StrView>();
     if (!kind_str) {
-        return std::unexpected(PackError{"pack manifest missing required 'kind'"});
+        kind_str = (*section)["type"].value<StrView>();
+    }
+    if (!kind_str) {
+        return std::unexpected(PackError{"pack manifest missing required 'kind' / 'type'"});
     }
     auto kind = parse_pack_kind(*kind_str);
     if (!kind) return std::unexpected(kind.error());
@@ -255,11 +262,33 @@ resolve_pack_load_order(Span<const PackManifest> packs, foundation::io::version 
     auto planned = foundation::io::plan_packages(packages);
     if (!planned) {
         const auto& prob = planned.error();
+        const PackProblemKind kind = map_package_problem_kind(prob.what);
+        Str detail = "pack resolution error";
+        switch (kind) {
+        case PackProblemKind::Conflict:
+            detail = "pack '" + prob.package + "' conflicts with '" + prob.other + "'";
+            break;
+        case PackProblemKind::MissingDependency:
+            detail = "pack '" + prob.package + "' missing dependency '" + prob.other + "'";
+            break;
+        case PackProblemKind::VersionTooOld:
+            detail = "pack '" + prob.package + "' requires newer version of '" + prob.other + "'";
+            break;
+        case PackProblemKind::Cycle:
+            detail = "dependency cycle involving '" + prob.package + "'";
+            break;
+        case PackProblemKind::DuplicateId:
+            detail = "duplicate pack id '" + prob.package + "'";
+            break;
+        case PackProblemKind::IncompatibleSdkApi:
+            detail = "pack '" + prob.package + "' requires incompatible sdk_api_version";
+            break;
+        }
         return std::unexpected(PackProblem{
-            map_package_problem_kind(prob.what),
+            kind,
             prob.package,
             prob.other,
-            {},
+            std::move(detail),
         });
     }
 
@@ -274,6 +303,38 @@ resolve_pack_load_order(Span<const PackManifest> packs, foundation::io::version 
     }
     plan.replaced_ids.assign(dropped_replaced.begin(), dropped_replaced.end());
     return plan;
+}
+
+namespace {
+
+void merge_toml_table_into(toml::table& dst, const toml::table& src) {
+    for (const auto& [k, v] : src) {
+        if (const toml::table* src_tbl = v.as_table()) {
+            if (toml::node* existing = dst.get(k); existing != nullptr && existing->is_table()) {
+                merge_toml_table_into(*existing->as_table(), *src_tbl);
+                continue;
+            }
+        }
+        dst.insert_or_assign(k, v);
+    }
+}
+
+} // namespace
+
+Expected<Str, PackError> deep_merge_toml_layers(Span<const StrView> toml_layers) {
+    toml::table merged;
+    for (StrView layer : toml_layers) {
+        if (layer.empty()) continue;
+        try {
+            toml::table parsed = toml::parse(layer);
+            merge_toml_table_into(merged, parsed);
+        } catch (const toml::parse_error& err) {
+            return std::unexpected(PackError{Str(err.description())});
+        }
+    }
+    std::ostringstream oss;
+    oss << merged;
+    return oss.str();
 }
 
 } // namespace openbof3::sdk

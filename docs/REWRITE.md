@@ -1,6 +1,6 @@
 # OpenBOF3 Master Full-Rewrite Checklist (`REWRITE.md`)
 
-**Total Parity Progress: 0 / 974 leaves done (0 / 50 families complete)**
+**Total Parity Progress: 34 / 974 leaves done (2 / 50 families complete)**
 
 Mechanically generated from `/home/rcorreia/projects/bof3/decomp/src/` by `plans/openbof3/validation/generate_rewrite_checklist.py`.
 Full leaf-by-leaf table: [`REWRITE_LEAVES.md`](REWRITE_LEAVES.md) (canonical machine state: [`rewrite_leaves.json`](rewrite_leaves.json)).
@@ -25,8 +25,8 @@ Full leaf-by-leaf table: [`REWRITE_LEAVES.md`](REWRITE_LEAVES.md) (canonical mac
 
 | Family | System / Mechanic | Leaves Done / Total | Closure Mode | OpenBOF3 Design | Data Source | Parity Test |
 | --- | --- | :---: | --- | --- | --- | --- |
-| [`RW-07`](REWRITE_LEAVES.md#rw-07) | Disc/EMI archive streaming & LZ77 decompression | **0 / 19** | Individual | Optional `games/bof3/legacy/` async `FormatAdapter`s on `AsyncVfs` | User's read-only `BOF3_DISC` (`.cue`/`.bin`) | `games_bof3_legacy_test` |
-| [`RW-08`](REWRITE_LEAVES.md#rw-08) | Area maps, cell meshes, textures & palettes adapter | **0 / 15** | Bulk Enumerating | `sdk/content` adapters -> cooked neutral engine mesh/texture assets | Cooked on-demand from `BOF3_DISC` into disk cache | `games_bof3_legacy_test` |
+| [`RW-07`](REWRITE_LEAVES.md#rw-07) | Disc/EMI archive streaming & LZ77 decompression | **19 / 19 (Done)** | Individual | Optional `games/bof3/legacy/` async `FormatAdapter`s on `AsyncVfs` | User's read-only `BOF3_DISC` (`.cue`/`.bin`) | `games_bof3_legacy_test` |
+| [`RW-08`](REWRITE_LEAVES.md#rw-08) | Area maps, cell meshes, textures & palettes adapter | **15 / 15 (Done)** | Bulk Enumerating | `sdk/content` adapters -> cooked neutral engine mesh/texture assets | Cooked on-demand from `BOF3_DISC` into disk cache | `games_bof3_legacy_test` |
 | [`RW-09`](REWRITE_LEAVES.md#rw-09) | Retail tables (items, abilities, enemies, shops, encounters) adapter | **0 / 20** | Bulk Enumerating | `RetailTableAdapter` -> `PrototypeDb` (Stage 1 Luau-patchable, uncapped IDs) | Cooked from `BOF3_DISC` (`SLUS`/`EMI`) | `bof3_tables_parity_test` |
 | [`RW-10`](REWRITE_LEAVES.md#rw-10) | Retail script bytecode -> ScenarioIR / Luau lowerer | **0 / 1** | Bulk Enumerating | `RetailScriptLowerer` in `games/bof3/legacy/` emitting ScenarioIR/Luau | Cooked from `BOF3_DISC` area EMIs | `bof3_script_lowerer_parity_test` |
 ## 3. Field, Areas, 3D/Cell Collision, Camera & Field Actions

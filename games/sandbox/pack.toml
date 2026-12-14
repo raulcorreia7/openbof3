@@ -1,0 +1,6 @@
+[pack]
+id = "sandbox.tc"
+version = "0.1.0"
+requires_sdk = "1.0.0"
+type = "total_conversion"
+title = "Horizon Rover Sandbox"

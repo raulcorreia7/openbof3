@@ -1,0 +1,93 @@
+#pragma once
+
+// Optional Breath of Fire III retail adapter plugin (libbof3_legacy.so).
+// Strictly optional: games/bof3/ and games/sandbox/ link ZERO sdk_content_retail or libbof3_legacy.
+
+#include <engine/client/audio.hpp>
+#include <engine/core/asset_store.hpp>
+#include <engine/core/jobs.hpp>
+#include <engine/core/strings.hpp>
+#include <engine/core/types.hpp>
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace bof3::legacy {
+
+using namespace engine::types;
+using namespace engine::core::literals;
+using engine::core::Str;
+using engine::core::StrId;
+using engine::core::StrView;
+
+inline constexpr StrId kFormatBof3Emi = "bof3.emi"_id;
+inline constexpr StrId kFormatBof3AreaMap = "bof3.area_map"_id;
+inline constexpr StrId kFormatBof3Cells = "bof3.cells"_id;
+inline constexpr StrId kFormatBof3Texture = "bof3.texture"_id;
+inline constexpr StrId kFormatBof3Sprite = "bof3.sprite"_id;
+inline constexpr StrId kFormatBof3Table = "bof3.table"_id;
+inline constexpr StrId kFormatBof3Text = "bof3.text"_id;
+inline constexpr StrId kFormatBof3Script = "bof3.script"_id;
+inline constexpr StrId kFormatBof3Vab = "bof3.vab"_id;
+inline constexpr StrId kFormatBof3Sep = "bof3.sep"_id;
+inline constexpr StrId kFormatBof3Xa = "bof3.xa"_id;
+
+struct DiscFileEntry {
+    Str path;       // normalized lowercase path, e.g. "bin/area001.emi"
+    u32 lba = 0;    // ISO-9660 starting sector
+    u32 size = 0;   // byte size
+};
+
+// Direct concrete read-only PS1 MODE2/2352 .cue/.bin ISO-9660 reader.
+class DiscCueReader {
+public:
+    DiscCueReader() = default;
+
+    [[nodiscard]] Expected<void, Str> open(StrView cue_path);
+    [[nodiscard]] bool is_open() const noexcept { return !bin_path_.empty(); }
+
+    [[nodiscard]] std::vector<DiscFileEntry> list_files(StrView suffix_filter = {}) const;
+    [[nodiscard]] Opt<DiscFileEntry> find_file(StrView normalized_path) const;
+    [[nodiscard]] Expected<std::vector<byte>, Str> read_file(StrView normalized_path) const;
+
+    void read_file_async(StrView normalized_path, engine::core::JobSystem& jobs,
+                         std::function<void(Expected<std::vector<byte>, Str>)> on_done) const;
+
+private:
+    std::filesystem::path bin_path_;
+    std::vector<DiscFileEntry> entries_;
+};
+
+struct CookedAreaSummary {
+    Str emi_path;
+    usize emi_entry_count = 0;
+    u32 map_width = 0;
+    u32 map_height = 0;
+    usize tile_count = 0;
+    usize cell_count = 0;
+    bool has_area_map = false;
+    bool from_disk_cache = false;
+};
+
+struct SpuSynthState {
+    f64 phase = 0.0;
+    f64 freq_hz = 220.0;
+    f32 gain = 0.25f;
+    u64 rendered_frames = 0;
+};
+
+// Registers all 11 optional retail FormatAdapters into engine::core::FormatAdapterRegistry.
+void register_retail_format_adapters(engine::core::FormatAdapterRegistry& registry);
+
+// Streams a retail area .EMI asynchronously from a read-only DiscCueReader on JobSystem worker threads,
+// decodes its EMI entries + AreaMap, and caches neutral metadata to `cache_dir` when non-empty.
+[[nodiscard]] Expected<CookedAreaSummary, Str>
+stream_and_cook_area_async(const DiscCueReader& disc, StrView emi_path, engine::core::JobSystem& jobs,
+                           StrView cache_dir = {});
+
+// Builds an AudioSynthNode C-ABI custom synth hook for SPU ADPCM/voice playback.
+[[nodiscard]] AudioSynthNode make_spu_synth_node(SpuSynthState* state) noexcept;
+
+} // namespace bof3::legacy

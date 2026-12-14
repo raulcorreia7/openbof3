@@ -65,4 +65,7 @@ struct PackPlan {
 [[nodiscard]] Expected<PackPlan, PackProblem>
 resolve_pack_load_order(Span<const PackManifest> packs, foundation::io::version current_sdk_version);
 
+// Key-level deep merge for TOML data/ and locales/ layers (higher-index layers patch keys without clobbering siblings).
+[[nodiscard]] Expected<Str, PackError> deep_merge_toml_layers(Span<const StrView> toml_layers);
+
 } // namespace openbof3::sdk

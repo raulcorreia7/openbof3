@@ -61,9 +61,13 @@ public:
     AsyncVfs(const AsyncVfs&) = delete;
     AsyncVfs& operator=(const AsyncVfs&) = delete;
 
-    foundation::io::vfs::mount_id add_mount(std::shared_ptr<const foundation::io::mount> provider, i32 priority);
+    foundation::io::vfs::mount_id add_mount(std::shared_ptr<const foundation::io::mount> provider, i32 priority,
+                                            Str pack_id = {});
     foundation::io::vfs::mount_id add_mount(std::shared_ptr<const foundation::io::mount> provider);
     bool remove_mount(foundation::io::vfs::mount_id id);
+
+    // Deterministic VFS provenance: returns the winning pack_id for `virtual_path` (highest priority first).
+    [[nodiscard]] Opt<Str> resolve_provenance(StrView virtual_path) const;
 
     [[nodiscard]] foundation::io::vfs snapshot() const;
 
@@ -80,9 +84,19 @@ public:
 private:
     void finish_job() noexcept;
 
+    struct MountRecord {
+        foundation::io::vfs::mount_id id{};
+        i32 priority = 0;
+        u64 seq = 0;
+        Str pack_id;
+        std::shared_ptr<const foundation::io::mount> provider;
+    };
+
     JobSystem& jobs_;
     mutable std::shared_mutex vfs_mtx_;
     foundation::io::vfs vfs_;
+    std::vector<MountRecord> mounts_;
+    u64 next_seq_ = 1;
 
     mutable std::mutex flight_mtx_;
     std::condition_variable flight_cv_;

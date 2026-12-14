@@ -42,7 +42,9 @@ add_library(content_retail STATIC
 	src/retail/texture.cpp
 )
 add_library(content::retail ALIAS content_retail)
+add_library(openbof3::sdk_content_retail ALIAS content_retail)
 target_compile_features(content_retail PUBLIC cxx_std_23)
+target_compile_options(content_retail PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(content_retail PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
@@ -78,7 +80,9 @@ add_library(content_localization STATIC
 	src/localization/registry.cpp
 )
 add_library(content::localization ALIAS content_localization)
+add_library(openbof3::sdk_content_localization ALIAS content_localization)
 target_compile_features(content_localization PUBLIC cxx_std_23)
+target_compile_options(content_localization PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(content_localization PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
@@ -99,4 +103,43 @@ if(TARGET foundation::io)
 			include/content/retail/mounted.hpp
 	)
 	target_link_libraries(content_mounted PUBLIC content::retail foundation::io)
+	target_compile_options(content_mounted PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
+endif()
+
+if(BUILD_TESTING)
+	set(OPENBOF3_CONTENT_SYNTHETIC_TESTS
+		emi
+		area
+		cells
+		texture
+		sprite
+		vab
+		sep
+		xa
+		script
+		registry
+	)
+	foreach(test_name IN LISTS OPENBOF3_CONTENT_SYNTHETIC_TESTS)
+		add_executable(sdk_content_${test_name}_test tests/retail/${test_name}.cpp)
+		target_include_directories(sdk_content_${test_name}_test PRIVATE tests)
+		target_link_libraries(sdk_content_${test_name}_test PRIVATE content::retail content::localization)
+		add_test(NAME sdk_content_${test_name} COMMAND sdk_content_${test_name}_test)
+	endforeach()
+
+	if(TARGET content::mounted)
+		add_executable(sdk_content_mounted_test tests/retail/mounted.cpp)
+		target_include_directories(sdk_content_mounted_test PRIVATE tests)
+		target_link_libraries(sdk_content_mounted_test PRIVATE content::mounted)
+		add_test(NAME sdk_content_mounted COMMAND sdk_content_mounted_test)
+	endif()
+
+	add_executable(sdk_content_localization_font_test tests/localization/font.cpp)
+	target_include_directories(sdk_content_localization_font_test PRIVATE tests)
+	target_link_libraries(sdk_content_localization_font_test PRIVATE content::localization)
+	add_test(NAME sdk_content_localization_font COMMAND sdk_content_localization_font_test)
+
+	add_executable(sdk_content_localization_text_test tests/localization/text.cpp)
+	target_include_directories(sdk_content_localization_text_test PRIVATE tests)
+	target_link_libraries(sdk_content_localization_text_test PRIVATE content::localization)
+	add_test(NAME sdk_content_localization_text COMMAND sdk_content_localization_text_test)
 endif()

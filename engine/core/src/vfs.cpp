@@ -90,19 +90,39 @@ AsyncVfs::~AsyncVfs() {
     wait_all();
 }
 
-foundation::io::vfs::mount_id AsyncVfs::add_mount(std::shared_ptr<const foundation::io::mount> provider, i32 priority) {
+foundation::io::vfs::mount_id AsyncVfs::add_mount(std::shared_ptr<const foundation::io::mount> provider, i32 priority,
+                                                  Str pack_id) {
     std::unique_lock lock(vfs_mtx_);
-    return vfs_.add(std::move(provider), priority);
+    auto id = vfs_.add(provider, priority);
+    mounts_.push_back(MountRecord{id, priority, next_seq_++, std::move(pack_id), std::move(provider)});
+    return id;
 }
 
 foundation::io::vfs::mount_id AsyncVfs::add_mount(std::shared_ptr<const foundation::io::mount> provider) {
-    std::unique_lock lock(vfs_mtx_);
-    return vfs_.add(std::move(provider));
+    return add_mount(std::move(provider), 0, {});
 }
 
 bool AsyncVfs::remove_mount(foundation::io::vfs::mount_id id) {
     std::unique_lock lock(vfs_mtx_);
+    std::erase_if(mounts_, [&](const MountRecord& rec) { return rec.id == id; });
     return vfs_.remove(id);
+}
+
+Opt<Str> AsyncVfs::resolve_provenance(StrView virtual_path) const {
+    std::shared_lock lock(vfs_mtx_);
+    std::vector<const MountRecord*> ordered;
+    ordered.reserve(mounts_.size());
+    for (const auto& rec : mounts_) ordered.push_back(&rec);
+    std::sort(ordered.begin(), ordered.end(), [](const MountRecord* a, const MountRecord* b) {
+        if (a->priority != b->priority) return a->priority > b->priority;
+        return a->seq > b->seq;
+    });
+    for (const MountRecord* rec : ordered) {
+        if (rec->provider && rec->provider->open(virtual_path).has_value()) {
+            return rec->pack_id;
+        }
+    }
+    return std::nullopt;
 }
 
 foundation::io::vfs AsyncVfs::snapshot() const {

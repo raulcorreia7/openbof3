@@ -13,7 +13,15 @@ target_sources(openbof3_sdk_api INTERFACE
 		include/openbof3/sdk/render.hpp
 		include/openbof3/sdk/ui.hpp
 )
-target_link_libraries(openbof3_sdk_api INTERFACE engine::client engine::rhi engine::sim engine::core foundation::base)
+target_link_libraries(openbof3_sdk_api INTERFACE engine::rhi engine::sim engine::core foundation::base)
+
+add_library(openbof3_sdk_client INTERFACE)
+add_library(openbof3::sdk_client ALIAS openbof3_sdk_client)
+target_link_libraries(openbof3_sdk_client INTERFACE openbof3::sdk_api engine::client)
 
 add_subdirectory(pack)
 add_subdirectory(content)
+
+add_library(openbof3_sdk INTERFACE)
+add_library(openbof3::sdk ALIAS openbof3_sdk)
+target_link_libraries(openbof3_sdk INTERFACE openbof3::sdk_api openbof3::sdk_pack)
