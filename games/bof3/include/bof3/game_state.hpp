@@ -1,0 +1,167 @@
+#pragma once
+
+// Zero-limits Breath of Fire III playable slice components, RulePipelines, and free functions.
+// Links ZERO sdk_content_retail and ZERO libbof3_legacy.so.
+// Classic console caps (3 party, 999 stats, Lv 99, 6 gear slots, 99 stack, 9,999,999 zenny)
+// live exclusively in opt-in games/bof3/packs/vanilla_caps/.
+
+#include <engine/core/strings.hpp>
+#include <engine/core/types.hpp>
+#include <engine/sim/luau_host.hpp>
+#include <engine/sim/world.hpp>
+
+#include <ankerl/unordered_dense.h>
+#include <vector>
+
+namespace bof3 {
+
+using namespace engine::types;
+using namespace engine::core::literals;
+using engine::core::Str;
+using engine::core::StrId;
+using engine::core::StrView;
+
+inline constexpr StrId kPipeDamageFormula = "bof3.damage_formula"_id;
+inline constexpr StrId kPipeShopPrice = "bof3.shop_price"_id;
+inline constexpr StrId kPipeShopStock = "bof3.shop_stock"_id;
+inline constexpr StrId kPipeTurnOrder = "bof3.turn_order"_id;
+
+// Hot-reloadable POD component owned by libbof3_game.so across dlclose().
+struct FieldTravelState {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 z = 0.0f;
+    f32 vx = 1.5f;
+    f32 vz = 0.75f;
+    u32 steps = 0;
+    u32 area_hash = 0;
+    i64 zenny = 0;
+    i64 hero_hp = 0;
+};
+
+static_assert(std::is_trivially_copyable_v<FieldTravelState>);
+
+struct EquipmentSlot {
+    StrId slot_id;
+    u64 item_proto_id = 0;
+};
+
+// Uncapped character stats (int64_t stats, uint32_t level, dynamic equipment slots).
+struct ActorStats {
+    i64 hp = 100;
+    i64 max_hp = 100;
+    i64 ap = 20;
+    i64 max_ap = 20;
+    i64 pwr = 25;
+    i64 def = 15;
+    i64 agl = 18;
+    i64 intel = 14;
+    u32 level = 1;
+    std::vector<EquipmentSlot> equipment;
+};
+
+// Uncapped party roster (std::vector of EnTT entities; zero 3-member hard cap).
+struct Party {
+    std::vector<entt::entity> members;
+};
+
+// Uncapped inventory (uint64_t proto IDs -> int64_t quantities, int64_t zenny).
+struct Inventory {
+    ankerl::unordered_dense::map<u64, i64> items;
+    i64 zenny = 0;
+};
+
+struct ShopEntry {
+    u64 proto_id = 0;
+    i64 base_price = 0;
+    i64 stock = 0;
+};
+
+struct ShopStock {
+    StrId shop_id;
+    std::vector<ShopEntry> entries;
+};
+
+struct AreaState {
+    Str area_id;
+    u32 width = 16;
+    u32 height = 16;
+    Vec3 player_pos{2.0f, 1.0f, 2.0f};
+};
+
+struct BattleCombatant {
+    entt::entity entity = entt::null;
+    bool is_enemy = false;
+    i64 hp = 100;
+    i64 max_hp = 100;
+    i64 pwr = 25;
+    i64 def = 10;
+    i64 agl = 15;
+};
+
+struct BattleState {
+    std::vector<BattleCombatant> combatants;
+    u32 turn_index = 0;
+    bool active = false;
+    bool victory = false;
+};
+
+struct DamageContext {
+    i64 attacker_pwr = 0;
+    i64 defender_def = 0;
+    i64 damage = 0;
+    bool critical = false;
+};
+
+struct ShopPriceContext {
+    u64 proto_id = 0;
+    i64 base_price = 0;
+    i64 final_price = 0;
+    bool is_sell = false;
+};
+
+struct ShopStockContext {
+    StrId shop_id;
+    std::vector<ShopEntry>* entries = nullptr;
+};
+
+struct TurnOrderContext {
+    const std::vector<BattleCombatant>* combatants = nullptr;
+    std::vector<usize>* order = nullptr;
+};
+
+struct SaveBlob {
+    Str area_id;
+    u32 area_width = 0;
+    u32 area_height = 0;
+    Vec3 player_pos{0.0f};
+    i64 zenny = 0;
+    std::vector<std::pair<u64, i64>> inventory_items;
+    std::vector<ActorStats> party_stats;
+    Str ecs_snapshot_json;
+    ankerl::unordered_dense::map<Str, Str> mod_saves;
+};
+
+// Registers baseline BOF3 RulePipelines into SimWorld::rules().
+void register_bof3_pipelines(engine::sim::SimWorld& world);
+
+// Evaluates opt-in Luau cap rules (identity pass-through when vanilla_caps is not loaded).
+[[nodiscard]] i64 evaluate_cap_rule(engine::sim::SimWorld& world, StrId rule_id, i64 value);
+void apply_caps_to_actor(engine::sim::SimWorld& world, ActorStats& stats);
+void apply_caps_to_party(engine::sim::SimWorld& world, Party& party);
+void apply_caps_to_inventory(engine::sim::SimWorld& world, Inventory& inv);
+
+// Shop transactions routed through ShopPricePipeline and cap rules.
+[[nodiscard]] bool shop_buy_item(engine::sim::SimWorld& world, Inventory& inv, ShopStock& shop, u64 proto_id, i64 qty);
+[[nodiscard]] bool shop_sell_item(engine::sim::SimWorld& world, Inventory& inv, u64 proto_id, i64 qty, i64 base_price);
+
+// Turn-based battle round routed through TurnOrderPipeline, DamageFormulaPipeline, and Luau damage hooks.
+void resolve_battle_round(engine::sim::SimWorld& world, BattleState& battle);
+
+// Synthetic save/load round-trip using entt::snapshot + SimWorld::mod_saves().
+[[nodiscard]] SaveBlob save_slice_state(const engine::sim::SimWorld& world, const AreaState& area, const Party& party,
+                                        const Inventory& inv);
+[[nodiscard]] bool load_slice_state(engine::sim::SimWorld& world, const SaveBlob& blob, AreaState& out_area,
+                                    Party& out_party, Inventory& out_inv);
+
+} // namespace bof3

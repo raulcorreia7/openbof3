@@ -46,6 +46,7 @@ add_subdirectory(engine/client)
 add_subdirectory(engine/hosts/headless)
 add_subdirectory(sdk)
 add_subdirectory(games/sandbox)
+add_subdirectory(games/bof3)
 add_subdirectory(games/bof3/legacy)
 add_subdirectory(benchmarks)
 
