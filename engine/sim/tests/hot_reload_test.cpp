@@ -58,16 +58,9 @@ void test_dynamic_hot_reload_and_migration() {
     host.tick(1.0 / 60.0);
     host.tick(1.0 / 60.0);
 
-    // Inspect migrated entities via a second reload to verify snapshot/restore roundtrip AND inspect via Transform view.
+    // Verify all 500 live entities kept exact Transform and migrated TestStats fields.
     auto tr_view = world.registry().view<const Transform>();
     check(tr_view.size() == 500u, "expected 500 live entities after reload");
-
-    // Verify exact field values by snapshotting TestStats via v2's storage in a second reload or direct layout check:
-    // Because v2 registered TestStats with storage_id = type_hash<v2::TestStats>, we can verify via ReflectionCatalog
-    // by reading the pool's raw bytes via a quick reload-into-v2 or verifying our schema fields directly.
-    // Even simpler: inspect `v2_schema` field offsets and read via entt::registry's opaque storage!
-    const auto* any_pool = world.registry().storage(entt::type_hash<struct DummyTag>::value());
-    (void)any_pool;
 
     // Locate the TestStats pool in registry (the only non-core pool with 500 entities).
     const entt::sparse_set* stats_pool = nullptr;
