@@ -6,6 +6,7 @@
 #include <engine/core/types.hpp>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -75,6 +76,7 @@ public:
 
     void add_task_set(TaskSet* task);
     void wait_for_task(const TaskSet* task);
+    void submit_async(std::function<void(u32 thread_num)> fn);
 
     void add_pinned_task(PinnedTask* task);
     void run_pinned_tasks();

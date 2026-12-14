@@ -1,4 +1,6 @@
 find_package(Threads REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(OPENBOF3_ZSTD REQUIRED IMPORTED_TARGET libzstd)
 find_path(GLM_INCLUDE_DIR glm/glm.hpp)
 
 add_library(engine_core SHARED
@@ -7,6 +9,8 @@ add_library(engine_core SHARED
 	src/arena.cpp
 	src/rng.cpp
 	src/jobs.cpp
+	src/vfs.cpp
+	src/asset_store.cpp
 )
 add_library(engine::core ALIAS engine_core)
 target_compile_features(engine_core PUBLIC cxx_std_23)
@@ -20,6 +24,8 @@ target_sources(engine_core PUBLIC
 		include/engine/core/clock.hpp
 		include/engine/core/rng.hpp
 		include/engine/core/jobs.hpp
+		include/engine/core/vfs.hpp
+		include/engine/core/asset_store.hpp
 )
 if(UNIX)
 	target_sources(engine_core PRIVATE src/arena_vm_posix.cpp)
@@ -30,9 +36,11 @@ endif()
 target_link_libraries(engine_core
 	PUBLIC
 		foundation::base
+		foundation::io
 		Threads::Threads
 	PRIVATE
 		openbof3::warnings
+		PkgConfig::OPENBOF3_ZSTD
 )
 
 if(BUILD_TESTING)
@@ -47,4 +55,5 @@ if(BUILD_TESTING)
 	engine_core_test(arena tests/arena.cpp)
 	engine_core_test(rng tests/rng.cpp)
 	engine_core_test(jobs tests/jobs.cpp)
+	engine_core_test(vfs_assets tests/vfs_assets.cpp)
 endif()

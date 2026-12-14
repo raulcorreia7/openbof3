@@ -19,6 +19,7 @@ struct WorkChunk {
     TaskSet* task = nullptr;
     u32 start = 0;
     u32 end = 0;
+    std::function<void(u32)> detached_fn{};
 };
 
 struct WorkerQueue {
@@ -103,7 +104,7 @@ struct JobSystem::Impl {
         WorkerQueue& q = *queues[queue_idx];
         std::lock_guard lock(q.mutex);
         if (q.chunks.empty()) return false;
-        out = q.chunks.back();
+        out = std::move(q.chunks.back());
         q.chunks.pop_back();
         pending_chunks.fetch_sub(1, std::memory_order_acq_rel);
         return true;
@@ -115,7 +116,7 @@ struct JobSystem::Impl {
             WorkerQueue& q = *queues[idx];
             std::lock_guard lock(q.mutex);
             if (!q.chunks.empty()) {
-                out = q.chunks.front();
+                out = std::move(q.chunks.front());
                 q.chunks.pop_front();
                 pending_chunks.fetch_sub(1, std::memory_order_acq_rel);
                 return true;
@@ -162,13 +163,17 @@ struct JobSystem::Impl {
 
         if (!got) return false;
 
-        chunk.task->execute_range(chunk.start, chunk.end, thread_idx);
-        const u32 prev = chunk.task->remaining_chunks_.fetch_sub(1, std::memory_order_acq_rel);
-        if (prev == 1) {
-            {
-                std::lock_guard lock(state_mtx);
+        if (chunk.task != nullptr) {
+            chunk.task->execute_range(chunk.start, chunk.end, thread_idx);
+            const u32 prev = chunk.task->remaining_chunks_.fetch_sub(1, std::memory_order_acq_rel);
+            if (prev == 1) {
+                {
+                    std::lock_guard lock(state_mtx);
+                }
+                state_cv.notify_all();
             }
-            state_cv.notify_all();
+        } else if (chunk.detached_fn) {
+            chunk.detached_fn(thread_idx);
         }
         return true;
     }
@@ -234,7 +239,7 @@ void JobSystem::add_task_set(TaskSet* task) {
         WorkerQueue& q = *impl_->queues[target_q];
         {
             std::lock_guard lock(q.mutex);
-            q.chunks.push_back(WorkChunk{task, start, end});
+            q.chunks.push_back(WorkChunk{task, start, end, {}});
             impl_->pending_chunks.fetch_add(1, std::memory_order_release);
         }
     }
@@ -247,6 +252,21 @@ void JobSystem::add_task_set(TaskSet* task) {
     } else {
         impl_->state_cv.notify_all();
     }
+}
+
+void JobSystem::submit_async(std::function<void(u32 thread_num)> fn) {
+    if (!fn) return;
+    const u32 target_q = impl_->next_push_queue.fetch_add(1, std::memory_order_relaxed) % impl_->num_workers;
+    WorkerQueue& q = *impl_->queues[target_q];
+    {
+        std::lock_guard lock(q.mutex);
+        q.chunks.push_back(WorkChunk{nullptr, 0, 0, std::move(fn)});
+        impl_->pending_chunks.fetch_add(1, std::memory_order_release);
+    }
+    {
+        std::lock_guard lock(impl_->state_mtx);
+    }
+    impl_->state_cv.notify_one();
 }
 
 void JobSystem::wait_for_task(const TaskSet* task) {

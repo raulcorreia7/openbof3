@@ -6,7 +6,9 @@ target_sources(openbof3_sdk_api INTERFACE
 	BASE_DIRS include
 	FILES
 		include/openbof3/sdk/types.hpp
+		include/openbof3/sdk/pack.hpp
 )
 target_link_libraries(openbof3_sdk_api INTERFACE engine::core foundation::base)
 
+add_subdirectory(pack)
 add_subdirectory(content)

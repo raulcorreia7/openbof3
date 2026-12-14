@@ -113,7 +113,7 @@
       "configurePreset": "linux-tsan",
       "filter": {
         "include": {
-          "name": "engine_core_types_strings|engine_core_jobs"
+          "name": "engine_core_types_strings|engine_core_jobs|engine_core_vfs_assets"
         }
       },
       "output": {
