@@ -1,5 +1,6 @@
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/pack.hpp>
+#include <openbof3/sdk/render.hpp>
 
 #include <iostream>
 #include <stdexcept>

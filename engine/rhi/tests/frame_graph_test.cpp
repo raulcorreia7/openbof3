@@ -1,0 +1,165 @@
+#include <engine/client/frame_graph.hpp>
+#include <engine/client/platform.hpp>
+#include <engine/rhi/rhi.hpp>
+#include <engine/slang/shader_compiler.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+
+using namespace engine::client;
+using namespace engine::rhi;
+using namespace engine::slang;
+using namespace engine::core::literals;
+
+void check(bool cond, const char* msg) {
+    if (!cond) throw std::runtime_error(msg);
+}
+
+void test_shader_pso_disk_cache() {
+    const std::filesystem::path cache_dir =
+        std::filesystem::temp_directory_path() / "open_rhi_shader_cache_test";
+    std::error_code ec;
+    std::filesystem::remove_all(cache_dir, ec);
+
+    ShaderCompileRequest req{};
+    req.shader_id = "hd2d_billboard"_id;
+    req.source_path = "shaders/hd2d_billboard.slang";
+    req.source_code = "float4 main(float3 pos : POSITION) : SV_Position { return float4(pos, 1.0); }";
+    req.entry_point = "main";
+    req.target = ShaderTarget::NullIR;
+
+    // Cold compile: miss -> compile_count == 1, from_cache == false
+    {
+        ShaderCache cache{cache_dir.string()};
+        auto c1 = cache.compile_or_load(req);
+        check(c1.has_value(), "cold shader compile failed");
+        check(!c1->from_cache && cache.compile_count() == 1u && cache.cache_hit_count() == 0u,
+              "cold compile should miss cache");
+
+        // Warm in-memory hit: compile_count stays 1, from_cache == true
+        auto c2 = cache.compile_or_load(req);
+        check(c2.has_value() && c2->from_cache && cache.compile_count() == 1u && cache.cache_hit_count() == 1u,
+              "warm in-memory cache hit failed");
+        check(c1->content_hash == c2->content_hash && c1->ir_blob == c2->ir_blob, "cached blob mismatch");
+    }
+
+    // Fresh ShaderCache instance (simulates process restart): disk cache hit with ZERO compiles!
+    {
+        ShaderCache warm_cache{cache_dir.string()};
+        auto c3 = warm_cache.compile_or_load(req);
+        check(c3.has_value() && c3->from_cache, "disk cache hit failed on fresh ShaderCache");
+        check(warm_cache.compile_count() == 0u && warm_cache.cache_hit_count() == 1u,
+              "disk cache hit should incur zero compiles");
+    }
+
+    std::filesystem::remove_all(cache_dir, ec);
+}
+
+void test_frame_graph_culling_aliasing_and_hd2d() {
+    Device device;
+    check(device.backend() == RhiBackendKind::Null, "expected null link-seam RHI backend");
+
+    // Verify bindless descriptor table + PSO cache
+    const TextureHandle atlas = device.create_texture(TextureDesc{2048, 2048, 1, TextureFormat::RGBA8Unorm, "atlas"});
+    const u32 bindless_slot = device.bind_texture_bindless(atlas);
+    check(device.valid(atlas) && device.bindless_slot_count() == 1u, "bindless texture registration failed");
+
+    const PipelineHandle terrain_pso = device.create_pipeline(PipelineDesc{"terrain"_id, 0x1111u, "terrain_pso"});
+    const PipelineHandle sprite_pso = device.create_pipeline(PipelineDesc{"sprite"_id, 0x2222u, "sprite_pso"});
+    const PipelineHandle agx_pso = device.create_pipeline(PipelineDesc{"agx"_id, 0x3333u, "agx_pso"});
+    const auto exported = device.export_pso_cache(agx_pso);
+    check(exported.has_value() && device.load_pso_cache(*exported), "PSO cache export/load failed");
+
+    // Verify AgX tone-mapping curve maps HDR smoothly into [0, 1]
+    const Vec3 ldr = agx_tonemap(Vec3{12.0f, 4.0f, 1.0f});
+    check(ldr.x > 0.0f && ldr.x <= 1.0f && ldr.y > 0.0f && ldr.y <= 1.0f && ldr.z > 0.0f && ldr.z <= 1.0f,
+          "AgX tonemap out of [0, 1] range");
+
+    // Build baseline HD-2D FrameGraph + one unreferenced dead pass + non-overlapping transient for aliasing
+    FrameGraph fg;
+    const FGResourceHandle dead_tex =
+        fg.create_texture(TextureDesc{1920, 1080, 1, TextureFormat::RGBA16Float, "dead_tex"});
+    fg.add_pass(FGPassDesc{
+        "unused_debug_pass",
+        {{dead_tex, FGAccess::Write}},
+        false,
+        [](Device&, CommandListHandle) { throw std::runtime_error("dead pass must be culled!"); },
+    });
+
+    // Non-overlapping transient pass feeding into an early transient before HD-2D
+    const FGResourceHandle shadow_tmp =
+        fg.create_texture(TextureDesc{1920, 1080, 1, TextureFormat::RGBA16Float, "early_tmp"});
+    const FGResourceHandle shadow_tmp2 =
+        fg.create_texture(TextureDesc{1920, 1080, 1, TextureFormat::RGBA16Float, "late_tmp"});
+    fg.add_pass(FGPassDesc{
+        "pre_pass",
+        {{shadow_tmp, FGAccess::Write}},
+        true,
+        [](Device& d, CommandListHandle c) {
+            d.cmd_begin_pass(c, RenderPassDesc{"pre_pass", {}, {}, false, Vec4{0.0f}});
+            d.cmd_end_pass(c);
+        },
+    });
+    fg.add_pass(FGPassDesc{
+        "post_pass",
+        {{shadow_tmp2, FGAccess::Write}},
+        true,
+        [](Device& d, CommandListHandle c) {
+            d.cmd_begin_pass(c, RenderPassDesc{"post_pass", {}, {}, false, Vec4{0.0f}});
+            d.cmd_end_pass(c);
+        },
+    });
+
+    Hd2dSceneSubmission scene{};
+    scene.terrain_meshes.push_back(MeshInstance{Mat4{1.0f}, 3600u, terrain_pso});
+    scene.billboard_sprites.push_back(SpriteInstance{Vec3{0.0f, 0.0f, 5.0f}, Vec2{1.0f, 2.0f}, 5.0f, bindless_slot});
+    scene.billboard_sprites.push_back(SpriteInstance{Vec3{2.0f, 0.0f, 1.0f}, Vec2{1.0f, 2.0f}, 1.0f, bindless_slot});
+    scene.sprite_pipeline = sprite_pso;
+    scene.agx_pipeline = agx_pso;
+
+    build_hd2d_pipeline(fg, scene);
+
+    const FGCompileResult compiled = fg.compile();
+    check(compiled.culled_passes == 1u, "expected 1 dead pass culled");
+    check(compiled.derived_barriers > 0u, "expected derived barriers > 0");
+    check(compiled.aliased_resources >= 1u, "expected non-overlapping transient resources to alias");
+
+    const FrameStats stats1 = fg.execute(device);
+    const FrameStats stats2 = fg.execute(device);
+    check(stats1.pass_count == 5u, "expected 5 executed passes (pre + post + 3 HD-2D)");
+    check(stats1.draw_calls == 3u, "expected 3 draw calls (terrain + sprites + AgX fullscreen)");
+    check(stats1.barrier_count == compiled.derived_barriers, "executed barrier count mismatch");
+    check(stats1.frame_hash != 0u && stats1.frame_hash == stats2.frame_hash, "frame hash must be deterministic");
+
+    device.destroy_pipeline(terrain_pso);
+    device.destroy_pipeline(sprite_pso);
+    device.destroy_pipeline(agx_pso);
+    device.destroy_texture(atlas);
+}
+
+void test_headless_platform() {
+    HeadlessPlatform plat;
+    check(plat.initialize(WindowDesc{"HeadlessTest", 1920, 1080, true}), "HeadlessPlatform init failed");
+    check(plat.framebuffer_size() == UVec2(1920, 1080) && !plat.should_close(), "HeadlessPlatform state wrong");
+    plat.poll_events();
+    plat.shutdown();
+    check(plat.should_close(), "HeadlessPlatform shutdown did not mark closed");
+}
+
+} // namespace
+
+int main() {
+    try {
+        test_shader_pso_disk_cache();
+        test_frame_graph_culling_aliasing_and_hd2d();
+        test_headless_platform();
+    } catch (const std::exception& err) {
+        std::cerr << err.what() << '\n';
+        return 1;
+    }
+    return 0;
+}
