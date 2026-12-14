@@ -11,6 +11,7 @@ target_sources(openbof3_sdk_api INTERFACE
 		include/openbof3/sdk/game_api.h
 		include/openbof3/sdk/game_api.hpp
 		include/openbof3/sdk/render.hpp
+		include/openbof3/sdk/ui.hpp
 )
 target_link_libraries(openbof3_sdk_api INTERFACE engine::client engine::rhi engine::sim engine::core foundation::base)
 

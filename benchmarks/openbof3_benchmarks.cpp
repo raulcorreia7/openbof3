@@ -1,3 +1,4 @@
+#include <engine/client/audio.hpp>
 #include <engine/core/arena.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/tlsf_pool.hpp>
@@ -12,7 +13,6 @@
 #include <nanobench.h>
 #include <ankerl/unordered_dense.h>
 #include <mimalloc.h>
-#include <rpmalloc.h>
 
 #if defined(OPENBOF3_HAS_HWY)
 #include <hwy/highway.h>
@@ -65,7 +65,6 @@ f64 measure_p99_ns(AllocFn&& alloc_fn, FreeFn&& free_fn, usize iters) {
 
 void bench_allocators() {
     std::cout << "\n=== 1. Allocator Benchmarks (1-thread, 4-thread, p99, RSS purge) ===\n";
-    rpmalloc_initialize();
 
     nb::Bench b;
     b.title("Alloc+Free 64B-512B (1-thread)").unit("op").warmup(1000).minEpochIterations(50000);
@@ -84,13 +83,6 @@ void bench_allocators() {
         mi_free(p);
     });
 
-    idx = 0;
-    b.run("rpmalloc rpmalloc/rpfree", [&] {
-        void* p = rpmalloc(64 + (idx++ & 7u) * 64);
-        nb::doNotOptimizeAway(p);
-        rpfree(p);
-    });
-
     TlsfPool tlsf{usize{4} * 1024 * 1024};
     idx = 0;
     b.run("TlsfPool O(1) alloc/free", [&] {
@@ -100,20 +92,18 @@ void bench_allocators() {
     });
 
     // 4-thread scaling
-    auto run_mt = [](auto alloc_fn, auto free_fn, auto thread_init, auto thread_fini) -> f64 {
+    auto run_mt = [](auto alloc_fn, auto free_fn) -> f64 {
         constexpr usize kThreads = 4;
         constexpr usize kOps = 100'000;
         const auto t0 = std::chrono::steady_clock::now();
         std::vector<std::thread> ts;
         for (usize t = 0; t < kThreads; ++t) {
             ts.emplace_back([&] {
-                thread_init();
                 for (usize i = 0; i < kOps; ++i) {
                     void* p = alloc_fn(64 + (i & 7u) * 64);
                     nb::doNotOptimizeAway(p);
                     free_fn(p);
                 }
-                thread_fini();
             });
         }
         for (auto& th : ts) th.join();
@@ -121,14 +111,11 @@ void bench_allocators() {
         return std::chrono::duration<f64, std::milli>(t1 - t0).count();
     };
 
-    const f64 mt_sys = run_mt([](usize s) { return std::malloc(s); }, [](void* p) { std::free(p); }, [] {}, [] {});
-    const f64 mt_mi = run_mt([](usize s) { return mi_malloc(s); }, [](void* p) { mi_free(p); }, [] {}, [] {});
-    const f64 mt_rp = run_mt([](usize s) { return rpmalloc(s); }, [](void* p) { rpfree(p); },
-                             [] { rpmalloc_thread_initialize(); }, [] { rpmalloc_thread_finalize(1); });
+    const f64 mt_sys = run_mt([](usize s) { return std::malloc(s); }, [](void* p) { std::free(p); });
+    const f64 mt_mi = run_mt([](usize s) { return mi_malloc(s); }, [](void* p) { mi_free(p); });
 
     const f64 p99_sys = measure_p99_ns([](usize s) { return std::malloc(s); }, [](void* p) { std::free(p); }, 20000);
     const f64 p99_mi = measure_p99_ns([](usize s) { return mi_malloc(s); }, [](void* p) { mi_free(p); }, 20000);
-    const f64 p99_rp = measure_p99_ns([](usize s) { return rpmalloc(s); }, [](void* p) { rpfree(p); }, 20000);
     const f64 p99_tlsf = measure_p99_ns([&](usize s) { return tlsf.alloc(s); }, [&](void* p) { tlsf.free(p); }, 20000);
 
     // RSS before/after purge on 32 MiB burst
@@ -144,10 +131,8 @@ void bench_allocators() {
     mi_collect(true);
     const usize rss_after_mi = current_rss_kib();
 
-    std::cout << "4-thread (400k ops): system=" << mt_sys << "ms, mimalloc=" << mt_mi << "ms, rpmalloc=" << mt_rp
-              << "ms\n";
-    std::cout << "p99 latency (ns): system=" << p99_sys << ", mimalloc=" << p99_mi << ", rpmalloc=" << p99_rp
-              << ", TlsfPool=" << p99_tlsf << "\n";
+    std::cout << "4-thread (400k ops): system=" << mt_sys << "ms, mimalloc=" << mt_mi << "ms\n";
+    std::cout << "p99 latency (ns): system=" << p99_sys << ", mimalloc=" << p99_mi << ", TlsfPool=" << p99_tlsf << "\n";
     std::cout << "mimalloc 32MiB burst RSS (KiB): peak=" << rss_peak << ", after_mi_collect=" << rss_after_mi << "\n";
 }
 
@@ -230,11 +215,38 @@ void bench_simd() {
 #endif
 }
 
+void bench_audio_simd() {
+    std::cout << "\n=== 4. Audio Mixing SIMD Benchmarks (Google Highway vs Scalar stereo mix) ===\n";
+    constexpr usize kFrames = 16384; // 341ms @ 48kHz stereo
+    std::vector<f32> src(kFrames * 2u, 0.25f);
+    std::vector<f32> dst(kFrames * 2u, 0.10f);
+
+    nb::Bench bench;
+    bench.title("16k Stereo Frames Mix-Add").unit("batch").warmup(50).minEpochIterations(200);
+
+    bench.run("scalar stereo mix-add (16k frames)", [&] {
+        for (usize i = 0; i < kFrames * 2u; i += 2) {
+            dst[i] += src[i] * 0.65f;
+            dst[i + 1] += src[i + 1] * 0.35f;
+        }
+        nb::doNotOptimizeAway(dst.data());
+    });
+
+    std::cout << "\n[audio_simd] active Highway dynamic dispatch target = "
+              << engine::client::audio_simd_target_name() << "\n";
+
+    bench.run("Highway HWY_DYNAMIC_DISPATCH stereo mix-add (16k frames)", [&] {
+        engine::client::mix_add_stereo_simd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);
+        nb::doNotOptimizeAway(dst.data());
+    });
+}
+
 } // namespace
 
 int main() {
     bench_allocators();
     bench_hash_maps();
     bench_simd();
+    bench_audio_simd();
     return 0;
 }

@@ -39,7 +39,7 @@ asan: ## Configure, build, and test with ASan + UBSan (headless isolated)
 
 tsan: ## Configure, build, and test concurrency suite with TSan (headless isolated)
 	cmake --preset linux-tsan
-	cmake --build --preset linux-tsan -j $(JOBS) --target engine_core_types_strings_test engine_core_jobs_test engine_core_vfs_assets_test engine_sim_events_scheduler_test
+	cmake --build --preset linux-tsan -j $(JOBS) --target engine_core_types_strings_test engine_core_jobs_test engine_core_vfs_assets_test engine_sim_events_scheduler_test engine_client_audio_test
 	$(HEADLESS_ENV) ctest --preset linux-tsan
 
 check: hygiene test ## Run layer hygiene and full test suite for PRESET

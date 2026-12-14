@@ -7,12 +7,12 @@ add_executable(openbof3_benchmarks openbof3_benchmarks.cpp)
 target_compile_features(openbof3_benchmarks PRIVATE cxx_std_23)
 target_link_libraries(openbof3_benchmarks
 	PRIVATE
+		engine::client
 		engine::core
 		engine::sim
 		ankerl::nanobench
 		ankerl::unordered_dense
 		mimalloc-static
-		rpmalloc::rpmalloc
 		openbof3::warnings
 )
 if(HWY_FOUND)

@@ -1,0 +1,264 @@
+#include <engine/client/audio.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
+
+#define MINIAUDIO_IMPLEMENTATION
+#define MA_NO_DEVICE_IO
+#define MA_NO_THREADING
+#define MA_NO_GENERATION
+#define MA_NO_ENGINE
+#define MA_NO_NODE_GRAPH
+#include <miniaudio/miniaudio.h>
+
+#if defined(ENGINE_HAS_SDL3)
+#include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_init.h>
+#endif
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+namespace engine::client {
+
+Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes, u32 target_sample_rate, u32 target_channels) {
+    if (encoded_bytes.empty() || target_sample_rate == 0 || target_channels == 0) {
+        return std::unexpected(Str("invalid audio decode parameters"));
+    }
+
+    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, target_channels, target_sample_rate);
+    ma_decoder decoder{};
+    if (ma_decoder_init_memory(encoded_bytes.data(), encoded_bytes.size(), &cfg, &decoder) != MA_SUCCESS) {
+        return std::unexpected(Str("miniaudio failed to decode audio memory"));
+    }
+
+    AudioClip clip{};
+    clip.sample_rate = target_sample_rate;
+    clip.channels = target_channels;
+
+    constexpr usize kChunkFrames = 4096;
+    std::vector<f32> chunk(kChunkFrames * target_channels);
+    for (;;) {
+        ma_uint64 frames_read = 0;
+        const ma_result res = ma_decoder_read_pcm_frames(&decoder, chunk.data(), kChunkFrames, &frames_read);
+        if (frames_read > 0) {
+            const usize samples = static_cast<usize>(frames_read) * target_channels;
+            clip.pcm_interleaved.insert(clip.pcm_interleaved.end(), chunk.begin(),
+                                        chunk.begin() + static_cast<isize>(samples));
+        }
+        if (res != MA_SUCCESS || frames_read < kChunkFrames) {
+            break;
+        }
+    }
+
+    ma_decoder_uninit(&decoder);
+    return clip;
+}
+
+AudioEngine::AudioEngine(u32 sample_rate, u32 channels, usize initial_voice_capacity, u32 max_block_frames)
+    : sample_rate_(sample_rate), channels_(channels) {
+    voices_.resize(std::max<usize>(initial_voice_capacity, 16u));
+    synth_scratch_.resize(static_cast<usize>(max_block_frames) * std::max<u32>(channels, 1u), 0.0f);
+}
+
+AudioEngine::~AudioEngine() {
+    close_sdl_stream();
+}
+
+bool AudioEngine::play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain, bool looping) noexcept {
+    if (clip == nullptr || clip->pcm_interleaved.empty()) return false;
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::PlayVoice;
+    cmd.clip = clip;
+    cmd.pos = world_pos;
+    cmd.gain = gain;
+    cmd.looping = looping;
+    return cmd_ring_.push(cmd);
+}
+
+bool AudioEngine::set_listener(Vec3 position, Vec3 right_axis) noexcept {
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::SetListener;
+    cmd.pos = position;
+    cmd.right = right_axis;
+    return cmd_ring_.push(cmd);
+}
+
+bool AudioEngine::attach_synth_node(const AudioSynthNodeV1& node) noexcept {
+    if (node.abi_version != ENGINE_AUDIO_SYNTH_ABI_VERSION || node.struct_size < sizeof(AudioSynthNodeV1) ||
+        node.render_fn == nullptr) {
+        return false;
+    }
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::AttachSynth;
+    cmd.synth = node;
+    return cmd_ring_.push(cmd);
+}
+
+bool AudioEngine::detach_synth_node() noexcept {
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::DetachSynth;
+    return cmd_ring_.push(cmd);
+}
+
+void AudioEngine::drain_commands_rt() noexcept {
+    AudioCommand cmd{};
+    while (cmd_ring_.pop(cmd)) {
+        switch (cmd.kind) {
+            case CmdKind::PlayVoice: {
+                for (Voice& v : voices_) {
+                    if (!v.active) {
+                        v.active = true;
+                        v.looping = cmd.looping;
+                        v.clip = cmd.clip;
+                        v.frame_cursor = 0;
+                        v.pos = cmd.pos;
+                        v.gain = cmd.gain;
+                        break;
+                    }
+                }
+                break;
+            }
+            case CmdKind::SetListener: {
+                listener_pos_ = cmd.pos;
+                listener_right_ = cmd.right;
+                break;
+            }
+            case CmdKind::AttachSynth: {
+                active_synth_ = cmd.synth;
+                has_synth_ = true;
+                break;
+            }
+            case CmdKind::DetachSynth: {
+                has_synth_ = false;
+                active_synth_ = AudioSynthNodeV1{};
+                break;
+            }
+        }
+    }
+}
+
+void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 channels) noexcept {
+    if (out_interleaved == nullptr || frames == 0 || channels == 0) return;
+
+    // 1. Drain lock-free SPSC commands (zero allocations, zero locks).
+    drain_commands_rt();
+
+    const usize total_samples = static_cast<usize>(frames) * channels;
+    std::memset(out_interleaved, 0, total_samples * sizeof(f32));
+
+    // 2. Mix active 3D spatial voices using Highway SIMD stereo mix.
+    for (Voice& v : voices_) {
+        if (!v.active || v.clip == nullptr || v.clip->channels == 0) continue;
+
+        const usize clip_frames = v.clip->pcm_interleaved.size() / v.clip->channels;
+        if (clip_frames == 0) {
+            v.active = false;
+            continue;
+        }
+
+        const Vec3 rel = v.pos - listener_pos_;
+        const f32 dist = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
+        const f32 atten = 1.0f / (1.0f + 0.1f * dist);
+        const f32 pan = dist > 1e-4f
+                            ? std::clamp((rel.x * listener_right_.x + rel.y * listener_right_.y +
+                                          rel.z * listener_right_.z) /
+                                             dist,
+                                         -1.0f, 1.0f)
+                            : 0.0f;
+        const f32 gain_l = v.gain * atten * (0.5f * (1.0f - pan));
+        const f32 gain_r = v.gain * atten * (0.5f * (1.0f + pan));
+
+        u32 frames_done = 0;
+        while (frames_done < frames) {
+            const usize avail = clip_frames - v.frame_cursor;
+            const usize to_mix = std::min<usize>(avail, static_cast<usize>(frames - frames_done));
+            if (channels == 2 && v.clip->channels == 2) {
+                mix_add_stereo_simd(out_interleaved + static_cast<usize>(frames_done) * 2u,
+                                    v.clip->pcm_interleaved.data() + v.frame_cursor * 2u, to_mix, gain_l, gain_r);
+            } else {
+                for (usize f = 0; f < to_mix; ++f) {
+                    const f32 s = v.clip->pcm_interleaved[(v.frame_cursor + f) * v.clip->channels];
+                    for (u32 c = 0; c < channels; ++c) {
+                        out_interleaved[(static_cast<usize>(frames_done) + f) * channels + c] += s * v.gain * atten;
+                    }
+                }
+            }
+
+            v.frame_cursor += to_mix;
+            frames_done += static_cast<u32>(to_mix);
+            if (v.frame_cursor >= clip_frames) {
+                if (v.looping) {
+                    v.frame_cursor = 0;
+                } else {
+                    v.active = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3. Mix custom C-ABI AudioSynthNodeV1 (uses pre-allocated synth_scratch_, zero heap allocs!).
+    if (has_synth_ && active_synth_.render_fn != nullptr) {
+        const usize max_scratch_frames = synth_scratch_.size() / channels;
+        u32 offset = 0;
+        while (offset < frames) {
+            const u32 chunk = static_cast<u32>(std::min<usize>(max_scratch_frames, static_cast<usize>(frames - offset)));
+            if (chunk == 0) break;
+            std::memset(synth_scratch_.data(), 0, static_cast<usize>(chunk) * channels * sizeof(f32));
+            active_synth_.render_fn(active_synth_.userdata, synth_scratch_.data(), chunk, channels, sample_rate_);
+            if (channels == 2) {
+                mix_add_stereo_simd(out_interleaved + static_cast<usize>(offset) * 2u, synth_scratch_.data(), chunk,
+                                    1.0f, 1.0f);
+            } else {
+                const usize sc = static_cast<usize>(chunk) * channels;
+                for (usize i = 0; i < sc; ++i) {
+                    out_interleaved[static_cast<usize>(offset) * channels + i] += synth_scratch_[i];
+                }
+            }
+            offset += chunk;
+        }
+    }
+
+    rendered_frames_.fetch_add(frames, std::memory_order_release);
+}
+
+bool AudioEngine::open_sdl_stream() {
+#if defined(ENGINE_HAS_SDL3)
+    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
+        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
+    }
+    SDL_AudioSpec spec{};
+    spec.format = SDL_AUDIO_F32;
+    spec.channels = static_cast<int>(channels_);
+    spec.freq = static_cast<int>(sample_rate_);
+    SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    if (stream == nullptr) return false;
+    sdl_stream_ = stream;
+    return true;
+#else
+    return false;
+#endif
+}
+
+void AudioEngine::close_sdl_stream() noexcept {
+#if defined(ENGINE_HAS_SDL3)
+    if (sdl_stream_ != nullptr) {
+        SDL_DestroyAudioStream(static_cast<SDL_AudioStream*>(sdl_stream_));
+        sdl_stream_ = nullptr;
+    }
+#endif
+}
+
+} // namespace engine::client

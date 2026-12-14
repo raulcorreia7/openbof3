@@ -125,7 +125,7 @@
       "configurePreset": "linux-tsan",
       "filter": {
         "include": {
-          "name": "engine_core_types_strings|engine_core_jobs|engine_core_vfs_assets|engine_sim_events_scheduler"
+          "name": "engine_core_types_strings|engine_core_jobs|engine_core_vfs_assets|engine_sim_events_scheduler|engine_client_audio"
         }
       }
     },

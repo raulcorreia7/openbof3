@@ -11,6 +11,7 @@ add_library(engine_sim SHARED
 	src/luau_host.cpp
 	src/luau_ecs_bridge.cpp
 	src/luau_dts_emitter.cpp
+	src/physics.cpp
 )
 add_library(engine::sim ALIAS engine_sim)
 target_compile_features(engine_sim PUBLIC cxx_std_23)
@@ -30,6 +31,7 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/game_api_abi.h
 		include/engine/sim/game_host.hpp
 		include/engine/sim/luau_host.hpp
+		include/engine/sim/physics.hpp
 )
 target_compile_definitions(engine_sim
 	PUBLIC
@@ -66,6 +68,7 @@ if(BUILD_TESTING)
 	engine_sim_test(reflection_snapshot tests/reflection_snapshot.cpp)
 	engine_sim_test(events_scheduler tests/events_scheduler.cpp)
 	engine_sim_test(luau_mod tests/luau_mod_test.cpp)
+	engine_sim_test(physics tests/physics_test.cpp)
 
 	if(ENGINE_STATIC_GAME)
 		add_executable(engine_sim_hot_reload_test tests/hot_reload_test.cpp tests/test_game_v1.cpp)

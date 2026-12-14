@@ -1,7 +1,16 @@
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(OPENBOF3_HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
+pkg_check_modules(OPENBOF3_FREETYPE REQUIRED IMPORTED_TARGET freetype2)
+pkg_check_modules(OPENBOF3_SDL3 QUIET IMPORTED_TARGET sdl3)
+pkg_check_modules(OPENBOF3_HWY QUIET IMPORTED_TARGET libhwy)
+
 add_library(engine_client STATIC
 	src/frame_graph.cpp
 	src/interpolation.cpp
 	src/platform.cpp
+	src/audio.cpp
+	src/audio_simd.cpp
+	src/ui.cpp
 )
 add_library(engine::client ALIAS engine_client)
 add_library(openbof3::engine_client ALIAS engine_client)
@@ -13,6 +22,8 @@ target_sources(engine_client PUBLIC
 		include/engine/client/frame_graph.hpp
 		include/engine/client/interpolation.hpp
 		include/engine/client/platform.hpp
+		include/engine/client/audio.hpp
+		include/engine/client/ui.hpp
 )
 target_link_libraries(engine_client
 	PUBLIC
@@ -21,9 +32,20 @@ target_link_libraries(engine_client
 		engine::core
 	PRIVATE
 		openbof3::warnings
+		PkgConfig::OPENBOF3_HARFBUZZ
+		PkgConfig::OPENBOF3_FREETYPE
 )
 if(TARGET engine::slang)
 	target_link_libraries(engine_client PUBLIC engine::slang)
+endif()
+if(OPENBOF3_SDL3_FOUND)
+	target_link_libraries(engine_client PRIVATE PkgConfig::OPENBOF3_SDL3)
+	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_SDL3=1)
+endif()
+if(OPENBOF3_HWY_FOUND)
+	target_link_libraries(engine_client PRIVATE PkgConfig::OPENBOF3_HWY)
+	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_HWY=1)
+	target_include_directories(engine_client PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 endif()
 
 if(BUILD_TESTING)
@@ -41,4 +63,12 @@ if(BUILD_TESTING)
 	add_executable(engine_core_zero_frame_alloc_test tests/zero_frame_alloc_test.cpp)
 	target_link_libraries(engine_core_zero_frame_alloc_test PRIVATE engine::client engine::sim engine::core openbof3::warnings)
 	add_test(NAME engine_core_zero_frame_alloc COMMAND engine_core_zero_frame_alloc_test)
+
+	add_executable(engine_client_audio_test tests/audio_test.cpp)
+	target_link_libraries(engine_client_audio_test PRIVATE engine::client openbof3::warnings)
+	add_test(NAME engine_client_audio COMMAND engine_client_audio_test)
+
+	add_executable(engine_client_ui_test tests/ui_test.cpp)
+	target_link_libraries(engine_client_ui_test PRIVATE engine::client openbof3::warnings)
+	add_test(NAME engine_client_ui COMMAND engine_client_ui_test)
 endif()
