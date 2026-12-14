@@ -1,6 +1,6 @@
 #include <foundation/host/zip_mount.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <array>
 #include <cstdint>
@@ -70,7 +70,7 @@ void test_reads_and_overlay(const fs::path& root) {
     make_zip(root / "mod.zip", {{"bin/field.dat", "mod-field"}});
     auto base = host::make_zip_mount(root / "base.pk4");
     auto mod = host::make_zip_mount(root / "mod.zip");
-    CHECK(base.has_value() && mod.has_value());
+    CHECK((base.has_value() && mod.has_value()));
     if (!base || !mod) return;
 
     io::vfs table;
@@ -79,10 +79,10 @@ void test_reads_and_overlay(const fs::path& root) {
     CHECK(read_all(table, "Bin/Field.DAT;1") == "mod-field");
     CHECK(table.stat("bin/world.dat")->size == 5000);
     std::array<std::byte, 8> out{};
-    CHECK(table.read_range("bin/world.dat", 4996, out) == 4u && out[0] == std::byte{'w'});
+    CHECK((table.read_range("bin/world.dat", 4996, out) == 4u && out[0] == std::byte{'w'}));
     const auto listed = table.list("bin");
     const std::vector<io::dir_entry> wanted{{"field.dat", false}, {"world.dat", false}};
-    CHECK(listed && *listed == wanted);
+    CHECK((listed && *listed == wanted));
 }
 
 void test_rejected_archives(const fs::path& root) {
@@ -111,7 +111,7 @@ void test_rejected_archives(const fs::path& root) {
     // 21 bytes packed below 21 but above 10.5: a ratio between 1 and 2 fails at 1 and passes at 2.
     make_zip(root / "dense.zip", {{"d", "123456789012345678901"}});
     const auto packed = packed_size(root / "dense.zip");
-    CHECK(packed < 21 && packed * 2 > 21);
+    CHECK((packed < 21 && packed * 2 > 21));
     CHECK(host::make_zip_mount(root / "dense.zip", {.max_ratio = 1}) == std::unexpected(vfs_error::too_large));
     CHECK(host::make_zip_mount(root / "dense.zip", {.max_ratio = 2}).has_value());
     CHECK(host::make_zip_mount(root / "big.zip", {.max_ratio = 1}).has_value()); // stored: exactly 1
@@ -132,7 +132,8 @@ void test_damaged_entry(const fs::path& root) {
 }
 }
 
-int main() {
+TEST_CASE("foundation_host_zip_mount") {
+
     const auto root = fs::temp_directory_path() / ("zip-mount-" + std::to_string(::getpid()));
     fs::remove_all(root);
     fs::create_directories(root);
@@ -140,5 +141,4 @@ int main() {
     test_rejected_archives(root);
     test_damaged_entry(root);
     fs::remove_all(root);
-    return test::failures == 0 ? 0 : 1;
 }

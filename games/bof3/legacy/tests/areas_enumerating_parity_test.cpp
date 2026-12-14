@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <doctest/doctest.h>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -13,11 +14,7 @@ namespace {
 
 using namespace bof3::legacy;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
-void test_all_retail_areas_bulk_enumeration() {
+TEST_CASE("areas_enumerating_parity_test: test_all_retail_areas_bulk_enumeration") {
     const char* disc_env = std::getenv("BOF3_DISC");
     if (!disc_env || *disc_env == '\0') {
         std::cout << "[games_bof3_areas_enumerating_parity] BOF3_DISC unset; skipping disc area enumeration.\n";
@@ -26,7 +23,7 @@ void test_all_retail_areas_bulk_enumeration() {
 
     DiscCueReader disc;
     const auto opened = disc.open(disc_env);
-    check(opened.has_value(), opened ? "" : opened.error().c_str());
+    REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
 
     const auto all_emis = disc.list_files(".emi");
     std::vector<DiscFileEntry> area_emis;
@@ -35,7 +32,7 @@ void test_all_retail_areas_bulk_enumeration() {
             area_emis.push_back(e);
         }
     }
-    check(area_emis.size() >= 200u, "expected >= 200 area*.emi archives on retail BOF3 disc");
+    REQUIRE_MESSAGE(area_emis.size() >= 200u, "expected >= 200 area*.emi archives on retail BOF3 disc");
 
     engine::core::JobSystem jobs(4);
     std::atomic<usize> areas_enumerated{0};
@@ -94,19 +91,9 @@ void test_all_retail_areas_bulk_enumeration() {
               << " maps_decoded=" << total_maps << " cells_decoded=" << total_cells << " failed=" << total_failed
               << '\n';
 
-    check(total_failed == 0u, "one or more retail area EMIs failed to decode");
-    check(total_areas == area_emis.size(), "not all retail area EMIs were enumerated");
-    check(total_maps >= 180u, "expected >= 180 decoded retail area maps");
+    REQUIRE_MESSAGE(total_failed == 0u, "one or more retail area EMIs failed to decode");
+    REQUIRE_MESSAGE(total_areas == area_emis.size(), "not all retail area EMIs were enumerated");
+    REQUIRE_MESSAGE(total_maps >= 180u, "expected >= 180 decoded retail area maps");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_all_retail_areas_bulk_enumeration();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

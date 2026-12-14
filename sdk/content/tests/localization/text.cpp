@@ -1,3 +1,5 @@
+#include <doctest/doctest.h>
+
 #include <content/localization/text.hpp>
 
 #include "../corpus.hpp"
@@ -68,6 +70,6 @@ void retail(const Disc& bin) {
 
 } // namespace
 
-int main(int argc, char**) {
-	return run(argc, synthetic, retail);
+TEST_CASE("sdk_content_localization_text") {
+    CHECK(run(1, synthetic, retail) == 0);
 }

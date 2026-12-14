@@ -4,10 +4,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <iostream>
+#include <doctest/doctest.h>
 #include <new>
 #include <numbers>
-#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -42,10 +41,6 @@ AUDIO_TEST_NOINLINE void operator delete(void* ptr, std::size_t) noexcept {
 namespace {
 
 using namespace engine::client;
-
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
 
 struct SineSynthState {
     f64 phase = 0.0;
@@ -98,12 +93,12 @@ std::vector<byte> make_minimal_wav(u32 sample_rate, u16 channels, u32 frames) {
     return buf;
 }
 
-void test_wav_decode_and_10s_lock_free_mix() {
+TEST_CASE("audio_test: test_wav_decode_and_10s_lock_free_mix") {
     // 1. Decode WAV from memory via miniaudio
     const auto wav = make_minimal_wav(48000, 2, 4800);
     auto decoded = decode_audio_memory(ByteSpan{wav.data(), wav.size()}, 48000, 2);
-    check(decoded.has_value(), "miniaudio WAV decode failed");
-    check(decoded->pcm_interleaved.size() == 4800u * 2u, "decoded WAV frame count mismatch");
+    REQUIRE_MESSAGE(decoded.has_value(), "miniaudio WAV decode failed");
+    REQUIRE_MESSAGE(decoded->pcm_interleaved.size() == 4800u * 2u, "decoded WAV frame count mismatch");
 
     // 2. Render 10 seconds of 48 kHz stereo audio (480,000 frames) with concurrent game-thread SPSC commands
     AudioEngine engine{48000, 2, 128, 512};
@@ -115,8 +110,8 @@ void test_wav_decode_and_10s_lock_free_mix() {
     synth.userdata = &synth_state;
     synth.render_fn = &sine_synth_render;
 
-    check(engine.attach_synth_node(synth), "attach_synth_node failed");
-    check(engine.play_clip(&(*decoded), Vec3{2.0f, 0.0f, 1.0f}, 0.8f, true), "play_clip failed");
+    REQUIRE_MESSAGE(engine.attach_synth_node(synth), "attach_synth_node failed");
+    REQUIRE_MESSAGE(engine.play_clip(&(*decoded), Vec3{2.0f, 0.0f, 1.0f}, 0.8f, true), "play_clip failed");
 
     std::atomic<bool> stop_producer{false};
     std::thread producer([&] {
@@ -147,25 +142,15 @@ void test_wav_decode_and_10s_lock_free_mix() {
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
     g_in_rt_audio = false;
     const u64 rt_allocs = g_rt_allocs.load(std::memory_order_acquire);
-    check(rt_allocs == 0u, "RT audio thread performed heap allocations!");
+    REQUIRE_MESSAGE(rt_allocs == 0u, "RT audio thread performed heap allocations!");
 #endif
 
     stop_producer.store(true, std::memory_order_release);
     producer.join();
 
-    check(engine.rendered_frames() == kTotalFrames, "rendered_frames count mismatch");
-    check(engine.xrun_count() == 0u, "audio xruns detected");
-    check(energy > 10.0, "mixed audio output was silent");
+    REQUIRE_MESSAGE(engine.rendered_frames() == kTotalFrames, "rendered_frames count mismatch");
+    REQUIRE_MESSAGE(engine.xrun_count() == 0u, "audio xruns detected");
+    REQUIRE_MESSAGE(energy > 10.0, "mixed audio output was silent");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_wav_decode_and_10s_lock_free_mix();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

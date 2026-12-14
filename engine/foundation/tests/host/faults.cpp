@@ -2,7 +2,7 @@
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/host/writable_directory.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <cerrno>
 #include <dirent.h>
@@ -44,7 +44,8 @@ int __wrap_fsync(int fd) {
 }
 }
 
-int main() {
+TEST_CASE("foundation_host_faults") {
+
     namespace fs = std::filesystem;
     using namespace foundation;
     using io::vfs_error;
@@ -61,7 +62,7 @@ int main() {
     fail_readdir = false;
 
     auto saves = host::writable_directory::open_root(root / "saves");
-    if (!saves) return 1;
+    REQUIRE(saves);
     auto& store = **saves;
     CHECK(store.replace("slot", std::as_bytes(std::span("1", 1))).has_value());
 
@@ -77,5 +78,4 @@ int main() {
     CHECK(store.stat("slot") == std::unexpected(vfs_error::not_found));
 
     fs::remove_all(root);
-    return test::failures == 0 ? 0 : 1;
 }

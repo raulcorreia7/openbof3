@@ -4,9 +4,9 @@
 
 #include <array>
 #include <cmath>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <iostream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -14,56 +14,54 @@ namespace {
 
 using namespace bof3;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
-void test_boot_title_input_flags_scene() {
+TEST_CASE("scenario_dialogue_menus_parity_test: test_boot_title_input_flags_scene") {
     // RW-01 & RW-02: Boot -> Title -> NameEntry (unbounded UTF-8) -> Field
     GameModeMachine modes;
-    check(modes.mode == GameMode::Boot, "initial mode must be Boot");
+    REQUIRE_MESSAGE(modes.mode == GameMode::Boot, "initial mode must be Boot");
     modes.transition_to(GameMode::Title);
     modes.transition_to(GameMode::NameEntry);
     modes.set_hero_name("Ryu \xE3\x83\xAA\xE3\x83\xA5\xE3\x82\xA6 (Dragon)");
-    check(modes.hero_name == "Ryu \xE3\x83\xAA\xE3\x83\xA5\xE3\x82\xA6 (Dragon)", "unbounded UTF-8 hero name failed");
+    REQUIRE_MESSAGE(modes.hero_name == "Ryu \xE3\x83\xAA\xE3\x83\xA5\xE3\x82\xA6 (Dragon)",
+                    "unbounded UTF-8 hero name failed");
     modes.transition_to(GameMode::Field);
-    check(modes.transitions == 3u && modes.prev_mode == GameMode::NameEntry, "mode transition tracking failed");
+    REQUIRE_MESSAGE((modes.transitions == 3u && modes.prev_mode == GameMode::NameEntry),
+                    "mode transition tracking failed");
 
     // RW-03: Input mapping, rebinding & deterministic repeat
     InputRepeatState input;
     input.register_default_bindings();
-    check(input.resolve_key(13u) == InputAction::Confirm, "default Confirm binding failed");
+    REQUIRE_MESSAGE(input.resolve_key(13u) == InputAction::Confirm, "default Confirm binding failed");
     input.bind_key(90u, InputAction::Confirm);
-    check(input.resolve_key(90u) == InputAction::Confirm, "custom Confirm rebinding failed");
+    REQUIRE_MESSAGE(input.resolve_key(90u) == InputAction::Confirm, "custom Confirm rebinding failed");
 
     u32 fires = 0u;
     for (u32 tick = 0; tick < 30u; ++tick) {
         if (input.step_action(InputAction::Down, true)) ++fires;
     }
     // Tick 0 fires, then ticks 18, 22, 26 => 4 total fires
-    check(fires == 4u, "deterministic button repeat cadence mismatch");
-    check(!input.step_action(InputAction::Down, false), "release must not fire");
-    check(input.step_action(InputAction::Down, true), "fresh press after release must fire immediately");
+    REQUIRE_MESSAGE(fires == 4u, "deterministic button repeat cadence mismatch");
+    REQUIRE_MESSAGE(!input.step_action(InputAction::Down, false), "release must not fire");
+    REQUIRE_MESSAGE(input.step_action(InputAction::Down, true), "fresh press after release must fire immediately");
 
     // RW-04, RW-05, RW-06: Flags, play clock, fade/lock & scene dispatch
     FlagStore flags;
     flags.set(StrId{"story.dauna_mine.clear"}, 1);
-    check(flags.has(StrId{"story.dauna_mine.clear"}) && flags.get(StrId{"story.dauna_mine.clear"}) == 1,
-          "flag store failed");
+    REQUIRE_MESSAGE((flags.has(StrId{"story.dauna_mine.clear"}) && flags.get(StrId{"story.dauna_mine.clear"}) == 1),
+                    "flag store failed");
 
     PlayClock clock;
     for (int i = 0; i < 60; ++i) clock.step(1.0 / 60.0);
-    check(clock.total_ticks == 60u && std::abs(clock.total_seconds - 1.0) < 1e-6, "play clock drift");
+    REQUIRE_MESSAGE((clock.total_ticks == 60u && std::abs(clock.total_seconds - 1.0) < 1e-6), "play clock drift");
 
     FadeState fade;
     fade.input_locked = true;
     fade.fade_to(1.0f, 4.0f);
     fade.step(0.25f);
-    check(std::abs(fade.alpha - 1.0f) < 1e-5f, "fade_to(1.0) did not converge");
+    REQUIRE_MESSAGE(std::abs(fade.alpha - 1.0f) < 1e-5f, "fade_to(1.0) did not converge");
     fade.fade_to(0.0f, 4.0f);
     fade.step(0.25f);
     fade.input_locked = false;
-    check(std::abs(fade.alpha) < 1e-5f && !fade.input_locked, "fade_to(0.0) did not converge");
+    REQUIRE_MESSAGE((std::abs(fade.alpha) < 1e-5f && !fade.input_locked), "fade_to(0.0) did not converge");
 
     ScenarioProgress progress;
     progress.active_scenario_id = "scena00";
@@ -71,23 +69,24 @@ void test_boot_title_input_flags_scene() {
     dispatch.push_return_point("area001_dauna_mine", Vec3{12.0f, 0.0f, 4.0f});
     dispatch.trigger_gene_found("flame_gene");
     SceneDispatch::advance_chapter(progress, "scena01");
-    check(progress.is_completed("scena00") && progress.active_scenario_id == "scena01" && progress.chapter_index == 1u,
-          "chapter advance failed");
-    check(dispatch.gene_banners_shown.size() == 1u && dispatch.gene_banners_shown[0] == "flame_gene",
-          "gene banner failed");
+    REQUIRE_MESSAGE(
+        (progress.is_completed("scena00") && progress.active_scenario_id == "scena01" && progress.chapter_index == 1u),
+        "chapter advance failed");
+    REQUIRE_MESSAGE((dispatch.gene_banners_shown.size() == 1u && dispatch.gene_banners_shown[0] == "flame_gene"),
+                    "gene banner failed");
     const auto ret = dispatch.pop_return_point();
-    check(ret.has_value() && ret->area_id == "area001_dauna_mine", "return point pop failed");
+    REQUIRE_MESSAGE((ret.has_value() && ret->area_id == "area001_dauna_mine"), "return point pop failed");
 }
 
-void test_25_scenarios_intro_dialogue_and_choices() {
+TEST_CASE("scenario_dialogue_menus_parity_test: test_25_scenarios_intro_dialogue_and_choices") {
     // RW-21: All 25 BOF3 scenarios registered
     ScenarioRegistry registry;
     registry.register_all_25_bof3_scenarios();
-    check(registry.chapters.size() == 25u, "expected all 25 BOF3 scenarios");
-    check(registry.find("scena00") != nullptr && registry.find("scena01") != nullptr &&
-              registry.find("scena03") != nullptr && registry.find("scena19") != nullptr &&
-              registry.find("sce15ef3") != nullptr,
-          "missing key BOF3 scenarios in registry");
+    REQUIRE_MESSAGE(registry.chapters.size() == 25u, "expected all 25 BOF3 scenarios");
+    REQUIRE_MESSAGE((registry.find("scena00") != nullptr && registry.find("scena01") != nullptr &&
+                     registry.find("scena03") != nullptr && registry.find("scena19") != nullptr &&
+                     registry.find("sce15ef3") != nullptr),
+                    "missing key BOF3 scenarios in registry");
 
     // RW-20, RW-22, RW-23: Dauna Mine Intro -> Cedar Woods ambush -> Bunyan Camp with dialogue & choices
     FlagStore flags;
@@ -142,9 +141,9 @@ void test_25_scenarios_intro_dialogue_and_choices() {
     ctx.zenny = 1250;
 
     scheduler.step(ctx);
-    check(dialogue.active && dialogue.speaker == "Rei", "dialogue should open and yield");
-    check(dialogue.current_page_text().contains("Ryu") && dialogue.current_page_text().contains("1250"),
-          "dialogue variable substitution failed");
+    REQUIRE_MESSAGE((dialogue.active && dialogue.speaker == "Rei"), "dialogue should open and yield");
+    REQUIRE_MESSAGE((dialogue.current_page_text().contains("Ryu") && dialogue.current_page_text().contains("1250")),
+                    "dialogue variable substitution failed");
     while (!dialogue.waiting_confirm) dialogue.step_typewriter(32u);
     while (dialogue.active) (void)dialogue.advance_page();
 
@@ -153,33 +152,34 @@ void test_25_scenarios_intro_dialogue_and_choices() {
     scheduler.step(ctx);
     scheduler.step(ctx);
     scheduler.step(ctx);
-    check(choice.active && choice.options.size() == 5u, "choice window should open");
+    REQUIRE_MESSAGE((choice.active && choice.options.size() == 5u), "choice window should open");
     choice.move_cursor(4);
-    check(choice.cursor == 4u && choice.scroll_offset == 1u, "choice scroll window failed");
+    REQUIRE_MESSAGE((choice.cursor == 4u && choice.scroll_offset == 1u), "choice scroll window failed");
     const usize picked = choice.commit();
-    check(picked == 4u && !choice.active, "choice commit failed");
+    REQUIRE_MESSAGE((picked == 4u && !choice.active), "choice commit failed");
 
     scheduler.step(ctx);
-    check(scheduler.all_finished(), "scenario thread did not finish");
-    check(area.area_id == "bunyan_camp", "expected warp to bunyan_camp");
-    check(progress.is_completed("scena00") && progress.is_completed("scena01") &&
-              progress.active_scenario_id == "scena03",
-          "Dauna -> Cedar Woods -> Bunyan chapter progression failed");
-    check(ctx.spawned_actors.size() == 1u && ctx.played_sounds.size() == 1u, "actor spawn/sound ops failed");
+    REQUIRE_MESSAGE(scheduler.all_finished(), "scenario thread did not finish");
+    REQUIRE_MESSAGE(area.area_id == "bunyan_camp", "expected warp to bunyan_camp");
+    REQUIRE_MESSAGE((progress.is_completed("scena00") && progress.is_completed("scena01") &&
+                     progress.active_scenario_id == "scena03"),
+                    "Dauna -> Cedar Woods -> Bunyan chapter progression failed");
+    REQUIRE_MESSAGE((ctx.spawned_actors.size() == 1u && ctx.played_sounds.size() == 1u),
+                    "actor spawn/sound ops failed");
 }
 
-void test_13_language_l10n_and_shaping() {
+TEST_CASE("scenario_dialogue_menus_parity_test: test_13_language_l10n_and_shaping") {
     // RW-24: 13-language UTF-8 catalog + TOML key-level deep merge overlay + HarfBuzz/FreeType shaping
     LocaleCatalog catalog;
     catalog.register_13_language_defaults();
-    check(catalog.language_count() == 13u, "expected 13 default languages");
+    REQUIRE_MESSAGE(catalog.language_count() == 13u, "expected 13 default languages");
 
     static constexpr std::array<StrView, 13> kLocales{
         "en", "ja", "ko", "zh_hans", "zh_hant", "ar", "he", "hi", "th", "ru", "el", "vi", "de",
     };
     for (const StrView loc : kLocales) {
         catalog.set_locale(loc);
-        check(!catalog.get("title.start").empty(), "missing title.start for locale");
+        REQUIRE_MESSAGE(!catalog.get("title.start").empty(), "missing title.start for locale");
     }
 
     // Key-level TOML deep merge overlay
@@ -188,25 +188,25 @@ void test_13_language_l10n_and_shaping() {
         "[en]\ntitle_start = \"Begin Journey\"\n",
     };
     const auto merged = openbof3::sdk::deep_merge_toml_layers(layers);
-    check(merged.has_value(), "locale TOML deep merge failed");
-    check(merged->contains("Begin Journey") && merged->contains("Continue"),
-          "locale TOML deep merge clobbered sibling key");
+    REQUIRE_MESSAGE(merged.has_value(), "locale TOML deep merge failed");
+    REQUIRE_MESSAGE((merged->contains("Begin Journey") && merged->contains("Continue")),
+                    "locale TOML deep merge clobbered sibling key");
 
     // Verify HarfBuzz/FreeType shaping if a system TTF font is present
     const char* font_path = "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf";
     if (std::filesystem::exists(font_path)) {
         engine::client::TextShaper shaper;
-        check(shaper.load_font_file(font_path, 24u), "failed to load system font for HarfBuzz shaping");
+        REQUIRE_MESSAGE(shaper.load_font_file(font_path, 24u), "failed to load system font for HarfBuzz shaping");
         catalog.set_locale("en");
         const auto en_run = shaper.shape_utf8(catalog.get("title.start"), false);
-        check(!en_run.glyphs.empty() && en_run.total_advance_x > 0.0f, "HarfBuzz LTR shaping failed");
+        REQUIRE_MESSAGE((!en_run.glyphs.empty() && en_run.total_advance_x > 0.0f), "HarfBuzz LTR shaping failed");
         catalog.set_locale("ar");
         const auto ar_run = shaper.shape_utf8(catalog.get("title.start"), true);
-        check(!ar_run.glyphs.empty() && ar_run.rtl, "HarfBuzz RTL shaping failed");
+        REQUIRE_MESSAGE((!ar_run.glyphs.empty() && ar_run.rtl), "HarfBuzz RTL shaping failed");
     }
 }
 
-void test_all_menus_responsive_and_luau_mod_extensibility() {
+TEST_CASE("scenario_dialogue_menus_parity_test: test_all_menus_responsive_and_luau_mod_extensibility") {
     // RW-32: All built-in menu screens across 4:3, 16:9, 21:9, 32:9, and portrait without clipping
     MenuRouter router;
     static constexpr std::array<MenuScreenKind, 13> kScreens{
@@ -225,16 +225,16 @@ void test_all_menus_responsive_and_luau_mod_extensibility() {
 
     for (const MenuScreenKind screen : kScreens) {
         router.push(screen);
-        check(router.current() == screen, "menu router push failed");
+        REQUIRE_MESSAGE(router.current() == screen, "menu router push failed");
         for (const auto& [vw, vh] : kViewports) {
             const MenuPanelRect rect = MenuRouter::compute_panel_layout(vw, vh);
-            check(rect.x >= 0.0f && rect.y >= 0.0f && rect.width > 0.0f && rect.height > 0.0f,
-                  "menu panel invalid bounds");
-            check(rect.x + rect.width <= static_cast<f32>(vw) + 0.01f &&
-                      rect.y + rect.height <= static_cast<f32>(vh) + 0.01f,
-                  "menu panel clipped outside viewport");
+            REQUIRE_MESSAGE((rect.x >= 0.0f && rect.y >= 0.0f && rect.width > 0.0f && rect.height > 0.0f),
+                            "menu panel invalid bounds");
+            REQUIRE_MESSAGE((rect.x + rect.width <= static_cast<f32>(vw) + 0.01f &&
+                             rect.y + rect.height <= static_cast<f32>(vh) + 0.01f),
+                            "menu panel clipped outside viewport");
         }
-        check(router.pop(), "menu router pop failed");
+        REQUIRE_MESSAGE(router.pop(), "menu router pop failed");
     }
 
     // Live Luau mod adding a brand-new quest, dialogue tree, locale string, and custom menu screen!
@@ -246,7 +246,7 @@ void test_all_menus_responsive_and_luau_mod_extensibility() {
                                           "function get_quest_banner()\n"
                                           "    return quest_id .. ':' .. menu_id\n"
                                           "end\n");
-    check(eval.has_value(), eval ? "" : eval.error().message.c_str());
+    REQUIRE_MESSAGE(eval.has_value(), (eval ? "" : eval.error().message.c_str()));
 
     ScenarioRegistry registry;
     registry.register_all_25_bof3_scenarios();
@@ -257,18 +257,19 @@ void test_all_menus_responsive_and_luau_mod_extensibility() {
         StrId{"mod_sidequest_01.start"},
         StrId{"mod_sidequest_01.done"},
     });
-    check(registry.chapters.size() == 26u && registry.find("mod_sidequest_01") != nullptr,
-          "modded quest registration failed");
+    REQUIRE_MESSAGE((registry.chapters.size() == 26u && registry.find("mod_sidequest_01") != nullptr),
+                    "modded quest registration failed");
 
     LocaleCatalog catalog;
     catalog.register_13_language_defaults();
     catalog.set_entry("en", "mod.bestiary.title", "Dragon Bestiary");
     catalog.set_locale("en");
-    check(catalog.get("mod.bestiary.title") == "Dragon Bestiary", "modded locale entry failed");
+    REQUIRE_MESSAGE(catalog.get("mod.bestiary.title") == "Dragon Bestiary", "modded locale entry failed");
 
     router.register_custom_screen(StrId{"mod.bestiary_screen"}, "Dragon Bestiary");
-    check(router.open_custom_screen(StrId{"mod.bestiary_screen"}) && router.current() == MenuScreenKind::Custom,
-          "modded custom menu screen failed");
+    REQUIRE_MESSAGE(
+        (router.open_custom_screen(StrId{"mod.bestiary_screen"}) && router.current() == MenuScreenKind::Custom),
+        "modded custom menu screen failed");
 
     FlagStore flags;
     ScenarioScript mod_script;
@@ -281,23 +282,11 @@ void test_all_menus_responsive_and_luau_mod_extensibility() {
     ctx.flags = &flags;
     ctx.luau = &luau;
     scheduler.step(ctx);
-    check(scheduler.all_finished() && flags.get(StrId{"mod_sidequest_01.done"}) == 1,
-          "modded Luau scenario op execution failed");
+    REQUIRE_MESSAGE((scheduler.all_finished() && flags.get(StrId{"mod_sidequest_01.done"}) == 1),
+                    "modded Luau scenario op execution failed");
+
+    std::cout << "[bof3_scenario_dialogue_menus_parity] PASS (RW-01..06, RW-20..24, RW-32; 25+1 scenarios, "
+                 "13 locales, 13+1 menus across 4:3..32:9+portrait)\n";
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_boot_title_input_flags_scene();
-        test_25_scenarios_intro_dialogue_and_choices();
-        test_13_language_l10n_and_shaping();
-        test_all_menus_responsive_and_luau_mod_extensibility();
-        std::cout << "[bof3_scenario_dialogue_menus_parity] PASS (RW-01..06, RW-20..24, RW-32; 25+1 scenarios, "
-                     "13 locales, 13+1 menus across 4:3..32:9+portrait)\n";
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

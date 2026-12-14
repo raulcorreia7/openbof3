@@ -1,6 +1,6 @@
 #include <foundation/io/read_queue.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <stdexcept>
 #include <string>
@@ -57,11 +57,11 @@ void test_tick_order() {
     CHECK(queue.tick().empty());
     const auto third = queue.tick();                      // a's last 2 bytes, b's error, then 2 bytes of c
     CHECK((ids(third) == std::vector{a, b}));
-    CHECK(str(third[0]) == "0123456789" && third[1].bytes == std::unexpected(vfs_error::not_found));
+    CHECK((str(third[0]) == "0123456789" && third[1].bytes == std::unexpected(vfs_error::not_found)));
     const auto fourth = queue.tick();
     CHECK((ids(fourth) == std::vector{c, d, e}));
-    CHECK(str(fourth[0]) == "abc" && fourth[1].bytes == std::unexpected(vfs_error::out_of_range) && str(fourth[2]).empty());
-    CHECK(queue.pending() == 0 && queue.tick().empty());
+    CHECK((str(fourth[0]) == "abc" && fourth[1].bytes == std::unexpected(vfs_error::out_of_range) && str(fourth[2]).empty()));
+    CHECK((queue.pending() == 0 && queue.tick().empty()));
 }
 
 void test_cancel_and_budget() {
@@ -70,16 +70,16 @@ void test_cancel_and_budget() {
     read_queue queue(8);
     const auto first = queue.submit(files, "f", 0, 3);
     const auto second = queue.submit(files, "f", 1, 2);
-    CHECK(queue.cancel(first) && !queue.cancel(first));
+    CHECK((queue.cancel(first) && !queue.cancel(first)));
     const auto done = queue.tick();
-    CHECK(done.size() == 1 && done[0].id == second && str(done[0]) == "yz");
+    CHECK((done.size() == 1 && done[0].id == second && str(done[0]) == "yz"));
 
     vfs broken;
     broken.add(std::make_shared<failing_mount>());
     read_queue failing(4);
     const auto lost = failing.submit(broken, "bad", 0, 8);
     const auto failed = failing.tick();
-    CHECK(failed.size() == 1 && failed[0].id == lost && failed[0].bytes == std::unexpected(vfs_error::io));
+    CHECK((failed.size() == 1 && failed[0].id == lost && failed[0].bytes == std::unexpected(vfs_error::io)));
 
     bool threw = false;
     try {
@@ -91,8 +91,8 @@ void test_cancel_and_budget() {
 }
 }
 
-int main() {
+TEST_CASE("foundation_io_read_queue") {
+
     test_tick_order();
     test_cancel_and_budget();
-    return test::failures == 0 ? 0 : 1;
 }

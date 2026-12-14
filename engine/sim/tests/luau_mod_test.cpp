@@ -2,8 +2,8 @@
 
 #include <chrono>
 #include <cmath>
+#include <doctest/doctest.h>
 #include <iostream>
-#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -12,11 +12,7 @@ using namespace engine::sim;
 using namespace engine::core::literals;
 using Clock = std::chrono::steady_clock;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
-void test_two_stage_mod_loader_bridge_and_hot_reload() {
+TEST_CASE("luau_mod_test: test_two_stage_mod_loader_bridge_and_hot_reload") {
     SimWorld world;
 
     // Register a C++ system that the Luau mod will replace, and a C++ system it will disable.
@@ -98,29 +94,29 @@ void test_two_stage_mod_loader_bridge_and_hot_reload() {
 
     const std::vector<ModScriptSet> ordered{base_mod, expansion_mod};
     auto s1 = luau.run_stage1_data(ordered);
-    check(s1.has_value(), s1 ? "" : s1.error().message.c_str());
+    REQUIRE_MESSAGE(s1.has_value(), (s1 ? "" : s1.error().message.c_str()));
 
     // Verify >256 prototypes (300 total) + data-updates + data-final-fixes patches!
-    check(luau.prototypes().count("item") == 300u, "expected 300 item prototypes");
+    REQUIRE_MESSAGE(luau.prototypes().count("item") == 300u, "expected 300 item prototypes");
     const PrototypeRecord* item1 = luau.prototypes().find("item", "item_1");
-    check(item1 != nullptr && item1->numbers.at("power") == 999.0 && item1->flags.at("finalized"),
-          "Stage 1 data-updates/data-final-fixes patch mismatch");
+    REQUIRE_MESSAGE((item1 != nullptr && item1->numbers.at("power") == 999.0 && item1->flags.at("finalized")),
+                    "Stage 1 data-updates/data-final-fixes patch mismatch");
 
     auto s2 = luau.run_stage2_control(ordered);
-    check(s2.has_value(), s2 ? "" : s2.error().message.c_str());
+    REQUIRE_MESSAGE(s2.has_value(), (s2 ? "" : s2.error().message.c_str()));
 
     // Tick world: disabled & replaced C++ systems must NOT run!
     world.tick(1.0 / 60.0);
-    check(cpp_disabled_runs == 0u, "disabled C++ system still ran");
-    check(cpp_replaced_runs == 0u, "replaced C++ system still ran");
+    REQUIRE_MESSAGE(cpp_disabled_runs == 0u, "disabled C++ system still ran");
+    REQUIRE_MESSAGE(cpp_replaced_runs == 0u, "replaced C++ system still ran");
 
     // Execute shared RulePipeline: (100 + 25) * 2 = 250
     LuauRuleContext rctx{100.0, "slash", {}};
-    check(damage_pipe.execute(rctx), "damage_formula rule pipeline should not cancel");
-    check(std::abs(rctx.value - 250.0) < 1e-6, "Luau RulePipeline override value mismatch");
+    REQUIRE_MESSAGE(damage_pipe.execute(rctx), "damage_formula rule pipeline should not cancel");
+    REQUIRE_MESSAGE(std::abs(rctx.value - 250.0) < 1e-6, "Luau RulePipeline override value mismatch");
 
     // Verify saves.mods["expansion_mod"] persisted in SimWorld::mod_saves()
-    check(world.mod_saves().get("expansion_mod").has_value(), "saves.mods[expansion_mod] not persisted");
+    REQUIRE_MESSAGE(world.mod_saves().get("expansion_mod").has_value(), "saves.mods[expansion_mod] not persisted");
 
     // Live Luau hot-reload (< 5 ms!) preserving saves.mods[mod_id] and updating rule formula
     const Str control_v2 = R"luau(
@@ -135,25 +131,25 @@ void test_two_stage_mod_loader_bridge_and_hot_reload() {
     const auto t0 = Clock::now();
     auto reload_res = luau.reload_mod("expansion_mod", control_v2);
     const auto t1 = Clock::now();
-    check(reload_res.has_value(), reload_res ? "" : reload_res.error().message.c_str());
+    REQUIRE_MESSAGE(reload_res.has_value(), (reload_res ? "" : reload_res.error().message.c_str()));
 
     const f64 reload_ms = std::chrono::duration<f64, std::milli>(t1 - t0).count();
     std::cout << "luau_hot_reload_ms=" << reload_ms << "\n";
-    check(reload_ms < 5.0, "Luau mod hot reload exceeded 5 ms target");
+    REQUIRE_MESSAGE(reload_ms < 5.0, "Luau mod hot reload exceeded 5 ms target");
 
     // Verify updated rule formula: (100 + 50) * 2 = 300
     LuauRuleContext rctx2{100.0, "slash", {}};
-    check(damage_pipe.execute(rctx2), "reloaded damage_formula cancelled unexpectedly");
-    check(std::abs(rctx2.value - 300.0) < 1e-6, "reloaded Luau RulePipeline formula mismatch");
+    REQUIRE_MESSAGE(damage_pipe.execute(rctx2), "reloaded damage_formula cancelled unexpectedly");
+    REQUIRE_MESSAGE(std::abs(rctx2.value - 300.0) < 1e-6, "reloaded Luau RulePipeline formula mismatch");
 
     // Verify .d.luau emitter output parses cleanly with Luau's strict Ast parser!
     const Str dts = LuauHost::emit_dts(world, "Core SDK");
-    check(dts.contains("export type ModAura = {"), "generated .d.luau missing ModAura schema");
+    REQUIRE_MESSAGE(dts.contains("export type ModAura = {"), "generated .d.luau missing ModAura schema");
     auto parse_res = LuauHost::validate_luau_syntax(dts);
-    check(parse_res.has_value(), parse_res ? "" : parse_res.error().message.c_str());
+    REQUIRE_MESSAGE(parse_res.has_value(), (parse_res ? "" : parse_res.error().message.c_str()));
 }
 
-void test_sandbox_escapes_and_quotas_blocked() {
+TEST_CASE("luau_mod_test: test_sandbox_escapes_and_quotas_blocked") {
     SimWorld world;
     LuauHost luau{world, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
 
@@ -164,13 +160,13 @@ void test_sandbox_escapes_and_quotas_blocked() {
         assert(loadfile == nil, "loadfile must be nil")
         assert(dofile == nil, "dofile must be nil")
     )luau");
-    check(r_globals.has_value(), r_globals ? "" : r_globals.error().message.c_str());
+    REQUIRE_MESSAGE(r_globals.has_value(), (r_globals ? "" : r_globals.error().message.c_str()));
 
     // 2. Path traversal via require blocked
     auto r_trav = luau.eval_mod_chunk("untrusted", "traversal", R"luau(
         require("../../etc/passwd")
     )luau");
-    check(!r_trav.has_value(), "path traversal require must fail");
+    REQUIRE_MESSAGE(!r_trav.has_value(), "path traversal require must fail");
 
     // 3. Infinite loop quota exhaustion cleanly interrupted without crashing host
     auto r_inf = luau.eval_mod_chunk("untrusted", "infinite_loop", R"luau(
@@ -179,26 +175,15 @@ void test_sandbox_escapes_and_quotas_blocked() {
             x += 1
         end
     )luau");
-    check(!r_inf.has_value(), "infinite loop must be terminated by instruction quota");
-    check(r_inf.error().message.contains("quota"), "expected quota error message");
+    REQUIRE_MESSAGE(!r_inf.has_value(), "infinite loop must be terminated by instruction quota");
+    REQUIRE_MESSAGE(r_inf.error().message.contains("quota"), "expected quota error message");
 
     // 4. Host remains healthy and responsive after blocked sandbox attempt
     auto r_after = luau.eval_mod_chunk("trusted", "after_check", R"luau(
         local a = 2 + 2
         assert(a == 4)
     )luau");
-    check(r_after.has_value(), "host unhealthy after quota interruption");
+    REQUIRE_MESSAGE(r_after.has_value(), "host unhealthy after quota interruption");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_two_stage_mod_loader_bridge_and_hot_reload();
-        test_sandbox_escapes_and_quotas_blocked();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

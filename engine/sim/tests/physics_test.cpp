@@ -2,16 +2,11 @@
 
 #include <array>
 #include <cmath>
-#include <iostream>
-#include <stdexcept>
+#include <doctest/doctest.h>
 
 namespace {
 
 using namespace engine::sim;
-
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
 
 PhysicsWorld make_test_world(u32& out_char_id) {
     PhysicsWorld world;
@@ -41,7 +36,7 @@ PhysicsWorld make_test_world(u32& out_char_id) {
     return world;
 }
 
-void test_deterministic_replay_and_snapshot() {
+TEST_CASE("physics_test: test_deterministic_replay_and_snapshot") {
     u32 id1 = 0;
     u32 id2 = 0;
     PhysicsWorld w1 = make_test_world(id1);
@@ -66,12 +61,12 @@ void test_deterministic_replay_and_snapshot() {
     }
 
     // 1. Two independent runs produce bit-identical state hashes!
-    check(w1.state_hash() == w2.state_hash(), "deterministic physics replay diverged!");
+    REQUIRE_MESSAGE(w1.state_hash() == w2.state_hash(), "deterministic physics replay diverged!");
 
     const CharacterBody* ch1 = w1.character(id1);
-    check(ch1 != nullptr, "character missing");
+    REQUIRE_MESSAGE(ch1 != nullptr, "character missing");
     // Wall at x=7.0 stops X progress while Z wall-slides cleanly!
-    check(ch1->position.x < 7.05f && ch1->position.z > 5.0f, "wall-slide behavior mismatch");
+    REQUIRE_MESSAGE((ch1->position.x < 7.05f && ch1->position.z > 5.0f), "wall-slide behavior mismatch");
 
     // 2. Snapshot/restore mid-run and replay ticks 91..179 must match continuous run bit-for-bit!
     w2.restore(mid_snap);
@@ -82,17 +77,7 @@ void test_deterministic_replay_and_snapshot() {
         const std::array<std::pair<u32, CharacterInput>, 1> frame_in2{{{id2, in}}};
         w2.step(kDt, frame_in2);
     }
-    check(w1.state_hash() == w2.state_hash(), "snapshot/restore mid-run replay diverged!");
+    REQUIRE_MESSAGE(w1.state_hash() == w2.state_hash(), "snapshot/restore mid-run replay diverged!");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_deterministic_replay_and_snapshot();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

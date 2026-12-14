@@ -5,9 +5,9 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <doctest/doctest.h>
 #include <iostream>
 #include <new>
-#include <stdexcept>
 
 namespace {
 
@@ -43,11 +43,7 @@ using namespace engine::rhi;
 using namespace engine::sim;
 using namespace engine::core::literals;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
-void run_zero_frame_allocations_test() {
+TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
     SimWorld world;
     auto& reg = world.registry();
 
@@ -82,10 +78,10 @@ void run_zero_frame_allocations_test() {
     for (int w = 0; w < 4; ++w) {
         frame_arena.swap(false);
         auto* scratch = frame_arena.current().alloc<Vec4>(128);
-        check(scratch != nullptr, "warmup FrameArena alloc failed");
+        REQUIRE_MESSAGE(scratch != nullptr, "warmup FrameArena alloc failed");
         world.tick(1.0 / 60.0);
         const FrameStats st = fg.execute(device);
-        check(st.pass_count == 3u, "warmup FrameGraph pass count mismatch");
+        REQUIRE_MESSAGE(st.pass_count == 3u, "warmup FrameGraph pass count mismatch");
     }
 
     // Measure 120 steady-state frames: MUST incur ZERO heap allocations!
@@ -107,19 +103,9 @@ void run_zero_frame_allocations_test() {
 
     std::cout << "ZeroFrameAllocations: 120 steady-state frames, heap_allocs=" << steady_allocs << ", hash=" << acc_hash
               << "\n";
-    check(steady_allocs == 0u, "steady-state frame performed unexpected heap allocations!");
+    REQUIRE_MESSAGE(steady_allocs == 0u, "steady-state frame performed unexpected heap allocations!");
 
     device.destroy_pipeline(pso);
 }
 
 } // namespace
-
-int main() {
-    try {
-        run_zero_frame_allocations_test();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

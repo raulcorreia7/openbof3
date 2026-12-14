@@ -1,9 +1,8 @@
 #include <engine/client/ui.hpp>
 
 #include <array>
+#include <doctest/doctest.h>
 #include <filesystem>
-#include <iostream>
-#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -11,14 +10,10 @@ namespace {
 using namespace engine::client;
 using namespace engine::core::literals;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
 void verify_no_overlap_or_clipping(const UiNode& parent, f32 vp_w, f32 vp_h) {
     const UiRect& r = parent.computed;
-    check(r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= vp_w + 0.01f && r.y + r.h <= vp_h + 0.01f,
-          "UI node clipped outside viewport");
+    REQUIRE_MESSAGE((r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= vp_w + 0.01f && r.y + r.h <= vp_h + 0.01f),
+                    "UI node clipped outside viewport");
 
     for (usize i = 0; i < parent.children.size(); ++i) {
         verify_no_overlap_or_clipping(parent.children[i], vp_w, vp_h);
@@ -27,12 +22,12 @@ void verify_no_overlap_or_clipping(const UiNode& parent, f32 vp_w, f32 vp_h) {
             const UiRect& b = parent.children[j].computed;
             const bool sep = (a.x + a.w <= b.x + 0.01f) || (b.x + b.w <= a.x + 0.01f) || (a.y + a.h <= b.y + 0.01f) ||
                              (b.y + b.h <= a.y + 0.01f);
-            check(sep, "sibling UI nodes overlapped");
+            REQUIRE_MESSAGE(sep, "sibling UI nodes overlapped");
         }
     }
 }
 
-void test_flexbox_responsive_aspect_ratios() {
+TEST_CASE("ui_test: test_flexbox_responsive_aspect_ratios") {
     const std::array<std::pair<f32, f32>, 4> viewports{{
         {1024.0f, 768.0f},  // 4:3
         {1920.0f, 1080.0f}, // 16:9
@@ -80,9 +75,9 @@ void test_flexbox_responsive_aspect_ratios() {
 
         compute_flexbox_layout(root, vw, vh);
         verify_no_overlap_or_clipping(root, vw, vh);
-        check(root.computed.w == vw && root.computed.h == vh, "root did not fill viewport");
-        check(root.children[1].children[1].computed.w > root.children[1].children[0].computed.w,
-              "flex_grow 2:1 proportion violated");
+        REQUIRE_MESSAGE((root.computed.w == vw && root.computed.h == vh), "root did not fill viewport");
+        REQUIRE_MESSAGE(root.children[1].children[1].computed.w > root.children[1].children[0].computed.w,
+                        "flex_grow 2:1 proportion violated");
     }
 }
 
@@ -105,12 +100,12 @@ Str find_system_font() {
     return {};
 }
 
-void test_13_language_harfbuzz_freetype_shaping() {
+TEST_CASE("ui_test: test_13_language_harfbuzz_freetype_shaping") {
     const Str font_path = find_system_font();
-    check(!font_path.empty(), "no system TTF font found for HarfBuzz/FreeType shaping test");
+    REQUIRE_MESSAGE(!font_path.empty(), "no system TTF font found for HarfBuzz/FreeType shaping test");
 
     TextShaper shaper;
-    check(shaper.load_font_file(font_path, 24), "TextShaper::load_font_file failed");
+    REQUIRE_MESSAGE(shaper.load_font_file(font_path, 24), "TextShaper::load_font_file failed");
 
     struct Sample {
         const char* lang;
@@ -141,40 +136,28 @@ void test_13_language_harfbuzz_freetype_shaping() {
 
     for (const Sample& s : samples) {
         const ShapedRun run = shaper.shape_utf8(s.utf8, s.rtl);
-        check(!run.glyphs.empty(), "HarfBuzz produced empty glyph run");
-        check(run.total_advance_x > 0.0f, "HarfBuzz produced non-positive advance");
-        check(run.rtl == s.rtl, "RTL flag mismatch");
+        REQUIRE_MESSAGE(!run.glyphs.empty(), "HarfBuzz produced empty glyph run");
+        REQUIRE_MESSAGE(run.total_advance_x > 0.0f, "HarfBuzz produced non-positive advance");
+        REQUIRE_MESSAGE(run.rtl == s.rtl, "RTL flag mismatch");
         if (s.rtl && run.glyphs.size() >= 2) {
             // RTL visual order places higher byte clusters before lower clusters
-            check(run.glyphs.front().cluster >= run.glyphs.back().cluster, "RTL cluster ordering reversed");
+            REQUIRE_MESSAGE(run.glyphs.front().cluster >= run.glyphs.back().cluster, "RTL cluster ordering reversed");
         }
     }
 }
 
-void test_debug_hud_and_gamepads() {
+TEST_CASE("ui_test: test_debug_hud_and_gamepads") {
     DebugHudRegistry hud;
     hud.register_panel("fps"_id, "Perf", [](DebugHudContext& ctx) { ctx.text("FPS: 120"); });
-    check(hud.panel_count() == 1u, "DebugHudRegistry register failed");
+    REQUIRE_MESSAGE(hud.panel_count() == 1u, "DebugHudRegistry register failed");
 
     DebugHudContext ctx;
     hud.render_all(ctx);
-    check(ctx.lines.size() == 1u && ctx.lines[0] == "FPS: 120", "DebugHudRegistry render mismatch");
-    check(hud.unregister_panel("fps"_id) && hud.panel_count() == 0u, "DebugHudRegistry unregister failed");
+    REQUIRE_MESSAGE((ctx.lines.size() == 1u && ctx.lines[0] == "FPS: 120"), "DebugHudRegistry render mismatch");
+    REQUIRE_MESSAGE((hud.unregister_panel("fps"_id) && hud.panel_count() == 0u), "DebugHudRegistry unregister failed");
 
     const auto pads = poll_gamepads();
     (void)pads;
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_flexbox_responsive_aspect_ratios();
-        test_13_language_harfbuzz_freetype_shaping();
-        test_debug_hud_and_gamepads();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

@@ -1,6 +1,6 @@
 #include <foundation/io/source.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <algorithm>
 #include <array>
@@ -50,8 +50,8 @@ void test_memory() {
     for (const byte_source* source : {static_cast<const byte_source*>(&borrowed), static_cast<const byte_source*>(&owned)}) {
         std::array<std::byte, 4> out{};
         CHECK(source->size() == 10);
-        CHECK(source->read_at(3, out) == 4u && starts_with(out, 3, 4));
-        CHECK(source->read_at(8, out) == 2u && starts_with(out, 8, 2) && out[2] == std::byte{5});
+        CHECK((source->read_at(3, out) == 4u && starts_with(out, 3, 4)));
+        CHECK((source->read_at(8, out) == 2u && starts_with(out, 8, 2) && out[2] == std::byte{5}));
         CHECK(source->read_at(10, out) == 0u);
         CHECK(source->read_at(11, out) == std::unexpected(read_error::out_of_range));
         CHECK(source->read_at(std::numeric_limits<std::uint64_t>::max(), out) == std::unexpected(read_error::out_of_range));
@@ -59,18 +59,18 @@ void test_memory() {
     }
     const memory_source empty{std::vector<std::byte>()};
     std::array<std::byte, 1> out{};
-    CHECK(empty.size() == 0 && empty.read_at(0, out) == 0u);
+    CHECK((empty.size() == 0 && empty.read_at(0, out) == 0u));
 }
 
 void test_read_exact() {
     const memory_source source{sequence(6, 0x10)};
     std::array<std::byte, 4> out{};
     out.fill(std::byte{0xaa});
-    CHECK(read_exact(source, 2, out).has_value() && starts_with(out, 0x12, 4));
+    CHECK((read_exact(source, 2, out).has_value() && starts_with(out, 0x12, 4)));
 
     out.fill(std::byte{0xaa});
     CHECK(read_exact(source, 3, out) == std::unexpected(read_error::out_of_range));
-    CHECK(out[0] == std::byte{0xaa} && out[3] == std::byte{0xaa});
+    CHECK((out[0] == std::byte{0xaa} && out[3] == std::byte{0xaa}));
     CHECK(read_exact(source, 7, std::span<std::byte>()) == std::unexpected(read_error::out_of_range));
     CHECK(read_exact(source, 6, std::span<std::byte>()).has_value());
 
@@ -85,16 +85,16 @@ void test_slice() {
     const slice_source slice{parent, 4, 8};
     std::array<std::byte, 6> out{};
     CHECK(slice.size() == 8);
-    CHECK(slice.read_at(0, out) == 6u && starts_with(out, 4, 6));
-    CHECK(slice.read_at(5, out) == 3u && starts_with(out, 9, 3));
+    CHECK((slice.read_at(0, out) == 6u && starts_with(out, 4, 6)));
+    CHECK((slice.read_at(5, out) == 3u && starts_with(out, 9, 3)));
     CHECK(slice.read_at(8, out) == 0u);
     CHECK(slice.read_at(9, out) == std::unexpected(read_error::out_of_range));
 
     const slice_source nested{slice, 2, 3};
-    CHECK(nested.read_at(0, out) == 3u && starts_with(out, 6, 3));
+    CHECK((nested.read_at(0, out) == 3u && starts_with(out, 6, 3)));
     const slice_source whole{parent, 0, 16};
     const slice_source at_end{parent, 16, 0};
-    CHECK(whole.size() == 16 && at_end.read_at(0, out) == 0u);
+    CHECK((whole.size() == 16 && at_end.read_at(0, out) == 0u));
 
     bool threw = false;
     try { slice_source{parent, 9, 8}; } catch (const std::out_of_range&) { threw = true; }
@@ -117,22 +117,22 @@ void test_composite() {
     CHECK(joined.size() == 9);
 
     std::array<std::byte, 9> out{};
-    CHECK(joined.read_at(0, out) == 9u && starts_with(out, 0, 9));
-    CHECK(joined.read_at(2, std::span(out).first(2)) == 2u && starts_with(out, 2, 2));
-    CHECK(joined.read_at(3, std::span(out).first(4)) == 4u && starts_with(out, 3, 4));
-    CHECK(joined.read_at(6, out) == 3u && starts_with(out, 6, 3));
-    CHECK(joined.read_at(8, out) == 1u && starts_with(out, 8, 1));
+    CHECK((joined.read_at(0, out) == 9u && starts_with(out, 0, 9)));
+    CHECK((joined.read_at(2, std::span(out).first(2)) == 2u && starts_with(out, 2, 2)));
+    CHECK((joined.read_at(3, std::span(out).first(4)) == 4u && starts_with(out, 3, 4)));
+    CHECK((joined.read_at(6, out) == 3u && starts_with(out, 6, 3)));
+    CHECK((joined.read_at(8, out) == 1u && starts_with(out, 8, 1)));
     CHECK(joined.read_at(9, out) == 0u);
     CHECK(joined.read_at(10, out) == std::unexpected(read_error::out_of_range));
-    CHECK(read_exact(joined, 1, std::span(out).first(7)).has_value() && starts_with(out, 1, 7));
+    CHECK((read_exact(joined, 1, std::span(out).first(7)).has_value() && starts_with(out, 1, 7)));
 
     const slice_source middle{joined, 2, 5};
-    CHECK(middle.read_at(0, out) == 5u && starts_with(out, 2, 5));
+    CHECK((middle.read_at(0, out) == 5u && starts_with(out, 2, 5)));
 
     const composite_source empty{{}};
-    CHECK(empty.size() == 0 && empty.read_at(0, out) == 0u);
+    CHECK((empty.size() == 0 && empty.read_at(0, out) == 0u));
     const composite_source only_empty{{none, none}};
-    CHECK(only_empty.size() == 0 && only_empty.read_at(0, out) == 0u);
+    CHECK((only_empty.size() == 0 && only_empty.read_at(0, out) == 0u));
 
     const short_source truncated{4, 1};
     const composite_source with_truncated{{a, truncated, c}};
@@ -146,10 +146,10 @@ void test_composite() {
 }
 }
 
-int main() {
+TEST_CASE("foundation_io_source") {
+
     test_memory();
     test_read_exact();
     test_slice();
     test_composite();
-    return test::failures == 0 ? 0 : 1;
 }

@@ -3,9 +3,9 @@
 
 #include <array>
 #include <cmath>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -16,10 +16,6 @@ using namespace bof3;
 using namespace engine::core;
 using namespace engine::sim;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
 Str read_file_str(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("failed to read file: " + path.string());
@@ -28,7 +24,7 @@ Str read_file_str(const std::filesystem::path& path) {
     return ss.str();
 }
 
-void test_field_traversal_ladders_followers_and_actions() {
+TEST_CASE("field_worldmap_parity_test: test_field_traversal_ladders_followers_and_actions") {
     SimWorld world;
     register_field_pipelines(world);
 
@@ -39,8 +35,8 @@ void test_field_traversal_ladders_followers_and_actions() {
     registry.register_area(std::move(cedar));
     registry.register_area(AreaDef{"mcneil_village", 40u, 40u, {}, std::vector<u8>(40u * 40u, 0u)});
 
-    check(is_cell_walkable(*registry.find("cedar_woods"), 4u, 5u), "open cell must be walkable");
-    check(!is_cell_walkable(*registry.find("cedar_woods"), 5u, 5u), "blocked cell must not be walkable");
+    REQUIRE_MESSAGE(is_cell_walkable(*registry.find("cedar_woods"), 4u, 5u), "open cell must be walkable");
+    REQUIRE_MESSAGE(!is_cell_walkable(*registry.find("cedar_woods"), 5u, 5u), "blocked cell must not be walkable");
 
     // 2. RW-13: Uncapped 6-member party follower chain + leader switch
     PartyRoster roster;
@@ -50,13 +46,13 @@ void test_field_traversal_ladders_followers_and_actions() {
         world.registry().emplace<Transform>(member, Transform{Vec3{2.0f, 0.0f, 2.0f}});
         party_add_member(world, roster, member, true);
     }
-    check(roster.active.size() == 6u, "uncapped field party must support 6 active members");
+    REQUIRE_MESSAGE(roster.active.size() == 6u, "uncapped field party must support 6 active members");
 
     FieldArea area{"cedar_woods", 32u, 32u, Vec3{2.0f, 0.0f, 2.0f}};
-    check(warp_to_area(world, registry, area, roster, "mcneil_village", Vec3{10.0f, 0.0f, 12.0f}),
-          "warp_to_area failed");
-    check(area.area_id == "mcneil_village" && world.registry().all_of<Teleported>(roster.active[0]),
-          "warp must update FieldArea and set Teleported cut-snap tag");
+    REQUIRE_MESSAGE(warp_to_area(world, registry, area, roster, "mcneil_village", Vec3{10.0f, 0.0f, 12.0f}),
+                    "warp_to_area failed");
+    REQUIRE_MESSAGE((area.area_id == "mcneil_village" && world.registry().all_of<Teleported>(roster.active[0])),
+                    "warp must update FieldArea and set Teleported cut-snap tag");
 
     PartyFollowerChain chain{};
     for (u32 step = 0; step < 30u; ++step) {
@@ -67,10 +63,10 @@ void test_field_traversal_ladders_followers_and_actions() {
     }
     const f32 lead_x = world.registry().get<Transform>(roster.active[0]).position.x;
     const f32 tail_x = world.registry().get<Transform>(roster.active[5]).position.x;
-    check(lead_x > tail_x && tail_x > 10.5f, "6-member follower chain did not follow leader");
+    REQUIRE_MESSAGE((lead_x > tail_x && tail_x > 10.5f), "6-member follower chain did not follow leader");
 
     const entt::entity prev_second = roster.active[1];
-    check(switch_party_leader(roster, 1u) && roster.active[0] == prev_second, "switch_party_leader failed");
+    REQUIRE_MESSAGE((switch_party_leader(roster, 1u) && roster.active[0] == prev_second), "switch_party_leader failed");
 
     // 3. RW-12: Ladder climbing state machine
     const std::array<LadderVolume, 1> ladders{LadderVolume{Vec3{15.0f, 0.0f, 12.0f}, 4.0f, 1.0f}};
@@ -79,7 +75,7 @@ void test_field_traversal_ladders_followers_and_actions() {
     for (u32 i = 0; i < 90u; ++i) {
         step_ladder_climb(climber_pos, climb, ladders, 1.0f, 1.0f / 60.0f);
     }
-    check(climber_pos.y >= 3.99f && !climb.climbing, "ladder climb did not reach top and dismount cleanly");
+    REQUIRE_MESSAGE((climber_pos.y >= 3.99f && !climb.climbing), "ladder climb did not reach top and dismount cleanly");
 
     // 4. RW-14: Personal Field Actions (Ryu Slash, Peco Bash, Garr Push, Rei Picklock, Momo Cannon, Roll/Dash)
     FieldActionTarget bush{"bush_1"_id, TargetKind::Bush, Vec3{1.0f, 0.0f, 1.0f}};
@@ -89,13 +85,17 @@ void test_field_traversal_ladders_followers_and_actions() {
     FieldActionTarget wall{"wall_1"_id, TargetKind::CrackedWall, Vec3{5.0f, 0.0f, 1.0f}};
     FieldActionTarget crate{"crate_1"_id, TargetKind::Crate, Vec3{6.0f, 0.0f, 1.0f}};
 
-    check(execute_field_action(world, FieldActionKind::Slash, bush) && bush.destroyed, "Ryu slash failed");
-    check(execute_field_action(world, FieldActionKind::Bash, tree) && tree.activated, "Peco bash failed");
-    check(execute_field_action(world, FieldActionKind::Push, rock) && rock.position.x > 3.5f, "Garr push failed");
-    check(execute_field_action(world, FieldActionKind::Picklock, door) && door.activated, "Rei picklock failed");
-    check(execute_field_action(world, FieldActionKind::Cannon, wall) && wall.destroyed, "Momo cannon failed");
-    check(execute_field_action(world, FieldActionKind::Roll, crate) && crate.activated, "Roll action failed");
-    check(execute_field_action(world, FieldActionKind::Dash, crate), "Dash action failed");
+    REQUIRE_MESSAGE((execute_field_action(world, FieldActionKind::Slash, bush) && bush.destroyed), "Ryu slash failed");
+    REQUIRE_MESSAGE((execute_field_action(world, FieldActionKind::Bash, tree) && tree.activated), "Peco bash failed");
+    REQUIRE_MESSAGE((execute_field_action(world, FieldActionKind::Push, rock) && rock.position.x > 3.5f),
+                    "Garr push failed");
+    REQUIRE_MESSAGE((execute_field_action(world, FieldActionKind::Picklock, door) && door.activated),
+                    "Rei picklock failed");
+    REQUIRE_MESSAGE((execute_field_action(world, FieldActionKind::Cannon, wall) && wall.destroyed),
+                    "Momo cannon failed");
+    REQUIRE_MESSAGE((execute_field_action(world, FieldActionKind::Roll, crate) && crate.activated),
+                    "Roll action failed");
+    REQUIRE_MESSAGE(execute_field_action(world, FieldActionKind::Dash, crate), "Dash action failed");
 
     // 5. RW-16: Deterministic Encounter Zones on RngHub
     EncounterZone zone{"cedar_enc"_id, 0.25f, 0.0f, {"form_goblins"_id, "form_eyegoos"_id, "form_rippers"_id}};
@@ -109,7 +109,8 @@ void test_field_traversal_ladders_followers_and_actions() {
         r2 = step_encounter_danger(world, zone2, rng2, 0.5f);
         if (r1.triggered) break;
     }
-    check(r1.triggered && r2.triggered && r1.formation_id == r2.formation_id, "encounter zone roll not deterministic");
+    REQUIRE_MESSAGE((r1.triggered && r2.triggered && r1.formation_id == r2.formation_id),
+                    "encounter zone roll not deterministic");
 
     // 6. RW-17..19: Actor spawning, locomotion (route/wander) & facing interactions
     ActorLocomotion route_loc{LocomotionMode::Route, 4.0f, 0.0f, {Vec3{4.0f, 0.0f, 0.0f}, Vec3{0.0f, 0.0f, 0.0f}}};
@@ -121,14 +122,14 @@ void test_field_traversal_ladders_followers_and_actions() {
     for (u32 i = 0; i < 30u; ++i) {
         step_actor_locomotion(world, 1.0f / 60.0f);
     }
-    check(world.registry().get<Transform>(npc).position.x > 1.5f, "route actor locomotion did not advance");
+    REQUIRE_MESSAGE(world.registry().get<Transform>(npc).position.x > 1.5f, "route actor locomotion did not advance");
 
     const entt::entity hit = probe_interactable(world, Vec3{0.0f, 0.0f, 0.0f}, Vec3{1.0f, 0.0f, 0.0f});
-    check(hit == block, "facing probe did not detect push block");
+    REQUIRE_MESSAGE(hit == block, "facing probe did not detect push block");
     const InteractionResult ires = trigger_interaction(world, hit, Vec3{1.0f, 0.0f, 0.0f});
-    check(ires.triggered && ires.emitted_se_id == "se.rock_slide"_id && ires.popup_value == 50 &&
-              world.registry().get<Transform>(block).position.x > 2.4f,
-          "interaction push/SE/popup mismatch");
+    REQUIRE_MESSAGE((ires.triggered && ires.emitted_se_id == "se.rock_slide"_id && ires.popup_value == 50 &&
+                     world.registry().get<Transform>(block).position.x > 2.4f),
+                    "interaction push/SE/popup mismatch");
 
     // 7. RW-34: Camp rest, talk, save & exit
     world.registry().get<ActorStats>(roster.active[0]).hp = 12;
@@ -141,13 +142,13 @@ void test_field_traversal_ladders_followers_and_actions() {
     DragonGeneBank genes;
     camp_save(world, camp, area, roster, inv, notes, genes);
     exit_camp(camp, area);
-    check(!camp.active && camp.last_save.has_value() && camp.talk_triggers_fired.size() == 1u &&
-              world.registry().get<ActorStats>(roster.active[0]).hp ==
-                  world.registry().get<ActorStats>(roster.active[0]).max_hp,
-          "camp rest/talk/save/exit mismatch");
+    REQUIRE_MESSAGE((!camp.active && camp.last_save.has_value() && camp.talk_triggers_fired.size() == 1u &&
+                     world.registry().get<ActorStats>(roster.active[0]).hp ==
+                         world.registry().get<ActorStats>(roster.active[0]).max_hp),
+                    "camp rest/talk/save/exit mismatch");
 }
 
-void test_widescreen_camera_luau_mod_and_worldmap_dlc() {
+TEST_CASE("field_worldmap_parity_test: test_widescreen_camera_luau_mod_and_worldmap_dlc") {
     SimWorld world;
     register_field_pipelines(world);
 
@@ -164,13 +165,13 @@ rules.add("bof3.camera_fov_mod", "wide_cinematic_fov", "after", 10, function(val
 end)
 )luau";
     const std::array<ModScriptSet, 1> mods{ModScriptSet{"mod.sky_camera", mod_data, {}, {}, mod_ctrl}};
-    check(luau.run_stage1_data(mods).has_value() && luau.run_stage2_control(mods).has_value(),
-          "Luau custom camera/area mod failed");
+    REQUIRE_MESSAGE((luau.run_stage1_data(mods).has_value() && luau.run_stage2_control(mods).has_value()),
+                    "Luau custom camera/area mod failed");
 
     AreaRegistry registry;
     registry.sync_custom_areas_from_prototypes(luau.prototypes());
-    check(registry.find("mod_sky_sanctuary") != nullptr && registry.find("mod_sky_sanctuary")->width == 64u,
-          "Luau custom area mod not registered");
+    REQUIRE_MESSAGE((registry.find("mod_sky_sanctuary") != nullptr && registry.find("mod_sky_sanctuary")->width == 64u),
+                    "Luau custom area mod not registered");
 
     // 2. RW-15: Camera framing across 4:3, 16:9, 21:9, 32:9, and portrait with ZERO clipping!
     CameraRig rig{};
@@ -186,9 +187,9 @@ end)
     }};
     for (const ViewportRect vp : viewports) {
         const CameraFrameResult frame = compute_camera_framing(world, rig, vp, 0.5f, 8.0f);
-        check(frame.visible_world_width >= 7.99f && frame.visible_world_height >= 7.99f,
-              "camera framing clipped min world span");
-        check(frame.vfov_deg >= 57.5f, "Luau custom camera FOV mod did not apply");
+        REQUIRE_MESSAGE((frame.visible_world_width >= 7.99f && frame.visible_world_height >= 7.99f),
+                        "camera framing clipped min world span");
+        REQUIRE_MESSAGE(frame.vfov_deg >= 57.5f, "Luau custom camera FOV mod did not apply");
     }
 
     // 3. RW-44: WorldMapGraph + Location Guide + Secret Spot + Camp/Fairy Village + Additive DLC Island!
@@ -207,35 +208,25 @@ end)
     wmap.add_edge("mcneil", "dlc_aurora_isle");
     wmap.current_node_id = "cedar_woods";
 
-    check(wmap.travel_to("mcneil"), "world map travel to mcneil failed");
-    check(!wmap.travel_to("fairy_village"), "locked node must block travel");
+    REQUIRE_MESSAGE(wmap.travel_to("mcneil"), "world map travel to mcneil failed");
+    REQUIRE_MESSAGE(!wmap.travel_to("fairy_village"), "locked node must block travel");
     wmap.unlock_node("fairy_village");
-    check(wmap.travel_to("fairy_village") && wmap.travel_to("mcneil"), "unlocked Fairy Village travel failed");
-    check(wmap.travel_to("dlc_aurora_isle"), "additive DLC island travel failed");
-    check(wmap.list_location_guide().size() == 5u, "Location Guide count mismatch");
+    REQUIRE_MESSAGE((wmap.travel_to("fairy_village") && wmap.travel_to("mcneil")),
+                    "unlocked Fairy Village travel failed");
+    REQUIRE_MESSAGE(wmap.travel_to("dlc_aurora_isle"), "additive DLC island travel failed");
+    REQUIRE_MESSAGE(wmap.list_location_guide().size() == 5u, "Location Guide count mismatch");
 
     // 4. Verify vanilla_caps clamps field follower party to 3
     LuauHost caps_luau(world);
     const std::array<ModScriptSet, 1> caps_mods{
         ModScriptSet{"bof3.vanilla_caps", {}, {}, {}, read_file_str(BOF3_VANILLA_CAPS_LUAU)}};
-    check(caps_luau.run_stage2_control(caps_mods).has_value(), "vanilla_caps failed");
+    REQUIRE_MESSAGE(caps_luau.run_stage2_control(caps_mods).has_value(), "vanilla_caps failed");
     PartyRoster capped_roster;
     for (u32 i = 0; i < 5u; ++i) {
         party_add_member(world, capped_roster, world.registry().create(), true);
     }
-    check(capped_roster.active.size() == 3u && capped_roster.reserve.size() == 2u,
-          "vanilla_caps did not clamp field party to 3");
+    REQUIRE_MESSAGE((capped_roster.active.size() == 3u && capped_roster.reserve.size() == 2u),
+                    "vanilla_caps did not clamp field party to 3");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_field_traversal_ladders_followers_and_actions();
-        test_widescreen_camera_luau_mod_and_worldmap_dlc();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

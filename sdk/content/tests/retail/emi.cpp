@@ -1,3 +1,5 @@
+#include <doctest/doctest.h>
+
 #include "content/retail/emi.hpp"
 
 #include <cstdlib>
@@ -127,6 +129,6 @@ void synthetic_tests() {
 
 } // namespace
 
-int main() {
+TEST_CASE("sdk_content_retail_emi") {
     synthetic_tests();
 }

@@ -1,6 +1,7 @@
 #include <engine/core/crash_report.hpp>
 
 #include <array>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -14,19 +15,15 @@ namespace {
 
 using namespace engine::core;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
 Str read_zip_entry(zip_t* za, const char* name) {
     zip_stat_t st{};
-    check(zip_stat(za, name, 0, &st) == 0, "expected zip entry missing");
+    REQUIRE_MESSAGE(zip_stat(za, name, 0, &st) == 0, "expected zip entry missing");
     zip_file_t* zf = zip_fopen(za, name, 0);
-    check(zf != nullptr, "zip_fopen failed");
+    REQUIRE_MESSAGE(zf != nullptr, "zip_fopen failed");
     Str out(static_cast<usize>(st.size), '\0');
     if (st.size > 0u) {
         const zip_int64_t got = zip_fread(zf, out.data(), st.size);
-        check(got >= 0 && std::cmp_equal(got, st.size), "zip_fread short read");
+        REQUIRE_MESSAGE((got >= 0 && std::cmp_equal(got, st.size)), "zip_fread short read");
     }
     (void)zip_fclose(zf);
     return out;
@@ -43,7 +40,7 @@ void assert_no_leaks(StrView text, const char* where) {
     }
 }
 
-void test_sanitized_bundle_and_forbidden_attachments() {
+TEST_CASE("crash_report_test: test_sanitized_bundle_and_forbidden_attachments") {
     namespace fs = std::filesystem;
     const fs::path tmp = fs::temp_directory_path() / "engine_crash_report_test_bundle";
     std::error_code ec;
@@ -70,21 +67,22 @@ void test_sanitized_bundle_and_forbidden_attachments() {
     };
 
     const auto built = create_crash_bundle(tmp.string(), input, 5u);
-    check(built.has_value(), built ? "" : built.error().c_str());
-    check(built->omitted_attachments == 3u, "expected 3 forbidden attachments omitted");
-    check(fs::exists(built->share_zip_path) && fs::exists(built->issue_md_path), "bundle output files missing");
-    check(built->github_issue_url.starts_with("https://github.com/example/openengine/issues/new?"),
-          "GitHub issue URL prefix invalid");
-    check(built->github_issue_url.size() <= 6000u, "GitHub issue URL exceeded max length");
+    REQUIRE_MESSAGE(built.has_value(), (built ? "" : built.error().c_str()));
+    REQUIRE_MESSAGE(built->omitted_attachments == 3u, "expected 3 forbidden attachments omitted");
+    REQUIRE_MESSAGE((fs::exists(built->share_zip_path) && fs::exists(built->issue_md_path)),
+                    "bundle output files missing");
+    REQUIRE_MESSAGE(built->github_issue_url.starts_with("https://github.com/example/openengine/issues/new?"),
+                    "GitHub issue URL prefix invalid");
+    REQUIRE_MESSAGE(built->github_issue_url.size() <= 6000u, "GitHub issue URL exceeded max length");
 
     assert_no_leaks(built->issue_markdown, "issue_markdown");
     assert_no_leaks(built->github_issue_url, "github_issue_url");
 
     int err = 0;
     zip_t* za = zip_open(built->share_zip_path.c_str(), ZIP_RDONLY, &err);
-    check(za != nullptr, "failed to re-open share.zip via libzip");
+    REQUIRE_MESSAGE(za != nullptr, "failed to re-open share.zip via libzip");
     const zip_int64_t num_entries = zip_get_num_entries(za, 0);
-    check(num_entries == 4, "expected exactly 4 safe entries in share.zip");
+    REQUIRE_MESSAGE(num_entries == 4, "expected exactly 4 safe entries in share.zip");
 
     const Str issue_md = read_zip_entry(za, "ISSUE.md");
     const Str meta_toml = read_zip_entry(za, "crash_meta.toml");
@@ -92,8 +90,8 @@ void test_sanitized_bundle_and_forbidden_attachments() {
     const Str cfg_toml = read_zip_entry(za, "config_summary.toml");
     (void)zip_close(za);
 
-    check(!issue_md.empty() && !meta_toml.empty() && !log_txt.empty() && !cfg_toml.empty(),
-          "one or more share.zip entries empty");
+    REQUIRE_MESSAGE((!issue_md.empty() && !meta_toml.empty() && !log_txt.empty() && !cfg_toml.empty()),
+                    "one or more share.zip entries empty");
     assert_no_leaks(issue_md, "zip:ISSUE.md");
     assert_no_leaks(meta_toml, "zip:crash_meta.toml");
     assert_no_leaks(log_txt, "zip:sanitized.log");
@@ -102,7 +100,7 @@ void test_sanitized_bundle_and_forbidden_attachments() {
     fs::remove_all(tmp, ec);
 }
 
-void test_last_5_retention_and_unrelated_file() {
+TEST_CASE("crash_report_test: test_last_5_retention_and_unrelated_file") {
     namespace fs = std::filesystem;
     const fs::path tmp = fs::temp_directory_path() / "engine_crash_report_test_retention";
     std::error_code ec;
@@ -121,36 +119,23 @@ void test_last_5_retention_and_unrelated_file() {
         in.reason = "synthetic test";
         in.raw_log = "log line";
         const auto res = create_crash_bundle(tmp.string(), in, 5u);
-        check(res.has_value(), res ? "" : res.error().c_str());
+        REQUIRE_MESSAGE(res.has_value(), (res ? "" : res.error().c_str()));
     }
 
     // Oldest 3 (1, 2, 3) must be pruned; newest 5 (4..8) + keep_me.txt must remain!
     for (int i = 1; i <= 3; ++i) {
         const Str id = "20261214-23000" + std::to_string(i);
-        check(!fs::exists(tmp / (id + ".share.zip")), "old .share.zip was not pruned");
-        check(!fs::exists(tmp / (id + ".ISSUE.md")), "old .ISSUE.md was not pruned");
+        REQUIRE_MESSAGE(!fs::exists(tmp / (id + ".share.zip")), "old .share.zip was not pruned");
+        REQUIRE_MESSAGE(!fs::exists(tmp / (id + ".ISSUE.md")), "old .ISSUE.md was not pruned");
     }
     for (int i = 4; i <= 8; ++i) {
         const Str id = "20261214-23000" + std::to_string(i);
-        check(fs::exists(tmp / (id + ".share.zip")), "recent .share.zip missing");
-        check(fs::exists(tmp / (id + ".ISSUE.md")), "recent .ISSUE.md missing");
+        REQUIRE_MESSAGE(fs::exists(tmp / (id + ".share.zip")), "recent .share.zip missing");
+        REQUIRE_MESSAGE(fs::exists(tmp / (id + ".ISSUE.md")), "recent .ISSUE.md missing");
     }
-    check(fs::exists(tmp / "keep_me.txt"), "unrelated file was removed by retention");
+    REQUIRE_MESSAGE(fs::exists(tmp / "keep_me.txt"), "unrelated file was removed by retention");
 
     fs::remove_all(tmp, ec);
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_sanitized_bundle_and_forbidden_attachments();
-        test_last_5_retention_and_unrelated_file();
-        std::cout
-            << "[engine_core_crash_report] PASS (sanitization=0 leaks, omitted=3 forbidden, retention=5/8 kept)\n";
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

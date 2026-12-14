@@ -1,6 +1,6 @@
 #include <foundation/io/vfs.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <array>
 #include <stdexcept>
@@ -99,8 +99,8 @@ void test_read_range() {
     vfs table;
     table.add(memory({{"f", text("0123456789")}}));
     std::array<std::byte, 4> out{};
-    CHECK(table.read_range("f", 2, out) == 4u && out[0] == std::byte{'2'} && out[3] == std::byte{'5'});
-    CHECK(table.read_range("f", 8, out) == 2u && out[1] == std::byte{'9'});
+    CHECK((table.read_range("f", 2, out) == 4u && out[0] == std::byte{'2'} && out[3] == std::byte{'5'}));
+    CHECK((table.read_range("f", 8, out) == 2u && out[1] == std::byte{'9'}));
     CHECK(table.read_range("f", 10, out) == 0u);
     CHECK(table.read_range("f", 11, out) == std::unexpected(vfs_error::out_of_range));
     CHECK(table.read_range("g", 0, out) == std::unexpected(vfs_error::not_found));
@@ -135,7 +135,7 @@ void test_slice_mount() {
     CHECK(read_all(table, "entry/beta") == "beta");
     CHECK(table.stat("empty")->size == 0);
     std::array<std::byte, 8> out{};
-    CHECK(table.read_range("entry/beta", 1, out) == 3u && out[0] == std::byte{'e'});
+    CHECK((table.read_range("entry/beta", 1, out) == 3u && out[0] == std::byte{'e'}));
 }
 }
 
@@ -155,7 +155,7 @@ void test_open_outlives_mount() {
     }
     CHECK(!watch.expired());
     std::array<std::byte, 4> out{};
-    CHECK(source && source->read_at(5, out) == 4u && out[0] == std::byte{'a'} && out[3] == std::byte{'v'});
+    CHECK((source && source->read_at(5, out) == 4u && out[0] == std::byte{'a'} && out[3] == std::byte{'v'}));
     source.reset();
     CHECK(watch.expired());
 }
@@ -166,7 +166,7 @@ void test_priority_exhaustion() {
     const auto second = table.add(memory({{"x", text("auto-1")}}));
     CHECK(table.resolve("x")->mount == second);
     const auto third = table.add(memory({{"x", text("auto-2")}}));
-    CHECK(table.resolve("x")->mount == third && read_all(table, "x") == "auto-2");
+    CHECK((table.resolve("x")->mount == third && read_all(table, "x") == "auto-2"));
 }
 
 void test_kind_conflicts() {
@@ -245,10 +245,11 @@ void test_overlaps() {
         {"t", {left, right}, std::unexpected(vfs_error::ambiguous)},     // one level, two files
     };
     const auto report = table.overlaps();
-    CHECK(report && *report == wanted);
+    CHECK((report && *report == wanted));
 }
 
-int main() {
+TEST_CASE("foundation_io_vfs") {
+
     test_overlaps();
     test_open_outlives_mount();
     test_priority_exhaustion();
@@ -259,5 +260,4 @@ int main() {
     test_read_range();
     test_list();
     test_slice_mount();
-    return test::failures == 0 ? 0 : 1;
 }

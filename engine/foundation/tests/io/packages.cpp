@@ -1,6 +1,6 @@
 #include <foundation/io/packages.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 namespace {
 using namespace foundation::io;
@@ -19,19 +19,19 @@ void test_order() {
     };
     const auto plan = plan_packages(packages);
     const std::vector<planned_package> wanted{{"fixes", 0}, {"hd", 0}, {"voices", 1}, {"remix", 2}};
-    CHECK(plan && *plan == wanted);
+    CHECK((plan && *plan == wanted));
     CHECK((plan_packages({}) == std::vector<planned_package>{}));
     const std::vector<package> loose{{"b", {}, {}, {"a"}, {}}, {"a", {}, {}, {}, {}}};
     const std::vector<planned_package> loose_plan{{"a", 0}, {"b", 1}};
     const auto ordered = plan_packages(loose);
-    CHECK(ordered && *ordered == loose_plan);
+    CHECK((ordered && *ordered == loose_plan));
 }
 
 void test_problems() {
     CHECK(fails({{"a", {}, {}, {}, {}}, {"a", {}, {}, {}, {}}}, {kind::duplicate_id, "a", ""}));
     // Input order never changes which problem is reported.
     const package a{"a", {}, {}, {}, {}}, z{"z", {}, {}, {}, {}};
-    CHECK(fails({z, z, a, a}, {kind::duplicate_id, "a", ""}) && fails({a, a, z, z}, {kind::duplicate_id, "a", ""}));
+    CHECK((fails({z, z, a, a}, {kind::duplicate_id, "a", ""}) && fails({a, a, z, z}, {kind::duplicate_id, "a", ""})));
     const std::vector<package> phased{{"z", {}, {{"gone", {}}}, {}, {}}, {"a", {}, {{"b", {}}}, {}, {}}, {"b", {}, {}, {"a"}, {}}};
     CHECK(fails(phased, {kind::missing_dependency, "z", "gone"})); // dependency checks come before cycles
     CHECK(fails({{"a", {}, {{"b", {}}}, {}, {}}}, {kind::missing_dependency, "a", "b"}));
@@ -42,8 +42,8 @@ void test_problems() {
 }
 }
 
-int main() {
+TEST_CASE("foundation_io_packages") {
+
     test_order();
     test_problems();
-    return test::failures == 0 ? 0 : 1;
 }

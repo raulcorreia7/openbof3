@@ -3,7 +3,7 @@
 #include <foundation/base/hash.hpp>
 #include <foundation/base/types.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <array>
 #include <cstdint>
@@ -55,7 +55,7 @@ void test_checked() {
     static_assert(castable<signed char> && castable<unsigned short> && castable<std::int64_t>);
     static_assert(!castable<char> && !castable<bool> && !castable<char8_t> && !castable<wchar_t>);
     static_assert(addable<std::uint16_t> && !addable<bool> && !addable<char16_t> && !addable<int>);
-    CHECK(checked_cast<signed char>(-128) == static_cast<signed char>(-128) && !checked_cast<unsigned char>(256));
+    CHECK((checked_cast<signed char>(-128) == static_cast<signed char>(-128) && !checked_cast<unsigned char>(256)));
 
     constexpr auto u32_max = std::numeric_limits<std::uint32_t>::max();
     static_assert(checked_add<std::uint32_t>(u32_max - 1, 1) == u32_max);
@@ -107,9 +107,9 @@ void test_bytes() {
 
     std::array<std::byte, 6> out{};
     CHECK(write_le<std::uint32_t>(std::span(out), 1, 0xa1b2c3d4u));
-    CHECK(out[0] == std::byte{0} && out[1] == std::byte{0xd4} && out[4] == std::byte{0xa1} && out[5] == std::byte{0});
+    CHECK((out[0] == std::byte{0} && out[1] == std::byte{0xd4} && out[4] == std::byte{0xa1} && out[5] == std::byte{0}));
     CHECK(!write_le<std::uint32_t>(std::span(out), 3, 0xffffffffu));
-    CHECK(out[3] == std::byte{0xb2} && out[5] == std::byte{0});
+    CHECK((out[3] == std::byte{0xb2} && out[5] == std::byte{0}));
 
     std::vector<std::uint8_t> appended;
     append_le<std::uint16_t>(appended, 0xbeef);
@@ -122,12 +122,12 @@ void test_reader() {
     byte_reader reader{std::span(raw)};
     CHECK(reader.le<std::uint16_t>() == 0x0201);
     CHECK(reader.be<std::uint32_t>() == 0x03040506u);
-    CHECK(reader.position() == 6 && reader.remaining() == 1);
+    CHECK((reader.position() == 6 && reader.remaining() == 1));
     CHECK(!reader.le<std::uint16_t>());
     CHECK(reader.position() == 6);
-    CHECK(!reader.take(2) && reader.position() == 6);
+    CHECK((!reader.take(2) && reader.position() == 6));
     const auto tail = reader.take(1);
-    CHECK(tail && tail->size() == 1 && (*tail)[0] == std::byte{0x07} && reader.remaining() == 0);
+    CHECK((tail && tail->size() == 1 && (*tail)[0] == std::byte{0x07} && reader.remaining() == 0));
 }
 
 void test_hash() {
@@ -199,22 +199,22 @@ void test_types() {
     std::array<byte, 4> buf{byte{1}, byte{2}, byte{3}, byte{4}};
     MutByteSpan mut_bytes{buf};
     ByteSpan const_bytes{mut_bytes};
-    CHECK(const_bytes.size() == 4 && const_bytes[2] == byte{3});
+    CHECK((const_bytes.size() == 4 && const_bytes[2] == byte{3}));
 
     Opt<u32> opt_val{99u};
-    CHECK(opt_val.has_value() && *opt_val == 99u);
+    CHECK((opt_val.has_value() && *opt_val == 99u));
     Expected<u32, i32> exp_ok{123u};
     Expected<u32, i32> exp_err{std::unexpected{-5}};
-    CHECK(exp_ok.has_value() && *exp_ok == 123u);
-    CHECK(!exp_err.has_value() && exp_err.error() == -5);
+    CHECK((exp_ok.has_value() && *exp_ok == 123u));
+    CHECK((!exp_err.has_value() && exp_err.error() == -5));
 }
 }
 
-int main() {
+TEST_CASE("foundation_base_base") {
+
     test_checked();
     test_bytes();
     test_reader();
     test_hash();
     test_types();
-    return test::failures == 0 ? 0 : 1;
 }

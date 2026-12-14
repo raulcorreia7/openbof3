@@ -48,6 +48,7 @@ if(BUILD_TESTING)
 			openbof3::sdk_client
 			foundation::host
 			zip
+			openbof3::test_main
 			openbof3::warnings
 	)
 	target_compile_definitions(bof3_playable_slice_test PRIVATE
@@ -57,14 +58,14 @@ if(BUILD_TESTING)
 	add_test(NAME bof3_playable_slice COMMAND bof3_playable_slice_test)
 
 	add_executable(bof3_rpg_systems_parity_test tests/rpg_systems_parity_test.cpp)
-	target_link_libraries(bof3_rpg_systems_parity_test PRIVATE bof3::slice openbof3::warnings)
+	target_link_libraries(bof3_rpg_systems_parity_test PRIVATE bof3::slice openbof3::test_main openbof3::warnings)
 	target_compile_definitions(bof3_rpg_systems_parity_test PRIVATE
 		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
 	add_test(NAME bof3_rpg_systems_parity COMMAND bof3_rpg_systems_parity_test)
 
 	add_executable(bof3_field_worldmap_parity_test tests/field_worldmap_parity_test.cpp)
-	target_link_libraries(bof3_field_worldmap_parity_test PRIVATE bof3::slice openbof3::warnings)
+	target_link_libraries(bof3_field_worldmap_parity_test PRIVATE bof3::slice openbof3::test_main openbof3::warnings)
 	target_compile_definitions(bof3_field_worldmap_parity_test PRIVATE
 		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
@@ -76,6 +77,7 @@ if(BUILD_TESTING)
 			bof3::slice
 			openbof3::sdk_pack
 			openbof3::sdk_client
+			openbof3::test_main
 			openbof3::warnings
 	)
 	add_test(NAME bof3_scenario_dialogue_menus_parity COMMAND bof3_scenario_dialogue_menus_parity_test)
@@ -85,11 +87,12 @@ if(BUILD_TESTING)
 		PRIVATE
 			bof3::slice
 			openbof3::sdk_client
+			openbof3::test_main
 			openbof3::warnings
 	)
 	add_test(NAME bof3_battle_minigames_campaign_parity COMMAND bof3_battle_minigames_campaign_parity_test)
 
 	add_executable(bof3_enhanced_parity_test tests/enhanced_parity_test.cpp)
-	target_link_libraries(bof3_enhanced_parity_test PRIVATE bof3::slice openbof3::warnings)
+	target_link_libraries(bof3_enhanced_parity_test PRIVATE bof3::slice openbof3::test_main openbof3::warnings)
 	add_test(NAME bof3_enhanced_parity COMMAND bof3_enhanced_parity_test)
 endif()

@@ -3,10 +3,9 @@
 
 #include <atomic>
 #include <cstring>
-#include <iostream>
+#include <doctest/doctest.h>
 #include <memory>
 #include <mutex>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -15,10 +14,6 @@ namespace {
 
 using namespace engine::core;
 using namespace engine::core::literals;
-
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
 
 // Synthetic >100 MiB streaming byte_source (zero RAM backing) that records caller thread IDs.
 class SyntheticLargeSource final : public foundation::io::byte_source {
@@ -122,7 +117,7 @@ std::vector<byte> to_bytes(StrView text) {
     return out;
 }
 
-void test_large_streaming_off_main_thread() {
+TEST_CASE("vfs_assets: test_large_streaming_off_main_thread") {
     JobSystem jobs{2};
     AsyncVfs vfs{jobs};
 
@@ -171,16 +166,16 @@ void test_large_streaming_off_main_thread() {
 
     vfs.wait_all();
 
-    check(!saw_main_in_source.load(), "byte_source::read_at ran on main thread!");
-    check(!saw_main_in_chunk.load(), "stream chunk callback ran on main thread!");
-    check(!bad_pattern.load(), "streamed chunk payload mismatch");
-    check(chunks_seen.load() == 128u, "expected 128 chunks of 1 MiB");
-    check(bytes_seen.load() == kLargeSize, "streamed byte count mismatch");
-    check(reported_total.load() == kLargeSize, "reported total bytes mismatch");
+    REQUIRE_MESSAGE(!saw_main_in_source.load(), "byte_source::read_at ran on main thread!");
+    REQUIRE_MESSAGE(!saw_main_in_chunk.load(), "stream chunk callback ran on main thread!");
+    REQUIRE_MESSAGE(!bad_pattern.load(), "streamed chunk payload mismatch");
+    REQUIRE_MESSAGE(chunks_seen.load() == 128u, "expected 128 chunks of 1 MiB");
+    REQUIRE_MESSAGE(bytes_seen.load() == kLargeSize, "streamed byte count mismatch");
+    REQUIRE_MESSAGE(reported_total.load() == kLargeSize, "reported total bytes mismatch");
     (void)main_ticks;
 }
 
-void test_zstd_roundtrip_and_bomb_cap() {
+TEST_CASE("vfs_assets: test_zstd_roundtrip_and_bomb_cap") {
     // Highly compressible payload (1 MiB of repeated pattern)
     std::vector<byte> plain(usize{1024} * 1024);
     for (usize i = 0; i < plain.size(); ++i) {
@@ -188,27 +183,27 @@ void test_zstd_roundtrip_and_bomb_cap() {
     }
 
     auto compressed = zstd_compress(ByteSpan{plain}, 3);
-    check(compressed.has_value(), "zstd_compress failed");
-    check(compressed->size() < plain.size() / 10u, "zstd did not compress repetitive payload");
+    REQUIRE_MESSAGE(compressed.has_value(), "zstd_compress failed");
+    REQUIRE_MESSAGE(compressed->size() < plain.size() / 10u, "zstd did not compress repetitive payload");
 
     auto restored = zstd_decompress(ByteSpan{*compressed}, plain.size());
-    check(restored.has_value(), "zstd_decompress failed");
-    check(*restored == plain, "zstd roundtrip mismatch");
+    REQUIRE_MESSAGE(restored.has_value(), "zstd_decompress failed");
+    REQUIRE_MESSAGE(*restored == plain, "zstd roundtrip mismatch");
 
     // Zip-bomb cap: reject when output exceeds max_output_bytes
     auto rejected = zstd_decompress(ByteSpan{*compressed}, usize{64} * 1024);
-    check(!rejected.has_value() && rejected.error() == ZstdError::OutputTooLarge,
-          "zstd_decompress did not reject payload exceeding max_output_bytes");
+    REQUIRE_MESSAGE((!rejected.has_value() && rejected.error() == ZstdError::OutputTooLarge),
+                    "zstd_decompress did not reject payload exceeding max_output_bytes");
 }
 
-void test_asset_store_lifecycle_and_hot_reload() {
+TEST_CASE("vfs_assets: test_asset_store_lifecycle_and_hot_reload") {
     JobSystem jobs{3};
     AsyncVfs vfs{jobs};
     auto mount = std::make_shared<MutableMemoryMount>();
 
     const std::vector<byte> raw_text = to_bytes("hello_open_asset_v1");
     auto zstd_blob = zstd_compress(ByteSpan{raw_text}, 3);
-    check(zstd_blob.has_value(), "test zstd_compress failed");
+    REQUIRE_MESSAGE(zstd_blob.has_value(), "test zstd_compress failed");
 
     mount->set("data/greeting.txt", raw_text);
     mount->set("data/greeting.zst", *zstd_blob);
@@ -233,58 +228,47 @@ void test_asset_store_lifecycle_and_hot_reload() {
     constexpr StrId kAssetId = "greeting_text"_id;
     const AssetHandle h1 = store.request(kAssetId, "data/greeting.txt", kFormatUtf8);
     const AssetHandle h2 = store.request(kAssetId, "data/greeting.txt", kFormatUtf8);
-    check(h1 == h2, "concurrent requests for same asset_id did not deduplicate");
-    check(store.dispatch_count() == 1u, "deduplicated requests dispatched more than once");
+    REQUIRE_MESSAGE(h1 == h2, "concurrent requests for same asset_id did not deduplicate");
+    REQUIRE_MESSAGE(store.dispatch_count() == 1u, "deduplicated requests dispatched more than once");
 
-    check(store.wait(h1), "AssetStore wait(h1) failed");
+    REQUIRE_MESSAGE(store.wait(h1), "AssetStore wait(h1) failed");
     auto p1 = store.get(h1);
-    check(p1 != nullptr && p1->text == "hello_open_asset_v1", "UTF-8 asset payload mismatch");
+    REQUIRE_MESSAGE((p1 != nullptr && p1->text == "hello_open_asset_v1"), "UTF-8 asset payload mismatch");
 
     // Cache hit after Ready
     const AssetHandle h3 = store.request(kAssetId, "data/greeting.txt", kFormatUtf8);
-    check(h3 == h1 && store.dispatch_count() == 1u, "cache hit re-dispatched load");
+    REQUIRE_MESSAGE((h3 == h1 && store.dispatch_count() == 1u), "cache hit re-dispatched load");
 
     // Built-in zstd adapter
     const AssetHandle hz = store.request("greeting_zstd"_id, "data/greeting.zst", kFormatZstd);
-    check(store.wait(hz), "zstd asset wait failed");
+    REQUIRE_MESSAGE(store.wait(hz), "zstd asset wait failed");
     auto pz = store.get(hz);
-    check(pz != nullptr && pz->bytes == raw_text, "zstd asset payload mismatch");
+    REQUIRE_MESSAGE((pz != nullptr && pz->bytes == raw_text), "zstd asset payload mismatch");
 
     // Custom adapter
     const AssetHandle hu = store.request("greeting_upper"_id, "data/greeting.txt", kFormatUpper);
-    check(store.wait(hu), "custom upper asset wait failed");
+    REQUIRE_MESSAGE(store.wait(hu), "custom upper asset wait failed");
     auto pu = store.get(hu);
-    check(pu != nullptr && pu->text == "HELLO_OPEN_ASSET_V1", "custom adapter payload mismatch");
+    REQUIRE_MESSAGE((pu != nullptr && pu->text == "HELLO_OPEN_ASSET_V1"), "custom adapter payload mismatch");
 
     // Live hot-reload via invalidate()
     mount->set("data/greeting.txt", to_bytes("hello_open_asset_v2"));
-    check(store.invalidate(kAssetId), "invalidate failed for resident asset");
-    check(store.wait(h1), "wait after invalidate failed");
+    REQUIRE_MESSAGE(store.invalidate(kAssetId), "invalidate failed for resident asset");
+    REQUIRE_MESSAGE(store.wait(h1), "wait after invalidate failed");
     auto p1_reloaded = store.get(h1);
-    check(p1_reloaded != nullptr && p1_reloaded->text == "hello_open_asset_v2", "hot-reloaded payload mismatch");
+    REQUIRE_MESSAGE((p1_reloaded != nullptr && p1_reloaded->text == "hello_open_asset_v2"),
+                    "hot-reloaded payload mismatch");
 
     // Ref-counted release & eviction (h1, h2, h3 hold 3 refs)
     store.release(h1);
     store.release(h2);
-    check(store.get(h3) != nullptr, "asset evicted while ref_count > 0");
+    REQUIRE_MESSAGE(store.get(h3) != nullptr, "asset evicted while ref_count > 0");
     store.release(h3);
-    check(store.get(h3) == nullptr, "asset still accessible after ref_count reached 0");
+    REQUIRE_MESSAGE(store.get(h3) == nullptr, "asset still accessible after ref_count reached 0");
 
     store.release(hz);
     store.release(hu);
-    check(store.resident_count() == 0u, "resident_count != 0 after releasing all handles");
+    REQUIRE_MESSAGE(store.resident_count() == 0u, "resident_count != 0 after releasing all handles");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_large_streaming_off_main_thread();
-        test_zstd_roundtrip_and_bomb_cap();
-        test_asset_store_lifecycle_and_hot_reload();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

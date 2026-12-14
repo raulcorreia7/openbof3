@@ -1,6 +1,6 @@
 #include <foundation/host/directory_mount.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <array>
 #include <fstream>
@@ -37,7 +37,7 @@ void test_reads_and_overlay(const fs::path& root) {
     write(root / "mod/bin/field.dat", "mod");
     auto base = host::make_directory_mount(root / "base");
     auto mod = host::make_directory_mount(root / "mod");
-    CHECK(base.has_value() && mod.has_value());
+    CHECK((base.has_value() && mod.has_value()));
     if (!base || !mod) return;
 
     io::vfs table;
@@ -53,7 +53,7 @@ void test_reads_and_overlay(const fs::path& root) {
     CHECK(read_all(table, "bin/field.dat") == "base-field");
 
     std::array<std::byte, 4> out{};
-    CHECK(table.read_range("bin/world.dat", 5, out) == 4u && out[0] == std::byte{'w'});
+    CHECK((table.read_range("bin/world.dat", 5, out) == 4u && out[0] == std::byte{'w'}));
     CHECK(table.read_range("bin/world.dat", 11, out) == std::unexpected(vfs_error::out_of_range));
 }
 
@@ -105,9 +105,9 @@ void test_rejected_trees(const fs::path& root) {
 void test_truncated_file(const fs::path& root) {
     write(root / "shrink/f", "0123456789");
     auto mount = host::make_directory_mount(root / "shrink");
-    if (!mount) return CHECK(false);
+    REQUIRE(mount);
     auto source = (*mount)->open("f");
-    if (!source) return CHECK(false);
+    REQUIRE(source);
     fs::resize_file(root / "shrink/f", 4);
     std::array<std::byte, 10> out{};
     CHECK((*source)->read_at(0, out) == std::unexpected(io::read_error::source_failed));
@@ -115,7 +115,8 @@ void test_truncated_file(const fs::path& root) {
 }
 }
 
-int main() {
+TEST_CASE("foundation_host_directory_mount") {
+
     const auto root = fs::temp_directory_path() / ("directory-mount-" + std::to_string(::getpid()));
     fs::remove_all(root);
     fs::create_directories(root);
@@ -124,5 +125,4 @@ int main() {
     test_rejected_trees(root / "rejected");
     test_truncated_file(root / "truncated");
     fs::remove_all(root);
-    return test::failures == 0 ? 0 : 1;
 }

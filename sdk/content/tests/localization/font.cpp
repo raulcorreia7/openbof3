@@ -1,3 +1,5 @@
+#include <doctest/doctest.h>
+
 #include <content/localization/font.hpp>
 #include <content/localization/registry.hpp>
 
@@ -30,6 +32,6 @@ void retail(const Disc& bin) {
 
 } // namespace
 
-int main(int argc, char**) {
-	return run(argc, synthetic, retail);
+TEST_CASE("sdk_content_localization_font") {
+    CHECK(run(1, synthetic, retail) == 0);
 }

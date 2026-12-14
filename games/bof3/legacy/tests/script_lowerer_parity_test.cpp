@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <doctest/doctest.h>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -14,19 +15,15 @@ namespace {
 
 using namespace bof3::legacy;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
-void test_synthetic_lowering_and_execution() {
+TEST_CASE("script_lowerer_parity_test: test_synthetic_lowering_and_execution") {
     const std::vector<std::byte> sample_blob{
         std::byte{0x01}, std::byte{0x05}, std::byte{0x00}, std::byte{0x00}, std::byte{0x02}, std::byte{0x0A},
         std::byte{0x00}, std::byte{0x00}, std::byte{0x03}, std::byte{0x02}, std::byte{0x00}, std::byte{0x00},
     };
     const auto lowered = lower_retail_scenario_blob("synthetic_scena00", sample_blob);
-    check(!lowered.ir.ops.empty(), "lowered IR must be non-empty");
+    REQUIRE_MESSAGE(!lowered.ir.ops.empty(), "lowered IR must be non-empty");
     const auto syntax = engine::sim::LuauHost::validate_luau_syntax(lowered.luau_source);
-    check(syntax.has_value(), syntax ? "" : syntax.error().message.c_str());
+    REQUIRE_MESSAGE(syntax.has_value(), (syntax ? "" : syntax.error().message.c_str()));
 
     bof3::FlagStore flags;
     bof3::ScenarioScheduler scheduler;
@@ -34,11 +31,12 @@ void test_synthetic_lowering_and_execution() {
     bof3::ScenarioContext ctx;
     ctx.flags = &flags;
     scheduler.step(ctx);
-    check(scheduler.all_finished(), "lowered synthetic IR should finish cleanly");
-    check(ctx.played_sounds.size() == 1u && ctx.spawned_actors.size() == 1u, "lowered IR ops did not execute");
+    REQUIRE_MESSAGE(scheduler.all_finished(), "lowered synthetic IR should finish cleanly");
+    REQUIRE_MESSAGE((ctx.played_sounds.size() == 1u && ctx.spawned_actors.size() == 1u),
+                    "lowered IR ops did not execute");
 }
 
-void test_retail_disc_script_bulk_lowering() {
+TEST_CASE("script_lowerer_parity_test: test_retail_disc_script_bulk_lowering") {
     const char* disc_env = std::getenv("BOF3_DISC");
     if (!disc_env || *disc_env == '\0') {
         std::cout << "[games_bof3_script_lowerer_parity] BOF3_DISC unset; skipping disc script lowering.\n";
@@ -47,7 +45,7 @@ void test_retail_disc_script_bulk_lowering() {
 
     DiscCueReader disc;
     const auto opened = disc.open(disc_env);
-    check(opened.has_value(), opened ? "" : opened.error().c_str());
+    REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
 
     const auto all_emis = disc.list_files(".emi");
     std::vector<DiscFileEntry> script_emis;
@@ -56,7 +54,7 @@ void test_retail_disc_script_bulk_lowering() {
             script_emis.push_back(e);
         }
     }
-    check(script_emis.size() >= 200u, "expected >= 200 scenario/area EMI archives on retail BOF3 disc");
+    REQUIRE_MESSAGE(script_emis.size() >= 200u, "expected >= 200 scenario/area EMI archives on retail BOF3 disc");
 
     engine::core::JobSystem jobs(4);
     std::atomic<usize> scripts_lowered{0};
@@ -113,20 +111,9 @@ void test_retail_disc_script_bulk_lowering() {
     std::cout << "[games_bof3_script_lowerer_parity] scripts_lowered=" << total_lowered << " luau_valid=" << total_valid
               << " script_tables=" << total_tables << " failed=" << total_failed << '\n';
 
-    check(total_failed == 0u, "one or more retail scripts failed lowering or Luau syntax validation");
-    check(total_lowered >= 25u, "expected >= 25 retail scripts lowered from BOF3_DISC");
-    check(total_valid == total_lowered, "every lowered script must emit valid Luau syntax");
+    REQUIRE_MESSAGE(total_failed == 0u, "one or more retail scripts failed lowering or Luau syntax validation");
+    REQUIRE_MESSAGE(total_lowered >= 25u, "expected >= 25 retail scripts lowered from BOF3_DISC");
+    REQUIRE_MESSAGE(total_valid == total_lowered, "every lowered script must emit valid Luau syntax");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_synthetic_lowering_and_execution();
-        test_retail_disc_script_bulk_lowering();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

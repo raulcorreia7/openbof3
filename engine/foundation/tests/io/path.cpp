@@ -1,6 +1,6 @@
 #include <foundation/io/path.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <string>
 
@@ -59,9 +59,9 @@ void test_directory() {
 }
 }
 
-int main() {
+TEST_CASE("foundation_io_path") {
+
     test_canonical();
     test_rejected();
     test_directory();
-    return test::failures == 0 ? 0 : 1;
 }

@@ -71,7 +71,7 @@ endif()
 if(BUILD_TESTING)
 	function(foundation_test name source library)
 		add_executable(foundation_${name}_test ${source})
-		target_link_libraries(foundation_${name}_test PRIVATE ${library} openbof3::warnings)
+		target_link_libraries(foundation_${name}_test PRIVATE ${library} openbof3::test_main openbof3::warnings)
 		add_test(NAME foundation_${name} COMMAND foundation_${name}_test)
 	endfunction()
 

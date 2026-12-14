@@ -1,3 +1,5 @@
+#include <doctest/doctest.h>
+
 #include <content/localization/registry.hpp>
 #include <content/retail/records.hpp>
 #include <content/retail/texture.hpp>
@@ -94,6 +96,6 @@ void retail(const Disc& bin) {
 
 } // namespace
 
-int main(int argc, char**) {
-	return run(argc, synthetic, retail);
+TEST_CASE("sdk_content_retail_registry") {
+    CHECK(run(1, synthetic, retail) == 0);
 }

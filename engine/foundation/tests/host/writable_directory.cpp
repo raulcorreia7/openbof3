@@ -1,7 +1,7 @@
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/host/writable_directory.hpp>
 
-#include "../check.hpp"
+#include <doctest/doctest.h>
 
 #include <csignal>
 #include <fstream>
@@ -42,7 +42,7 @@ void test_overlay_and_replace(const fs::path& root) {
     std::ofstream(root / "defaults/saves/slot1.sav") << "default";
     auto defaults = host::make_directory_mount(root / "defaults");
     auto saves = host::writable_directory::open_root(root / "user/data");
-    CHECK(defaults.has_value() && saves.has_value());
+    CHECK((defaults.has_value() && saves.has_value()));
     if (!defaults || !saves) return;
     auto& store = **saves;
 
@@ -62,7 +62,7 @@ void test_overlay_and_replace(const fs::path& root) {
     std::ofstream(root / "user/data/saves/slot2.sav:tmp:1:1") << "partial";
     const auto listed = store.list("saves");
     const std::vector<io::dir_entry> canonical_only{{"slot1.sav", false}};
-    CHECK(listed && *listed == canonical_only);
+    CHECK((listed && *listed == canonical_only));
 
     for (int pass = 0; pass < 3; ++pass) CHECK(lists(store.list(""), {{"saves", true}}));
 
@@ -75,7 +75,7 @@ void test_overlay_and_replace(const fs::path& root) {
 
 void test_failures_keep_old_file(const fs::path& root) {
     auto saves = host::writable_directory::open_root(root, {.max_file_size = 16});
-    if (!saves) return CHECK(false);
+    REQUIRE(saves);
     auto& store = **saves;
     CHECK(store.replace("slot.sav", bytes("old")).has_value());
 
@@ -104,7 +104,7 @@ void test_links_are_refused(const fs::path& root) {
     fs::create_directories(root / "outside");
     std::ofstream(root / "outside/secret") << "secret";
     auto saves = host::writable_directory::open_root(root / "store");
-    if (!saves) return CHECK(false);
+    REQUIRE(saves);
     auto& store = **saves;
     fs::create_symlink(root / "outside/secret", root / "store/link");
     fs::create_directory_symlink(root / "outside", root / "store/dirlink");
@@ -115,11 +115,11 @@ void test_links_are_refused(const fs::path& root) {
     CHECK(store.replace("dirlink/new", bytes("planted")) == std::unexpected(vfs_error::denied));
     CHECK(!fs::exists(root / "outside/new"));
     const auto listed = store.list("");
-    CHECK(listed && listed->empty());
+    CHECK((listed && listed->empty()));
 
     // Replacing a link swaps the link itself for a regular file; the target is untouched.
     CHECK(store.replace("link", bytes("mine")).has_value());
-    CHECK(disk(root / "outside/secret") == "secret" && disk(root / "store/link") == "mine");
+    CHECK((disk(root / "outside/secret") == "secret" && disk(root / "store/link") == "mine"));
     CHECK(!fs::is_symlink(root / "store/link"));
 }
 }
@@ -133,7 +133,7 @@ void test_file_hides_lower(const fs::path& root) {
     CHECK(store->stat("a/x") == std::unexpected(vfs_error::not_found));
     CHECK(store->replace("a/y", bytes("y")) == std::unexpected(vfs_error::denied)); // cannot write under a file
     const auto directory = host::make_directory_mount(root);
-    CHECK(directory && (*directory)->stat("a/x") == std::unexpected(vfs_error::not_found));
+    CHECK((directory && (*directory)->stat("a/x") == std::unexpected(vfs_error::not_found)));
 
     io::vfs table;
     const auto lower = table.add(*io::make_memory_mount({{"a/x", {std::byte{1}}}}), 0);
@@ -141,10 +141,11 @@ void test_file_hides_lower(const fs::path& root) {
     CHECK(table.resolve("a/x") == std::unexpected(vfs_error::not_found));
     const auto report = table.overlaps();
     const std::vector<io::vfs::overlap> wanted{{"a/x", {lower}, std::unexpected(vfs_error::not_found)}};
-    CHECK(report && *report == wanted);
+    CHECK((report && *report == wanted));
 }
 
-int main() {
+TEST_CASE("foundation_host_writable_directory") {
+
     const auto root = fs::temp_directory_path() / ("writable-directory-" + std::to_string(::getpid()));
     fs::remove_all(root);
     test_overlay_and_replace(root / "overlay");
@@ -152,5 +153,4 @@ int main() {
     test_links_are_refused(root / "links");
     test_file_hides_lower(root / "hides");
     fs::remove_all(root);
-    return test::failures == 0 ? 0 : 1;
 }

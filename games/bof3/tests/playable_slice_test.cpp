@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -63,10 +64,6 @@ using namespace engine::core;
 using namespace engine::sim;
 using Clock = std::chrono::steady_clock;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
 Str read_file_str(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("failed to read file: " + path.string());
@@ -78,18 +75,19 @@ Str read_file_str(const std::filesystem::path& path) {
 void write_pk4_archive(const std::filesystem::path& pk4_path, Span<const std::pair<StrView, ByteSpan>> files) {
     int err = 0;
     zip_t* za = zip_open(pk4_path.c_str(), ZIP_CREATE | ZIP_TRUNCATE, &err);
-    check(za != nullptr, "zip_open failed while creating test .pk4");
+    REQUIRE_MESSAGE(za != nullptr, "zip_open failed while creating test .pk4");
     for (const auto& [name, data] : files) {
         zip_source_t* src = zip_source_buffer(za, data.data(), data.size(), 0);
-        check(src != nullptr, "zip_source_buffer failed");
+        REQUIRE_MESSAGE(src != nullptr, "zip_source_buffer failed");
         const Str name_str(name);
-        check(zip_file_add(za, name_str.c_str(), src, ZIP_FL_OVERWRITE | ZIP_FL_ENC_UTF_8) >= 0, "zip_file_add failed");
+        REQUIRE_MESSAGE(zip_file_add(za, name_str.c_str(), src, ZIP_FL_OVERWRITE | ZIP_FL_ENC_UTF_8) >= 0,
+                        "zip_file_add failed");
     }
-    check(zip_close(za) == 0, "zip_close failed");
+    REQUIRE_MESSAGE(zip_close(za) == 0, "zip_close failed");
 }
 
 // AC #1: Area -> 120+ fps Interpolation + 3D Physics -> Shop -> Battle -> Synthetic Save/Reload + ZeroFrameAllocations
-void test_playable_slice_and_vanilla_caps() {
+TEST_CASE("playable_slice_test: test_playable_slice_and_vanilla_caps") {
     SimWorld world;
     register_bof3_pipelines(world);
 
@@ -99,7 +97,7 @@ void test_playable_slice_and_vanilla_caps() {
     caps_mod.mod_id = "bof3.vanilla_caps";
     caps_mod.control_luau = read_file_str(BOF3_VANILLA_CAPS_LUAU);
     const std::array<ModScriptSet, 1> mods{caps_mod};
-    check(luau.run_stage2_control(mods).has_value(), "vanilla_caps control.luau failed");
+    REQUIRE_MESSAGE(luau.run_stage2_control(mods).has_value(), "vanilla_caps control.luau failed");
 
     // 1. Area traversal with deterministic 3D PhysicsWorld + 120+ fps interpolation
     FieldArea area{"cedar_woods", 32, 32, Vec3{2.0f, 1.0f, 2.0f}};
@@ -148,22 +146,23 @@ void test_playable_slice_and_vanilla_caps() {
     }
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
     g_count_steady_allocs = false;
-    check(g_steady_allocs.load(std::memory_order_relaxed) == 0, "ZeroFrameAllocations failed in playable slice");
+    REQUIRE_MESSAGE(g_steady_allocs.load(std::memory_order_relaxed) == 0,
+                    "ZeroFrameAllocations failed in playable slice");
 #endif
 
     if (const auto* b = physics.character(body_id)) {
         area.player_pos = b->position;
     }
-    check(area.player_pos.x > 4.0f, "hero did not traverse area");
+    REQUIRE_MESSAGE(area.player_pos.x > 4.0f, "hero did not traverse area");
 
     // 2. Shop buy & sell routed through ShopPricePipeline
     Inventory inv;
     inv.zenny = 1000;
     ShopStock shop{"mcneil.item_shop"_id, {{101, 50, 10}, {102, 200, 5}}};
-    check(shop_buy_item(world, inv, shop, 101, 3), "shop buy herb failed");
-    check(inv.zenny == 850 && inv.items[101] == 3, "unexpected post-buy zenny/qty");
-    check(shop_sell_item(world, inv, 101, 1, 50), "shop sell herb failed");
-    check(inv.zenny == 875 && inv.items[101] == 2, "unexpected post-sell zenny/qty");
+    REQUIRE_MESSAGE(shop_buy_item(world, inv, shop, 101, 3), "shop buy herb failed");
+    REQUIRE_MESSAGE((inv.zenny == 850 && inv.items[101] == 3), "unexpected post-buy zenny/qty");
+    REQUIRE_MESSAGE(shop_sell_item(world, inv, 101, 1, 50), "shop sell herb failed");
+    REQUIRE_MESSAGE((inv.zenny == 875 && inv.items[101] == 2), "unexpected post-sell zenny/qty");
 
     // 3. Battle routed through TurnOrderPipeline + DamageFormulaPipeline
     BattleState battle{};
@@ -173,7 +172,7 @@ void test_playable_slice_and_vanilla_caps() {
     while (battle.active && battle.turn_index < 20) {
         resolve_battle_round(world, battle);
     }
-    check(battle.victory && battle.turn_index == 2, "battle victory/turn count mismatch");
+    REQUIRE_MESSAGE((battle.victory && battle.turn_index == 2), "battle victory/turn count mismatch");
 
     // 4. Synthetic save & reload into a fresh SimWorld
     const SaveBlob blob = save_slice_state(world, area, party, inv);
@@ -181,18 +180,19 @@ void test_playable_slice_and_vanilla_caps() {
     FieldArea restored_area{};
     Party restored_party{};
     Inventory restored_inv{};
-    check(load_slice_state(restored_world, blob, restored_area, restored_party, restored_inv),
-          "load_slice_state failed");
-    check(restored_area.area_id == "cedar_woods" && restored_inv.zenny == 875 && restored_inv.items[101] == 2,
-          "restored area/inventory mismatch");
-    check(restored_party.members.size() == 1, "restored party size mismatch");
+    REQUIRE_MESSAGE(load_slice_state(restored_world, blob, restored_area, restored_party, restored_inv),
+                    "load_slice_state failed");
+    REQUIRE_MESSAGE(
+        (restored_area.area_id == "cedar_woods" && restored_inv.zenny == 875 && restored_inv.items[101] == 2),
+        "restored area/inventory mismatch");
+    REQUIRE_MESSAGE(restored_party.members.size() == 1, "restored party size mismatch");
     const auto& rst = restored_world.registry().get<ActorStats>(restored_party.members[0]);
-    check(rst.hp == 180 && rst.pwr == 32 && rst.level == 8, "restored actor stats mismatch");
+    REQUIRE_MESSAGE((rst.hp == 180 && rst.pwr == 32 && rst.level == 8), "restored actor stats mismatch");
 }
 
 // AC #2: Mixed .pk4 + loose folder mod, >256th item, VFS provenance, TOML deep merge,
 // <5ms Luau hot reload, and <0.75s C++ libbof3_game.so hot reload!
-void test_mixed_pk4_live_mod_and_hot_reloads() {
+TEST_CASE("playable_slice_test: test_mixed_pk4_live_mod_and_hot_reloads") {
     const auto tmp = std::filesystem::temp_directory_path() / "openbof3_bof241_pk4_test";
     std::filesystem::remove_all(tmp);
     std::filesystem::create_directories(tmp / "loose_override/assets/textures");
@@ -248,29 +248,31 @@ end)
     AsyncVfs vfs(jobs);
     auto m_pk4 = foundation::host::make_zip_mount(pk4_path);
     auto m_loose = foundation::host::make_directory_mount((tmp / "loose_override").string());
-    check(m_pk4.has_value() && m_loose.has_value(), "failed to mount .pk4 or loose override");
+    REQUIRE_MESSAGE((m_pk4.has_value() && m_loose.has_value()), "failed to mount .pk4 or loose override");
     vfs.add_mount(std::move(*m_pk4), 50, "mod.hyper_slice");
     vfs.add_mount(std::move(*m_loose), 100, "dev.loose_override");
 
     // Deterministic VFS provenance + QOI FormatAdapter decode
     const auto hero_prov = vfs.resolve_provenance("assets/textures/hero.qoi");
     const auto loc_prov = vfs.resolve_provenance("locales/en.toml");
-    check(hero_prov.has_value() && *hero_prov == "dev.loose_override", "expected loose folder provenance for hero.qoi");
-    check(loc_prov.has_value() && *loc_prov == "mod.hyper_slice", "expected .pk4 provenance for locales/en.toml");
+    REQUIRE_MESSAGE((hero_prov.has_value() && *hero_prov == "dev.loose_override"),
+                    "expected loose folder provenance for hero.qoi");
+    REQUIRE_MESSAGE((loc_prov.has_value() && *loc_prov == "mod.hyper_slice"),
+                    "expected .pk4 provenance for locales/en.toml");
 
     FormatAdapterRegistry adapters;
     register_standard_format_adapters(adapters);
     auto qoi_decoded =
         adapters.decode(kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(qoi_loose.data()), qoi_loose.size()});
-    check(qoi_decoded.has_value(), "QOI override decode failed");
+    REQUIRE_MESSAGE(qoi_decoded.has_value(), "QOI override decode failed");
 
     // Key-level TOML deep merge preserving untouched base keys
     const StrView base_locale = "[ui]\ntitle = \"Base BOF3\"\nstart = \"New Game\"\n";
     const std::array<StrView, 2> locale_layers{base_locale, pk4_locale};
     const auto merged_locale = openbof3::sdk::deep_merge_toml_layers(locale_layers);
-    check(merged_locale.has_value(), "deep_merge_toml_layers failed");
-    check(merged_locale->contains("Hyper Mod Title") && merged_locale->contains("New Game"),
-          "locale deep merge lost sibling key or override");
+    REQUIRE_MESSAGE(merged_locale.has_value(), "deep_merge_toml_layers failed");
+    REQUIRE_MESSAGE((merged_locale->contains("Hyper Mod Title") && merged_locale->contains("New Game")),
+                    "locale deep merge lost sibling key or override");
 
     // Stage 1 (>256th item #300) + Stage 2 damage RulePipeline + saves.mods[mod_id] + <5ms Luau hot reload
     SimWorld world;
@@ -278,12 +280,12 @@ end)
     LuauHost luau(world);
     ModScriptSet mod{"mod.hyper_slice", pk4_data_luau, {}, {}, pk4_control_v1};
     const std::array<ModScriptSet, 1> ordered_mods{mod};
-    check(luau.run_stage1_data(ordered_mods).has_value(), "mod Stage 1 failed");
-    check(luau.prototypes().count("item") == 300, "expected 300 item prototypes (>256)");
-    check(luau.prototypes().find("item", "item_300") != nullptr, "missing 300th item prototype");
-    check(luau.run_stage2_control(ordered_mods).has_value(), "mod Stage 2 failed");
+    REQUIRE_MESSAGE(luau.run_stage1_data(ordered_mods).has_value(), "mod Stage 1 failed");
+    REQUIRE_MESSAGE(luau.prototypes().count("item") == 300, "expected 300 item prototypes (>256)");
+    REQUIRE_MESSAGE(luau.prototypes().find("item", "item_300") != nullptr, "missing 300th item prototype");
+    REQUIRE_MESSAGE(luau.run_stage2_control(ordered_mods).has_value(), "mod Stage 2 failed");
     luau.persist_mod_saves();
-    check(world.mod_saves().get("mod.hyper_slice").has_value(), "missing persisted saves.mods[mod_id]");
+    REQUIRE_MESSAGE(world.mod_saves().get("mod.hyper_slice").has_value(), "missing persisted saves.mods[mod_id]");
 
     // Measure live Luau hot reload (<5ms!)
     const Str pk4_control_v2 = R"luau(
@@ -295,43 +297,43 @@ rules.add("bof3.luau_damage_mod", "hyper_dmg", "after", 20, function(val, cancel
 end)
 )luau";
     const auto t0 = Clock::now();
-    check(luau.reload_mod("mod.hyper_slice", pk4_control_v2).has_value(), "Luau hot reload failed");
+    REQUIRE_MESSAGE(luau.reload_mod("mod.hyper_slice", pk4_control_v2).has_value(), "Luau hot reload failed");
     const auto luau_reload_ms = std::chrono::duration<f64, std::milli>(Clock::now() - t0).count();
     std::cout << "[bof3_playable_slice] Luau live hot-reload elapsed = " << luau_reload_ms << " ms\n";
-    check(luau_reload_ms < 5.0, "Luau hot reload exceeded 5 ms budget");
+    REQUIRE_MESSAGE(luau_reload_ms < 5.0, "Luau hot reload exceeded 5 ms budget");
 
     // Verify C++ libbof3_game.so hot-reload (<0.75 s) preserving live FieldTravelState across dlclose!
     AssetStore assets(vfs);
     RngHub rng(0xB0F3ULL);
     GameHost host(world, &jobs, &assets, &global_interner(), &rng);
-    check(host.load_dynamic(BOF3_GAME_LIB_PATH), "failed to load libbof3_game.so");
+    REQUIRE_MESSAGE(host.load_dynamic(BOF3_GAME_LIB_PATH), "failed to load libbof3_game.so");
     for (u32 i = 0; i < 30; ++i) {
         host.tick(1.0 / 60.0);
     }
 
     const auto c0 = Clock::now();
-    check(host.reload_dynamic(BOF3_GAME_LIB_PATH), "C++ libbof3_game.so hot reload failed");
+    REQUIRE_MESSAGE(host.reload_dynamic(BOF3_GAME_LIB_PATH), "C++ libbof3_game.so hot reload failed");
     const auto cpp_reload_ms = std::chrono::duration<f64, std::milli>(Clock::now() - c0).count();
     std::cout << "[bof3_playable_slice] C++ libbof3_game.so hot-reload elapsed = " << cpp_reload_ms << " ms\n";
-    check(cpp_reload_ms < 750.0, "C++ hot reload exceeded 750 ms budget");
+    REQUIRE_MESSAGE(cpp_reload_ms < 750.0, "C++ hot reload exceeded 750 ms budget");
 
     host.tick(1.0 / 60.0);
     auto view = world.registry().view<FieldTravelState>();
     usize travel_count = 0;
     for (const entt::entity e : view) {
         const auto& st = view.get<FieldTravelState>(e);
-        check(st.steps == 31 && st.zenny == 1500 && st.hero_hp == 320 && st.area_hash == 0x00A001u,
-              "FieldTravelState not preserved across C++ hot reload");
+        REQUIRE_MESSAGE((st.steps == 31 && st.zenny == 1500 && st.hero_hp == 320 && st.area_hash == 0x00A001u),
+                        "FieldTravelState not preserved across C++ hot reload");
         ++travel_count;
     }
-    check(travel_count == 1, "expected 1 FieldTravelState entity after reload");
+    REQUIRE_MESSAGE(travel_count == 1, "expected 1 FieldTravelState entity after reload");
     host.unload();
 
     std::filesystem::remove_all(tmp);
 }
 
 // AC #3a: Console/Retail limits removed by default; cleanly clamped when vanilla_caps.luau enabled
-void test_limits_removed_and_vanilla_caps_toggle() {
+TEST_CASE("playable_slice_test: test_limits_removed_and_vanilla_caps_toggle") {
     // 1. Uncapped default (NO vanilla_caps): 6 party, 25,000 HP, 4,500 PWR, Lv 250, 10 gear slots, 500 stack, 50M zenny
     SimWorld uncapped_world;
     register_bof3_pipelines(uncapped_world);
@@ -360,32 +362,33 @@ void test_limits_removed_and_vanilla_caps_toggle() {
     big_inv.items[300] = 500;
     apply_caps_to_inventory(uncapped_world, big_inv);
 
-    check(big_party.members.size() == 6, "uncapped party must support >3 members");
+    REQUIRE_MESSAGE(big_party.members.size() == 6, "uncapped party must support >3 members");
     const auto& lead = uncapped_world.registry().get<ActorStats>(big_party.members[0]);
-    check(lead.max_hp == 25000 && lead.pwr == 4500 && lead.level == 250 && lead.equipment.size() == 10,
-          "uncapped stats/level/equipment must not be clamped by engine/game code");
-    check(big_inv.zenny == 50000000 && big_inv.items[300] == 500, "uncapped zenny/stack must not be clamped");
+    REQUIRE_MESSAGE((lead.max_hp == 25000 && lead.pwr == 4500 && lead.level == 250 && lead.equipment.size() == 10),
+                    "uncapped stats/level/equipment must not be clamped by engine/game code");
+    REQUIRE_MESSAGE((big_inv.zenny == 50000000 && big_inv.items[300] == 500),
+                    "uncapped zenny/stack must not be clamped");
 
     // 2. Enable vanilla_caps.luau -> all classic console caps enforced cleanly!
     LuauHost luau(uncapped_world);
     ModScriptSet caps_mod{"bof3.vanilla_caps", {}, {}, {}, read_file_str(BOF3_VANILLA_CAPS_LUAU)};
     const std::array<ModScriptSet, 1> mods{caps_mod};
-    check(luau.run_stage2_control(mods).has_value(), "vanilla_caps failed");
+    REQUIRE_MESSAGE(luau.run_stage2_control(mods).has_value(), "vanilla_caps failed");
 
     apply_caps_to_party(uncapped_world, big_party);
     apply_caps_to_inventory(uncapped_world, big_inv);
     auto& lead_clamped = uncapped_world.registry().get<ActorStats>(big_party.members[0]);
     apply_caps_to_actor(uncapped_world, lead_clamped);
 
-    check(big_party.members.size() == 3, "vanilla_caps did not clamp party to 3");
-    check(lead_clamped.max_hp == 999 && lead_clamped.pwr == 999 && lead_clamped.level == 99 &&
-              lead_clamped.equipment.size() == 6,
-          "vanilla_caps did not clamp stats/level/gear slots");
-    check(big_inv.zenny == 9999999 && big_inv.items[300] == 99, "vanilla_caps did not clamp zenny/stack");
+    REQUIRE_MESSAGE(big_party.members.size() == 3, "vanilla_caps did not clamp party to 3");
+    REQUIRE_MESSAGE((lead_clamped.max_hp == 999 && lead_clamped.pwr == 999 && lead_clamped.level == 99 &&
+                     lead_clamped.equipment.size() == 6),
+                    "vanilla_caps did not clamp stats/level/gear slots");
+    REQUIRE_MESSAGE((big_inv.zenny == 9999999 && big_inv.items[300] == 99), "vanilla_caps did not clamp zenny/stack");
 }
 
 // AC #3b: Independent versioned DLC layering + clean removal without corrupting base saves
-void test_independent_versioned_dlc_layering() {
+TEST_CASE("playable_slice_test: test_independent_versioned_dlc_layering") {
     using namespace openbof3::sdk;
 
     const auto p_base = parse_pack_manifest(R"(
@@ -414,14 +417,14 @@ load_after = ["dlc.extra_dungeon"]
 [dependencies]
 "bof3.base" = "0.1.0"
 )");
-    check(p_base.has_value() && p_dlc1.has_value() && p_dlc2.has_value(), "failed to parse DLC manifests");
+    REQUIRE_MESSAGE((p_base.has_value() && p_dlc1.has_value() && p_dlc2.has_value()), "failed to parse DLC manifests");
 
     const std::vector<PackManifest> stack{*p_dlc2, *p_base, *p_dlc1};
     const auto plan = resolve_pack_load_order(stack, foundation::io::version{1, 0, 0});
-    check(plan.has_value() && plan->order.size() == 3, "DLC topological resolution failed");
-    check(plan->order[0].id == "bof3.base" && plan->order[1].id == "dlc.extra_dungeon" &&
-              plan->order[2].id == "dlc.bonus_shop",
-          "unexpected DLC load order");
+    REQUIRE_MESSAGE((plan.has_value() && plan->order.size() == 3), "DLC topological resolution failed");
+    REQUIRE_MESSAGE((plan->order[0].id == "bof3.base" && plan->order[1].id == "dlc.extra_dungeon" &&
+                     plan->order[2].id == "dlc.bonus_shop"),
+                    "unexpected DLC load order");
 
     // Additive Stage-1 prototypes across both independent DLCs
     SimWorld world;
@@ -431,10 +434,10 @@ load_after = ["dlc.extra_dungeon"]
         {"dlc.extra_dungeon", R"(data.extend({{ type = "area", id = "abyss_floor_1" }}))", {}, {}, {}},
         {"dlc.bonus_shop", R"(data.extend({{ type = "item", id = "dlc_elixir", price = 500 }}))", {}, {}, {}},
     }};
-    check(luau.run_stage1_data(dlc_scripts).has_value(), "DLC Stage 1 layering failed");
-    check(luau.prototypes().find("area", "abyss_floor_1") != nullptr &&
-              luau.prototypes().find("item", "dlc_elixir") != nullptr,
-          "DLC prototypes missing after additive layering");
+    REQUIRE_MESSAGE(luau.run_stage1_data(dlc_scripts).has_value(), "DLC Stage 1 layering failed");
+    REQUIRE_MESSAGE((luau.prototypes().find("area", "abyss_floor_1") != nullptr &&
+                     luau.prototypes().find("item", "dlc_elixir") != nullptr),
+                    "DLC prototypes missing after additive layering");
 
     // Save with DLCs active, then load into a base-only world (DLCs removed cleanly without corrupting base save!)
     FieldArea area{"cedar_woods", 16, 16, Vec3{3.0f, 1.0f, 4.0f}};
@@ -447,22 +450,10 @@ load_after = ["dlc.extra_dungeon"]
     FieldArea out_area{};
     Party out_party{};
     Inventory out_inv{};
-    check(load_slice_state(base_only_world, save, out_area, out_party, out_inv),
-          "base-only load failed after removing DLC packs");
-    check(out_area.area_id == "cedar_woods" && out_inv.zenny == 2500, "base save corrupted after DLC removal");
+    REQUIRE_MESSAGE(load_slice_state(base_only_world, save, out_area, out_party, out_inv),
+                    "base-only load failed after removing DLC packs");
+    REQUIRE_MESSAGE((out_area.area_id == "cedar_woods" && out_inv.zenny == 2500),
+                    "base save corrupted after DLC removal");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_playable_slice_and_vanilla_caps();
-        test_mixed_pk4_live_mod_and_hot_reloads();
-        test_limits_removed_and_vanilla_caps_toggle();
-        test_independent_versioned_dlc_layering();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

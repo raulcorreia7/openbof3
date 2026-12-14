@@ -2,18 +2,14 @@
 
 #include <chrono>
 #include <cmath>
+#include <doctest/doctest.h>
 #include <iostream>
-#include <stdexcept>
 #include <vector>
 
 namespace {
 
 using namespace engine::sim;
 using Clock = std::chrono::steady_clock;
-
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
 
 struct Velocity {
     Vec3 delta{0.0f};
@@ -22,7 +18,7 @@ struct Velocity {
 struct PoisonedTag {};
 struct HastedTag {};
 
-void test_100k_entities_and_churn() {
+TEST_CASE("ecs_benchmark: test_100k_entities_and_churn") {
     SimWorld world;
     auto& reg = world.registry();
 
@@ -50,10 +46,10 @@ void test_100k_entities_and_churn() {
     }
     const auto t3 = Clock::now();
 
-    check(grp.size() == kEntityCount, "100k owning group size mismatch");
+    REQUIRE_MESSAGE(grp.size() == kEntityCount, "100k owning group size mismatch");
     const f64 expected_sum =
         static_cast<f64>(kEntityCount) * static_cast<f64>(kEntityCount - 1) / 2.0 + static_cast<f64>(kEntityCount);
-    check(std::abs(sum_x - expected_sum) < 1e-1, "100k iteration sum mismatch");
+    REQUIRE_MESSAGE(std::abs(sum_x - expected_sum) < 1e-1, "100k iteration sum mismatch");
 
     // High-churn status tag add/remove across 100,000 entities (zero archetype thrash in sparse sets)
     const auto t4 = Clock::now();
@@ -64,14 +60,14 @@ void test_100k_entities_and_churn() {
         for (usize i = 1; i < kEntityCount; i += 2) {
             reg.emplace_or_replace<HastedTag>(entities[i]);
         }
-        check(reg.view<PoisonedTag>().size() == kEntityCount / 2, "PoisonedTag count mismatch");
-        check(reg.view<HastedTag>().size() == kEntityCount / 2, "HastedTag count mismatch");
+        REQUIRE_MESSAGE(reg.view<PoisonedTag>().size() == kEntityCount / 2, "PoisonedTag count mismatch");
+        REQUIRE_MESSAGE(reg.view<HastedTag>().size() == kEntityCount / 2, "HastedTag count mismatch");
         reg.clear<PoisonedTag>();
         reg.clear<HastedTag>();
     }
     const auto t5 = Clock::now();
 
-    check(reg.view<PoisonedTag>().empty() && reg.view<HastedTag>().empty(), "tags not cleared");
+    REQUIRE_MESSAGE((reg.view<PoisonedTag>().empty() && reg.view<HastedTag>().empty()), "tags not cleared");
 
     const f64 create_ms = std::chrono::duration<f64, std::milli>(t1 - t0).count();
     const f64 iter_ms = std::chrono::duration<f64, std::milli>(t3 - t2).count();
@@ -82,13 +78,3 @@ void test_100k_entities_and_churn() {
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_100k_entities_and_churn();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}

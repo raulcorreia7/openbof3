@@ -21,10 +21,10 @@ target_link_libraries(openbof3_sdk_pack
 
 if(BUILD_TESTING)
 	add_executable(openbof3_sdk_pack_test tests/pack_test.cpp)
-	target_link_libraries(openbof3_sdk_pack_test PRIVATE openbof3::sdk_pack openbof3::sdk_client openbof3::warnings)
+	target_link_libraries(openbof3_sdk_pack_test PRIVATE openbof3::sdk_pack openbof3::sdk_client openbof3::test_main openbof3::warnings)
 	add_test(NAME openbof3_sdk_pack COMMAND openbof3_sdk_pack_test)
 
 	add_executable(sdk_pack_compat_test tests/pack_compat_test.cpp)
-	target_link_libraries(sdk_pack_compat_test PRIVATE openbof3::sdk_pack foundation::host openbof3::warnings)
+	target_link_libraries(sdk_pack_compat_test PRIVATE openbof3::sdk_pack foundation::host openbof3::test_main openbof3::warnings)
 	add_test(NAME sdk_pack_compat COMMAND sdk_pack_compat_test)
 endif()

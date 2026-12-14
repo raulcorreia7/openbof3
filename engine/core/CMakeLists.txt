@@ -72,7 +72,7 @@ target_link_libraries(engine_core
 if(BUILD_TESTING)
 	function(engine_core_test name source)
 		add_executable(engine_core_${name}_test ${source})
-		target_link_libraries(engine_core_${name}_test PRIVATE engine::core openbof3::warnings)
+		target_link_libraries(engine_core_${name}_test PRIVATE engine::core openbof3::test_main openbof3::warnings)
 		add_test(NAME engine_core_${name} COMMAND engine_core_${name}_test)
 	endfunction()
 
@@ -85,6 +85,6 @@ if(BUILD_TESTING)
 	engine_core_test(format_adapters tests/format_adapters.cpp)
 
 	add_executable(engine_core_crash_report_test tests/crash_report_test.cpp)
-	target_link_libraries(engine_core_crash_report_test PRIVATE engine::core zip openbof3::warnings)
+	target_link_libraries(engine_core_crash_report_test PRIVATE engine::core zip openbof3::test_main openbof3::warnings)
 	add_test(NAME engine_core_crash_report COMMAND engine_core_crash_report_test)
 endif()

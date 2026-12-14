@@ -4,8 +4,8 @@
 #include <engine/slang/shader_compiler.hpp>
 
 #include <cmath>
+#include <doctest/doctest.h>
 #include <filesystem>
-#include <iostream>
 #include <stdexcept>
 
 namespace {
@@ -15,11 +15,7 @@ using namespace engine::rhi;
 using namespace engine::slang;
 using namespace engine::core::literals;
 
-void check(bool cond, const char* msg) {
-    if (!cond) throw std::runtime_error(msg);
-}
-
-void test_shader_pso_disk_cache() {
+TEST_CASE("frame_graph_test: test_shader_pso_disk_cache") {
     const std::filesystem::path cache_dir = std::filesystem::temp_directory_path() / "open_rhi_shader_cache_test";
     std::error_code ec;
     std::filesystem::remove_all(cache_dir, ec);
@@ -35,48 +31,50 @@ void test_shader_pso_disk_cache() {
     {
         ShaderCache cache{cache_dir.string()};
         auto c1 = cache.compile_or_load(req);
-        check(c1.has_value(), "cold shader compile failed");
-        check(!c1->from_cache && cache.compile_count() == 1u && cache.cache_hit_count() == 0u,
-              "cold compile should miss cache");
+        REQUIRE_MESSAGE(c1.has_value(), "cold shader compile failed");
+        REQUIRE_MESSAGE((!c1->from_cache && cache.compile_count() == 1u && cache.cache_hit_count() == 0u),
+                        "cold compile should miss cache");
 
         // Warm in-memory hit: compile_count stays 1, from_cache == true
         auto c2 = cache.compile_or_load(req);
-        check(c2.has_value() && c2->from_cache && cache.compile_count() == 1u && cache.cache_hit_count() == 1u,
-              "warm in-memory cache hit failed");
-        check(c1->content_hash == c2->content_hash && c1->ir_blob == c2->ir_blob, "cached blob mismatch");
+        REQUIRE_MESSAGE(
+            (c2.has_value() && c2->from_cache && cache.compile_count() == 1u && cache.cache_hit_count() == 1u),
+            "warm in-memory cache hit failed");
+        REQUIRE_MESSAGE((c1->content_hash == c2->content_hash && c1->ir_blob == c2->ir_blob), "cached blob mismatch");
     }
 
     // Fresh ShaderCache instance (simulates process restart): disk cache hit with ZERO compiles!
     {
         ShaderCache warm_cache{cache_dir.string()};
         auto c3 = warm_cache.compile_or_load(req);
-        check(c3.has_value() && c3->from_cache, "disk cache hit failed on fresh ShaderCache");
-        check(warm_cache.compile_count() == 0u && warm_cache.cache_hit_count() == 1u,
-              "disk cache hit should incur zero compiles");
+        REQUIRE_MESSAGE((c3.has_value() && c3->from_cache), "disk cache hit failed on fresh ShaderCache");
+        REQUIRE_MESSAGE((warm_cache.compile_count() == 0u && warm_cache.cache_hit_count() == 1u),
+                        "disk cache hit should incur zero compiles");
     }
 
     std::filesystem::remove_all(cache_dir, ec);
 }
 
-void test_frame_graph_culling_aliasing_and_hd2d() {
+TEST_CASE("frame_graph_test: test_frame_graph_culling_aliasing_and_hd2d") {
     Device device;
-    check(engine::rhi::Device::backend() == RhiBackendKind::Null, "expected null link-seam RHI backend");
+    REQUIRE_MESSAGE(engine::rhi::Device::backend() == RhiBackendKind::Null, "expected null link-seam RHI backend");
 
     // Verify bindless descriptor table + PSO cache
     const TextureHandle atlas = device.create_texture(TextureDesc{2048, 2048, 1, TextureFormat::RGBA8Unorm, "atlas"});
     const u32 bindless_slot = device.bind_texture_bindless(atlas);
-    check(device.valid(atlas) && device.bindless_slot_count() == 1u, "bindless texture registration failed");
+    REQUIRE_MESSAGE((device.valid(atlas) && device.bindless_slot_count() == 1u),
+                    "bindless texture registration failed");
 
     const PipelineHandle terrain_pso = device.create_pipeline(PipelineDesc{"terrain"_id, 0x1111u, "terrain_pso"});
     const PipelineHandle sprite_pso = device.create_pipeline(PipelineDesc{"sprite"_id, 0x2222u, "sprite_pso"});
     const PipelineHandle agx_pso = device.create_pipeline(PipelineDesc{"agx"_id, 0x3333u, "agx_pso"});
     const auto exported = device.export_pso_cache(agx_pso);
-    check(exported.has_value() && device.load_pso_cache(*exported), "PSO cache export/load failed");
+    REQUIRE_MESSAGE((exported.has_value() && device.load_pso_cache(*exported)), "PSO cache export/load failed");
 
     // Verify AgX tone-mapping curve maps HDR smoothly into [0, 1]
     const Vec3 ldr = agx_tonemap(Vec3{12.0f, 4.0f, 1.0f});
-    check(ldr.x > 0.0f && ldr.x <= 1.0f && ldr.y > 0.0f && ldr.y <= 1.0f && ldr.z > 0.0f && ldr.z <= 1.0f,
-          "AgX tonemap out of [0, 1] range");
+    REQUIRE_MESSAGE((ldr.x > 0.0f && ldr.x <= 1.0f && ldr.y > 0.0f && ldr.y <= 1.0f && ldr.z > 0.0f && ldr.z <= 1.0f),
+                    "AgX tonemap out of [0, 1] range");
 
     // Build baseline HD-2D FrameGraph + one unreferenced dead pass + non-overlapping transient for aliasing
     FrameGraph fg;
@@ -123,16 +121,17 @@ void test_frame_graph_culling_aliasing_and_hd2d() {
     build_hd2d_pipeline(fg, scene);
 
     const FGCompileResult compiled = fg.compile();
-    check(compiled.culled_passes == 1u, "expected 1 dead pass culled");
-    check(compiled.derived_barriers > 0u, "expected derived barriers > 0");
-    check(compiled.aliased_resources >= 1u, "expected non-overlapping transient resources to alias");
+    REQUIRE_MESSAGE(compiled.culled_passes == 1u, "expected 1 dead pass culled");
+    REQUIRE_MESSAGE(compiled.derived_barriers > 0u, "expected derived barriers > 0");
+    REQUIRE_MESSAGE(compiled.aliased_resources >= 1u, "expected non-overlapping transient resources to alias");
 
     const FrameStats stats1 = fg.execute(device);
     const FrameStats stats2 = fg.execute(device);
-    check(stats1.pass_count == 5u, "expected 5 executed passes (pre + post + 3 HD-2D)");
-    check(stats1.draw_calls == 3u, "expected 3 draw calls (terrain + sprites + AgX fullscreen)");
-    check(stats1.barrier_count == compiled.derived_barriers, "executed barrier count mismatch");
-    check(stats1.frame_hash != 0u && stats1.frame_hash == stats2.frame_hash, "frame hash must be deterministic");
+    REQUIRE_MESSAGE(stats1.pass_count == 5u, "expected 5 executed passes (pre + post + 3 HD-2D)");
+    REQUIRE_MESSAGE(stats1.draw_calls == 3u, "expected 3 draw calls (terrain + sprites + AgX fullscreen)");
+    REQUIRE_MESSAGE(stats1.barrier_count == compiled.derived_barriers, "executed barrier count mismatch");
+    REQUIRE_MESSAGE((stats1.frame_hash != 0u && stats1.frame_hash == stats2.frame_hash),
+                    "frame hash must be deterministic");
 
     device.destroy_pipeline(terrain_pso);
     device.destroy_pipeline(sprite_pso);
@@ -140,25 +139,14 @@ void test_frame_graph_culling_aliasing_and_hd2d() {
     device.destroy_texture(atlas);
 }
 
-void test_headless_platform() {
+TEST_CASE("frame_graph_test: test_headless_platform") {
     HeadlessPlatform plat;
-    check(plat.initialize(WindowDesc{"HeadlessTest", 1920, 1080, true}), "HeadlessPlatform init failed");
-    check(plat.framebuffer_size() == UVec2(1920, 1080) && !plat.should_close(), "HeadlessPlatform state wrong");
+    REQUIRE_MESSAGE(plat.initialize(WindowDesc{"HeadlessTest", 1920, 1080, true}), "HeadlessPlatform init failed");
+    REQUIRE_MESSAGE((plat.framebuffer_size() == UVec2(1920, 1080) && !plat.should_close()),
+                    "HeadlessPlatform state wrong");
     plat.poll_events();
     plat.shutdown();
-    check(plat.should_close(), "HeadlessPlatform shutdown did not mark closed");
+    REQUIRE_MESSAGE(plat.should_close(), "HeadlessPlatform shutdown did not mark closed");
 }
 
 } // namespace
-
-int main() {
-    try {
-        test_shader_pso_disk_cache();
-        test_frame_graph_culling_aliasing_and_hd2d();
-        test_headless_platform();
-    } catch (const std::exception& err) {
-        std::cerr << err.what() << '\n';
-        return 1;
-    }
-    return 0;
-}
