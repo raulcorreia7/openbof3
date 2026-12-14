@@ -39,3 +39,88 @@ license = "MIT"
 notice = "docs/notices/luau.txt"
 path = "third_party/luau"
 override_var = "OPENBOF3_LUAU_SOURCE_DIR"
+
+[unordered_dense]
+version = "v4.5.0"
+tag = "v4.5.0"
+commit = "73f3cbb237e8"
+sha256 = "b5f67c6895a58e059273cf24bae16cb07e6c72f0e3f88bbebecaddd987b102b3"
+license = "MIT"
+notice = "docs/notices/unordered_dense.txt"
+path = "third_party/unordered_dense"
+override_var = "OPENBOF3_UNORDERED_DENSE_SOURCE_DIR"
+
+[nanobench]
+version = "v4.3.11"
+tag = "v4.3.11"
+commit = "a5a50c2b33ee"
+sha256 = "7d20cc0daed3f56341ccd9b5c4b1b25b2f064d76638a5ba0304a5795a32cc1b6"
+license = "MIT"
+notice = "docs/notices/nanobench.txt"
+path = "third_party/nanobench"
+override_var = "OPENBOF3_NANOBENCH_SOURCE_DIR"
+
+[stb]
+version = "pinned"
+license = "MIT OR Unlicense"
+notice = "docs/notices/stb.txt"
+path = "third_party/stb"
+override_var = "OPENBOF3_STB_SOURCE_DIR"
+
+[qoi]
+version = "master"
+commit = "ffb2d2cb74a1"
+sha256 = "7de6fca1a285b1c20d38f2723dec8b774eb9f144edb9710800a95feeea09375a"
+license = "MIT"
+notice = "docs/notices/qoi.txt"
+path = "third_party/qoi"
+override_var = "OPENBOF3_QOI_SOURCE_DIR"
+
+[cgltf]
+version = "v1.15"
+tag = "v1.15"
+commit = "360db1a95480"
+sha256 = "e378a21c084bf1f288bb799de827bb26906efb024255f1ecf1705ea13f11c6ec"
+license = "MIT"
+notice = "docs/notices/cgltf.txt"
+path = "third_party/cgltf"
+override_var = "OPENBOF3_CGLTF_SOURCE_DIR"
+
+[pl_mpeg]
+version = "master"
+commit = "c871f2be022ece7ef4f64230b4fb8e1fb9eb6023"
+sha256 = "3a8cb30c83c2a1147719c30fe0c8b93da2987aa43140077c575b39aaa75fc2c9"
+license = "MIT"
+notice = "docs/notices/pl_mpeg.txt"
+path = "third_party/pl_mpeg"
+override_var = "OPENBOF3_PL_MPEG_SOURCE_DIR"
+
+[vma]
+version = "v3.2.1"
+tag = "v3.2.1"
+commit = "c788c52156f3ef7bc7ab769cb03c110a53ac8fcb"
+sha256 = "1869d860b9713dda74f9d226d85b3a16c1c360b5430e56b5a54131c4d9fdf168"
+license = "MIT"
+notice = "docs/notices/vma.txt"
+path = "third_party/vma"
+override_var = "OPENBOF3_VMA_SOURCE_DIR"
+
+[rpmalloc]
+version = "1.4.5"
+tag = "1.4.5"
+commit = "e4393ff85585d91400bcbad2e7266c011075b673"
+sha256 = "f9005d0e75ab052063ed8f574661557df56c161dba75277e700f1aee445a222a"
+license = "Unlicense OR MIT"
+notice = "docs/notices/rpmalloc.txt"
+path = "third_party/rpmalloc"
+override_var = "OPENBOF3_RPMALLOC_SOURCE_DIR"
+
+[mimalloc]
+version = "v2.1.7"
+tag = "v2.1.7"
+commit = "8c532c32c3c96e5ba1f2283e032f69ead8add00f"
+archive_sha256 = "5b419de5ed9273f63b8537d26ff9d49549808224036f483589ed8524a56461f7"
+license = "MIT"
+notice = "docs/notices/mimalloc.txt"
+path = "third_party/mimalloc"
+override_var = "OPENBOF3_MIMALLOC_SOURCE_DIR"

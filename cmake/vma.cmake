@@ -1,0 +1,12 @@
+# VulkanMemoryAllocator v3.2.1 (MIT), pinned offline-first.
+set(OPENBOF3_VMA_SOURCE_DIR "" CACHE PATH "Offline local override for VulkanMemoryAllocator")
+if(NOT TARGET vma::vma)
+	if(OPENBOF3_VMA_SOURCE_DIR)
+		set(_vma_dir "${OPENBOF3_VMA_SOURCE_DIR}")
+	else()
+		set(_vma_dir "${CMAKE_CURRENT_LIST_DIR}/../third_party/vma/include")
+	endif()
+	add_library(vma_headers INTERFACE)
+	add_library(vma::vma ALIAS vma_headers)
+	target_include_directories(vma_headers SYSTEM INTERFACE $<BUILD_INTERFACE:${_vma_dir}>)
+endif()

@@ -1,0 +1,13 @@
+# ankerl::unordered_dense v4.5.0 (MIT), pinned offline-first.
+set(OPENBOF3_UNORDERED_DENSE_SOURCE_DIR "" CACHE PATH "Offline local override for ankerl::unordered_dense")
+if(NOT TARGET ankerl::unordered_dense)
+	if(OPENBOF3_UNORDERED_DENSE_SOURCE_DIR)
+		set(_ud_dir "${OPENBOF3_UNORDERED_DENSE_SOURCE_DIR}")
+	else()
+		set(_ud_dir "${CMAKE_CURRENT_LIST_DIR}/../third_party/unordered_dense/include")
+	endif()
+	add_library(ankerl_unordered_dense INTERFACE)
+	add_library(ankerl::unordered_dense ALIAS ankerl_unordered_dense)
+	target_compile_features(ankerl_unordered_dense INTERFACE cxx_std_23)
+	target_include_directories(ankerl_unordered_dense SYSTEM INTERFACE $<BUILD_INTERFACE:${_ud_dir}>)
+endif()

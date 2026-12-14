@@ -1,0 +1,12 @@
+# stb (MIT / Public Domain), pinned offline-first.
+set(OPENBOF3_STB_SOURCE_DIR "" CACHE PATH "Offline local override for stb headers")
+if(NOT TARGET stb::stb)
+	if(OPENBOF3_STB_SOURCE_DIR)
+		set(_stb_dir "${OPENBOF3_STB_SOURCE_DIR}")
+	else()
+		set(_stb_dir "${CMAKE_CURRENT_LIST_DIR}/../third_party/stb")
+	endif()
+	add_library(stb_headers INTERFACE)
+	add_library(stb::stb ALIAS stb_headers)
+	target_include_directories(stb_headers SYSTEM INTERFACE $<BUILD_INTERFACE:${_stb_dir}>)
+endif()

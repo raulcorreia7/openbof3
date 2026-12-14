@@ -1,0 +1,12 @@
+# cgltf v1.15 (MIT), pinned offline-first.
+set(OPENBOF3_CGLTF_SOURCE_DIR "" CACHE PATH "Offline local override for cgltf.h")
+if(NOT TARGET cgltf::cgltf)
+	if(OPENBOF3_CGLTF_SOURCE_DIR)
+		set(_cgltf_dir "${OPENBOF3_CGLTF_SOURCE_DIR}")
+	else()
+		set(_cgltf_dir "${CMAKE_CURRENT_LIST_DIR}/../third_party/cgltf")
+	endif()
+	add_library(cgltf_headers INTERFACE)
+	add_library(cgltf::cgltf ALIAS cgltf_headers)
+	target_include_directories(cgltf_headers SYSTEM INTERFACE $<BUILD_INTERFACE:${_cgltf_dir}>)
+endif()

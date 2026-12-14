@@ -10,6 +10,15 @@ Initial unified `openbof3/` tree (`decision-006`) populated from read-only local
 | `third_party/entt/`, `docs/notices/entt.txt` | `https://codeload.github.com/skypjack/entt/tar.gz/85c6bba014049b5de8fad49d25424df2f1f6a8c1` | `v4.0.0` (`85c6bba014049b5de8fad49d25424df2f1f6a8c1`) | Archive SHA-256 `1160aaa50e9f28dc0e250079d6bc507e1566a9ee6db5f4f968a29d357ef17a00`, MIT (`docs/notices/entt.txt`) |
 | `third_party/tomlplusplus/`, `docs/notices/tomlplusplus.txt` | `port/third_party/tomlplusplus/` | `f01322e6168e5f64474dd2168ba52837d28726b4` | Tree SHA-256 `2c704241b011512c9b07d824c738415696c74f65ffaf13376f72d4c8927c1130`, MIT (`docs/notices/tomlplusplus.txt`) |
 | `third_party/luau/`, `docs/notices/luau.txt` | `port/third_party/luau/` | `0.750` | Archive SHA-256 `a9606cd79527923a1c9fb05678e81bee8fa4b3acc7e15085b965ebfbec2bf99c`, Tree SHA-256 `013d6e22745c9e2810b6bfa46dc3990d1ac732099442c13aade79638a92a18ac`, MIT (`docs/notices/luau.txt`) |
+| `third_party/unordered_dense/`, `docs/notices/unordered_dense.txt` | `martinus/unordered_dense` | `v4.5.0` (`73f3cbb237e8`) | SHA-256 `b5f67c6895a58e059273cf24bae16cb07e6c72f0e3f88bbebecaddd987b102b3`, MIT |
+| `third_party/nanobench/`, `docs/notices/nanobench.txt` | `martinus/nanobench` | `v4.3.11` (`a5a50c2b33ee`) | SHA-256 `7d20cc0daed3f56341ccd9b5c4b1b25b2f064d76638a5ba0304a5795a32cc1b6`, MIT |
+| `third_party/stb/`, `docs/notices/stb.txt` | `port/third_party/stb` + `stb_image.h` | pinned | MIT / Unlicense |
+| `third_party/qoi/`, `docs/notices/qoi.txt` | `phoboslab/qoi` | `ffb2d2cb74a1` | SHA-256 `7de6fca1a285b1c20d38f2723dec8b774eb9f144edb9710800a95feeea09375a`, MIT |
+| `third_party/cgltf/`, `docs/notices/cgltf.txt` | `jkuhlmann/cgltf` | `v1.15` (`360db1a95480`) | SHA-256 `e378a21c084bf1f288bb799de827bb26906efb024255f1ecf1705ea13f11c6ec`, MIT |
+| `third_party/pl_mpeg/`, `docs/notices/pl_mpeg.txt` | `phoboslab/pl_mpeg` | `c871f2be022e` | SHA-256 `3a8cb30c83c2a1147719c30fe0c8b93da2987aa43140077c575b39aaa75fc2c9`, MIT |
+| `third_party/vma/`, `docs/notices/vma.txt` | `GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator` | `v3.2.1` (`c788c52156f3`) | SHA-256 `1869d860b9713dda74f9d226d85b3a16c1c360b5430e56b5a54131c4d9fdf168`, MIT |
+| `third_party/rpmalloc/`, `docs/notices/rpmalloc.txt` | `mjansson/rpmalloc` | `1.4.5` (`e4393ff85585`) | SHA-256 `f9005d0e75ab052063ed8f574661557df56c161dba75277e700f1aee445a222a`, Unlicense / MIT |
+| `third_party/mimalloc/`, `docs/notices/mimalloc.txt` | `microsoft/mimalloc` | `v2.1.7` (`8c532c32c3c9`) | Archive SHA-256 `5b419de5ed9273f63b8537d26ff9d49549808224036f483589ed8524a56461f7`, MIT |
 
 ---
 

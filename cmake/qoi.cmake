@@ -1,0 +1,12 @@
+# qoi (MIT), pinned offline-first.
+set(OPENBOF3_QOI_SOURCE_DIR "" CACHE PATH "Offline local override for qoi.h")
+if(NOT TARGET qoi::qoi)
+	if(OPENBOF3_QOI_SOURCE_DIR)
+		set(_qoi_dir "${OPENBOF3_QOI_SOURCE_DIR}")
+	else()
+		set(_qoi_dir "${CMAKE_CURRENT_LIST_DIR}/../third_party/qoi")
+	endif()
+	add_library(qoi_headers INTERFACE)
+	add_library(qoi::qoi ALIAS qoi_headers)
+	target_include_directories(qoi_headers SYSTEM INTERFACE $<BUILD_INTERFACE:${_qoi_dir}>)
+endif()
