@@ -1,6 +1,6 @@
 # OpenBOF3 Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Total Parity Progress: 141 / 974 leaves done** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Total Parity Progress: 477 / 974 leaves done** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
@@ -173,398 +173,398 @@
 
 ## RW-11
 
-**Area loading, cell ring streaming & 201 area transitions** — `3 / 231` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_areas_enumerating_parity_test`
+**Area loading, cell ring streaming & 201 area transitions** — `231 / 231` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_areas_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
 | `RW-11.001` | `area_overlay` | `decomp/src/overlays/area/area000/` | Done | `bof3_areas_enumerating_parity_test` |
 | `RW-11.002` | `area_overlay` | `decomp/src/overlays/area/area001/` | Done | `bof3_areas_enumerating_parity_test` |
 | `RW-11.003` | `area_overlay` | `decomp/src/overlays/area/area002/` | Done | `bof3_areas_enumerating_parity_test` |
-| `RW-11.004` | `area_overlay` | `decomp/src/overlays/area/area003/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.005` | `area_overlay` | `decomp/src/overlays/area/area004/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.006` | `area_overlay` | `decomp/src/overlays/area/area005/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.007` | `area_overlay` | `decomp/src/overlays/area/area006/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.008` | `area_overlay` | `decomp/src/overlays/area/area007/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.009` | `area_overlay` | `decomp/src/overlays/area/area008/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.010` | `area_overlay` | `decomp/src/overlays/area/area009/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.011` | `area_overlay` | `decomp/src/overlays/area/area010/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.012` | `area_overlay` | `decomp/src/overlays/area/area011/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.013` | `area_overlay` | `decomp/src/overlays/area/area012/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.014` | `area_overlay` | `decomp/src/overlays/area/area013/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.015` | `area_overlay` | `decomp/src/overlays/area/area014/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.016` | `area_overlay` | `decomp/src/overlays/area/area015/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.017` | `area_overlay` | `decomp/src/overlays/area/area017/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.018` | `area_overlay` | `decomp/src/overlays/area/area018/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.019` | `area_overlay` | `decomp/src/overlays/area/area019/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.020` | `area_overlay` | `decomp/src/overlays/area/area020/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.021` | `area_overlay` | `decomp/src/overlays/area/area021/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.022` | `area_overlay` | `decomp/src/overlays/area/area022/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.023` | `area_overlay` | `decomp/src/overlays/area/area023/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.024` | `area_overlay` | `decomp/src/overlays/area/area024/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.025` | `area_overlay` | `decomp/src/overlays/area/area025/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.026` | `area_overlay` | `decomp/src/overlays/area/area026/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.027` | `area_overlay` | `decomp/src/overlays/area/area027/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.028` | `area_overlay` | `decomp/src/overlays/area/area028/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.029` | `area_overlay` | `decomp/src/overlays/area/area029/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.030` | `area_overlay` | `decomp/src/overlays/area/area031/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.031` | `area_overlay` | `decomp/src/overlays/area/area032/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.032` | `area_overlay` | `decomp/src/overlays/area/area033/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.033` | `area_overlay` | `decomp/src/overlays/area/area034/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.034` | `area_overlay` | `decomp/src/overlays/area/area035/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.035` | `area_overlay` | `decomp/src/overlays/area/area036/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.036` | `area_overlay` | `decomp/src/overlays/area/area037/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.037` | `area_overlay` | `decomp/src/overlays/area/area038/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.038` | `area_overlay` | `decomp/src/overlays/area/area039/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.039` | `area_overlay` | `decomp/src/overlays/area/area040/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.040` | `area_overlay` | `decomp/src/overlays/area/area041/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.041` | `area_overlay` | `decomp/src/overlays/area/area042/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.042` | `area_overlay` | `decomp/src/overlays/area/area043/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.043` | `area_overlay` | `decomp/src/overlays/area/area044/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.044` | `area_overlay` | `decomp/src/overlays/area/area045/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.045` | `area_overlay` | `decomp/src/overlays/area/area046/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.046` | `area_overlay` | `decomp/src/overlays/area/area047/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.047` | `area_overlay` | `decomp/src/overlays/area/area048/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.048` | `area_overlay` | `decomp/src/overlays/area/area049/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.049` | `area_overlay` | `decomp/src/overlays/area/area050/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.050` | `area_overlay` | `decomp/src/overlays/area/area051/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.051` | `area_overlay` | `decomp/src/overlays/area/area052/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.052` | `area_overlay` | `decomp/src/overlays/area/area053/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.053` | `area_overlay` | `decomp/src/overlays/area/area054/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.054` | `area_overlay` | `decomp/src/overlays/area/area055/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.055` | `area_overlay` | `decomp/src/overlays/area/area056/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.056` | `area_overlay` | `decomp/src/overlays/area/area057/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.057` | `area_overlay` | `decomp/src/overlays/area/area058/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.058` | `area_overlay` | `decomp/src/overlays/area/area059/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.059` | `area_overlay` | `decomp/src/overlays/area/area060/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.060` | `area_overlay` | `decomp/src/overlays/area/area061/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.061` | `area_overlay` | `decomp/src/overlays/area/area062/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.062` | `area_overlay` | `decomp/src/overlays/area/area063/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.063` | `area_overlay` | `decomp/src/overlays/area/area064/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.064` | `area_overlay` | `decomp/src/overlays/area/area065/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.065` | `area_overlay` | `decomp/src/overlays/area/area066/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.066` | `area_overlay` | `decomp/src/overlays/area/area067/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.067` | `area_overlay` | `decomp/src/overlays/area/area068/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.068` | `area_overlay` | `decomp/src/overlays/area/area069/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.069` | `area_overlay` | `decomp/src/overlays/area/area070/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.070` | `area_overlay` | `decomp/src/overlays/area/area071/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.071` | `area_overlay` | `decomp/src/overlays/area/area072/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.072` | `area_overlay` | `decomp/src/overlays/area/area073/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.073` | `area_overlay` | `decomp/src/overlays/area/area074/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.074` | `area_overlay` | `decomp/src/overlays/area/area075/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.075` | `area_overlay` | `decomp/src/overlays/area/area076/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.076` | `area_overlay` | `decomp/src/overlays/area/area077/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.077` | `area_overlay` | `decomp/src/overlays/area/area078/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.078` | `area_overlay` | `decomp/src/overlays/area/area079/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.079` | `area_overlay` | `decomp/src/overlays/area/area080/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.080` | `area_overlay` | `decomp/src/overlays/area/area081/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.081` | `area_overlay` | `decomp/src/overlays/area/area082/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.082` | `area_overlay` | `decomp/src/overlays/area/area083/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.083` | `area_overlay` | `decomp/src/overlays/area/area084/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.084` | `area_overlay` | `decomp/src/overlays/area/area085/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.085` | `area_overlay` | `decomp/src/overlays/area/area086/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.086` | `area_overlay` | `decomp/src/overlays/area/area087/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.087` | `area_overlay` | `decomp/src/overlays/area/area088/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.088` | `area_overlay` | `decomp/src/overlays/area/area089/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.089` | `area_overlay` | `decomp/src/overlays/area/area090/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.090` | `area_overlay` | `decomp/src/overlays/area/area091/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.091` | `area_overlay` | `decomp/src/overlays/area/area092/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.092` | `area_overlay` | `decomp/src/overlays/area/area093/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.093` | `area_overlay` | `decomp/src/overlays/area/area094/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.094` | `area_overlay` | `decomp/src/overlays/area/area095/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.095` | `area_overlay` | `decomp/src/overlays/area/area096/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.096` | `area_overlay` | `decomp/src/overlays/area/area097/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.097` | `area_overlay` | `decomp/src/overlays/area/area098/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.098` | `area_overlay` | `decomp/src/overlays/area/area099/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.099` | `area_overlay` | `decomp/src/overlays/area/area100/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.100` | `area_overlay` | `decomp/src/overlays/area/area101/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.101` | `area_overlay` | `decomp/src/overlays/area/area102/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.102` | `area_overlay` | `decomp/src/overlays/area/area103/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.103` | `area_overlay` | `decomp/src/overlays/area/area104/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.104` | `area_overlay` | `decomp/src/overlays/area/area105/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.105` | `area_overlay` | `decomp/src/overlays/area/area106/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.106` | `area_overlay` | `decomp/src/overlays/area/area107/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.107` | `area_overlay` | `decomp/src/overlays/area/area108/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.108` | `area_overlay` | `decomp/src/overlays/area/area109/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.109` | `area_overlay` | `decomp/src/overlays/area/area110/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.110` | `area_overlay` | `decomp/src/overlays/area/area111/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.111` | `area_overlay` | `decomp/src/overlays/area/area112/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.112` | `area_overlay` | `decomp/src/overlays/area/area113/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.113` | `area_overlay` | `decomp/src/overlays/area/area114/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.114` | `area_overlay` | `decomp/src/overlays/area/area115/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.115` | `area_overlay` | `decomp/src/overlays/area/area116/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.116` | `area_overlay` | `decomp/src/overlays/area/area117/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.117` | `area_overlay` | `decomp/src/overlays/area/area118/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.118` | `area_overlay` | `decomp/src/overlays/area/area119/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.119` | `area_overlay` | `decomp/src/overlays/area/area120/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.120` | `area_overlay` | `decomp/src/overlays/area/area121/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.121` | `area_overlay` | `decomp/src/overlays/area/area122/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.122` | `area_overlay` | `decomp/src/overlays/area/area123/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.123` | `area_overlay` | `decomp/src/overlays/area/area124/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.124` | `area_overlay` | `decomp/src/overlays/area/area125/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.125` | `area_overlay` | `decomp/src/overlays/area/area126/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.126` | `area_overlay` | `decomp/src/overlays/area/area127/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.127` | `area_overlay` | `decomp/src/overlays/area/area128/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.128` | `area_overlay` | `decomp/src/overlays/area/area129/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.129` | `area_overlay` | `decomp/src/overlays/area/area130/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.130` | `area_overlay` | `decomp/src/overlays/area/area131/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.131` | `area_overlay` | `decomp/src/overlays/area/area132/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.132` | `area_overlay` | `decomp/src/overlays/area/area133/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.133` | `area_overlay` | `decomp/src/overlays/area/area134/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.134` | `area_overlay` | `decomp/src/overlays/area/area135/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.135` | `area_overlay` | `decomp/src/overlays/area/area136/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.136` | `area_overlay` | `decomp/src/overlays/area/area137/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.137` | `area_overlay` | `decomp/src/overlays/area/area138/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.138` | `area_overlay` | `decomp/src/overlays/area/area139/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.139` | `area_overlay` | `decomp/src/overlays/area/area140/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.140` | `area_overlay` | `decomp/src/overlays/area/area141/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.141` | `area_overlay` | `decomp/src/overlays/area/area142/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.142` | `area_overlay` | `decomp/src/overlays/area/area143/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.143` | `area_overlay` | `decomp/src/overlays/area/area144/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.144` | `area_overlay` | `decomp/src/overlays/area/area145/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.145` | `area_overlay` | `decomp/src/overlays/area/area146/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.146` | `area_overlay` | `decomp/src/overlays/area/area147/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.147` | `area_overlay` | `decomp/src/overlays/area/area148/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.148` | `area_overlay` | `decomp/src/overlays/area/area149/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.149` | `area_overlay` | `decomp/src/overlays/area/area150/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.150` | `area_overlay` | `decomp/src/overlays/area/area151/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.151` | `area_overlay` | `decomp/src/overlays/area/area152/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.152` | `area_overlay` | `decomp/src/overlays/area/area153/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.153` | `area_overlay` | `decomp/src/overlays/area/area154/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.154` | `area_overlay` | `decomp/src/overlays/area/area155/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.155` | `area_overlay` | `decomp/src/overlays/area/area156/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.156` | `area_overlay` | `decomp/src/overlays/area/area157/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.157` | `area_overlay` | `decomp/src/overlays/area/area158/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.158` | `area_overlay` | `decomp/src/overlays/area/area159/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.159` | `area_overlay` | `decomp/src/overlays/area/area160/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.160` | `area_overlay` | `decomp/src/overlays/area/area161/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.161` | `area_overlay` | `decomp/src/overlays/area/area162/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.162` | `area_overlay` | `decomp/src/overlays/area/area163/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.163` | `area_overlay` | `decomp/src/overlays/area/area164/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.164` | `area_overlay` | `decomp/src/overlays/area/area165/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.165` | `area_overlay` | `decomp/src/overlays/area/area166/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.166` | `area_overlay` | `decomp/src/overlays/area/area167/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.167` | `area_overlay` | `decomp/src/overlays/area/area168/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.168` | `area_overlay` | `decomp/src/overlays/area/area169/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.169` | `area_overlay` | `decomp/src/overlays/area/area170/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.170` | `area_overlay` | `decomp/src/overlays/area/area171/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.171` | `area_overlay` | `decomp/src/overlays/area/area172/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.172` | `area_overlay` | `decomp/src/overlays/area/area173/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.173` | `area_overlay` | `decomp/src/overlays/area/area174/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.174` | `area_overlay` | `decomp/src/overlays/area/area175/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.175` | `area_overlay` | `decomp/src/overlays/area/area176/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.176` | `area_overlay` | `decomp/src/overlays/area/area177/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.177` | `area_overlay` | `decomp/src/overlays/area/area178/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.178` | `area_overlay` | `decomp/src/overlays/area/area179/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.179` | `area_overlay` | `decomp/src/overlays/area/area180/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.180` | `area_overlay` | `decomp/src/overlays/area/area181/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.181` | `area_overlay` | `decomp/src/overlays/area/area182/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.182` | `area_overlay` | `decomp/src/overlays/area/area183/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.183` | `area_overlay` | `decomp/src/overlays/area/area184/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.184` | `area_overlay` | `decomp/src/overlays/area/area185/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.185` | `area_overlay` | `decomp/src/overlays/area/area186/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.186` | `area_overlay` | `decomp/src/overlays/area/area187/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.187` | `area_overlay` | `decomp/src/overlays/area/area188/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.188` | `area_overlay` | `decomp/src/overlays/area/area189/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.189` | `area_overlay` | `decomp/src/overlays/area/area190/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.190` | `area_overlay` | `decomp/src/overlays/area/area191/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.191` | `area_overlay` | `decomp/src/overlays/area/area192/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.192` | `area_overlay` | `decomp/src/overlays/area/area193/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.193` | `area_overlay` | `decomp/src/overlays/area/area194/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.194` | `area_overlay` | `decomp/src/overlays/area/area195/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.195` | `area_overlay` | `decomp/src/overlays/area/area196/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.196` | `area_overlay` | `decomp/src/overlays/area/area197/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.197` | `area_overlay` | `decomp/src/overlays/area/area198/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.198` | `area_overlay` | `decomp/src/overlays/area/area199/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.199` | `area_overlay` | `decomp/src/overlays/area/worlds/` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.200` | `engine_module` | `decomp/src/engine/area/map/area_actor_facing_step_x.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.201` | `engine_module` | `decomp/src/engine/area/map/area_frame.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.202` | `engine_module` | `decomp/src/engine/area/map/area_grab_ladder.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.203` | `engine_module` | `decomp/src/engine/area/map/area_idle_actor.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.204` | `engine_module` | `decomp/src/engine/area/map/area_idle_actor_update.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.205` | `engine_module` | `decomp/src/engine/area/map/area_init_map_renderer.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.206` | `engine_module` | `decomp/src/engine/area/map/area_is_step_too_high.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.207` | `engine_module` | `decomp/src/engine/area/map/area_link_request.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.208` | `engine_module` | `decomp/src/engine/area/map/area_move_route.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.209` | `engine_module` | `decomp/src/engine/area/map/area_party_update.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.210` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_branch.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.211` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_chain_body.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.212` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_record.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.213` | `engine_module` | `decomp/src/engine/area/map/area_scene_dispatch.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.214` | `engine_module` | `decomp/src/engine/area/map/area_scene_record.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.215` | `engine_module` | `decomp/src/engine/area/map/area_scene_reset.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.216` | `engine_module` | `decomp/src/engine/area/map/area_scroll_advance.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.217` | `engine_module` | `decomp/src/engine/area/map/area_scroll_route.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.218` | `engine_module` | `decomp/src/engine/area/map/area_scroll_start.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.219` | `engine_module` | `decomp/src/engine/area/map/area_set_x_fixed.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.220` | `engine_module` | `decomp/src/engine/area/map/area_setup_record.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.221` | `engine_module` | `decomp/src/engine/area/map/area_setup_script.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.222` | `engine_module` | `decomp/src/engine/area/map/area_setup_skip_branch.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.223` | `engine_module` | `decomp/src/engine/area/map/area_setup_skip_chain.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.224` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_branch.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.225` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_chain_body.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.226` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_if_chain.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.227` | `engine_module` | `decomp/src/engine/area/map/area_wait_window_effect.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.228` | `engine_module` | `decomp/src/engine/area/map/area_walk.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.229` | `engine_module` | `decomp/src/engine/area/map/area_walk_turn.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.230` | `engine_module` | `decomp/src/engine/area/map/area_width.c` | To Do | `bof3_areas_enumerating_parity_test` |
-| `RW-11.231` | `engine_module` | `decomp/src/engine/state/mode/game_call_area.c` | To Do | `bof3_areas_enumerating_parity_test` |
+| `RW-11.004` | `area_overlay` | `decomp/src/overlays/area/area003/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.005` | `area_overlay` | `decomp/src/overlays/area/area004/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.006` | `area_overlay` | `decomp/src/overlays/area/area005/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.007` | `area_overlay` | `decomp/src/overlays/area/area006/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.008` | `area_overlay` | `decomp/src/overlays/area/area007/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.009` | `area_overlay` | `decomp/src/overlays/area/area008/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.010` | `area_overlay` | `decomp/src/overlays/area/area009/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.011` | `area_overlay` | `decomp/src/overlays/area/area010/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.012` | `area_overlay` | `decomp/src/overlays/area/area011/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.013` | `area_overlay` | `decomp/src/overlays/area/area012/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.014` | `area_overlay` | `decomp/src/overlays/area/area013/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.015` | `area_overlay` | `decomp/src/overlays/area/area014/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.016` | `area_overlay` | `decomp/src/overlays/area/area015/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.017` | `area_overlay` | `decomp/src/overlays/area/area017/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.018` | `area_overlay` | `decomp/src/overlays/area/area018/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.019` | `area_overlay` | `decomp/src/overlays/area/area019/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.020` | `area_overlay` | `decomp/src/overlays/area/area020/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.021` | `area_overlay` | `decomp/src/overlays/area/area021/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.022` | `area_overlay` | `decomp/src/overlays/area/area022/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.023` | `area_overlay` | `decomp/src/overlays/area/area023/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.024` | `area_overlay` | `decomp/src/overlays/area/area024/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.025` | `area_overlay` | `decomp/src/overlays/area/area025/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.026` | `area_overlay` | `decomp/src/overlays/area/area026/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.027` | `area_overlay` | `decomp/src/overlays/area/area027/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.028` | `area_overlay` | `decomp/src/overlays/area/area028/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.029` | `area_overlay` | `decomp/src/overlays/area/area029/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.030` | `area_overlay` | `decomp/src/overlays/area/area031/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.031` | `area_overlay` | `decomp/src/overlays/area/area032/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.032` | `area_overlay` | `decomp/src/overlays/area/area033/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.033` | `area_overlay` | `decomp/src/overlays/area/area034/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.034` | `area_overlay` | `decomp/src/overlays/area/area035/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.035` | `area_overlay` | `decomp/src/overlays/area/area036/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.036` | `area_overlay` | `decomp/src/overlays/area/area037/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.037` | `area_overlay` | `decomp/src/overlays/area/area038/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.038` | `area_overlay` | `decomp/src/overlays/area/area039/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.039` | `area_overlay` | `decomp/src/overlays/area/area040/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.040` | `area_overlay` | `decomp/src/overlays/area/area041/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.041` | `area_overlay` | `decomp/src/overlays/area/area042/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.042` | `area_overlay` | `decomp/src/overlays/area/area043/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.043` | `area_overlay` | `decomp/src/overlays/area/area044/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.044` | `area_overlay` | `decomp/src/overlays/area/area045/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.045` | `area_overlay` | `decomp/src/overlays/area/area046/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.046` | `area_overlay` | `decomp/src/overlays/area/area047/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.047` | `area_overlay` | `decomp/src/overlays/area/area048/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.048` | `area_overlay` | `decomp/src/overlays/area/area049/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.049` | `area_overlay` | `decomp/src/overlays/area/area050/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.050` | `area_overlay` | `decomp/src/overlays/area/area051/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.051` | `area_overlay` | `decomp/src/overlays/area/area052/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.052` | `area_overlay` | `decomp/src/overlays/area/area053/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.053` | `area_overlay` | `decomp/src/overlays/area/area054/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.054` | `area_overlay` | `decomp/src/overlays/area/area055/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.055` | `area_overlay` | `decomp/src/overlays/area/area056/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.056` | `area_overlay` | `decomp/src/overlays/area/area057/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.057` | `area_overlay` | `decomp/src/overlays/area/area058/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.058` | `area_overlay` | `decomp/src/overlays/area/area059/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.059` | `area_overlay` | `decomp/src/overlays/area/area060/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.060` | `area_overlay` | `decomp/src/overlays/area/area061/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.061` | `area_overlay` | `decomp/src/overlays/area/area062/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.062` | `area_overlay` | `decomp/src/overlays/area/area063/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.063` | `area_overlay` | `decomp/src/overlays/area/area064/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.064` | `area_overlay` | `decomp/src/overlays/area/area065/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.065` | `area_overlay` | `decomp/src/overlays/area/area066/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.066` | `area_overlay` | `decomp/src/overlays/area/area067/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.067` | `area_overlay` | `decomp/src/overlays/area/area068/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.068` | `area_overlay` | `decomp/src/overlays/area/area069/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.069` | `area_overlay` | `decomp/src/overlays/area/area070/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.070` | `area_overlay` | `decomp/src/overlays/area/area071/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.071` | `area_overlay` | `decomp/src/overlays/area/area072/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.072` | `area_overlay` | `decomp/src/overlays/area/area073/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.073` | `area_overlay` | `decomp/src/overlays/area/area074/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.074` | `area_overlay` | `decomp/src/overlays/area/area075/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.075` | `area_overlay` | `decomp/src/overlays/area/area076/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.076` | `area_overlay` | `decomp/src/overlays/area/area077/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.077` | `area_overlay` | `decomp/src/overlays/area/area078/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.078` | `area_overlay` | `decomp/src/overlays/area/area079/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.079` | `area_overlay` | `decomp/src/overlays/area/area080/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.080` | `area_overlay` | `decomp/src/overlays/area/area081/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.081` | `area_overlay` | `decomp/src/overlays/area/area082/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.082` | `area_overlay` | `decomp/src/overlays/area/area083/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.083` | `area_overlay` | `decomp/src/overlays/area/area084/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.084` | `area_overlay` | `decomp/src/overlays/area/area085/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.085` | `area_overlay` | `decomp/src/overlays/area/area086/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.086` | `area_overlay` | `decomp/src/overlays/area/area087/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.087` | `area_overlay` | `decomp/src/overlays/area/area088/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.088` | `area_overlay` | `decomp/src/overlays/area/area089/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.089` | `area_overlay` | `decomp/src/overlays/area/area090/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.090` | `area_overlay` | `decomp/src/overlays/area/area091/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.091` | `area_overlay` | `decomp/src/overlays/area/area092/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.092` | `area_overlay` | `decomp/src/overlays/area/area093/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.093` | `area_overlay` | `decomp/src/overlays/area/area094/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.094` | `area_overlay` | `decomp/src/overlays/area/area095/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.095` | `area_overlay` | `decomp/src/overlays/area/area096/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.096` | `area_overlay` | `decomp/src/overlays/area/area097/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.097` | `area_overlay` | `decomp/src/overlays/area/area098/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.098` | `area_overlay` | `decomp/src/overlays/area/area099/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.099` | `area_overlay` | `decomp/src/overlays/area/area100/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.100` | `area_overlay` | `decomp/src/overlays/area/area101/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.101` | `area_overlay` | `decomp/src/overlays/area/area102/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.102` | `area_overlay` | `decomp/src/overlays/area/area103/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.103` | `area_overlay` | `decomp/src/overlays/area/area104/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.104` | `area_overlay` | `decomp/src/overlays/area/area105/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.105` | `area_overlay` | `decomp/src/overlays/area/area106/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.106` | `area_overlay` | `decomp/src/overlays/area/area107/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.107` | `area_overlay` | `decomp/src/overlays/area/area108/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.108` | `area_overlay` | `decomp/src/overlays/area/area109/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.109` | `area_overlay` | `decomp/src/overlays/area/area110/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.110` | `area_overlay` | `decomp/src/overlays/area/area111/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.111` | `area_overlay` | `decomp/src/overlays/area/area112/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.112` | `area_overlay` | `decomp/src/overlays/area/area113/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.113` | `area_overlay` | `decomp/src/overlays/area/area114/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.114` | `area_overlay` | `decomp/src/overlays/area/area115/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.115` | `area_overlay` | `decomp/src/overlays/area/area116/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.116` | `area_overlay` | `decomp/src/overlays/area/area117/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.117` | `area_overlay` | `decomp/src/overlays/area/area118/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.118` | `area_overlay` | `decomp/src/overlays/area/area119/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.119` | `area_overlay` | `decomp/src/overlays/area/area120/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.120` | `area_overlay` | `decomp/src/overlays/area/area121/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.121` | `area_overlay` | `decomp/src/overlays/area/area122/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.122` | `area_overlay` | `decomp/src/overlays/area/area123/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.123` | `area_overlay` | `decomp/src/overlays/area/area124/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.124` | `area_overlay` | `decomp/src/overlays/area/area125/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.125` | `area_overlay` | `decomp/src/overlays/area/area126/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.126` | `area_overlay` | `decomp/src/overlays/area/area127/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.127` | `area_overlay` | `decomp/src/overlays/area/area128/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.128` | `area_overlay` | `decomp/src/overlays/area/area129/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.129` | `area_overlay` | `decomp/src/overlays/area/area130/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.130` | `area_overlay` | `decomp/src/overlays/area/area131/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.131` | `area_overlay` | `decomp/src/overlays/area/area132/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.132` | `area_overlay` | `decomp/src/overlays/area/area133/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.133` | `area_overlay` | `decomp/src/overlays/area/area134/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.134` | `area_overlay` | `decomp/src/overlays/area/area135/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.135` | `area_overlay` | `decomp/src/overlays/area/area136/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.136` | `area_overlay` | `decomp/src/overlays/area/area137/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.137` | `area_overlay` | `decomp/src/overlays/area/area138/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.138` | `area_overlay` | `decomp/src/overlays/area/area139/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.139` | `area_overlay` | `decomp/src/overlays/area/area140/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.140` | `area_overlay` | `decomp/src/overlays/area/area141/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.141` | `area_overlay` | `decomp/src/overlays/area/area142/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.142` | `area_overlay` | `decomp/src/overlays/area/area143/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.143` | `area_overlay` | `decomp/src/overlays/area/area144/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.144` | `area_overlay` | `decomp/src/overlays/area/area145/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.145` | `area_overlay` | `decomp/src/overlays/area/area146/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.146` | `area_overlay` | `decomp/src/overlays/area/area147/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.147` | `area_overlay` | `decomp/src/overlays/area/area148/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.148` | `area_overlay` | `decomp/src/overlays/area/area149/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.149` | `area_overlay` | `decomp/src/overlays/area/area150/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.150` | `area_overlay` | `decomp/src/overlays/area/area151/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.151` | `area_overlay` | `decomp/src/overlays/area/area152/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.152` | `area_overlay` | `decomp/src/overlays/area/area153/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.153` | `area_overlay` | `decomp/src/overlays/area/area154/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.154` | `area_overlay` | `decomp/src/overlays/area/area155/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.155` | `area_overlay` | `decomp/src/overlays/area/area156/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.156` | `area_overlay` | `decomp/src/overlays/area/area157/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.157` | `area_overlay` | `decomp/src/overlays/area/area158/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.158` | `area_overlay` | `decomp/src/overlays/area/area159/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.159` | `area_overlay` | `decomp/src/overlays/area/area160/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.160` | `area_overlay` | `decomp/src/overlays/area/area161/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.161` | `area_overlay` | `decomp/src/overlays/area/area162/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.162` | `area_overlay` | `decomp/src/overlays/area/area163/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.163` | `area_overlay` | `decomp/src/overlays/area/area164/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.164` | `area_overlay` | `decomp/src/overlays/area/area165/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.165` | `area_overlay` | `decomp/src/overlays/area/area166/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.166` | `area_overlay` | `decomp/src/overlays/area/area167/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.167` | `area_overlay` | `decomp/src/overlays/area/area168/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.168` | `area_overlay` | `decomp/src/overlays/area/area169/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.169` | `area_overlay` | `decomp/src/overlays/area/area170/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.170` | `area_overlay` | `decomp/src/overlays/area/area171/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.171` | `area_overlay` | `decomp/src/overlays/area/area172/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.172` | `area_overlay` | `decomp/src/overlays/area/area173/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.173` | `area_overlay` | `decomp/src/overlays/area/area174/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.174` | `area_overlay` | `decomp/src/overlays/area/area175/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.175` | `area_overlay` | `decomp/src/overlays/area/area176/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.176` | `area_overlay` | `decomp/src/overlays/area/area177/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.177` | `area_overlay` | `decomp/src/overlays/area/area178/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.178` | `area_overlay` | `decomp/src/overlays/area/area179/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.179` | `area_overlay` | `decomp/src/overlays/area/area180/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.180` | `area_overlay` | `decomp/src/overlays/area/area181/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.181` | `area_overlay` | `decomp/src/overlays/area/area182/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.182` | `area_overlay` | `decomp/src/overlays/area/area183/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.183` | `area_overlay` | `decomp/src/overlays/area/area184/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.184` | `area_overlay` | `decomp/src/overlays/area/area185/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.185` | `area_overlay` | `decomp/src/overlays/area/area186/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.186` | `area_overlay` | `decomp/src/overlays/area/area187/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.187` | `area_overlay` | `decomp/src/overlays/area/area188/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.188` | `area_overlay` | `decomp/src/overlays/area/area189/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.189` | `area_overlay` | `decomp/src/overlays/area/area190/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.190` | `area_overlay` | `decomp/src/overlays/area/area191/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.191` | `area_overlay` | `decomp/src/overlays/area/area192/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.192` | `area_overlay` | `decomp/src/overlays/area/area193/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.193` | `area_overlay` | `decomp/src/overlays/area/area194/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.194` | `area_overlay` | `decomp/src/overlays/area/area195/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.195` | `area_overlay` | `decomp/src/overlays/area/area196/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.196` | `area_overlay` | `decomp/src/overlays/area/area197/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.197` | `area_overlay` | `decomp/src/overlays/area/area198/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.198` | `area_overlay` | `decomp/src/overlays/area/area199/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.199` | `area_overlay` | `decomp/src/overlays/area/worlds/` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.200` | `engine_module` | `decomp/src/engine/area/map/area_actor_facing_step_x.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.201` | `engine_module` | `decomp/src/engine/area/map/area_frame.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.202` | `engine_module` | `decomp/src/engine/area/map/area_grab_ladder.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.203` | `engine_module` | `decomp/src/engine/area/map/area_idle_actor.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.204` | `engine_module` | `decomp/src/engine/area/map/area_idle_actor_update.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.205` | `engine_module` | `decomp/src/engine/area/map/area_init_map_renderer.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.206` | `engine_module` | `decomp/src/engine/area/map/area_is_step_too_high.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.207` | `engine_module` | `decomp/src/engine/area/map/area_link_request.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.208` | `engine_module` | `decomp/src/engine/area/map/area_move_route.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.209` | `engine_module` | `decomp/src/engine/area/map/area_party_update.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.210` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_branch.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.211` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_chain_body.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.212` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_record.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.213` | `engine_module` | `decomp/src/engine/area/map/area_scene_dispatch.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.214` | `engine_module` | `decomp/src/engine/area/map/area_scene_record.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.215` | `engine_module` | `decomp/src/engine/area/map/area_scene_reset.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.216` | `engine_module` | `decomp/src/engine/area/map/area_scroll_advance.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.217` | `engine_module` | `decomp/src/engine/area/map/area_scroll_route.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.218` | `engine_module` | `decomp/src/engine/area/map/area_scroll_start.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.219` | `engine_module` | `decomp/src/engine/area/map/area_set_x_fixed.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.220` | `engine_module` | `decomp/src/engine/area/map/area_setup_record.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.221` | `engine_module` | `decomp/src/engine/area/map/area_setup_script.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.222` | `engine_module` | `decomp/src/engine/area/map/area_setup_skip_branch.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.223` | `engine_module` | `decomp/src/engine/area/map/area_setup_skip_chain.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.224` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_branch.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.225` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_chain_body.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.226` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_if_chain.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.227` | `engine_module` | `decomp/src/engine/area/map/area_wait_window_effect.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.228` | `engine_module` | `decomp/src/engine/area/map/area_walk.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.229` | `engine_module` | `decomp/src/engine/area/map/area_walk_turn.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.230` | `engine_module` | `decomp/src/engine/area/map/area_width.c` | Done | `bof3_areas_enumerating_parity_test` |
+| `RW-11.231` | `engine_module` | `decomp/src/engine/state/mode/game_call_area.c` | Done | `bof3_areas_enumerating_parity_test` |
 
 ## RW-12
 
-**Field movement, walkability, heightfield, ladders & climbing** — `0 / 14` leaves done · Closure: `Individual` · Parity test: `bof3_field_collision_parity_test`
+**Field movement, walkability, heightfield, ladders & climbing** — `14 / 14` leaves done · Closure: `Individual` · Parity test: `bof3_field_collision_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-12.001` | `engine_module` | `decomp/src/engine/area/collision/area_can_step_between.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.002` | `engine_module` | `decomp/src/engine/area/collision/area_can_walk_between.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.003` | `engine_module` | `decomp/src/engine/area/collision/area_cell_blocked.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.004` | `engine_module` | `decomp/src/engine/area/collision/area_climb.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.005` | `engine_module` | `decomp/src/engine/area/collision/area_climb_follower.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.006` | `engine_module` | `decomp/src/engine/area/collision/area_climb_ladder.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.007` | `engine_module` | `decomp/src/engine/area/collision/area_climb_start.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.008` | `engine_module` | `decomp/src/engine/area/collision/area_height_sample.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.009` | `engine_module` | `decomp/src/engine/area/collision/area_height_set.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.010` | `engine_module` | `decomp/src/engine/area/collision/area_height_sync_scroll.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.011` | `engine_module` | `decomp/src/engine/area/collision/area_is_within_reach.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.012` | `engine_module` | `decomp/src/engine/area/collision/area_project_position.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.013` | `engine_module` | `decomp/src/engine/area/collision/area_reach_check.c` | To Do | `bof3_field_collision_parity_test` |
-| `RW-12.014` | `engine_module` | `decomp/src/engine/area/collision/area_step_blocked.c` | To Do | `bof3_field_collision_parity_test` |
+| `RW-12.001` | `engine_module` | `decomp/src/engine/area/collision/area_can_step_between.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.002` | `engine_module` | `decomp/src/engine/area/collision/area_can_walk_between.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.003` | `engine_module` | `decomp/src/engine/area/collision/area_cell_blocked.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.004` | `engine_module` | `decomp/src/engine/area/collision/area_climb.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.005` | `engine_module` | `decomp/src/engine/area/collision/area_climb_follower.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.006` | `engine_module` | `decomp/src/engine/area/collision/area_climb_ladder.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.007` | `engine_module` | `decomp/src/engine/area/collision/area_climb_start.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.008` | `engine_module` | `decomp/src/engine/area/collision/area_height_sample.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.009` | `engine_module` | `decomp/src/engine/area/collision/area_height_set.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.010` | `engine_module` | `decomp/src/engine/area/collision/area_height_sync_scroll.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.011` | `engine_module` | `decomp/src/engine/area/collision/area_is_within_reach.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.012` | `engine_module` | `decomp/src/engine/area/collision/area_project_position.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.013` | `engine_module` | `decomp/src/engine/area/collision/area_reach_check.c` | Done | `bof3_field_collision_parity_test` |
+| `RW-12.014` | `engine_module` | `decomp/src/engine/area/collision/area_step_blocked.c` | Done | `bof3_field_collision_parity_test` |
 
 ## RW-13
 
-**Party leader & follower chain traversal + leader switching** — `0 / 13` leaves done · Closure: `Individual` · Parity test: `bof3_party_field_parity_test`
+**Party leader & follower chain traversal + leader switching** — `13 / 13` leaves done · Closure: `Individual` · Parity test: `bof3_party_field_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-13.001` | `engine_module` | `decomp/src/engine/party/party/party_can_switch_leader.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.002` | `engine_module` | `decomp/src/engine/party/party/party_cell_walk.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.003` | `engine_module` | `decomp/src/engine/party/party/party_field_walk.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.004` | `engine_module` | `decomp/src/engine/party/party/party_follower.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.005` | `engine_module` | `decomp/src/engine/party/party/party_jump.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.006` | `engine_module` | `decomp/src/engine/party/party/party_ladder.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.007` | `engine_module` | `decomp/src/engine/party/party/party_leader.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.008` | `engine_module` | `decomp/src/engine/party/party/party_script_walk.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.009` | `engine_module` | `decomp/src/engine/party/party/party_sprites.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.010` | `engine_module` | `decomp/src/engine/party/party/party_walk_probe.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.011` | `engine_module` | `decomp/src/engine/party/party/party_walk_start.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.012` | `engine_module` | `decomp/src/engine/party/party/party_walk_transit.c` | To Do | `bof3_party_field_parity_test` |
-| `RW-13.013` | `engine_module` | `decomp/src/engine/state/mode/game_leader_switch.c` | To Do | `bof3_party_field_parity_test` |
+| `RW-13.001` | `engine_module` | `decomp/src/engine/party/party/party_can_switch_leader.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.002` | `engine_module` | `decomp/src/engine/party/party/party_cell_walk.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.003` | `engine_module` | `decomp/src/engine/party/party/party_field_walk.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.004` | `engine_module` | `decomp/src/engine/party/party/party_follower.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.005` | `engine_module` | `decomp/src/engine/party/party/party_jump.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.006` | `engine_module` | `decomp/src/engine/party/party/party_ladder.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.007` | `engine_module` | `decomp/src/engine/party/party/party_leader.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.008` | `engine_module` | `decomp/src/engine/party/party/party_script_walk.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.009` | `engine_module` | `decomp/src/engine/party/party/party_sprites.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.010` | `engine_module` | `decomp/src/engine/party/party/party_walk_probe.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.011` | `engine_module` | `decomp/src/engine/party/party/party_walk_start.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.012` | `engine_module` | `decomp/src/engine/party/party/party_walk_transit.c` | Done | `bof3_party_field_parity_test` |
+| `RW-13.013` | `engine_module` | `decomp/src/engine/state/mode/game_leader_switch.c` | Done | `bof3_party_field_parity_test` |
 
 ## RW-14
 
-**Field personal actions (slash, bash, push, picklock, cannon, roll, dash)** — `0 / 11` leaves done · Closure: `Individual` · Parity test: `bof3_field_actions_parity_test`
+**Field personal actions (slash, bash, push, picklock, cannon, roll, dash)** — `11 / 11` leaves done · Closure: `Individual` · Parity test: `bof3_field_actions_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-14.001` | `engine_module` | `decomp/src/engine/area/action/AreaAction_Roll.inc.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.002` | `engine_module` | `decomp/src/engine/area/action/area_action_fade.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.003` | `engine_module` | `decomp/src/engine/area/action/area_action_react.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.004` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_alt_step.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.005` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_fade.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.006` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_step.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.007` | `engine_module` | `decomp/src/engine/area/action/area_action_run.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.008` | `engine_module` | `decomp/src/engine/area/action/area_action_run_fade.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.009` | `engine_module` | `decomp/src/engine/game/00/area_action_roll_alt_step_data.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.010` | `engine_module` | `decomp/src/engine/game/00/area_action_step_handlers.c` | To Do | `bof3_field_actions_parity_test` |
-| `RW-14.011` | `engine_module` | `decomp/src/engine/state/mode/game_personal_requests.c` | To Do | `bof3_field_actions_parity_test` |
+| `RW-14.001` | `engine_module` | `decomp/src/engine/area/action/AreaAction_Roll.inc.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.002` | `engine_module` | `decomp/src/engine/area/action/area_action_fade.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.003` | `engine_module` | `decomp/src/engine/area/action/area_action_react.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.004` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_alt_step.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.005` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_fade.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.006` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_step.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.007` | `engine_module` | `decomp/src/engine/area/action/area_action_run.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.008` | `engine_module` | `decomp/src/engine/area/action/area_action_run_fade.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.009` | `engine_module` | `decomp/src/engine/game/00/area_action_roll_alt_step_data.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.010` | `engine_module` | `decomp/src/engine/game/00/area_action_step_handlers.c` | Done | `bof3_field_actions_parity_test` |
+| `RW-14.011` | `engine_module` | `decomp/src/engine/state/mode/game_personal_requests.c` | Done | `bof3_field_actions_parity_test` |
 
 ## RW-15
 
-**Field & battle camera (pan, zoom, orbit, encounter, cut snap)** — `0 / 10` leaves done · Closure: `Individual` · Parity test: `bof3_camera_parity_test`
+**Field & battle camera (pan, zoom, orbit, encounter, cut snap)** — `10 / 10` leaves done · Closure: `Individual` · Parity test: `bof3_camera_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-15.001` | `engine_module` | `decomp/src/engine/camera/camera_apply_matrix.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.002` | `engine_module` | `decomp/src/engine/camera/camera_matrix.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.003` | `engine_module` | `decomp/src/engine/camera/camera_pan_angle.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.004` | `engine_module` | `decomp/src/engine/camera/camera_pan_zoom.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.005` | `engine_module` | `decomp/src/engine/camera/camera_set_encounter.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.006` | `engine_module` | `decomp/src/engine/camera/camera_turn.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.007` | `engine_module` | `decomp/src/engine/camera/camera_update.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.008` | `engine_module` | `decomp/src/engine/state/mode/game_camera_look.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.009` | `engine_module` | `decomp/src/engine/state/mode/game_project_world_point.c` | To Do | `bof3_camera_parity_test` |
-| `RW-15.010` | `engine_module` | `decomp/src/engine/state/mode/game_scene_camera.c` | To Do | `bof3_camera_parity_test` |
+| `RW-15.001` | `engine_module` | `decomp/src/engine/camera/camera_apply_matrix.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.002` | `engine_module` | `decomp/src/engine/camera/camera_matrix.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.003` | `engine_module` | `decomp/src/engine/camera/camera_pan_angle.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.004` | `engine_module` | `decomp/src/engine/camera/camera_pan_zoom.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.005` | `engine_module` | `decomp/src/engine/camera/camera_set_encounter.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.006` | `engine_module` | `decomp/src/engine/camera/camera_turn.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.007` | `engine_module` | `decomp/src/engine/camera/camera_update.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.008` | `engine_module` | `decomp/src/engine/state/mode/game_camera_look.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.009` | `engine_module` | `decomp/src/engine/state/mode/game_project_world_point.c` | Done | `bof3_camera_parity_test` |
+| `RW-15.010` | `engine_module` | `decomp/src/engine/state/mode/game_scene_camera.c` | Done | `bof3_camera_parity_test` |
 
 ## RW-16
 
-**Random encounter zones, step danger & formation builder** — `0 / 3` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_encounter_parity_test`
+**Random encounter zones, step danger & formation builder** — `3 / 3` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_encounter_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-16.001` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_build.c` | To Do | `bof3_encounter_parity_test` |
-| `RW-16.002` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_check.c` | To Do | `bof3_encounter_parity_test` |
-| `RW-16.003` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_zone.c` | To Do | `bof3_encounter_parity_test` |
+| `RW-16.001` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_build.c` | Done | `bof3_encounter_parity_test` |
+| `RW-16.002` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_check.c` | Done | `bof3_encounter_parity_test` |
+| `RW-16.003` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_zone.c` | Done | `bof3_encounter_parity_test` |
 
 ## RW-17
 
-**Actor entity spawning (field, party, scene, search spots, def rows)** — `0 / 7` leaves done · Closure: `Individual` · Parity test: `bof3_actor_spawn_parity_test`
+**Actor entity spawning (field, party, scene, search spots, def rows)** — `7 / 7` leaves done · Closure: `Individual` · Parity test: `bof3_actor_spawn_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-17.001` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_field.c` | To Do | `bof3_actor_spawn_parity_test` |
-| `RW-17.002` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_from_def_row.c` | To Do | `bof3_actor_spawn_parity_test` |
-| `RW-17.003` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_party.c` | To Do | `bof3_actor_spawn_parity_test` |
-| `RW-17.004` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_record.c` | To Do | `bof3_actor_spawn_parity_test` |
-| `RW-17.005` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_scene.c` | To Do | `bof3_actor_spawn_parity_test` |
-| `RW-17.006` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_search_spot.c` | To Do | `bof3_actor_spawn_parity_test` |
-| `RW-17.007` | `engine_module` | `decomp/src/engine/actor/task/actor_spawned.c` | To Do | `bof3_actor_spawn_parity_test` |
+| `RW-17.001` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_field.c` | Done | `bof3_actor_spawn_parity_test` |
+| `RW-17.002` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_from_def_row.c` | Done | `bof3_actor_spawn_parity_test` |
+| `RW-17.003` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_party.c` | Done | `bof3_actor_spawn_parity_test` |
+| `RW-17.004` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_record.c` | Done | `bof3_actor_spawn_parity_test` |
+| `RW-17.005` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_scene.c` | Done | `bof3_actor_spawn_parity_test` |
+| `RW-17.006` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_search_spot.c` | Done | `bof3_actor_spawn_parity_test` |
+| `RW-17.007` | `engine_module` | `decomp/src/engine/actor/task/actor_spawned.c` | Done | `bof3_actor_spawn_parity_test` |
 
 ## RW-18
 
-**Actor locomotion (velocity, walk step, wander, pace, route, turn)** — `0 / 16` leaves done · Closure: `Individual` · Parity test: `bof3_actor_motion_parity_test`
+**Actor locomotion (velocity, walk step, wander, pace, route, turn)** — `16 / 16` leaves done · Closure: `Individual` · Parity test: `bof3_actor_motion_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-18.001` | `engine_module` | `decomp/src/engine/actor/motion/actor_apply_velocity.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.002` | `engine_module` | `decomp/src/engine/actor/motion/actor_cell_staging.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.003` | `engine_module` | `decomp/src/engine/actor/motion/actor_facing_pick.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.004` | `engine_module` | `decomp/src/engine/actor/motion/actor_in_range.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.005` | `engine_module` | `decomp/src/engine/actor/motion/actor_move.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.006` | `engine_module` | `decomp/src/engine/actor/motion/actor_movement.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.007` | `engine_module` | `decomp/src/engine/actor/motion/actor_movement_step.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.008` | `engine_module` | `decomp/src/engine/actor/motion/actor_pace.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.009` | `engine_module` | `decomp/src/engine/actor/motion/actor_reset_motion.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.010` | `engine_module` | `decomp/src/engine/actor/motion/actor_route_request.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.011` | `engine_module` | `decomp/src/engine/actor/motion/actor_route_wait.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.012` | `engine_module` | `decomp/src/engine/actor/motion/actor_snap_facing.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.013` | `engine_module` | `decomp/src/engine/actor/motion/actor_turn.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.014` | `engine_module` | `decomp/src/engine/actor/motion/actor_walk_step.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.015` | `engine_module` | `decomp/src/engine/actor/motion/actor_wander.c` | To Do | `bof3_actor_motion_parity_test` |
-| `RW-18.016` | `engine_module` | `decomp/src/engine/game/00/actor_walk_step_data.c` | To Do | `bof3_actor_motion_parity_test` |
+| `RW-18.001` | `engine_module` | `decomp/src/engine/actor/motion/actor_apply_velocity.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.002` | `engine_module` | `decomp/src/engine/actor/motion/actor_cell_staging.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.003` | `engine_module` | `decomp/src/engine/actor/motion/actor_facing_pick.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.004` | `engine_module` | `decomp/src/engine/actor/motion/actor_in_range.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.005` | `engine_module` | `decomp/src/engine/actor/motion/actor_move.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.006` | `engine_module` | `decomp/src/engine/actor/motion/actor_movement.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.007` | `engine_module` | `decomp/src/engine/actor/motion/actor_movement_step.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.008` | `engine_module` | `decomp/src/engine/actor/motion/actor_pace.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.009` | `engine_module` | `decomp/src/engine/actor/motion/actor_reset_motion.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.010` | `engine_module` | `decomp/src/engine/actor/motion/actor_route_request.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.011` | `engine_module` | `decomp/src/engine/actor/motion/actor_route_wait.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.012` | `engine_module` | `decomp/src/engine/actor/motion/actor_snap_facing.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.013` | `engine_module` | `decomp/src/engine/actor/motion/actor_turn.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.014` | `engine_module` | `decomp/src/engine/actor/motion/actor_walk_step.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.015` | `engine_module` | `decomp/src/engine/actor/motion/actor_wander.c` | Done | `bof3_actor_motion_parity_test` |
+| `RW-18.016` | `engine_module` | `decomp/src/engine/game/00/actor_walk_step_data.c` | Done | `bof3_actor_motion_parity_test` |
 
 ## RW-19
 
-**Actor interactions, facing probes, toss/shatter/popups & proximity SE** — `0 / 27` leaves done · Closure: `Individual` · Parity test: `bof3_actor_interaction_parity_test`
+**Actor interactions, facing probes, toss/shatter/popups & proximity SE** — `27 / 27` leaves done · Closure: `Individual` · Parity test: `bof3_actor_interaction_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-19.001` | `engine_module` | `decomp/src/engine/actor/task/actor_block.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.002` | `engine_module` | `decomp/src/engine/actor/task/actor_build_transform_matrix.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.003` | `engine_module` | `decomp/src/engine/actor/task/actor_dispatch_all.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.004` | `engine_module` | `decomp/src/engine/actor/task/actor_facing_probe.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.005` | `engine_module` | `decomp/src/engine/actor/task/actor_facing_script.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.006` | `engine_module` | `decomp/src/engine/actor/task/actor_owner_run.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.007` | `engine_module` | `decomp/src/engine/actor/task/actor_play_cue_by_distance.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.008` | `engine_module` | `decomp/src/engine/actor/task/actor_project_for_draw.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.009` | `engine_module` | `decomp/src/engine/actor/task/actor_project_visible.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.010` | `engine_module` | `decomp/src/engine/actor/task/actor_read_value.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.011` | `engine_module` | `decomp/src/engine/actor/task/actor_rock.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.012` | `engine_module` | `decomp/src/engine/actor/task/actor_run_interactions.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.013` | `engine_module` | `decomp/src/engine/actor/task/actor_screen_sprite.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.014` | `engine_module` | `decomp/src/engine/actor/task/actor_scroll.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.015` | `engine_module` | `decomp/src/engine/actor/task/actor_select_sprite.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.016` | `engine_module` | `decomp/src/engine/actor/task/actor_set_semi_transparent.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.017` | `engine_module` | `decomp/src/engine/actor/task/actor_shatter.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.018` | `engine_module` | `decomp/src/engine/actor/task/actor_toss.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.019` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_ramp_clear.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.020` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_ramp_step.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.021` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_random.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.022` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_step.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.023` | `engine_module` | `decomp/src/engine/actor/task/actor_value_popup.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.024` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.025` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_2.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.026` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_3.c` | To Do | `bof3_actor_interaction_parity_test` |
-| `RW-19.027` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_4.c` | To Do | `bof3_actor_interaction_parity_test` |
+| `RW-19.001` | `engine_module` | `decomp/src/engine/actor/task/actor_block.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.002` | `engine_module` | `decomp/src/engine/actor/task/actor_build_transform_matrix.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.003` | `engine_module` | `decomp/src/engine/actor/task/actor_dispatch_all.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.004` | `engine_module` | `decomp/src/engine/actor/task/actor_facing_probe.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.005` | `engine_module` | `decomp/src/engine/actor/task/actor_facing_script.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.006` | `engine_module` | `decomp/src/engine/actor/task/actor_owner_run.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.007` | `engine_module` | `decomp/src/engine/actor/task/actor_play_cue_by_distance.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.008` | `engine_module` | `decomp/src/engine/actor/task/actor_project_for_draw.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.009` | `engine_module` | `decomp/src/engine/actor/task/actor_project_visible.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.010` | `engine_module` | `decomp/src/engine/actor/task/actor_read_value.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.011` | `engine_module` | `decomp/src/engine/actor/task/actor_rock.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.012` | `engine_module` | `decomp/src/engine/actor/task/actor_run_interactions.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.013` | `engine_module` | `decomp/src/engine/actor/task/actor_screen_sprite.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.014` | `engine_module` | `decomp/src/engine/actor/task/actor_scroll.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.015` | `engine_module` | `decomp/src/engine/actor/task/actor_select_sprite.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.016` | `engine_module` | `decomp/src/engine/actor/task/actor_set_semi_transparent.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.017` | `engine_module` | `decomp/src/engine/actor/task/actor_shatter.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.018` | `engine_module` | `decomp/src/engine/actor/task/actor_toss.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.019` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_ramp_clear.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.020` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_ramp_step.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.021` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_random.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.022` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_step.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.023` | `engine_module` | `decomp/src/engine/actor/task/actor_value_popup.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.024` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.025` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_2.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.026` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_3.c` | Done | `bof3_actor_interaction_parity_test` |
+| `RW-19.027` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_4.c` | Done | `bof3_actor_interaction_parity_test` |
 
 ## RW-20
 
@@ -876,13 +876,13 @@
 
 ## RW-34
 
-**Camp screen (rest, party swap, talk, save, exit)** — `0 / 3` leaves done · Closure: `Individual` · Parity test: `bof3_camp_parity_test`
+**Camp screen (rest, party swap, talk, save, exit)** — `3 / 3` leaves done · Closure: `Individual` · Parity test: `bof3_camp_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-34.001` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_camp.c` | To Do | `bof3_camp_parity_test` |
-| `RW-34.002` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_camp_exit.c` | To Do | `bof3_camp_parity_test` |
-| `RW-34.003` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_camp_screen.c` | To Do | `bof3_camp_parity_test` |
+| `RW-34.001` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_camp.c` | Done | `bof3_camp_parity_test` |
+| `RW-34.002` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_camp_exit.c` | Done | `bof3_camp_parity_test` |
+| `RW-34.003` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_camp_screen.c` | Done | `bof3_camp_parity_test` |
 
 ## RW-35
 
@@ -1194,14 +1194,14 @@
 
 ## RW-44
 
-**World Map traversal, Location Guide, secret spots & Camp/Fairy entry** — `0 / 4` leaves done · Closure: `Individual` · Parity test: `bof3_worldmap_parity_test`
+**World Map traversal, Location Guide, secret spots & Camp/Fairy entry** — `4 / 4` leaves done · Closure: `Individual` · Parity test: `bof3_worldmap_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-44.001` | `engine_module` | `decomp/src/engine/state/mode/game_world_map_request.c` | To Do | `bof3_worldmap_parity_test` |
-| `RW-44.002` | `engine_module` | `decomp/src/engine/worldmap/world_map_run_fairy_entry.c` | To Do | `bof3_worldmap_parity_test` |
-| `RW-44.003` | `engine_module` | `decomp/src/engine/worldmap/world_map_run_location_guide.c` | To Do | `bof3_worldmap_parity_test` |
-| `RW-44.004` | `engine_module` | `decomp/src/engine/worldmap/worldmap.c` | To Do | `bof3_worldmap_parity_test` |
+| `RW-44.001` | `engine_module` | `decomp/src/engine/state/mode/game_world_map_request.c` | Done | `bof3_worldmap_parity_test` |
+| `RW-44.002` | `engine_module` | `decomp/src/engine/worldmap/world_map_run_fairy_entry.c` | Done | `bof3_worldmap_parity_test` |
+| `RW-44.003` | `engine_module` | `decomp/src/engine/worldmap/world_map_run_location_guide.c` | Done | `bof3_worldmap_parity_test` |
+| `RW-44.004` | `engine_module` | `decomp/src/engine/worldmap/worldmap.c` | Done | `bof3_worldmap_parity_test` |
 
 ## RW-45
 

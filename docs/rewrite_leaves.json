@@ -2,7 +2,7 @@
   "schema_version": 1,
   "families": 50,
   "total_leaves": 974,
-  "done_leaves": 141,
+  "done_leaves": 477,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -928,7 +928,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area003/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -937,7 +937,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area004/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -946,7 +946,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area005/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -955,7 +955,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area006/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -964,7 +964,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area007/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -973,7 +973,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area008/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -982,7 +982,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area009/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -991,7 +991,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area010/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1000,7 +1000,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area011/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1009,7 +1009,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area012/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1018,7 +1018,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area013/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1027,7 +1027,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area014/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1036,7 +1036,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area015/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1045,7 +1045,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area017/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1054,7 +1054,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area018/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1063,7 +1063,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area019/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1072,7 +1072,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area020/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1081,7 +1081,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area021/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1090,7 +1090,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area022/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1099,7 +1099,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area023/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1108,7 +1108,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area024/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1117,7 +1117,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area025/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1126,7 +1126,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area026/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1135,7 +1135,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area027/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1144,7 +1144,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area028/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1153,7 +1153,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area029/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1162,7 +1162,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area031/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1171,7 +1171,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area032/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1180,7 +1180,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area033/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1189,7 +1189,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area034/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1198,7 +1198,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area035/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1207,7 +1207,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area036/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1216,7 +1216,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area037/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1225,7 +1225,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area038/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1234,7 +1234,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area039/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1243,7 +1243,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area040/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1252,7 +1252,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area041/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1261,7 +1261,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area042/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1270,7 +1270,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area043/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1279,7 +1279,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area044/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1288,7 +1288,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area045/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1297,7 +1297,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area046/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1306,7 +1306,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area047/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1315,7 +1315,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area048/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1324,7 +1324,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area049/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1333,7 +1333,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area050/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1342,7 +1342,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area051/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1351,7 +1351,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area052/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1360,7 +1360,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area053/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1369,7 +1369,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area054/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1378,7 +1378,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area055/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1387,7 +1387,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area056/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1396,7 +1396,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area057/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1405,7 +1405,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area058/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1414,7 +1414,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area059/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1423,7 +1423,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area060/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1432,7 +1432,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area061/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1441,7 +1441,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area062/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1450,7 +1450,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area063/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1459,7 +1459,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area064/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1468,7 +1468,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area065/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1477,7 +1477,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area066/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1486,7 +1486,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area067/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1495,7 +1495,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area068/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1504,7 +1504,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area069/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1513,7 +1513,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area070/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1522,7 +1522,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area071/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1531,7 +1531,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area072/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1540,7 +1540,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area073/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1549,7 +1549,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area074/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1558,7 +1558,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area075/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1567,7 +1567,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area076/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1576,7 +1576,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area077/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1585,7 +1585,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area078/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1594,7 +1594,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area079/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1603,7 +1603,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area080/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1612,7 +1612,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area081/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1621,7 +1621,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area082/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1630,7 +1630,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area083/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1639,7 +1639,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area084/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1648,7 +1648,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area085/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1657,7 +1657,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area086/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1666,7 +1666,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area087/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1675,7 +1675,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area088/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1684,7 +1684,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area089/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1693,7 +1693,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area090/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1702,7 +1702,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area091/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1711,7 +1711,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area092/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1720,7 +1720,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area093/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1729,7 +1729,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area094/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1738,7 +1738,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area095/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1747,7 +1747,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area096/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1756,7 +1756,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area097/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1765,7 +1765,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area098/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1774,7 +1774,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area099/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1783,7 +1783,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area100/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1792,7 +1792,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area101/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1801,7 +1801,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area102/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1810,7 +1810,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area103/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1819,7 +1819,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area104/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1828,7 +1828,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area105/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1837,7 +1837,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area106/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1846,7 +1846,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area107/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1855,7 +1855,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area108/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1864,7 +1864,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area109/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1873,7 +1873,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area110/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1882,7 +1882,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area111/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1891,7 +1891,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area112/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1900,7 +1900,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area113/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1909,7 +1909,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area114/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1918,7 +1918,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area115/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1927,7 +1927,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area116/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1936,7 +1936,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area117/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1945,7 +1945,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area118/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1954,7 +1954,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area119/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1963,7 +1963,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area120/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1972,7 +1972,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area121/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1981,7 +1981,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area122/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1990,7 +1990,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area123/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -1999,7 +1999,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area124/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2008,7 +2008,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area125/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2017,7 +2017,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area126/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2026,7 +2026,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area127/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2035,7 +2035,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area128/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2044,7 +2044,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area129/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2053,7 +2053,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area130/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2062,7 +2062,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area131/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2071,7 +2071,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area132/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2080,7 +2080,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area133/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2089,7 +2089,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area134/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2098,7 +2098,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area135/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2107,7 +2107,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area136/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2116,7 +2116,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area137/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2125,7 +2125,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area138/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2134,7 +2134,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area139/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2143,7 +2143,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area140/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2152,7 +2152,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area141/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2161,7 +2161,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area142/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2170,7 +2170,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area143/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2179,7 +2179,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area144/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2188,7 +2188,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area145/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2197,7 +2197,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area146/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2206,7 +2206,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area147/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2215,7 +2215,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area148/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2224,7 +2224,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area149/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2233,7 +2233,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area150/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2242,7 +2242,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area151/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2251,7 +2251,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area152/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2260,7 +2260,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area153/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2269,7 +2269,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area154/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2278,7 +2278,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area155/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2287,7 +2287,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area156/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2296,7 +2296,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area157/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2305,7 +2305,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area158/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2314,7 +2314,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area159/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2323,7 +2323,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area160/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2332,7 +2332,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area161/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2341,7 +2341,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area162/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2350,7 +2350,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area163/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2359,7 +2359,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area164/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2368,7 +2368,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area165/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2377,7 +2377,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area166/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2386,7 +2386,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area167/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2395,7 +2395,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area168/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2404,7 +2404,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area169/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2413,7 +2413,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area170/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2422,7 +2422,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area171/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2431,7 +2431,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area172/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2440,7 +2440,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area173/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2449,7 +2449,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area174/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2458,7 +2458,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area175/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2467,7 +2467,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area176/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2476,7 +2476,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area177/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2485,7 +2485,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area178/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2494,7 +2494,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area179/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2503,7 +2503,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area180/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2512,7 +2512,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area181/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2521,7 +2521,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area182/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2530,7 +2530,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area183/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2539,7 +2539,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area184/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2548,7 +2548,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area185/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2557,7 +2557,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area186/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2566,7 +2566,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area187/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2575,7 +2575,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area188/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2584,7 +2584,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area189/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2593,7 +2593,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area190/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2602,7 +2602,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area191/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2611,7 +2611,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area192/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2620,7 +2620,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area193/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2629,7 +2629,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area194/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2638,7 +2638,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area195/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2647,7 +2647,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area196/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2656,7 +2656,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area197/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2665,7 +2665,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area198/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2674,7 +2674,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area199/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2683,7 +2683,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/worlds/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2692,7 +2692,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_actor_facing_step_x.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2701,7 +2701,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_frame.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2710,7 +2710,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_grab_ladder.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2719,7 +2719,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_idle_actor.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2728,7 +2728,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_idle_actor_update.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2737,7 +2737,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_init_map_renderer.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2746,7 +2746,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_is_step_too_high.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2755,7 +2755,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_link_request.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2764,7 +2764,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_move_route.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2773,7 +2773,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_party_update.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2782,7 +2782,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_run_setup_branch.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2791,7 +2791,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_run_setup_chain_body.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2800,7 +2800,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_run_setup_record.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2809,7 +2809,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_scene_dispatch.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2818,7 +2818,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_scene_record.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2827,7 +2827,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_scene_reset.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2836,7 +2836,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_scroll_advance.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2845,7 +2845,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_scroll_route.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2854,7 +2854,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_scroll_start.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2863,7 +2863,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_set_x_fixed.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2872,7 +2872,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_setup_record.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2881,7 +2881,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_setup_script.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2890,7 +2890,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_setup_skip_branch.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2899,7 +2899,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_setup_skip_chain.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2908,7 +2908,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_skip_setup_branch.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2917,7 +2917,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_skip_setup_chain_body.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2926,7 +2926,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_skip_setup_if_chain.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2935,7 +2935,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_wait_window_effect.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2944,7 +2944,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_walk.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2953,7 +2953,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_walk_turn.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2962,7 +2962,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_width.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2971,7 +2971,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_call_area.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -2980,7 +2980,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_can_step_between.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -2989,7 +2989,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_can_walk_between.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -2998,7 +2998,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_cell_blocked.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3007,7 +3007,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_climb.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3016,7 +3016,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_climb_follower.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3025,7 +3025,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_climb_ladder.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3034,7 +3034,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_climb_start.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3043,7 +3043,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_height_sample.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3052,7 +3052,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_height_set.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3061,7 +3061,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_height_sync_scroll.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3070,7 +3070,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_is_within_reach.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3079,7 +3079,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_project_position.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3088,7 +3088,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_reach_check.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3097,7 +3097,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/collision/area_step_blocked.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_collision_parity_test"
     },
     {
@@ -3106,7 +3106,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_can_switch_leader.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3115,7 +3115,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_cell_walk.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3124,7 +3124,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_field_walk.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3133,7 +3133,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_follower.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3142,7 +3142,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_jump.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3151,7 +3151,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_ladder.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3160,7 +3160,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_leader.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3169,7 +3169,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_script_walk.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3178,7 +3178,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_sprites.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3187,7 +3187,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_walk_probe.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3196,7 +3196,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_walk_start.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3205,7 +3205,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_walk_transit.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3214,7 +3214,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_leader_switch.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_field_parity_test"
     },
     {
@@ -3223,7 +3223,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/action/AreaAction_Roll.inc.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3232,7 +3232,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/action/area_action_fade.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3241,7 +3241,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/action/area_action_react.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3250,7 +3250,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/action/area_action_roll_alt_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3259,7 +3259,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/action/area_action_roll_fade.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3268,7 +3268,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/action/area_action_roll_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3277,7 +3277,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/action/area_action_run.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3286,7 +3286,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/action/area_action_run_fade.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3295,7 +3295,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_action_roll_alt_step_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3304,7 +3304,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_action_step_handlers.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3313,7 +3313,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_personal_requests.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_field_actions_parity_test"
     },
     {
@@ -3322,7 +3322,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/camera/camera_apply_matrix.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3331,7 +3331,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/camera/camera_matrix.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3340,7 +3340,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/camera/camera_pan_angle.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3349,7 +3349,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/camera/camera_pan_zoom.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3358,7 +3358,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/camera/camera_set_encounter.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3367,7 +3367,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/camera/camera_turn.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3376,7 +3376,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/camera/camera_update.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3385,7 +3385,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_camera_look.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3394,7 +3394,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_project_world_point.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3403,7 +3403,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_scene_camera.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camera_parity_test"
     },
     {
@@ -3412,7 +3412,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/encounter/area_encounter_build.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_encounter_parity_test"
     },
     {
@@ -3421,7 +3421,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/encounter/area_encounter_check.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_encounter_parity_test"
     },
     {
@@ -3430,7 +3430,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/encounter/area_encounter_zone.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_encounter_parity_test"
     },
     {
@@ -3439,7 +3439,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawn_field.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_spawn_parity_test"
     },
     {
@@ -3448,7 +3448,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawn_from_def_row.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_spawn_parity_test"
     },
     {
@@ -3457,7 +3457,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawn_party.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_spawn_parity_test"
     },
     {
@@ -3466,7 +3466,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawn_record.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_spawn_parity_test"
     },
     {
@@ -3475,7 +3475,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawn_scene.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_spawn_parity_test"
     },
     {
@@ -3484,7 +3484,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawn_search_spot.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_spawn_parity_test"
     },
     {
@@ -3493,7 +3493,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawned.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_spawn_parity_test"
     },
     {
@@ -3502,7 +3502,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_apply_velocity.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3511,7 +3511,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_cell_staging.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3520,7 +3520,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_facing_pick.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3529,7 +3529,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_in_range.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3538,7 +3538,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_move.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3547,7 +3547,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_movement.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3556,7 +3556,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_movement_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3565,7 +3565,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_pace.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3574,7 +3574,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_reset_motion.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3583,7 +3583,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_route_request.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3592,7 +3592,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_route_wait.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3601,7 +3601,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_snap_facing.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3610,7 +3610,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_turn.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3619,7 +3619,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_walk_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3628,7 +3628,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/motion/actor_wander.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3637,7 +3637,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/actor_walk_step_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_motion_parity_test"
     },
     {
@@ -3646,7 +3646,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_block.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3655,7 +3655,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_build_transform_matrix.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3664,7 +3664,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_dispatch_all.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3673,7 +3673,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_facing_probe.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3682,7 +3682,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_facing_script.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3691,7 +3691,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_owner_run.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3700,7 +3700,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_play_cue_by_distance.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3709,7 +3709,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_project_for_draw.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3718,7 +3718,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_project_visible.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3727,7 +3727,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_read_value.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3736,7 +3736,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_rock.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3745,7 +3745,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_run_interactions.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3754,7 +3754,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_screen_sprite.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3763,7 +3763,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_scroll.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3772,7 +3772,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_select_sprite.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3781,7 +3781,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_set_semi_transparent.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3790,7 +3790,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_shatter.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3799,7 +3799,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_toss.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3808,7 +3808,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_turn_ramp_clear.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3817,7 +3817,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_turn_ramp_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3826,7 +3826,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_turn_random.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3835,7 +3835,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_turn_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3844,7 +3844,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/task/actor_value_popup.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3853,7 +3853,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/actor_owner_run_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3862,7 +3862,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/actor_owner_run_data_2.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3871,7 +3871,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/actor_owner_run_data_3.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -3880,7 +3880,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/actor_owner_run_data_4.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_interaction_parity_test"
     },
     {
@@ -5779,7 +5779,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_camp.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camp_parity_test"
     },
     {
@@ -5788,7 +5788,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_camp_exit.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camp_parity_test"
     },
     {
@@ -5797,7 +5797,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_camp_screen.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_camp_parity_test"
     },
     {
@@ -8011,7 +8011,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_world_map_request.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_worldmap_parity_test"
     },
     {
@@ -8020,7 +8020,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/worldmap/world_map_run_fairy_entry.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_worldmap_parity_test"
     },
     {
@@ -8029,7 +8029,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/worldmap/world_map_run_location_guide.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_worldmap_parity_test"
     },
     {
@@ -8038,7 +8038,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/worldmap/worldmap.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_worldmap_parity_test"
     },
     {
