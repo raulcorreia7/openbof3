@@ -23,6 +23,7 @@ target_compile_options(openbof3_warnings INTERFACE
 include(CTest)
 include(cmake/entt.cmake)
 include(cmake/tomlplusplus.cmake)
+include(cmake/luau.cmake)
 
 add_subdirectory(engine/foundation)
 add_subdirectory(engine/core)
