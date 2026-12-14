@@ -20,3 +20,12 @@ license = "BSD-3-Clause"
 notice = "docs/notices/libzip.txt"
 path = "third_party/libzip"
 override_var = "FOUNDATION_LIBZIP_SOURCE_DIR"
+
+[tomlplusplus]
+version = "3.4.0"
+commit = "f01322e6168e5f64474dd2168ba52837d28726b4"
+sha256 = "2c704241b011512c9b07d824c738415696c74f65ffaf13376f72d4c8927c1130"
+license = "MIT"
+notice = "docs/notices/tomlplusplus.txt"
+path = "third_party/tomlplusplus"
+override_var = "OPENBOF3_TOMLPLUSPLUS_SOURCE_DIR"
