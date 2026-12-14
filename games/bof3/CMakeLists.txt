@@ -1,5 +1,6 @@
 add_library(bof3_slice STATIC
 	src/game_state.cpp
+	src/rpg_systems.cpp
 )
 add_library(bof3::slice ALIAS bof3_slice)
 target_compile_features(bof3_slice PUBLIC cxx_std_23)
@@ -8,6 +9,7 @@ target_sources(bof3_slice PUBLIC
 	BASE_DIRS include
 	FILES
 		include/bof3/game_state.hpp
+		include/bof3/rpg_systems.hpp
 )
 target_link_libraries(bof3_slice
 	PUBLIC
@@ -42,4 +44,11 @@ if(BUILD_TESTING)
 		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
 	add_test(NAME bof3_playable_slice COMMAND bof3_playable_slice_test)
+
+	add_executable(bof3_rpg_systems_parity_test tests/rpg_systems_parity_test.cpp)
+	target_link_libraries(bof3_rpg_systems_parity_test PRIVATE bof3::slice openbof3::warnings)
+	target_compile_definitions(bof3_rpg_systems_parity_test PRIVATE
+		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
+	)
+	add_test(NAME bof3_rpg_systems_parity COMMAND bof3_rpg_systems_parity_test)
 endif()

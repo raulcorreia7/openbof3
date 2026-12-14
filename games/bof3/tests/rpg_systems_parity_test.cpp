@@ -1,0 +1,269 @@
+#include <bof3/rpg_systems.hpp>
+#include <engine/sim/luau_host.hpp>
+
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+
+using namespace bof3;
+using namespace engine::core;
+using namespace engine::sim;
+
+void check(bool cond, const char* msg) {
+    if (!cond) throw std::runtime_error(msg);
+}
+
+Str read_file_str(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("failed to read file: " + path.string());
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+void test_vanilla_caps_rpg_parity() {
+    SimWorld world;
+    register_rpg_pipelines(world);
+
+    LuauHost luau(world);
+    ModScriptSet caps{"bof3.vanilla_caps", {}, {}, {}, read_file_str(BOF3_VANILLA_CAPS_LUAU)};
+    const std::array<ModScriptSet, 1> mods{caps};
+    check(luau.run_stage2_control(mods).has_value(), "vanilla_caps control.luau failed");
+
+    // 1. RW-25: PartyRoster (4 members -> 3 active + 1 reserve under vanilla_caps, swap, reorder, formations)
+    PartyRoster roster;
+    std::array<entt::entity, 4> heroes{};
+    for (entt::entity& hero : heroes) {
+        hero = world.registry().create();
+        world.registry().emplace<ActorStats>(hero, ActorStats{120, 120, 30, 30, 20, 15, 14, 12, 1, {}});
+        world.registry().emplace<AbilityBook>(hero);
+        party_add_member(world, roster, hero, true);
+    }
+    check(roster.active.size() == 3u && roster.reserve.size() == 1u, "vanilla_caps must clamp active party to 3");
+    check(party_swap_members(roster, 2u, 0u), "party_swap_members failed");
+    check(roster.active[2] == heroes[3] && roster.reserve[0] == heroes[2], "swap order mismatch");
+    check(party_reorder_active(roster, 0u, 1u), "party_reorder_active failed");
+    check(roster.active[0] == heroes[1] && roster.active[1] == heroes[0], "reorder mismatch");
+
+    const FormationBonus atk_lead = compute_formation_bonus(world, FormationKind::Attack, 0u);
+    const FormationBonus def_bonus = compute_formation_bonus(world, FormationKind::Defense, 0u);
+    const FormationBonus mag_bonus = compute_formation_bonus(world, FormationKind::Magic, 0u);
+    check(atk_lead.pwr_mult > 1.2 && def_bonus.def_mult > 1.25 && mag_bonus.intel_mult > 1.25,
+          "formation bonus multipliers mismatch");
+
+    // 2. RW-26 & RW-29: Masters Apprenticeship ("ApprenticeOf") + XP curve + Level-Up + milestone skills
+    MasterCatalog masters;
+    masters.register_defaults();
+    const entt::entity bunyan_ent = world.registry().create();
+    apprentice_to_master(world, heroes[0], bunyan_ent, "bunyan");
+    check(world.relations().get_exclusive(heroes[0], kRelApprenticeOf) == bunyan_ent,
+          "RelationStore ApprenticeOf link missing");
+
+    const GrowthProfile growth{};
+    const i64 xp_to_lv6 = xp_required_for_level(6u, growth.base_xp_step);
+    const u32 lv_gained = grant_experience(world, heroes[0], xp_to_lv6, growth, masters);
+    check(lv_gained == 5u, "expected 5 levels gained under Bunyan");
+    const auto& st0 = world.registry().get<ActorStats>(heroes[0]);
+    check(st0.level == 6u, "expected hero level 6");
+    // Bunyan adds +2 PWR per level on top of +5 base = +7/lv -> 20 + 35 = 55
+    check(st0.pwr == 55, "Bunyan PWR growth modifier mismatch");
+    const auto& book0 = world.registry().get<AbilityBook>(heroes[0]);
+    check(has_ability(book0, 2001u) && has_ability(book0, 2002u), "Bunyan milestone skills not awarded");
+
+    // 3. RW-27: Dynamic RelationStore Equipment ("EquippedIn") + stat preview + eligibility
+    ItemCatalog catalog;
+    catalog.add(ItemDef{501u, "broad_sword", ItemCategory::Weapon, 200, 0, 18, 0, 0, 0, 1u});
+    catalog.add(ItemDef{502u, "dragon_blade", ItemCategory::Weapon, 800, 0, 45, 5, 0, 0, 1u});
+    catalog.add(ItemDef{503u, "mage_staff", ItemCategory::Weapon, 300, 0, 4, 0, 0, 25, 2u});
+
+    Inventory inv;
+    inv.zenny = 2000;
+    inv.items[501u] = 1;
+    inv.items[502u] = 1;
+    inv.items[503u] = 1;
+    inv.items[900u] = 2; // Skill Ink
+
+    check(!equip_item(world, heroes[0], "weapon"_id, 503u, inv, catalog, 1u), "ineligible actor should not equip");
+    check(equip_item(world, heroes[0], "weapon"_id, 501u, inv, catalog, 1u), "equip broad_sword failed");
+    check(world.relations().get_exclusive(heroes[0], kRelEquippedIn, "weapon"_id) != entt::null,
+          "EquippedIn relation missing");
+
+    const EquipStatDiff diff = preview_equip_stats(world, heroes[0], "weapon"_id, 502u, catalog);
+    check(diff.delta_pwr == 27 && diff.delta_def == 5, "preview_equip_stats delta mismatch");
+    const ActorStats eff = compute_effective_stats(world, heroes[0], catalog, FormationKind::Default, 0u);
+    check(eff.pwr == 55 + 18, "effective stats after equip mismatch");
+    check(unequip_item(world, heroes[0], "weapon"_id, inv), "unequip failed");
+    check(inv.items[501u] == 1, "unequipped item not returned to inventory");
+
+    // 4. RW-28 & RW-30: Abilities & Skill Notes (Skill Ink + Inoculation)
+    const AbilityDef flare{2001u, "SuperCombo", 6, ElementKind::None, AbilityUsability::BattleOnly, 40};
+    check(can_use_ability(world, st0, book0, flare, true), "hero should use learned battle ability");
+    check(!can_use_ability(world, st0, book0, flare, false), "battle-only ability must fail in field");
+
+    SkillNoteBank notes;
+    check(record_skill_with_ink(book0, notes, inv, 2001u, 900u), "record_skill_with_ink failed");
+    check(inv.items[900u] == 1, "skill ink not consumed");
+    auto& book1 = world.registry().get<AbilityBook>(heroes[1]);
+    check(inoculate_skill(book1, notes, 2001u), "inoculate_skill failed");
+    check(count_party_ability(world, roster, 2001u) == 2u, "party ability count mismatch");
+    check(forget_ability(book1, 2001u) && !has_ability(book1, 2001u), "forget_ability failed");
+
+    // 5. RW-31: Dragon Genes 1/2/3-gene fusion matrix
+    DragonGeneBank genes;
+    genes.unlock("flame");
+    genes.unlock("force");
+    genes.unlock("gross");
+    genes.unlock("infinity");
+    genes.unlock("trance");
+    genes.unlock("radiance");
+    const std::array<StrView, 1> g_flame{"flame"};
+    const std::array<StrView, 2> g_behemoth{"force", "gross"};
+    const std::array<StrView, 3> g_kaiser{"infinity", "trance", "radiance"};
+    check(fuse_dragon_genes(world, nullptr, g_flame).form_id == "flame_whelp", "1-gene fusion mismatch");
+    check(fuse_dragon_genes(world, nullptr, g_behemoth).form_id == "behemoth", "2-gene fusion mismatch");
+    check(fuse_dragon_genes(world, nullptr, g_kaiser).form_id == "kaiser_controlled", "3-gene Kaiser fusion mismatch");
+
+    // 6. RW-33: Sell-Only Shop & Inn Rest
+    ShopStock sell_only_shop{"fence.shop"_id, {{501u, 200, 5}}};
+    check(!shop_buy_item_checked(world, inv, sell_only_shop, ShopMode::SellOnly, 501u, 1),
+          "sell-only shop must reject buy");
+    world.registry().get<ActorStats>(heroes[0]).hp = 10;
+    world.registry().get_or_emplace<CharacterProgression>(heroes[0]).poisoned = true;
+    check(inn_rest(world, roster, inv, 50), "inn_rest failed");
+    check(world.registry().get<ActorStats>(heroes[0]).hp == world.registry().get<ActorStats>(heroes[0]).max_hp,
+          "inn_rest did not restore HP");
+    check(!world.registry().get<CharacterProgression>(heroes[0]).poisoned, "inn_rest did not clear status");
+
+    // 7. RW-35: Versioned Semantic Save/Load + checksum tampering rejection + v1->v2 migration
+    AreaState area{"mcneil_village", 40, 40, Vec3{5.0f, 1.0f, 7.0f}};
+    SemanticSaveGame save = capture_semantic_save(world, area, roster, inv, notes, genes);
+
+    SemanticSaveGame tampered = save;
+    tampered.slice.zenny += 999;
+    SimWorld bad_world;
+    AreaState bad_area{};
+    PartyRoster bad_roster{};
+    Inventory bad_inv{};
+    SkillNoteBank bad_notes{};
+    DragonGeneBank bad_genes{};
+    check(!restore_semantic_save(bad_world, tampered, bad_area, bad_roster, bad_inv, bad_notes, bad_genes),
+          "tampered save checksum must be rejected");
+
+    // Test forward-compatible v1 -> v2 migration
+    SemanticSaveGame v1_save = save;
+    v1_save.schema_version = 1u;
+    SimWorld restored_world;
+    AreaState restored_area{};
+    PartyRoster restored_roster{};
+    Inventory restored_inv{};
+    SkillNoteBank restored_notes{};
+    DragonGeneBank restored_genes{};
+    check(restore_semantic_save(restored_world, v1_save, restored_area, restored_roster, restored_inv, restored_notes,
+                                restored_genes),
+          "v1->v2 semantic save restore failed");
+    check(restored_area.area_id == "mcneil_village" && restored_roster.active.size() == 3u &&
+              restored_notes.stored_skills.contains(2001u) && restored_genes.has("infinity"),
+          "restored semantic save state mismatch");
+}
+
+void test_uncapped_property_and_luau_custom_extensions() {
+    SimWorld world;
+    register_rpg_pipelines(world);
+
+    // 1. Luau mod registers custom Master + custom 19th Dragon Gene in Stage 1
+    LuauHost luau(world);
+    const Str mod_data = R"luau(
+data.extend({
+    {
+        type = "master",
+        id = "custom_chrono_master",
+        hp_mod = 50,
+        pwr_mod = 25,
+        def_mod = 15,
+        agl_mod = 10,
+        intel_mod = 20,
+        milestone_level = 3,
+        milestone_skill = 9001,
+    },
+    {
+        type = "dragon_gene",
+        id = "astral_void",
+        hp_mult = 3.5,
+        pwr_mult = 4.0,
+        def_mult = 2.5,
+        agl_mult = 2.2,
+    },
+})
+)luau";
+    const std::array<ModScriptSet, 1> mods{ModScriptSet{"mod.chrono_expansion", mod_data, {}, {}, {}}};
+    check(luau.run_stage1_data(mods).has_value(), "Luau custom master/gene Stage 1 failed");
+
+    MasterCatalog masters;
+    masters.register_defaults();
+    masters.sync_from_prototypes(luau.prototypes());
+    check(masters.find("custom_chrono_master") != nullptr, "Luau custom master not imported");
+
+    // 2. Uncapped party: 8 active members (>3)
+    PartyRoster roster;
+    for (u32 i = 0; i < 8u; ++i) {
+        const entt::entity e = world.registry().create();
+        world.registry().emplace<ActorStats>(e, ActorStats{100000, 100000, 2000, 2000, 15000, 8000, 4000, 5000, 1, {}});
+        world.registry().emplace<AbilityBook>(e);
+        party_add_member(world, roster, e, true);
+    }
+    check(roster.active.size() == 8u && roster.reserve.empty(), "uncapped party must allow 8 active members");
+
+    // 3. Uncapped Lv 500 (>99), 100k+ HP, 15k+ PWR under custom Luau Master
+    const entt::entity lead = roster.active[0];
+    const entt::entity chrono_ent = world.registry().create();
+    apprentice_to_master(world, lead, chrono_ent, "custom_chrono_master");
+    const GrowthProfile growth{};
+    const i64 xp_lv500 = xp_required_for_level(500u, growth.base_xp_step);
+    const u32 gained = grant_experience(world, lead, xp_lv500, growth, masters);
+    check(gained == 499u, "expected 499 levels gained to Lv 500");
+    const auto& lead_st = world.registry().get<ActorStats>(lead);
+    check(lead_st.level == 500u && lead_st.max_hp > 100000 && lead_st.pwr > 15000,
+          "uncapped Lv 500 / 100k HP / 15k PWR property failed");
+    check(has_ability(world.registry().get<AbilityBook>(lead), 9001u), "Luau custom master milestone skill missing");
+
+    // 4. Uncapped 16 equipment slots (>6) & 10,000 item stack (>99)
+    ItemCatalog catalog;
+    Inventory inv;
+    inv.zenny = 250000000;
+    inv.items[7000u] = 10000;
+    for (u32 s = 0; s < 16u; ++s) {
+        const u64 pid = 8000u + s;
+        catalog.add(ItemDef{pid, "relic_" + std::to_string(s), ItemCategory::Accessory, 1000, 100, 50, 25, 10, 10});
+        inv.items[pid] = 1;
+        check(equip_item(world, lead, StrId{"relic_slot_" + std::to_string(s)}, pid, inv, catalog),
+              "uncapped 16-slot equip failed");
+    }
+    check(world.registry().get<ActorStats>(lead).equipment.size() == 16u, "expected 16 equipped slots");
+    check(inv.items[7000u] == 10000, "expected 10,000 item stack uncapped");
+
+    // 5. Custom 19th Dragon Gene fusion via Luau PrototypeDb
+    const std::array<StrView, 1> custom_genes{"astral_void"};
+    const DragonFormResult custom_form = fuse_dragon_genes(world, &luau.prototypes(), custom_genes);
+    check(custom_form.custom_mod_form && custom_form.form_id == "custom_astral_void" && custom_form.pwr_mult == 4.0,
+          "Luau custom 19th dragon gene fusion failed");
+}
+
+} // namespace
+
+int main() {
+    try {
+        test_vanilla_caps_rpg_parity();
+        test_uncapped_property_and_luau_custom_extensions();
+    } catch (const std::exception& err) {
+        std::cerr << err.what() << '\n';
+        return 1;
+    }
+    return 0;
+}

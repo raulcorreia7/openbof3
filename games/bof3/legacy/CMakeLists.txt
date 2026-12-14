@@ -1,5 +1,6 @@
 add_library(bof3_legacy SHARED
 	src/retail_adapter.cpp
+	src/retail_tables.cpp
 )
 add_library(bof3::legacy ALIAS bof3_legacy)
 target_compile_features(bof3_legacy PUBLIC cxx_std_23)
@@ -8,6 +9,7 @@ target_sources(bof3_legacy PUBLIC
 	BASE_DIRS include
 	FILES
 		include/bof3/legacy/retail_adapter.hpp
+		include/bof3/legacy/retail_tables.hpp
 )
 target_link_libraries(bof3_legacy
 	PUBLIC
@@ -22,4 +24,8 @@ if(BUILD_TESTING)
 	add_executable(games_bof3_legacy_test tests/legacy_adapter_test.cpp)
 	target_link_libraries(games_bof3_legacy_test PRIVATE bof3::legacy openbof3::warnings)
 	add_test(NAME games_bof3_legacy COMMAND games_bof3_legacy_test)
+
+	add_executable(games_bof3_retail_tables_parity_test tests/retail_tables_parity_test.cpp)
+	target_link_libraries(games_bof3_retail_tables_parity_test PRIVATE bof3::legacy openbof3::warnings)
+	add_test(NAME games_bof3_retail_tables_parity COMMAND games_bof3_retail_tables_parity_test)
 endif()
