@@ -16,6 +16,7 @@ std::atomic<std::uint64_t> g_alloc_count{0};
 
 } // namespace
 
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 void* operator new(std::size_t size) {
     if (g_count_allocs.load(std::memory_order_relaxed)) {
         g_alloc_count.fetch_add(1, std::memory_order_relaxed);
@@ -32,6 +33,7 @@ void operator delete(void* ptr) noexcept {
 void operator delete(void* ptr, std::size_t) noexcept {
     std::free(ptr);
 }
+#endif
 
 namespace {
 
