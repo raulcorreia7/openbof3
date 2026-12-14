@@ -8,10 +8,9 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
+#include <algorithm>
 #include <entt/signal/dispatcher.hpp>
 #include <entt/signal/sigh.hpp>
-
-#include <algorithm>
 #include <functional>
 #include <memory>
 #include <typeindex>
@@ -30,14 +29,12 @@ public:
     EventQueue(const EventQueue&) = delete;
     EventQueue& operator=(const EventQueue&) = delete;
 
-    template <class Event>
-    void subscribe(std::function<void(const Event&)> handler) {
+    template <class Event> void subscribe(std::function<void(const Event&)> handler) {
         auto& ch = channel<Event>();
         ch.handlers.push_back(std::move(handler));
     }
 
-    template <class Event>
-    void enqueue(Event event) {
+    template <class Event> void enqueue(Event event) {
         auto& ch = channel<Event>();
         ch.write_buf.push_back(std::move(event));
     }
@@ -58,8 +55,7 @@ private:
         virtual void clear() = 0;
     };
 
-    template <class Event>
-    struct TypedChannel final : IChannel {
+    template <class Event> struct TypedChannel final : IChannel {
         std::vector<Event> write_buf;
         std::vector<Event> read_buf;
         std::vector<std::function<void(const Event&)>> handlers;
@@ -86,8 +82,7 @@ private:
         }
     };
 
-    template <class Event>
-    TypedChannel<Event>& channel() {
+    template <class Event> TypedChannel<Event>& channel() {
         const std::type_index key{typeid(Event)};
         auto it = channels_.find(key);
         if (it == channels_.end()) {
@@ -112,8 +107,7 @@ enum class RuleStage : u8 {
     After,
 };
 
-template <class Ctx>
-class RulePipeline {
+template <class Ctx> class RulePipeline {
 public:
     using RuleFn = std::function<void(Ctx&, bool& cancelled)>;
 
@@ -170,8 +164,7 @@ class RulePipelineRegistry {
 public:
     RulePipelineRegistry() = default;
 
-    template <class Ctx>
-    RulePipeline<Ctx>& get_or_create(StrId pipeline_id) {
+    template <class Ctx> RulePipeline<Ctx>& get_or_create(StrId pipeline_id) {
         auto it = pipelines_.find(pipeline_id);
         if (it == pipelines_.end()) {
             auto holder = std::make_unique<Holder<Ctx>>();
@@ -189,8 +182,7 @@ private:
         virtual ~IHolder() = default;
     };
 
-    template <class Ctx>
-    struct Holder final : IHolder {
+    template <class Ctx> struct Holder final : IHolder {
         RulePipeline<Ctx> pipeline;
     };
 

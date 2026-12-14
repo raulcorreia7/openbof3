@@ -20,8 +20,7 @@ void check(bool cond, const char* msg) {
 }
 
 void test_shader_pso_disk_cache() {
-    const std::filesystem::path cache_dir =
-        std::filesystem::temp_directory_path() / "open_rhi_shader_cache_test";
+    const std::filesystem::path cache_dir = std::filesystem::temp_directory_path() / "open_rhi_shader_cache_test";
     std::error_code ec;
     std::filesystem::remove_all(cache_dir, ec);
 

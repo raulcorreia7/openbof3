@@ -1,11 +1,10 @@
 #include <engine/sim/game_host.hpp>
 
-#include <dlfcn.h>
-#include <link.h>
-
 #include <atomic>
 #include <cstring>
+#include <dlfcn.h>
 #include <filesystem>
+#include <link.h>
 #include <string>
 
 namespace engine::sim {

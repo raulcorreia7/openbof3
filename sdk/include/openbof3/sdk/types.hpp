@@ -12,10 +12,10 @@ using namespace foundation::types;
 
 using engine::core::ArenaStr;
 using engine::core::hash_str64;
-using engine::core::StringInterner;
 using engine::core::SmallStr;
 using engine::core::Str;
 using engine::core::StrId;
+using engine::core::StringInterner;
 using engine::core::StrView;
 using engine::core::TextId;
 using engine::core::ZStrView;

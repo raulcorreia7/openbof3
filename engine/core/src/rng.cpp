@@ -400,7 +400,8 @@ u64 RngHub::derive_stream_seed(u64 master_seed, StrId id) noexcept {
 void RngHub::reseed(u64 master_seed) {
     master_seed_ = master_seed;
     streams_.clear();
-    for (const StrId id : {kStreamBattle, kStreamEncounter, kStreamDrops, kStreamAi, kStreamMinigame, kStreamFxCosmetic}) {
+    for (const StrId id :
+         {kStreamBattle, kStreamEncounter, kStreamDrops, kStreamAi, kStreamMinigame, kStreamFxCosmetic}) {
         streams_.emplace(id, Xoshiro256PlusPlus{derive_stream_seed(master_seed_, id)});
     }
 }

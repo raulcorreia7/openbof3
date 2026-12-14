@@ -10,10 +10,10 @@ Empirical `ankerl::nanobench` comparison of stereo interleaved `float32` mix-add
 
 ## Results (`16k Stereo Frames Mix-Add`)
 
-| Implementation | ns/batch | batch/s | ins/batch | cyc/batch | Speedup |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Scalar C++23 stereo mix-add (`-O2`) | `6,792.75` | `147,215.76` | `180,235.03` | `29,137.72` | `1.00x` |
-| Google Highway `HWY_DYNAMIC_DISPATCH` (`AVX3_ZEN4`) | `1,382.79` | `723,173.01` | `12,343.01` | `5,913.63` | **`4.91x`** |
+| Implementation                                      |   ns/batch |      batch/s |    ins/batch |   cyc/batch |     Speedup |
+| --------------------------------------------------- | ---------: | -----------: | -----------: | ----------: | ----------: |
+| Scalar C++23 stereo mix-add (`-O2`)                 | `6,792.75` | `147,215.76` | `180,235.03` | `29,137.72` |     `1.00x` |
+| Google Highway `HWY_DYNAMIC_DISPATCH` (`AVX3_ZEN4`) | `1,382.79` | `723,173.01` |  `12,343.01` |  `5,913.63` | **`4.91x`** |
 
 ## Conclusion
 

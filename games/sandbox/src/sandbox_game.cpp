@@ -68,11 +68,7 @@ void sandbox_on_unload(const EngineApi*, bool) {}
 void sandbox_on_tick(const EngineApi*, f64) {}
 
 const GameApi kSandboxApi{
-    ENGINE_GAME_API_VERSION,
-    static_cast<u32>(sizeof(GameApi)),
-    "sandbox.tc",
-    &sandbox_on_load,
-    &sandbox_on_unload,
+    ENGINE_GAME_API_VERSION, static_cast<u32>(sizeof(GameApi)), "sandbox.tc", &sandbox_on_load, &sandbox_on_unload,
     &sandbox_on_tick,
 };
 
@@ -87,5 +83,4 @@ const GameApi* engine_game_get_api(void) {
 const GameApi* openbof3_game_get_api(void) {
     return &kSandboxApi;
 }
-
 }

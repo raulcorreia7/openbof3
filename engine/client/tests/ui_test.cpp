@@ -25,8 +25,8 @@ void verify_no_overlap_or_clipping(const UiNode& parent, f32 vp_w, f32 vp_h) {
         for (usize j = i + 1; j < parent.children.size(); ++j) {
             const UiRect& a = parent.children[i].computed;
             const UiRect& b = parent.children[j].computed;
-            const bool sep = (a.x + a.w <= b.x + 0.01f) || (b.x + b.w <= a.x + 0.01f) ||
-                             (a.y + a.h <= b.y + 0.01f) || (b.y + b.h <= a.y + 0.01f);
+            const bool sep = (a.x + a.w <= b.x + 0.01f) || (b.x + b.w <= a.x + 0.01f) || (a.y + a.h <= b.y + 0.01f) ||
+                             (b.y + b.h <= a.y + 0.01f);
             check(sep, "sibling UI nodes overlapped");
         }
     }
@@ -124,14 +124,19 @@ void test_13_language_harfbuzz_freetype_shaping() {
         {"Korean", "\xEB\xAA\xA8\xED\x97\x98\xEC\x9D\x98 \xEC\x8B\x9C\xEC\x9E\x91", false},
         {"Simplified Chinese", "\xE5\x86\x92\xE9\x99\xA9\xE4\xB9\x8B\xE6\x97\x85", false},
         {"Traditional Chinese", "\xE5\x86\x92\xE9\x9A\xAA\xE4\xB9\x8B\xE6\x97\x85", false},
-        {"Arabic RTL", "\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 \xD8\xA8\xD8\xA7\xD9\x84\xD8\xB9\xD8\xA7\xD9\x84\xD9\x85", true},
+        {"Arabic RTL",
+         "\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 \xD8\xA8\xD8\xA7\xD9\x84\xD8\xB9\xD8\xA7\xD9\x84\xD9\x85", true},
         {"Hebrew RTL", "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", true},
         {"Devanagari", "\xE0\xA4\xA8\xE0\xA4\xAE\xE0\xA4\xB8\xE0\xA5\x8D\xE0\xA4\xA4\xE0\xA5\x87", false},
         {"Thai", "\xE0\xB8\xAA\xE0\xB8\xA7\xE0\xB8\xB1\xE0\xB8\xAA\xE0\xB8\x94\xE0\xB8\xB5", false},
         {"Cyrillic", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82 \xD0\xBC\xD0\xB8\xD1\x80", false},
         {"Greek", "\xCE\x93\xCE\xB5\xCE\xB9\xCE\xB1 \xCF\x83\xCE\xBF\xCF\x85", false},
         {"Vietnamese", "Xin ch\xC3\xA0o th\xE1\xBA\xBF gi\xE1\xBB\x9Bi", false},
-        {"Latin-Extended", "Caf\xC3\xA9 na\xC3\xAFve \xC3\xBC" "ber \xC5\x81\xC3\xB3" "d\xC5\xBA", false},
+        {"Latin-Extended",
+         "Caf\xC3\xA9 na\xC3\xAFve \xC3\xBC"
+         "ber \xC5\x81\xC3\xB3"
+         "d\xC5\xBA",
+         false},
     }};
 
     for (const Sample& s : samples) {

@@ -6,7 +6,6 @@
 #include <engine/sim/reflection.hpp>
 
 #include <entt/entity/registry.hpp>
-
 #include <functional>
 #include <unordered_map>
 #include <vector>

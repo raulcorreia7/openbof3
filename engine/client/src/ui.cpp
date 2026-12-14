@@ -1,6 +1,6 @@
-#include <algorithm>
 #include <engine/client/ui.hpp>
 
+#include <algorithm>
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include <hb-ft.h>
@@ -35,8 +35,10 @@ void layout_node(UiNode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
         }
     }
 
-    w = clamp_dim(w, node.style.min_width, node.style.max_width > 0.0f ? std::min(node.style.max_width, avail_w) : avail_w);
-    h = clamp_dim(h, node.style.min_height, node.style.max_height > 0.0f ? std::min(node.style.max_height, avail_h) : avail_h);
+    w = clamp_dim(w, node.style.min_width,
+                  node.style.max_width > 0.0f ? std::min(node.style.max_width, avail_w) : avail_w);
+    h = clamp_dim(h, node.style.min_height,
+                  node.style.max_height > 0.0f ? std::min(node.style.max_height, avail_h) : avail_h);
 
     node.computed = UiRect{x, y, w, h};
     if (node.children.empty()) return;
@@ -97,20 +99,27 @@ void layout_node(UiNode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
     f32 gap = node.style.gap;
     const f32 free_main = std::max(0.0f, main_avail - sum_main - total_gap);
     switch (node.style.justify) {
-        case FlexJustify::Start: cursor = 0.0f; break;
-        case FlexJustify::Center: cursor = free_main * 0.5f; break;
-        case FlexJustify::End: cursor = free_main; break;
-        case FlexJustify::SpaceBetween:
-            cursor = 0.0f;
-            if (count > 1) gap = (main_avail - sum_main) / static_cast<f32>(count - 1);
-            break;
+    case FlexJustify::Start:
+        cursor = 0.0f;
+        break;
+    case FlexJustify::Center:
+        cursor = free_main * 0.5f;
+        break;
+    case FlexJustify::End:
+        cursor = free_main;
+        break;
+    case FlexJustify::SpaceBetween:
+        cursor = 0.0f;
+        if (count > 1) gap = (main_avail - sum_main) / static_cast<f32>(count - 1);
+        break;
     }
 
     for (usize i = 0; i < count; ++i) {
         const UiStyle& cs = node.children[i].style;
         const f32 pref_cross = is_row ? cs.height : cs.width;
-        f32 child_cross =
-            (node.style.align == FlexAlign::Stretch && pref_cross <= 0.0f) ? cross_avail : std::min(pref_cross > 0.0f ? pref_cross : cross_avail, cross_avail);
+        f32 child_cross = (node.style.align == FlexAlign::Stretch && pref_cross <= 0.0f)
+                              ? cross_avail
+                              : std::min(pref_cross > 0.0f ? pref_cross : cross_avail, cross_avail);
         f32 cross_offset = 0.0f;
         if (node.style.align == FlexAlign::Center) {
             cross_offset = (cross_avail - child_cross) * 0.5f;
@@ -141,9 +150,7 @@ struct TextShaper::Impl {
     hb_font_t* hb_font = nullptr;
     u32 pixel_size = 24;
 
-    Impl() {
-        (void)FT_Init_FreeType(&ft_lib);
-    }
+    Impl() { (void)FT_Init_FreeType(&ft_lib); }
 
     ~Impl() {
         if (hb_font != nullptr) {

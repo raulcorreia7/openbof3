@@ -1,9 +1,8 @@
-#include <algorithm>
 #include <engine/sim/luau_host.hpp>
 
 #include <Luau/Allocator.h>
 #include <Luau/Parser.h>
-
+#include <algorithm>
 #include <sstream>
 
 namespace engine::sim {
@@ -12,19 +11,24 @@ namespace {
 
 [[nodiscard]] StrView luau_type_for_field(FieldKind kind) noexcept {
     switch (kind) {
-        case FieldKind::Bool: return "boolean";
-        case FieldKind::I32:
-        case FieldKind::I64:
-        case FieldKind::U32:
-        case FieldKind::U64:
-        case FieldKind::F32:
-        case FieldKind::F64:
-        case FieldKind::StrId:
-        case FieldKind::TextId:
-        case FieldKind::Entity: return "number";
-        case FieldKind::Vec3: return "vector";
-        case FieldKind::Quat: return "{ w: number, x: number, y: number, z: number }";
-        case FieldKind::Bytes: return "buffer";
+    case FieldKind::Bool:
+        return "boolean";
+    case FieldKind::I32:
+    case FieldKind::I64:
+    case FieldKind::U32:
+    case FieldKind::U64:
+    case FieldKind::F32:
+    case FieldKind::F64:
+    case FieldKind::StrId:
+    case FieldKind::TextId:
+    case FieldKind::Entity:
+        return "number";
+    case FieldKind::Vec3:
+        return "vector";
+    case FieldKind::Quat:
+        return "{ w: number, x: number, y: number, z: number }";
+    case FieldKind::Bytes:
+        return "buffer";
     }
     return "any";
 }
@@ -37,14 +41,13 @@ Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
     out << "-- Generated Luau type definitions for " << module_title << "\n\n";
     out << "export type Entity = number\n";
     out << "export type StrId = number\n";
-    out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | \"RenderPrep\"\n";
+    out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
+           "\"RenderPrep\"\n";
     out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n\n";
 
     // Emit reflected component schemas from ReflectionCatalog in deterministic name order.
     auto schemas = world.reflection().all_schemas();
-    std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) {
-        return a->name < b->name;
-    });
+    std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) { return a->name < b->name; });
 
     for (const SchemaDesc* schema : schemas) {
         if (schema == nullptr || schema->name.empty()) continue;
@@ -89,7 +92,8 @@ Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
         << "}\n\n";
 
     out << "export type RulesApi = {\n"
-        << "    add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: (value: number, cancelled: boolean) -> (number, boolean)) -> (),\n"
+        << "    add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: (value: number, "
+           "cancelled: boolean) -> (number, boolean)) -> (),\n"
         << "}\n\n";
 
     out << "export type SystemsApi = {\n"

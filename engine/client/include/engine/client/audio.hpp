@@ -40,8 +40,7 @@ using namespace engine::types;
 using engine::core::Str;
 
 // Lock-free single-producer single-consumer ring buffer (TSan-clean acquire/release).
-template <class T, usize Capacity>
-class SpscRingBuffer {
+template <class T, usize Capacity> class SpscRingBuffer {
     static_assert((Capacity & (Capacity - 1u)) == 0 && Capacity >= 2, "SpscRingBuffer Capacity must be power of two");
 
 public:
@@ -82,7 +81,8 @@ struct AudioClip {
 [[nodiscard]] Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes, u32 target_sample_rate = 48000,
                                                            u32 target_channels = 2);
 
-// Runtime-dispatched SIMD stereo interleaved mix: dst[i] += src[i] * gain (Highway HWY_DYNAMIC_DISPATCH, scalar fallback).
+// Runtime-dispatched SIMD stereo interleaved mix: dst[i] += src[i] * gain (Highway HWY_DYNAMIC_DISPATCH, scalar
+// fallback).
 void mix_add_stereo_simd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept;
 
 // Returns the active runtime-dispatched Highway SIMD target name (e.g. "AVX2", "AVX3", "NEON", "Scalar").

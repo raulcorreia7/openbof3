@@ -30,10 +30,11 @@ enum class ZstdError : u8 {
 [[nodiscard]] Expected<std::vector<byte>, ZstdError> zstd_compress(ByteSpan input, i32 level = 3);
 
 // Decompresses a Zstd frame with a configurable maximum output size safety cap (prevents zip-bomb OOM).
-[[nodiscard]] Expected<std::vector<byte>, ZstdError>
-zstd_decompress(ByteSpan input, usize max_output_bytes = usize{256} * 1024 * 1024);
+[[nodiscard]] Expected<std::vector<byte>, ZstdError> zstd_decompress(ByteSpan input,
+                                                                     usize max_output_bytes = usize{256} * 1024 * 1024);
 
-// OS-agnostic file watcher interface (implemented by host/client providers without leaking OS headers into engine::core).
+// OS-agnostic file watcher interface (implemented by host/client providers without leaking OS headers into
+// engine::core).
 struct FileChangeEvent {
     Str path;
     u64 timestamp_ns = 0;

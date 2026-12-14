@@ -1,8 +1,9 @@
-#include <algorithm>
 #include <engine/client/audio.hpp>
 #include <engine/core/arena.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/tlsf_pool.hpp>
+
+#include <algorithm>
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -11,9 +12,9 @@
 #endif
 
 #define ANKERL_NANOBENCH_IMPLEMENT
-#include <nanobench.h>
 #include <ankerl/unordered_dense.h>
 #include <mimalloc.h>
+#include <nanobench.h>
 
 #if defined(OPENBOF3_HAS_HWY)
 #include <hwy/highway.h>
@@ -49,8 +50,7 @@ usize current_rss_kib() {
     return 0;
 }
 
-template <class AllocFn, class FreeFn>
-f64 measure_p99_ns(AllocFn&& alloc_fn, FreeFn&& free_fn, usize iters) {
+template <class AllocFn, class FreeFn> f64 measure_p99_ns(AllocFn&& alloc_fn, FreeFn&& free_fn, usize iters) {
     std::vector<f64> samples;
     samples.reserve(iters);
     for (usize i = 0; i < iters; ++i) {
@@ -99,7 +99,7 @@ void bench_allocators() {
         const auto t0 = std::chrono::steady_clock::now();
         std::vector<std::thread> ts;
         ts.reserve(kThreads);
-for (usize t = 0; t < kThreads; ++t) {
+        for (usize t = 0; t < kThreads; ++t) {
             ts.emplace_back([&] {
                 for (usize i = 0; i < kOps; ++i) {
                     void* p = alloc_fn(64 + (i & 7u) * 64);
@@ -234,8 +234,8 @@ void bench_audio_simd() {
         nb::doNotOptimizeAway(dst.data());
     });
 
-    std::cout << "\n[audio_simd] active Highway dynamic dispatch target = "
-              << engine::client::audio_simd_target_name() << "\n";
+    std::cout << "\n[audio_simd] active Highway dynamic dispatch target = " << engine::client::audio_simd_target_name()
+              << "\n";
 
     bench.run("Highway HWY_DYNAMIC_DISPATCH stereo mix-add (16k frames)", [&] {
         engine::client::mix_add_stereo_simd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);

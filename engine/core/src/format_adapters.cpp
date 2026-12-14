@@ -85,8 +85,8 @@ Expected<AssetPayload, AssetError> decode_png(ByteSpan raw) {
     int w = 0;
     int h = 0;
     int comp = 0;
-    stbi_uc* pixels =
-        stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(raw.data()), static_cast<int>(raw.size()), &w, &h, &comp, 4);
+    stbi_uc* pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(raw.data()), static_cast<int>(raw.size()),
+                                            &w, &h, &comp, 4);
     if (pixels == nullptr || w <= 0 || h <= 0) {
         if (pixels != nullptr) stbi_image_free(pixels);
         return std::unexpected(AssetError::DecodeFailed);
@@ -220,8 +220,8 @@ Expected<AssetPayload, AssetError> decode_text_passthrough(StrId fmt, ByteSpan r
 
 Expected<std::unique_ptr<IMovieSource>, AssetError> open_mpeg1_movie(ByteSpan bytes) {
     if (bytes.empty()) return std::unexpected(AssetError::DecodeFailed);
-    plm_t* plm = plm_create_with_memory(const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(bytes.data())),
-                                        bytes.size(), 0);
+    plm_t* plm =
+        plm_create_with_memory(const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(bytes.data())), bytes.size(), 0);
     if (plm == nullptr || plm_has_headers(plm) == 0) {
         if (plm != nullptr) plm_destroy(plm);
         return std::unexpected(AssetError::DecodeFailed);

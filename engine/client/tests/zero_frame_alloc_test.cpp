@@ -103,8 +103,8 @@ void run_zero_frame_allocations_test() {
     g_count_allocs.store(false, std::memory_order_release);
     const u64 steady_allocs = g_alloc_count.load(std::memory_order_acquire);
 
-    std::cout << "ZeroFrameAllocations: 120 steady-state frames, heap_allocs=" << steady_allocs
-              << ", hash=" << acc_hash << "\n";
+    std::cout << "ZeroFrameAllocations: 120 steady-state frames, heap_allocs=" << steady_allocs << ", hash=" << acc_hash
+              << "\n";
     check(steady_allocs == 0u, "steady-state frame performed unexpected heap allocations!");
 
     device.destroy_pipeline(pso);

@@ -34,7 +34,7 @@ Opt<PrefabBlueprint> PrefabRegistry::resolve(StrId id) const {
 
     PrefabBlueprint merged{};
     merged.id = id;
-    for (auto & it : std::views::reverse(chain)) {
+    for (auto& it : std::views::reverse(chain)) {
         const PrefabBlueprint& bp = *it;
         if (bp.transform) merged.transform = bp.transform;
         if (bp.name) merged.name = bp.name;

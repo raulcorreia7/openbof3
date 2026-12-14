@@ -10,7 +10,6 @@
 #include <entt/meta/factory.hpp>
 #include <entt/meta/meta.hpp>
 #include <entt/meta/resolve.hpp>
-
 #include <unordered_map>
 #include <vector>
 
@@ -62,8 +61,7 @@ class ReflectionCatalog {
 public:
     explicit ReflectionCatalog(entt::meta_ctx& ctx) noexcept : ctx_(ctx) {}
 
-    template <class T>
-    entt::meta_factory<T> register_type(StrId type_id, cstr name, SchemaDesc schema) {
+    template <class T> entt::meta_factory<T> register_type(StrId type_id, cstr name, SchemaDesc schema) {
         schema.type_id = type_id;
         if (schema.name.empty() && name != nullptr) schema.name = name;
         if (schema.size == 0) schema.size = sizeof(T);

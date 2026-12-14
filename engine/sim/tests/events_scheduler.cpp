@@ -91,9 +91,8 @@ void test_rule_pipeline_priority_and_cancel() {
         ctx.trace.emplace_back("resolve");
         ctx.amount *= 2;
     });
-    pipe.add_rule("after_log"_id, RuleStage::After, 0, [](DamageContext& ctx, bool&) {
-        ctx.trace.emplace_back("after");
-    });
+    pipe.add_rule("after_log"_id, RuleStage::After, 0,
+                  [](DamageContext& ctx, bool&) { ctx.trace.emplace_back("after"); });
     pipe.add_rule("before_buff"_id, RuleStage::Before, 5, [](DamageContext& ctx, bool&) {
         ctx.trace.emplace_back("before_5");
         ctx.amount += 50;

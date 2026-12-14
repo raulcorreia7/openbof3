@@ -4,9 +4,9 @@ Measured with `ankerl::nanobench v4.3.11` + Google Highway (`libhwy 1.4.0`, `./b
 
 ## 65,536 `float32` Transform Lerp (`a + (b - a) * alpha`)
 
-| Implementation | ns/batch | batch/s | ins/batch | cyc/batch | Speedup |
-|---|---:|---:|---:|---:|---:|
-| Scalar loop | 24,366.40 | 41,040.12 | 589,836 | 103,005 | 1.00x |
+| Implementation                           |     ns/batch |        batch/s |   ins/batch |  cyc/batch |   Speedup |
+| ---------------------------------------- | -----------: | -------------: | ----------: | ---------: | --------: |
+| Scalar loop                              |    24,366.40 |      41,040.12 |     589,836 |    103,005 |     1.00x |
 | Google Highway (`hwy::ScalableTag<f32>`) | **9,751.75** | **102,545.71** | **245,768** | **41,336** | **2.50x** |
 
 ## Policy

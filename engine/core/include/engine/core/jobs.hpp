@@ -30,9 +30,7 @@ public:
 
     virtual void execute_range(u32 start, u32 end, u32 thread_num) = 0;
 
-    [[nodiscard]] bool is_complete() const noexcept {
-        return remaining_chunks_.load(std::memory_order_acquire) == 0;
-    }
+    [[nodiscard]] bool is_complete() const noexcept { return remaining_chunks_.load(std::memory_order_acquire) == 0; }
 
 private:
     friend class JobSystem;
@@ -52,9 +50,7 @@ public:
 
     virtual void execute() = 0;
 
-    [[nodiscard]] bool is_complete() const noexcept {
-        return completed_.load(std::memory_order_acquire);
-    }
+    [[nodiscard]] bool is_complete() const noexcept { return completed_.load(std::memory_order_acquire); }
 
 private:
     friend class JobSystem;
@@ -82,16 +78,13 @@ public:
     void run_pinned_tasks();
     void wait_for_pinned_task(const PinnedTask* task);
 
-    template <class Fn>
-    void parallel_for(u32 count, u32 min_range, Fn&& fn) {
+    template <class Fn> void parallel_for(u32 count, u32 min_range, Fn&& fn) {
         if (count == 0) return;
 
         struct FnTaskSet final : TaskSet {
             Fn& callback;
             FnTaskSet(u32 n, u32 min_r, Fn& cb) noexcept : TaskSet(n, min_r), callback(cb) {}
-            void execute_range(u32 start, u32 end, u32 thread_num) override {
-                callback(start, end, thread_num);
-            }
+            void execute_range(u32 start, u32 end, u32 thread_num) override { callback(start, end, thread_num); }
         };
 
         FnTaskSet task{count, min_range == 0 ? 1u : min_range, fn};
@@ -140,15 +133,15 @@ private:
 
 } // namespace engine::core
 
-#define ENGINE_LOG_TRACE(category, message) \
+#define ENGINE_LOG_TRACE(category, message)                                                                            \
     ::engine::core::log_message(::engine::core::LogLevel::Trace, (category), (message))
-#define ENGINE_LOG_DEBUG(category, message) \
+#define ENGINE_LOG_DEBUG(category, message)                                                                            \
     ::engine::core::log_message(::engine::core::LogLevel::Debug, (category), (message))
-#define ENGINE_LOG_INFO(category, message) \
+#define ENGINE_LOG_INFO(category, message)                                                                             \
     ::engine::core::log_message(::engine::core::LogLevel::Info, (category), (message))
-#define ENGINE_LOG_WARN(category, message) \
+#define ENGINE_LOG_WARN(category, message)                                                                             \
     ::engine::core::log_message(::engine::core::LogLevel::Warn, (category), (message))
-#define ENGINE_LOG_ERROR(category, message) \
+#define ENGINE_LOG_ERROR(category, message)                                                                            \
     ::engine::core::log_message(::engine::core::LogLevel::Error, (category), (message))
 
 #define ENGINE_TRACE_CONCAT_IMPL(a, b) a##b

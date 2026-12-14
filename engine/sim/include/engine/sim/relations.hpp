@@ -6,10 +6,8 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
-#include <entt/entity/entity.hpp>
-
 #include <ankerl/unordered_dense.h>
-
+#include <entt/entity/entity.hpp>
 #include <vector>
 
 namespace engine::sim {

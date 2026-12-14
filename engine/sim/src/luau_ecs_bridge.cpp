@@ -35,19 +35,26 @@ void push_entity(lua_State* L, entt::entity e) noexcept {
 
 [[nodiscard]] usize field_kind_size(FieldKind k) noexcept {
     switch (k) {
-        case FieldKind::Bool: return 1;
-        case FieldKind::I32:
-        case FieldKind::U32:
-        case FieldKind::F32: return 4;
-        case FieldKind::I64:
-        case FieldKind::U64:
-        case FieldKind::F64:
-        case FieldKind::StrId:
-        case FieldKind::TextId: return 8;
-        case FieldKind::Entity: return sizeof(entt::entity);
-        case FieldKind::Vec3: return sizeof(Vec3);
-        case FieldKind::Quat: return sizeof(Quat);
-        case FieldKind::Bytes: return 8;
+    case FieldKind::Bool:
+        return 1;
+    case FieldKind::I32:
+    case FieldKind::U32:
+    case FieldKind::F32:
+        return 4;
+    case FieldKind::I64:
+    case FieldKind::U64:
+    case FieldKind::F64:
+    case FieldKind::StrId:
+    case FieldKind::TextId:
+        return 8;
+    case FieldKind::Entity:
+        return sizeof(entt::entity);
+    case FieldKind::Vec3:
+        return sizeof(Vec3);
+    case FieldKind::Quat:
+        return sizeof(Quat);
+    case FieldKind::Bytes:
+        return 8;
     }
     return 8;
 }
@@ -181,51 +188,52 @@ int ecs_set_component(lua_State* L) {
         if (!lua_isnil(L, -1)) {
             byte* dst = raw + f.offset;
             switch (f.kind) {
-                case FieldKind::Bool: {
-                    const u8 v = lua_toboolean(L, -1) != 0 ? 1u : 0u;
-                    std::memcpy(dst, &v, 1);
-                    break;
+            case FieldKind::Bool: {
+                const u8 v = lua_toboolean(L, -1) != 0 ? 1u : 0u;
+                std::memcpy(dst, &v, 1);
+                break;
+            }
+            case FieldKind::I32: {
+                const i32 v = static_cast<i32>(lua_tonumber(L, -1));
+                std::memcpy(dst, &v, sizeof(v));
+                break;
+            }
+            case FieldKind::I64: {
+                const i64 v = static_cast<i64>(lua_tonumber(L, -1));
+                std::memcpy(dst, &v, sizeof(v));
+                break;
+            }
+            case FieldKind::U32: {
+                const u32 v = static_cast<u32>(lua_tonumber(L, -1));
+                std::memcpy(dst, &v, sizeof(v));
+                break;
+            }
+            case FieldKind::U64:
+            case FieldKind::StrId:
+            case FieldKind::TextId: {
+                const u64 v = static_cast<u64>(lua_tonumber(L, -1));
+                std::memcpy(dst, &v, sizeof(v));
+                break;
+            }
+            case FieldKind::F32: {
+                const f32 v = static_cast<f32>(lua_tonumber(L, -1));
+                std::memcpy(dst, &v, sizeof(v));
+                break;
+            }
+            case FieldKind::F64: {
+                const f64 v = lua_tonumber(L, -1);
+                std::memcpy(dst, &v, sizeof(v));
+                break;
+            }
+            case FieldKind::Vec3: {
+                if (const float* v = lua_tovector(L, -1)) {
+                    const Vec3 vec{v[0], v[1], v[2]};
+                    std::memcpy(dst, &vec, sizeof(vec));
                 }
-                case FieldKind::I32: {
-                    const i32 v = static_cast<i32>(lua_tonumber(L, -1));
-                    std::memcpy(dst, &v, sizeof(v));
-                    break;
-                }
-                case FieldKind::I64: {
-                    const i64 v = static_cast<i64>(lua_tonumber(L, -1));
-                    std::memcpy(dst, &v, sizeof(v));
-                    break;
-                }
-                case FieldKind::U32: {
-                    const u32 v = static_cast<u32>(lua_tonumber(L, -1));
-                    std::memcpy(dst, &v, sizeof(v));
-                    break;
-                }
-                case FieldKind::U64:
-                case FieldKind::StrId:
-                case FieldKind::TextId: {
-                    const u64 v = static_cast<u64>(lua_tonumber(L, -1));
-                    std::memcpy(dst, &v, sizeof(v));
-                    break;
-                }
-                case FieldKind::F32: {
-                    const f32 v = static_cast<f32>(lua_tonumber(L, -1));
-                    std::memcpy(dst, &v, sizeof(v));
-                    break;
-                }
-                case FieldKind::F64: {
-                    const f64 v = lua_tonumber(L, -1);
-                    std::memcpy(dst, &v, sizeof(v));
-                    break;
-                }
-                case FieldKind::Vec3: {
-                    if (const float* v = lua_tovector(L, -1)) {
-                        const Vec3 vec{v[0], v[1], v[2]};
-                        std::memcpy(dst, &vec, sizeof(vec));
-                    }
-                    break;
-                }
-                default: break;
+                break;
+            }
+            default:
+                break;
             }
         }
         lua_pop(L, 1);
@@ -254,59 +262,59 @@ int ecs_get_component(lua_State* L) {
     for (const FieldDesc& f : schema->fields) {
         const byte* src = raw + f.offset;
         switch (f.kind) {
-            case FieldKind::Bool: {
-                u8 v = 0;
-                std::memcpy(&v, src, 1);
-                lua_pushboolean(L, v != 0 ? 1 : 0);
-                break;
-            }
-            case FieldKind::I32: {
-                i32 v = 0;
-                std::memcpy(&v, src, sizeof(v));
-                lua_pushnumber(L, static_cast<double>(v));
-                break;
-            }
-            case FieldKind::I64: {
-                i64 v = 0;
-                std::memcpy(&v, src, sizeof(v));
-                lua_pushnumber(L, static_cast<double>(v));
-                break;
-            }
-            case FieldKind::U32: {
-                u32 v = 0;
-                std::memcpy(&v, src, sizeof(v));
-                lua_pushnumber(L, static_cast<double>(v));
-                break;
-            }
-            case FieldKind::U64:
-            case FieldKind::StrId:
-            case FieldKind::TextId: {
-                u64 v = 0;
-                std::memcpy(&v, src, sizeof(v));
-                lua_pushnumber(L, static_cast<double>(v));
-                break;
-            }
-            case FieldKind::F32: {
-                f32 v = 0.0f;
-                std::memcpy(&v, src, sizeof(v));
-                lua_pushnumber(L, static_cast<double>(v));
-                break;
-            }
-            case FieldKind::F64: {
-                f64 v = 0.0;
-                std::memcpy(&v, src, sizeof(v));
-                lua_pushnumber(L, v);
-                break;
-            }
-            case FieldKind::Vec3: {
-                Vec3 v{};
-                std::memcpy(&v, src, sizeof(v));
-                lua_pushvector(L, v.x, v.y, v.z);
-                break;
-            }
-            default:
-                lua_pushnil(L);
-                break;
+        case FieldKind::Bool: {
+            u8 v = 0;
+            std::memcpy(&v, src, 1);
+            lua_pushboolean(L, v != 0 ? 1 : 0);
+            break;
+        }
+        case FieldKind::I32: {
+            i32 v = 0;
+            std::memcpy(&v, src, sizeof(v));
+            lua_pushnumber(L, static_cast<double>(v));
+            break;
+        }
+        case FieldKind::I64: {
+            i64 v = 0;
+            std::memcpy(&v, src, sizeof(v));
+            lua_pushnumber(L, static_cast<double>(v));
+            break;
+        }
+        case FieldKind::U32: {
+            u32 v = 0;
+            std::memcpy(&v, src, sizeof(v));
+            lua_pushnumber(L, static_cast<double>(v));
+            break;
+        }
+        case FieldKind::U64:
+        case FieldKind::StrId:
+        case FieldKind::TextId: {
+            u64 v = 0;
+            std::memcpy(&v, src, sizeof(v));
+            lua_pushnumber(L, static_cast<double>(v));
+            break;
+        }
+        case FieldKind::F32: {
+            f32 v = 0.0f;
+            std::memcpy(&v, src, sizeof(v));
+            lua_pushnumber(L, static_cast<double>(v));
+            break;
+        }
+        case FieldKind::F64: {
+            f64 v = 0.0;
+            std::memcpy(&v, src, sizeof(v));
+            lua_pushnumber(L, v);
+            break;
+        }
+        case FieldKind::Vec3: {
+            Vec3 v{};
+            std::memcpy(&v, src, sizeof(v));
+            lua_pushvector(L, v.x, v.y, v.z);
+            break;
+        }
+        default:
+            lua_pushnil(L);
+            break;
         }
         lua_setfield(L, -2, f.name.c_str());
     }
@@ -538,13 +546,14 @@ int systems_replace(lua_State* L) {
     const Str mod_id = host->current_mod_id;
     host->mods[mod_id].lua_fn_refs.push_back(fn_ref);
 
-    const bool ok = host->world.scheduler().replace_system(StrId{name}, [host, mod_id, fn_ref](entt::registry&, f64 dt) {
-        lua_getref(host->L, fn_ref);
-        lua_pushnumber(host->L, dt);
-        if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
-            lua_pop(host->L, 1);
-        }
-    });
+    const bool ok =
+        host->world.scheduler().replace_system(StrId{name}, [host, mod_id, fn_ref](entt::registry&, f64 dt) {
+            lua_getref(host->L, fn_ref);
+            lua_pushnumber(host->L, dt);
+            if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
+                lua_pop(host->L, 1);
+            }
+        });
     lua_pushboolean(L, ok ? 1 : 0);
     return 1;
 }

@@ -34,8 +34,7 @@ class ZStrView {
 public:
     constexpr ZStrView() noexcept = default;
 
-    template <usize N>
-    constexpr ZStrView(const c8 (&literal)[N]) noexcept : data_(literal), size_(N > 0 ? N - 1 : 0) {}
+    template <usize N> constexpr ZStrView(const c8 (&literal)[N]) noexcept : data_(literal), size_(N > 0 ? N - 1 : 0) {}
 
     constexpr ZStrView(cstr nul_terminated, usize length) noexcept
         : data_(nul_terminated ? nul_terminated : ""), size_(nul_terminated ? length : 0) {}
@@ -93,8 +92,7 @@ inline namespace literals {
 } // namespace literals
 
 // 3. Inline fixed-capacity UTF-8 string (zero heap allocation for short names/labels)
-template <usize Capacity>
-class SmallStr {
+template <usize Capacity> class SmallStr {
     static_assert(Capacity >= 1, "SmallStr capacity must hold at least 1 byte");
 
 public:
@@ -178,15 +176,13 @@ static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remai
 
 } // namespace engine::core
 
-template <>
-struct std::hash<engine::core::StrId> {
+template <> struct std::hash<engine::core::StrId> {
     [[nodiscard]] constexpr std::size_t operator()(engine::core::StrId id) const noexcept {
         return static_cast<std::size_t>(id.hash);
     }
 };
 
-template <>
-struct std::hash<engine::core::TextId> {
+template <> struct std::hash<engine::core::TextId> {
     [[nodiscard]] constexpr std::size_t operator()(engine::core::TextId id) const noexcept {
         return static_cast<std::size_t>(id.value);
     }

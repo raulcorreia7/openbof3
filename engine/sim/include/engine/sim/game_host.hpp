@@ -10,10 +10,9 @@
 #include <engine/sim/game_api_abi.h>
 #include <engine/sim/world.hpp>
 
+#include <cstring>
 #include <entt/locator/locator.hpp>
 #include <entt/meta/factory.hpp>
-
-#include <cstring>
 #include <type_traits>
 #include <vector>
 
@@ -103,7 +102,8 @@ inline void bind_game_meta_context(const EngineApi* api) noexcept {
 
 template <class GameT>
 [[nodiscard]] inline bool register_game_component(const EngineApi* api, StrId type_id, cstr name, SchemaDesc schema) {
-    static_assert(std::is_trivially_copyable_v<GameT>, "Game-owned hot-reloadable components must be trivially copyable PODs");
+    static_assert(std::is_trivially_copyable_v<GameT>,
+                  "Game-owned hot-reloadable components must be trivially copyable PODs");
     if (api == nullptr || api->register_component == nullptr || api->meta_ctx == nullptr) return false;
 
     schema.type_id = type_id;

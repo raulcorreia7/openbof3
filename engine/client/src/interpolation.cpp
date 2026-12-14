@@ -12,8 +12,8 @@ void capture_prev_transforms(entt::registry& registry) {
     }
 }
 
-InterpolatedTransform interpolate_transform(const sim::PrevTransform& prev, const sim::Transform& curr,
-                                            bool teleported, f32 alpha) noexcept {
+InterpolatedTransform interpolate_transform(const sim::PrevTransform& prev, const sim::Transform& curr, bool teleported,
+                                            f32 alpha) noexcept {
     if (teleported) {
         return InterpolatedTransform{curr.position, curr.rotation, curr.scale};
     }

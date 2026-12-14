@@ -1,9 +1,7 @@
+#include <engine/core/arena.hpp>
 #include <engine/core/strings.hpp>
 
-#include <engine/core/arena.hpp>
-
 #include <ankerl/unordered_dense.h>
-
 #include <mutex>
 #include <shared_mutex>
 

@@ -29,9 +29,7 @@ void test_two_stage_mod_loader_bridge_and_hot_reload() {
 
     // Register a baseline C++ rule on RulePipeline<LuauRuleContext>
     auto& damage_pipe = world.rules().get_or_create<LuauRuleContext>("damage_formula"_id);
-    damage_pipe.add_rule("cpp_base"_id, RuleStage::Resolve, 10, [](LuauRuleContext& ctx, bool&) {
-        ctx.value *= 2.0;
-    });
+    damage_pipe.add_rule("cpp_base"_id, RuleStage::Resolve, 10, [](LuauRuleContext& ctx, bool&) { ctx.value *= 2.0; });
 
     LuauHost luau{world};
 

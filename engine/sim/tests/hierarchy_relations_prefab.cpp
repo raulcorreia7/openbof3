@@ -87,7 +87,8 @@ void test_relations_and_auto_cleanup() {
           "destroyed sword target was not auto-cleared");
     check(rel.get_exclusive(hero, kEquippedIn, "left_hand"_id) == shield, "unrelated slot was clobbered");
     const auto remaining_targets = rel.get_multi(hero, kTargeting);
-    check(remaining_targets.size() == 1u && remaining_targets[0] == foe2, "destroyed multi target was not auto-cleared");
+    check(remaining_targets.size() == 1u && remaining_targets[0] == foe2,
+          "destroyed multi target was not auto-cleared");
 }
 
 void test_prefab_inheritance_and_override() {

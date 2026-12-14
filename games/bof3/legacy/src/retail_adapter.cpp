@@ -1,5 +1,4 @@
 #include <bof3/legacy/retail_adapter.hpp>
-
 #include <content/retail/area.hpp>
 #include <content/retail/cells.hpp>
 #include <content/retail/emi.hpp>
@@ -28,10 +27,8 @@ constexpr u64 kMode2DataOffset = 24;
 constexpr u64 kIsoSectorDataSize = 2048;
 
 [[nodiscard]] u32 read_le32(const byte* p) noexcept {
-    return static_cast<u32>(std::to_integer<u8>(p[0])) |
-           (static_cast<u32>(std::to_integer<u8>(p[1])) << 8u) |
-           (static_cast<u32>(std::to_integer<u8>(p[2])) << 16u) |
-           (static_cast<u32>(std::to_integer<u8>(p[3])) << 24u);
+    return static_cast<u32>(std::to_integer<u8>(p[0])) | (static_cast<u32>(std::to_integer<u8>(p[1])) << 8u) |
+           (static_cast<u32>(std::to_integer<u8>(p[2])) << 16u) | (static_cast<u32>(std::to_integer<u8>(p[3])) << 24u);
 }
 
 [[nodiscard]] Str to_lower(StrView s) {
@@ -52,7 +49,8 @@ constexpr u64 kIsoSectorDataSize = 2048;
 
 void walk_iso_directory(std::ifstream& in, u32 dir_lba, u32 dir_size, const Str& prefix,
                         std::vector<DiscFileEntry>& out) {
-    const u32 sector_count = static_cast<u32>((static_cast<u64>(dir_size) + kIsoSectorDataSize - 1u) / kIsoSectorDataSize);
+    const u32 sector_count =
+        static_cast<u32>((static_cast<u64>(dir_size) + kIsoSectorDataSize - 1u) / kIsoSectorDataSize);
     std::vector<byte> buf(static_cast<usize>(sector_count) * kIsoSectorDataSize);
     for (u32 s = 0; s < sector_count; ++s) {
         if (!read_iso_sector(in, dir_lba + s, buf.data() + static_cast<usize>(s) * kIsoSectorDataSize)) {
@@ -212,9 +210,8 @@ Expected<std::vector<byte>, Str> DiscCueReader::read_file(StrView normalized_pat
 void DiscCueReader::read_file_async(StrView normalized_path, engine::core::JobSystem& jobs,
                                     std::function<void(Expected<std::vector<byte>, Str>)> on_done) const {
     Str path_copy(normalized_path);
-    jobs.submit_async([this, path_copy = std::move(path_copy), cb = std::move(on_done)](u32) {
-        cb(read_file(path_copy));
-    });
+    jobs.submit_async(
+        [this, path_copy = std::move(path_copy), cb = std::move(on_done)](u32) { cb(read_file(path_copy)); });
 }
 
 void register_retail_format_adapters(engine::core::FormatAdapterRegistry& registry) {
@@ -323,9 +320,8 @@ void register_retail_format_adapters(engine::core::FormatAdapterRegistry& regist
     });
 }
 
-Expected<CookedAreaSummary, Str>
-stream_and_cook_area_async(const DiscCueReader& disc, StrView emi_path, engine::core::JobSystem& jobs,
-                           StrView cache_dir) {
+Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscCueReader& disc, StrView emi_path,
+                                                            engine::core::JobSystem& jobs, StrView cache_dir) {
     // Check disk cache first if configured
     std::filesystem::path cache_file;
     if (!cache_dir.empty()) {
@@ -350,9 +346,7 @@ stream_and_cook_area_async(const DiscCueReader& disc, StrView emi_path, engine::
 
     std::promise<Expected<std::vector<byte>, Str>> prom;
     auto fut = prom.get_future();
-    disc.read_file_async(emi_path, jobs, [&](Expected<std::vector<byte>, Str> res) {
-        prom.set_value(std::move(res));
-    });
+    disc.read_file_async(emi_path, jobs, [&](Expected<std::vector<byte>, Str> res) { prom.set_value(std::move(res)); });
 
     auto raw_emi = fut.get();
     if (!raw_emi) return std::unexpected(raw_emi.error());

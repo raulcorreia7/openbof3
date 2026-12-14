@@ -2,11 +2,10 @@
 
 #include <engine/sim/luau_host.hpp>
 
+#include <atomic>
 #include <lua.h>
 #include <luacode.h>
 #include <lualib.h>
-
-#include <atomic>
 #include <unordered_map>
 #include <vector>
 

@@ -35,9 +35,9 @@ inline constexpr StrId kFormatBof3Sep = "bof3.sep"_id;
 inline constexpr StrId kFormatBof3Xa = "bof3.xa"_id;
 
 struct DiscFileEntry {
-    Str path;       // normalized lowercase path, e.g. "bin/area001.emi"
-    u32 lba = 0;    // ISO-9660 starting sector
-    u32 size = 0;   // byte size
+    Str path;     // normalized lowercase path, e.g. "bin/area001.emi"
+    u32 lba = 0;  // ISO-9660 starting sector
+    u32 size = 0; // byte size
 };
 
 // Direct concrete read-only PS1 MODE2/2352 .cue/.bin ISO-9660 reader.
@@ -83,9 +83,9 @@ void register_retail_format_adapters(engine::core::FormatAdapterRegistry& regist
 
 // Streams a retail area .EMI asynchronously from a read-only DiscCueReader on JobSystem worker threads,
 // decodes its EMI entries + AreaMap, and caches neutral metadata to `cache_dir` when non-empty.
-[[nodiscard]] Expected<CookedAreaSummary, Str>
-stream_and_cook_area_async(const DiscCueReader& disc, StrView emi_path, engine::core::JobSystem& jobs,
-                           StrView cache_dir = {});
+[[nodiscard]] Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscCueReader& disc, StrView emi_path,
+                                                                          engine::core::JobSystem& jobs,
+                                                                          StrView cache_dir = {});
 
 // Builds an AudioSynthNode C-ABI custom synth hook for SPU ADPCM/voice playback.
 [[nodiscard]] AudioSynthNode make_spu_synth_node(SpuSynthState* state) noexcept;

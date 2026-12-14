@@ -13,8 +13,6 @@
 #include <engine/sim/world.hpp>
 #include <foundation/host/directory_mount.hpp>
 
-#include <toml++/toml.hpp>
-
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +22,7 @@
 #include <new>
 #include <sstream>
 #include <string>
+#include <toml++/toml.hpp>
 #include <vector>
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
@@ -78,7 +77,7 @@ struct HostOptions {
 
 bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry) {
     using namespace engine::core;
-    const StrId required[] = {kFormatPng, kFormatQoi, kFormatKtx2, kFormatGltf,
+    const StrId required[] = {kFormatPng,   kFormatQoi,  kFormatKtx2, kFormatGltf,
                               kFormatMpeg1, kFormatToml, kFormatJson, kFormatCsv};
     for (StrId fmt : required) {
         if (!registry.has_adapter(fmt)) {
@@ -89,36 +88,31 @@ bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry) {
 
     // Exercise TOML, JSON, CSV, QOI, and glTF 2.0 decoders through FormatAdapterRegistry
     const Str sample_toml = "title = \"sandbox\"\nversion = 1\n";
-    auto toml_res = registry.decode(
-        kFormatToml, ByteSpan{reinterpret_cast<const byte*>(sample_toml.data()), sample_toml.size()});
+    auto toml_res =
+        registry.decode(kFormatToml, ByteSpan{reinterpret_cast<const byte*>(sample_toml.data()), sample_toml.size()});
     if (!toml_res) return false;
 
     const Str sample_json = "{\"ok\":true}";
-    auto json_res = registry.decode(
-        kFormatJson, ByteSpan{reinterpret_cast<const byte*>(sample_json.data()), sample_json.size()});
+    auto json_res =
+        registry.decode(kFormatJson, ByteSpan{reinterpret_cast<const byte*>(sample_json.data()), sample_json.size()});
     if (!json_res) return false;
 
     const Str sample_csv = "id,value\nrover,42\n";
-    auto csv_res = registry.decode(
-        kFormatCsv, ByteSpan{reinterpret_cast<const byte*>(sample_csv.data()), sample_csv.size()});
+    auto csv_res =
+        registry.decode(kFormatCsv, ByteSpan{reinterpret_cast<const byte*>(sample_csv.data()), sample_csv.size()});
     if (!csv_res) return false;
 
     // Minimal 1x1 RGBA QOI image (14-byte header + 5-byte RGBA pixel + 8-byte end marker)
     const u8 qoi_bytes[] = {
-        'q', 'o', 'i', 'f',
-        0, 0, 0, 1,
-        0, 0, 0, 1,
-        4, 0,
-        0xFF, 0x10, 0x20, 0x30, 0xFF,
-        0, 0, 0, 0, 0, 0, 0, 1,
+        'q', 'o', 'i', 'f', 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0xFF, 0x10, 0x20, 0x30, 0xFF, 0, 0, 0, 0, 0, 0, 0, 1,
     };
     auto qoi_res = registry.decode(kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(qoi_bytes), sizeof(qoi_bytes)});
     if (!qoi_res) return false;
 
     // Minimal valid glTF 2.0 JSON
     const Str sample_gltf = R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"name":"root"}]})";
-    auto gltf_res = registry.decode(
-        kFormatGltf, ByteSpan{reinterpret_cast<const byte*>(sample_gltf.data()), sample_gltf.size()});
+    auto gltf_res =
+        registry.decode(kFormatGltf, ByteSpan{reinterpret_cast<const byte*>(sample_gltf.data()), sample_gltf.size()});
     return static_cast<bool>(gltf_res);
 }
 
@@ -283,15 +277,11 @@ int main(int argc, char** argv) {
 
     const auto* final_body = physics.character(body_id);
     std::cout << "headless_telemetry"
-              << " pack_id=" << pack_id
-              << " pack_type=" << pack_kind
-              << " ticks=" << opts.ticks
-              << " prototypes=" << luau.prototypes().total_count()
-              << " physics_hash=" << physics.state_hash()
+              << " pack_id=" << pack_id << " pack_type=" << pack_kind << " ticks=" << opts.ticks
+              << " prototypes=" << luau.prototypes().total_count() << " physics_hash=" << physics.state_hash()
               << " body_y=" << (final_body ? final_body->position.y : 0.0f)
               << " rhi_backend=" << static_cast<u32>(engine::rhi::Device::backend())
-              << " steady_state_allocs=" << steady_allocs
-              << '\n';
+              << " steady_state_allocs=" << steady_allocs << '\n';
 
     if (opts.verify_zero_alloc && steady_allocs != 0) {
         std::cerr << "headless: ZeroFrameAllocations FAILED (steady_state_allocs=" << steady_allocs << ")\n";

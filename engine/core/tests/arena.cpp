@@ -19,7 +19,8 @@ void test_linear_arena_and_scope() {
     alignas(64) std::array<byte, 4096> storage{};
     LinearArena arena{MutByteSpan{storage}};
 
-    check(arena.used() == 0 && arena.capacity() == 4096 && arena.remaining() == 4096, "initial LinearArena state wrong");
+    check(arena.used() == 0 && arena.capacity() == 4096 && arena.remaining() == 4096,
+          "initial LinearArena state wrong");
 
     u32* first = arena.alloc<u32>(4);
     check(first != nullptr, "LinearArena alloc<u32> failed");

@@ -19,9 +19,8 @@ void test_adapter_registration_and_spu_hook() {
     register_retail_format_adapters(registry);
 
     const StrId expected[] = {
-        kFormatBof3Emi,    kFormatBof3AreaMap, kFormatBof3Cells, kFormatBof3Texture,
-        kFormatBof3Sprite, kFormatBof3Table,   kFormatBof3Text,  kFormatBof3Script,
-        kFormatBof3Vab,    kFormatBof3Sep,     kFormatBof3Xa,
+        kFormatBof3Emi,  kFormatBof3AreaMap, kFormatBof3Cells, kFormatBof3Texture, kFormatBof3Sprite, kFormatBof3Table,
+        kFormatBof3Text, kFormatBof3Script,  kFormatBof3Vab,   kFormatBof3Sep,     kFormatBof3Xa,
     };
     for (StrId fmt : expected) {
         check(registry.has_adapter(fmt), "missing registered retail format adapter");
@@ -68,10 +67,8 @@ void test_async_retail_disc_streaming() {
         if (res && res->has_area_map && res->map_width > 0 && res->map_height > 0 && res->tile_count > 0) {
             if (first_area_path.empty()) first_area_path = entry.path;
             ++cooked_areas;
-            std::cout << "[games_bof3_legacy] streamed " << res->emi_path
-                      << " entries=" << res->emi_entry_count
-                      << " map=" << res->map_width << "x" << res->map_height
-                      << " tiles=" << res->tile_count
+            std::cout << "[games_bof3_legacy] streamed " << res->emi_path << " entries=" << res->emi_entry_count
+                      << " map=" << res->map_width << "x" << res->map_height << " tiles=" << res->tile_count
                       << " cells=" << res->cell_count << '\n';
             if (cooked_areas >= 3) break;
         }

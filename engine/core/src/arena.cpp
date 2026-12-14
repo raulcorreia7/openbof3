@@ -1,8 +1,8 @@
-#include <algorithm>
 #include <engine/core/arena.hpp>
 
 #include "arena_vm.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include <utility>
@@ -57,14 +57,10 @@ VirtualArena::~VirtualArena() noexcept {
 }
 
 VirtualArena::VirtualArena(VirtualArena&& other) noexcept
-    : base_(std::exchange(other.base_, nullptr)),
-      reserved_(std::exchange(other.reserved_, 0)),
-      committed_(std::exchange(other.committed_, 0)),
-      commit_granularity_(other.commit_granularity_),
-      offset_(std::exchange(other.offset_, 0)),
-      high_water_(std::exchange(other.high_water_, 0)),
-      debug_name_(other.debug_name_),
-      tag_(other.tag_) {}
+    : base_(std::exchange(other.base_, nullptr)), reserved_(std::exchange(other.reserved_, 0)),
+      committed_(std::exchange(other.committed_, 0)), commit_granularity_(other.commit_granularity_),
+      offset_(std::exchange(other.offset_, 0)), high_water_(std::exchange(other.high_water_, 0)),
+      debug_name_(other.debug_name_), tag_(other.tag_) {}
 
 VirtualArena& VirtualArena::operator=(VirtualArena&& other) noexcept {
     if (this == &other) return *this;

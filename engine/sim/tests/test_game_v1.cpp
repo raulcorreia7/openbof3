@@ -49,7 +49,8 @@ bool game_on_load_v1(const EngineApi* api, bool is_reload) {
     if (!is_reload) {
         for (i64 i = 0; i < 500; ++i) {
             const entt::entity e = reg.create();
-            reg.emplace<Transform>(e, Transform{Vec3{static_cast<f32>(i), static_cast<f32>(i * 2), static_cast<f32>(i * 3)}});
+            reg.emplace<Transform>(
+                e, Transform{Vec3{static_cast<f32>(i), static_cast<f32>(i * 2), static_cast<f32>(i * 3)}});
             reg.emplace<TestStats>(e, TestStats{100 + i, 50 + i});
         }
     }
@@ -62,11 +63,7 @@ void game_on_unload_v1(const EngineApi*, bool) {}
 void game_on_tick_v1(const EngineApi*, f64) {}
 
 const GameApi kGameApi{
-    ENGINE_GAME_API_VERSION,
-    static_cast<u32>(sizeof(GameApi)),
-    "test_game_v1",
-    &game_on_load_v1,
-    &game_on_unload_v1,
+    ENGINE_GAME_API_VERSION, static_cast<u32>(sizeof(GameApi)), "test_game_v1", &game_on_load_v1, &game_on_unload_v1,
     &game_on_tick_v1,
 };
 

@@ -1,6 +1,5 @@
-#include <engine/rhi/rhi.hpp>
-
 #include <engine/core/arena.hpp>
+#include <engine/rhi/rhi.hpp>
 
 #include <unordered_map>
 
@@ -164,8 +163,8 @@ CommandListHandle Device::begin_command_list() {
 void Device::cmd_barrier(CommandListHandle cmd, const Barrier& barrier) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
-    if (auto* tex =
-            impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{barrier.texture.index, barrier.texture.generation})) {
+    if (auto* tex = impl_->textures.get(
+            core::PoolArena<TextureRecord>::HandleType{barrier.texture.index, barrier.texture.generation})) {
         tex->state = barrier.after;
     }
     ++cl->stats.barrier_count;
@@ -186,7 +185,8 @@ void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->bound_pipeline = pso;
-    if (const auto* rec = impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation})) {
+    if (const auto* rec =
+            impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation})) {
         fnv_mix_u64(cl->stats.frame_hash, rec->cache_key);
     }
 }

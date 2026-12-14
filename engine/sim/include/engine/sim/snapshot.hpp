@@ -9,7 +9,6 @@
 #include <engine/sim/reflection.hpp>
 
 #include <entt/entity/registry.hpp>
-
 #include <unordered_map>
 #include <vector>
 
@@ -25,9 +24,7 @@ class SimWorld;
 struct ModSaveStore {
     std::unordered_map<Str, std::vector<byte>> blobs;
 
-    void set(StrView mod_id, ByteSpan data) {
-        blobs[Str(mod_id)].assign(data.begin(), data.end());
-    }
+    void set(StrView mod_id, ByteSpan data) { blobs[Str(mod_id)].assign(data.begin(), data.end()); }
 
     [[nodiscard]] Opt<ByteSpan> get(StrView mod_id) const noexcept {
         const auto it = blobs.find(Str(mod_id));

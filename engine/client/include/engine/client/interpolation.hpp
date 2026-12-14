@@ -7,7 +7,6 @@
 #include <engine/sim/components.hpp>
 
 #include <entt/entity/registry.hpp>
-
 #include <utility>
 #include <vector>
 

@@ -1,11 +1,10 @@
-#include <algorithm>
 #include <engine/core/vfs.hpp>
 
-#include <zstd.h>
-
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <utility>
+#include <zstd.h>
 
 namespace engine::core {
 
@@ -83,8 +82,7 @@ Expected<std::vector<byte>, ZstdError> zstd_decompress(ByteSpan input, usize max
     return out;
 }
 
-AsyncVfs::AsyncVfs(JobSystem& jobs, foundation::io::vfs initial_vfs)
-    : jobs_(jobs), vfs_(std::move(initial_vfs)) {}
+AsyncVfs::AsyncVfs(JobSystem& jobs, foundation::io::vfs initial_vfs) : jobs_(jobs), vfs_(std::move(initial_vfs)) {}
 
 AsyncVfs::~AsyncVfs() {
     wait_all();
@@ -145,43 +143,43 @@ void AsyncVfs::read_async(StrView path, ReadCallback on_complete) {
         ++in_flight_;
     }
 
-    jobs_.submit_async([this, snap = std::move(snap), owned_path = std::move(owned_path),
-                        cb = std::move(on_complete)](u32) mutable {
-        struct FlightGuard {
-            AsyncVfs* owner;
-            ~FlightGuard() noexcept { owner->finish_job(); }
-        } guard{this};
+    jobs_.submit_async(
+        [this, snap = std::move(snap), owned_path = std::move(owned_path), cb = std::move(on_complete)](u32) mutable {
+            struct FlightGuard {
+                AsyncVfs* owner;
+                ~FlightGuard() noexcept { owner->finish_job(); }
+            } guard{this};
 
-        auto opened = snap.open(owned_path);
-        if (!opened) {
-            if (cb) cb(std::unexpected(opened.error()));
-            return;
-        }
-
-        const u64 file_size = (*opened)->size();
-        if (file_size > static_cast<u64>(std::numeric_limits<usize>::max())) {
-            if (cb) cb(std::unexpected(foundation::io::vfs_error::too_large));
-            return;
-        }
-
-        std::vector<byte> buffer(static_cast<usize>(file_size));
-        u64 offset = 0;
-        while (offset < file_size) {
-            const auto remaining = static_cast<usize>(file_size - offset);
-            auto read_res = (*opened)->read_at(offset, MutByteSpan{buffer.data() + offset, remaining});
-            if (!read_res) {
-                if (cb) cb(std::unexpected(foundation::io::vfs_error::io));
+            auto opened = snap.open(owned_path);
+            if (!opened) {
+                if (cb) cb(std::unexpected(opened.error()));
                 return;
             }
-            if (*read_res == 0) {
-                if (cb) cb(std::unexpected(foundation::io::vfs_error::io));
+
+            const u64 file_size = (*opened)->size();
+            if (file_size > static_cast<u64>(std::numeric_limits<usize>::max())) {
+                if (cb) cb(std::unexpected(foundation::io::vfs_error::too_large));
                 return;
             }
-            offset += *read_res;
-        }
 
-        if (cb) cb(std::move(buffer));
-    });
+            std::vector<byte> buffer(static_cast<usize>(file_size));
+            u64 offset = 0;
+            while (offset < file_size) {
+                const auto remaining = static_cast<usize>(file_size - offset);
+                auto read_res = (*opened)->read_at(offset, MutByteSpan{buffer.data() + offset, remaining});
+                if (!read_res) {
+                    if (cb) cb(std::unexpected(foundation::io::vfs_error::io));
+                    return;
+                }
+                if (*read_res == 0) {
+                    if (cb) cb(std::unexpected(foundation::io::vfs_error::io));
+                    return;
+                }
+                offset += *read_res;
+            }
+
+            if (cb) cb(std::move(buffer));
+        });
 }
 
 void AsyncVfs::stream_async(StrView path, usize chunk_bytes, ChunkCallback on_chunk, DoneCallback on_done) {

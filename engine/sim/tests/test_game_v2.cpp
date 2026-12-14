@@ -43,11 +43,7 @@ void game_on_unload_v2(const EngineApi*, bool) {}
 void game_on_tick_v2(const EngineApi*, f64) {}
 
 const GameApi kGameApiV2{
-    ENGINE_GAME_API_VERSION,
-    static_cast<u32>(sizeof(GameApi)),
-    "test_game_v2",
-    &game_on_load_v2,
-    &game_on_unload_v2,
+    ENGINE_GAME_API_VERSION, static_cast<u32>(sizeof(GameApi)), "test_game_v2", &game_on_load_v2, &game_on_unload_v2,
     &game_on_tick_v2,
 };
 

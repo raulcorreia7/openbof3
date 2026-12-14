@@ -1,11 +1,10 @@
 #include <openbof3/sdk/pack.hpp>
 
-#include <toml++/toml.hpp>
-
 #include <algorithm>
 #include <charconv>
 #include <set>
 #include <sstream>
+#include <toml++/toml.hpp>
 #include <unordered_map>
 
 namespace openbof3::sdk {
@@ -134,11 +133,16 @@ parse_dependencies(const toml::table& root, const toml::table& section) {
 
 [[nodiscard]] PackProblemKind map_package_problem_kind(foundation::io::package_problem::kind k) noexcept {
     switch (k) {
-        case foundation::io::package_problem::kind::duplicate_id: return PackProblemKind::DuplicateId;
-        case foundation::io::package_problem::kind::missing_dependency: return PackProblemKind::MissingDependency;
-        case foundation::io::package_problem::kind::version_too_old: return PackProblemKind::VersionTooOld;
-        case foundation::io::package_problem::kind::conflict: return PackProblemKind::Conflict;
-        case foundation::io::package_problem::kind::cycle: return PackProblemKind::Cycle;
+    case foundation::io::package_problem::kind::duplicate_id:
+        return PackProblemKind::DuplicateId;
+    case foundation::io::package_problem::kind::missing_dependency:
+        return PackProblemKind::MissingDependency;
+    case foundation::io::package_problem::kind::version_too_old:
+        return PackProblemKind::VersionTooOld;
+    case foundation::io::package_problem::kind::conflict:
+        return PackProblemKind::Conflict;
+    case foundation::io::package_problem::kind::cycle:
+        return PackProblemKind::Cycle;
     }
     return PackProblemKind::Conflict;
 }
@@ -214,8 +218,8 @@ Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text) {
     return manifest;
 }
 
-Expected<PackPlan, PackProblem>
-resolve_pack_load_order(Span<const PackManifest> packs, foundation::io::version current_sdk_version) {
+Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest> packs,
+                                                        foundation::io::version current_sdk_version) {
     // 1. Validate SDK API compatibility for all packs before planning.
     for (const PackManifest& pack : packs) {
         const bool major_mismatch = pack.sdk_api_version.major != current_sdk_version.major;

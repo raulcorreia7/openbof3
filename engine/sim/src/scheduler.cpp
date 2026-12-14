@@ -1,6 +1,6 @@
-#include <algorithm>
 #include <engine/sim/scheduler.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace engine::sim {
@@ -73,9 +73,7 @@ bool PhaseScheduler::wrap_system(StrId id, WrapSystemFn wrapper) {
     if (!wrapper) return false;
     if (SystemEntry* entry = find_system(id)) {
         SystemFn prev = std::move(entry->fn);
-        entry->fn = [w = std::move(wrapper), next = std::move(prev)](entt::registry& reg, f64 dt) {
-            w(reg, dt, next);
-        };
+        entry->fn = [w = std::move(wrapper), next = std::move(prev)](entt::registry& reg, f64 dt) { w(reg, dt, next); };
         return true;
     }
     return false;

@@ -1,18 +1,16 @@
-#include <algorithm>
 #include <engine/sim/relations.hpp>
 
+#include <algorithm>
 
 namespace engine::sim {
 
 namespace {
 
-template <class Vec, class T>
-void erase_value(Vec& vec, const T& val) {
+template <class Vec, class T> void erase_value(Vec& vec, const T& val) {
     vec.erase(std::remove(vec.begin(), vec.end(), val), vec.end());
 }
 
-template <class Vec, class T>
-void push_unique(Vec& vec, const T& val) {
+template <class Vec, class T> void push_unique(Vec& vec, const T& val) {
     if (std::find(vec.begin(), vec.end(), val) == vec.end()) {
         vec.push_back(val);
     }

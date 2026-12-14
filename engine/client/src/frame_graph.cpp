@@ -1,6 +1,6 @@
-#include <algorithm>
 #include <engine/client/frame_graph.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <queue>
 
@@ -223,15 +223,12 @@ Vec3 agx_tonemap(Vec3 hdr_rgb) noexcept {
 }
 
 void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
-    const FGResourceHandle hdr_color =
-        fg.create_texture(rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA16Float,
-                                           "hdr_color"});
-    const FGResourceHandle scene_depth =
-        fg.create_texture(rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::D32Float,
-                                           "scene_depth"});
-    const FGResourceHandle ldr_capture =
-        fg.create_texture(rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA8Unorm,
-                                           "ldr_capture"});
+    const FGResourceHandle hdr_color = fg.create_texture(
+        rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA16Float, "hdr_color"});
+    const FGResourceHandle scene_depth = fg.create_texture(
+        rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::D32Float, "scene_depth"});
+    const FGResourceHandle ldr_capture = fg.create_texture(
+        rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA8Unorm, "ldr_capture"});
 
     // Pass 1: 3D Terrain Mesh Pass
     fg.add_pass(FGPassDesc{
@@ -239,7 +236,8 @@ void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
         {{hdr_color, FGAccess::Write}, {scene_depth, FGAccess::Write}},
         false,
         [meshes = scene.terrain_meshes](rhi::Device& dev, rhi::CommandListHandle cmd) {
-            dev.cmd_begin_pass(cmd, rhi::RenderPassDesc{"hd2d_terrain_3d", {}, {}, true, Vec4{0.02f, 0.03f, 0.05f, 1.0f}});
+            dev.cmd_begin_pass(cmd,
+                               rhi::RenderPassDesc{"hd2d_terrain_3d", {}, {}, true, Vec4{0.02f, 0.03f, 0.05f, 1.0f}});
             for (const MeshInstance& m : meshes) {
                 if (m.pipeline.valid()) dev.cmd_bind_pipeline(cmd, m.pipeline);
                 dev.cmd_draw(cmd, m.vertex_count, 1);
@@ -250,14 +248,16 @@ void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
 
     // Pass 2: Depth-Sorted HD-2D Billboard Sprites
     auto sorted_sprites = scene.billboard_sprites;
-    std::ranges::stable_sort(sorted_sprites,
-                     [](const SpriteInstance& a, const SpriteInstance& b) { return a.camera_depth > b.camera_depth; });
+    std::ranges::stable_sort(sorted_sprites, [](const SpriteInstance& a, const SpriteInstance& b) {
+        return a.camera_depth > b.camera_depth;
+    });
 
     fg.add_pass(FGPassDesc{
         "hd2d_billboard_sprites",
         {{hdr_color, FGAccess::ReadWrite}, {scene_depth, FGAccess::Read}},
         false,
-        [sprites = std::move(sorted_sprites), pso = scene.sprite_pipeline](rhi::Device& dev, rhi::CommandListHandle cmd) {
+        [sprites = std::move(sorted_sprites), pso = scene.sprite_pipeline](rhi::Device& dev,
+                                                                           rhi::CommandListHandle cmd) {
             dev.cmd_begin_pass(cmd, rhi::RenderPassDesc{"hd2d_billboard_sprites", {}, {}, false, Vec4{0.0f}});
             if (pso.valid()) dev.cmd_bind_pipeline(cmd, pso);
             if (!sprites.empty()) {

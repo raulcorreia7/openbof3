@@ -39,11 +39,16 @@ std::atomic<TraceEndHook> g_trace_end{nullptr};
 
 [[nodiscard]] cstr level_name(LogLevel level) noexcept {
     switch (level) {
-        case LogLevel::Trace: return "TRACE";
-        case LogLevel::Debug: return "DEBUG";
-        case LogLevel::Info: return "INFO";
-        case LogLevel::Warn: return "WARN";
-        case LogLevel::Error: return "ERROR";
+    case LogLevel::Trace:
+        return "TRACE";
+    case LogLevel::Debug:
+        return "DEBUG";
+    case LogLevel::Info:
+        return "INFO";
+    case LogLevel::Warn:
+        return "WARN";
+    case LogLevel::Error:
+        return "ERROR";
     }
     return "INFO";
 }
@@ -190,8 +195,7 @@ struct JobSystem::Impl {
                        pending_pinned[worker_idx].load(std::memory_order_acquire) > 0 ||
                        stopping.load(std::memory_order_acquire);
             });
-            if (stopping.load(std::memory_order_acquire) &&
-                pending_chunks.load(std::memory_order_acquire) == 0 &&
+            if (stopping.load(std::memory_order_acquire) && pending_chunks.load(std::memory_order_acquire) == 0 &&
                 pending_pinned[worker_idx].load(std::memory_order_acquire) == 0) {
                 break;
             }

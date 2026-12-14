@@ -8,10 +8,9 @@
 #include <engine/core/types.hpp>
 #include <engine/sim/events.hpp>
 
+#include <array>
 #include <entt/entity/organizer.hpp>
 #include <entt/entity/registry.hpp>
-
-#include <array>
 #include <functional>
 #include <vector>
 

@@ -7,7 +7,6 @@
 #include <engine/core/vfs.hpp>
 
 #include <ankerl/unordered_dense.h>
-
 #include <atomic>
 #include <condition_variable>
 #include <functional>

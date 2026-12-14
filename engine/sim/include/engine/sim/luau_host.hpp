@@ -8,7 +8,6 @@
 #include <engine/sim/world.hpp>
 
 #include <ankerl/unordered_dense.h>
-
 #include <memory>
 #include <unordered_map>
 #include <vector>

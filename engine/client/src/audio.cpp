@@ -116,35 +116,35 @@ void AudioEngine::drain_commands_rt() noexcept {
     AudioCommand cmd{};
     while (cmd_ring_.pop(cmd)) {
         switch (cmd.kind) {
-            case CmdKind::PlayVoice: {
-                for (Voice& v : voices_) {
-                    if (!v.active) {
-                        v.active = true;
-                        v.looping = cmd.looping;
-                        v.clip = cmd.clip;
-                        v.frame_cursor = 0;
-                        v.pos = cmd.pos;
-                        v.gain = cmd.gain;
-                        break;
-                    }
+        case CmdKind::PlayVoice: {
+            for (Voice& v : voices_) {
+                if (!v.active) {
+                    v.active = true;
+                    v.looping = cmd.looping;
+                    v.clip = cmd.clip;
+                    v.frame_cursor = 0;
+                    v.pos = cmd.pos;
+                    v.gain = cmd.gain;
+                    break;
                 }
-                break;
             }
-            case CmdKind::SetListener: {
-                listener_pos_ = cmd.pos;
-                listener_right_ = cmd.right;
-                break;
-            }
-            case CmdKind::AttachSynth: {
-                active_synth_ = cmd.synth;
-                has_synth_ = true;
-                break;
-            }
-            case CmdKind::DetachSynth: {
-                has_synth_ = false;
-                active_synth_ = AudioSynthNode{};
-                break;
-            }
+            break;
+        }
+        case CmdKind::SetListener: {
+            listener_pos_ = cmd.pos;
+            listener_right_ = cmd.right;
+            break;
+        }
+        case CmdKind::AttachSynth: {
+            active_synth_ = cmd.synth;
+            has_synth_ = true;
+            break;
+        }
+        case CmdKind::DetachSynth: {
+            has_synth_ = false;
+            active_synth_ = AudioSynthNode{};
+            break;
+        }
         }
     }
 }
@@ -171,12 +171,11 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
         const Vec3 rel = v.pos - listener_pos_;
         const f32 dist = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
         const f32 atten = 1.0f / (1.0f + 0.1f * dist);
-        const f32 pan = dist > 1e-4f
-                            ? std::clamp((rel.x * listener_right_.x + rel.y * listener_right_.y +
-                                          rel.z * listener_right_.z) /
-                                             dist,
-                                         -1.0f, 1.0f)
-                            : 0.0f;
+        const f32 pan =
+            dist > 1e-4f
+                ? std::clamp((rel.x * listener_right_.x + rel.y * listener_right_.y + rel.z * listener_right_.z) / dist,
+                             -1.0f, 1.0f)
+                : 0.0f;
         const f32 gain_l = v.gain * atten * (0.5f * (1.0f - pan));
         const f32 gain_r = v.gain * atten * (0.5f * (1.0f + pan));
 
@@ -214,7 +213,8 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
         const usize max_scratch_frames = synth_scratch_.size() / channels;
         u32 offset = 0;
         while (offset < frames) {
-            const u32 chunk = static_cast<u32>(std::min<usize>(max_scratch_frames, static_cast<usize>(frames - offset)));
+            const u32 chunk =
+                static_cast<u32>(std::min<usize>(max_scratch_frames, static_cast<usize>(frames - offset)));
             if (chunk == 0) break;
             std::memset(synth_scratch_.data(), 0, static_cast<usize>(chunk) * channels * sizeof(f32));
             active_synth_.render_fn(active_synth_.userdata, synth_scratch_.data(), chunk, channels, sample_rate_);
@@ -236,9 +236,8 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
 
 bool AudioEngine::open_sdl_stream() {
 #if defined(ENGINE_HAS_SDL3)
-    if ((!SDL_WasInit(SDL_INIT_AUDIO)) && (!SDL_InitSubSystem(SDL_INIT_AUDIO))) 
-        return false;
-    
+    if ((!SDL_WasInit(SDL_INIT_AUDIO)) && (!SDL_InitSubSystem(SDL_INIT_AUDIO))) return false;
+
     SDL_AudioSpec spec{};
     spec.format = SDL_AUDIO_F32;
     spec.channels = static_cast<int>(channels_);

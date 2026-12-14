@@ -1,12 +1,10 @@
-#include <algorithm>
 #include <engine/sim/snapshot.hpp>
-
 #include <engine/sim/world.hpp>
 
-#include <entt/entity/snapshot.hpp>
-
+#include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <entt/entity/snapshot.hpp>
 #include <iomanip>
 #include <sstream>
 
@@ -39,9 +37,7 @@ public:
         }
     }
 
-    void write_string(StrView s) {
-        write_bytes(ByteSpan{reinterpret_cast<const byte*>(s.data()), s.size()});
-    }
+    void write_string(StrView s) { write_bytes(ByteSpan{reinterpret_cast<const byte*>(s.data()), s.size()}); }
 };
 
 class BinaryInArchive {
@@ -304,8 +300,8 @@ Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn
     const auto* ent_storage = registry.storage<entt::entity>();
     const usize ent_count = ent_storage != nullptr ? ent_storage->free_list() : 0u;
     std::ostringstream oss;
-    oss << R"({"format":"open_world_snapshot","version":)" << kSnapshotVersion
-        << ",\"entity_count\":" << ent_count << R"(,"saves":{"mods":{)";
+    oss << R"({"format":"open_world_snapshot","version":)" << kSnapshotVersion << ",\"entity_count\":" << ent_count
+        << R"(,"saves":{"mods":{)";
 
     if (mod_saves != nullptr) {
         std::vector<Str> keys;

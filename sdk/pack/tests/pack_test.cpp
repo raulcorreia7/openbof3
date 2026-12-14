@@ -101,7 +101,8 @@ replaces = ["base_game"]
     check(plan.has_value(), "total_conversion plan failed");
     check(plan->order.size() == 1u && plan->order[0].id == "new_world_tc", "only TC should remain in plan");
     check(plan->order[0].kind == PackKind::TotalConversion, "TC kind mismatch");
-    check(plan->replaced_ids.size() == 1u && plan->replaced_ids[0] == "base_game", "base_game should be recorded as replaced");
+    check(plan->replaced_ids.size() == 1u && plan->replaced_ids[0] == "base_game",
+          "base_game should be recorded as replaced");
 }
 
 void test_incompatible_sdk_api_rejected() {
@@ -179,8 +180,7 @@ cyc_a = "1.0.0"
 
     const std::vector<PackManifest> cycle_packs{cyc_a, cyc_b};
     auto cycle_res = resolve_pack_load_order(cycle_packs, foundation::io::version{1, 0, 0});
-    check(!cycle_res.has_value() && cycle_res.error().kind == PackProblemKind::Cycle,
-          "dependency cycle not rejected");
+    check(!cycle_res.has_value() && cycle_res.error().kind == PackProblemKind::Cycle, "dependency cycle not rejected");
 }
 
 } // namespace

@@ -44,12 +44,16 @@ private:
         [[nodiscard]] bool prev_is_free() const noexcept { return (size_flags & usize{2}) != 0; }
         void set_size(usize s) noexcept { size_flags = (s & ~usize{3}) | (size_flags & usize{3}); }
         void set_free(bool f) noexcept {
-            if (f) size_flags |= usize{1};
-            else size_flags &= ~usize{1};
+            if (f)
+                size_flags |= usize{1};
+            else
+                size_flags &= ~usize{1};
         }
         void set_prev_free(bool f) noexcept {
-            if (f) size_flags |= usize{2};
-            else size_flags &= ~usize{2};
+            if (f)
+                size_flags |= usize{2};
+            else
+                size_flags &= ~usize{2};
         }
     };
 

@@ -7,10 +7,10 @@
 //   4. AreaArena / PoolArena<T> : scoped resettable area arena & O(1) generational handle pool
 //   5. engine_alloc / engine_free : engine-owned aligned heap boundary
 
-#include <algorithm>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -97,8 +97,7 @@ public:
 
     LinearArena(byte* base, usize capacity) noexcept : base_(base), capacity_(capacity) {}
 
-    explicit LinearArena(MutByteSpan storage) noexcept
-        : base_(storage.data()), capacity_(storage.size()) {}
+    explicit LinearArena(MutByteSpan storage) noexcept : base_(storage.data()), capacity_(storage.size()) {}
 
     ~LinearArena() noexcept {
         if (base_ != nullptr && capacity_ > 0) {
@@ -300,8 +299,7 @@ private:
     std::pmr::memory_resource* overflow_;
 };
 
-template <class T>
-using ArenaVec = std::pmr::vector<T>;
+template <class T> using ArenaVec = std::pmr::vector<T>;
 
 // Tier-2: Dual thread-local scratch arena guard (zero aliasing with caller-owned conflict arenas).
 class ScratchGuard {
@@ -313,8 +311,7 @@ public:
 
     ScratchGuard(const ScratchGuard&) = delete;
     ScratchGuard& operator=(const ScratchGuard&) = delete;
-    ScratchGuard(ScratchGuard&& other) noexcept
-        : arena_(std::exchange(other.arena_, nullptr)), mark_(other.mark_) {}
+    ScratchGuard(ScratchGuard&& other) noexcept : arena_(std::exchange(other.arena_, nullptr)), mark_(other.mark_) {}
 
     [[nodiscard]] VirtualArena& arena() noexcept { return *arena_; }
 
@@ -356,8 +353,8 @@ private:
 // Tier-4a: Scoped resettable area arena.
 class AreaArena {
 public:
-    explicit AreaArena(VirtualArenaConfig config = VirtualArenaConfig{
-                           usize{64} * 1024 * 1024, usize{64} * 1024, "area", MemTag::Area}) noexcept
+    explicit AreaArena(VirtualArenaConfig config = VirtualArenaConfig{usize{64} * 1024 * 1024, usize{64} * 1024, "area",
+                                                                      MemTag::Area}) noexcept
         : arena_(config) {}
 
     AreaArena(const AreaArena&) = delete;
@@ -396,8 +393,7 @@ private:
 };
 
 // Tier-4b: O(1) generational freelist object pool returning 64-bit Handle<T>.
-template <class T>
-class PoolArena {
+template <class T> class PoolArena {
 public:
     using HandleType = Handle<T>;
 
@@ -412,8 +408,7 @@ public:
     PoolArena(const PoolArena&) = delete;
     PoolArena& operator=(const PoolArena&) = delete;
 
-    template <class... Args>
-    [[nodiscard]] HandleType create(Args&&... args) {
+    template <class... Args> [[nodiscard]] HandleType create(Args&&... args) {
         u32 idx = 0;
         if (!free_list_.empty()) {
             idx = free_list_.back();

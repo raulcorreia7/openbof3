@@ -4,20 +4,20 @@ Measured with `ankerl::nanobench v4.3.11` (`./build/linux-release/benchmarks/ope
 
 ## 1. Single-Thread Alloc+Free (64 B – 512 B)
 
-| Allocator | ns/op | op/s | cyc/op | IPC | p99 latency (ns) |
-|---|---:|---:|---:|---:|---:|
-| `system malloc/free` (glibc) | 2.65 | 377.2M | 11.34 | 6.62 | 20 |
-| `rpmalloc 1.4.5` | 3.22 | 310.6M | 13.76 | 5.26 | 40 |
-| `mimalloc v2.1.7` | 6.03 | 166.0M | 25.85 | 4.49 | 40 |
-| `TlsfPool` (O(1) bounded pool) | 19.03 | 52.5M | 80.90 | 6.56 | 30 |
+| Allocator                      | ns/op |   op/s | cyc/op |  IPC | p99 latency (ns) |
+| ------------------------------ | ----: | -----: | -----: | ---: | ---------------: |
+| `system malloc/free` (glibc)   |  2.65 | 377.2M |  11.34 | 6.62 |               20 |
+| `rpmalloc 1.4.5`               |  3.22 | 310.6M |  13.76 | 5.26 |               40 |
+| `mimalloc v2.1.7`              |  6.03 | 166.0M |  25.85 | 4.49 |               40 |
+| `TlsfPool` (O(1) bounded pool) | 19.03 |  52.5M |  80.90 | 6.56 |               30 |
 
 ## 2. Multi-Thread Scaling (4 Threads, 400,000 ops total)
 
-| Allocator | Total Wall Time (ms) |
-|---|---:|
-| `system malloc/free` | 0.485 |
-| `rpmalloc 1.4.5` | 0.528 |
-| `mimalloc v2.1.7` | 0.878 |
+| Allocator            | Total Wall Time (ms) |
+| -------------------- | -------------------: |
+| `system malloc/free` |                0.485 |
+| `rpmalloc 1.4.5`     |                0.528 |
+| `mimalloc v2.1.7`    |                0.878 |
 
 ## 3. OS Page Purge / RSS Reclamation (32 MiB Burst)
 

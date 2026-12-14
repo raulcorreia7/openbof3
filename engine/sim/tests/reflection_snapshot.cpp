@@ -92,8 +92,10 @@ void test_dynamic_pod_migration() {
 
     SampleHealth h1{40, 80, 1.5f};
     SampleHealth h2{90, 120, 3.0f};
-    check(dyn.emplace(kDynId, e1, ByteSpan{reinterpret_cast<const byte*>(&h1), sizeof(h1)}) != nullptr, "emplace e1 failed");
-    check(dyn.emplace(kDynId, e2, ByteSpan{reinterpret_cast<const byte*>(&h2), sizeof(h2)}) != nullptr, "emplace e2 failed");
+    check(dyn.emplace(kDynId, e1, ByteSpan{reinterpret_cast<const byte*>(&h1), sizeof(h1)}) != nullptr,
+          "emplace e1 failed");
+    check(dyn.emplace(kDynId, e2, ByteSpan{reinterpret_cast<const byte*>(&h2), sizeof(h2)}) != nullptr,
+          "emplace e2 failed");
 
     // Live schema migration: add `shield` field in V2
     SchemaDesc v2{};
@@ -144,7 +146,8 @@ void test_snapshot_clone_and_mod_saves() {
     sc.fields = {FieldDesc{"value", "value"_id, 0, sizeof(u64), FieldKind::U64}};
     check(src.dynamic_storage().register_component(sc), "register ModCounter failed");
     const u64 counter_val = 987654321ULL;
-    check(src.dynamic_storage().emplace(kTagComp, e1, ByteSpan{reinterpret_cast<const byte*>(&counter_val), sizeof(counter_val)}) != nullptr,
+    check(src.dynamic_storage().emplace(
+              kTagComp, e1, ByteSpan{reinterpret_cast<const byte*>(&counter_val), sizeof(counter_val)}) != nullptr,
           "emplace ModCounter failed");
 
     const Str mod_blob_str = "mod_quest_state_v1";

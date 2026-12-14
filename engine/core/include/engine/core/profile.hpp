@@ -13,10 +13,10 @@
 #define ENGINE_PROFILE_ZONE() ((void)0)
 #define ENGINE_PROFILE_ZONE_NAMED(name) ((void)(name))
 #define ENGINE_PROFILE_FRAME_MARK() ((void)0)
-#define ENGINE_PROFILE_ALLOC(ptr, size) \
-    do {                                \
-        (void)(ptr);                    \
-        (void)(size);                   \
+#define ENGINE_PROFILE_ALLOC(ptr, size)                                                                                \
+    do {                                                                                                               \
+        (void)(ptr);                                                                                                   \
+        (void)(size);                                                                                                  \
     } while (0)
 #define ENGINE_PROFILE_FREE(ptr) ((void)(ptr))
 #endif

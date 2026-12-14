@@ -28,8 +28,7 @@ public:
 
     [[nodiscard]] u64 size() const noexcept override { return total_size_; }
 
-    [[nodiscard]] std::expected<usize, foundation::io::read_error>
-    read_at(u64 offset, MutByteSpan out) const override {
+    [[nodiscard]] std::expected<usize, foundation::io::read_error> read_at(u64 offset, MutByteSpan out) const override {
         if (std::this_thread::get_id() == main_tid_) {
             saw_main_thread_.store(true, std::memory_order_relaxed);
         }
