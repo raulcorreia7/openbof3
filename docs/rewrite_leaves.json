@@ -2,7 +2,7 @@
   "schema_version": 1,
   "families": 50,
   "total_leaves": 974,
-  "done_leaves": 48,
+  "done_leaves": 141,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -712,7 +712,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_run_setup_branch_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -721,7 +721,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_run_setup_chain_body_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -730,7 +730,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_run_setup_record_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -739,7 +739,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_skip_setup_branch_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -748,7 +748,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_skip_setup_chain_body_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -757,7 +757,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_skip_setup_if_chain_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -766,7 +766,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -775,7 +775,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/game_reward_zenny_format.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -784,7 +784,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/SquareRoot0_ReturnZero.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -793,7 +793,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/data_80149F9C.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -802,7 +802,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/data_8014AAB8.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -811,7 +811,7 @@
       "kind": "table",
       "decomp_ref": "table:abilities (sdk/content/src/retail/abilities.cpp)",
       "note": "Bulk-enumerate every spell/skill prototype",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -820,7 +820,7 @@
       "kind": "table",
       "decomp_ref": "table:dragon_genes (overlays/battle/battle/15/battle_gene_menu.c)",
       "note": "Bulk-enumerate every Dragon Gene & fusion matrix entry",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -829,7 +829,7 @@
       "kind": "table",
       "decomp_ref": "table:encounters (sdk/content/src/retail/encounters.cpp)",
       "note": "Bulk-enumerate every area encounter formation table",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -838,7 +838,7 @@
       "kind": "table",
       "decomp_ref": "table:enemies (overlays/battle/battle/15/battle_enemy_records.c)",
       "note": "Bulk-enumerate every enemy record & stat block",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -847,7 +847,7 @@
       "kind": "table",
       "decomp_ref": "table:equipment (weapons/armor/accessories, sdk/content/src/retail/records.cpp)",
       "note": "Bulk-enumerate every weapon/armor/accessory prototype",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -856,7 +856,7 @@
       "kind": "table",
       "decomp_ref": "table:fishing_catalog (overlays/area/area030/04/data.c)",
       "note": "Bulk-enumerate every fish species, rod, lure, and fishing spot",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -865,7 +865,7 @@
       "kind": "table",
       "decomp_ref": "table:items (SLUS + sdk/content/src/retail/records.cpp)",
       "note": "Bulk-enumerate every retail item record into PrototypeDb",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -874,7 +874,7 @@
       "kind": "table",
       "decomp_ref": "table:masters (overlays/menu/sisyou/00/master_stock.c)",
       "note": "Bulk-enumerate every Master growth & skill table",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -883,7 +883,7 @@
       "kind": "table",
       "decomp_ref": "table:shops (overlays/menu/shop/00/shop.c + shop_data_2.c)",
       "note": "Bulk-enumerate every retail shop stock list",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_tables_parity_test"
     },
     {
@@ -4780,7 +4780,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_battlers_clear.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4789,7 +4789,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_battlers_show.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4816,7 +4816,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_order.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4825,7 +4825,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_run_frame.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4834,7 +4834,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_swap.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4852,7 +4852,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_has_vital_item.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4861,7 +4861,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_party_flag.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4870,7 +4870,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_party_size.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4879,7 +4879,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_FormationData.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4888,7 +4888,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_apply_level_ups.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4897,7 +4897,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_clear_status.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4906,7 +4906,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_hp_ap.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4915,7 +4915,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_rebuild_stats.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4924,7 +4924,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_restore.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4933,7 +4933,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_stats_add.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4942,7 +4942,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Char_GetExpForLevel.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4951,7 +4951,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Char_GetExpProgress.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4960,7 +4960,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawExperienceWindow.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_levelup_parity_test"
     },
     {
@@ -4969,7 +4969,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_apply_accessories.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -4978,7 +4978,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_apply_armor.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -4987,7 +4987,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_apply_weapon.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -4996,7 +4996,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_count_equipped.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5005,7 +5005,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_preview_equip_stats.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5023,7 +5023,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_can_equip.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5041,7 +5041,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_description.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5050,7 +5050,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_equipability.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5059,7 +5059,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_flags.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5068,7 +5068,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_icon.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5077,7 +5077,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_passes_test.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5086,7 +5086,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_power.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5095,7 +5095,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_record.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5104,7 +5104,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_remove.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5113,7 +5113,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_vital.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5122,7 +5122,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_abilities.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_abilities_parity_test"
     },
     {
@@ -5131,7 +5131,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_ability_add.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_abilities_parity_test"
     },
     {
@@ -5140,7 +5140,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_ability_get_cost.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_abilities_parity_test"
     },
     {
@@ -5149,7 +5149,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_ability_get_element.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_abilities_parity_test"
     },
     {
@@ -5158,7 +5158,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_can_use_ability.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_abilities_parity_test"
     },
     {
@@ -5167,7 +5167,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_abilities.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_abilities_parity_test"
     },
     {
@@ -5176,7 +5176,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_count_abilities.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_abilities_parity_test"
     },
     {
@@ -5185,7 +5185,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/character/char_apply_master.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_masters_parity_test"
     },
     {
@@ -5194,7 +5194,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/sisyou/00/master.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_masters_parity_test"
     },
     {
@@ -5203,7 +5203,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/sisyou/00/master_stock.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_masters_parity_test"
     },
     {
@@ -5212,7 +5212,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/sisyou/00/master_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_masters_parity_test"
     },
     {
@@ -5221,7 +5221,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_ability_stock.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_skill_notes_parity_test"
     },
     {
@@ -5230,7 +5230,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_inoculation.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_skill_notes_parity_test"
     },
     {
@@ -5239,7 +5239,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_skill_ink.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_skill_notes_parity_test"
     },
     {
@@ -5248,7 +5248,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_form_change.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dragon_genes_parity_test"
     },
     {
@@ -5257,7 +5257,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_gene_menu.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dragon_genes_parity_test"
     },
     {
@@ -5626,7 +5626,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/inn_step_handlers.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5635,7 +5635,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_clut_strip_cells.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5644,7 +5644,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_equip_choice_ids.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5653,7 +5653,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_equip_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5662,7 +5662,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_inn_rest.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5671,7 +5671,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_inn_save.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5680,7 +5680,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_inventory_count_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5689,7 +5689,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_inventory_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5698,7 +5698,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_party_swap.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5707,7 +5707,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5725,7 +5725,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/shop_category_labels.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5734,7 +5734,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/shop_data_2.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5743,7 +5743,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/shop_message_step_handlers.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5752,7 +5752,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/shop_panels.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5761,7 +5761,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/shop_sell_only_sell_step_handlers.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5770,7 +5770,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/shop_step9.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5806,7 +5806,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/SAVE_DrawPortTabs.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5815,7 +5815,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/SAVE_DrawSlot.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5824,7 +5824,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/SAVE_DrawSlots.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5833,7 +5833,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_save_slots.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5842,7 +5842,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_save_slots_data_2.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5851,7 +5851,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/save_slot_level_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5869,7 +5869,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/save_slot_level_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5878,7 +5878,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/09/overlay_data.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {

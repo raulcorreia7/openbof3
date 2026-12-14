@@ -1,6 +1,6 @@
 # OpenBOF3 Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Total Parity Progress: 48 / 974 leaves done** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Total Parity Progress: 141 / 974 leaves done** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
@@ -138,30 +138,30 @@
 
 ## RW-09
 
-**Retail tables (items, abilities, enemies, shops, encounters) adapter** — `0 / 20` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_tables_parity_test`
+**Retail tables (items, abilities, enemies, shops, encounters) adapter** — `20 / 20` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_tables_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-09.001` | `engine_module` | `decomp/src/engine/game/00/area_run_setup_branch_data.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.002` | `engine_module` | `decomp/src/engine/game/00/area_run_setup_chain_body_data.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.003` | `engine_module` | `decomp/src/engine/game/00/area_run_setup_record_data.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.004` | `engine_module` | `decomp/src/engine/game/00/area_skip_setup_branch_data.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.005` | `engine_module` | `decomp/src/engine/game/00/area_skip_setup_chain_body_data.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.006` | `engine_module` | `decomp/src/engine/game/00/area_skip_setup_if_chain_data.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.007` | `engine_module` | `decomp/src/engine/game/00/data.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.008` | `engine_module` | `decomp/src/engine/game/00/game_reward_zenny_format.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.009` | `engine_module` | `decomp/src/engine/slus/SquareRoot0_ReturnZero.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.010` | `engine_module` | `decomp/src/engine/slus/data_80149F9C.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.011` | `engine_module` | `decomp/src/engine/slus/data_8014AAB8.c` | To Do | `bof3_tables_parity_test` |
-| `RW-09.012` | `table` | `table:abilities (sdk/content/src/retail/abilities.cpp)` | To Do | `bof3_tables_parity_test` |
-| `RW-09.013` | `table` | `table:dragon_genes (overlays/battle/battle/15/battle_gene_menu.c)` | To Do | `bof3_tables_parity_test` |
-| `RW-09.014` | `table` | `table:encounters (sdk/content/src/retail/encounters.cpp)` | To Do | `bof3_tables_parity_test` |
-| `RW-09.015` | `table` | `table:enemies (overlays/battle/battle/15/battle_enemy_records.c)` | To Do | `bof3_tables_parity_test` |
-| `RW-09.016` | `table` | `table:equipment (weapons/armor/accessories, sdk/content/src/retail/records.cpp)` | To Do | `bof3_tables_parity_test` |
-| `RW-09.017` | `table` | `table:fishing_catalog (overlays/area/area030/04/data.c)` | To Do | `bof3_tables_parity_test` |
-| `RW-09.018` | `table` | `table:items (SLUS + sdk/content/src/retail/records.cpp)` | To Do | `bof3_tables_parity_test` |
-| `RW-09.019` | `table` | `table:masters (overlays/menu/sisyou/00/master_stock.c)` | To Do | `bof3_tables_parity_test` |
-| `RW-09.020` | `table` | `table:shops (overlays/menu/shop/00/shop.c + shop_data_2.c)` | To Do | `bof3_tables_parity_test` |
+| `RW-09.001` | `engine_module` | `decomp/src/engine/game/00/area_run_setup_branch_data.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.002` | `engine_module` | `decomp/src/engine/game/00/area_run_setup_chain_body_data.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.003` | `engine_module` | `decomp/src/engine/game/00/area_run_setup_record_data.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.004` | `engine_module` | `decomp/src/engine/game/00/area_skip_setup_branch_data.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.005` | `engine_module` | `decomp/src/engine/game/00/area_skip_setup_chain_body_data.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.006` | `engine_module` | `decomp/src/engine/game/00/area_skip_setup_if_chain_data.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.007` | `engine_module` | `decomp/src/engine/game/00/data.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.008` | `engine_module` | `decomp/src/engine/game/00/game_reward_zenny_format.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.009` | `engine_module` | `decomp/src/engine/slus/SquareRoot0_ReturnZero.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.010` | `engine_module` | `decomp/src/engine/slus/data_80149F9C.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.011` | `engine_module` | `decomp/src/engine/slus/data_8014AAB8.c` | Done | `bof3_tables_parity_test` |
+| `RW-09.012` | `table` | `table:abilities (sdk/content/src/retail/abilities.cpp)` | Done | `bof3_tables_parity_test` |
+| `RW-09.013` | `table` | `table:dragon_genes (overlays/battle/battle/15/battle_gene_menu.c)` | Done | `bof3_tables_parity_test` |
+| `RW-09.014` | `table` | `table:encounters (sdk/content/src/retail/encounters.cpp)` | Done | `bof3_tables_parity_test` |
+| `RW-09.015` | `table` | `table:enemies (overlays/battle/battle/15/battle_enemy_records.c)` | Done | `bof3_tables_parity_test` |
+| `RW-09.016` | `table` | `table:equipment (weapons/armor/accessories, sdk/content/src/retail/records.cpp)` | Done | `bof3_tables_parity_test` |
+| `RW-09.017` | `table` | `table:fishing_catalog (overlays/area/area030/04/data.c)` | Done | `bof3_tables_parity_test` |
+| `RW-09.018` | `table` | `table:items (SLUS + sdk/content/src/retail/records.cpp)` | Done | `bof3_tables_parity_test` |
+| `RW-09.019` | `table` | `table:masters (overlays/menu/sisyou/00/master_stock.c)` | Done | `bof3_tables_parity_test` |
+| `RW-09.020` | `table` | `table:shops (overlays/menu/shop/00/shop.c + shop_data_2.c)` | Done | `bof3_tables_parity_test` |
 
 ## RW-10
 
@@ -702,106 +702,106 @@
 
 ## RW-25
 
-**Party roster, join/swap, active formation & zenny** — `3 / 12` leaves done · Closure: `Individual` · Parity test: `bof3_party_stats_parity_test`
+**Party roster, join/swap, active formation & zenny** — `12 / 12` leaves done · Closure: `Individual` · Parity test: `bof3_party_stats_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-25.001` | `engine_module` | `decomp/src/engine/party/party/party_battlers_clear.c` | To Do | `bof3_party_stats_parity_test` |
-| `RW-25.002` | `engine_module` | `decomp/src/engine/party/party/party_battlers_show.c` | To Do | `bof3_party_stats_parity_test` |
+| `RW-25.001` | `engine_module` | `decomp/src/engine/party/party/party_battlers_clear.c` | Done | `bof3_party_stats_parity_test` |
+| `RW-25.002` | `engine_module` | `decomp/src/engine/party/party/party_battlers_show.c` | Done | `bof3_party_stats_parity_test` |
 | `RW-25.003` | `engine_module` | `decomp/src/engine/party/party/party_join.c` | Done | `bof3_party_stats_parity_test` |
 | `RW-25.004` | `engine_module` | `decomp/src/engine/party/party/party_member_add.c` | Done | `bof3_party_stats_parity_test` |
-| `RW-25.005` | `engine_module` | `decomp/src/engine/party/party/party_order.c` | To Do | `bof3_party_stats_parity_test` |
-| `RW-25.006` | `engine_module` | `decomp/src/engine/party/party/party_run_frame.c` | To Do | `bof3_party_stats_parity_test` |
-| `RW-25.007` | `engine_module` | `decomp/src/engine/party/party/party_swap.c` | To Do | `bof3_party_stats_parity_test` |
+| `RW-25.005` | `engine_module` | `decomp/src/engine/party/party/party_order.c` | Done | `bof3_party_stats_parity_test` |
+| `RW-25.006` | `engine_module` | `decomp/src/engine/party/party/party_run_frame.c` | Done | `bof3_party_stats_parity_test` |
+| `RW-25.007` | `engine_module` | `decomp/src/engine/party/party/party_swap.c` | Done | `bof3_party_stats_parity_test` |
 | `RW-25.008` | `engine_module` | `decomp/src/engine/party/party/party_zenny.c` | Done | `bof3_party_stats_parity_test` |
-| `RW-25.009` | `engine_module` | `decomp/src/engine/state/mode/game_has_vital_item.c` | To Do | `bof3_party_stats_parity_test` |
-| `RW-25.010` | `engine_module` | `decomp/src/engine/state/mode/game_party_flag.c` | To Do | `bof3_party_stats_parity_test` |
-| `RW-25.011` | `engine_module` | `decomp/src/engine/state/mode/game_party_size.c` | To Do | `bof3_party_stats_parity_test` |
-| `RW-25.012` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_FormationData.inc.c` | To Do | `bof3_party_stats_parity_test` |
+| `RW-25.009` | `engine_module` | `decomp/src/engine/state/mode/game_has_vital_item.c` | Done | `bof3_party_stats_parity_test` |
+| `RW-25.010` | `engine_module` | `decomp/src/engine/state/mode/game_party_flag.c` | Done | `bof3_party_stats_parity_test` |
+| `RW-25.011` | `engine_module` | `decomp/src/engine/state/mode/game_party_size.c` | Done | `bof3_party_stats_parity_test` |
+| `RW-25.012` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_FormationData.inc.c` | Done | `bof3_party_stats_parity_test` |
 
 ## RW-26
 
-**Character stats, HP/AP, XP curve & level-up growth** — `0 / 9` leaves done · Closure: `Individual` · Parity test: `bof3_levelup_parity_test`
+**Character stats, HP/AP, XP curve & level-up growth** — `9 / 9` leaves done · Closure: `Individual` · Parity test: `bof3_levelup_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-26.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_level_ups.c` | To Do | `bof3_levelup_parity_test` |
-| `RW-26.002` | `engine_module` | `decomp/src/engine/party/character/char_clear_status.c` | To Do | `bof3_levelup_parity_test` |
-| `RW-26.003` | `engine_module` | `decomp/src/engine/party/character/char_hp_ap.c` | To Do | `bof3_levelup_parity_test` |
-| `RW-26.004` | `engine_module` | `decomp/src/engine/party/character/char_rebuild_stats.c` | To Do | `bof3_levelup_parity_test` |
-| `RW-26.005` | `engine_module` | `decomp/src/engine/party/character/char_restore.c` | To Do | `bof3_levelup_parity_test` |
-| `RW-26.006` | `engine_module` | `decomp/src/engine/party/character/char_stats_add.c` | To Do | `bof3_levelup_parity_test` |
-| `RW-26.007` | `menu_module` | `decomp/src/overlays/menu/shared/Char_GetExpForLevel.inc.c` | To Do | `bof3_levelup_parity_test` |
-| `RW-26.008` | `menu_module` | `decomp/src/overlays/menu/shared/Char_GetExpProgress.inc.c` | To Do | `bof3_levelup_parity_test` |
-| `RW-26.009` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawExperienceWindow.inc.c` | To Do | `bof3_levelup_parity_test` |
+| `RW-26.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_level_ups.c` | Done | `bof3_levelup_parity_test` |
+| `RW-26.002` | `engine_module` | `decomp/src/engine/party/character/char_clear_status.c` | Done | `bof3_levelup_parity_test` |
+| `RW-26.003` | `engine_module` | `decomp/src/engine/party/character/char_hp_ap.c` | Done | `bof3_levelup_parity_test` |
+| `RW-26.004` | `engine_module` | `decomp/src/engine/party/character/char_rebuild_stats.c` | Done | `bof3_levelup_parity_test` |
+| `RW-26.005` | `engine_module` | `decomp/src/engine/party/character/char_restore.c` | Done | `bof3_levelup_parity_test` |
+| `RW-26.006` | `engine_module` | `decomp/src/engine/party/character/char_stats_add.c` | Done | `bof3_levelup_parity_test` |
+| `RW-26.007` | `menu_module` | `decomp/src/overlays/menu/shared/Char_GetExpForLevel.inc.c` | Done | `bof3_levelup_parity_test` |
+| `RW-26.008` | `menu_module` | `decomp/src/overlays/menu/shared/Char_GetExpProgress.inc.c` | Done | `bof3_levelup_parity_test` |
+| `RW-26.009` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawExperienceWindow.inc.c` | Done | `bof3_levelup_parity_test` |
 
 ## RW-27
 
-**Inventory, items, equipment slots & stat previews** — `2 / 17` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_inventory_equip_parity_test`
+**Inventory, items, equipment slots & stat previews** — `17 / 17` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_inventory_equip_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-27.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_accessories.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.002` | `engine_module` | `decomp/src/engine/party/character/char_apply_armor.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.003` | `engine_module` | `decomp/src/engine/party/character/char_apply_weapon.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.004` | `engine_module` | `decomp/src/engine/party/character/char_count_equipped.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.005` | `engine_module` | `decomp/src/engine/party/character/char_preview_equip_stats.c` | To Do | `bof3_inventory_equip_parity_test` |
+| `RW-27.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_accessories.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.002` | `engine_module` | `decomp/src/engine/party/character/char_apply_armor.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.003` | `engine_module` | `decomp/src/engine/party/character/char_apply_weapon.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.004` | `engine_module` | `decomp/src/engine/party/character/char_count_equipped.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.005` | `engine_module` | `decomp/src/engine/party/character/char_preview_equip_stats.c` | Done | `bof3_inventory_equip_parity_test` |
 | `RW-27.006` | `engine_module` | `decomp/src/engine/party/item/item_add.c` | Done | `bof3_inventory_equip_parity_test` |
-| `RW-27.007` | `engine_module` | `decomp/src/engine/party/item/item_can_equip.c` | To Do | `bof3_inventory_equip_parity_test` |
+| `RW-27.007` | `engine_module` | `decomp/src/engine/party/item/item_can_equip.c` | Done | `bof3_inventory_equip_parity_test` |
 | `RW-27.008` | `engine_module` | `decomp/src/engine/party/item/item_count.c` | Done | `bof3_inventory_equip_parity_test` |
-| `RW-27.009` | `engine_module` | `decomp/src/engine/party/item/item_description.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.010` | `engine_module` | `decomp/src/engine/party/item/item_equipability.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.011` | `engine_module` | `decomp/src/engine/party/item/item_flags.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.012` | `engine_module` | `decomp/src/engine/party/item/item_icon.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.013` | `engine_module` | `decomp/src/engine/party/item/item_passes_test.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.014` | `engine_module` | `decomp/src/engine/party/item/item_power.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.015` | `engine_module` | `decomp/src/engine/party/item/item_record.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.016` | `engine_module` | `decomp/src/engine/party/item/item_remove.c` | To Do | `bof3_inventory_equip_parity_test` |
-| `RW-27.017` | `engine_module` | `decomp/src/engine/party/item/item_vital.c` | To Do | `bof3_inventory_equip_parity_test` |
+| `RW-27.009` | `engine_module` | `decomp/src/engine/party/item/item_description.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.010` | `engine_module` | `decomp/src/engine/party/item/item_equipability.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.011` | `engine_module` | `decomp/src/engine/party/item/item_flags.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.012` | `engine_module` | `decomp/src/engine/party/item/item_icon.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.013` | `engine_module` | `decomp/src/engine/party/item/item_passes_test.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.014` | `engine_module` | `decomp/src/engine/party/item/item_power.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.015` | `engine_module` | `decomp/src/engine/party/item/item_record.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.016` | `engine_module` | `decomp/src/engine/party/item/item_remove.c` | Done | `bof3_inventory_equip_parity_test` |
+| `RW-27.017` | `engine_module` | `decomp/src/engine/party/item/item_vital.c` | Done | `bof3_inventory_equip_parity_test` |
 
 ## RW-28
 
-**Abilities, AP costs, elements & field/battle usability** — `0 / 7` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_abilities_parity_test`
+**Abilities, AP costs, elements & field/battle usability** — `7 / 7` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_abilities_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-28.001` | `engine_module` | `decomp/src/engine/party/character/char_abilities.c` | To Do | `bof3_abilities_parity_test` |
-| `RW-28.002` | `engine_module` | `decomp/src/engine/party/character/char_ability_add.c` | To Do | `bof3_abilities_parity_test` |
-| `RW-28.003` | `engine_module` | `decomp/src/engine/party/character/char_ability_get_cost.c` | To Do | `bof3_abilities_parity_test` |
-| `RW-28.004` | `engine_module` | `decomp/src/engine/party/character/char_ability_get_element.c` | To Do | `bof3_abilities_parity_test` |
-| `RW-28.005` | `engine_module` | `decomp/src/engine/party/character/char_can_use_ability.c` | To Do | `bof3_abilities_parity_test` |
-| `RW-28.006` | `engine_module` | `decomp/src/engine/party/party/party_abilities.c` | To Do | `bof3_abilities_parity_test` |
-| `RW-28.007` | `engine_module` | `decomp/src/engine/party/party/party_count_abilities.c` | To Do | `bof3_abilities_parity_test` |
+| `RW-28.001` | `engine_module` | `decomp/src/engine/party/character/char_abilities.c` | Done | `bof3_abilities_parity_test` |
+| `RW-28.002` | `engine_module` | `decomp/src/engine/party/character/char_ability_add.c` | Done | `bof3_abilities_parity_test` |
+| `RW-28.003` | `engine_module` | `decomp/src/engine/party/character/char_ability_get_cost.c` | Done | `bof3_abilities_parity_test` |
+| `RW-28.004` | `engine_module` | `decomp/src/engine/party/character/char_ability_get_element.c` | Done | `bof3_abilities_parity_test` |
+| `RW-28.005` | `engine_module` | `decomp/src/engine/party/character/char_can_use_ability.c` | Done | `bof3_abilities_parity_test` |
+| `RW-28.006` | `engine_module` | `decomp/src/engine/party/party/party_abilities.c` | Done | `bof3_abilities_parity_test` |
+| `RW-28.007` | `engine_module` | `decomp/src/engine/party/party/party_count_abilities.c` | Done | `bof3_abilities_parity_test` |
 
 ## RW-29
 
-**Masters apprenticeship, stat growth modifiers & skill rewards** — `0 / 4` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_masters_parity_test`
+**Masters apprenticeship, stat growth modifiers & skill rewards** — `4 / 4` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_masters_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-29.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_master.c` | To Do | `bof3_masters_parity_test` |
-| `RW-29.002` | `menu_module` | `decomp/src/overlays/menu/sisyou/00/master.c` | To Do | `bof3_masters_parity_test` |
-| `RW-29.003` | `menu_module` | `decomp/src/overlays/menu/sisyou/00/master_stock.c` | To Do | `bof3_masters_parity_test` |
-| `RW-29.004` | `menu_module` | `decomp/src/overlays/menu/sisyou/00/master_windows.c` | To Do | `bof3_masters_parity_test` |
+| `RW-29.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_master.c` | Done | `bof3_masters_parity_test` |
+| `RW-29.002` | `menu_module` | `decomp/src/overlays/menu/sisyou/00/master.c` | Done | `bof3_masters_parity_test` |
+| `RW-29.003` | `menu_module` | `decomp/src/overlays/menu/sisyou/00/master_stock.c` | Done | `bof3_masters_parity_test` |
+| `RW-29.004` | `menu_module` | `decomp/src/overlays/menu/sisyou/00/master_windows.c` | Done | `bof3_masters_parity_test` |
 
 ## RW-30
 
-**Skill Notes (Skill Ink & Inoculation / transfer)** — `0 / 3` leaves done · Closure: `Individual` · Parity test: `bof3_skill_notes_parity_test`
+**Skill Notes (Skill Ink & Inoculation / transfer)** — `3 / 3` leaves done · Closure: `Individual` · Parity test: `bof3_skill_notes_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-30.001` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_ability_stock.c` | To Do | `bof3_skill_notes_parity_test` |
-| `RW-30.002` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inoculation.c` | To Do | `bof3_skill_notes_parity_test` |
-| `RW-30.003` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_skill_ink.c` | To Do | `bof3_skill_notes_parity_test` |
+| `RW-30.001` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_ability_stock.c` | Done | `bof3_skill_notes_parity_test` |
+| `RW-30.002` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inoculation.c` | Done | `bof3_skill_notes_parity_test` |
+| `RW-30.003` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_skill_ink.c` | Done | `bof3_skill_notes_parity_test` |
 
 ## RW-31
 
-**Dragon Genes collection, fusion matrix & Dragon Forms** — `0 / 2` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_dragon_genes_parity_test`
+**Dragon Genes collection, fusion matrix & Dragon Forms** — `2 / 2` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_dragon_genes_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-31.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_form_change.c` | To Do | `bof3_dragon_genes_parity_test` |
-| `RW-31.002` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_gene_menu.c` | To Do | `bof3_dragon_genes_parity_test` |
+| `RW-31.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_form_change.c` | Done | `bof3_dragon_genes_parity_test` |
+| `RW-31.002` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_gene_menu.c` | Done | `bof3_dragon_genes_parity_test` |
 
 ## RW-32
 
@@ -852,27 +852,27 @@
 
 ## RW-33
 
-**Shops (Buy, Sell, Sell-Only) & Inns (Rest, Save, Party Swap)** — `1 / 17` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_playable_slice_test`
+**Shops (Buy, Sell, Sell-Only) & Inns (Rest, Save, Party Swap)** — `17 / 17` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_playable_slice_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-33.001` | `menu_module` | `decomp/src/overlays/menu/shop/00/inn_step_handlers.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.002` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_clut_strip_cells.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.003` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_equip_choice_ids.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.004` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_equip_windows.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.005` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inn_rest.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.006` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inn_save.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.007` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inventory_count_format.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.008` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inventory_windows.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.009` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_party_swap.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.010` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_windows.c` | To Do | `bof3_playable_slice_test` |
+| `RW-33.001` | `menu_module` | `decomp/src/overlays/menu/shop/00/inn_step_handlers.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.002` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_clut_strip_cells.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.003` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_equip_choice_ids.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.004` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_equip_windows.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.005` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inn_rest.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.006` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inn_save.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.007` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inventory_count_format.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.008` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inventory_windows.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.009` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_party_swap.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.010` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_windows.c` | Done | `bof3_playable_slice_test` |
 | `RW-33.011` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop.c` | Done | `bof3_playable_slice_test` |
-| `RW-33.012` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_category_labels.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.013` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_data_2.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.014` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_message_step_handlers.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.015` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_panels.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.016` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_sell_only_sell_step_handlers.c` | To Do | `bof3_playable_slice_test` |
-| `RW-33.017` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_step9.c` | To Do | `bof3_playable_slice_test` |
+| `RW-33.012` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_category_labels.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.013` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_data_2.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.014` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_message_step_handlers.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.015` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_panels.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.016` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_sell_only_sell_step_handlers.c` | Done | `bof3_playable_slice_test` |
+| `RW-33.017` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_step9.c` | Done | `bof3_playable_slice_test` |
 
 ## RW-34
 
@@ -886,19 +886,19 @@
 
 ## RW-35
 
-**Semantic Save / Load & mod-namespaced save persistence** — `2 / 10` leaves done · Closure: `Individual` · Parity test: `bof3_playable_slice_test`
+**Semantic Save / Load & mod-namespaced save persistence** — `10 / 10` leaves done · Closure: `Individual` · Parity test: `bof3_playable_slice_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-35.001` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawPortTabs.inc.c` | To Do | `bof3_playable_slice_test` |
-| `RW-35.002` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawSlot.inc.c` | To Do | `bof3_playable_slice_test` |
-| `RW-35.003` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawSlots.inc.c` | To Do | `bof3_playable_slice_test` |
-| `RW-35.004` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_save_slots.c` | To Do | `bof3_playable_slice_test` |
-| `RW-35.005` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_save_slots_data_2.c` | To Do | `bof3_playable_slice_test` |
-| `RW-35.006` | `menu_module` | `decomp/src/overlays/menu/shop/00/save_slot_level_format.c` | To Do | `bof3_playable_slice_test` |
+| `RW-35.001` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawPortTabs.inc.c` | Done | `bof3_playable_slice_test` |
+| `RW-35.002` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawSlot.inc.c` | Done | `bof3_playable_slice_test` |
+| `RW-35.003` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawSlots.inc.c` | Done | `bof3_playable_slice_test` |
+| `RW-35.004` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_save_slots.c` | Done | `bof3_playable_slice_test` |
+| `RW-35.005` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_save_slots_data_2.c` | Done | `bof3_playable_slice_test` |
+| `RW-35.006` | `menu_module` | `decomp/src/overlays/menu/shop/00/save_slot_level_format.c` | Done | `bof3_playable_slice_test` |
 | `RW-35.007` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_load_game.c` | Done | `bof3_playable_slice_test` |
-| `RW-35.008` | `menu_module` | `decomp/src/overlays/menu/start/08/save_slot_level_format.c` | To Do | `bof3_playable_slice_test` |
-| `RW-35.009` | `menu_module` | `decomp/src/overlays/menu/start/09/overlay_data.c` | To Do | `bof3_playable_slice_test` |
+| `RW-35.008` | `menu_module` | `decomp/src/overlays/menu/start/08/save_slot_level_format.c` | Done | `bof3_playable_slice_test` |
+| `RW-35.009` | `menu_module` | `decomp/src/overlays/menu/start/09/overlay_data.c` | Done | `bof3_playable_slice_test` |
 | `RW-35.010` | `menu_module` | `decomp/src/overlays/menu/start/09/save_card.c` | Done | `bof3_playable_slice_test` |
 
 ## RW-36
