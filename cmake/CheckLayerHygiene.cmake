@@ -38,8 +38,16 @@ set(forbidden_engine_names
 	"(^|[^a-z0-9])v?emi([^a-z0-9]|$)"
 )
 set(sdl_include "#[ \t]*include[ \t]*[<\"]sdl")
+set(gpu_win_include "#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)")
 set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]")
 set(retail_include "#[ \t]*include[ \t]*[<\"]content/retail/")
+set(av1_pattern "(^|[^a-z0-9])(av1|dav1d)([^a-z0-9]|$)")
+set(sdk_forbidden_lore
+	"breath of fire"
+	"capcom"
+	"psyq"
+	"(^|[^a-z0-9])(ryu|nina|garr|teepo|rei|momo|peco|zenny|psx)([^a-z0-9]|$)"
+)
 
 set(violations 0)
 foreach(file IN LISTS files)
@@ -62,9 +70,23 @@ foreach(file IN LISTS files)
 		endforeach()
 	endif()
 
-	# 2. SDL includes only under engine/client/
+	# 1b. sdk/include/ must remain 100% game-agnostic (zero BOF3 lore/character tokens)
+	if(path MATCHES "^sdk/include/")
+		foreach(name IN LISTS sdk_forbidden_lore)
+			if(text MATCHES "${name}")
+				message(STATUS "layer-hygiene: forbidden lore token '${CMAKE_MATCH_0}' in ${path}")
+				math(EXPR violations "${violations} + 1")
+			endif()
+		endforeach()
+	endif()
+
+	# 2. SDL includes only under engine/client/; zero SDL/Vulkan/DX12/X11/Wayland in core/sim/headless
 	if(text MATCHES "${sdl_include}" AND NOT path MATCHES "^engine/client/")
 		message(STATUS "layer-hygiene: SDL include outside engine/client/ in ${path}")
+		math(EXPR violations "${violations} + 1")
+	endif()
+	if(path MATCHES "^engine/(core|sim|hosts/headless)/" AND text MATCHES "${gpu_win_include}")
+		message(STATUS "layer-hygiene: GPU/windowing include '${CMAKE_MATCH_0}' in ${path}")
 		math(EXPR violations "${violations} + 1")
 	endif()
 
@@ -82,6 +104,39 @@ foreach(file IN LISTS files)
 			message(STATUS "layer-hygiene: content/retail include outside legacy/cook in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
+	endif()
+
+	# 5. Zero AV1 / dav1d anywhere in engine/, sdk/, games/
+	if(text MATCHES "${av1_pattern}")
+		message(STATUS "layer-hygiene: forbidden AV1/dav1d token '${CMAKE_MATCH_0}' in ${path}")
+		math(EXPR violations "${violations} + 1")
+	endif()
+endforeach()
+
+# 6. Zero AV1/dav1d or non-portable -march/-mtune/-mavx flags in CMake & docs
+set(build_and_doc_files "${ROOT}/CMakeLists.txt" "${ROOT}/CMakePresets.json")
+file(GLOB_RECURSE cmake_files LIST_DIRECTORIES false "${ROOT}/cmake/*.cmake")
+file(GLOB_RECURSE doc_files LIST_DIRECTORIES false "${ROOT}/docs/*.md")
+list(APPEND build_and_doc_files ${cmake_files} ${doc_files})
+
+set(non_portable_flags "(^|[ \t\"'])-(march|mtune|mavx|mavx2|mavx512)")
+foreach(bf IN LISTS build_and_doc_files)
+	if(NOT EXISTS "${bf}")
+		continue()
+	endif()
+	file(RELATIVE_PATH bpath "${ROOT}" "${bf}")
+	if(bpath STREQUAL "cmake/CheckLayerHygiene.cmake" OR bpath STREQUAL "docs/REWRITE_LEAVES.md")
+		continue()
+	endif()
+	file(READ "${bf}" braw)
+	string(TOLOWER "${braw}" btext)
+	if(btext MATCHES "${av1_pattern}")
+		message(STATUS "layer-hygiene: forbidden AV1/dav1d token '${CMAKE_MATCH_0}' in ${bpath}")
+		math(EXPR violations "${violations} + 1")
+	endif()
+	if(bpath MATCHES "^(CMakeLists\\.txt|CMakePresets\\.json|cmake/)" AND btext MATCHES "${non_portable_flags}")
+		message(STATUS "layer-hygiene: forbidden non-portable CPU flag '${CMAKE_MATCH_0}' in ${bpath}")
+		math(EXPR violations "${violations} + 1")
 	endif()
 endforeach()
 

@@ -61,7 +61,7 @@ int luau_safe_require(lua_State* L) {
     luaL_error(L, "sandbox: module not found");
 }
 
-Str serialize_kv_blob(const std::unordered_map<Str, Str>& kv) {
+Str serialize_kv_blob(const ankerl::unordered_dense::map<Str, Str>& kv) {
     std::ostringstream oss;
     for (const auto& [k, v] : kv) {
         oss << k.size() << ':' << k << v.size() << ':' << v << '\n';
@@ -69,7 +69,7 @@ Str serialize_kv_blob(const std::unordered_map<Str, Str>& kv) {
     return oss.str();
 }
 
-void deserialize_kv_blob(ByteSpan blob, std::unordered_map<Str, Str>& out) {
+void deserialize_kv_blob(ByteSpan blob, ankerl::unordered_dense::map<Str, Str>& out) {
     out.clear();
     const StrView sv{reinterpret_cast<const char*>(blob.data()), blob.size()};
     usize pos = 0;

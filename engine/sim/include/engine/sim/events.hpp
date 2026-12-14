@@ -9,12 +9,12 @@
 #include <engine/core/types.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <entt/signal/dispatcher.hpp>
 #include <entt/signal/sigh.hpp>
 #include <functional>
 #include <memory>
 #include <typeindex>
-#include <unordered_map>
 #include <vector>
 
 namespace engine::sim {
@@ -96,7 +96,7 @@ private:
     }
 
     entt::dispatcher dispatcher_{};
-    std::unordered_map<std::type_index, std::unique_ptr<IChannel>> channels_;
+    ankerl::unordered_dense::map<std::type_index, std::unique_ptr<IChannel>> channels_;
     std::vector<IChannel*> channel_order_;
 };
 
@@ -186,7 +186,7 @@ private:
         RulePipeline<Ctx> pipeline;
     };
 
-    std::unordered_map<StrId, std::unique_ptr<IHolder>> pipelines_;
+    ankerl::unordered_dense::map<StrId, std::unique_ptr<IHolder>> pipelines_;
 };
 
 // Tier 3: Scoped observer connection group for clean subsystem / shared-library teardown.

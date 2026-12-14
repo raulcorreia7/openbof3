@@ -11,8 +11,8 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <array>
-#include <unordered_map>
 
 namespace engine::core {
 
@@ -173,7 +173,7 @@ public:
 
 private:
     u64 master_seed_ = 0;
-    std::unordered_map<StrId, Xoshiro256PlusPlus> streams_;
+    ankerl::unordered_dense::segmented_map<StrId, Xoshiro256PlusPlus> streams_;
 };
 
 } // namespace engine::core

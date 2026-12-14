@@ -9,7 +9,6 @@
 
 #include <ankerl/unordered_dense.h>
 #include <memory>
-#include <unordered_map>
 #include <vector>
 
 namespace engine::sim {
@@ -39,9 +38,9 @@ struct ModScriptSet {
 struct PrototypeRecord {
     Str category;
     Str id;
-    std::unordered_map<Str, f64> numbers;
-    std::unordered_map<Str, Str> strings;
-    std::unordered_map<Str, bool> flags;
+    ankerl::unordered_dense::map<Str, f64> numbers;
+    ankerl::unordered_dense::map<Str, Str> strings;
+    ankerl::unordered_dense::map<Str, bool> flags;
 };
 
 // Uncapped Stage-1 prototype database populated by data.luau -> data-updates.luau -> data-final-fixes.luau.
@@ -63,7 +62,7 @@ private:
 struct LuauRuleContext {
     f64 value = 0.0;
     Str tag;
-    std::unordered_map<Str, f64> params;
+    ankerl::unordered_dense::map<Str, f64> params;
 };
 
 // Generic named event for EventQueue <-> Luau bridge.

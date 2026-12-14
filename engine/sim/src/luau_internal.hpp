@@ -2,11 +2,11 @@
 
 #include <engine/sim/luau_host.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <atomic>
 #include <lua.h>
 #include <luacode.h>
 #include <lualib.h>
-#include <unordered_map>
 #include <vector>
 
 namespace engine::sim {
@@ -27,14 +27,14 @@ struct LuauHost::Impl {
     // Per-mod isolated environment registry refs and tracked C++ hooks for clean hot-reload
     struct ModRuntime {
         int env_ref = LUA_NOREF;
-        std::unordered_map<Str, Str> save_kv;
+        ankerl::unordered_dense::map<Str, Str> save_kv;
         std::vector<StrId> registered_systems;
         std::vector<std::pair<StrId, StrId>> registered_rules; // (pipeline_id, rule_id)
         std::vector<int> lua_fn_refs;
     };
 
-    std::unordered_map<Str, ModRuntime> mods;
-    std::unordered_map<StrId, std::vector<std::pair<Str, int>>> event_handlers;
+    ankerl::unordered_dense::segmented_map<Str, ModRuntime> mods;
+    ankerl::unordered_dense::map<StrId, std::vector<std::pair<Str, int>>> event_handlers;
     bool event_bridge_installed = false;
 
     explicit Impl(SimWorld& w, LuauQuotas q);

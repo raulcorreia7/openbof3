@@ -8,8 +8,8 @@
 #include <engine/sim/components.hpp>
 #include <engine/sim/reflection.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <entt/entity/registry.hpp>
-#include <unordered_map>
 #include <vector>
 
 namespace engine::sim {
@@ -22,7 +22,7 @@ class SimWorld;
 
 // Namespaced mod save blob store (saves.mods[mod_id]).
 struct ModSaveStore {
-    std::unordered_map<Str, std::vector<byte>> blobs;
+    ankerl::unordered_dense::map<Str, std::vector<byte>> blobs;
 
     void set(StrView mod_id, ByteSpan data) { blobs[Str(mod_id)].assign(data.begin(), data.end()); }
 

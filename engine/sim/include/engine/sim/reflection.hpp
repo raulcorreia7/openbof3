@@ -5,12 +5,12 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <entt/entity/entity.hpp>
 #include <entt/meta/context.hpp>
 #include <entt/meta/factory.hpp>
 #include <entt/meta/meta.hpp>
 #include <entt/meta/resolve.hpp>
-#include <unordered_map>
 #include <vector>
 
 namespace engine::sim {
@@ -95,7 +95,7 @@ public:
 
 private:
     entt::meta_ctx& ctx_;
-    std::unordered_map<StrId, SchemaDesc> schemas_;
+    ankerl::unordered_dense::map<StrId, SchemaDesc> schemas_;
 };
 
 // Entity-indexed raw-byte sparse set keyed by StrId + SchemaDesc with live field-by-field schema migration.
@@ -128,10 +128,10 @@ private:
         SchemaDesc schema;
         std::vector<entt::entity> dense_entities;
         std::vector<byte> dense_bytes;
-        std::unordered_map<entt::entity, usize> sparse_index;
+        ankerl::unordered_dense::map<entt::entity, usize> sparse_index;
     };
 
-    std::unordered_map<StrId, Pool> pools_;
+    ankerl::unordered_dense::segmented_map<StrId, Pool> pools_;
 };
 
 } // namespace engine::sim

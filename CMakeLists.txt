@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+set(CMAKE_VERIFY_INTERFACE_HEADER_SETS ON)
 
 option(ENGINE_STATIC_GAME "Statically link game module instead of dynamic game.so" OFF)
 option(OPENBOF3_STRICT_WARNINGS "Treat compiler warnings as errors" ON)

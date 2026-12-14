@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run clang-tidy (parallelized over compile_commands.json) and ruff check for OpenBOF3."""
+"""Run ast-grep rules, docs link check, ruff check, and clang-tidy for OpenBOF3."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +33,80 @@ def resolve_tool(env_var: str, default_cmd: str) -> list[str]:
     if raw:
         return shlex.split(raw)
     return shlex.split(default_cmd)
+
+
+def resolve_ast_grep() -> str | None:
+    return shutil.which("ast-grep") or shutil.which("sg")
+
+
+def run_ast_grep_self_test() -> int:
+    sg_bin = resolve_ast_grep()
+    if not sg_bin:
+        print("lint.py: ast-grep/sg not found on PATH", file=sys.stderr)
+        return 1
+
+    cases: list[tuple[str, str, str]] = [
+        (
+            "rules/ast-grep/no-std-any.yml",
+            "engine/core/src/sample.cpp",
+            "void f() { std::any x; }\n",
+        ),
+        (
+            "rules/ast-grep/hot-path-dense-maps.yml",
+            "engine/core/src/sample.cpp",
+            "std::unordered_map<int, int> m;\n",
+        ),
+        (
+            "rules/ast-grep/no-version-suffix-api.yml",
+            "sdk/include/sample.hpp",
+            "struct EngineApiV1 { int x; };\n",
+        ),
+        (
+            "rules/ast-grep/no-retail-caps-in-game-cpp.yml",
+            "games/bof3/src/sample.cpp",
+            "std::array<int, 3> party; int cap = 999;\n",
+        ),
+    ]
+    failed = 0
+    with tempfile.TemporaryDirectory(prefix="openbof3_sg_selftest_") as tmp_dir:
+        tmp_root = Path(tmp_dir)
+        for rule_rel, sample_rel, snippet in cases:
+            rule_path = ROOT / rule_rel
+            sample = tmp_root / sample_rel
+            sample.parent.mkdir(parents=True, exist_ok=True)
+            sample.write_text(snippet, encoding="utf-8")
+            proc = subprocess.run(
+                [sg_bin, "scan", "--rule", str(rule_path), sample_rel],
+                cwd=tmp_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode == 0:
+                failed += 1
+                print(
+                    f"lint.py: ast-grep self-test FAILED — rule {rule_rel} did not fire on violating snippet",
+                    file=sys.stderr,
+                )
+    if failed == 0:
+        print(
+            f"lint.py: ast-grep self-test passed ({len(cases)}/{len(cases)} rules fired on synthetic violations)"
+        )
+    return 1 if failed > 0 else 0
+
+
+def run_ast_grep_scan() -> int:
+    sg_bin = resolve_ast_grep()
+    if not sg_bin:
+        print("lint.py: ast-grep/sg not found on PATH", file=sys.stderr)
+        return 1
+    proc = subprocess.run(
+        [sg_bin, "scan", "--config", str(ROOT / "sgconfig.yml")], cwd=ROOT, check=False
+    )
+    if proc.returncode == 0:
+        rule_count = len(list((ROOT / "rules" / "ast-grep").glob("*.yml")))
+        print(f"lint.py: ast-grep scan clean ({rule_count} rules)")
+    return proc.returncode
 
 
 def load_target_tus(build_dir: Path) -> list[Path]:
@@ -87,7 +162,7 @@ def run_clang_tidy_tu(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="OpenBOF3 static analyzer (clang-tidy + ruff)."
+        description="OpenBOF3 static analyzer (ast-grep + docs + ruff + clang-tidy)."
     )
     parser.add_argument(
         "--build-dir",
@@ -101,7 +176,15 @@ def main() -> int:
         default=os.cpu_count() or 4,
         help="Parallel worker count.",
     )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Run only the ast-grep negative self-test and exit.",
+    )
     args = parser.parse_args()
+
+    if args.self_test:
+        return run_ast_grep_self_test()
 
     rc = 0
 
@@ -120,7 +203,20 @@ def main() -> int:
         if proc.returncode != 0:
             rc = 1
 
-    # 2. C++23 clang-tidy across all OpenBOF3 TUs
+    # 2. ast-grep structural rules + negative self-test
+    if run_ast_grep_self_test() != 0:
+        rc = 1
+    if run_ast_grep_scan() != 0:
+        rc = 1
+
+    # 3. Markdown relative link & stale path verification
+    docs_proc = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "check_docs.py")], cwd=ROOT, check=False
+    )
+    if docs_proc.returncode != 0:
+        rc = 1
+
+    # 4. C++23 clang-tidy across all OpenBOF3 TUs
     build_dir = (ROOT / args.build_dir).resolve()
     tus = load_target_tus(build_dir)
     if not tus:

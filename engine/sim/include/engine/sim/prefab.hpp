@@ -5,9 +5,9 @@
 #include <engine/sim/components.hpp>
 #include <engine/sim/reflection.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <entt/entity/registry.hpp>
 #include <functional>
-#include <unordered_map>
 #include <vector>
 
 namespace engine::sim {
@@ -17,14 +17,14 @@ struct PrefabBlueprint {
     StrId parent_id{};
     Opt<Transform> transform;
     Opt<Name> name;
-    std::unordered_map<StrId, std::vector<byte>> dynamic_components;
+    ankerl::unordered_dense::map<StrId, std::vector<byte>> dynamic_components;
     std::vector<std::function<void(entt::registry&, entt::entity)>> custom_appliers;
 };
 
 struct PrefabOverrides {
     Opt<Transform> transform;
     Opt<Name> name;
-    std::unordered_map<StrId, std::vector<byte>> dynamic_components;
+    ankerl::unordered_dense::map<StrId, std::vector<byte>> dynamic_components;
 };
 
 class PrefabRegistry {
@@ -42,7 +42,7 @@ public:
     void clear();
 
 private:
-    std::unordered_map<StrId, PrefabBlueprint> prefabs_;
+    ankerl::unordered_dense::map<StrId, PrefabBlueprint> prefabs_;
 };
 
 } // namespace engine::sim
