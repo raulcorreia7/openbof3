@@ -67,7 +67,7 @@ private:
         std::vector<byte> raw_bytes;
     };
 
-    static bool cb_register_component(void* host, u64 type_id, u64 storage_id, const void* schema_desc,
+    static bool cb_register_component(void* host_ptr, u64 type_id_raw, u64 storage_id_raw, const void* schema_ptr,
                                       EngineGameSnapshotFn snapshot_fn, EngineGameRestoreFn restore_fn);
     static bool cb_register_system(void* host, u8 phase, u64 system_id, EngineGameSystemFn fn, void* user_data,
                                    i32 priority);

@@ -129,7 +129,7 @@ bool GameHost::is_library_mapped(StrView path_substring) noexcept {
     ::dl_iterate_phdr(
         [](struct dl_phdr_info* info, size_t, void* data) -> int {
             auto* p = static_cast<Probe*>(data);
-            if (info->dlpi_name != nullptr && StrView{info->dlpi_name}.find(p->needle) != StrView::npos) {
+            if (info->dlpi_name != nullptr && StrView{info->dlpi_name}.contains(p->needle)) {
                 p->found = true;
                 return 1;
             }

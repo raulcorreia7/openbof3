@@ -1,12 +1,12 @@
+#include <algorithm>
 #include <engine/sim/scheduler.hpp>
 
-#include <algorithm>
 #include <utility>
 
 namespace engine::sim {
 
 void PhaseScheduler::register_system(SimPhase phase, StrId id, SystemFn fn, i32 priority) {
-    const usize idx = static_cast<usize>(phase);
+    const auto idx = static_cast<usize>(phase);
     if (idx >= kPhaseCount || id.empty() || !fn) return;
 
     auto& list = phases_[idx];
@@ -35,7 +35,7 @@ PhaseScheduler::SystemEntry* PhaseScheduler::find_system(StrId id) noexcept {
 
 bool PhaseScheduler::unregister_system(StrId id) {
     for (auto& list : phases_) {
-        const auto it = std::find_if(list.begin(), list.end(), [id](const SystemEntry& e) { return e.id == id; });
+        const auto it = std::ranges::find_if(list, [id](const SystemEntry& e) { return e.id == id; });
         if (it != list.end()) {
             list.erase(it);
             return true;
@@ -85,7 +85,7 @@ void PhaseScheduler::tick(entt::registry& registry, f64 dt, EventQueue* events) 
     for (usize p = 0; p < kPhaseCount; ++p) {
         auto& list = phases_[p];
         if (dirty_[p]) {
-            std::stable_sort(list.begin(), list.end(), [](const SystemEntry& a, const SystemEntry& b) {
+            std::ranges::stable_sort(list, [](const SystemEntry& a, const SystemEntry& b) {
                 if (a.priority != b.priority) return a.priority < b.priority;
                 return a.id < b.id;
             });

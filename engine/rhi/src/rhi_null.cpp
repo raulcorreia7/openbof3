@@ -9,8 +9,8 @@ namespace engine::rhi {
 namespace {
 
 constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
-    for (int i = 0; i < 8; ++i) {
-        h ^= static_cast<u8>((v >> (i * 8)) & 0xFFu);
+    for (u32 i = 0; i < 8u; ++i) {
+        h ^= static_cast<u8>((v >> (i * 8u)) & 0xFFu);
         h *= 1099511628211ULL;
     }
 }
@@ -57,7 +57,7 @@ Device::Device() : impl_(std::make_unique<Impl>()) {}
 
 Device::~Device() = default;
 
-RhiBackendKind Device::backend() const noexcept {
+RhiBackendKind Device::backend() noexcept {
     return RhiBackendKind::Null;
 }
 
@@ -157,7 +157,7 @@ usize Device::bindless_slot_count() const noexcept {
 CommandListHandle Device::begin_command_list() {
     CommandListRecord rec{};
     rec.stats.frame_hash = 14695981039346656037ULL;
-    const auto raw = impl_->cmd_lists.create(std::move(rec));
+    const auto raw = impl_->cmd_lists.create(rec);
     return CommandListHandle{raw.index, raw.generation};
 }
 
@@ -195,14 +195,14 @@ void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_coun
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return;
     ++cl->stats.draw_calls;
-    fnv_mix_u64(cl->stats.frame_hash, (u64{vertex_count} << 32) | u64{instance_count});
+    fnv_mix_u64(cl->stats.frame_hash, (u64{vertex_count} << 32u) | u64{instance_count});
 }
 
 void Device::cmd_dispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     ++cl->stats.dispatch_calls;
-    fnv_mix_u64(cl->stats.frame_hash, u64{group_x} ^ (u64{group_y} << 21) ^ (u64{group_z} << 42));
+    fnv_mix_u64(cl->stats.frame_hash, u64{group_x} ^ (u64{group_y} << 21u) ^ (u64{group_z} << 42u));
 }
 
 void Device::cmd_end_pass(CommandListHandle cmd) {
@@ -215,7 +215,7 @@ FrameStats Device::submit(CommandListHandle cmd) {
     const auto h = core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation};
     FrameStats out{};
     if (auto* cl = impl_->cmd_lists.get(h)) {
-        out = std::move(cl->stats);
+        out = cl->stats;
     }
     (void)impl_->cmd_lists.destroy(h);
     return out;

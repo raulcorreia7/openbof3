@@ -83,7 +83,9 @@ void test_standard_format_adapters() {
     std::array<u8, 80> ktx2{};
     static constexpr u8 kKtx2Magic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
     std::memcpy(ktx2.data(), kKtx2Magic, 12);
-    const u32 w = 512, h = 256, mips = 4;
+    const u32 w = 512;
+    const u32 h = 256;
+    const u32 mips = 4;
     std::memcpy(ktx2.data() + 20, &w, 4);
     std::memcpy(ktx2.data() + 24, &h, 4);
     std::memcpy(ktx2.data() + 40, &mips, 4);

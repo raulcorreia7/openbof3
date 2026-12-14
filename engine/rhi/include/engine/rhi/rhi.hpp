@@ -113,7 +113,7 @@ public:
     Device(const Device&) = delete;
     Device& operator=(const Device&) = delete;
 
-    [[nodiscard]] RhiBackendKind backend() const noexcept;
+    [[nodiscard]] static RhiBackendKind backend() noexcept;
 
     [[nodiscard]] BufferHandle create_buffer(const BufferDesc& desc);
     void destroy_buffer(BufferHandle h);

@@ -144,20 +144,18 @@ private:
 
     void drain_commands_rt() noexcept;
 
-    u32 sample_rate_ = 48000;
-    u32 channels_ = 2;
     SpscRingBuffer<AudioCommand, 1024> cmd_ring_{};
-    std::vector<Voice> voices_;
-    std::vector<f32> synth_scratch_;
-
-    Vec3 listener_pos_{0.0f};
-    Vec3 listener_right_{1.0f, 0.0f, 0.0f};
-    AudioSynthNode active_synth_{};
-    bool has_synth_ = false;
-
     std::atomic<u64> xrun_count_{0};
     std::atomic<u64> rendered_frames_{0};
     void* sdl_stream_ = nullptr;
+    std::vector<Voice> voices_;
+    std::vector<f32> synth_scratch_;
+    AudioSynthNode active_synth_{};
+    u32 sample_rate_ = 48000;
+    u32 channels_ = 2;
+    Vec3 listener_pos_{0.0f};
+    Vec3 listener_right_{1.0f, 0.0f, 0.0f};
+    bool has_synth_ = false;
 };
 
 } // namespace engine::client

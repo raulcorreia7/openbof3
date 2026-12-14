@@ -1,5 +1,6 @@
 #include <engine/core/format_adapters.hpp>
 
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -12,19 +13,27 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #endif
 
+#ifndef __clang_analyzer__
 #define STB_IMAGE_IMPLEMENTATION
+#endif
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #include <stb_image.h>
 
+#ifndef __clang_analyzer__
 #define QOI_IMPLEMENTATION
+#endif
 #define QOI_NO_STDIO
 #include <qoi.h>
 
+#ifndef __clang_analyzer__
 #define CGLTF_IMPLEMENTATION
+#endif
 #include <cgltf.h>
 
+#ifndef __clang_analyzer__
 #define PL_MPEG_IMPLEMENTATION
+#endif
 #include <pl_mpeg.h>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -60,8 +69,8 @@ public:
         if (plm_ == nullptr) return false;
         plm_frame_t* frame = plm_decode_video(plm_);
         if (frame == nullptr) return false;
-        const usize w = static_cast<usize>(frame->width);
-        const usize h = static_cast<usize>(frame->height);
+        const auto w = static_cast<usize>(frame->width);
+        const auto h = static_cast<usize>(frame->height);
         out_rgba.resize(w * h * 4u);
         plm_frame_to_rgba(frame, reinterpret_cast<uint8_t*>(out_rgba.data()), static_cast<int>(w * 4u));
         return true;
@@ -103,7 +112,7 @@ Expected<AssetPayload, AssetError> decode_qoi(ByteSpan raw) {
     qoi_desc desc{};
     void* pixels = qoi_decode(raw.data(), static_cast<int>(raw.size()), &desc, 4);
     if (pixels == nullptr || desc.width == 0 || desc.height == 0) {
-        if (pixels != nullptr) QOI_FREE(pixels);
+        if (pixels != nullptr) std::free(pixels);
         return std::unexpected(AssetError::DecodeFailed);
     }
 
@@ -114,7 +123,7 @@ Expected<AssetPayload, AssetError> decode_qoi(ByteSpan raw) {
     const usize byte_count = static_cast<usize>(desc.width) * static_cast<usize>(desc.height) * 4u;
     img->rgba8.resize(byte_count);
     std::memcpy(img->rgba8.data(), pixels, byte_count);
-    QOI_FREE(pixels);
+    std::free(pixels);
 
     AssetPayload out{};
     out.format = kFormatQoi;
@@ -173,8 +182,7 @@ Expected<AssetPayload, AssetError> decode_csv(ByteSpan raw) {
     const StrView text{reinterpret_cast<const char*>(raw.data()), raw.size()};
     std::vector<Str> row;
     Str cell;
-    for (usize i = 0; i < text.size(); ++i) {
-        const char ch = text[i];
+    for (char ch : text) {
         if (ch == '\r') continue;
         if (ch == ',') {
             row.push_back(std::move(cell));

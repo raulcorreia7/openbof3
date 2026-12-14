@@ -88,14 +88,14 @@ void test_rule_pipeline_priority_and_cancel() {
     auto& pipe = world.rules().get_or_create<DamageContext>("damage_calc"_id);
 
     pipe.add_rule("base_resolve"_id, RuleStage::Resolve, 10, [](DamageContext& ctx, bool&) {
-        ctx.trace.push_back("resolve");
+        ctx.trace.emplace_back("resolve");
         ctx.amount *= 2;
     });
     pipe.add_rule("after_log"_id, RuleStage::After, 0, [](DamageContext& ctx, bool&) {
-        ctx.trace.push_back("after");
+        ctx.trace.emplace_back("after");
     });
     pipe.add_rule("before_buff"_id, RuleStage::Before, 5, [](DamageContext& ctx, bool&) {
-        ctx.trace.push_back("before_5");
+        ctx.trace.emplace_back("before_5");
         ctx.amount += 50;
     });
 
@@ -107,7 +107,7 @@ void test_rule_pipeline_priority_and_cancel() {
 
     // Add a higher-priority Before rule that cancels Resolve
     pipe.add_rule("invincible_cancel"_id, RuleStage::Before, 1, [](DamageContext& ctx_in, bool& cancelled) {
-        ctx_in.trace.push_back("cancel_1");
+        ctx_in.trace.emplace_back("cancel_1");
         ctx_in.amount = 0;
         cancelled = true;
     });
@@ -151,20 +151,20 @@ void test_phase_scheduler_and_organizer_waves() {
     auto& sched = world.scheduler();
     std::vector<Str> order;
 
-    sched.register_system(SimPhase::PreSim, "pre"_id, [&](entt::registry&, f64) { order.push_back("pre"); });
-    sched.register_system(SimPhase::Sim, "sim_a"_id, [&](entt::registry&, f64) { order.push_back("sim_a"); }, 10);
-    sched.register_system(SimPhase::Sim, "sim_b"_id, [&](entt::registry&, f64) { order.push_back("sim_b"); }, 20);
-    sched.register_system(SimPhase::PostSim, "post"_id, [&](entt::registry&, f64) { order.push_back("post"); });
+    sched.register_system(SimPhase::PreSim, "pre"_id, [&](entt::registry&, f64) { order.emplace_back("pre"); });
+    sched.register_system(SimPhase::Sim, "sim_a"_id, [&](entt::registry&, f64) { order.emplace_back("sim_a"); }, 10);
+    sched.register_system(SimPhase::Sim, "sim_b"_id, [&](entt::registry&, f64) { order.emplace_back("sim_b"); }, 20);
+    sched.register_system(SimPhase::PostSim, "post"_id, [&](entt::registry&, f64) { order.emplace_back("post"); });
 
     // Replaceable System Registry: disable, replace, wrap
     check(sched.disable_system("sim_b"_id), "disable_system failed");
-    check(sched.replace_system("sim_a"_id, [&](entt::registry&, f64) { order.push_back("sim_a_replaced"); }),
+    check(sched.replace_system("sim_a"_id, [&](entt::registry&, f64) { order.emplace_back("sim_a_replaced"); }),
           "replace_system failed");
     check(sched.wrap_system("post"_id,
                             [&](entt::registry& r, f64 dt, const SystemFn& next) {
-                                order.push_back("post_before");
+                                order.emplace_back("post_before");
                                 next(r, dt);
-                                order.push_back("post_after");
+                                order.emplace_back("post_after");
                             }),
           "wrap_system failed");
 

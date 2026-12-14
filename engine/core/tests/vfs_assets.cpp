@@ -39,7 +39,7 @@ public:
         const u64 avail = total_size_ - offset;
         const usize n = static_cast<usize>(std::min<u64>(static_cast<u64>(out.size()), avail));
         // Deterministic fast fill pattern (only stamp stride points + boundaries for speed under TSan/ASan)
-        const u8 pattern = static_cast<u8>((offset >> 16) ^ 0x5Au);
+        const u8 pattern = static_cast<u8>((offset >> 16u) ^ 0x5Au);
         if (n > 0) {
             std::memset(out.data(), pattern, n);
         }
@@ -87,13 +87,13 @@ private:
 class MutableMemoryMount final : public foundation::io::mount {
 public:
     void set(Str path, std::vector<byte> data) {
-        std::lock_guard lock(mtx_);
+        std::scoped_lock lock(mtx_);
         files_[std::move(path)] = std::move(data);
     }
 
     [[nodiscard]] std::expected<foundation::io::entry_info, foundation::io::vfs_error>
     stat(std::string_view path) const override {
-        std::lock_guard lock(mtx_);
+        std::scoped_lock lock(mtx_);
         const auto it = files_.find(Str(path));
         if (it == files_.end()) return std::unexpected(foundation::io::vfs_error::not_found);
         return foundation::io::entry_info{it->second.size(), false};
@@ -101,7 +101,7 @@ public:
 
     [[nodiscard]] std::expected<std::unique_ptr<foundation::io::byte_source>, foundation::io::vfs_error>
     open(std::string_view path) const override {
-        std::lock_guard lock(mtx_);
+        std::scoped_lock lock(mtx_);
         const auto it = files_.find(Str(path));
         if (it == files_.end()) return std::unexpected(foundation::io::vfs_error::not_found);
         return std::make_unique<foundation::io::memory_source>(it->second);
@@ -148,7 +148,7 @@ void test_large_streaming_off_main_thread() {
             if (std::this_thread::get_id() == main_tid) {
                 saw_main_in_chunk.store(true, std::memory_order_relaxed);
             }
-            const byte expected = static_cast<byte>((offset >> 16) ^ 0x5Au);
+            const byte expected = static_cast<byte>((offset >> 16u) ^ 0x5Au);
             if (chunk.empty() || chunk.front() != expected || chunk.back() != expected) {
                 bad_pattern.store(true, std::memory_order_relaxed);
             }

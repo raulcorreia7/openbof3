@@ -17,6 +17,7 @@
 #include <fstream>
 #include <future>
 #include <sstream>
+#include <utility>
 
 namespace bof3::legacy {
 
@@ -28,9 +29,9 @@ constexpr u64 kIsoSectorDataSize = 2048;
 
 [[nodiscard]] u32 read_le32(const byte* p) noexcept {
     return static_cast<u32>(std::to_integer<u8>(p[0])) |
-           (static_cast<u32>(std::to_integer<u8>(p[1])) << 8) |
-           (static_cast<u32>(std::to_integer<u8>(p[2])) << 16) |
-           (static_cast<u32>(std::to_integer<u8>(p[3])) << 24);
+           (static_cast<u32>(std::to_integer<u8>(p[1])) << 8u) |
+           (static_cast<u32>(std::to_integer<u8>(p[2])) << 16u) |
+           (static_cast<u32>(std::to_integer<u8>(p[3])) << 24u);
 }
 
 [[nodiscard]] Str to_lower(StrView s) {
@@ -46,7 +47,7 @@ constexpr u64 kIsoSectorDataSize = 2048;
     in.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
     if (!in) return false;
     in.read(reinterpret_cast<char*>(out_sector), static_cast<std::streamsize>(kIsoSectorDataSize));
-    return static_cast<usize>(in.gcount()) == kIsoSectorDataSize;
+    return std::cmp_equal(in.gcount(), kIsoSectorDataSize);
 }
 
 void walk_iso_directory(std::ifstream& in, u32 dir_lba, u32 dir_size, const Str& prefix,
@@ -81,7 +82,9 @@ void walk_iso_directory(std::ifstream& in, u32 dir_lba, u32 dir_size, const Str&
                 const usize semi = name.find(';');
                 if (semi != Str::npos) name.resize(semi);
                 name = to_lower(name);
-                const Str full = prefix.empty() ? name : (prefix + "/" + name);
+                Str full = prefix;
+                if (!full.empty()) full.push_back('/');
+                full += name;
                 if ((flags & 0x02u) != 0) {
                     walk_iso_directory(in, extent_lba, data_len, full, out);
                 } else {
@@ -370,8 +373,9 @@ stream_and_cook_area_async(const DiscCueReader& disc, StrView emi_path, engine::
                 summary.cell_count = layout.cells.size();
                 summary.has_area_map = true;
                 break;
-            } catch (const std::exception&) {
+            } catch (const std::exception& ignored) {
                 // Non-area entry (texture/script/etc.); continue scanning EMI entries.
+                (void)ignored;
             }
         }
     } catch (const std::exception& e) {

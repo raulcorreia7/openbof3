@@ -50,8 +50,8 @@ private:
     struct ExclusiveKeyHash {
         [[nodiscard]] usize operator()(const ExclusiveKey& k) const noexcept {
             u64 h = static_cast<u64>(entt::to_integral(k.source));
-            h ^= k.relation.hash + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
-            h ^= k.slot.hash + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
+            h ^= k.relation.hash + 0x9E3779B97F4A7C15ULL + (h << 6u) + (h >> 2u);
+            h ^= k.slot.hash + 0x9E3779B97F4A7C15ULL + (h << 6u) + (h >> 2u);
             return static_cast<usize>(h);
         }
     };
@@ -66,7 +66,7 @@ private:
     struct MultiKeyHash {
         [[nodiscard]] usize operator()(const MultiKey& k) const noexcept {
             u64 h = static_cast<u64>(entt::to_integral(k.source));
-            h ^= k.relation.hash + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
+            h ^= k.relation.hash + 0x9E3779B97F4A7C15ULL + (h << 6u) + (h >> 2u);
             return static_cast<usize>(h);
         }
     };

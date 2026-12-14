@@ -1,10 +1,10 @@
+#include <algorithm>
 #include <engine/sim/snapshot.hpp>
 
 #include <engine/sim/world.hpp>
 
 #include <entt/entity/snapshot.hpp>
 
-#include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <iomanip>
@@ -96,7 +96,7 @@ private:
     out.reserve(bytes.size() * 2);
     for (const byte b : bytes) {
         const u8 v = static_cast<u8>(b);
-        out.push_back(kHex[v >> 4]);
+        out.push_back(kHex[v >> 4u]);
         out.push_back(kHex[v & 0x0Fu]);
     }
     return out;
@@ -115,7 +115,7 @@ private:
         const i32 hi = nibble(hex[i * 2]);
         const i32 lo = nibble(hex[i * 2 + 1]);
         if (hi < 0 || lo < 0) return false;
-        out[i] = static_cast<byte>((hi << 4) | lo);
+        out[i] = static_cast<byte>((static_cast<u32>(hi) << 4u) | static_cast<u32>(lo));
     }
     return true;
 }
@@ -197,7 +197,7 @@ WorldSnapshotBinary save_world_binary(const entt::registry& registry, const Dyna
     // DynamicPodStorage pools
     if (dyn != nullptr) {
         auto comp_ids = dyn->component_ids();
-        std::sort(comp_ids.begin(), comp_ids.end());
+        std::ranges::sort(comp_ids);
         ar(static_cast<u64>(comp_ids.size()));
         for (const StrId cid : comp_ids) {
             const SchemaDesc* s = dyn->schema(cid);
@@ -219,7 +219,7 @@ WorldSnapshotBinary save_world_binary(const entt::registry& registry, const Dyna
         std::vector<Str> keys;
         keys.reserve(mod_saves->blobs.size());
         for (const auto& [k, _] : mod_saves->blobs) keys.push_back(k);
-        std::sort(keys.begin(), keys.end());
+        std::ranges::sort(keys);
         ar(static_cast<u64>(keys.size()));
         for (const Str& k : keys) {
             ar.write_string(k);
@@ -304,14 +304,14 @@ Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn
     const auto* ent_storage = registry.storage<entt::entity>();
     const usize ent_count = ent_storage != nullptr ? ent_storage->free_list() : 0u;
     std::ostringstream oss;
-    oss << "{\"format\":\"open_world_snapshot\",\"version\":" << kSnapshotVersion
-        << ",\"entity_count\":" << ent_count << ",\"saves\":{\"mods\":{";
+    oss << R"({"format":"open_world_snapshot","version":)" << kSnapshotVersion
+        << ",\"entity_count\":" << ent_count << R"(,"saves":{"mods":{)";
 
     if (mod_saves != nullptr) {
         std::vector<Str> keys;
         keys.reserve(mod_saves->blobs.size());
         for (const auto& [k, _] : mod_saves->blobs) keys.push_back(k);
-        std::sort(keys.begin(), keys.end());
+        std::ranges::sort(keys);
         for (usize i = 0; i < keys.size(); ++i) {
             if (i > 0) oss << ',';
             const auto& blob = mod_saves->blobs.at(keys[i]);
@@ -319,12 +319,12 @@ Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn
         }
     }
 
-    oss << "}},\"payload_hex\":\"" << bytes_to_hex(ByteSpan{bin.bytes.data(), bin.bytes.size()}) << "\"}";
+    oss << R"(}},"payload_hex":")" << bytes_to_hex(ByteSpan{bin.bytes.data(), bin.bytes.size()}) << "\"}";
     return oss.str();
 }
 
 bool load_world_json(entt::registry& registry, StrView json, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
-    constexpr StrView kKey = "\"payload_hex\":\"";
+    constexpr StrView kKey = R"("payload_hex":")";
     const usize start = json.find(kKey);
     if (start == StrView::npos) return false;
     const usize hex_begin = start + kKey.size();

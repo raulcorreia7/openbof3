@@ -1,5 +1,6 @@
 #include <engine/sim/prefab.hpp>
 
+#include <ranges>
 #include <unordered_set>
 
 namespace engine::sim {
@@ -33,8 +34,8 @@ Opt<PrefabBlueprint> PrefabRegistry::resolve(StrId id) const {
 
     PrefabBlueprint merged{};
     merged.id = id;
-    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-        const PrefabBlueprint& bp = **it;
+    for (auto & it : std::views::reverse(chain)) {
+        const PrefabBlueprint& bp = *it;
         if (bp.transform) merged.transform = bp.transform;
         if (bp.name) merged.name = bp.name;
         for (const auto& [comp_id, bytes] : bp.dynamic_components) {

@@ -24,9 +24,9 @@ public:
 
     [[nodiscard]] constexpr u64 next_u64() noexcept {
         u64 z = (state_ += 0x9E3779B97F4A7C15ULL);
-        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-        return z ^ (z >> 31);
+        z = (z ^ (z >> 30u)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27u)) * 0x94D049BB133111EBULL;
+        return z ^ (z >> 31u);
     }
 
     [[nodiscard]] constexpr u64 state() const noexcept { return state_; }
@@ -96,7 +96,7 @@ public:
     explicit Philox4x32_10(u64 key = 0) noexcept;
     explicit Philox4x32_10(Key key, Counter counter = {}) noexcept;
 
-    [[nodiscard]] static Block eval(Counter counter, Key key) noexcept;
+    [[nodiscard]] static Block eval(Counter ctr, Key key) noexcept;
 
     void seek(u64 counter_lo, u64 counter_hi = 0) noexcept;
     [[nodiscard]] Counter counter() const noexcept { return counter_; }

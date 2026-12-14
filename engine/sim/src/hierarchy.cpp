@@ -2,6 +2,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <ranges>
 #include <vector>
 
 namespace engine::sim {
@@ -94,11 +95,11 @@ void detach_child(entt::registry& registry, entt::entity child) {
                 prev_links->next_sibling = next;
             }
         } else if (parent != entt::null && registry.valid(parent)) {
-            if (auto* parent_children = registry.try_get<Children>(parent)) {
-                if (parent_children->first_child == child) {
+            if (auto* parent_children = registry.try_get<Children>(parent); parent_children && (parent_children->first_child == child)) 
+                {
                     parent_children->first_child = next;
                 }
-            }
+            
         }
 
         if (next != entt::null && registry.valid(next)) {
@@ -112,11 +113,11 @@ void detach_child(entt::registry& registry, entt::entity child) {
     }
 
     if (parent != entt::null && registry.valid(parent)) {
-        if (auto* parent_children = registry.try_get<Children>(parent)) {
-            if (parent_children->count > 0) {
+        if (auto* parent_children = registry.try_get<Children>(parent); parent_children && (parent_children->count > 0)) 
+            {
                 --parent_children->count;
             }
-        }
+        
     }
 
     registry.remove<Parent>(child);
@@ -149,9 +150,9 @@ void destroy_subtree(entt::registry& registry, entt::entity root) {
     }
 
     // Destroy leaves before parents.
-    for (auto it = to_destroy.rbegin(); it != to_destroy.rend(); ++it) {
-        if (registry.valid(*it)) {
-            registry.destroy(*it);
+    for (auto & it : std::views::reverse(to_destroy)) {
+        if (registry.valid(it)) {
+            registry.destroy(it);
         }
     }
 }

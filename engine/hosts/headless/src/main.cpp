@@ -119,9 +119,7 @@ bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry) {
     const Str sample_gltf = R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"name":"root"}]})";
     auto gltf_res = registry.decode(
         kFormatGltf, ByteSpan{reinterpret_cast<const byte*>(sample_gltf.data()), sample_gltf.size()});
-    if (!gltf_res) return false;
-
-    return true;
+    return static_cast<bool>(gltf_res);
 }
 
 } // namespace
@@ -291,7 +289,7 @@ int main(int argc, char** argv) {
               << " prototypes=" << luau.prototypes().total_count()
               << " physics_hash=" << physics.state_hash()
               << " body_y=" << (final_body ? final_body->position.y : 0.0f)
-              << " rhi_backend=" << static_cast<u32>(rhi_device.backend())
+              << " rhi_backend=" << static_cast<u32>(engine::rhi::Device::backend())
               << " steady_state_allocs=" << steady_allocs
               << '\n';
 

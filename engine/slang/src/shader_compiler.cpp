@@ -11,8 +11,8 @@ namespace engine::slang {
 namespace {
 
 constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
-    for (int i = 0; i < 8; ++i) {
-        h ^= static_cast<u8>((v >> (i * 8)) & 0xFFu);
+    for (u32 i = 0; i < 8u; ++i) {
+        h ^= static_cast<u8>((v >> (i * 8u)) & 0xFFu);
         h *= 1099511628211ULL;
     }
 }

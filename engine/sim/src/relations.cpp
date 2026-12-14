@@ -1,6 +1,6 @@
+#include <algorithm>
 #include <engine/sim/relations.hpp>
 
-#include <algorithm>
 
 namespace engine::sim {
 
@@ -81,7 +81,7 @@ void RelationStore::add_multi(entt::entity source, StrId relation, entt::entity 
     if (source == entt::null || target == entt::null) return;
     const MultiKey key{source, relation};
     auto& targets = multi_[key];
-    if (std::find(targets.begin(), targets.end(), target) != targets.end()) return;
+    if (std::ranges::find(targets, target) != targets.end()) return;
 
     targets.push_back(target);
     push_unique(multi_by_source_[source], key);

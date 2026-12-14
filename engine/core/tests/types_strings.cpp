@@ -110,7 +110,7 @@ void test_string_interner_multithreaded() {
     threads.reserve(kThreads);
 
     for (usize t = 0; t < kThreads; ++t) {
-        threads.emplace_back([&, t]() {
+        threads.emplace_back([&, t] {
             for (usize i = 0; i < kStringsPerThread; ++i) {
                 const StrView sv = shared_strings[i];
                 const StrId id = interner.intern(sv);

@@ -236,9 +236,9 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
 
 bool AudioEngine::open_sdl_stream() {
 #if defined(ENGINE_HAS_SDL3)
-    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
-        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
-    }
+    if ((!SDL_WasInit(SDL_INIT_AUDIO)) && (!SDL_InitSubSystem(SDL_INIT_AUDIO))) 
+        return false;
+    
     SDL_AudioSpec spec{};
     spec.format = SDL_AUDIO_F32;
     spec.channels = static_cast<int>(channels_);

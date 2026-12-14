@@ -150,7 +150,7 @@ void test_two_stage_mod_loader_bridge_and_hot_reload() {
 
     // Verify .d.luau emitter output parses cleanly with Luau's strict Ast parser!
     const Str dts = LuauHost::emit_dts(world, "Core SDK");
-    check(dts.find("export type ModAura = {") != Str::npos, "generated .d.luau missing ModAura schema");
+    check(dts.contains("export type ModAura = {"), "generated .d.luau missing ModAura schema");
     auto parse_res = LuauHost::validate_luau_syntax(dts);
     check(parse_res.has_value(), parse_res ? "" : parse_res.error().message.c_str());
 }
@@ -182,7 +182,7 @@ void test_sandbox_escapes_and_quotas_blocked() {
         end
     )luau");
     check(!r_inf.has_value(), "infinite loop must be terminated by instruction quota");
-    check(r_inf.error().message.find("quota") != Str::npos, "expected quota error message");
+    check(r_inf.error().message.contains("quota"), "expected quota error message");
 
     // 4. Host remains healthy and responsive after blocked sandbox attempt
     auto r_after = luau.eval_mod_chunk("trusted", "after_check", R"luau(

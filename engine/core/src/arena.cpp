@@ -1,8 +1,8 @@
+#include <algorithm>
 #include <engine/core/arena.hpp>
 
 #include "arena_vm.hpp"
 
-#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include <utility>
@@ -93,7 +93,7 @@ void* VirtualArena::alloc_bytes(usize size, usize alignment) noexcept {
     const uptr mask = static_cast<uptr>(alignment - 1);
     if (cur_addr > std::numeric_limits<uptr>::max() - mask) return nullptr;
     const uptr aligned_addr = (cur_addr + mask) & ~mask;
-    const usize aligned_offset = static_cast<usize>(aligned_addr - base_addr);
+    const auto aligned_offset = static_cast<usize>(aligned_addr - base_addr);
     if (aligned_offset > reserved_ || size > reserved_ - aligned_offset) return nullptr;
 
     const usize end_offset = aligned_offset + size;
@@ -113,7 +113,7 @@ void* VirtualArena::alloc_bytes(usize size, usize alignment) noexcept {
     byte* const ptr = base_ + aligned_offset;
     asan_unpoison_region(ptr, size);
     offset_ = end_offset;
-    if (offset_ > high_water_) high_water_ = offset_;
+    high_water_ = std::max(offset_, high_water_);
     return ptr;
 }
 

@@ -61,7 +61,7 @@ void test_shader_pso_disk_cache() {
 
 void test_frame_graph_culling_aliasing_and_hd2d() {
     Device device;
-    check(device.backend() == RhiBackendKind::Null, "expected null link-seam RHI backend");
+    check(engine::rhi::Device::backend() == RhiBackendKind::Null, "expected null link-seam RHI backend");
 
     // Verify bindless descriptor table + PSO cache
     const TextureHandle atlas = device.create_texture(TextureDesc{2048, 2048, 1, TextureFormat::RGBA8Unorm, "atlas"});

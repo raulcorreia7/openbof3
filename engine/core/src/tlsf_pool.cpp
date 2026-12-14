@@ -71,7 +71,7 @@ void TlsfPool::mapping_search(usize size, u32& fl, u32& sl) noexcept {
     mapping_insert(size, fl, sl);
 }
 
-TlsfPool::BlockHeader* TlsfPool::next_phys(BlockHeader* block) const noexcept {
+TlsfPool::BlockHeader* TlsfPool::next_phys(BlockHeader* block) noexcept {
     auto* ptr = reinterpret_cast<byte*>(block) + kHeaderOverhead + block->size();
     return reinterpret_cast<BlockHeader*>(ptr);
 }

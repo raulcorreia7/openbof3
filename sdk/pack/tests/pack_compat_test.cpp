@@ -118,9 +118,9 @@ title = "Modded Title"
     const std::array<StrView, 2> layers{base_locale, mod_locale};
     auto merged = deep_merge_toml_layers(layers);
     check(merged.has_value(), "deep_merge_toml_layers failed");
-    check(merged->find("Modded Title") != Str::npos, "overridden key missing in merged TOML");
-    check(merged->find("Start Game") != Str::npos, "sibling key 'start' clobbered in merged TOML");
-    check(merged->find("Quit") != Str::npos, "sibling key 'quit' clobbered in merged TOML");
+    check(merged->contains("Modded Title"), "overridden key missing in merged TOML");
+    check(merged->contains("Start Game"), "sibling key 'start' clobbered in merged TOML");
+    check(merged->contains("Quit"), "sibling key 'quit' clobbered in merged TOML");
 
     // 2. Deterministic VFS provenance across layered mounts (mod folder overrides base)
     const auto tmp = std::filesystem::temp_directory_path() / "openbof3_vfs_prov_test";

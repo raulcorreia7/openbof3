@@ -72,7 +72,7 @@ public:
 
     [[nodiscard]] u32 worker_count() const noexcept;
     [[nodiscard]] u32 total_threads() const noexcept;
-    [[nodiscard]] u32 current_thread_index() const noexcept;
+    [[nodiscard]] static u32 current_thread_index() noexcept;
 
     void add_task_set(TaskSet* task);
     void wait_for_task(const TaskSet* task);

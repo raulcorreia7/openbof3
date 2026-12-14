@@ -63,7 +63,7 @@ void test_async_retail_disc_streaming() {
     usize cooked_areas = 0;
     Str first_area_path;
     for (const auto& entry : emis) {
-        if (entry.path.find("area") == Str::npos) continue;
+        if (!entry.path.contains("area")) continue;
         auto res = stream_and_cook_area_async(disc, entry.path, jobs, cache_dir.string());
         if (res && res->has_area_map && res->map_width > 0 && res->map_height > 0 && res->tile_count > 0) {
             if (first_area_path.empty()) first_area_path = entry.path;

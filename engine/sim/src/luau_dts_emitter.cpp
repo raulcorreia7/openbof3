@@ -1,9 +1,9 @@
+#include <algorithm>
 #include <engine/sim/luau_host.hpp>
 
 #include <Luau/Allocator.h>
 #include <Luau/Parser.h>
 
-#include <algorithm>
 #include <sstream>
 
 namespace engine::sim {
@@ -42,7 +42,7 @@ Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
 
     // Emit reflected component schemas from ReflectionCatalog in deterministic name order.
     auto schemas = world.reflection().all_schemas();
-    std::sort(schemas.begin(), schemas.end(), [](const SchemaDesc* a, const SchemaDesc* b) {
+    std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) {
         return a->name < b->name;
     });
 

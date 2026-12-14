@@ -1,6 +1,6 @@
+#include <algorithm>
 #include <engine/sim/physics.hpp>
 
-#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -214,7 +214,7 @@ void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
                 const Vec3 normal = heightfield_.sample_normal(ch.position.x, ch.position.z);
                 ch.position.y = min_center_y;
                 if (normal.y >= ch.max_slope_cos) {
-                    if (ch.velocity.y < 0.0f) ch.velocity.y = 0.0f;
+                    ch.velocity.y = std::max(ch.velocity.y, 0.0f);
                     ch.grounded = true;
                 } else {
                     // Steep slope: slide downhill deterministically

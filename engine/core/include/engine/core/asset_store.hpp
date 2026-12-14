@@ -112,7 +112,7 @@ private:
         std::shared_ptr<const AssetPayload> payload;
     };
 
-    void dispatch_load_locked(u32 slot_index, u32 generation, u64 epoch, Str vfs_path, StrId format);
+    void dispatch_load_locked(u32 slot_index, u32 generation, u64 epoch, const Str& vfs_path, StrId format);
     [[nodiscard]] static constexpr u32 next_generation(u32 gen) noexcept {
         return gen == std::numeric_limits<u32>::max() ? 1u : gen + 1u;
     }

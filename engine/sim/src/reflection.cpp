@@ -10,8 +10,8 @@ namespace engine::sim {
 namespace {
 
 constexpr void hash_mix_u64(u64& h, u64 v) noexcept {
-    for (int i = 0; i < 8; ++i) {
-        h ^= static_cast<u8>((v >> (i * 8)) & 0xFFu);
+    for (u32 i = 0; i < 8u; ++i) {
+        h ^= static_cast<u8>((v >> (i * 8u)) & 0xFFu);
         h *= 1099511628211ULL;
     }
 }
@@ -22,7 +22,7 @@ constexpr void hash_mix_u64(u64& h, u64 v) noexcept {
     out.reserve(bytes.size() * 2);
     for (const byte b : bytes) {
         const u8 v = static_cast<u8>(b);
-        out.push_back(kHex[v >> 4]);
+        out.push_back(kHex[v >> 4u]);
         out.push_back(kHex[v & 0x0Fu]);
     }
     return out;
@@ -40,7 +40,7 @@ constexpr void hash_mix_u64(u64& h, u64 v) noexcept {
         const i32 hi = nibble(hex[i * 2]);
         const i32 lo = nibble(hex[i * 2 + 1]);
         if (hi < 0 || lo < 0) return false;
-        out[i] = static_cast<byte>((hi << 4) | lo);
+        out[i] = static_cast<byte>((static_cast<u32>(hi) << 4u) | static_cast<u32>(lo));
     }
     return true;
 }
@@ -330,7 +330,7 @@ bool ReflectionCatalog::deserialize_json(const SchemaDesc& schema, StrView json,
                 auto tok = parse_json_token(json, pos);
                 u64 v = 0;
                 if (!tok || !parse_number(*tok, v)) return false;
-                const entt::entity e = static_cast<entt::entity>(v);
+                const auto e = static_cast<entt::entity>(v);
                 std::memcpy(dst, &e, sizeof(e));
                 break;
             }

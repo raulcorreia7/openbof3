@@ -85,13 +85,13 @@ struct JobSystem::Impl {
 
         workers.reserve(num_workers);
         for (u32 i = 0; i < num_workers; ++i) {
-            workers.emplace_back([this, worker_idx = i + 1]() { worker_loop(worker_idx); });
+            workers.emplace_back([this, worker_idx = i + 1] { worker_loop(worker_idx); });
         }
     }
 
     ~Impl() {
         {
-            std::lock_guard lock(state_mtx);
+            std::scoped_lock lock(state_mtx);
             stopping.store(true, std::memory_order_release);
         }
         state_cv.notify_all();
@@ -102,7 +102,7 @@ struct JobSystem::Impl {
 
     bool pop_local_chunk(u32 queue_idx, WorkChunk& out) {
         WorkerQueue& q = *queues[queue_idx];
-        std::lock_guard lock(q.mutex);
+        std::scoped_lock lock(q.mutex);
         if (q.chunks.empty()) return false;
         out = std::move(q.chunks.back());
         q.chunks.pop_back();
@@ -114,7 +114,7 @@ struct JobSystem::Impl {
         for (u32 offset = 0; offset < num_workers; ++offset) {
             const u32 idx = (start_queue + offset) % num_workers;
             WorkerQueue& q = *queues[idx];
-            std::lock_guard lock(q.mutex);
+            std::scoped_lock lock(q.mutex);
             if (!q.chunks.empty()) {
                 out = std::move(q.chunks.front());
                 q.chunks.pop_front();
@@ -128,7 +128,7 @@ struct JobSystem::Impl {
     bool pop_pinned(u32 thread_idx, PinnedTask*& out) {
         if (thread_idx >= pinned_queues.size()) return false;
         PinnedQueue& pq = *pinned_queues[thread_idx];
-        std::lock_guard lock(pq.mutex);
+        std::scoped_lock lock(pq.mutex);
         if (pq.tasks.empty()) return false;
         out = pq.tasks.front();
         pq.tasks.pop_front();
@@ -142,7 +142,7 @@ struct JobSystem::Impl {
         if (pop_pinned(thread_idx, pinned)) {
             pinned->execute();
             {
-                std::lock_guard lock(state_mtx);
+                std::scoped_lock lock(state_mtx);
                 pinned->completed_.store(true, std::memory_order_release);
             }
             state_cv.notify_all();
@@ -168,7 +168,7 @@ struct JobSystem::Impl {
             const u32 prev = chunk.task->remaining_chunks_.fetch_sub(1, std::memory_order_acq_rel);
             if (prev == 1) {
                 {
-                    std::lock_guard lock(state_mtx);
+                    std::scoped_lock lock(state_mtx);
                 }
                 state_cv.notify_all();
             }
@@ -212,7 +212,7 @@ u32 JobSystem::total_threads() const noexcept {
     return impl_->num_workers + 1u;
 }
 
-u32 JobSystem::current_thread_index() const noexcept {
+u32 JobSystem::current_thread_index() noexcept {
     return g_tls_thread_index;
 }
 
@@ -238,14 +238,14 @@ void JobSystem::add_task_set(TaskSet* task) {
 
         WorkerQueue& q = *impl_->queues[target_q];
         {
-            std::lock_guard lock(q.mutex);
+            std::scoped_lock lock(q.mutex);
             q.chunks.push_back(WorkChunk{task, start, end, {}});
             impl_->pending_chunks.fetch_add(1, std::memory_order_release);
         }
     }
 
     {
-        std::lock_guard lock(impl_->state_mtx);
+        std::scoped_lock lock(impl_->state_mtx);
     }
     if (num_chunks == 1) {
         impl_->state_cv.notify_one();
@@ -259,12 +259,12 @@ void JobSystem::submit_async(std::function<void(u32 thread_num)> fn) {
     const u32 target_q = impl_->next_push_queue.fetch_add(1, std::memory_order_relaxed) % impl_->num_workers;
     WorkerQueue& q = *impl_->queues[target_q];
     {
-        std::lock_guard lock(q.mutex);
+        std::scoped_lock lock(q.mutex);
         q.chunks.push_back(WorkChunk{nullptr, 0, 0, std::move(fn)});
         impl_->pending_chunks.fetch_add(1, std::memory_order_release);
     }
     {
-        std::lock_guard lock(impl_->state_mtx);
+        std::scoped_lock lock(impl_->state_mtx);
     }
     impl_->state_cv.notify_one();
 }
@@ -294,12 +294,12 @@ void JobSystem::add_pinned_task(PinnedTask* task) {
 
     {
         PinnedQueue& pq = *impl_->pinned_queues[target];
-        std::lock_guard lock(pq.mutex);
+        std::scoped_lock lock(pq.mutex);
         pq.tasks.push_back(task);
         impl_->pending_pinned[target].fetch_add(1, std::memory_order_release);
     }
     {
-        std::lock_guard lock(impl_->state_mtx);
+        std::scoped_lock lock(impl_->state_mtx);
     }
     impl_->state_cv.notify_all();
 }
@@ -310,7 +310,7 @@ void JobSystem::run_pinned_tasks() {
     while (impl_->pop_pinned(self, task)) {
         task->execute();
         {
-            std::lock_guard lock(impl_->state_mtx);
+            std::scoped_lock lock(impl_->state_mtx);
             task->completed_.store(true, std::memory_order_release);
         }
         impl_->state_cv.notify_all();
@@ -365,7 +365,8 @@ void log_message(LogLevel level, ZStrView category, StrView message) noexcept {
             std::string heap_buf(message);
             sink(level, category, ZStrView{heap_buf});
         } catch (...) {
-            // Swallow allocation failure to honor noexcept contract.
+            // Fallback to stderr on heap allocation failure to honor noexcept contract.
+            std::fputs("[log] heap allocation failed\n", stderr);
         }
         return;
     }

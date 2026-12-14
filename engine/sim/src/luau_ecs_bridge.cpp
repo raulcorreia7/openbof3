@@ -131,7 +131,12 @@ int ecs_define_component(lua_State* L) {
             const char* ftype = lua_tostring(L, -1);
             const FieldKind kind = parse_field_kind(ftype);
             const usize fsize = field_kind_size(kind);
-            const usize falign = fsize >= 8 ? 8u : (fsize >= 4 ? 4u : 1u);
+            usize falign = 1u;
+            if (fsize >= 8u) {
+                falign = 8u;
+            } else if (fsize >= 4u) {
+                falign = 4u;
+            }
             offset = (offset + falign - 1u) & ~(falign - 1u);
             schema.fields.push_back(FieldDesc{fname, StrId{fname}, offset, fsize, kind});
             offset += fsize;

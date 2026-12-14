@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iostream>
 #include <new>
+#include <numbers>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -54,9 +55,9 @@ struct SineSynthState {
 extern "C" void sine_synth_render(void* userdata, float* out_interleaved, uint32_t frames, uint32_t channels,
                                   uint32_t sample_rate) {
     auto* st = static_cast<SineSynthState*>(userdata);
-    const f64 step = 2.0 * 3.14159265358979323846 * st->freq / static_cast<f64>(sample_rate);
+    const f64 step = 2.0 * std::numbers::pi * st->freq / static_cast<f64>(sample_rate);
     for (uint32_t f = 0; f < frames; ++f) {
-        const float s = static_cast<float>(std::sin(st->phase) * 0.25);
+        const auto s = static_cast<float>(std::sin(st->phase) * 0.25);
         st->phase += step;
         for (uint32_t c = 0; c < channels; ++c) {
             out_interleaved[static_cast<usize>(f) * channels + c] = s;

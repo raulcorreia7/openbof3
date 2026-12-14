@@ -7,6 +7,7 @@
 //   4. AreaArena / PoolArena<T> : scoped resettable area arena & O(1) generational handle pool
 //   5. engine_alloc / engine_free : engine-owned aligned heap boundary
 
+#include <algorithm>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -41,7 +42,7 @@ inline constexpr usize kDefaultAlign = alignof(std::max_align_t);
 inline constexpr usize kDefaultVirtualReserve =
     sizeof(void*) == 4 ? (usize{32} * 1024 * 1024) : (usize{256} * 1024 * 1024);
 
-enum class MemTag : u16 {
+enum class MemTag : u8 {
     General = 0,
     Strings,
     Scratch,
@@ -94,10 +95,10 @@ public:
 
     LinearArena() noexcept = default;
 
-    LinearArena(byte* base, usize capacity) noexcept : base_(base), capacity_(capacity), offset_(0) {}
+    LinearArena(byte* base, usize capacity) noexcept : base_(base), capacity_(capacity) {}
 
     explicit LinearArena(MutByteSpan storage) noexcept
-        : base_(storage.data()), capacity_(storage.size()), offset_(0) {}
+        : base_(storage.data()), capacity_(storage.size()) {}
 
     ~LinearArena() noexcept {
         if (base_ != nullptr && capacity_ > 0) {
@@ -115,12 +116,12 @@ public:
         const uptr mask = static_cast<uptr>(alignment - 1);
         if (cur_addr > std::numeric_limits<uptr>::max() - mask) return nullptr;
         const uptr aligned_addr = (cur_addr + mask) & ~mask;
-        const usize aligned_offset = static_cast<usize>(aligned_addr - base_addr);
+        const auto aligned_offset = static_cast<usize>(aligned_addr - base_addr);
         if (aligned_offset > capacity_ || size > capacity_ - aligned_offset) return nullptr;
         byte* const ptr = base_ + aligned_offset;
         asan_unpoison_region(ptr, size);
         offset_ = aligned_offset + size;
-        if (offset_ > high_water_) high_water_ = offset_;
+        high_water_ = std::max(offset_, high_water_);
         return ptr;
     }
 

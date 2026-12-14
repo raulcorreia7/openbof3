@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <engine/client/ui.hpp>
 
 #include <ft2build.h>
@@ -10,7 +11,6 @@
 #include <SDL3/SDL_init.h>
 #endif
 
-#include <algorithm>
 #include <cmath>
 
 namespace engine::client {
@@ -239,7 +239,7 @@ void DebugHudRegistry::register_panel(StrId id, Str title, PanelFn fn) {
 }
 
 bool DebugHudRegistry::unregister_panel(StrId id) {
-    const auto it = std::find_if(panels_.begin(), panels_.end(), [id](const Panel& p) { return p.id == id; });
+    const auto it = std::ranges::find_if(panels_, [id](const Panel& p) { return p.id == id; });
     if (it == panels_.end()) return false;
     panels_.erase(it);
     return true;

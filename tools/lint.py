@@ -58,10 +58,28 @@ def load_target_tus(build_dir: Path) -> list[Path]:
     return sorted(targets)
 
 
+def prepare_filtered_compile_db(build_dir: Path) -> Path:
+    db_path = build_dir / "compile_commands.json"
+    entries = json.loads(db_path.read_text(encoding="utf-8"))
+    for entry in entries:
+        if "command" in entry:
+            entry["command"] = entry["command"].replace(" -fno-gnu-unique", "")
+        if "arguments" in entry:
+            entry["arguments"] = [
+                arg for arg in entry["arguments"] if arg != "-fno-gnu-unique"
+            ]
+    out_dir = build_dir / ".clang-tidy-db"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "compile_commands.json").write_text(
+        json.dumps(entries), encoding="utf-8"
+    )
+    return out_dir
+
+
 def run_clang_tidy_tu(
-    clang_tidy_cmd: list[str], build_dir: Path, src: Path
+    clang_tidy_cmd: list[str], db_dir: Path, src: Path
 ) -> tuple[Path, int, str]:
-    cmd = clang_tidy_cmd + [f"-p={build_dir}", "--quiet", str(src)]
+    cmd = clang_tidy_cmd + [f"-p={db_dir}", "--quiet", str(src)]
     proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     combined = (proc.stdout + "\n" + proc.stderr).strip()
     return src, proc.returncode, combined
@@ -111,6 +129,7 @@ def main() -> int:
         )
         return 1
 
+    db_dir = prepare_filtered_compile_db(build_dir)
     ct_default = (
         "uvx --quiet clang-tidy==20.1.0" if shutil.which("uvx") else "clang-tidy"
     )
@@ -118,7 +137,7 @@ def main() -> int:
 
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        futures = [pool.submit(run_clang_tidy_tu, ct_cmd, build_dir, tu) for tu in tus]
+        futures = [pool.submit(run_clang_tidy_tu, ct_cmd, db_dir, tu) for tu in tus]
         for fut in concurrent.futures.as_completed(futures):
             src, code, output = fut.result()
             if code != 0:

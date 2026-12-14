@@ -14,18 +14,18 @@ struct U128 {
 
 [[nodiscard]] constexpr U128 mul_u64_full(u64 a, u64 b) noexcept {
     const u64 a_lo = a & 0xFFFF'FFFFULL;
-    const u64 a_hi = a >> 32;
+    const u64 a_hi = a >> 32u;
     const u64 b_lo = b & 0xFFFF'FFFFULL;
-    const u64 b_hi = b >> 32;
+    const u64 b_hi = b >> 32u;
 
     const u64 p0 = a_lo * b_lo;
     const u64 p1 = a_lo * b_hi;
     const u64 p2 = a_hi * b_lo;
     const u64 p3 = a_hi * b_hi;
 
-    const u64 mid = (p0 >> 32) + (p1 & 0xFFFF'FFFFULL) + (p2 & 0xFFFF'FFFFULL);
-    const u64 hi = p3 + (p1 >> 32) + (p2 >> 32) + (mid >> 32);
-    const u64 lo = (p0 & 0xFFFF'FFFFULL) | (mid << 32);
+    const u64 mid = (p0 >> 32u) + (p1 & 0xFFFF'FFFFULL) + (p2 & 0xFFFF'FFFFULL);
+    const u64 hi = p3 + (p1 >> 32u) + (p2 >> 32u) + (mid >> 32u);
+    const u64 lo = (p0 & 0xFFFF'FFFFULL) | (mid << 32u);
     return U128{hi, lo};
 }
 
@@ -74,7 +74,7 @@ Xoshiro256PlusPlus::Xoshiro256PlusPlus(State state) noexcept : s_(state) {
 
 u64 Xoshiro256PlusPlus::next_u64() noexcept {
     const u64 result = std::rotl(s_[0] + s_[3], 23) + s_[0];
-    const u64 t = s_[1] << 17;
+    const u64 t = s_[1] << 17u;
 
     s_[2] ^= s_[0];
     s_[3] ^= s_[1];
@@ -87,15 +87,15 @@ u64 Xoshiro256PlusPlus::next_u64() noexcept {
 }
 
 u32 Xoshiro256PlusPlus::next_u32() noexcept {
-    return static_cast<u32>(next_u64() >> 32);
+    return static_cast<u32>(next_u64() >> 32u);
 }
 
 f64 Xoshiro256PlusPlus::next_f64() noexcept {
-    return static_cast<f64>(next_u64() >> 11) * (1.0 / 9007199254740992.0);
+    return static_cast<f64>(next_u64() >> 11u) * (1.0 / 9007199254740992.0);
 }
 
 f32 Xoshiro256PlusPlus::next_f32() noexcept {
-    return static_cast<f32>(next_u64() >> 40) * (1.0f / 16777216.0f);
+    return static_cast<f32>(next_u64() >> 40u) * (1.0f / 16777216.0f);
 }
 
 u64 Xoshiro256PlusPlus::range(u64 min_inclusive, u64 max_inclusive) noexcept {
@@ -122,7 +122,7 @@ void Xoshiro256PlusPlus::jump() noexcept {
 
     State acc{};
     for (u64 word : kJump) {
-        for (int bit = 0; bit < 64; ++bit) {
+        for (u32 bit = 0; bit < 64u; ++bit) {
             if ((word & (u64{1} << bit)) != 0) {
                 acc[0] ^= s_[0];
                 acc[1] ^= s_[1];
@@ -145,7 +145,7 @@ void Xoshiro256PlusPlus::long_jump() noexcept {
 
     State acc{};
     for (u64 word : kLongJump) {
-        for (int bit = 0; bit < 64; ++bit) {
+        for (u32 bit = 0; bit < 64u; ++bit) {
             if ((word & (u64{1} << bit)) != 0) {
                 acc[0] ^= s_[0];
                 acc[1] ^= s_[1];
@@ -167,7 +167,7 @@ Pcg64Dxsm::Pcg64Dxsm(u64 seed, u64 stream) noexcept {
 
     SplitMix64 sm_inc{stream};
     state_.inc_hi = sm_inc.next_u64();
-    state_.inc_lo = (sm_inc.next_u64() << 1) | 1ULL;
+    state_.inc_lo = (sm_inc.next_u64() << 1u) | 1ULL;
     state_.state_hi = 0;
     state_.state_lo = 0;
 
@@ -197,29 +197,29 @@ u64 Pcg64Dxsm::next_u64() noexcept {
     const u64 lo = state_.state_lo | 1ULL;
     step();
 
-    hi ^= hi >> 32;
+    hi ^= hi >> 32u;
     hi *= kCheapMul;
-    hi ^= hi >> 48;
+    hi ^= hi >> 48u;
     hi *= lo;
     return hi;
 }
 
 u32 Pcg64Dxsm::next_u32() noexcept {
-    return static_cast<u32>(next_u64() >> 32);
+    return static_cast<u32>(next_u64() >> 32u);
 }
 
 f64 Pcg64Dxsm::next_f64() noexcept {
-    return static_cast<f64>(next_u64() >> 11) * (1.0 / 9007199254740992.0);
+    return static_cast<f64>(next_u64() >> 11u) * (1.0 / 9007199254740992.0);
 }
 
 f32 Pcg64Dxsm::next_f32() noexcept {
-    return static_cast<f32>(next_u64() >> 40) * (1.0f / 16777216.0f);
+    return static_cast<f32>(next_u64() >> 40u) * (1.0f / 16777216.0f);
 }
 
 // --- Philox4x32_10 ---
 
 Philox4x32_10::Philox4x32_10(u64 key) noexcept
-    : key_{static_cast<u32>(key & 0xFFFF'FFFFULL), static_cast<u32>(key >> 32)} {}
+    : key_{static_cast<u32>(key & 0xFFFF'FFFFULL), static_cast<u32>(key >> 32u)} {}
 
 Philox4x32_10::Philox4x32_10(Key key, Counter counter) noexcept : key_(key), counter_(counter) {}
 
@@ -233,9 +233,9 @@ Philox4x32_10::Block Philox4x32_10::eval(Counter ctr, Key key) noexcept {
         const u64 p0 = u64{kM0} * u64{ctr[0]};
         const u64 p1 = u64{kM1} * u64{ctr[2]};
 
-        const u32 hi0 = static_cast<u32>(p0 >> 32);
+        const u32 hi0 = static_cast<u32>(p0 >> 32u);
         const u32 lo0 = static_cast<u32>(p0);
-        const u32 hi1 = static_cast<u32>(p1 >> 32);
+        const u32 hi1 = static_cast<u32>(p1 >> 32u);
         const u32 lo1 = static_cast<u32>(p1);
 
         ctr = Counter{hi1 ^ ctr[1] ^ key[0], lo1, hi0 ^ ctr[3] ^ key[1], lo0};
@@ -247,9 +247,9 @@ Philox4x32_10::Block Philox4x32_10::eval(Counter ctr, Key key) noexcept {
 
 void Philox4x32_10::seek(u64 counter_lo, u64 counter_hi) noexcept {
     counter_[0] = static_cast<u32>(counter_lo & 0xFFFF'FFFFULL);
-    counter_[1] = static_cast<u32>(counter_lo >> 32);
+    counter_[1] = static_cast<u32>(counter_lo >> 32u);
     counter_[2] = static_cast<u32>(counter_hi & 0xFFFF'FFFFULL);
-    counter_[3] = static_cast<u32>(counter_hi >> 32);
+    counter_[3] = static_cast<u32>(counter_hi >> 32u);
     word_index_ = 4;
 }
 
@@ -279,7 +279,7 @@ u32 Philox4x32_10::next_u32() noexcept {
 u64 Philox4x32_10::next_u64() noexcept {
     const u64 lo = next_u32();
     const u64 hi = next_u32();
-    return lo | (hi << 32);
+    return lo | (hi << 32u);
 }
 
 // --- ChaCha8 ---
@@ -289,17 +289,17 @@ ChaCha8::ChaCha8(u64 seed) noexcept {
     for (usize i = 0; i < 4; ++i) {
         const u64 w = sm.next_u64();
         key_[i * 2] = static_cast<u32>(w & 0xFFFF'FFFFULL);
-        key_[i * 2 + 1] = static_cast<u32>(w >> 32);
+        key_[i * 2 + 1] = static_cast<u32>(w >> 32u);
     }
     const u64 n = sm.next_u64();
     nonce_[0] = static_cast<u32>(n & 0xFFFF'FFFFULL);
-    nonce_[1] = static_cast<u32>(n >> 32);
+    nonce_[1] = static_cast<u32>(n >> 32u);
     counter_ = 0;
     word_index_ = 16;
 }
 
 ChaCha8::ChaCha8(std::array<u32, 8> key, std::array<u32, 2> nonce, u64 counter) noexcept
-    : key_(key), nonce_(nonce), counter_(counter), word_index_(16) {}
+    : key_(key), nonce_(nonce), counter_(counter) {}
 
 void ChaCha8::generate_block() noexcept {
     static constexpr std::array<u32, 4> kSigma{
@@ -323,7 +323,7 @@ void ChaCha8::generate_block() noexcept {
         key_[6],
         key_[7],
         static_cast<u32>(counter_ & 0xFFFF'FFFFULL),
-        static_cast<u32>(counter_ >> 32),
+        static_cast<u32>(counter_ >> 32u),
         nonce_[0],
         nonce_[1],
     };
@@ -359,11 +359,11 @@ u32 ChaCha8::next_u32() noexcept {
 u64 ChaCha8::next_u64() noexcept {
     const u64 lo = next_u32();
     const u64 hi = next_u32();
-    return lo | (hi << 32);
+    return lo | (hi << 32u);
 }
 
 f64 ChaCha8::next_f64() noexcept {
-    return static_cast<f64>(next_u64() >> 11) * (1.0 / 9007199254740992.0);
+    return static_cast<f64>(next_u64() >> 11u) * (1.0 / 9007199254740992.0);
 }
 
 ChaCha8::State ChaCha8::save_state() const noexcept {

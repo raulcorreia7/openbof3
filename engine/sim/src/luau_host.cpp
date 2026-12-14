@@ -55,8 +55,8 @@ int luau_safe_require(lua_State* L) {
     size_t len = 0;
     const char* raw = luaL_checklstring(L, 1, &len);
     const StrView path{raw, len};
-    if (path.empty() || path.front() == '/' || path.front() == '\\' || path.find("..") != StrView::npos ||
-        path.find(':') != StrView::npos) {
+    if (path.empty() || path.front() == '/' || path.front() == '\\' || path.contains("..") ||
+        path.contains(':')) {
         luaL_error(L, "sandbox: blocked unsafe require path");
     }
     luaL_error(L, "sandbox: module not found");

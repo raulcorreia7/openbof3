@@ -59,7 +59,7 @@ private:
     void insert_free_block(BlockHeader* block) noexcept;
     void remove_free_block(BlockHeader* block) noexcept;
     [[nodiscard]] BlockHeader* search_suitable_block(u32& fl, u32& sl) noexcept;
-    [[nodiscard]] BlockHeader* next_phys(BlockHeader* block) const noexcept;
+    [[nodiscard]] static BlockHeader* next_phys(BlockHeader* block) noexcept;
 
     std::vector<byte> storage_;
     byte* base_ = nullptr;

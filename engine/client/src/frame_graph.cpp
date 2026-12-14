@@ -1,6 +1,6 @@
+#include <algorithm>
 #include <engine/client/frame_graph.hpp>
 
-#include <algorithm>
 #include <cmath>
 #include <queue>
 
@@ -250,7 +250,7 @@ void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
 
     // Pass 2: Depth-Sorted HD-2D Billboard Sprites
     auto sorted_sprites = scene.billboard_sprites;
-    std::stable_sort(sorted_sprites.begin(), sorted_sprites.end(),
+    std::ranges::stable_sort(sorted_sprites,
                      [](const SpriteInstance& a, const SpriteInstance& b) { return a.camera_depth > b.camera_depth; });
 
     fg.add_pass(FGPassDesc{

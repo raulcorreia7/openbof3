@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <engine/client/audio.hpp>
 #include <engine/core/arena.hpp>
 #include <engine/core/strings.hpp>
@@ -41,7 +42,7 @@ usize current_rss_kib() {
     std::ifstream f("/proc/self/status");
     std::string line;
     while (std::getline(f, line)) {
-        if (line.rfind("VmRSS:", 0) == 0) {
+        if (line.starts_with("VmRSS:")) {
             return static_cast<usize>(std::strtoull(line.c_str() + 6, nullptr, 10));
         }
     }
@@ -59,7 +60,7 @@ f64 measure_p99_ns(AllocFn&& alloc_fn, FreeFn&& free_fn, usize iters) {
         const auto t1 = std::chrono::steady_clock::now();
         samples.push_back(std::chrono::duration<f64, std::nano>(t1 - t0).count());
     }
-    std::sort(samples.begin(), samples.end());
+    std::ranges::sort(samples);
     return samples[(samples.size() * 99) / 100];
 }
 
@@ -97,7 +98,8 @@ void bench_allocators() {
         constexpr usize kOps = 100'000;
         const auto t0 = std::chrono::steady_clock::now();
         std::vector<std::thread> ts;
-        for (usize t = 0; t < kThreads; ++t) {
+        ts.reserve(kThreads);
+for (usize t = 0; t < kThreads; ++t) {
             ts.emplace_back([&] {
                 for (usize i = 0; i < kOps; ++i) {
                     void* p = alloc_fn(64 + (i & 7u) * 64);
@@ -244,9 +246,14 @@ void bench_audio_simd() {
 } // namespace
 
 int main() {
-    bench_allocators();
-    bench_hash_maps();
-    bench_simd();
-    bench_audio_simd();
+    try {
+        bench_allocators();
+        bench_hash_maps();
+        bench_simd();
+        bench_audio_simd();
+    } catch (const std::exception& err) {
+        std::cerr << "benchmark failed: " << err.what() << '\n';
+        return 1;
+    }
     return 0;
 }

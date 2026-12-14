@@ -1,8 +1,8 @@
+#include <algorithm>
 #include <engine/core/vfs.hpp>
 
 #include <zstd.h>
 
-#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -113,7 +113,7 @@ Opt<Str> AsyncVfs::resolve_provenance(StrView virtual_path) const {
     std::vector<const MountRecord*> ordered;
     ordered.reserve(mounts_.size());
     for (const auto& rec : mounts_) ordered.push_back(&rec);
-    std::sort(ordered.begin(), ordered.end(), [](const MountRecord* a, const MountRecord* b) {
+    std::ranges::sort(ordered, [](const MountRecord* a, const MountRecord* b) {
         if (a->priority != b->priority) return a->priority > b->priority;
         return a->seq > b->seq;
     });
@@ -131,7 +131,7 @@ foundation::io::vfs AsyncVfs::snapshot() const {
 }
 
 void AsyncVfs::finish_job() noexcept {
-    std::lock_guard lock(flight_mtx_);
+    std::scoped_lock lock(flight_mtx_);
     --in_flight_;
     flight_cv_.notify_all();
 }
@@ -141,7 +141,7 @@ void AsyncVfs::read_async(StrView path, ReadCallback on_complete) {
     Str owned_path(path);
 
     {
-        std::lock_guard lock(flight_mtx_);
+        std::scoped_lock lock(flight_mtx_);
         ++in_flight_;
     }
 
@@ -167,7 +167,7 @@ void AsyncVfs::read_async(StrView path, ReadCallback on_complete) {
         std::vector<byte> buffer(static_cast<usize>(file_size));
         u64 offset = 0;
         while (offset < file_size) {
-            const usize remaining = static_cast<usize>(file_size - offset);
+            const auto remaining = static_cast<usize>(file_size - offset);
             auto read_res = (*opened)->read_at(offset, MutByteSpan{buffer.data() + offset, remaining});
             if (!read_res) {
                 if (cb) cb(std::unexpected(foundation::io::vfs_error::io));
@@ -190,7 +190,7 @@ void AsyncVfs::stream_async(StrView path, usize chunk_bytes, ChunkCallback on_ch
     const usize effective_chunk = chunk_bytes == 0 ? usize{64} * 1024 : chunk_bytes;
 
     {
-        std::lock_guard lock(flight_mtx_);
+        std::scoped_lock lock(flight_mtx_);
         ++in_flight_;
     }
 
