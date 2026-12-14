@@ -430,8 +430,7 @@ public:
             slots_.emplace_back();
         }
         Slot& slot = slots_[idx];
-        std::construct_at(slot.ptr(), std::forward<Args>(args)...);
-        slot.occupied = true;
+        slot.value.emplace(std::forward<Args>(args)...);
         ++alive_count_;
         return HandleType{idx, slot.generation};
     }
@@ -439,9 +438,8 @@ public:
     bool destroy(HandleType handle) noexcept {
         if (!handle.valid() || handle.index >= slots_.size()) return false;
         Slot& slot = slots_[handle.index];
-        if (!slot.occupied || slot.generation != handle.generation) return false;
-        std::destroy_at(slot.ptr());
-        slot.occupied = false;
+        if (!slot.value.has_value() || slot.generation != handle.generation) return false;
+        slot.value.reset();
         slot.generation = next_generation(slot.generation);
         free_list_.push_back(handle.index);
         --alive_count_;
@@ -451,15 +449,15 @@ public:
     [[nodiscard]] T* get(HandleType handle) noexcept {
         if (!handle.valid() || handle.index >= slots_.size()) return nullptr;
         Slot& slot = slots_[handle.index];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return slot.ptr();
+        if (!slot.value.has_value() || slot.generation != handle.generation) return nullptr;
+        return &(*slot.value);
     }
 
     [[nodiscard]] const T* get(HandleType handle) const noexcept {
         if (!handle.valid() || handle.index >= slots_.size()) return nullptr;
         const Slot& slot = slots_[handle.index];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return slot.ptr();
+        if (!slot.value.has_value() || slot.generation != handle.generation) return nullptr;
+        return &(*slot.value);
     }
 
     [[nodiscard]] bool alive(HandleType handle) const noexcept { return get(handle) != nullptr; }
@@ -470,10 +468,7 @@ public:
         free_list_.clear();
         for (u32 i = 0; i < static_cast<u32>(slots_.size()); ++i) {
             Slot& slot = slots_[i];
-            if (slot.occupied) {
-                std::destroy_at(slot.ptr());
-                slot.occupied = false;
-            }
+            slot.value.reset();
             slot.generation = next_generation(slot.generation);
             free_list_.push_back(i);
         }
@@ -482,14 +477,8 @@ public:
 
 private:
     struct Slot {
-        alignas(T) std::array<byte, sizeof(T)> storage{};
+        Opt<T> value{};
         u32 generation = 1;
-        bool occupied = false;
-
-        [[nodiscard]] T* ptr() noexcept { return std::launder(reinterpret_cast<T*>(storage.data())); }
-        [[nodiscard]] const T* ptr() const noexcept {
-            return std::launder(reinterpret_cast<const T*>(storage.data()));
-        }
     };
 
     [[nodiscard]] static constexpr u32 next_generation(u32 gen) noexcept {
