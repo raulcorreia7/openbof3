@@ -10,13 +10,18 @@ target_sources(openbof3_sdk_api INTERFACE
 		include/openbof3/sdk/ecs.hpp
 		include/openbof3/sdk/game_api.h
 		include/openbof3/sdk/game_api.hpp
-		include/openbof3/sdk/render.hpp
-		include/openbof3/sdk/ui.hpp
 )
 target_link_libraries(openbof3_sdk_api INTERFACE engine::rhi engine::sim engine::core foundation::base)
 
 add_library(openbof3_sdk_client INTERFACE)
 add_library(openbof3::sdk_client ALIAS openbof3_sdk_client)
+target_sources(openbof3_sdk_client INTERFACE
+	FILE_SET HEADERS
+	BASE_DIRS include
+	FILES
+		include/openbof3/sdk/render.hpp
+		include/openbof3/sdk/ui.hpp
+)
 target_link_libraries(openbof3_sdk_client INTERFACE openbof3::sdk_api engine::client)
 
 add_subdirectory(pack)
