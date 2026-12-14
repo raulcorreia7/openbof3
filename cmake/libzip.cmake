@@ -2,7 +2,10 @@
 # Release 1.12.1, tag v1.12.1 = commit 8e037534ccd62f444abbe4ce265443ee74bbfeb3, BSD-3-Clause
 # (docs/notices/libzip.txt), vendored in third_party/libzip; nothing is downloaded at configure time.
 
-function(foundation_add_libzip)
+set(FOUNDATION_LIBZIP_SOURCE_DIR "" CACHE PATH "Offline local override directory for libzip source tree")
+option(FOUNDATION_PREFER_SYSTEM_LIBZIP "Try installed libzip before building the vendored source" OFF)
+
+function(foundation_add_libzip source_dir)
 	foreach(feature COMMONCRYPTO GNUTLS MBEDTLS OPENSSL WINDOWS_CRYPTO BZIP2 LZMA ZSTD)
 		set(ENABLE_${feature} OFF)
 	endforeach()
@@ -12,8 +15,7 @@ function(foundation_add_libzip)
 	set(BUILD_SHARED_LIBS OFF)
 	set(LIBZIP_DO_INSTALL OFF)
 	set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-	add_subdirectory("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../third_party/libzip"
-		"${CMAKE_BINARY_DIR}/third_party/libzip" EXCLUDE_FROM_ALL)
+	add_subdirectory("${source_dir}" "${CMAKE_BINARY_DIR}/third_party/libzip" EXCLUDE_FROM_ALL)
 	if(MINGW)
 		include(CheckCXXSymbolExists)
 		check_cxx_symbol_exists(DWORD_MAX "windows.h" FOUNDATION_HAVE_DWORD_MAX)
@@ -23,10 +25,18 @@ function(foundation_add_libzip)
 	endif()
 endfunction()
 
-option(FOUNDATION_PREFER_SYSTEM_LIBZIP "Try installed libzip before building the vendored source" ON)
-if(FOUNDATION_PREFER_SYSTEM_LIBZIP AND NOT TARGET libzip::zip)
+if(FOUNDATION_PREFER_SYSTEM_LIBZIP AND NOT FOUNDATION_LIBZIP_SOURCE_DIR AND NOT TARGET libzip::zip)
 	find_package(libzip 1.12.1 CONFIG QUIET)
 endif()
+
 if(NOT TARGET libzip::zip)
-	foundation_add_libzip()
+	if(FOUNDATION_LIBZIP_SOURCE_DIR)
+		set(_foundation_libzip_dir "${FOUNDATION_LIBZIP_SOURCE_DIR}")
+	else()
+		set(_foundation_libzip_dir "${CMAKE_CURRENT_LIST_DIR}/../third_party/libzip")
+	endif()
+	if(NOT EXISTS "${_foundation_libzip_dir}/CMakeLists.txt")
+		message(FATAL_ERROR "libzip source not found under '${_foundation_libzip_dir}' (offline-first build; no network fetch)")
+	endif()
+	foundation_add_libzip("${_foundation_libzip_dir}")
 endif()

@@ -1,11 +1,50 @@
-add_library(engine_core SHARED src/clock.cpp)
+find_package(Threads REQUIRED)
+find_path(GLM_INCLUDE_DIR glm/glm.hpp)
+
+add_library(engine_core SHARED
+	src/clock.cpp
+	src/strings.cpp
+	src/arena.cpp
+	src/rng.cpp
+	src/jobs.cpp
+)
 add_library(engine::core ALIAS engine_core)
 target_compile_features(engine_core PUBLIC cxx_std_23)
-target_include_directories(engine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(engine_core PUBLIC foundation::base)
+target_sources(engine_core PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS include
+	FILES
+		include/engine/core/types.hpp
+		include/engine/core/strings.hpp
+		include/engine/core/arena.hpp
+		include/engine/core/clock.hpp
+		include/engine/core/rng.hpp
+		include/engine/core/jobs.hpp
+)
+if(UNIX)
+	target_sources(engine_core PRIVATE src/arena_vm_posix.cpp)
+endif()
+if(GLM_INCLUDE_DIR)
+	target_include_directories(engine_core SYSTEM PUBLIC ${GLM_INCLUDE_DIR})
+endif()
+target_link_libraries(engine_core
+	PUBLIC
+		foundation::base
+		Threads::Threads
+	PRIVATE
+		openbof3::warnings
+)
 
 if(BUILD_TESTING)
-	add_executable(engine_core_clock_test tests/clock.cpp)
-	target_link_libraries(engine_core_clock_test PRIVATE engine::core)
-	add_test(NAME engine_core_clock COMMAND engine_core_clock_test)
+	function(engine_core_test name source)
+		add_executable(engine_core_${name}_test ${source})
+		target_link_libraries(engine_core_${name}_test PRIVATE engine::core openbof3::warnings)
+		add_test(NAME engine_core_${name} COMMAND engine_core_${name}_test)
+	endfunction()
+
+	engine_core_test(clock tests/clock.cpp)
+	engine_core_test(types_strings tests/types_strings.cpp)
+	engine_core_test(arena tests/arena.cpp)
+	engine_core_test(rng tests/rng.cpp)
+	engine_core_test(jobs tests/jobs.cpp)
 endif()

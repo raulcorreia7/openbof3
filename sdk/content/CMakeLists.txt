@@ -5,7 +5,15 @@ if(OPENBOF3_CONTENT_DATA)
 	add_library(content_data STATIC src/data/addon.cpp src/data/campaign.cpp)
 	add_library(content::data ALIAS content_data)
 	target_compile_features(content_data PUBLIC cxx_std_23)
-	target_include_directories(content_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+	target_sources(content_data PUBLIC
+		FILE_SET HEADERS
+		BASE_DIRS include
+		FILES
+			include/content/addon.hpp
+			include/content/campaign.hpp
+			include/content/data/addon.hpp
+			include/content/data/campaign.hpp
+	)
 	target_link_libraries(content_data PUBLIC PkgConfig::JSONC)
 endif()
 
@@ -35,7 +43,34 @@ add_library(content_retail STATIC
 )
 add_library(content::retail ALIAS content_retail)
 target_compile_features(content_retail PUBLIC cxx_std_23)
-target_include_directories(content_retail PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_sources(content_retail PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS include
+	FILES
+		include/content/retail/abilities.hpp
+		include/content/retail/actors.hpp
+		include/content/retail/addresses.hpp
+		include/content/retail/animation.hpp
+		include/content/retail/area.hpp
+		include/content/retail/cells.hpp
+		include/content/retail/cues.hpp
+		include/content/retail/emi.hpp
+		include/content/retail/encounters.hpp
+		include/content/retail/messages.hpp
+		include/content/retail/module.hpp
+		include/content/retail/packed_sprite.hpp
+		include/content/retail/records.hpp
+		include/content/retail/registry.hpp
+		include/content/retail/reserve.hpp
+		include/content/retail/resources.hpp
+		include/content/retail/script.hpp
+		include/content/retail/sep.hpp
+		include/content/retail/sprite.hpp
+		include/content/retail/str.hpp
+		include/content/retail/texture.hpp
+		include/content/retail/vab.hpp
+		include/content/retail/xa.hpp
+)
 
 add_library(content_localization STATIC
 	src/localization/font.cpp
@@ -44,11 +79,24 @@ add_library(content_localization STATIC
 )
 add_library(content::localization ALIAS content_localization)
 target_compile_features(content_localization PUBLIC cxx_std_23)
-target_include_directories(content_localization PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_sources(content_localization PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS include
+	FILES
+		include/content/localization/font.hpp
+		include/content/localization/registry.hpp
+		include/content/localization/text.hpp
+)
 target_link_libraries(content_localization PUBLIC content::retail)
 
 if(TARGET foundation::io)
 	add_library(content_mounted STATIC src/retail/mounted.cpp)
 	add_library(content::mounted ALIAS content_mounted)
+	target_sources(content_mounted PUBLIC
+		FILE_SET HEADERS
+		BASE_DIRS include
+		FILES
+			include/content/retail/mounted.hpp
+	)
 	target_link_libraries(content_mounted PUBLIC content::retail foundation::io)
 endif()

@@ -1,0 +1,22 @@
+# Offline-first vendored dependency manifest for OpenBOF3.
+# All entries are checked into third_party/ and never downloaded at configure time.
+
+[entt]
+version = "v4.0.0"
+tag = "v4.0.0"
+commit = "85c6bba014049b5de8fad49d25424df2f1f6a8c1"
+sha256 = "1160aaa50e9f28dc0e250079d6bc507e1566a9ee6db5f4f968a29d357ef17a00"
+license = "MIT"
+notice = "docs/notices/entt.txt"
+path = "third_party/entt"
+override_var = "OPENBOF3_ENTT_SOURCE_DIR"
+
+[libzip]
+version = "1.12.1"
+tag = "v1.12.1"
+commit = "8e037534ccd62f444abbe4ce265443ee74bbfeb3"
+sha256 = "c40062022a1963c80573d48f6070792297cecd7c6bffe3aefcac0d8b9bee8913"
+license = "BSD-3-Clause"
+notice = "docs/notices/libzip.txt"
+path = "third_party/libzip"
+override_var = "FOUNDATION_LIBZIP_SOURCE_DIR"

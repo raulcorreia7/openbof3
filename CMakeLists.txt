@@ -1,17 +1,31 @@
 cmake_minimum_required(VERSION 3.24)
-project(OpenBOF3 LANGUAGES C CXX)
+project(OpenBOF3 VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+
+option(ENGINE_STATIC_GAME "Statically link game module instead of dynamic game.so" OFF)
+option(OPENBOF3_STRICT_WARNINGS "Treat compiler warnings as errors" ON)
+
+add_library(openbof3_warnings INTERFACE)
+add_library(openbof3::warnings ALIAS openbof3_warnings)
+target_compile_options(openbof3_warnings INTERFACE
+	$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
+	$<$<AND:$<BOOL:${OPENBOF3_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
+	$<$<CXX_COMPILER_ID:MSVC>:/W4>
+	$<$<AND:$<BOOL:${OPENBOF3_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:MSVC>>:/WX>
+)
 
 include(CTest)
 include(cmake/entt.cmake)
 
 add_subdirectory(engine/foundation)
 add_subdirectory(engine/core)
-add_subdirectory(sdk/content)
+add_subdirectory(sdk)
 
 if(BUILD_TESTING)
 	add_test(
