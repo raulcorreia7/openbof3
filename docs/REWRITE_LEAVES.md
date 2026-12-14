@@ -1,92 +1,92 @@
 # OpenBOF3 Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Total Parity Progress: 477 / 974 leaves done** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Total Parity Progress: 661 / 974 leaves done** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
-**Boot sequence & frontend state machine** — `0 / 14` leaves done · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
+**Boot sequence & frontend state machine** — `14 / 14` leaves done · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-01.001` | `engine_module` | `decomp/src/engine/state/mode/game_action_requests.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.002` | `engine_module` | `decomp/src/engine/state/mode/game_area_change.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.003` | `engine_module` | `decomp/src/engine/state/mode/game_frame.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.004` | `engine_module` | `decomp/src/engine/state/mode/game_requests.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.005` | `engine_module` | `decomp/src/engine/state/mode/game_update.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.006` | `engine_module` | `decomp/src/engine/sys/boot/boot.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.007` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_bytes.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.008` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_string.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.009` | `engine_module` | `decomp/src/engine/sys/boot/sys_frontend.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.010` | `engine_module` | `decomp/src/engine/sys/boot/sys_load_exe.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.011` | `engine_module` | `decomp/src/engine/sys/boot/sys_scratchpad.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.012` | `engine_module` | `decomp/src/engine/sys/boot/sys_show_file_not_found.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.013` | `engine_module` | `decomp/src/engine/sys/math/math_swap_vectors.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-01.014` | `engine_module` | `decomp/src/engine/sys/math/math_vector.c` | To Do | `bof3_boot_title_parity_test` |
+| `RW-01.001` | `engine_module` | `decomp/src/engine/state/mode/game_action_requests.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.002` | `engine_module` | `decomp/src/engine/state/mode/game_area_change.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.003` | `engine_module` | `decomp/src/engine/state/mode/game_frame.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.004` | `engine_module` | `decomp/src/engine/state/mode/game_requests.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.005` | `engine_module` | `decomp/src/engine/state/mode/game_update.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.006` | `engine_module` | `decomp/src/engine/sys/boot/boot.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.007` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_bytes.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.008` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_string.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.009` | `engine_module` | `decomp/src/engine/sys/boot/sys_frontend.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.010` | `engine_module` | `decomp/src/engine/sys/boot/sys_load_exe.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.011` | `engine_module` | `decomp/src/engine/sys/boot/sys_scratchpad.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.012` | `engine_module` | `decomp/src/engine/sys/boot/sys_show_file_not_found.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.013` | `engine_module` | `decomp/src/engine/sys/math/math_swap_vectors.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-01.014` | `engine_module` | `decomp/src/engine/sys/math/math_vector.c` | Done | `bof3_boot_title_parity_test` |
 
 ## RW-02
 
-**Title screen, New Game & Name Entry** — `0 / 10` leaves done · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
+**Title screen, New Game & Name Entry** — `10 / 10` leaves done · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-02.001` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.002` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry_screen.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.003` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_new_game.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.004` | `menu_module` | `decomp/src/overlays/menu/start/08/new_game_characters.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.005` | `title_module` | `decomp/src/overlays/title/game/01/frontend.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.006` | `title_module` | `decomp/src/overlays/title/game/01/title_data.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.007` | `title_module` | `decomp/src/overlays/title/game/01/title_draw.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.008` | `title_module` | `decomp/src/overlays/title/game/01/title_selection.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | To Do | `bof3_boot_title_parity_test` |
-| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | To Do | `bof3_boot_title_parity_test` |
+| `RW-02.001` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.002` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry_screen.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.003` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_new_game.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.004` | `menu_module` | `decomp/src/overlays/menu/start/08/new_game_characters.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.005` | `title_module` | `decomp/src/overlays/title/game/01/frontend.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.006` | `title_module` | `decomp/src/overlays/title/game/01/title_data.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.007` | `title_module` | `decomp/src/overlays/title/game/01/title_draw.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.008` | `title_module` | `decomp/src/overlays/title/game/01/title_selection.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Done | `bof3_boot_title_parity_test` |
+| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Done | `bof3_boot_title_parity_test` |
 
 ## RW-03
 
-**Input mapping, button repeat & action bindings** — `0 / 2` leaves done · Closure: `Individual` · Parity test: `bof3_input_repeat_parity_test`
+**Input mapping, button repeat & action bindings** — `2 / 2` leaves done · Closure: `Individual` · Parity test: `bof3_input_repeat_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-03.001` | `engine_module` | `decomp/src/engine/input/pad/input_repeated_buttons.c` | To Do | `bof3_input_repeat_parity_test` |
-| `RW-03.002` | `engine_module` | `decomp/src/engine/state/mode/game_read_command.c` | To Do | `bof3_input_repeat_parity_test` |
+| `RW-03.001` | `engine_module` | `decomp/src/engine/input/pad/input_repeated_buttons.c` | Done | `bof3_input_repeat_parity_test` |
+| `RW-03.002` | `engine_module` | `decomp/src/engine/state/mode/game_read_command.c` | Done | `bof3_input_repeat_parity_test` |
 
 ## RW-04
 
-**Global flags, scenario progress & script variables** — `0 / 5` leaves done · Closure: `Individual` · Parity test: `bof3_flags_progress_parity_test`
+**Global flags, scenario progress & script variables** — `5 / 5` leaves done · Closure: `Individual` · Parity test: `bof3_flags_progress_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-04.001` | `engine_module` | `decomp/src/engine/state/progress/game_is_scenario_at_most.c` | To Do | `bof3_flags_progress_parity_test` |
-| `RW-04.002` | `engine_module` | `decomp/src/engine/state/progress/game_placement_test.c` | To Do | `bof3_flags_progress_parity_test` |
-| `RW-04.003` | `engine_module` | `decomp/src/engine/state/progress/game_scenario_tests.c` | To Do | `bof3_flags_progress_parity_test` |
-| `RW-04.004` | `engine_module` | `decomp/src/engine/state/progress/game_script_vars.c` | To Do | `bof3_flags_progress_parity_test` |
-| `RW-04.005` | `engine_module` | `decomp/src/engine/sys/flags/flags.c` | To Do | `bof3_flags_progress_parity_test` |
+| `RW-04.001` | `engine_module` | `decomp/src/engine/state/progress/game_is_scenario_at_most.c` | Done | `bof3_flags_progress_parity_test` |
+| `RW-04.002` | `engine_module` | `decomp/src/engine/state/progress/game_placement_test.c` | Done | `bof3_flags_progress_parity_test` |
+| `RW-04.003` | `engine_module` | `decomp/src/engine/state/progress/game_scenario_tests.c` | Done | `bof3_flags_progress_parity_test` |
+| `RW-04.004` | `engine_module` | `decomp/src/engine/state/progress/game_script_vars.c` | Done | `bof3_flags_progress_parity_test` |
+| `RW-04.005` | `engine_module` | `decomp/src/engine/sys/flags/flags.c` | Done | `bof3_flags_progress_parity_test` |
 
 ## RW-05
 
-**Game clock, play timer & fade/lock transitions** — `0 / 2` leaves done · Closure: `Individual` · Parity test: `bof3_clock_fade_parity_test`
+**Game clock, play timer & fade/lock transitions** — `2 / 2` leaves done · Closure: `Individual` · Parity test: `bof3_clock_fade_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-05.001` | `engine_module` | `decomp/src/engine/state/mode/game_clock.c` | To Do | `bof3_clock_fade_parity_test` |
-| `RW-05.002` | `engine_module` | `decomp/src/engine/state/mode/game_fade.c` | To Do | `bof3_clock_fade_parity_test` |
+| `RW-05.001` | `engine_module` | `decomp/src/engine/state/mode/game_clock.c` | Done | `bof3_clock_fade_parity_test` |
+| `RW-05.002` | `engine_module` | `decomp/src/engine/state/mode/game_fade.c` | Done | `bof3_clock_fade_parity_test` |
 
 ## RW-06
 
-**Scene dispatch (inn, gene-found, chapter advance, return points)** — `0 / 11` leaves done · Closure: `Individual` · Parity test: `bof3_scene_dispatch_parity_test`
+**Scene dispatch (inn, gene-found, chapter advance, return points)** — `11 / 11` leaves done · Closure: `Individual` · Parity test: `bof3_scene_dispatch_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-06.001` | `engine_module` | `decomp/src/engine/state/scene/scene_event.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.002` | `engine_module` | `decomp/src/engine/state/scene/scene_object.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.003` | `engine_module` | `decomp/src/engine/state/scene/scene_request_chapter_advance.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.004` | `engine_module` | `decomp/src/engine/state/scene/scene_return_point.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.005` | `engine_module` | `decomp/src/engine/state/scene/scene_run_gene_found.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.006` | `engine_module` | `decomp/src/engine/state/scene/scene_run_inn.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.007` | `engine_module` | `decomp/src/engine/state/scene/scene_run_mine_entry.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.008` | `engine_module` | `decomp/src/engine/state/scene/scene_run_scenario.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.009` | `engine_module` | `decomp/src/engine/state/scene/scene_setup_party.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.010` | `engine_module` | `decomp/src/engine/state/scene/scene_start.c` | To Do | `bof3_scene_dispatch_parity_test` |
-| `RW-06.011` | `engine_module` | `decomp/src/engine/state/scene/scene_toggle_lock.c` | To Do | `bof3_scene_dispatch_parity_test` |
+| `RW-06.001` | `engine_module` | `decomp/src/engine/state/scene/scene_event.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.002` | `engine_module` | `decomp/src/engine/state/scene/scene_object.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.003` | `engine_module` | `decomp/src/engine/state/scene/scene_request_chapter_advance.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.004` | `engine_module` | `decomp/src/engine/state/scene/scene_return_point.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.005` | `engine_module` | `decomp/src/engine/state/scene/scene_run_gene_found.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.006` | `engine_module` | `decomp/src/engine/state/scene/scene_run_inn.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.007` | `engine_module` | `decomp/src/engine/state/scene/scene_run_mine_entry.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.008` | `engine_module` | `decomp/src/engine/state/scene/scene_run_scenario.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.009` | `engine_module` | `decomp/src/engine/state/scene/scene_setup_party.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.010` | `engine_module` | `decomp/src/engine/state/scene/scene_start.c` | Done | `bof3_scene_dispatch_parity_test` |
+| `RW-06.011` | `engine_module` | `decomp/src/engine/state/scene/scene_toggle_lock.c` | Done | `bof3_scene_dispatch_parity_test` |
 
 ## RW-07
 
@@ -165,11 +165,11 @@
 
 ## RW-10
 
-**Retail script bytecode -> ScenarioIR / Luau lowerer** — `0 / 1` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_script_lowerer_parity_test`
+**Retail script bytecode -> ScenarioIR / Luau lowerer** — `1 / 1` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_script_lowerer_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-10.001` | `adapter` | `decomp/src/engine/actor/script/ (lowerer for RW-10)` | To Do | `bof3_script_lowerer_parity_test` |
+| `RW-10.001` | `adapter` | `decomp/src/engine/actor/script/ (lowerer for RW-10)` | Done | `bof3_script_lowerer_parity_test` |
 
 ## RW-11
 
@@ -568,137 +568,137 @@
 
 ## RW-20
 
-**Actor script VM opcodes (control, flow, motion, face, spawn, stage, wait, sound, tint)** — `0 / 25` leaves done · Closure: `Individual` · Parity test: `bof3_actor_script_parity_test`
+**Actor script VM opcodes (control, flow, motion, face, spawn, stage, wait, sound, tint)** — `25 / 25` leaves done · Closure: `Individual` · Parity test: `bof3_actor_script_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-20.001` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_appearance.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.002` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_control.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.003` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_face.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.004` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_flow.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.005` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_motion.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.006` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_sound.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.007` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_spawn.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.008` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_stage.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.009` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_wait.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.010` | `engine_module` | `decomp/src/engine/actor/script/actor_script.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.011` | `engine_module` | `decomp/src/engine/actor/script/script_dispatch_selector.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.012` | `engine_module` | `decomp/src/engine/actor/script/script_find_slot.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.013` | `engine_module` | `decomp/src/engine/actor/script/script_labels.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.014` | `engine_module` | `decomp/src/engine/actor/script/script_read_value.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.015` | `engine_module` | `decomp/src/engine/actor/script/script_run.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.016` | `engine_module` | `decomp/src/engine/actor/script/script_tint.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.017` | `engine_module` | `decomp/src/engine/game/00/script_ops_control_data.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.018` | `engine_module` | `decomp/src/engine/game/00/script_ops_sound_data.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.019` | `engine_module` | `decomp/src/engine/game/00/script_ops_spawn_data.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.020` | `engine_module` | `decomp/src/engine/game/00/script_ops_stage_data.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.021` | `engine_module` | `decomp/src/engine/slus/Script_ReadValue_data.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.022` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_call.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.023` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_dispatch.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.024` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_update.c` | To Do | `bof3_actor_script_parity_test` |
-| `RW-20.025` | `engine_module` | `decomp/src/engine/state/mode/game_script_active.c` | To Do | `bof3_actor_script_parity_test` |
+| `RW-20.001` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_appearance.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.002` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_control.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.003` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_face.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.004` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_flow.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.005` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_motion.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.006` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_sound.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.007` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_spawn.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.008` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_stage.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.009` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_wait.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.010` | `engine_module` | `decomp/src/engine/actor/script/actor_script.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.011` | `engine_module` | `decomp/src/engine/actor/script/script_dispatch_selector.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.012` | `engine_module` | `decomp/src/engine/actor/script/script_find_slot.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.013` | `engine_module` | `decomp/src/engine/actor/script/script_labels.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.014` | `engine_module` | `decomp/src/engine/actor/script/script_read_value.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.015` | `engine_module` | `decomp/src/engine/actor/script/script_run.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.016` | `engine_module` | `decomp/src/engine/actor/script/script_tint.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.017` | `engine_module` | `decomp/src/engine/game/00/script_ops_control_data.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.018` | `engine_module` | `decomp/src/engine/game/00/script_ops_sound_data.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.019` | `engine_module` | `decomp/src/engine/game/00/script_ops_spawn_data.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.020` | `engine_module` | `decomp/src/engine/game/00/script_ops_stage_data.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.021` | `engine_module` | `decomp/src/engine/slus/Script_ReadValue_data.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.022` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_call.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.023` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_dispatch.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.024` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_update.c` | Done | `bof3_actor_script_parity_test` |
+| `RW-20.025` | `engine_module` | `decomp/src/engine/state/mode/game_script_active.c` | Done | `bof3_actor_script_parity_test` |
 
 ## RW-21
 
-**20-chapter Scenario overlays & scenario effect scripts** — `0 / 21` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_scenario_enumerating_parity_test`
+**20-chapter Scenario overlays & scenario effect scripts** — `21 / 21` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_scenario_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-21.001` | `scenario_overlay` | `decomp/src/overlays/scenario/sce10eff/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.002` | `scenario_overlay` | `decomp/src/overlays/scenario/sce15ef0/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.003` | `scenario_overlay` | `decomp/src/overlays/scenario/sce15ef1/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.004` | `scenario_overlay` | `decomp/src/overlays/scenario/sce15ef2/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.005` | `scenario_overlay` | `decomp/src/overlays/scenario/sce15ef3/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.006` | `scenario_overlay` | `decomp/src/overlays/scenario/scena00/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.007` | `scenario_overlay` | `decomp/src/overlays/scenario/scena01/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.008` | `scenario_overlay` | `decomp/src/overlays/scenario/scena02/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.009` | `scenario_overlay` | `decomp/src/overlays/scenario/scena03/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.010` | `scenario_overlay` | `decomp/src/overlays/scenario/scena04/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.011` | `scenario_overlay` | `decomp/src/overlays/scenario/scena07/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.012` | `scenario_overlay` | `decomp/src/overlays/scenario/scena08/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.013` | `scenario_overlay` | `decomp/src/overlays/scenario/scena09/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.014` | `scenario_overlay` | `decomp/src/overlays/scenario/scena10/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.015` | `scenario_overlay` | `decomp/src/overlays/scenario/scena12/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.016` | `scenario_overlay` | `decomp/src/overlays/scenario/scena13/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.017` | `scenario_overlay` | `decomp/src/overlays/scenario/scena15/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.018` | `scenario_overlay` | `decomp/src/overlays/scenario/scena16/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.019` | `scenario_overlay` | `decomp/src/overlays/scenario/scena17/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.020` | `scenario_overlay` | `decomp/src/overlays/scenario/scena18/` | To Do | `bof3_scenario_enumerating_parity_test` |
-| `RW-21.021` | `scenario_overlay` | `decomp/src/overlays/scenario/scena19/` | To Do | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.001` | `scenario_overlay` | `decomp/src/overlays/scenario/sce10eff/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.002` | `scenario_overlay` | `decomp/src/overlays/scenario/sce15ef0/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.003` | `scenario_overlay` | `decomp/src/overlays/scenario/sce15ef1/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.004` | `scenario_overlay` | `decomp/src/overlays/scenario/sce15ef2/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.005` | `scenario_overlay` | `decomp/src/overlays/scenario/sce15ef3/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.006` | `scenario_overlay` | `decomp/src/overlays/scenario/scena00/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.007` | `scenario_overlay` | `decomp/src/overlays/scenario/scena01/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.008` | `scenario_overlay` | `decomp/src/overlays/scenario/scena02/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.009` | `scenario_overlay` | `decomp/src/overlays/scenario/scena03/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.010` | `scenario_overlay` | `decomp/src/overlays/scenario/scena04/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.011` | `scenario_overlay` | `decomp/src/overlays/scenario/scena07/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.012` | `scenario_overlay` | `decomp/src/overlays/scenario/scena08/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.013` | `scenario_overlay` | `decomp/src/overlays/scenario/scena09/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.014` | `scenario_overlay` | `decomp/src/overlays/scenario/scena10/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.015` | `scenario_overlay` | `decomp/src/overlays/scenario/scena12/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.016` | `scenario_overlay` | `decomp/src/overlays/scenario/scena13/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.017` | `scenario_overlay` | `decomp/src/overlays/scenario/scena15/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.018` | `scenario_overlay` | `decomp/src/overlays/scenario/scena16/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.019` | `scenario_overlay` | `decomp/src/overlays/scenario/scena17/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.020` | `scenario_overlay` | `decomp/src/overlays/scenario/scena18/` | Done | `bof3_scenario_enumerating_parity_test` |
+| `RW-21.021` | `scenario_overlay` | `decomp/src/overlays/scenario/scena19/` | Done | `bof3_scenario_enumerating_parity_test` |
 
 ## RW-22
 
-**Dialogue box state machine, paging, typewriter, wait markers & variables** — `0 / 21` leaves done · Closure: `Individual` · Parity test: `bof3_dialogue_parity_test`
+**Dialogue box state machine, paging, typewriter, wait markers & variables** — `21 / 21` leaves done · Closure: `Individual` · Parity test: `bof3_dialogue_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-22.001` | `engine_module` | `decomp/src/engine/ui/message/ui_message_close_panel.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.002` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_state.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.003` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_step.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.004` | `engine_module` | `decomp/src/engine/ui/message/ui_message_draw_script.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.005` | `engine_module` | `decomp/src/engine/ui/message/ui_message_draw_wait_marker.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.006` | `engine_module` | `decomp/src/engine/ui/message/ui_message_end.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.007` | `engine_module` | `decomp/src/engine/ui/message/ui_message_get_text.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.008` | `engine_module` | `decomp/src/engine/ui/message/ui_message_page.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.009` | `engine_module` | `decomp/src/engine/ui/message/ui_message_request.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.010` | `engine_module` | `decomp/src/engine/ui/message/ui_message_reset.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.011` | `engine_module` | `decomp/src/engine/ui/message/ui_message_restart_request.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.012` | `engine_module` | `decomp/src/engine/ui/message/ui_message_resume_script.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.013` | `engine_module` | `decomp/src/engine/ui/message/ui_message_rows.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.014` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_area.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.015` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_box_end.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.016` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_script.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.017` | `engine_module` | `decomp/src/engine/ui/message/ui_message_set_variable.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.018` | `engine_module` | `decomp/src/engine/ui/message/ui_message_start_area.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.019` | `engine_module` | `decomp/src/engine/ui/message/ui_message_start_request.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.020` | `engine_module` | `decomp/src/engine/ui/message/ui_message_tick_box_end.c` | To Do | `bof3_dialogue_parity_test` |
-| `RW-22.021` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_layout.c` | To Do | `bof3_dialogue_parity_test` |
+| `RW-22.001` | `engine_module` | `decomp/src/engine/ui/message/ui_message_close_panel.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.002` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_state.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.003` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_step.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.004` | `engine_module` | `decomp/src/engine/ui/message/ui_message_draw_script.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.005` | `engine_module` | `decomp/src/engine/ui/message/ui_message_draw_wait_marker.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.006` | `engine_module` | `decomp/src/engine/ui/message/ui_message_end.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.007` | `engine_module` | `decomp/src/engine/ui/message/ui_message_get_text.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.008` | `engine_module` | `decomp/src/engine/ui/message/ui_message_page.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.009` | `engine_module` | `decomp/src/engine/ui/message/ui_message_request.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.010` | `engine_module` | `decomp/src/engine/ui/message/ui_message_reset.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.011` | `engine_module` | `decomp/src/engine/ui/message/ui_message_restart_request.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.012` | `engine_module` | `decomp/src/engine/ui/message/ui_message_resume_script.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.013` | `engine_module` | `decomp/src/engine/ui/message/ui_message_rows.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.014` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_area.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.015` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_box_end.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.016` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_script.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.017` | `engine_module` | `decomp/src/engine/ui/message/ui_message_set_variable.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.018` | `engine_module` | `decomp/src/engine/ui/message/ui_message_start_area.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.019` | `engine_module` | `decomp/src/engine/ui/message/ui_message_start_request.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.020` | `engine_module` | `decomp/src/engine/ui/message/ui_message_tick_box_end.c` | Done | `bof3_dialogue_parity_test` |
+| `RW-22.021` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_layout.c` | Done | `bof3_dialogue_parity_test` |
 
 ## RW-23
 
-**Dialogue choices, scroll choices & answer dispatch** — `0 / 21` leaves done · Closure: `Individual` · Parity test: `bof3_dialogue_choice_parity_test`
+**Dialogue choices, scroll choices & answer dispatch** — `21 / 21` leaves done · Closure: `Individual` · Parity test: `bof3_dialogue_choice_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-23.001` | `engine_module` | `decomp/src/engine/ui/message/ui_message_choice_anim.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.002` | `engine_module` | `decomp/src/engine/ui/message/ui_message_choice_idle.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.003` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_answer_step.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.004` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_choice_mode.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.005` | `engine_module` | `decomp/src/engine/ui/message/ui_message_end_after_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.006` | `engine_module` | `decomp/src/engine/ui/message/ui_message_layout_choice_panel.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.007` | `engine_module` | `decomp/src/engine/ui/message/ui_message_next_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.008` | `engine_module` | `decomp/src/engine/ui/message/ui_message_open_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.009` | `engine_module` | `decomp/src/engine/ui/message/ui_message_prev_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.010` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.011` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_scroll_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.012` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_step_close_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.013` | `engine_module` | `decomp/src/engine/ui/message/ui_message_scroll_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.014` | `engine_module` | `decomp/src/engine/ui/message/ui_message_tick_choice_timer.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.015` | `engine_module` | `decomp/src/engine/ui/message/ui_message_toggle_choice_window.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.016` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_choice.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.017` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_choice_input.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.018` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_closed.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.019` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_open.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.020` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_ready.c` | To Do | `bof3_dialogue_choice_parity_test` |
-| `RW-23.021` | `engine_module` | `decomp/src/engine/ui/message_answers/message_answers.c` | To Do | `bof3_dialogue_choice_parity_test` |
+| `RW-23.001` | `engine_module` | `decomp/src/engine/ui/message/ui_message_choice_anim.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.002` | `engine_module` | `decomp/src/engine/ui/message/ui_message_choice_idle.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.003` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_answer_step.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.004` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_choice_mode.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.005` | `engine_module` | `decomp/src/engine/ui/message/ui_message_end_after_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.006` | `engine_module` | `decomp/src/engine/ui/message/ui_message_layout_choice_panel.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.007` | `engine_module` | `decomp/src/engine/ui/message/ui_message_next_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.008` | `engine_module` | `decomp/src/engine/ui/message/ui_message_open_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.009` | `engine_module` | `decomp/src/engine/ui/message/ui_message_prev_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.010` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.011` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_scroll_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.012` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_step_close_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.013` | `engine_module` | `decomp/src/engine/ui/message/ui_message_scroll_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.014` | `engine_module` | `decomp/src/engine/ui/message/ui_message_tick_choice_timer.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.015` | `engine_module` | `decomp/src/engine/ui/message/ui_message_toggle_choice_window.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.016` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_choice.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.017` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_choice_input.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.018` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_closed.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.019` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_open.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.020` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_ready.c` | Done | `bof3_dialogue_choice_parity_test` |
+| `RW-23.021` | `engine_module` | `decomp/src/engine/ui/message_answers/message_answers.c` | Done | `bof3_dialogue_choice_parity_test` |
 
 ## RW-24
 
-**13-language text shaping, MSDF fonts & localisation overrides** — `0 / 11` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_localisation_13lang_parity_test`
+**13-language text shaping, MSDF fonts & localisation overrides** — `11 / 11` leaves done · Closure: `Bulk Enumerating` · Parity test: `bof3_localisation_13lang_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-24.001` | `engine_module` | `decomp/src/engine/ui/text/ui_icon_draw_cell.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.002` | `engine_module` | `decomp/src/engine/ui/text/ui_list_draw.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.003` | `engine_module` | `decomp/src/engine/ui/text/ui_mode.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.004` | `engine_module` | `decomp/src/engine/ui/text/ui_sprite_draw.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.005` | `engine_module` | `decomp/src/engine/ui/text/ui_text_clear_format_buffer.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.006` | `engine_module` | `decomp/src/engine/ui/text/ui_text_draw.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.007` | `engine_module` | `decomp/src/engine/ui/text/ui_text_draw_glyph.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.008` | `engine_module` | `decomp/src/engine/ui/text/ui_window_box.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.009` | `engine_module` | `decomp/src/engine/ui/text/ui_window_draw.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.010` | `engine_module` | `decomp/src/engine/ui/text/ui_window_line.c` | To Do | `bof3_localisation_13lang_parity_test` |
-| `RW-24.011` | `table` | `table:locales_13lang (sdk/content/src/localization/)` | To Do | `bof3_localisation_13lang_parity_test` |
+| `RW-24.001` | `engine_module` | `decomp/src/engine/ui/text/ui_icon_draw_cell.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.002` | `engine_module` | `decomp/src/engine/ui/text/ui_list_draw.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.003` | `engine_module` | `decomp/src/engine/ui/text/ui_mode.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.004` | `engine_module` | `decomp/src/engine/ui/text/ui_sprite_draw.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.005` | `engine_module` | `decomp/src/engine/ui/text/ui_text_clear_format_buffer.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.006` | `engine_module` | `decomp/src/engine/ui/text/ui_text_draw.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.007` | `engine_module` | `decomp/src/engine/ui/text/ui_text_draw_glyph.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.008` | `engine_module` | `decomp/src/engine/ui/text/ui_window_box.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.009` | `engine_module` | `decomp/src/engine/ui/text/ui_window_draw.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.010` | `engine_module` | `decomp/src/engine/ui/text/ui_window_line.c` | Done | `bof3_localisation_13lang_parity_test` |
+| `RW-24.011` | `table` | `table:locales_13lang (sdk/content/src/localization/)` | Done | `bof3_localisation_13lang_parity_test` |
 
 ## RW-25
 
@@ -805,50 +805,50 @@
 
 ## RW-32
 
-**Main menu (Items, Skills, Equip, Status, Formation, Config)** — `0 / 40` leaves done · Closure: `Individual` · Parity test: `bof3_main_menu_parity_test`
+**Main menu (Items, Skills, Equip, Status, Formation, Config)** — `40 / 40` leaves done · Closure: `Individual` · Parity test: `bof3_main_menu_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-32.001` | `engine_module` | `decomp/src/engine/state/mode/game_menus.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.002` | `engine_module` | `decomp/src/engine/ui/menu/menu_panel.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.003` | `engine_module` | `decomp/src/engine/ui/menu/ui_cursor_draw.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.004` | `engine_module` | `decomp/src/engine/ui/menu/ui_cursor_name.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.005` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_mode.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.006` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_open_master.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.007` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_slide.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.008` | `engine_module` | `decomp/src/engine/ui/menu/ui_scroll_list.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.009` | `engine_module` | `decomp/src/engine/ui/menu/ui_window_wait_effect.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.010` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawAbilityList.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.011` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCharacterWindow.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.012` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCommandWindows.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.013` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCursorFrame.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.014` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipChoiceWindow.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.015` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipCompare.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.016` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipStatWindow.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.017` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipmentRows.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.018` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawInventoryWindow.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.019` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawPanelFrame.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.020` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawPortraitLine.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.021` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawStatPanels.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.022` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawWindowFrames.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.023` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_SwapBytes.inc.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.024` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_ability_use.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.025` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_config.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.026` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_config_window.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.027` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_equip_windows.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.028` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_glyphs.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.029` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_inventory_count_format.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.030` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_inventory_windows.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.031` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_item_use.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.032` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.033` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_cursor_reset.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.034` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_items.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.035` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_panels.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.036` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_party.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.037` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_party_cards.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.038` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_skills.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.039` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_stat_format.c` | To Do | `bof3_main_menu_parity_test` |
-| `RW-32.040` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_windows.c` | To Do | `bof3_main_menu_parity_test` |
+| `RW-32.001` | `engine_module` | `decomp/src/engine/state/mode/game_menus.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.002` | `engine_module` | `decomp/src/engine/ui/menu/menu_panel.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.003` | `engine_module` | `decomp/src/engine/ui/menu/ui_cursor_draw.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.004` | `engine_module` | `decomp/src/engine/ui/menu/ui_cursor_name.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.005` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_mode.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.006` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_open_master.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.007` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_slide.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.008` | `engine_module` | `decomp/src/engine/ui/menu/ui_scroll_list.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.009` | `engine_module` | `decomp/src/engine/ui/menu/ui_window_wait_effect.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.010` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawAbilityList.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.011` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCharacterWindow.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.012` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCommandWindows.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.013` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCursorFrame.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.014` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipChoiceWindow.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.015` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipCompare.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.016` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipStatWindow.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.017` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipmentRows.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.018` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawInventoryWindow.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.019` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawPanelFrame.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.020` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawPortraitLine.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.021` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawStatPanels.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.022` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawWindowFrames.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.023` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_SwapBytes.inc.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.024` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_ability_use.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.025` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_config.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.026` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_config_window.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.027` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_equip_windows.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.028` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_glyphs.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.029` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_inventory_count_format.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.030` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_inventory_windows.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.031` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_item_use.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.032` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.033` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_cursor_reset.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.034` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_items.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.035` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_panels.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.036` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_party.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.037` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_party_cards.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.038` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_skills.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.039` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_stat_format.c` | Done | `bof3_main_menu_parity_test` |
+| `RW-32.040` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_windows.c` | Done | `bof3_main_menu_parity_test` |
 
 ## RW-33
 

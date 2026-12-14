@@ -2,7 +2,7 @@
   "schema_version": 1,
   "families": 50,
   "total_leaves": 974,
-  "done_leaves": 477,
+  "done_leaves": 661,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -10,7 +10,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_action_requests.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -19,7 +19,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_area_change.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -28,7 +28,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_frame.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -37,7 +37,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_requests.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -46,7 +46,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_update.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -55,7 +55,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/boot/boot.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -64,7 +64,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/boot/sys_copy_bytes.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -73,7 +73,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/boot/sys_copy_string.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -82,7 +82,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/boot/sys_frontend.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -91,7 +91,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/boot/sys_load_exe.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -100,7 +100,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/boot/sys_scratchpad.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -109,7 +109,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/boot/sys_show_file_not_found.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -118,7 +118,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/math/math_swap_vectors.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -127,7 +127,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/math/math_vector.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -136,7 +136,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_name_entry.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -145,7 +145,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_name_entry_screen.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -154,7 +154,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_new_game.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -163,7 +163,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/new_game_characters.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -172,7 +172,7 @@
       "kind": "title_module",
       "decomp_ref": "decomp/src/overlays/title/game/01/frontend.c",
       "note": "Title screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -181,7 +181,7 @@
       "kind": "title_module",
       "decomp_ref": "decomp/src/overlays/title/game/01/title_data.c",
       "note": "Title screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -190,7 +190,7 @@
       "kind": "title_module",
       "decomp_ref": "decomp/src/overlays/title/game/01/title_draw.c",
       "note": "Title screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -199,7 +199,7 @@
       "kind": "title_module",
       "decomp_ref": "decomp/src/overlays/title/game/01/title_selection.c",
       "note": "Title screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -208,7 +208,7 @@
       "kind": "title_module",
       "decomp_ref": "decomp/src/overlays/title/game/01/title_update_start_button.c",
       "note": "Title screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -217,7 +217,7 @@
       "kind": "title_module",
       "decomp_ref": "decomp/src/overlays/title/game/01/title_wait_fade.c",
       "note": "Title screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boot_title_parity_test"
     },
     {
@@ -226,7 +226,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/input/pad/input_repeated_buttons.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_input_repeat_parity_test"
     },
     {
@@ -235,7 +235,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_read_command.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_input_repeat_parity_test"
     },
     {
@@ -244,7 +244,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/progress/game_is_scenario_at_most.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_flags_progress_parity_test"
     },
     {
@@ -253,7 +253,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/progress/game_placement_test.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_flags_progress_parity_test"
     },
     {
@@ -262,7 +262,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/progress/game_scenario_tests.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_flags_progress_parity_test"
     },
     {
@@ -271,7 +271,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/progress/game_script_vars.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_flags_progress_parity_test"
     },
     {
@@ -280,7 +280,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sys/flags/flags.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_flags_progress_parity_test"
     },
     {
@@ -289,7 +289,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_clock.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_clock_fade_parity_test"
     },
     {
@@ -298,7 +298,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_fade.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_clock_fade_parity_test"
     },
     {
@@ -307,7 +307,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_event.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -316,7 +316,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_object.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -325,7 +325,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_request_chapter_advance.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -334,7 +334,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_return_point.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -343,7 +343,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_run_gene_found.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -352,7 +352,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_run_inn.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -361,7 +361,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_run_mine_entry.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -370,7 +370,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_run_scenario.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -379,7 +379,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_setup_party.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -388,7 +388,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_start.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -397,7 +397,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/scene/scene_toggle_lock.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scene_dispatch_parity_test"
     },
     {
@@ -892,7 +892,7 @@
       "kind": "adapter",
       "decomp_ref": "decomp/src/engine/actor/script/ (lowerer for RW-10)",
       "note": "Retail script bytecode -> ScenarioIR / Luau lowerer",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_script_lowerer_parity_test"
     },
     {
@@ -3889,7 +3889,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_appearance.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3898,7 +3898,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_control.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3907,7 +3907,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_face.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3916,7 +3916,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_flow.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3925,7 +3925,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_motion.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3934,7 +3934,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_sound.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3943,7 +3943,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_spawn.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3952,7 +3952,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_stage.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3961,7 +3961,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_wait.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3970,7 +3970,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/script/actor_script.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3979,7 +3979,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/script/script_dispatch_selector.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3988,7 +3988,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/script/script_find_slot.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -3997,7 +3997,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/script/script_labels.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4006,7 +4006,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/script/script_read_value.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4015,7 +4015,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/script/script_run.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4024,7 +4024,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/actor/script/script_tint.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4033,7 +4033,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/script_ops_control_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4042,7 +4042,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/script_ops_sound_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4051,7 +4051,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/script_ops_spawn_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4060,7 +4060,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/script_ops_stage_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4069,7 +4069,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/Script_ReadValue_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4078,7 +4078,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_scenario_call.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4087,7 +4087,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_scenario_dispatch.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4096,7 +4096,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_scenario_update.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4105,7 +4105,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_script_active.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_actor_script_parity_test"
     },
     {
@@ -4114,7 +4114,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/sce10eff/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4123,7 +4123,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/sce15ef0/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4132,7 +4132,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/sce15ef1/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4141,7 +4141,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/sce15ef2/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4150,7 +4150,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/sce15ef3/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4159,7 +4159,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena00/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4168,7 +4168,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena01/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4177,7 +4177,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena02/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4186,7 +4186,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena03/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4195,7 +4195,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena04/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4204,7 +4204,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena07/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4213,7 +4213,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena08/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4222,7 +4222,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena09/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4231,7 +4231,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena10/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4240,7 +4240,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena12/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4249,7 +4249,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena13/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4258,7 +4258,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena15/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4267,7 +4267,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena16/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4276,7 +4276,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena17/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4285,7 +4285,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena18/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4294,7 +4294,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena19/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_scenario_enumerating_parity_test"
     },
     {
@@ -4303,7 +4303,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_close_panel.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4312,7 +4312,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_dispatch_state.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4321,7 +4321,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_dispatch_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4330,7 +4330,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_draw_script.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4339,7 +4339,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_draw_wait_marker.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4348,7 +4348,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_end.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4357,7 +4357,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_get_text.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4366,7 +4366,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_page.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4375,7 +4375,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_request.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4384,7 +4384,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_reset.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4393,7 +4393,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_restart_request.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4402,7 +4402,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_resume_script.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4411,7 +4411,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_rows.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4420,7 +4420,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_area.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4429,7 +4429,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_box_end.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4438,7 +4438,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_script.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4447,7 +4447,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_set_variable.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4456,7 +4456,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_start_area.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4465,7 +4465,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_start_request.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4474,7 +4474,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_tick_box_end.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4483,7 +4483,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_update_layout.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_parity_test"
     },
     {
@@ -4492,7 +4492,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_choice_anim.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4501,7 +4501,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_choice_idle.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4510,7 +4510,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_dispatch_answer_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4519,7 +4519,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_dispatch_choice_mode.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4528,7 +4528,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_end_after_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4537,7 +4537,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_layout_choice_panel.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4546,7 +4546,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_next_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4555,7 +4555,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_open_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4564,7 +4564,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_prev_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4573,7 +4573,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4582,7 +4582,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_scroll_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4591,7 +4591,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_step_close_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4600,7 +4600,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_scroll_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4609,7 +4609,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_tick_choice_timer.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4618,7 +4618,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_toggle_choice_window.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4627,7 +4627,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_update_choice.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4636,7 +4636,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_update_choice_input.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4645,7 +4645,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_wait_choice_closed.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4654,7 +4654,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_wait_choice_open.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4663,7 +4663,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_wait_choice_ready.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4672,7 +4672,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/message_answers/message_answers.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_dialogue_choice_parity_test"
     },
     {
@@ -4681,7 +4681,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_icon_draw_cell.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4690,7 +4690,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_list_draw.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4699,7 +4699,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_mode.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4708,7 +4708,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_sprite_draw.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4717,7 +4717,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_text_clear_format_buffer.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4726,7 +4726,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_text_draw.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4735,7 +4735,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_text_draw_glyph.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4744,7 +4744,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_window_box.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4753,7 +4753,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_window_draw.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4762,7 +4762,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/text/ui_window_line.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -4771,7 +4771,7 @@
       "kind": "table",
       "decomp_ref": "table:locales_13lang (sdk/content/src/localization/)",
       "note": "Bulk-enumerate 13-language shaping & UTF-8 message decoding",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_localisation_13lang_parity_test"
     },
     {
@@ -5266,7 +5266,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/mode/game_menus.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5275,7 +5275,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/menu/menu_panel.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5284,7 +5284,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/menu/ui_cursor_draw.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5293,7 +5293,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/menu/ui_cursor_name.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5302,7 +5302,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/menu/ui_panel_mode.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5311,7 +5311,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/menu/ui_panel_open_master.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5320,7 +5320,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/menu/ui_panel_slide.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5329,7 +5329,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/menu/ui_scroll_list.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5338,7 +5338,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/ui/menu/ui_window_wait_effect.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5347,7 +5347,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawAbilityList.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5356,7 +5356,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawCharacterWindow.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5365,7 +5365,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawCommandWindows.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5374,7 +5374,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawCursorFrame.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5383,7 +5383,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawEquipChoiceWindow.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5392,7 +5392,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawEquipCompare.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5401,7 +5401,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawEquipStatWindow.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5410,7 +5410,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawEquipmentRows.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5419,7 +5419,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawInventoryWindow.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5428,7 +5428,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawPanelFrame.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5437,7 +5437,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawPortraitLine.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5446,7 +5446,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawStatPanels.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5455,7 +5455,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawWindowFrames.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5464,7 +5464,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_SwapBytes.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5473,7 +5473,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_ability_use.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5482,7 +5482,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_config.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5491,7 +5491,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_config_window.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5500,7 +5500,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_equip_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5509,7 +5509,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_glyphs.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5518,7 +5518,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_inventory_count_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5527,7 +5527,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_inventory_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5536,7 +5536,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_item_use.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5545,7 +5545,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_start.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5554,7 +5554,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_start_cursor_reset.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5563,7 +5563,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_start_items.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5572,7 +5572,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_start_panels.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5581,7 +5581,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_start_party.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5590,7 +5590,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_start_party_cards.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5599,7 +5599,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_start_skills.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5608,7 +5608,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_stat_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
@@ -5617,7 +5617,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_main_menu_parity_test"
     },
     {
