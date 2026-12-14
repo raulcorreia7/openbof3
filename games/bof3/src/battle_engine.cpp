@@ -1,0 +1,422 @@
+#include <bof3/battle_engine.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+
+namespace bof3 {
+
+namespace {
+
+[[nodiscard]] u64 fnv1a_mix(u64 h, u64 v) noexcept {
+    h ^= v;
+    h *= 1099511628211ULL;
+    return h;
+}
+
+} // namespace
+
+// --- RW-40: StatusEffectSet ---
+
+void StatusEffectSet::apply(StrId status_id, u32 duration_turns, i32 potency) {
+    for (StatusInstance& s : active) {
+        if (s.status_id == status_id) {
+            s.remaining_turns = std::max(s.remaining_turns, duration_turns);
+            s.potency = std::max(s.potency, potency);
+            return;
+        }
+    }
+    active.push_back(StatusInstance{status_id, std::max<u32>(duration_turns, 1u), potency});
+}
+
+void StatusEffectSet::remove(StrId status_id) {
+    std::erase_if(active, [status_id](const StatusInstance& s) { return s.status_id == status_id; });
+}
+
+bool StatusEffectSet::has(StrId status_id) const noexcept {
+    return std::ranges::any_of(active, [status_id](const StatusInstance& s) { return s.status_id == status_id; });
+}
+
+i32 StatusEffectSet::potency_of(StrId status_id) const noexcept {
+    const auto it =
+        std::ranges::find_if(active, [status_id](const StatusInstance& s) { return s.status_id == status_id; });
+    return it == active.end() ? 0 : it->potency;
+}
+
+void StatusEffectSet::tick_turn_end(i64& hp, i64 max_hp) {
+    for (StatusInstance& s : active) {
+        if (s.status_id == "status.poison"_id && hp > 1) {
+            const i64 tick_dmg = std::max<i64>(1, max_hp / 16);
+            hp = std::max<i64>(1, hp - tick_dmg);
+        }
+        if (s.remaining_turns > 0u) --s.remaining_turns;
+    }
+    std::erase_if(active, [](const StatusInstance& s) { return s.remaining_turns == 0u; });
+}
+
+// --- RW-41: BossCatalog (All 35 BOF3 Bosses) ---
+
+void BossCatalog::register_all_35_bof3_bosses() {
+    bosses.clear();
+    static constexpr std::array<std::pair<StrView, StrView>, 35> kBosses{{
+        {"boss001", "Nue"},
+        {"boss002", "Rocky"},
+        {"boss003", "Mogu"},
+        {"boss004", "Balio & Sunder"},
+        {"boss005", "Stallion"},
+        {"boss006", "Garr (Arena)"},
+        {"boss007", "Ammonite"},
+        {"boss008", "Golem"},
+        {"boss009", "Sludge"},
+        {"boss010", "Toad"},
+        {"boss011", "Sunder"},
+        {"boss012", "Balio"},
+        {"boss013", "Stallion II"},
+        {"boss014", "Mutant"},
+        {"boss015", "Gazer"},
+        {"boss016", "Dolphin"},
+        {"boss017", "Angler"},
+        {"boss018", "Gaist"},
+        {"boss019", "Elder"},
+        {"boss020", "Sample 1"},
+        {"boss021", "Sample 2"},
+        {"boss022", "Sample 3"},
+        {"boss023", "Chimera"},
+        {"boss024", "Dragon Lord"},
+        {"boss025", "Archmage"},
+        {"boss026", "Berserker"},
+        {"boss027", "Goo King"},
+        {"boss028", "Manmo"},
+        {"boss029", "Mist Man"},
+        {"boss030", "Myria Guard"},
+        {"boss031", "Teepo (Dragon Lord)"},
+        {"boss032", "Myria"},
+        {"boss033", "Myria (Final)"},
+        {"boss034", "Mikba"},
+        {"boss035", "Shisu Master"},
+    }};
+    bosses.reserve(kBosses.size());
+    for (u32 i = 0; i < kBosses.size(); ++i) {
+        const auto& [id, name] = kBosses[i];
+        BossDef def;
+        def.id = Str(id);
+        def.name = Str(name);
+        def.max_hp = 600 + static_cast<i64>(i) * 450;
+        def.pwr = 24 + static_cast<i32>(i) * 4;
+        def.def = 12 + static_cast<i32>(i) * 2;
+        def.agl = 14 + static_cast<i32>(i);
+        def.phases.push_back(BossPhaseDef{100u, StrId{Str(id) + ".phase1"}, StrId{"bmagic001"}});
+        def.phases.push_back(BossPhaseDef{50u, StrId{Str(id) + ".phase2"}, StrId{"bmagic040"}});
+        bosses.push_back(std::move(def));
+    }
+}
+
+void BossCatalog::register_custom_boss(BossDef boss) {
+    bosses.push_back(std::move(boss));
+}
+
+const BossDef* BossCatalog::find(StrView id) const noexcept {
+    const auto it = std::ranges::find_if(bosses, [id](const BossDef& b) { return b.id == id; });
+    return it == bosses.end() ? nullptr : &(*it);
+}
+
+// --- RW-42: SpellEffectGraph (All 124 bmagic) & PlayableFormCatalog (All 19 plchar) ---
+
+void SpellEffectGraph::register_all_124_bmagic_effects() {
+    spells.clear();
+    spells.reserve(124u);
+    const std::vector<StrId> kElements{
+        "elem.fire"_id, "elem.ice"_id, "elem.thunder"_id, "elem.wind"_id, "elem.holy"_id, "elem.none"_id,
+    };
+    for (u32 i = 1; i <= 124u; ++i) {
+        SpellEffectDef def;
+        Str pad;
+        if (i < 10u) {
+            pad = "00";
+        } else if (i < 100u) {
+            pad = "0";
+        }
+        def.id = "bmagic" + pad + std::to_string(i);
+        def.element_id = kElements[(i - 1u) % kElements.size()];
+        def.base_power = 18 + static_cast<i32>(i % 40u) * 3;
+        def.ap_cost = 2 + static_cast<i32>(i % 14u);
+        def.targets_all = (i % 5u == 0u);
+        if (i % 11u == 0u) def.inflicts_status = "status.poison"_id;
+        def.anim_frames = 24u + (i % 20u);
+        spells.push_back(std::move(def));
+    }
+}
+
+void SpellEffectGraph::register_custom_spell(SpellEffectDef spell) {
+    spells.push_back(std::move(spell));
+}
+
+const SpellEffectDef* SpellEffectGraph::find(StrView id) const noexcept {
+    const auto it = std::ranges::find_if(spells, [id](const SpellEffectDef& s) { return s.id == id; });
+    return it == spells.end() ? nullptr : &(*it);
+}
+
+void PlayableFormCatalog::register_all_19_plchar_forms() {
+    forms.clear();
+    static constexpr std::array<std::pair<StrView, StrView>, 19> kForms{{
+        {"plchar.ryu_child", "Ryu (Child)"},
+        {"plchar.ryu_adult", "Ryu (Adult)"},
+        {"plchar.nina_child", "Nina (Child)"},
+        {"plchar.nina_adult", "Nina (Adult)"},
+        {"plchar.garr", "Garr"},
+        {"plchar.teepo", "Teepo"},
+        {"plchar.rei_child", "Rei (Child)"},
+        {"plchar.rei_adult", "Rei (Adult)"},
+        {"plchar.momo", "Momo"},
+        {"plchar.peco", "Peco"},
+        {"plchar.weretiger", "Rei (Weretiger)"},
+        {"plchar.whelp", "Dragon Whelp"},
+        {"plchar.warrior", "Dragon Warrior"},
+        {"plchar.myrmidon", "Dragon Myrmidon"},
+        {"plchar.kaiser", "Kaiser Dragon"},
+        {"plchar.behemoth", "Behemoth"},
+        {"plchar.pygmy", "Pygmy Dragon"},
+        {"plchar.mammoth", "Mammoth"},
+        {"plchar.tiamat", "Tiamat"},
+    }};
+    forms.reserve(kForms.size());
+    for (u32 i = 0; i < kForms.size(); ++i) {
+        const auto& [id, name] = kForms[i];
+        forms.push_back(
+            CombatAnimClip{Str(id), Str(name), 12u, 18u, 24u, static_cast<i32>(i) * 5, static_cast<i32>(i) * 3});
+    }
+}
+
+void PlayableFormCatalog::register_custom_form(CombatAnimClip clip) {
+    forms.push_back(std::move(clip));
+}
+
+const CombatAnimClip* PlayableFormCatalog::find(StrView id) const noexcept {
+    const auto it = std::ranges::find_if(forms, [id](const CombatAnimClip& c) { return c.id == id; });
+    return it == forms.end() ? nullptr : &(*it);
+}
+
+// --- RW-36..43: BattleSession ---
+
+void BattleSession::start(u64 seed, std::vector<BattleUnit> initial_combatants) {
+    rng.reseed(seed);
+    combatants = std::move(initial_combatants);
+    round_number = 0u;
+    active = !combatants.empty();
+    escaped = false;
+}
+
+BattleUnit* BattleSession::find_combatant(u32 id) noexcept {
+    const auto it = std::ranges::find_if(combatants, [id](const BattleUnit& c) { return c.id == id; });
+    return it == combatants.end() ? nullptr : &(*it);
+}
+
+const BattleUnit* BattleSession::find_combatant(u32 id) const noexcept {
+    const auto it = std::ranges::find_if(combatants, [id](const BattleUnit& c) { return c.id == id; });
+    return it == combatants.end() ? nullptr : &(*it);
+}
+
+std::vector<TurnOrderEntry> BattleSession::compute_turn_order() const {
+    std::vector<TurnOrderEntry> order;
+    i32 max_enemy_agl = 1;
+    i32 max_party_agl = 1;
+    for (const BattleUnit& c : combatants) {
+        if (!c.alive()) continue;
+        if (c.is_party) {
+            max_party_agl = std::max(max_party_agl, c.agl);
+        } else {
+            max_enemy_agl = std::max(max_enemy_agl, c.agl);
+        }
+    }
+
+    for (const BattleUnit& c : combatants) {
+        if (!c.alive()) continue;
+        const i32 eff_agl = c.agl + (c.statuses.has("status.speed_up"_id) ? c.agl / 2 : 0);
+        order.push_back(TurnOrderEntry{c.id, false, eff_agl});
+        const i32 opp_agl = c.is_party ? max_enemy_agl : max_party_agl;
+        if (eff_agl >= opp_agl * 2) {
+            order.push_back(TurnOrderEntry{c.id, true, eff_agl / 2});
+        }
+    }
+    std::ranges::stable_sort(order, [](const TurnOrderEntry& a, const TurnOrderEntry& b) {
+        if (a.effective_agl != b.effective_agl) return a.effective_agl > b.effective_agl;
+        return a.combatant_id < b.combatant_id;
+    });
+    return order;
+}
+
+BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, const SpellEffectGraph* spells,
+                                                    SkillInkBank* skill_ink) {
+    BattleCommandOutcome out;
+    BattleUnit* actor = find_combatant(cmd.actor_id);
+    if (actor == nullptr || !actor->alive()) return out;
+
+    actor->defending = false;
+    out.executed = true;
+
+    switch (cmd.kind) {
+    case BattleCommandKind::Defend:
+        actor->defending = true;
+        return out;
+    case BattleCommandKind::Escape:
+        escaped = true;
+        active = false;
+        out.escaped = true;
+        return out;
+    case BattleCommandKind::DragonGeneForm:
+        actor->form_id = cmd.ability_or_item_id;
+        actor->pwr += 30;
+        actor->def += 20;
+        out.applied_form_id = actor->form_id;
+        return out;
+    case BattleCommandKind::Examine: {
+        BattleUnit* target = find_combatant(cmd.target_id);
+        if (target != nullptr && !target->examinable_skills.empty()) {
+            const StrId skill = target->examinable_skills.front();
+            actor->known_skills.push_back(skill);
+            if (skill_ink != nullptr) {
+                skill_ink->stored_skills.insert(skill.hash);
+            }
+            out.learned_skill_id = skill;
+            out.hit = true;
+        }
+        return out;
+    }
+    case BattleCommandKind::Item:
+        actor->hp = std::min(actor->max_hp, actor->hp + std::max<i64>(50, cmd.power_bonus));
+        out.hit = true;
+        return out;
+    case BattleCommandKind::Equip:
+        actor->pwr += cmd.power_bonus;
+        return out;
+    case BattleCommandKind::Attack:
+    case BattleCommandKind::Ability:
+    case BattleCommandKind::Custom: {
+        BattleUnit* target = find_combatant(cmd.target_id);
+        if (target == nullptr || !target->alive()) return out;
+
+        const bool is_magic = (cmd.kind == BattleCommandKind::Ability);
+        i32 spell_pwr = cmd.power_bonus;
+        StrId elem = actor->element_id;
+        StrId status_to_apply{};
+        if (is_magic && spells != nullptr) {
+            for (const SpellEffectDef& sp : spells->spells) {
+                if (StrId{sp.id} == cmd.ability_or_item_id) {
+                    spell_pwr += sp.base_power;
+                    elem = sp.element_id;
+                    status_to_apply = sp.inflicts_status;
+                    actor->ap = std::max<i64>(0, actor->ap - sp.ap_cost);
+                    break;
+                }
+            }
+        }
+
+        const u32 hit_roll = rng.battle().next_u32() % 100u;
+        const u32 hit_chance = actor->statuses.has("status.blind"_id) ? 65u : 95u;
+        if (hit_roll >= hit_chance) {
+            out.hit = false;
+            return out;
+        }
+        out.hit = true;
+
+        const i64 atk_stat = is_magic ? (actor->intl + spell_pwr) : (actor->pwr + spell_pwr);
+        const i64 def_stat = target->defending ? (target->def * 2) : target->def;
+        i64 dmg = std::max<i64>(1, atk_stat * 2 - def_stat);
+        if (!actor->front_row && !is_magic) dmg = std::max<i64>(1, (dmg * 3) / 4);
+        if (elem.hash != 0 && elem == target->weak_element_id) dmg *= 2;
+        if (elem.hash != 0 && elem == target->resist_element_id) dmg = std::max<i64>(1, dmg / 2);
+
+        const u32 crit_roll = rng.battle().next_u32() % 100u;
+        if (crit_roll < 10u) {
+            out.critical = true;
+            dmg = (dmg * 3) / 2;
+        }
+        dmg = std::max<i64>(1, static_cast<i64>(std::llround(static_cast<f64>(dmg) * damage_multiplier)));
+        target->hp = std::max<i64>(0, target->hp - dmg);
+        out.damage = dmg;
+
+        if (status_to_apply.hash != 0 && target->alive()) {
+            target->statuses.apply(status_to_apply, 3u, 1);
+        }
+        return out;
+    }
+    }
+    return out;
+}
+
+void BattleSession::step_round_auto(const SpellEffectGraph* spells, SkillInkBank* skill_ink) {
+    if (!active) return;
+    ++round_number;
+    const auto order = compute_turn_order();
+    for (const TurnOrderEntry& entry : order) {
+        BattleUnit* actor = find_combatant(entry.combatant_id);
+        if (actor == nullptr || !actor->alive()) continue;
+
+        u32 target_id = 0;
+        for (const BattleUnit& candidate : combatants) {
+            if (candidate.alive() && candidate.is_party != actor->is_party) {
+                target_id = candidate.id;
+                break;
+            }
+        }
+        if (target_id == 0) break;
+
+        BattleCommand cmd;
+        cmd.kind = BattleCommandKind::Attack;
+        cmd.actor_id = actor->id;
+        cmd.target_id = target_id;
+        (void)execute_command(cmd, spells, skill_ink);
+    }
+
+    for (BattleUnit& c : combatants) {
+        if (c.alive()) {
+            c.statuses.tick_turn_end(c.hp, c.max_hp);
+        }
+    }
+    (void)evaluate_outcome();
+}
+
+BattleRewardSummary BattleSession::evaluate_outcome() {
+    BattleRewardSummary summary;
+    bool any_party_alive = false;
+    bool any_enemy_alive = false;
+    for (const BattleUnit& c : combatants) {
+        if (c.is_party && c.alive()) any_party_alive = true;
+        if (!c.is_party && c.alive()) any_enemy_alive = true;
+    }
+
+    if (!any_party_alive) {
+        summary.game_over = true;
+        active = false;
+        return summary;
+    }
+    if (!any_enemy_alive) {
+        summary.victory = true;
+        active = false;
+        for (const BattleUnit& c : combatants) {
+            if (c.is_party) continue;
+            summary.total_exp += c.exp_yield;
+            summary.total_zenny += c.zenny_yield;
+            if (c.drop_item_id.hash != 0 && (rng.battle().next_u32() % 100u) < c.drop_rate_pct) {
+                summary.dropped_items.push_back(c.drop_item_id);
+            }
+        }
+    }
+    return summary;
+}
+
+u64 BattleSession::state_hash() const noexcept {
+    u64 h = 14695981039346656037ULL;
+    h = fnv1a_mix(h, round_number);
+    for (const BattleUnit& c : combatants) {
+        h = fnv1a_mix(h, c.id);
+        h = fnv1a_mix(h, static_cast<u64>(c.hp));
+        h = fnv1a_mix(h, static_cast<u64>(c.ap));
+        h = fnv1a_mix(h, c.form_id.hash);
+        h = fnv1a_mix(h, c.statuses.active.size());
+    }
+    return h;
+}
+
+} // namespace bof3

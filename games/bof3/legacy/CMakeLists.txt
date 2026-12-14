@@ -49,4 +49,13 @@ if(BUILD_TESTING)
 			openbof3::warnings
 	)
 	add_test(NAME games_bof3_script_lowerer_parity COMMAND games_bof3_script_lowerer_parity_test)
+
+	add_executable(games_bof3_media_overlays_parity_test tests/media_overlays_parity_test.cpp)
+	target_link_libraries(games_bof3_media_overlays_parity_test
+		PRIVATE
+			bof3::legacy
+			openbof3::sdk_content_retail
+			openbof3::warnings
+	)
+	add_test(NAME games_bof3_media_overlays_parity COMMAND games_bof3_media_overlays_parity_test)
 endif()
