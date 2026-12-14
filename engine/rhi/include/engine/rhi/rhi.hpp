@@ -84,8 +84,8 @@ struct Barrier {
 };
 
 struct RenderPassDesc {
-    Str debug_name;
-    std::vector<TextureHandle> color_targets;
+    core::StrView debug_name;
+    Span<const TextureHandle> color_targets{};
     TextureHandle depth_target{};
     bool clear_color = false;
     Vec4 clear_value{0.0f, 0.0f, 0.0f, 1.0f};
@@ -97,7 +97,6 @@ struct FrameStats {
     u32 dispatch_calls = 0;
     u32 barrier_count = 0;
     u64 frame_hash = 0;
-    std::vector<Str> executed_passes;
 };
 
 struct PsoCacheEntry {

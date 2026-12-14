@@ -2,9 +2,10 @@
 
 #include <engine/core/arena.hpp>
 
+#include <ankerl/unordered_dense.h>
+
 #include <mutex>
 #include <shared_mutex>
-#include <unordered_map>
 
 namespace engine::core {
 
@@ -22,7 +23,7 @@ struct StringInterner::Impl {
 
     mutable std::shared_mutex mutex;
     VirtualArena arena;
-    std::unordered_map<u64, ZStrView, IdentityHash> entries;
+    ankerl::unordered_dense::map<u64, ZStrView, IdentityHash> entries;
 };
 
 StringInterner::StringInterner(usize reserve_bytes) : impl_(std::make_unique<Impl>(reserve_bytes)) {}

@@ -22,3 +22,7 @@ target_link_libraries(engine_rhi
 	PRIVATE
 		openbof3::warnings
 )
+if(OPENBOF3_USE_VMA AND TARGET vma::vma)
+	target_link_libraries(engine_rhi PRIVATE vma::vma)
+	target_compile_definitions(engine_rhi PRIVATE ENGINE_RHI_HAS_VMA=1)
+endif()

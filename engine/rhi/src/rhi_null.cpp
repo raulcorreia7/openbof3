@@ -179,7 +179,6 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
     if (cl == nullptr) return;
     cl->in_pass = true;
     ++cl->stats.pass_count;
-    cl->stats.executed_passes.push_back(desc.debug_name);
     fnv_mix_u64(cl->stats.frame_hash, core::hash_str64(desc.debug_name));
 }
 

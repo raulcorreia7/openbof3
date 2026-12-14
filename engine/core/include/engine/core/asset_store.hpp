@@ -6,13 +6,14 @@
 #include <engine/core/types.hpp>
 #include <engine/core/vfs.hpp>
 
+#include <ankerl/unordered_dense.h>
+
 #include <atomic>
 #include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
-#include <unordered_map>
 #include <vector>
 
 namespace engine::core {
@@ -61,7 +62,7 @@ public:
 
 private:
     mutable std::shared_mutex mtx_;
-    std::unordered_map<StrId, FormatDecodeFn> adapters_;
+    ankerl::unordered_dense::map<StrId, FormatDecodeFn> adapters_;
 };
 
 // Uncapped async residency cache: deduplicates concurrent requests, tracks ref-counts,
@@ -123,7 +124,7 @@ private:
     mutable std::condition_variable cv_;
     std::vector<Entry> slots_;
     std::vector<u32> free_list_;
-    std::unordered_map<StrId, u32> by_id_;
+    ankerl::unordered_dense::map<StrId, u32> by_id_;
     u64 in_flight_ = 0;
     std::atomic<u64> dispatch_count_{0};
 };

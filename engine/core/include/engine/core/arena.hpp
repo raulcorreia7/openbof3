@@ -38,6 +38,8 @@ namespace engine::core {
 using namespace engine::types;
 
 inline constexpr usize kDefaultAlign = alignof(std::max_align_t);
+inline constexpr usize kDefaultVirtualReserve =
+    sizeof(void*) == 4 ? (usize{32} * 1024 * 1024) : (usize{256} * 1024 * 1024);
 
 enum class MemTag : u16 {
     General = 0,
@@ -195,7 +197,7 @@ private:
 // Reserves a large contiguous VA range (e.g. 256 MiB - 4 GiB) and commits 64 KiB pages on demand,
 // guaranteeing zero pointer relocation as allocations grow.
 struct VirtualArenaConfig {
-    usize reserve_bytes = usize{256} * 1024 * 1024;
+    usize reserve_bytes = kDefaultVirtualReserve;
     usize commit_granularity = usize{64} * 1024;
     cstr debug_name = "arena";
     MemTag tag = MemTag::General;
@@ -490,8 +492,9 @@ private:
     usize alive_count_ = 0;
 };
 
-// Tier-5: Engine-owned aligned heap boundary.
+// Tier-5: Engine-owned aligned heap boundary (backed by system | mimalloc | rpmalloc).
 [[nodiscard]] void* engine_alloc(usize size, usize align = kDefaultAlign) noexcept;
 void engine_free(void* ptr) noexcept;
+void engine_purge_memory() noexcept;
 
 } // namespace engine::core

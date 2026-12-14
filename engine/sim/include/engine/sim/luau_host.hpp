@@ -7,6 +7,8 @@
 #include <engine/core/types.hpp>
 #include <engine/sim/world.hpp>
 
+#include <ankerl/unordered_dense.h>
+
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -55,7 +57,7 @@ public:
     void clear();
 
 private:
-    std::unordered_map<Str, std::unordered_map<Str, PrototypeRecord>> categories_;
+    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> categories_;
 };
 
 // Shared C++/Luau rule context for RulePipeline<LuauRuleContext>.

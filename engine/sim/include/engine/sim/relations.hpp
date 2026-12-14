@@ -8,7 +8,8 @@
 
 #include <entt/entity/entity.hpp>
 
-#include <unordered_map>
+#include <ankerl/unordered_dense.h>
+
 #include <vector>
 
 namespace engine::sim {
@@ -70,13 +71,13 @@ private:
         }
     };
 
-    std::unordered_map<ExclusiveKey, entt::entity, ExclusiveKeyHash> exclusive_;
-    std::unordered_map<entt::entity, std::vector<ExclusiveKey>> exclusive_by_source_;
-    std::unordered_map<entt::entity, std::vector<ExclusiveKey>> exclusive_by_target_;
+    ankerl::unordered_dense::map<ExclusiveKey, entt::entity, ExclusiveKeyHash> exclusive_;
+    ankerl::unordered_dense::map<entt::entity, std::vector<ExclusiveKey>> exclusive_by_source_;
+    ankerl::unordered_dense::map<entt::entity, std::vector<ExclusiveKey>> exclusive_by_target_;
 
-    std::unordered_map<MultiKey, std::vector<entt::entity>, MultiKeyHash> multi_;
-    std::unordered_map<entt::entity, std::vector<MultiKey>> multi_by_source_;
-    std::unordered_map<entt::entity, std::vector<MultiKey>> multi_by_target_;
+    ankerl::unordered_dense::map<MultiKey, std::vector<entt::entity>, MultiKeyHash> multi_;
+    ankerl::unordered_dense::map<entt::entity, std::vector<MultiKey>> multi_by_source_;
+    ankerl::unordered_dense::map<entt::entity, std::vector<MultiKey>> multi_by_target_;
 };
 
 } // namespace engine::sim
