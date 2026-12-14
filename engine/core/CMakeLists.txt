@@ -13,6 +13,7 @@ add_library(engine_core SHARED
 	src/vfs.cpp
 	src/asset_store.cpp
 	src/format_adapters.cpp
+	src/crash_report.cpp
 )
 add_library(engine::core ALIAS engine_core)
 target_compile_features(engine_core PUBLIC cxx_std_23)
@@ -31,6 +32,7 @@ target_sources(engine_core PUBLIC
 		include/engine/core/vfs.hpp
 		include/engine/core/asset_store.hpp
 		include/engine/core/format_adapters.hpp
+		include/engine/core/crash_report.hpp
 )
 if(WIN32)
 	target_sources(engine_core PRIVATE src/arena_vm_win32.cpp)
@@ -63,6 +65,7 @@ target_link_libraries(engine_core
 		qoi::qoi
 		cgltf::cgltf
 		pl_mpeg::pl_mpeg
+		zip
 )
 
 if(BUILD_TESTING)
@@ -79,4 +82,8 @@ if(BUILD_TESTING)
 	engine_core_test(jobs tests/jobs.cpp)
 	engine_core_test(vfs_assets tests/vfs_assets.cpp)
 	engine_core_test(format_adapters tests/format_adapters.cpp)
+
+	add_executable(engine_core_crash_report_test tests/crash_report_test.cpp)
+	target_link_libraries(engine_core_crash_report_test PRIVATE engine::core zip openbof3::warnings)
+	add_test(NAME engine_core_crash_report COMMAND engine_core_crash_report_test)
 endif()

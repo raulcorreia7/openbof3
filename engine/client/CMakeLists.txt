@@ -11,6 +11,7 @@ add_library(engine_client STATIC
 	src/audio.cpp
 	src/audio_simd.cpp
 	src/ui.cpp
+	src/crash_share.cpp
 )
 add_library(engine::client ALIAS engine_client)
 add_library(openbof3::engine_client ALIAS engine_client)
@@ -24,6 +25,7 @@ target_sources(engine_client PUBLIC
 		include/engine/client/platform.hpp
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
+		include/engine/client/crash_share.hpp
 )
 target_link_libraries(engine_client
 	PUBLIC
@@ -71,4 +73,8 @@ if(BUILD_TESTING)
 	add_executable(engine_client_ui_test tests/ui_test.cpp)
 	target_link_libraries(engine_client_ui_test PRIVATE engine::client openbof3::warnings)
 	add_test(NAME engine_client_ui COMMAND engine_client_ui_test)
+
+	add_executable(engine_client_crash_share_test tests/crash_share_test.cpp)
+	target_link_libraries(engine_client_crash_share_test PRIVATE engine::client openbof3::warnings)
+	add_test(NAME engine_client_crash_share COMMAND engine_client_crash_share_test)
 endif()
