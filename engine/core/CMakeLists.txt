@@ -48,9 +48,6 @@ endif()
 if(OPENBOF3_ALLOCATOR STREQUAL "mimalloc" AND TARGET mimalloc-static)
 	target_compile_definitions(engine_core PRIVATE ENGINE_ALLOCATOR_MIMALLOC=1)
 	target_link_libraries(engine_core PRIVATE mimalloc-static)
-elseif(OPENBOF3_ALLOCATOR STREQUAL "rpmalloc" AND TARGET rpmalloc::rpmalloc)
-	target_compile_definitions(engine_core PRIVATE ENGINE_ALLOCATOR_RPMALLOC=1)
-	target_link_libraries(engine_core PRIVATE rpmalloc::rpmalloc)
 endif()
 
 target_link_libraries(engine_core

@@ -95,26 +95,6 @@ notice = "docs/notices/pl_mpeg.txt"
 path = "third_party/pl_mpeg"
 override_var = "OPENBOF3_PL_MPEG_SOURCE_DIR"
 
-[vma]
-version = "v3.2.1"
-tag = "v3.2.1"
-commit = "c788c52156f3ef7bc7ab769cb03c110a53ac8fcb"
-sha256 = "1869d860b9713dda74f9d226d85b3a16c1c360b5430e56b5a54131c4d9fdf168"
-license = "MIT"
-notice = "docs/notices/vma.txt"
-path = "third_party/vma"
-override_var = "OPENBOF3_VMA_SOURCE_DIR"
-
-[rpmalloc]
-version = "1.4.5"
-tag = "1.4.5"
-commit = "e4393ff85585d91400bcbad2e7266c011075b673"
-sha256 = "f9005d0e75ab052063ed8f574661557df56c161dba75277e700f1aee445a222a"
-license = "Unlicense OR MIT"
-notice = "docs/notices/rpmalloc.txt"
-path = "third_party/rpmalloc"
-override_var = "OPENBOF3_RPMALLOC_SOURCE_DIR"
-
 [mimalloc]
 version = "v2.1.7"
 tag = "v2.1.7"

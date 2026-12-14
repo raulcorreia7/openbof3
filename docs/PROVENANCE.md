@@ -16,8 +16,6 @@ Initial unified `openbof3/` tree (`decision-006`) populated from read-only local
 | `third_party/qoi/`, `docs/notices/qoi.txt` | `phoboslab/qoi` | `ffb2d2cb74a1` | SHA-256 `7de6fca1a285b1c20d38f2723dec8b774eb9f144edb9710800a95feeea09375a`, MIT |
 | `third_party/cgltf/`, `docs/notices/cgltf.txt` | `jkuhlmann/cgltf` | `v1.15` (`360db1a95480`) | SHA-256 `e378a21c084bf1f288bb799de827bb26906efb024255f1ecf1705ea13f11c6ec`, MIT |
 | `third_party/pl_mpeg/`, `docs/notices/pl_mpeg.txt` | `phoboslab/pl_mpeg` | `c871f2be022e` | SHA-256 `3a8cb30c83c2a1147719c30fe0c8b93da2987aa43140077c575b39aaa75fc2c9`, MIT |
-| `third_party/vma/`, `docs/notices/vma.txt` | `GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator` | `v3.2.1` (`c788c52156f3`) | SHA-256 `1869d860b9713dda74f9d226d85b3a16c1c360b5430e56b5a54131c4d9fdf168`, MIT |
-| `third_party/rpmalloc/`, `docs/notices/rpmalloc.txt` | `mjansson/rpmalloc` | `1.4.5` (`e4393ff85585`) | SHA-256 `f9005d0e75ab052063ed8f574661557df56c161dba75277e700f1aee445a222a`, Unlicense / MIT |
 | `third_party/mimalloc/`, `docs/notices/mimalloc.txt` | `microsoft/mimalloc` | `v2.1.7` (`8c532c32c3c9`) | Archive SHA-256 `5b419de5ed9273f63b8537d26ff9d49549808224036f483589ed8524a56461f7`, MIT |
 
 ---

@@ -1,19 +1,6 @@
-# mimalloc v2.1.7 (MIT) and rpmalloc 1.4.5 (Public Domain / MIT), pinned offline-first.
+# mimalloc v2.1.7 (MIT), pinned offline-first.
 set(OPENBOF3_MIMALLOC_SOURCE_DIR "" CACHE PATH "Offline local override for mimalloc")
-set(OPENBOF3_RPMALLOC_SOURCE_DIR "" CACHE PATH "Offline local override for rpmalloc")
-set(OPENBOF3_ALLOCATOR "system" CACHE STRING "Process heap allocator behind engine_alloc: system | mimalloc | rpmalloc")
-
-if(NOT TARGET rpmalloc::rpmalloc)
-	if(OPENBOF3_RPMALLOC_SOURCE_DIR)
-		set(_rp_dir "${OPENBOF3_RPMALLOC_SOURCE_DIR}")
-	else()
-		set(_rp_dir "${CMAKE_CURRENT_LIST_DIR}/../third_party/rpmalloc")
-	endif()
-	add_library(rpmalloc_lib STATIC "${_rp_dir}/rpmalloc.c")
-	add_library(rpmalloc::rpmalloc ALIAS rpmalloc_lib)
-	target_include_directories(rpmalloc_lib SYSTEM PUBLIC $<BUILD_INTERFACE:${_rp_dir}>)
-	target_compile_options(rpmalloc_lib PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
-endif()
+set(OPENBOF3_ALLOCATOR "system" CACHE STRING "Process heap allocator behind engine_alloc: system | mimalloc")
 
 if(NOT TARGET mimalloc-static)
 	if(OPENBOF3_MIMALLOC_SOURCE_DIR)

@@ -9,8 +9,6 @@
 
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
 #include <mimalloc.h>
-#elif defined(ENGINE_ALLOCATOR_RPMALLOC)
-#include <rpmalloc.h>
 #endif
 
 namespace engine::core {
@@ -191,13 +189,6 @@ void* engine_alloc(usize size, usize align) noexcept {
     const usize req_size = size == 0 ? eff_align : size;
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
     return mi_malloc_aligned(req_size, eff_align);
-#elif defined(ENGINE_ALLOCATOR_RPMALLOC)
-    static const bool rp_init = []() {
-        rpmalloc_initialize();
-        return true;
-    }();
-    (void)rp_init;
-    return rpaligned_alloc(eff_align, req_size);
 #else
     const usize rounded = align_up_checked(req_size, eff_align);
     if (rounded == 0) return nullptr;
@@ -208,8 +199,6 @@ void* engine_alloc(usize size, usize align) noexcept {
 void engine_free(void* ptr) noexcept {
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
     mi_free(ptr);
-#elif defined(ENGINE_ALLOCATOR_RPMALLOC)
-    rpfree(ptr);
 #else
     std::free(ptr);
 #endif
@@ -218,8 +207,6 @@ void engine_free(void* ptr) noexcept {
 void engine_purge_memory() noexcept {
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
     mi_collect(true);
-#elif defined(ENGINE_ALLOCATOR_RPMALLOC)
-    rpmalloc_thread_collect();
 #endif
 }
 
