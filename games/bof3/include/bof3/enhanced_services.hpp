@@ -11,6 +11,7 @@
 
 #include <bof3/minigames_presentation.hpp>
 #include <engine/sim/rewind.hpp>
+#include <openbof3/sdk/menu_edit.hpp>
 #include <openbof3/sdk/pack.hpp>
 
 #include <vector>
@@ -138,6 +139,31 @@ struct ModManager {
     resolve_active_plan(foundation::io::version sdk_ver) const;
     [[nodiscard]] Expected<usize, Str> apply_active_packs_to_luau(engine::sim::LuauHost& luau,
                                                                   foundation::io::version sdk_ver) const;
+};
+
+// --- Explicit Select-to-Edit Overlay Controller (Settings, Party/Cheats, Mod Manager) ---
+
+enum class EnhancedOverlayTab : u8 {
+    Settings = 0,
+    PartyCheats,
+    ModManager,
+};
+
+struct EnhancedOverlayController {
+    EnhancedOverlayTab active_tab = EnhancedOverlayTab::Settings;
+    openbof3::sdk::SelectToEditController settings_menu;
+    openbof3::sdk::SelectToEditController party_cheats_menu;
+    openbof3::sdk::SelectToEditController mod_manager_menu;
+
+    void sync_from_state(const EnhancedSettings& settings, const ModManager& mods, u32 active_party_leader = 0,
+                         FormationKind formation = FormationKind::Default);
+    [[nodiscard]] openbof3::sdk::SelectToEditController& active_menu() noexcept;
+    [[nodiscard]] const openbof3::sdk::SelectToEditController& active_menu() const noexcept;
+    bool move_vertical(i32 delta) noexcept;
+    bool adjust_horizontal(i32 delta) noexcept;
+    bool confirm_and_apply(EnhancedSettings& settings, ModManager& mods, u32& active_party_leader,
+                           FormationKind& formation);
+    bool cancel() noexcept;
 };
 
 } // namespace bof3

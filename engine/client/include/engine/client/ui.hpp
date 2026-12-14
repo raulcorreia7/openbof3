@@ -4,6 +4,7 @@
 // 13-language HarfBuzz + FreeType2 complex shaping + MSDF/SDF glyph metrics + bitmap PNG font support,
 // SDL_Gamepad input seam, and DebugHudRegistry.
 
+#include <engine/core/menu_edit.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -149,5 +150,12 @@ struct GamepadState {
 };
 
 [[nodiscard]] std::vector<GamepadState> poll_gamepads();
+
+// --- Explicit Select-to-Edit UI Interaction Model ---
+
+using UiEditMode = engine::core::MenuEditMode;
+using UiOptionRow = engine::core::MenuOptionRow;
+using UiCommitEvent = engine::core::MenuCommitEvent;
+using UiSelectToEditController = engine::core::SelectToEditController;
 
 } // namespace engine::client

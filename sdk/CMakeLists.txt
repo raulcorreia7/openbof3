@@ -10,6 +10,7 @@ target_sources(openbof3_sdk_api INTERFACE
 		include/openbof3/sdk/ecs.hpp
 		include/openbof3/sdk/game_api.h
 		include/openbof3/sdk/game_api.hpp
+		include/openbof3/sdk/menu_edit.hpp
 )
 target_link_libraries(openbof3_sdk_api INTERFACE engine::rhi engine::sim engine::core foundation::base)
 

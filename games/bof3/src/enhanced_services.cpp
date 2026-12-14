@@ -248,4 +248,126 @@ Expected<usize, Str> ModManager::apply_active_packs_to_luau(engine::sim::LuauHos
     return applied;
 }
 
+// --- Explicit Select-to-Edit Overlay Controller ---
+
+void EnhancedOverlayController::sync_from_state(const EnhancedSettings& settings, const ModManager& mods,
+                                                u32 active_party_leader, FormationKind formation) {
+    using openbof3::sdk::MenuOptionRow;
+    settings_menu = {};
+    settings_menu.rows.push_back(
+        MenuOptionRow{"set.sim_speed"_id, "Sim Speed (1x-8x)", static_cast<i32>(settings.qol.sim_speed_multiplier), 1,
+                      8, 1, static_cast<i32>(settings.qol.sim_speed_multiplier), false, true, false});
+    settings_menu.rows.push_back(MenuOptionRow{"set.display"_id, "Display Profile",
+                                               static_cast<i32>(settings.display_profile), 0, 5, 1,
+                                               static_cast<i32>(settings.display_profile), true, true, false});
+    settings_menu.rows.push_back(MenuOptionRow{"set.glyphs"_id, "Glyph Style", static_cast<i32>(settings.glyph_style),
+                                               0, 3, 1, static_cast<i32>(settings.glyph_style), true, true, false});
+    settings_menu.rows.push_back(MenuOptionRow{"set.master_vol"_id, "Master Volume",
+                                               static_cast<i32>(settings.audio.master * 100.0f), 0, 100, 10,
+                                               static_cast<i32>(settings.audio.master * 100.0f), false, true, false});
+    settings_menu.rows.push_back(MenuOptionRow{"set.rng_mode"_id, "RNG Mode", static_cast<i32>(settings.rng_mode), 0, 2,
+                                               1, static_cast<i32>(settings.rng_mode), true, true, false});
+
+    party_cheats_menu = {};
+    party_cheats_menu.rows.push_back(MenuOptionRow{"cheat.instant_text"_id, "Instant Dialogue",
+                                                   settings.qol.instant_dialogue ? 1 : 0, 0, 1, 1,
+                                                   settings.qol.instant_dialogue ? 1 : 0, true, true, false});
+    party_cheats_menu.rows.push_back(MenuOptionRow{"cheat.turbo"_id, "Turbo Advance",
+                                                   settings.qol.turbo_advance ? 1 : 0, 0, 1, 1,
+                                                   settings.qol.turbo_advance ? 1 : 0, true, true, false});
+    party_cheats_menu.rows.push_back(MenuOptionRow{"cheat.auto_dash"_id, "Auto Dash", settings.qol.auto_dash ? 1 : 0, 0,
+                                                   1, 1, settings.qol.auto_dash ? 1 : 0, true, true, false});
+    party_cheats_menu.rows.push_back(MenuOptionRow{"party.leader"_id, "Party Leader Slot",
+                                                   static_cast<i32>(active_party_leader), 0, 15, 1,
+                                                   static_cast<i32>(active_party_leader), false, true, false});
+    party_cheats_menu.rows.push_back(MenuOptionRow{"party.formation"_id, "Battle Formation",
+                                                   static_cast<i32>(formation), 0, 4, 1, static_cast<i32>(formation),
+                                                   true, true, false});
+
+    mod_manager_menu = {};
+    mod_manager_menu.rows.reserve(mods.packs.size());
+    for (const Rung1PackEntry& pack : mods.packs) {
+        const i32 on = pack.enabled ? 1 : 0;
+        mod_manager_menu.rows.push_back(MenuOptionRow{StrId{pack.id}, pack.title, on, 0, 1, 1, on, true, true, false});
+    }
+}
+
+openbof3::sdk::SelectToEditController& EnhancedOverlayController::active_menu() noexcept {
+    switch (active_tab) {
+    case EnhancedOverlayTab::Settings:
+        return settings_menu;
+    case EnhancedOverlayTab::PartyCheats:
+        return party_cheats_menu;
+    case EnhancedOverlayTab::ModManager:
+        return mod_manager_menu;
+    }
+    return settings_menu;
+}
+
+const openbof3::sdk::SelectToEditController& EnhancedOverlayController::active_menu() const noexcept {
+    switch (active_tab) {
+    case EnhancedOverlayTab::Settings:
+        return settings_menu;
+    case EnhancedOverlayTab::PartyCheats:
+        return party_cheats_menu;
+    case EnhancedOverlayTab::ModManager:
+        return mod_manager_menu;
+    }
+    return settings_menu;
+}
+
+bool EnhancedOverlayController::move_vertical(i32 delta) noexcept {
+    return active_menu().move_vertical(delta);
+}
+
+bool EnhancedOverlayController::adjust_horizontal(i32 delta) noexcept {
+    return active_menu().adjust_horizontal(delta);
+}
+
+bool EnhancedOverlayController::confirm_and_apply(EnhancedSettings& settings, ModManager& mods,
+                                                  u32& active_party_leader, FormationKind& formation) {
+    const auto committed = active_menu().confirm();
+    if (!committed.has_value()) return false;
+
+    const StrId id = committed->row_id;
+    const i32 val = committed->new_value;
+    if (active_tab == EnhancedOverlayTab::Settings) {
+        if (id == "set.sim_speed"_id) {
+            settings.qol.set_speed(static_cast<f32>(val));
+        } else if (id == "set.display"_id) {
+            settings.display_profile = static_cast<DisplayProfile>(val);
+        } else if (id == "set.glyphs"_id) {
+            settings.glyph_style = static_cast<GlyphStyle>(val);
+        } else if (id == "set.master_vol"_id) {
+            settings.audio.master = static_cast<f32>(val) / 100.0f;
+        } else if (id == "set.rng_mode"_id) {
+            settings.rng_mode = static_cast<RngMode>(val);
+        }
+    } else if (active_tab == EnhancedOverlayTab::PartyCheats) {
+        if (id == "cheat.instant_text"_id) {
+            settings.qol.instant_dialogue = (val != 0);
+        } else if (id == "cheat.turbo"_id) {
+            settings.qol.turbo_advance = (val != 0);
+        } else if (id == "cheat.auto_dash"_id) {
+            settings.qol.auto_dash = (val != 0);
+        } else if (id == "party.leader"_id) {
+            active_party_leader = static_cast<u32>(std::max(val, 0));
+        } else if (id == "party.formation"_id) {
+            formation = static_cast<FormationKind>(val);
+        }
+    } else if (active_tab == EnhancedOverlayTab::ModManager) {
+        for (Rung1PackEntry& pack : mods.packs) {
+            if (StrId{pack.id} == id) {
+                pack.enabled = (val != 0);
+                break;
+            }
+        }
+    }
+    return true;
+}
+
+bool EnhancedOverlayController::cancel() noexcept {
+    return active_menu().cancel();
+}
+
 } // namespace bof3

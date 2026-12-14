@@ -77,4 +77,8 @@ if(BUILD_TESTING)
 	add_executable(engine_client_crash_share_test tests/crash_share_test.cpp)
 	target_link_libraries(engine_client_crash_share_test PRIVATE engine::client openbof3::warnings)
 	add_test(NAME engine_client_crash_share COMMAND engine_client_crash_share_test)
+
+	add_executable(engine_client_menu_edit_test tests/menu_edit_test.cpp)
+	target_link_libraries(engine_client_menu_edit_test PRIVATE engine::client openbof3::warnings)
+	add_test(NAME engine_client_menu_edit COMMAND engine_client_menu_edit_test)
 endif()

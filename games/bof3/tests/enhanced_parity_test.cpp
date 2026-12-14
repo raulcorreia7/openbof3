@@ -136,6 +136,68 @@ void test_19_rung1_packs_and_13_languages_offline() {
     std::cout << "[bof3_enhanced_parity] PASS (rung1_packs=19/19 toggled offline, languages=13/13 toggled offline)\n";
 }
 
+void test_select_to_edit_overlays() {
+    EnhancedSettings settings;
+    settings.register_default_themes();
+    ModManager mods;
+    mods.register_all_19_rung1_packs();
+    u32 party_leader = 0u;
+    FormationKind formation = FormationKind::Default;
+
+    EnhancedOverlayController overlay;
+    overlay.sync_from_state(settings, mods, party_leader, formation);
+
+    // 1. Settings tab: stray Left/Right on every row while browsing MUST cause 0 mutations!
+    overlay.active_tab = EnhancedOverlayTab::Settings;
+    for (usize i = 0; i < overlay.active_menu().rows.size(); ++i) {
+        check(!overlay.adjust_horizontal(1), "browse Right in Settings must be no-op");
+        check(!overlay.adjust_horizontal(-1), "browse Left in Settings must be no-op");
+        (void)overlay.move_vertical(1);
+    }
+    check(std::abs(settings.qol.sim_speed_multiplier - 1.0f) < 1e-5f, "browse mutated sim_speed!");
+
+    // Select sim_speed (row 0), adjust draft to 4x, verify live settings STILL 1x, Cancel reverts!
+    overlay.active_menu().cursor = 0u;
+    check(!overlay.confirm_and_apply(settings, mods, party_leader, formation), "Confirm in Browse enters Editing");
+    check(overlay.active_menu().is_editing() && overlay.active_menu().rows[0].active_edit_indicator,
+          "Settings row 0 edit indicator not active");
+    check(overlay.active_menu().rows[0].format_value_display().contains("[EDIT]"), "missing [EDIT] marker");
+    check(!overlay.move_vertical(1), "vertical move must be locked while editing Settings");
+    check(overlay.adjust_horizontal(3), "draft adjust failed");
+    check(std::abs(settings.qol.sim_speed_multiplier - 1.0f) < 1e-5f, "draft mutated live settings before Confirm!");
+    check(overlay.cancel() && !overlay.active_menu().is_editing(), "Cancel did not exit Editing");
+    check(overlay.active_menu().rows[0].value == 1, "Cancel did not revert draft");
+
+    // Re-enter Editing, adjust to 4x, Confirm commits to EnhancedSettings!
+    (void)overlay.confirm_and_apply(settings, mods, party_leader, formation);
+    check(overlay.adjust_horizontal(3), "draft adjust 2 failed");
+    check(overlay.confirm_and_apply(settings, mods, party_leader, formation), "Confirm in Editing should commit");
+    check(std::abs(settings.qol.sim_speed_multiplier - 4.0f) < 1e-5f, "committed sim_speed did not apply!");
+
+    // 2. Party/Cheats tab: browse Left/Right = 0 mutations; Select -> toggle -> Confirm commits!
+    overlay.active_tab = EnhancedOverlayTab::PartyCheats;
+    check(!overlay.adjust_horizontal(1) && !settings.qol.instant_dialogue, "browse mutated Party/Cheats!");
+    (void)overlay.confirm_and_apply(settings, mods, party_leader, formation);
+    check(overlay.adjust_horizontal(1) && !settings.qol.instant_dialogue, "draft mutated instant_dialogue early!");
+    check(overlay.confirm_and_apply(settings, mods, party_leader, formation) && settings.qol.instant_dialogue,
+          "Confirm did not commit instant_dialogue");
+
+    // 3. Mod Manager tab: browse Left/Right = 0 mutations; Select -> toggle -> Cancel reverts; Select -> toggle ->
+    // Confirm commits!
+    overlay.active_tab = EnhancedOverlayTab::ModManager;
+    check(!overlay.adjust_horizontal(1) && mods.enabled_count() == 0u, "browse mutated ModManager!");
+    (void)overlay.confirm_and_apply(settings, mods, party_leader, formation);
+    check(overlay.adjust_horizontal(1) && mods.enabled_count() == 0u, "draft mutated ModManager early!");
+    check(overlay.cancel() && mods.enabled_count() == 0u, "Cancel in ModManager failed");
+    (void)overlay.confirm_and_apply(settings, mods, party_leader, formation);
+    check(overlay.adjust_horizontal(1), "ModManager toggle failed");
+    check(overlay.confirm_and_apply(settings, mods, party_leader, formation) && mods.enabled_count() == 1u,
+          "Confirm in ModManager did not commit pack toggle");
+
+    std::cout << "[bof3_enhanced_parity] PASS (select_to_edit: Settings+PartyCheats+ModManager browse=0 mutations, "
+                 "cancel=revert, confirm=commit)\n";
+}
+
 } // namespace
 
 int main() {
@@ -143,6 +205,7 @@ int main() {
         test_bounded_lz4_rewind_and_quick_save();
         test_qol_settings_themes_and_hud();
         test_19_rung1_packs_and_13_languages_offline();
+        test_select_to_edit_overlays();
     } catch (const std::exception& err) {
         std::cerr << err.what() << '\n';
         return 1;

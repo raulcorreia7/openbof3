@@ -33,6 +33,7 @@ target_sources(engine_core PUBLIC
 		include/engine/core/asset_store.hpp
 		include/engine/core/format_adapters.hpp
 		include/engine/core/crash_report.hpp
+		include/engine/core/menu_edit.hpp
 )
 if(WIN32)
 	target_sources(engine_core PRIVATE src/arena_vm_win32.cpp)
