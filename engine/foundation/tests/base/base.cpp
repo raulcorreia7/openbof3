@@ -1,6 +1,7 @@
 #include <foundation/base/bytes.hpp>
 #include <foundation/base/checked.hpp>
 #include <foundation/base/hash.hpp>
+#include <foundation/base/types.hpp>
 
 #include "../check.hpp"
 
@@ -149,6 +150,64 @@ void test_hash() {
         CHECK(base_checksum(7, text) == reference.value());
     }
 }
+
+void test_types() {
+    using namespace foundation::types;
+
+    static_assert(sizeof(u8) == 1 && sizeof(i8) == 1);
+    static_assert(sizeof(u16) == 2 && sizeof(i16) == 2);
+    static_assert(sizeof(u32) == 4 && sizeof(i32) == 4);
+    static_assert(sizeof(u64) == 8 && sizeof(i64) == 8);
+    static_assert(sizeof(f32) == 4 && sizeof(f64) == 8);
+    static_assert(sizeof(usize) == sizeof(void*) && sizeof(isize) == sizeof(void*));
+    static_assert(sizeof(uptr) == sizeof(void*) && sizeof(iptr) == sizeof(void*));
+    static_assert(sizeof(b8) == 1 && sizeof(b32) == 4);
+    static_assert(sizeof(byte) == 1 && sizeof(c8) == 1 && sizeof(c32) == 4);
+
+    struct EntityTag {};
+    using EntityHandle = Handle<EntityTag>;
+    static_assert(sizeof(EntityHandle) == 8);
+    static_assert(std::is_trivially_copyable_v<EntityHandle>);
+
+    constexpr EntityHandle invalid{};
+    static_assert(!invalid.valid());
+    static_assert(!static_cast<bool>(invalid));
+    static_assert(invalid.packed() == 0);
+
+    constexpr EntityHandle h1{42u, 7u};
+    static_assert(h1.valid());
+    static_assert(static_cast<bool>(h1));
+    constexpr u64 packed = h1.packed();
+    static_assert(packed == ((u64{7} << 32) | u64{42}));
+    constexpr EntityHandle unpacked = EntityHandle::unpack(packed);
+    static_assert(unpacked == h1);
+    static_assert(unpacked.index == 42u && unpacked.generation == 7u);
+
+    constexpr EntityHandle max_h{0xFFFF'FFFFu, 0xFFFF'FFFFu};
+    static_assert(EntityHandle::unpack(max_h.packed()) == max_h);
+
+    constexpr EntityHandle h2{42u, 8u};
+    constexpr EntityHandle h3{43u, 7u};
+    static_assert(h1 < h3);
+    static_assert(h1 < h2);
+    static_assert(h1 != h2);
+
+    CHECK(unpacked == h1);
+    CHECK(h1 < h2);
+    CHECK(h1 < h3);
+
+    std::array<byte, 4> buf{byte{1}, byte{2}, byte{3}, byte{4}};
+    MutByteSpan mut_bytes{buf};
+    ByteSpan const_bytes{mut_bytes};
+    CHECK(const_bytes.size() == 4 && const_bytes[2] == byte{3});
+
+    Opt<u32> opt_val{99u};
+    CHECK(opt_val.has_value() && *opt_val == 99u);
+    Expected<u32, i32> exp_ok{123u};
+    Expected<u32, i32> exp_err{std::unexpected{-5}};
+    CHECK(exp_ok.has_value() && *exp_ok == 123u);
+    CHECK(!exp_err.has_value() && exp_err.error() == -5);
+}
 }
 
 int main() {
@@ -156,5 +215,6 @@ int main() {
     test_bytes();
     test_reader();
     test_hash();
+    test_types();
     return test::failures == 0 ? 0 : 1;
 }

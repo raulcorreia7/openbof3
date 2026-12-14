@@ -1,5 +1,7 @@
 #pragma once
 
+#include <engine/core/types.hpp>
+
 #include <chrono>
 #include <cstdint>
 
@@ -13,6 +15,7 @@ public:
 	std::uint64_t advance(std::chrono::nanoseconds elapsed);
 
 	[[nodiscard]] std::chrono::nanoseconds step_duration() const noexcept;
+	[[nodiscard]] f64 step_seconds() const noexcept;
 	[[nodiscard]] std::chrono::nanoseconds remainder() const noexcept;
 
 private:

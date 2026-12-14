@@ -34,6 +34,11 @@ std::chrono::nanoseconds FixedStepClock::step_duration() const noexcept
 	return step_duration_;
 }
 
+f64 FixedStepClock::step_seconds() const noexcept
+{
+	return std::chrono::duration<f64>(step_duration_).count();
+}
+
 std::chrono::nanoseconds FixedStepClock::remainder() const noexcept
 {
 	return remainder_;

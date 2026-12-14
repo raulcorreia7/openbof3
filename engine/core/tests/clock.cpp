@@ -26,6 +26,7 @@ void test_partitioned_elapsed()
 	check(steps == 3 && steps == combined.advance(33ms), "partitioned steps differed");
 	check(clock.remainder() == 6ms && clock.remainder() == combined.remainder(), "partitioned remainders differed");
 	check(clock.step_duration() == 9ms, "step duration was lost");
+	check(clock.step_seconds() > 0.0089 && clock.step_seconds() < 0.0091, "step_seconds differed");
 }
 
 void test_large_elapsed()
