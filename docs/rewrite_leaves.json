@@ -2,7 +2,7 @@
   "schema_version": 1,
   "families": 50,
   "total_leaves": 974,
-  "done_leaves": 34,
+  "done_leaves": 48,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -901,7 +901,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area000/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -910,7 +910,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area001/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -919,7 +919,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area002/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_areas_enumerating_parity_test"
     },
     {
@@ -4798,7 +4798,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_join.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4807,7 +4807,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_member_add.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -4843,7 +4843,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/party/party_zenny.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_party_stats_parity_test"
     },
     {
@@ -5014,7 +5014,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_add.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5032,7 +5032,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/party/item/item_count.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_inventory_equip_parity_test"
     },
     {
@@ -5716,7 +5716,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shop/00/shop.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5860,7 +5860,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_load_game.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5887,7 +5887,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/start/09/save_card.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5923,7 +5923,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_flow.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5932,7 +5932,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_party.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5941,7 +5941,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_party_stats.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
