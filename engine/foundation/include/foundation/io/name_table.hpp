@@ -1,0 +1,35 @@
+#pragma once
+
+#include <foundation/io/vfs.hpp>
+
+#include <expected>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace foundation::io {
+
+// Canonical names of one mount's files, sorted, with the directories they imply. For mount
+// implementations: build() rejects bad names (invalid_path), two names with one canonical key and
+// a name that is both a file and a directory (ambiguous).
+class name_table {
+public:
+    // Normalizes each raw name; position i of the input is index i in find().
+    static std::expected<name_table, vfs_error> build(const std::vector<std::string_view>& raw_names);
+
+    [[nodiscard]] std::optional<std::size_t> find(std::string_view path) const;
+    [[nodiscard]] bool is_directory(std::string_view path) const;
+    [[nodiscard]] std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const;
+
+private:
+    struct name {
+        std::string path;
+        std::size_t index;
+    };
+
+    std::vector<name> files_;        // sorted by path
+    std::vector<std::string> dirs_;  // sorted, without the root
+};
+
+}

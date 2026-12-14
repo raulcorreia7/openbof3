@@ -1,0 +1,49 @@
+#include <content/retail/packed_sprite.hpp>
+
+#include "entries.hpp"
+#include "sprite_fixture.hpp"
+
+using namespace content::retail;
+using namespace corpus;
+using std::byte;
+
+namespace {
+
+void synthetic() {
+	auto raw = sprite_fixture();
+	std::vector packed{byte{125}, byte{0}, byte{0}, byte{0}, byte{255}, byte{255}, byte{16}, byte{21}};
+	packed.insert(packed.end(), raw.begin(), raw.begin() + 37);
+	// Copy 62 zeros from distance one, then the remaining 26 literals.
+	packed.insert(packed.end(), {byte{0xef}, byte{255}, byte{44}, byte{16}, byte{10}});
+	packed.insert(packed.end(), raw.begin() + 99, raw.end());
+	packed.insert(packed.end(), {byte{255}, byte{0xad}});
+	auto sprite = parse_packed_sprite(packed);
+	require(sprite.runs().size() == 3 && sprite.runs()[1].distance == 1, "overlap");
+	require(encode_sprite(sprite.sprite()) == raw, "expanded sprite");
+	require(encode_packed_sprite(sprite) == packed, "original run controls or tail changed");
+	for (int pos : {0, 4, 6, 7, 45, 46, 47, 49}) {
+		auto bad = packed;
+		bad[pos] = byte{};
+		reject([&] { parse_packed_sprite(bad); });
+	}
+	for (std::size_t i = 0; i + 1 < packed.size(); ++i)
+		reject([&] { parse_packed_sprite(std::span(packed).first(i)); });
+}
+
+void retail(const Disc& bin) {
+	std::size_t slots = 0, clips = 0;
+	entries<PackedSprite>(bin, "packed-sprite", 65, [&](const PackedSprite& packed) {
+		require(packed.sprite().sections().size() == 3, "missing sprite sections");
+		for (const auto& section : packed.sprite().sections()) {
+			slots += section.animation_slots.size();
+			clips += section.animations.size();
+		}
+	});
+	require(slots == 6558 && clips == 6554, "shared animations");
+}
+
+} // namespace
+
+int main(int argc, char**) {
+	return run(argc, synthetic, retail);
+}

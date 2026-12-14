@@ -1,0 +1,14 @@
+# EnTT v4.0.0, pinned offline-first for OpenBOF3.
+# Upstream tag v4.0.0 = commit 85c6bba014049b5de8fad49d25424df2f1f6a8c1, MIT (docs/notices/entt.txt).
+# Archive: https://codeload.github.com/skypjack/entt/tar.gz/85c6bba014049b5de8fad49d25424df2f1f6a8c1
+# SHA-256: 1160aaa50e9f28dc0e250079d6bc507e1566a9ee6db5f4f968a29d357ef17a00
+# Vendored header-only in third_party/entt; nothing is downloaded at configure time.
+
+if(NOT TARGET EnTT::EnTT)
+	add_library(EnTT INTERFACE)
+	add_library(EnTT::EnTT ALIAS EnTT)
+	target_compile_features(EnTT INTERFACE cxx_std_23)
+	target_include_directories(EnTT INTERFACE
+		$<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/../third_party/entt/src>
+	)
+endif()

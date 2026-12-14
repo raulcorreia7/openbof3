@@ -1,0 +1,11 @@
+add_library(engine_core SHARED src/clock.cpp)
+add_library(engine::core ALIAS engine_core)
+target_compile_features(engine_core PUBLIC cxx_std_23)
+target_include_directories(engine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(engine_core PUBLIC foundation::base)
+
+if(BUILD_TESTING)
+	add_executable(engine_core_clock_test tests/clock.cpp)
+	target_link_libraries(engine_core_clock_test PRIVATE engine::core)
+	add_test(NAME engine_core_clock COMMAND engine_core_clock_test)
+endif()

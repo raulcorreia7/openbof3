@@ -1,0 +1,138 @@
+#pragma once
+
+#include <foundation/io/source.hpp>
+
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace foundation::io {
+
+enum class vfs_error {
+    invalid_path, // the path failed normalize_path or normalize_directory
+    not_found,
+    ambiguous,    // two mounts of the same priority, or two names in one mount, claim the same path
+    out_of_range, // a read offset lies past the end of the file
+    denied,       // the mount refused access, for example a symlink leaving its root
+    corrupt,      // the mount's backing data is malformed
+    too_large,    // the entry exceeds a mount limit
+    io,           // the backing source failed
+    unsynced,     // a write is visible, but flushing it to storage failed; it may not survive power loss
+};
+
+struct entry_info {
+    std::uint64_t size = 0; // 0 for a directory
+    bool directory = false;
+};
+
+struct dir_entry {
+    std::string name; // one component, canonical
+    bool directory = false;
+    auto operator<=>(const dir_entry&) const = default;
+};
+
+// One read-only provider in the mount table. Paths given to a mount are already canonical
+// (normalize_path or normalize_directory output, "" for the root). Errors other than not_found
+// stop resolution: they are never treated as an absent file.
+class mount {
+public:
+    mount() = default;
+    mount(const mount&) = delete;
+    mount& operator=(const mount&) = delete;
+    virtual ~mount() = default;
+
+    // A file, or a directory that holds at least one file.
+    [[nodiscard]] virtual std::expected<entry_info, vfs_error> stat(std::string_view path) const = 0;
+    // Files only. The source may borrow from the mount; the mount must outlive it.
+    [[nodiscard]] virtual std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const = 0;
+    // Immediate children of a directory, sorted by name.
+    [[nodiscard]] virtual std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const = 0;
+};
+
+struct named_bytes {
+    std::string path;
+    std::vector<std::byte> bytes;
+};
+
+// Files held in memory. Fails with invalid_path for a bad name and ambiguous for two names with one
+// canonical form, or a name that is both a file and a directory.
+[[nodiscard]] std::expected<std::shared_ptr<const mount>, vfs_error> make_memory_mount(std::vector<named_bytes> files);
+
+struct named_range {
+    std::string path;
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0;
+};
+
+// Files that are ranges of one borrowed source, such as entries of an archive already in memory.
+// The same name rules as make_memory_mount; a range outside the source fails with corrupt.
+[[nodiscard]] std::expected<std::shared_ptr<const mount>, vfs_error>
+make_slice_mount(const byte_source& backing, std::vector<named_range> files);
+
+// Ordered overlay of mounts. The highest priority level that claims a path decides it: a file
+// there hides lower files and directories of that name, a directory hides lower files, and a file
+// at an ancestor hides everything below it. Two claims in one level that disagree (two files, or a
+// file and a directory, or a file below another mount's file) make the path ambiguous instead of
+// picking one by insertion order. Copying a vfs copies the table and shares the mounts, which gives
+// a snapshot.
+class vfs {
+public:
+    using mount_id = std::uint64_t;
+
+    struct resolution {
+        mount_id mount;
+        entry_info info;
+    };
+
+    // A file path that more than one mount holds, or whose only file is overridden from above.
+    struct overlap {
+        std::string path;
+        std::vector<mount_id> holders;               // mounts holding a file here, highest priority first
+        std::expected<mount_id, vfs_error> winner;   // what resolve() picks: a mount, ambiguous, or not_found when hidden
+        bool operator==(const overlap&) const = default;
+    };
+
+    mount_id add(std::shared_ptr<const mount> provider, std::int32_t priority);
+    // Above every current mount, so a later mount wins. Automatic levels may rise past INT32_MAX.
+    mount_id add(std::shared_ptr<const mount> provider);
+    bool remove(mount_id id);
+
+    // The winning claim on a file or directory path; a directory may span several mounts, and
+    // resolution names the highest of them.
+    [[nodiscard]] std::expected<resolution, vfs_error> resolve(std::string_view path) const;
+    [[nodiscard]] std::expected<entry_info, vfs_error> stat(std::string_view path) const;
+    // Files only; a directory is not_found. The source keeps its mount alive, so it stays valid
+    // after remove() or after the vfs is destroyed.
+    [[nodiscard]] std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const;
+    // Copies up to out.size() bytes from offset; short only at the end of the file.
+    [[nodiscard]] std::expected<std::size_t, vfs_error>
+    read_range(std::string_view path, std::uint64_t offset, std::span<std::byte> out) const;
+    // The directory's children across the levels that are not hidden, with the same rules as resolve.
+    // A child claimed as both a file and a directory in one level makes the listing ambiguous.
+    [[nodiscard]] std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const;
+    // Who overrides what: every overlap across all mounts, sorted by path.
+    [[nodiscard]] std::expected<std::vector<overlap>, vfs_error> overlaps() const;
+
+private:
+    struct slot {
+        mount_id id;
+        std::int64_t priority; // wider than the explicit range so automatic levels cannot overflow
+        std::shared_ptr<const mount> provider;
+    };
+    struct claim;
+
+    mount_id insert(std::shared_ptr<const mount> provider, std::int64_t priority);
+    template <class Visit>
+    std::expected<void, vfs_error> for_each_level(const std::string& path, Visit&& visit) const;
+
+    std::vector<slot> slots_; // highest priority first
+    mount_id next_id_ = 1;
+};
+
+}
