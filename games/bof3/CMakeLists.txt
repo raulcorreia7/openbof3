@@ -2,6 +2,7 @@ add_library(bof3_slice STATIC
 	src/game_state.cpp
 	src/rpg_systems.cpp
 	src/field_worldmap.cpp
+	src/scenario_dialogue_menus.cpp
 )
 add_library(bof3::slice ALIAS bof3_slice)
 target_compile_features(bof3_slice PUBLIC cxx_std_23)
@@ -12,6 +13,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/game_state.hpp
 		include/bof3/rpg_systems.hpp
 		include/bof3/field_worldmap.hpp
+		include/bof3/scenario_dialogue_menus.hpp
 )
 target_link_libraries(bof3_slice
 	PUBLIC
@@ -60,4 +62,14 @@ if(BUILD_TESTING)
 		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
 	add_test(NAME bof3_field_worldmap_parity COMMAND bof3_field_worldmap_parity_test)
+
+	add_executable(bof3_scenario_dialogue_menus_parity_test tests/scenario_dialogue_menus_parity_test.cpp)
+	target_link_libraries(bof3_scenario_dialogue_menus_parity_test
+		PRIVATE
+			bof3::slice
+			openbof3::sdk_pack
+			openbof3::sdk_client
+			openbof3::warnings
+	)
+	add_test(NAME bof3_scenario_dialogue_menus_parity COMMAND bof3_scenario_dialogue_menus_parity_test)
 endif()
