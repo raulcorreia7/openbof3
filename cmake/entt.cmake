@@ -29,7 +29,7 @@ if(NOT TARGET EnTT::EnTT)
 	add_library(EnTT INTERFACE)
 	add_library(EnTT::EnTT ALIAS EnTT)
 	target_compile_features(EnTT INTERFACE cxx_std_23)
-	target_include_directories(EnTT INTERFACE
+	target_include_directories(EnTT SYSTEM INTERFACE
 		$<BUILD_INTERFACE:${_openbof3_entt_include}>
 	)
 endif()
