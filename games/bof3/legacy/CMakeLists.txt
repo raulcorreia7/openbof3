@@ -28,4 +28,13 @@ if(BUILD_TESTING)
 	add_executable(games_bof3_retail_tables_parity_test tests/retail_tables_parity_test.cpp)
 	target_link_libraries(games_bof3_retail_tables_parity_test PRIVATE bof3::legacy openbof3::warnings)
 	add_test(NAME games_bof3_retail_tables_parity COMMAND games_bof3_retail_tables_parity_test)
+
+	add_executable(games_bof3_areas_enumerating_parity_test tests/areas_enumerating_parity_test.cpp)
+	target_link_libraries(games_bof3_areas_enumerating_parity_test
+		PRIVATE
+			bof3::legacy
+			openbof3::sdk_content_retail
+			openbof3::warnings
+	)
+	add_test(NAME games_bof3_areas_enumerating_parity COMMAND games_bof3_areas_enumerating_parity_test)
 endif()
