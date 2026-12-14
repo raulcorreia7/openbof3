@@ -82,7 +82,7 @@ struct ShopStock {
     std::vector<ShopEntry> entries;
 };
 
-struct AreaState {
+struct FieldArea {
     Str area_id;
     u32 width = 16;
     u32 height = 16;
@@ -159,9 +159,9 @@ void apply_caps_to_inventory(engine::sim::SimWorld& world, Inventory& inv);
 void resolve_battle_round(engine::sim::SimWorld& world, BattleState& battle);
 
 // Synthetic save/load round-trip using entt::snapshot + SimWorld::mod_saves().
-[[nodiscard]] SaveBlob save_slice_state(const engine::sim::SimWorld& world, const AreaState& area, const Party& party,
+[[nodiscard]] SaveBlob save_slice_state(const engine::sim::SimWorld& world, const FieldArea& area, const Party& party,
                                         const Inventory& inv);
-[[nodiscard]] bool load_slice_state(engine::sim::SimWorld& world, const SaveBlob& blob, AreaState& out_area,
+[[nodiscard]] bool load_slice_state(engine::sim::SimWorld& world, const SaveBlob& blob, FieldArea& out_area,
                                     Party& out_party, Inventory& out_inv);
 
 } // namespace bof3

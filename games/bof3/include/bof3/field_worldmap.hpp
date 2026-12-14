@@ -44,7 +44,7 @@ struct AreaRegistry {
     [[nodiscard]] const AreaDef* find(StrView area_id) const noexcept;
 };
 
-[[nodiscard]] bool warp_to_area(engine::sim::SimWorld& world, const AreaRegistry& registry, AreaState& state,
+[[nodiscard]] bool warp_to_area(engine::sim::SimWorld& world, const AreaRegistry& registry, FieldArea& state,
                                 const PartyRoster& roster, StrView dest_area_id, Vec3 spawn_pos);
 
 // --- RW-12: Walkmesh, Ladders & Climbing ---
@@ -224,14 +224,14 @@ struct CampSession {
     Str return_area_id;
     Vec3 return_pos{0.0f};
     std::vector<StrId> talk_triggers_fired;
-    Opt<SemanticSaveGame> last_save;
+    Opt<SaveDiary> last_save;
 };
 
-void enter_camp(CampSession& camp, const AreaState& area);
+void enter_camp(CampSession& camp, const FieldArea& area);
 void camp_rest_and_talk(engine::sim::SimWorld& world, CampSession& camp, PartyRoster& roster, StrId talk_id);
-void camp_save(const engine::sim::SimWorld& world, CampSession& camp, const AreaState& area, const PartyRoster& roster,
-               const Inventory& inv, const SkillNoteBank& notes, const DragonGeneBank& genes);
-void exit_camp(CampSession& camp, AreaState& area);
+void camp_save(const engine::sim::SimWorld& world, CampSession& camp, const FieldArea& area, const PartyRoster& roster,
+               const Inventory& inv, const SkillInkBank& notes, const DragonGeneBank& genes);
+void exit_camp(CampSession& camp, FieldArea& area);
 
 // --- RW-44: World Map Graph ---
 

@@ -103,11 +103,11 @@ void test_vanilla_caps_rpg_parity() {
     check(inv.items[501u] == 1, "unequipped item not returned to inventory");
 
     // 4. RW-28 & RW-30: Abilities & Skill Notes (Skill Ink + Inoculation)
-    const AbilityDef flare{2001u, "SuperCombo", 6, ElementKind::None, AbilityUsability::BattleOnly, 40};
+    const AbilityDef flare{2001u, "SuperCombo", 6, ElementKind::None, {}, AbilityUsability::BattleOnly, 40};
     check(can_use_ability(world, st0, book0, flare, true), "hero should use learned battle ability");
     check(!can_use_ability(world, st0, book0, flare, false), "battle-only ability must fail in field");
 
-    SkillNoteBank notes;
+    SkillInkBank notes;
     check(record_skill_with_ink(book0, notes, inv, 2001u, 900u), "record_skill_with_ink failed");
     check(inv.items[900u] == 1, "skill ink not consumed");
     auto& book1 = world.registry().get<AbilityBook>(heroes[1]);
@@ -142,31 +142,31 @@ void test_vanilla_caps_rpg_parity() {
     check(!world.registry().get<CharacterProgression>(heroes[0]).poisoned, "inn_rest did not clear status");
 
     // 7. RW-35: Versioned Semantic Save/Load + checksum tampering rejection + v1->v2 migration
-    AreaState area{"mcneil_village", 40, 40, Vec3{5.0f, 1.0f, 7.0f}};
-    SemanticSaveGame save = capture_semantic_save(world, area, roster, inv, notes, genes);
+    FieldArea area{"mcneil_village", 40, 40, Vec3{5.0f, 1.0f, 7.0f}};
+    SaveDiary save = capture_save_diary(world, area, roster, inv, notes, genes);
 
-    SemanticSaveGame tampered = save;
+    SaveDiary tampered = save;
     tampered.slice.zenny += 999;
     SimWorld bad_world;
-    AreaState bad_area{};
+    FieldArea bad_area{};
     PartyRoster bad_roster{};
     Inventory bad_inv{};
-    SkillNoteBank bad_notes{};
+    SkillInkBank bad_notes{};
     DragonGeneBank bad_genes{};
-    check(!restore_semantic_save(bad_world, tampered, bad_area, bad_roster, bad_inv, bad_notes, bad_genes),
+    check(!restore_save_diary(bad_world, tampered, bad_area, bad_roster, bad_inv, bad_notes, bad_genes),
           "tampered save checksum must be rejected");
 
     // Test forward-compatible v1 -> v2 migration
-    SemanticSaveGame v1_save = save;
+    SaveDiary v1_save = save;
     v1_save.schema_version = 1u;
     SimWorld restored_world;
-    AreaState restored_area{};
+    FieldArea restored_area{};
     PartyRoster restored_roster{};
     Inventory restored_inv{};
-    SkillNoteBank restored_notes{};
+    SkillInkBank restored_notes{};
     DragonGeneBank restored_genes{};
-    check(restore_semantic_save(restored_world, v1_save, restored_area, restored_roster, restored_inv, restored_notes,
-                                restored_genes),
+    check(restore_save_diary(restored_world, v1_save, restored_area, restored_roster, restored_inv, restored_notes,
+                             restored_genes),
           "v1->v2 semantic save restore failed");
     check(restored_area.area_id == "mcneil_village" && restored_roster.active.size() == 3u &&
               restored_notes.stored_skills.contains(2001u) && restored_genes.has("infinity"),

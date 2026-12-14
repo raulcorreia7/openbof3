@@ -154,7 +154,7 @@ void resolve_battle_round(SimWorld& world, BattleState& battle) {
     }
 }
 
-SaveBlob save_slice_state(const SimWorld& world, const AreaState& area, const Party& party, const Inventory& inv) {
+SaveBlob save_slice_state(const SimWorld& world, const FieldArea& area, const Party& party, const Inventory& inv) {
     SaveBlob blob{};
     blob.area_id = area.area_id;
     blob.area_width = area.width;
@@ -179,7 +179,7 @@ SaveBlob save_slice_state(const SimWorld& world, const AreaState& area, const Pa
     return blob;
 }
 
-bool load_slice_state(SimWorld& world, const SaveBlob& blob, AreaState& out_area, Party& out_party,
+bool load_slice_state(SimWorld& world, const SaveBlob& blob, FieldArea& out_area, Party& out_party,
                       Inventory& out_inv) {
     if (!engine::sim::load_world_json(world.registry(), blob.ecs_snapshot_json, &world.dynamic_storage(),
                                       &world.mod_saves())) {

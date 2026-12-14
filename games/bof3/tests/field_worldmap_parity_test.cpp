@@ -52,11 +52,11 @@ void test_field_traversal_ladders_followers_and_actions() {
     }
     check(roster.active.size() == 6u, "uncapped field party must support 6 active members");
 
-    AreaState area{"cedar_woods", 32u, 32u, Vec3{2.0f, 0.0f, 2.0f}};
+    FieldArea area{"cedar_woods", 32u, 32u, Vec3{2.0f, 0.0f, 2.0f}};
     check(warp_to_area(world, registry, area, roster, "mcneil_village", Vec3{10.0f, 0.0f, 12.0f}),
           "warp_to_area failed");
     check(area.area_id == "mcneil_village" && world.registry().all_of<Teleported>(roster.active[0]),
-          "warp must update AreaState and set Teleported cut-snap tag");
+          "warp must update FieldArea and set Teleported cut-snap tag");
 
     PartyFollowerChain chain{};
     for (u32 step = 0; step < 30u; ++step) {
@@ -137,7 +137,7 @@ void test_field_traversal_ladders_followers_and_actions() {
     camp_rest_and_talk(world, camp, roster, "talk.rei_cedar"_id);
     Inventory inv;
     inv.zenny = 900;
-    SkillNoteBank notes;
+    SkillInkBank notes;
     DragonGeneBank genes;
     camp_save(world, camp, area, roster, inv, notes, genes);
     exit_camp(camp, area);

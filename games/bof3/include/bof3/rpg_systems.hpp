@@ -44,6 +44,7 @@ struct FormationBonus {
 
 struct FormationContext {
     FormationKind kind = FormationKind::Default;
+    StrId custom_formation_id;
     usize member_slot = 0;
     FormationBonus bonus{};
 };
@@ -160,6 +161,7 @@ struct AbilityDef {
     Str name;
     i64 ap_cost = 0;
     ElementKind element = ElementKind::None;
+    StrId custom_element_id;
     AbilityUsability usability = AbilityUsability::FieldAndBattle;
     i64 power = 0;
 };
@@ -212,15 +214,15 @@ void apprentice_to_master(engine::sim::SimWorld& world, entt::entity actor, entt
 u32 grant_experience(engine::sim::SimWorld& world, entt::entity actor, i64 xp_gain, const GrowthProfile& growth,
                      const MasterCatalog& masters);
 
-// --- RW-30: Skill Notes (Skill Ink & Inoculation) ---
+// --- RW-30: Skill Ink Bank (Skill Ink & Inoculation) ---
 
-struct SkillNoteBank {
+struct SkillInkBank {
     ankerl::unordered_dense::set<u64> stored_skills;
 };
 
-[[nodiscard]] bool record_skill_with_ink(const AbilityBook& book, SkillNoteBank& bank, Inventory& inv, u64 skill_id,
+[[nodiscard]] bool record_skill_with_ink(const AbilityBook& book, SkillInkBank& bank, Inventory& inv, u64 skill_id,
                                          u64 skill_ink_proto_id);
-[[nodiscard]] bool inoculate_skill(AbilityBook& target_book, const SkillNoteBank& bank, u64 skill_id);
+[[nodiscard]] bool inoculate_skill(AbilityBook& target_book, const SkillInkBank& bank, u64 skill_id);
 
 // --- RW-31: Dragon Genes & Fusion Matrix ---
 
@@ -260,9 +262,9 @@ enum class ShopMode : u8 {
                                          u64 proto_id, i64 qty);
 [[nodiscard]] bool inn_rest(engine::sim::SimWorld& world, PartyRoster& roster, Inventory& inv, i64 price_per_member);
 
-// --- RW-35: Versioned Uncapped Semantic Saves ---
+// --- RW-35: Versioned Uncapped SaveDiary ---
 
-struct SemanticSaveGame {
+struct SaveDiary {
     u32 schema_version = kSemanticSaveSchemaVersion;
     u64 checksum = 0;
     SaveBlob slice{};
@@ -272,13 +274,13 @@ struct SemanticSaveGame {
     std::vector<Apprenticeship> apprenticeships;
 };
 
-[[nodiscard]] u64 compute_semantic_save_checksum(const SemanticSaveGame& save) noexcept;
-[[nodiscard]] SemanticSaveGame capture_semantic_save(const engine::sim::SimWorld& world, const AreaState& area,
-                                                     const PartyRoster& roster, const Inventory& inv,
-                                                     const SkillNoteBank& notes, const DragonGeneBank& genes);
-[[nodiscard]] bool restore_semantic_save(engine::sim::SimWorld& world, SemanticSaveGame save, AreaState& out_area,
-                                         PartyRoster& out_roster, Inventory& out_inv, SkillNoteBank& out_notes,
-                                         DragonGeneBank& out_genes);
+[[nodiscard]] u64 compute_save_diary_checksum(const SaveDiary& save) noexcept;
+[[nodiscard]] SaveDiary capture_save_diary(const engine::sim::SimWorld& world, const FieldArea& area,
+                                           const PartyRoster& roster, const Inventory& inv, const SkillInkBank& notes,
+                                           const DragonGeneBank& genes);
+[[nodiscard]] bool restore_save_diary(engine::sim::SimWorld& world, SaveDiary save, FieldArea& out_area,
+                                      PartyRoster& out_roster, Inventory& out_inv, SkillInkBank& out_notes,
+                                      DragonGeneBank& out_genes);
 
 // Registers all Slice 1 RPG RulePipelines into SimWorld::rules().
 void register_rpg_pipelines(engine::sim::SimWorld& world);

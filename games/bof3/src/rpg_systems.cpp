@@ -109,7 +109,7 @@ bool party_reorder_active(PartyRoster& roster, usize index_a, usize index_b) {
 }
 
 FormationBonus compute_formation_bonus(SimWorld& world, FormationKind kind, usize member_slot) {
-    FormationContext ctx{kind, member_slot, {}};
+    FormationContext ctx{kind, {}, member_slot, {}};
     (void)world.rules().get_or_create<FormationContext>(kPipeFormationBonus).execute(ctx);
     return ctx.bonus;
 }
@@ -382,9 +382,9 @@ u32 grant_experience(SimWorld& world, entt::entity actor, i64 xp_gain, const Gro
     return gained;
 }
 
-// --- RW-30: Skill Notes ---
+// --- RW-30: Skill Ink Bank ---
 
-bool record_skill_with_ink(const AbilityBook& book, SkillNoteBank& bank, Inventory& inv, u64 skill_id,
+bool record_skill_with_ink(const AbilityBook& book, SkillInkBank& bank, Inventory& inv, u64 skill_id,
                            u64 skill_ink_proto_id) {
     if (!has_ability(book, skill_id)) return false;
     auto it = inv.items.find(skill_ink_proto_id);
@@ -396,7 +396,7 @@ bool record_skill_with_ink(const AbilityBook& book, SkillNoteBank& bank, Invento
     return true;
 }
 
-bool inoculate_skill(AbilityBook& target_book, const SkillNoteBank& bank, u64 skill_id) {
+bool inoculate_skill(AbilityBook& target_book, const SkillInkBank& bank, u64 skill_id) {
     if (!bank.stored_skills.contains(skill_id)) return false;
     return learn_ability(target_book, skill_id);
 }
@@ -488,9 +488,9 @@ bool inn_rest(SimWorld& world, PartyRoster& roster, Inventory& inv, i64 price_pe
     return true;
 }
 
-// --- RW-35: Versioned Uncapped Semantic Saves ---
+// --- RW-35: Versioned Uncapped SaveDiary ---
 
-u64 compute_semantic_save_checksum(const SemanticSaveGame& save) noexcept {
+u64 compute_save_diary_checksum(const SaveDiary& save) noexcept {
     u64 h = 14695981039346656037ULL;
     h = fnv1a_mix(h, save.schema_version);
     h = fnv1a_str(h, save.slice.area_id);
@@ -503,11 +503,11 @@ u64 compute_semantic_save_checksum(const SemanticSaveGame& save) noexcept {
     return h;
 }
 
-SemanticSaveGame capture_semantic_save(const SimWorld& world, const AreaState& area, const PartyRoster& roster,
-                                       const Inventory& inv, const SkillNoteBank& notes, const DragonGeneBank& genes) {
+SaveDiary capture_save_diary(const SimWorld& world, const FieldArea& area, const PartyRoster& roster,
+                             const Inventory& inv, const SkillInkBank& notes, const DragonGeneBank& genes) {
     Party flat_party{};
     flat_party.members = roster.active;
-    SemanticSaveGame save{};
+    SaveDiary save{};
     save.schema_version = kSemanticSaveSchemaVersion;
     save.slice = save_slice_state(world, area, flat_party, inv);
     save.formation = roster.formation;
@@ -521,19 +521,19 @@ SemanticSaveGame capture_semantic_save(const SimWorld& world, const AreaState& a
             save.apprenticeships.push_back(*app);
         }
     }
-    save.checksum = compute_semantic_save_checksum(save);
+    save.checksum = compute_save_diary_checksum(save);
     return save;
 }
 
-bool restore_semantic_save(SimWorld& world, SemanticSaveGame save, AreaState& out_area, PartyRoster& out_roster,
-                           Inventory& out_inv, SkillNoteBank& out_notes, DragonGeneBank& out_genes) {
+bool restore_save_diary(SimWorld& world, SaveDiary save, FieldArea& out_area, PartyRoster& out_roster,
+                        Inventory& out_inv, SkillInkBank& out_notes, DragonGeneBank& out_genes) {
     // Forward-compatible v1 -> v2 schema migration hook
     if (save.schema_version == 1u) {
         save.schema_version = kSemanticSaveSchemaVersion;
-        save.checksum = compute_semantic_save_checksum(save);
+        save.checksum = compute_save_diary_checksum(save);
     }
     if (save.schema_version != kSemanticSaveSchemaVersion) return false;
-    if (save.checksum != compute_semantic_save_checksum(save)) return false;
+    if (save.checksum != compute_save_diary_checksum(save)) return false;
 
     Party flat_party{};
     if (!load_slice_state(world, save.slice, out_area, flat_party, out_inv)) return false;

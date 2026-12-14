@@ -102,7 +102,7 @@ void test_playable_slice_and_vanilla_caps() {
     check(luau.run_stage2_control(mods).has_value(), "vanilla_caps control.luau failed");
 
     // 1. Area traversal with deterministic 3D PhysicsWorld + 120+ fps interpolation
-    AreaState area{"cedar_woods", 32, 32, Vec3{2.0f, 1.0f, 2.0f}};
+    FieldArea area{"cedar_woods", 32, 32, Vec3{2.0f, 1.0f, 2.0f}};
     PhysicsWorld physics;
     Heightfield hf{};
     hf.width = area.width;
@@ -178,7 +178,7 @@ void test_playable_slice_and_vanilla_caps() {
     // 4. Synthetic save & reload into a fresh SimWorld
     const SaveBlob blob = save_slice_state(world, area, party, inv);
     SimWorld restored_world;
-    AreaState restored_area{};
+    FieldArea restored_area{};
     Party restored_party{};
     Inventory restored_inv{};
     check(load_slice_state(restored_world, blob, restored_area, restored_party, restored_inv),
@@ -437,14 +437,14 @@ load_after = ["dlc.extra_dungeon"]
           "DLC prototypes missing after additive layering");
 
     // Save with DLCs active, then load into a base-only world (DLCs removed cleanly without corrupting base save!)
-    AreaState area{"cedar_woods", 16, 16, Vec3{3.0f, 1.0f, 4.0f}};
+    FieldArea area{"cedar_woods", 16, 16, Vec3{3.0f, 1.0f, 4.0f}};
     Party party;
     Inventory inv;
     inv.zenny = 2500;
     const SaveBlob save = save_slice_state(world, area, party, inv);
 
     SimWorld base_only_world;
-    AreaState out_area{};
+    FieldArea out_area{};
     Party out_party{};
     Inventory out_inv{};
     check(load_slice_state(base_only_world, save, out_area, out_party, out_inv),

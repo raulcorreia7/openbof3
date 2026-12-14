@@ -114,7 +114,7 @@ const AreaDef* AreaRegistry::find(StrView area_id) const noexcept {
     return it == areas.end() ? nullptr : &it->second;
 }
 
-bool warp_to_area(SimWorld& world, const AreaRegistry& registry, AreaState& state, const PartyRoster& roster,
+bool warp_to_area(SimWorld& world, const AreaRegistry& registry, FieldArea& state, const PartyRoster& roster,
                   StrView dest_area_id, Vec3 spawn_pos) {
     const AreaDef* dest = registry.find(dest_area_id);
     if (!dest) return false;
@@ -373,7 +373,7 @@ InteractionResult trigger_interaction(SimWorld& world, entt::entity target, Vec3
 
 // --- RW-34: Camp System ---
 
-void enter_camp(CampSession& camp, const AreaState& area) {
+void enter_camp(CampSession& camp, const FieldArea& area) {
     camp.active = true;
     camp.return_area_id = area.area_id;
     camp.return_pos = area.player_pos;
@@ -393,13 +393,13 @@ void camp_rest_and_talk(SimWorld& world, CampSession& camp, PartyRoster& roster,
     camp.talk_triggers_fired.push_back(talk_id);
 }
 
-void camp_save(const SimWorld& world, CampSession& camp, const AreaState& area, const PartyRoster& roster,
-               const Inventory& inv, const SkillNoteBank& notes, const DragonGeneBank& genes) {
+void camp_save(const SimWorld& world, CampSession& camp, const FieldArea& area, const PartyRoster& roster,
+               const Inventory& inv, const SkillInkBank& notes, const DragonGeneBank& genes) {
     if (!camp.active) return;
-    camp.last_save = capture_semantic_save(world, area, roster, inv, notes, genes);
+    camp.last_save = capture_save_diary(world, area, roster, inv, notes, genes);
 }
 
-void exit_camp(CampSession& camp, AreaState& area) {
+void exit_camp(CampSession& camp, FieldArea& area) {
     if (!camp.active) return;
     area.area_id = camp.return_area_id;
     area.player_pos = camp.return_pos;
