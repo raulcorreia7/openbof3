@@ -39,6 +39,7 @@ public:
     PhaseScheduler() = default;
 
     void register_system(SimPhase phase, StrId id, SystemFn fn, i32 priority = 0);
+    bool unregister_system(StrId id);
     bool disable_system(StrId id);
     bool enable_system(StrId id);
     bool replace_system(StrId id, SystemFn replacement);

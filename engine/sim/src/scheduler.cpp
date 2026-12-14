@@ -33,6 +33,17 @@ PhaseScheduler::SystemEntry* PhaseScheduler::find_system(StrId id) noexcept {
     return nullptr;
 }
 
+bool PhaseScheduler::unregister_system(StrId id) {
+    for (auto& list : phases_) {
+        const auto it = std::find_if(list.begin(), list.end(), [id](const SystemEntry& e) { return e.id == id; });
+        if (it != list.end()) {
+            list.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool PhaseScheduler::disable_system(StrId id) {
     if (SystemEntry* entry = find_system(id)) {
         entry->enabled = false;

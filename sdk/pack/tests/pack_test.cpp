@@ -1,3 +1,4 @@
+#include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/pack.hpp>
 
 #include <iostream>

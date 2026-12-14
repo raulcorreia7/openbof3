@@ -7,6 +7,7 @@ add_library(engine_sim SHARED
 	src/events.cpp
 	src/scheduler.cpp
 	src/snapshot.cpp
+	src/game_host.cpp
 )
 add_library(engine::sim ALIAS engine_sim)
 target_compile_features(engine_sim PUBLIC cxx_std_23)
@@ -23,6 +24,8 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/events.hpp
 		include/engine/sim/scheduler.hpp
 		include/engine/sim/snapshot.hpp
+		include/engine/sim/game_api_abi.h
+		include/engine/sim/game_host.hpp
 )
 target_compile_definitions(engine_sim
 	PUBLIC
@@ -41,6 +44,7 @@ target_link_libraries(engine_sim
 		EnTT::EnTT
 	PRIVATE
 		openbof3::warnings
+		${CMAKE_DL_LIBS}
 )
 
 if(BUILD_TESTING)
@@ -54,4 +58,29 @@ if(BUILD_TESTING)
 	engine_sim_test(hierarchy_relations_prefab tests/hierarchy_relations_prefab.cpp)
 	engine_sim_test(reflection_snapshot tests/reflection_snapshot.cpp)
 	engine_sim_test(events_scheduler tests/events_scheduler.cpp)
+
+	if(ENGINE_STATIC_GAME)
+		add_executable(engine_sim_hot_reload_test tests/hot_reload_test.cpp tests/test_game_v1.cpp)
+		target_compile_definitions(engine_sim_hot_reload_test PRIVATE ENGINE_STATIC_GAME=1)
+		target_link_libraries(engine_sim_hot_reload_test PRIVATE engine::sim openbof3::warnings)
+		add_test(NAME engine_sim_hot_reload COMMAND engine_sim_hot_reload_test)
+	else()
+		add_library(test_game_v1 SHARED tests/test_game_v1.cpp)
+		target_link_libraries(test_game_v1 PRIVATE engine::sim openbof3::warnings)
+		add_library(test_game_v2 SHARED tests/test_game_v2.cpp)
+		target_link_libraries(test_game_v2 PRIVATE engine::sim openbof3::warnings)
+		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+			target_compile_options(test_game_v1 PRIVATE -fno-gnu-unique)
+			target_compile_options(test_game_v2 PRIVATE -fno-gnu-unique)
+		endif()
+
+		add_executable(engine_sim_hot_reload_test tests/hot_reload_test.cpp)
+		target_compile_definitions(engine_sim_hot_reload_test PRIVATE
+			TEST_GAME_V1_PATH="$<TARGET_FILE:test_game_v1>"
+			TEST_GAME_V2_PATH="$<TARGET_FILE:test_game_v2>"
+		)
+		target_link_libraries(engine_sim_hot_reload_test PRIVATE engine::sim openbof3::warnings)
+		add_dependencies(engine_sim_hot_reload_test test_game_v1 test_game_v2)
+		add_test(NAME engine_sim_hot_reload COMMAND engine_sim_hot_reload_test)
+	endif()
 endif()

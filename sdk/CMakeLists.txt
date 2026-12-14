@@ -8,6 +8,8 @@ target_sources(openbof3_sdk_api INTERFACE
 		include/openbof3/sdk/types.hpp
 		include/openbof3/sdk/pack.hpp
 		include/openbof3/sdk/ecs.hpp
+		include/openbof3/sdk/game_api.h
+		include/openbof3/sdk/game_api.hpp
 )
 target_link_libraries(openbof3_sdk_api INTERFACE engine::sim engine::core foundation::base)
 
