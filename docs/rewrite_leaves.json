@@ -2,7 +2,7 @@
   "schema_version": 1,
   "families": 50,
   "total_leaves": 974,
-  "done_leaves": 661,
+  "done_leaves": 974,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -5896,7 +5896,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_data.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5905,7 +5905,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_end.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5914,7 +5914,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_events.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5950,7 +5950,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_round_end.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5959,7 +5959,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_slot_state.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5968,7 +5968,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_action_effect.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5977,7 +5977,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_enemy_records.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5986,7 +5986,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_enemy_roster.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -5995,7 +5995,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_enemy_setup.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -6004,7 +6004,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_init_enemy.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -6013,7 +6013,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_party_rescale.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -6022,7 +6022,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/battle/game_battle_entry.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -6031,7 +6031,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/battle/game_battle_start.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -6040,7 +6040,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/battle/game_battle_start_scripted.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_playable_slice_test"
     },
     {
@@ -6049,7 +6049,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_turn_order.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_turn_order_parity_test"
     },
     {
@@ -6058,7 +6058,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_turn_queue.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_turn_order_parity_test"
     },
     {
@@ -6067,7 +6067,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_turns.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_turn_order_parity_test"
     },
     {
@@ -6076,7 +6076,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_actions.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_turn_order_parity_test"
     },
     {
@@ -6085,7 +6085,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_effect_dispatch.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_turn_order_parity_test"
     },
     {
@@ -6094,7 +6094,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_ability_select.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6103,7 +6103,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_commands.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6112,7 +6112,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/Battle_CommandGridIconStart.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6121,7 +6121,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_ability_command.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6130,7 +6130,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_attack_command.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6139,7 +6139,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_command_text.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6148,7 +6148,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_equip_command.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6157,7 +6157,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_escape.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6166,7 +6166,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_examine_command.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6175,7 +6175,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_item_command.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_commands_parity_test"
     },
     {
@@ -6184,7 +6184,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_damage.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_damage_parity_test"
     },
     {
@@ -6193,7 +6193,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_damage_rules.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_damage_parity_test"
     },
     {
@@ -6202,7 +6202,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_range.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_damage_parity_test"
     },
     {
@@ -6211,7 +6211,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_ailments.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_status_parity_test"
     },
     {
@@ -6220,7 +6220,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_effects.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_status_parity_test"
     },
     {
@@ -6229,7 +6229,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_status_fade.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_status_parity_test"
     },
     {
@@ -6238,7 +6238,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_ability_effects.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_status_parity_test"
     },
     {
@@ -6247,7 +6247,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_actor_effects.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_status_parity_test"
     },
     {
@@ -6256,7 +6256,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_enemy_event_effects.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_status_parity_test"
     },
     {
@@ -6265,7 +6265,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_item_effects.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_status_parity_test"
     },
     {
@@ -6274,7 +6274,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_selection_effects.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_status_parity_test"
     },
     {
@@ -6283,7 +6283,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_enemy_ai.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6292,7 +6292,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_enemy_events.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6301,7 +6301,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_enemy_events.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6310,7 +6310,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss001/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6319,7 +6319,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss002/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6328,7 +6328,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss004/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6337,7 +6337,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss007/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6346,7 +6346,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss008/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6355,7 +6355,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss012/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6364,7 +6364,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss013/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6373,7 +6373,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss014/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6382,7 +6382,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss015/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6391,7 +6391,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss017/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6400,7 +6400,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss018/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6409,7 +6409,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss021/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6418,7 +6418,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss022/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6427,7 +6427,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss023/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6436,7 +6436,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss024/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6445,7 +6445,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss025/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6454,7 +6454,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss028/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6463,7 +6463,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss029/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6472,7 +6472,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss030/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6481,7 +6481,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss031/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6490,7 +6490,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss032/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6499,7 +6499,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss033/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6508,7 +6508,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss034/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6517,7 +6517,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss035/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6526,7 +6526,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss036/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6535,7 +6535,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss037/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6544,7 +6544,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss038/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6553,7 +6553,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss040/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6562,7 +6562,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss042/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6571,7 +6571,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss049/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6580,7 +6580,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss050/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6589,7 +6589,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss051/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6598,7 +6598,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss052/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6607,7 +6607,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss054/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6616,7 +6616,7 @@
       "kind": "boss_overlay",
       "decomp_ref": "decomp/src/overlays/boss/boss055/",
       "note": "Boss behavior/phase overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_boss_ai_enumerating_parity_test"
     },
     {
@@ -6625,7 +6625,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_spell_effects.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6634,7 +6634,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic001/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6643,7 +6643,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic002/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6652,7 +6652,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic003/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6661,7 +6661,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic004/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6670,7 +6670,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic006/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6679,7 +6679,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic008/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6688,7 +6688,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic009/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6697,7 +6697,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic010/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6706,7 +6706,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic012/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6715,7 +6715,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic013/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6724,7 +6724,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic015/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6733,7 +6733,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic017/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6742,7 +6742,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic020/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6751,7 +6751,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic021/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6760,7 +6760,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic038/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6769,7 +6769,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic039/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6778,7 +6778,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic040/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6787,7 +6787,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic041/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6796,7 +6796,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic042/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6805,7 +6805,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic043/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6814,7 +6814,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic044/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6823,7 +6823,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic045/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6832,7 +6832,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic046/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6841,7 +6841,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic048/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6850,7 +6850,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic050/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6859,7 +6859,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic052/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6868,7 +6868,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic053/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6877,7 +6877,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic054/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6886,7 +6886,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic055/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6895,7 +6895,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic056/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6904,7 +6904,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic057/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6913,7 +6913,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic058/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6922,7 +6922,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic059/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6931,7 +6931,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic060/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6940,7 +6940,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic062/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6949,7 +6949,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic063/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6958,7 +6958,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic064/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6967,7 +6967,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic065/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6976,7 +6976,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic066/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6985,7 +6985,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic067/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -6994,7 +6994,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic068/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7003,7 +7003,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic069/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7012,7 +7012,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic070/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7021,7 +7021,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic071/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7030,7 +7030,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic072/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7039,7 +7039,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic073/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7048,7 +7048,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic074/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7057,7 +7057,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic075/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7066,7 +7066,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic076/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7075,7 +7075,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic078/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7084,7 +7084,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic079/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7093,7 +7093,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic080/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7102,7 +7102,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic081/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7111,7 +7111,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic082/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7120,7 +7120,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic083/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7129,7 +7129,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic086/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7138,7 +7138,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic087/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7147,7 +7147,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic088/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7156,7 +7156,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic091/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7165,7 +7165,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic092/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7174,7 +7174,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic093/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7183,7 +7183,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic094/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7192,7 +7192,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic095/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7201,7 +7201,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic096/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7210,7 +7210,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic097/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7219,7 +7219,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic098/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7228,7 +7228,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic099/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7237,7 +7237,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic100/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7246,7 +7246,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic101/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7255,7 +7255,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic102/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7264,7 +7264,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic103/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7273,7 +7273,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic104/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7282,7 +7282,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic105/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7291,7 +7291,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic106/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7300,7 +7300,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic107/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7309,7 +7309,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic108/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7318,7 +7318,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic109/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7327,7 +7327,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic110/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7336,7 +7336,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic111/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7345,7 +7345,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic113/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7354,7 +7354,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic114/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7363,7 +7363,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic115/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7372,7 +7372,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic116/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7381,7 +7381,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic117/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7390,7 +7390,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic118/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7399,7 +7399,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic120/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7408,7 +7408,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic121/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7417,7 +7417,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic122/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7426,7 +7426,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic123/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7435,7 +7435,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic124/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7444,7 +7444,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic125/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7453,7 +7453,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic126/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7462,7 +7462,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic129/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7471,7 +7471,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic130/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7480,7 +7480,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic131/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7489,7 +7489,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic132/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7498,7 +7498,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic137/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7507,7 +7507,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic138/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7516,7 +7516,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic143/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7525,7 +7525,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic144/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7534,7 +7534,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic145/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7543,7 +7543,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic146/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7552,7 +7552,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic150/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7561,7 +7561,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic151/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7570,7 +7570,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic154/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7579,7 +7579,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic158/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7588,7 +7588,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic159/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7597,7 +7597,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic161/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7606,7 +7606,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic162/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7615,7 +7615,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic166/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7624,7 +7624,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic167/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7633,7 +7633,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic168/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7642,7 +7642,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic169/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7651,7 +7651,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic172/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7660,7 +7660,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic173/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7669,7 +7669,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic213/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7678,7 +7678,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic216/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7687,7 +7687,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic218/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7696,7 +7696,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic219/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7705,7 +7705,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic220/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7714,7 +7714,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic222/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7723,7 +7723,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic223/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7732,7 +7732,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic225/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7741,7 +7741,7 @@
       "kind": "bmagic_overlay",
       "decomp_ref": "decomp/src/overlays/bmagic/magic226/",
       "note": "Battle magic/spell effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7750,7 +7750,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp012/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7759,7 +7759,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp015/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7768,7 +7768,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp016/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7777,7 +7777,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp025/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7786,7 +7786,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp026/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7795,7 +7795,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp034/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7804,7 +7804,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp056/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7813,7 +7813,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp247/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7822,7 +7822,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp257/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7831,7 +7831,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp267/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7840,7 +7840,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp278/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7849,7 +7849,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp27a/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7858,7 +7858,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp349/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7867,7 +7867,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp457/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7876,7 +7876,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp467/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7885,7 +7885,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp478/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7894,7 +7894,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp567/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7903,7 +7903,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp578/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7912,7 +7912,7 @@
       "kind": "plchar_overlay",
       "decomp_ref": "decomp/src/overlays/plchar/plp678/",
       "note": "Playable character/dragon form overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_spells_forms_enumerating_parity_test"
     },
     {
@@ -7921,7 +7921,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/battle_levelup.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -7930,7 +7930,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/battle_levelup_data.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -7939,7 +7939,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/battle_victory.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -7948,7 +7948,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/battle_victory_tail.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -7957,7 +7957,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/overlay_header.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -7966,7 +7966,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/batl_ovr/00/battle_game_over.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -7975,7 +7975,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/batl_ovr/00/overlay_header.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -7984,7 +7984,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_drop_chances.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -7993,7 +7993,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_result.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -8002,7 +8002,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_hit_results.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_battle_rewards_parity_test"
     },
     {
@@ -8047,7 +8047,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area016/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8056,7 +8056,7 @@
       "kind": "area_overlay",
       "decomp_ref": "decomp/src/overlays/area/area030/",
       "note": "Area overlay (bulk-enumerating parity)",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8065,7 +8065,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/bate_screen.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8074,7 +8074,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/equip_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8083,7 +8083,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/menu_bate_step3_step_handlers.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8092,7 +8092,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/menu_bate_step_handlers.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8101,7 +8101,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/menu_command_labels.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8110,7 +8110,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/menu_inventory_titles.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8119,7 +8119,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/overlay_data_1.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8128,7 +8128,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/overlay_data_2.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8137,7 +8137,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/overlay_data_3.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8146,7 +8146,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/overlay_data_4.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8155,7 +8155,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/overlay_header.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8164,7 +8164,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/bate/00/save_slot_level_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fishing_parity_test"
     },
     {
@@ -8173,7 +8173,7 @@
       "kind": "commu_overlay",
       "decomp_ref": "decomp/src/overlays/commu/commu00/",
       "note": "Fairy Village scene overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fairy_village_parity_test"
     },
     {
@@ -8182,7 +8182,7 @@
       "kind": "commu_overlay",
       "decomp_ref": "decomp/src/overlays/commu/commu01/",
       "note": "Fairy Village scene overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fairy_village_parity_test"
     },
     {
@@ -8191,7 +8191,7 @@
       "kind": "commu_overlay",
       "decomp_ref": "decomp/src/overlays/commu/commu02/",
       "note": "Fairy Village scene overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fairy_village_parity_test"
     },
     {
@@ -8200,7 +8200,7 @@
       "kind": "commu_overlay",
       "decomp_ref": "decomp/src/overlays/commu/commu03/",
       "note": "Fairy Village scene overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fairy_village_parity_test"
     },
     {
@@ -8209,7 +8209,7 @@
       "kind": "commu_overlay",
       "decomp_ref": "decomp/src/overlays/commu/commu04/",
       "note": "Fairy Village scene overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fairy_village_parity_test"
     },
     {
@@ -8218,7 +8218,7 @@
       "kind": "commu_overlay",
       "decomp_ref": "decomp/src/overlays/commu/commu05/",
       "note": "Fairy Village scene overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fairy_village_parity_test"
     },
     {
@@ -8227,7 +8227,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/s_FairyConstructionThresholds.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_fairy_village_parity_test"
     },
     {
@@ -8236,7 +8236,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/menu_command_labels.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8245,7 +8245,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/menu_inventory_titles.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8254,7 +8254,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/menu_stat_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8263,7 +8263,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/menu_windows.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8272,7 +8272,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/overlay_data_1.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8281,7 +8281,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/overlay_data_2.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8290,7 +8290,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/overlay_data_3.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8299,7 +8299,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/overlay_data_4.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8308,7 +8308,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/overlay_header.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8317,7 +8317,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/save_slot_level_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8326,7 +8326,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/shisu_screen.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8335,7 +8335,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/shisu_step_handlers.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8344,7 +8344,7 @@
       "kind": "menu_module",
       "decomp_ref": "decomp/src/overlays/menu/shisu/00/shisu_toppings.c",
       "note": "Menu/shop/master/minigame/save screen unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8353,7 +8353,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena05/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8362,7 +8362,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena06/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8371,7 +8371,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena11/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8380,7 +8380,7 @@
       "kind": "scenario_overlay",
       "decomp_ref": "decomp/src/overlays/scenario/scena14/",
       "note": "Scenario chapter/effect overlay",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_minigames_parity_test"
     },
     {
@@ -8389,7 +8389,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_damage_numbers.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8398,7 +8398,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_draw.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8407,7 +8407,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_icon_palette.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8416,7 +8416,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_panel_update.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8425,7 +8425,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_panels.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8434,7 +8434,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_screen_effects.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8443,7 +8443,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_screen_flash_step_handlers.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8452,7 +8452,7 @@
       "kind": "battle_module",
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_menu_draw.c",
       "note": "Battle flow/command/formula/AI unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8461,7 +8461,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/area_action_fade_step_handlers.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8470,7 +8470,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/gfx_palette_cells_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8479,7 +8479,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/game/00/gfx_palette_fade_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8488,7 +8488,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/gfx/fade/fade.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8497,7 +8497,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/gfx/palette/gfx_palette_cells.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8506,7 +8506,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/gfx/palette/gfx_palette_fade.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8515,7 +8515,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/gfx/palette/gfx_palette_load.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8524,7 +8524,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/gfx/palette/gfx_palette_upload.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8533,7 +8533,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/gfx/prim/gfx_draw_line.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8542,7 +8542,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/gfx/prim/gfx_prim_add.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8551,7 +8551,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/gfx/prim/gfx_transfer_decode.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8560,7 +8560,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/area_sprite_draw_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8569,7 +8569,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/ui_window_line_data.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8578,7 +8578,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/ui_window_line_data_2.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_render_effects_parity_test"
     },
     {
@@ -8587,7 +8587,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sdk/SpuGetKeyStatus.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8596,7 +8596,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sdk/SpuInit.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8605,7 +8605,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sdk/SsSetAutoKeyOffMode.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8614,7 +8614,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sdk/SsUtAutoPan.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8623,7 +8623,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sdk/SsUtAutoVol.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8632,7 +8632,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sdk/SsUtReverbOff.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8641,7 +8641,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sdk/stup2.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8650,7 +8650,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/vab_program_offsets.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8659,7 +8659,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sound/se/snd_se_queue_proximity.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8668,7 +8668,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sound/sound.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8677,7 +8677,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sound/vab/snd_quit_spu.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8686,7 +8686,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/sound/xa/xa.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_audio_parity_test"
     },
     {
@@ -8695,7 +8695,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/DecDCTvlcSize.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     },
     {
@@ -8704,7 +8704,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/__SN_ENTRY_POINT.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     },
     {
@@ -8713,7 +8713,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/__main.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     },
     {
@@ -8722,7 +8722,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/init.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     },
     {
@@ -8731,7 +8731,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/logo_start_stream.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     },
     {
@@ -8740,7 +8740,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/playback.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     },
     {
@@ -8749,7 +8749,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/video_state.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     },
     {
@@ -8758,7 +8758,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/vlc_constants.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     },
     {
@@ -8767,7 +8767,7 @@
       "kind": "movie_module",
       "decomp_ref": "decomp/src/logo/vlc_size_constants.c",
       "note": "Logo/STR video playback unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "bof3_movie_parity_test"
     }
   ]
