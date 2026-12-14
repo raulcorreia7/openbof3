@@ -88,44 +88,51 @@
   ],
   "testPresets": [
     {
-      "name": "linux-debug",
-      "configurePreset": "linux-debug",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "linux-release",
-      "configurePreset": "linux-release",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "linux-asan",
-      "configurePreset": "linux-asan",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "linux-tsan",
-      "configurePreset": "linux-tsan",
-      "filter": {
-        "include": {
-          "name": "engine_core_types_strings|engine_core_jobs|engine_core_vfs_assets|engine_sim_events_scheduler"
-        }
+      "name": "linux-test-base",
+      "hidden": true,
+      "environment": {
+        "DISPLAY": "",
+        "WAYLAND_DISPLAY": "",
+        "SDL_AUDIO_DRIVER": "dummy",
+        "SDL_AUDIODRIVER": "dummy",
+        "SDL_VIDEODRIVER": "dummy",
+        "PULSE_SERVER": "/dev/null",
+        "PIPEWIRE_REMOTE": "/dev/null",
+        "WINEDLLOVERRIDES": "winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml="
       },
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "linux-static-game",
-      "configurePreset": "linux-static-game",
-      "output": {
-        "outputOnFailure": true
+      "name": "linux-debug",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-debug"
+    },
+    {
+      "name": "linux-release",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-release"
+    },
+    {
+      "name": "linux-asan",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-asan"
+    },
+    {
+      "name": "linux-tsan",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-tsan",
+      "filter": {
+        "include": {
+          "name": "engine_core_types_strings|engine_core_jobs|engine_core_vfs_assets|engine_sim_events_scheduler"
+        }
       }
+    },
+    {
+      "name": "linux-static-game",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-static-game"
     }
   ],
   "workflowPresets": [
