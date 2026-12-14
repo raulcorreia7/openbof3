@@ -1,6 +1,6 @@
 # OpenBOF3 Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Total Parity Progress: 0 / 974 leaves done** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Total Parity Progress: 34 / 974 leaves done** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
@@ -90,51 +90,51 @@
 
 ## RW-07
 
-**Disc/EMI archive streaming & LZ77 decompression** — `0 / 19` leaves done · Closure: `Individual` · Parity test: `games_bof3_legacy_test`
+**Disc/EMI archive streaming & LZ77 decompression** — `19 / 19` leaves done · Closure: `Individual` · Parity test: `games_bof3_legacy_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-07.001` | `engine_module` | `decomp/src/engine/cd/drive/cd_idle.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.002` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_pause.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.003` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_read.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.004` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_ready.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.005` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_seek.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.006` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_sync.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.007` | `engine_module` | `decomp/src/engine/cd/drive/cd_pause.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.008` | `engine_module` | `decomp/src/engine/cd/drive/cd_read.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.009` | `engine_module` | `decomp/src/engine/cd/drive/cd_seek.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.010` | `engine_module` | `decomp/src/engine/cd/drive/cd_set_speed.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.011` | `engine_module` | `decomp/src/engine/cd/drive/cd_update.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.012` | `engine_module` | `decomp/src/engine/cd/lz77/lz77_decode_begin.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.013` | `engine_module` | `decomp/src/engine/cd/lz77/lz77_decode_step.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.014` | `engine_module` | `decomp/src/engine/emi/loader/emi.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.015` | `engine_module` | `decomp/src/engine/emi/loader/emi_do_nothing.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.016` | `engine_module` | `decomp/src/engine/emi/loader/emi_party_load.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.017` | `engine_module` | `decomp/src/engine/slus/LZ77_CopyBytes.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.018` | `engine_module` | `decomp/src/engine/slus/LZ77_RestoreRegisters.c` | To Do | `games_bof3_legacy_test` |
-| `RW-07.019` | `engine_module` | `decomp/src/engine/slus/cd_emi_handlers.c` | To Do | `games_bof3_legacy_test` |
+| `RW-07.001` | `engine_module` | `decomp/src/engine/cd/drive/cd_idle.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.002` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_pause.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.003` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_read.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.004` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_ready.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.005` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_seek.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.006` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_sync.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.007` | `engine_module` | `decomp/src/engine/cd/drive/cd_pause.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.008` | `engine_module` | `decomp/src/engine/cd/drive/cd_read.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.009` | `engine_module` | `decomp/src/engine/cd/drive/cd_seek.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.010` | `engine_module` | `decomp/src/engine/cd/drive/cd_set_speed.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.011` | `engine_module` | `decomp/src/engine/cd/drive/cd_update.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.012` | `engine_module` | `decomp/src/engine/cd/lz77/lz77_decode_begin.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.013` | `engine_module` | `decomp/src/engine/cd/lz77/lz77_decode_step.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.014` | `engine_module` | `decomp/src/engine/emi/loader/emi.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.015` | `engine_module` | `decomp/src/engine/emi/loader/emi_do_nothing.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.016` | `engine_module` | `decomp/src/engine/emi/loader/emi_party_load.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.017` | `engine_module` | `decomp/src/engine/slus/LZ77_CopyBytes.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.018` | `engine_module` | `decomp/src/engine/slus/LZ77_RestoreRegisters.c` | Done | `games_bof3_legacy_test` |
+| `RW-07.019` | `engine_module` | `decomp/src/engine/slus/cd_emi_handlers.c` | Done | `games_bof3_legacy_test` |
 
 ## RW-08
 
-**Area maps, cell meshes, textures & palettes adapter** — `0 / 15` leaves done · Closure: `Bulk Enumerating` · Parity test: `games_bof3_legacy_test`
+**Area maps, cell meshes, textures & palettes adapter** — `15 / 15` leaves done · Closure: `Bulk Enumerating` · Parity test: `games_bof3_legacy_test`
 
 | Leaf ID | Kind | Decomp Reference | Status | Parity Test |
 | --- | --- | --- | --- | --- |
-| `RW-08.001` | `engine_module` | `decomp/src/engine/area/map/area_cell_corners.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.002` | `engine_module` | `decomp/src/engine/area/map/area_cell_draw_ring.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.003` | `engine_module` | `decomp/src/engine/area/map/area_cell_get_code.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.004` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_column_next.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.005` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_column_prev.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.006` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_rows_next.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.007` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_rows_prev.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.008` | `engine_module` | `decomp/src/engine/area/map/area_cell_reset_packet_lists.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.009` | `engine_module` | `decomp/src/engine/area/map/area_cell_sort_packets.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.010` | `engine_module` | `decomp/src/engine/area/map/area_cell_tiles.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.011` | `engine_module` | `decomp/src/engine/area/map/area_cell_upload.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.012` | `engine_module` | `decomp/src/engine/area/map/area_draw_parts.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.013` | `engine_module` | `decomp/src/engine/area/map/area_run_cell_hook.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.014` | `engine_module` | `decomp/src/engine/area/map/area_scene_draw.c` | To Do | `games_bof3_legacy_test` |
-| `RW-08.015` | `engine_module` | `decomp/src/engine/area/map/area_sprite_draw.c` | To Do | `games_bof3_legacy_test` |
+| `RW-08.001` | `engine_module` | `decomp/src/engine/area/map/area_cell_corners.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.002` | `engine_module` | `decomp/src/engine/area/map/area_cell_draw_ring.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.003` | `engine_module` | `decomp/src/engine/area/map/area_cell_get_code.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.004` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_column_next.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.005` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_column_prev.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.006` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_rows_next.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.007` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_rows_prev.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.008` | `engine_module` | `decomp/src/engine/area/map/area_cell_reset_packet_lists.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.009` | `engine_module` | `decomp/src/engine/area/map/area_cell_sort_packets.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.010` | `engine_module` | `decomp/src/engine/area/map/area_cell_tiles.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.011` | `engine_module` | `decomp/src/engine/area/map/area_cell_upload.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.012` | `engine_module` | `decomp/src/engine/area/map/area_draw_parts.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.013` | `engine_module` | `decomp/src/engine/area/map/area_run_cell_hook.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.014` | `engine_module` | `decomp/src/engine/area/map/area_scene_draw.c` | Done | `games_bof3_legacy_test` |
+| `RW-08.015` | `engine_module` | `decomp/src/engine/area/map/area_sprite_draw.c` | Done | `games_bof3_legacy_test` |
 
 ## RW-09
 

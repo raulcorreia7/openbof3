@@ -2,7 +2,7 @@
   "schema_version": 1,
   "families": 50,
   "total_leaves": 974,
-  "done_leaves": 0,
+  "done_leaves": 34,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -406,7 +406,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_idle.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -415,7 +415,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_on_pause.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -424,7 +424,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_on_read.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -433,7 +433,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_on_ready.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -442,7 +442,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_on_seek.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -451,7 +451,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_on_sync.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -460,7 +460,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_pause.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -469,7 +469,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_read.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -478,7 +478,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_seek.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -487,7 +487,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_set_speed.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -496,7 +496,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/drive/cd_update.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -505,7 +505,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/lz77/lz77_decode_begin.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -514,7 +514,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/cd/lz77/lz77_decode_step.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -523,7 +523,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/emi/loader/emi.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -532,7 +532,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/emi/loader/emi_do_nothing.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -541,7 +541,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/emi/loader/emi_party_load.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -550,7 +550,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/LZ77_CopyBytes.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -559,7 +559,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/LZ77_RestoreRegisters.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -568,7 +568,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/slus/cd_emi_handlers.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -577,7 +577,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_corners.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -586,7 +586,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_draw_ring.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -595,7 +595,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_get_code.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -604,7 +604,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_load_column_next.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -613,7 +613,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_load_column_prev.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -622,7 +622,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_load_rows_next.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -631,7 +631,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_load_rows_prev.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -640,7 +640,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_reset_packet_lists.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -649,7 +649,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_sort_packets.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -658,7 +658,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_tiles.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -667,7 +667,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_cell_upload.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -676,7 +676,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_draw_parts.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -685,7 +685,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_run_cell_hook.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -694,7 +694,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_scene_draw.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
@@ -703,7 +703,7 @@
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/area/map/area_sprite_draw.c",
       "note": "Core behavioral unit",
-      "status": "To Do",
+      "status": "Done",
       "parity_test": "games_bof3_legacy_test"
     },
     {
