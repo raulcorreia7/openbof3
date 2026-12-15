@@ -248,7 +248,7 @@ TEST_CASE("opening scenario calls and lift prompt resolve through the excavation
             ++previews;
         }
     }
-    CHECK(previews == 337);
+    CHECK(previews == 339);
     scenario.start(content.areas[2], 32, 0);
     scenario.update(engine::sim::HostInputConfirm);
     scenario.update(engine::sim::HostInputConfirm);
@@ -345,7 +345,7 @@ TEST_CASE("script_lowerer_parity_test: test_retail_disc_script_bulk_lowering") {
     REQUIRE_MESSAGE(total_valid == total_lowered, "every lowered script must emit valid Luau syntax");
 }
 
-TEST_CASE("SCENA02 through SCENA09 campaign progression, party ops, genes, battles, and chapter advance") {
+TEST_CASE("SCENA02 through SCENA12 campaign progression, party ops, genes, battles, and chapter advance") {
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path) return;
     DiscCueReader disc;
@@ -593,6 +593,44 @@ TEST_CASE("SCENA02 through SCENA09 campaign progression, party ops, genes, battl
     CHECK(t.advanced);
     CHECK(story.chapter == 10u);
     CHECK(story.scenario == 10u);
+
+    // SCENA10: Angler fight (Scene 5), Gaist duel (Scene 13), Sea Voyage (Scene 7 step 19 -> SCENA11)!
+    sc.run(content, 100, story, 75, 10, 5, 0);
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x0202, 10, 0));
+    story.conditions.push_back(bof3::FieldStory::local_flag(10, 0x3b));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area120", Vec2{37.f, 116.5f}, 5, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x023c, 10, 0));
+    CHECK(story.test(0x023d, 10, 0));
+    sc.run(content, 100, story, 128, 10, 7, 15);
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.warps, 121u));
+    CHECK(story.chapter == 11u);
+    CHECK(story.scenario == 11u);
+
+    // SCENA11: Steel Beach Map boat arrive + Mariner Voyage End (Scene 9 step 5 -> warp 121 -> SCENA12)!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area121", Vec2{22.f, 10.f}, 0, 3));
+    t = drain(sc, story);
+    sc.run(content, 100, story, 101, 11, 9, 5);
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.warps, 121u));
+    CHECK(story.chapter == 12u);
+    CHECK(story.scenario == 12u);
+
+    // SCENA12: Black Ship Ammonite boss (Scene 9 step 10 -> battle; step 33 -> warp Kombinat 126 -> SCENA13)!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area134", Vec2{32.f, 37.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK(story.test(0x0201, 12, 0));
+    CHECK_FALSE(t.battles.empty());
+    REQUIRE(sc.enter_chapter(content, 100, story, "area134", Vec2{46.5f, 41.5f}, 0, 3));
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.warps, 126u));
+    CHECK(story.test(bof3::FieldStory::local_flag(12, 0x3f), 12, 0));
+    CHECK(story.chapter == 13u);
+    CHECK(story.scenario == 13u);
 }
 
 } // namespace

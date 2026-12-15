@@ -3,6 +3,7 @@
 #include <bof3/compat/angel_adult_factory.hpp>
 #include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
+#include <bof3/compat/sea_voyage_ship.hpp>
 #include <bof3/compat/tower_contest_rhapala.hpp>
 #include <bof3/compat/woods.hpp>
 
@@ -385,6 +386,76 @@ bool ScenarioRuntime::enter_factory(const GameContent& content, i64 zenny, Field
     return false;
 }
 
+bool ScenarioRuntime::enter_sea(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
+                                u32 room) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 10);
+        auto trigger = compat::sea_step(area_num, room, 1u, true, pos->x, pos->y, flags);
+        if (!trigger.scene && !trigger.blocks_step) trigger = compat::sea_arrive(area_num, room, pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 10, trigger.set_flag);
+        if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
+            const ScenarioWarp dest{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, 0x80u};
+            if (trigger.scene) {
+                prime_warp(content, zenny, story, 10, area_num, trigger.scene, trigger.sub_step, dest);
+                return true;
+            }
+            warp_ = dest;
+            return true;
+        }
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 10, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA10 Scene_ModeEnterArea (src/overlays/scenario/scena10/00/scena10_00.c).
+    if (area_num == 82 && room == 1 && story.test(0x023d, 10, 0) && !story.test(0x0204, 10, 0)) {
+        run(content, zenny, story, 82, 10, 1, 0);
+        return true;
+    }
+    return false;
+}
+
+bool ScenarioRuntime::enter_voyage(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                   Opt<Vec2> pos) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 11);
+        const auto trigger = compat::voyage_arrive(area_num, 0u, pos->x, pos->y, flags);
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 11, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA11 Scene_ModeEnterArea (src/overlays/scenario/scena11/00/scene_frame.c).
+    if (area_num == 101 && story.test(0x020c, 11, 0) && !story.test(0x020e, 11, 0)) {
+        run(content, zenny, story, 101, 11, 8, 0);
+        return true;
+    }
+    return false;
+}
+
+bool ScenarioRuntime::enter_ship(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
+                                 u32 room) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 12);
+        auto trigger = compat::ship_step(area_num, pos->x, pos->y, 0.f, flags);
+        if (!trigger.scene && !trigger.blocks_step) trigger = compat::ship_arrive(area_num, pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 12, trigger.set_flag);
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 12, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA12 Scene_ModeEnterArea (src/overlays/scenario/scena12/00/scene_frame.c).
+    if (area_num == 133 && room == 2 && story.test(0x0224, 12, 0) && !story.test(0x0226, 12, 0)) {
+        run(content, zenny, story, 133, 12, 5, 0x19);
+        return true;
+    }
+    return false;
+}
+
 bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, FieldStory& story, StrView area,
                                     Opt<Vec2> pos, u32 room, u32 party_size) {
     if (active() || story.scene != 0 || !story.scenario || !story.chapter || story.scenario != story.chapter)
@@ -401,6 +472,9 @@ bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, Field
     if (*story.scenario == 7) return enter_angel(content, zenny, story, *area_num, pos);
     if (*story.scenario == 8) return enter_adult(content, zenny, story, *area_num, pos, room);
     if (*story.scenario == 9) return enter_factory(content, zenny, story, *area_num, pos, room);
+    if (*story.scenario == 10) return enter_sea(content, zenny, story, *area_num, pos, room);
+    if (*story.scenario == 11) return enter_voyage(content, zenny, story, *area_num, pos);
+    if (*story.scenario == 12) return enter_ship(content, zenny, story, *area_num, pos, room);
     return false;
 }
 
@@ -640,6 +714,46 @@ ScenarioRuntime::CustomStep ScenarioRuntime::handle_custom_step(u32 scene, u32 i
         // SCENA06 Scene_RunBeaconLight (scene 15): step 5 lights beacon (flag 0x2c) for chapter advance.
         if (scene == 15 && index == 5) {
             set_local_flag(*story_, 6, 0x2c);
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        return CustomStep::None;
+    }
+    if (story_->scenario == 10) {
+        // SCENA10 Scene_RunAnglerFight (scene 5) step 5 picks a party-dependent bark before step 6 (Angler).
+        if (scene == 5 && index == 5) {
+            story_->step = 6;
+            return CustomStep::Continue;
+        }
+        // SCENA10 Scene_RunGaistDuel (scene 13) step 10 waits for arrive trigger (step 15).
+        if (scene == 13 && index == 10) {
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        return CustomStep::None;
+    }
+    if (story_->scenario == 11) {
+        // SCENA11 Scene_RunMarinerVoyage (scene 8) step 7 falls through into step 8.
+        if (scene == 8 && index == 7) {
+            story_->step = 8;
+            return CustomStep::Continue;
+        }
+        return CustomStep::None;
+    }
+    if (story_->scenario == 12) {
+        // SCENA12 Scene_RunAmmonite (scene 9): step 14 checks Garr bark, step 18 waits for tentacle hit count,
+        // and step 24 (post-Ammonite battle wait) releases control to approach the console (step 33).
+        if (scene == 9 && index == 14) {
+            story_->step = 15;
+            return CustomStep::Continue;
+        }
+        if (scene == 9 && index == 18) {
+            story_->step = 20;
+            return CustomStep::Continue;
+        }
+        if (scene == 9 && index == 24) {
             story_->scene = 0;
             story_->step = 0;
             return CustomStep::Stop;

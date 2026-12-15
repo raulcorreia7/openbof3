@@ -5,6 +5,7 @@
 #include <bof3/compat/height.hpp>
 #include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
+#include <bof3/compat/sea_voyage_ship.hpp>
 #include <bof3/compat/tower_contest_rhapala.hpp>
 #include <bof3/compat/woods.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
@@ -395,6 +396,10 @@ bool timeskip_trigger_active(const compat::TimeskipTrigger& trigger) {
     return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.message_id != 0xffffu;
 }
 
+bool sea_ship_trigger_active(const compat::SeaShipTrigger& trigger) {
+    return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.warp_area != 0;
+}
+
 // Retail steps on a half-cell lattice, so exact half-integer guards (such as
 // X == 105.5 in AREA010) must be sampled wherever a continuous step crosses them.
 template <typename Eval>
@@ -430,8 +435,10 @@ auto probe_half_lattice_segment(Vec2 from, Vec2 to, Eval&& eval) -> Opt<std::pai
             if (manor_trigger_active(trigger)) return std::pair{trigger, sample.point};
         } else if constexpr (std::is_same_v<decltype(trigger), const compat::MidgameTrigger>) {
             if (midgame_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else {
+        } else if constexpr (std::is_same_v<decltype(trigger), const compat::TimeskipTrigger>) {
             if (timeskip_trigger_active(trigger)) return std::pair{trigger, sample.point};
+        } else {
+            if (sea_ship_trigger_active(trigger)) return std::pair{trigger, sample.point};
         }
     }
     return {};
@@ -478,6 +485,21 @@ Opt<std::pair<compat::TimeskipTrigger, Vec2>> probe_timeskip_segment(u32 chapter
             return hit;
         }
         return compat::factory_step(area, room, 1u, leader, pt.x, pt.y, flags);
+    });
+}
+
+Opt<std::pair<compat::SeaShipTrigger, Vec2>> probe_sea_ship_segment(u32 chapter, u32 area, u32 room, Vec2 from, Vec2 to,
+                                                                    u64 flags) {
+    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
+        if (chapter == 10u) {
+            auto hit = compat::sea_step(area, room, 1u, true, pt.x, pt.y, flags);
+            if (!sea_ship_trigger_active(hit)) hit = compat::sea_arrive(area, room, pt.x, pt.y, flags);
+            return hit;
+        }
+        if (chapter == 11u) return compat::voyage_arrive(area, 0u, pt.x, pt.y, flags);
+        auto hit = compat::ship_step(area, pt.x, pt.y, 0.f, flags);
+        if (!sea_ship_trigger_active(hit)) hit = compat::ship_arrive(area, pt.x, pt.y, flags);
+        return hit;
     });
 }
 
@@ -532,11 +554,14 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
                          (*story.scenario >= 4u && *story.scenario <= 6u);
     const bool timeskip = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
                           (*story.scenario >= 7u && *story.scenario <= 9u);
+    const bool sea_ship = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
+                          (*story.scenario >= 10u && *story.scenario <= 12u);
     const u64 woods_flags = woods ? scene_flag_mask(story, 1) : 0;
     const u64 manor_flags = manor ? scene_flag_mask(story, 2) : 0;
     const u64 wyndia_flags = wyndia ? scene_flag_mask(story, 3) : 0;
     const u64 midgame_flags = midgame ? scene_flag_mask(story, *story.scenario) : 0;
     const u64 timeskip_flags = timeskip ? scene_flag_mask(story, *story.scenario) : 0;
+    const u64 sea_ship_flags = sea_ship ? scene_flag_mask(story, *story.scenario) : 0;
     const u32 leader = story.leader.value_or(0u);
     const u32 party_size = static_cast<u32>(roster.active.size());
     f32 distance = 0;
@@ -602,6 +627,12 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
         if (timeskip) {
             if (const auto hit =
                     probe_timeskip_segment(*story.scenario, *area_num, room, leader, from, next, timeskip_flags)) {
+                field.trigger_pos = hit->second;
+                if (hit->first.blocks_step) break;
+            }
+        }
+        if (sea_ship) {
+            if (const auto hit = probe_sea_ship_segment(*story.scenario, *area_num, room, from, next, sea_ship_flags)) {
                 field.trigger_pos = hit->second;
                 if (hit->first.blocks_step) break;
             }

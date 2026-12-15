@@ -223,6 +223,20 @@ ScenarioChapter lower(ByteSpan bytes, u32 directory, u32 index) {
     chapter.id = std::format("scena{:02}", index);
     for (auto pos = scenes; pos < actor; pos += 4) {
         const auto address = word(bytes, pos);
+        if (address == 0) {
+            bool has_more = false;
+            for (auto probe = pos + 4; probe < actor; probe += 4) {
+                const auto next = word(bytes, probe);
+                if (next == 0) continue;
+                has_more = next >= base && next - base < bytes.size();
+                break;
+            }
+            if (has_more) {
+                chapter.scenes.emplace_back();
+                continue;
+            }
+            break;
+        }
         if (address < base || address - base >= bytes.size()) break;
         const auto handler = offset_of(bytes, address);
         const auto id = static_cast<u32>(chapter.scenes.size());

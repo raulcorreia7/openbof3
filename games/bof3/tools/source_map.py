@@ -705,6 +705,61 @@ record_ports(
         "Scene_RunAngelTower": "Angel Tower Garr door opening (flag 0x20) and re-entry advance to SCENA10",
     },
 )
+record_ports(
+    "emi/scenario/scena10/00",
+    "compat/include/bof3/compat/sea_voyage_ship.hpp",
+    "compat/sea_voyage_ship_test.cpp",
+    {
+        "Scene_Scenario10TestStepTrigger": "Steel Beach, Angel Tower, Cliff Gaist and Machine Guild Dock step guards, verified against native decomp",
+        "Scene_Scenario10TestArriveTrigger": "Junk Town, Tidal Caves, Cliff Gaist and Guild Dock arrive guards, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena10/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunAnglerFight": "Steel Beach Angler scripted battle and flag 2 completion",
+        "Scene_RunGaistDuel": "Cliff Gaist scripted duel and flags 0x3c/0x3d completion",
+        "Scene_RunZigVoyage": "Zig boat voyage warp to Steel Beach Map (121) and advance to SCENA11",
+    },
+)
+record_ports(
+    "emi/scenario/scena11/00",
+    "compat/include/bof3/compat/sea_voyage_ship.hpp",
+    "compat/sea_voyage_ship_test.cpp",
+    {
+        "Scene_Scenario11TestArriveTrigger": "Steel Beach Map facing-aware sea arrive guard, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena11/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunVoyageEnd": "Mariner Hut voyage completion warp to Steel Beach Map (121) and advance to SCENA12",
+    },
+)
+record_ports(
+    "emi/scenario/scena12/00",
+    "compat/include/bof3/compat/sea_voyage_ship.hpp",
+    "compat/sea_voyage_ship_test.cpp",
+    {
+        "Scene_Scenario12TestStepTrigger": "Black Ship Ammonite, Boat, Boost Counter and Ship Deck step guards, verified against native decomp",
+        "Scene_Scenario12TestArriveTrigger": "Steel Beach Map revisit arrive guard, verified against native decomp",
+        "Scene_Scenario12TestCellTrigger": "Black Ship Boost Console and Ship Switch cell probes (g_SceneTriggerCells), verified against native decomp",
+        "Scene_CheckBoostConsole": "Boost Console Momo-leader branch (scene 5 step 5 vs step 0), verified against native decomp",
+        "Scene_ToggleShipSwitch": "Black Ship switch cell guard (flag 42 -> scene 7 step 0), verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena12/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunAmmonite": "Black Ship Ammonite boss encounter, Kombinat Arrival (126) warp and advance to SCENA13",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);
