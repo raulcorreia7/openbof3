@@ -1,5 +1,6 @@
 #include "scenario.hpp"
 
+#include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
 #include <bof3/compat/woods.hpp>
 
@@ -130,20 +131,108 @@ bool ScenarioRuntime::enter_mine(const GameContent& content, i64 zenny, FieldSto
     return active();
 }
 
-void ScenarioRuntime::prime_warp(const GameContent& content, i64 zenny, FieldStory& story, u32 area, u32 scene,
-                                 u32 step, ScenarioWarp warp) {
+void ScenarioRuntime::prime_warp(const GameContent& content, i64 zenny, FieldStory& story, u32 overlay, u32 area,
+                                 u32 scene, u32 step, ScenarioWarp warp) {
     stop();
-    if (content.campaign.chapters.size() <= 1 || area >= content.areas.size()) return;
+    if (overlay >= content.campaign.chapters.size() || area >= content.areas.size()) return;
     content_ = &content;
-    chapter_ = &content.campaign.chapters[1];
+    chapter_ = &content.campaign.chapters[overlay];
     story_ = &story;
-    story.chapter = 1;
-    story.scenario = 1;
+    story.chapter = overlay;
+    story.scenario = overlay;
     story.scene = scene;
     story.step = step;
     area_ = area;
     zenny_ = zenny;
     warp_ = warp;
+}
+
+bool ScenarioRuntime::enter_manor(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
+                                  u32 room, u32 party_size) {
+    if (pos) {
+        const auto trigger =
+            compat::manor_step(area_num, room, party_size, 0u, pos->x, pos->y, scene_flag_mask(story, 2));
+        if (trigger.set_flag) set_local_flag(story, 2, trigger.set_flag);
+        if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
+            const ScenarioWarp dest{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, trigger.warp_facing};
+            prime_warp(content, zenny, story, 2, area_num, trigger.scene, trigger.sub_step, dest);
+        } else if (trigger.scene) {
+            run(content, zenny, story, area_num, 2, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA02 Scene_ModeEnterArea (src/overlays/scenario/scena02/00/scene_frame.c).
+    if (area_num == 0 && story.test(0x0219, 2, 0)) set_local_flag(story, 2, 3);
+    if (area_num == 15 && !story.test(0x0200, 2, 0)) {
+        set_local_flag(story, 2, 0);
+        run(content, zenny, story, 15, 2, 2, 0);
+    } else if (area_num == 11 && !story.test(0x021d, 2, 0)) {
+        run(content, zenny, story, 11, 2, 19, 10);
+    } else if (area_num == 3 && story.test(0x021d, 2, 0) && !story.test(0x021f, 2, 0)) {
+        party_changes_.push_back(std::to_underlying(StoryPartyOp::RemoveReiTeepo));
+        run(content, zenny, story, 3, 2, 21, 0);
+        return true;
+    } else if (area_num == 13 && room == 1 && story.test(0x021a, 2, 0) && !story.test(0x021b, 2, 0)) {
+        run(content, zenny, story, 13, 2, 18, 5);
+    }
+    return active();
+}
+
+bool ScenarioRuntime::enter_wyndia(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                   Opt<Vec2> pos, u32 room) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 3);
+        auto trigger = compat::wyndia_step(area_num, room, pos->x, pos->y, flags);
+        if (!trigger.scene && !trigger.blocks_step) trigger = compat::wyndia_arrive(area_num, pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 3, trigger.set_flag);
+        if (trigger.message_id != 0xffffu && area_num < content.areas.size()) {
+            start(content.areas[area_num], trigger.message_id, zenny);
+            return active();
+        }
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 3, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA03 Scene_ModeEnterArea (src/overlays/scenario/scena03/00/scene_frame.c).
+    if (area_num == 39 && story.test(0x0202, 3, 0) && !story.test(0x0203, 3, 0)) {
+        run(content, zenny, story, 39, 3, 3, 0);
+    } else if (area_num == 41 && !story.test(0x0203, 3, 0)) {
+        run(content, zenny, story, 41, 3, 3, 4);
+    } else if (area_num == 45 && story.test(0x0201, 3, 0) && !story.test(0x0202, 3, 0)) {
+        party_changes_.push_back(std::to_underlying(StoryPartyOp::ResetToRyu));
+    } else if (area_num == 69) {
+        if (room == 0 && !story.test(0x0216, 3, 0)) {
+            set_local_flag(story, 3, 0x16);
+        } else if (room == 1 && !story.test(0x0217, 3, 0)) {
+            party_changes_.push_back(std::to_underlying(StoryPartyOp::RemoveNina));
+            set_local_flag(story, 3, 0x17);
+        } else if (room == 0 && story.test(0x0217, 3, 0) && !story.test(0x0218, 3, 0)) {
+            set_local_flag(story, 3, 0x18);
+            run(content, zenny, story, 69, 3, 5, 2);
+            return true;
+        }
+    } else if (area_num == 99 && room == 3 && !story.test(0x021b, 3, 0)) {
+        set_local_flag(story, 3, 0x1b);
+        run(content, zenny, story, 99, 3, 6, 6);
+        return true;
+    }
+    return active();
+}
+
+bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, FieldStory& story, StrView area,
+                                    Opt<Vec2> pos, u32 room, u32 party_size) {
+    if (active() || story.scene != 0 || !story.scenario || !story.chapter || story.scenario != story.chapter)
+        return false;
+    if (*story.scenario == 0) return enter_mine(content, zenny, story, area, room, pos ? Opt<f32>{pos->x} : Opt<f32>{});
+    if (*story.scenario == 1) return enter_woods(content, zenny, story, area, pos, room);
+    const auto area_num = parse_area_index(area);
+    if (!area_num) return false;
+    if (*story.scenario == 2) return enter_manor(content, zenny, story, *area_num, pos, room, party_size);
+    if (*story.scenario == 3) return enter_wyndia(content, zenny, story, *area_num, pos, room);
+    return false;
 }
 
 bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldStory& story, StrView area, Opt<Vec2> pos,
@@ -159,14 +248,14 @@ bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldSt
         } else if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
             const ScenarioWarp dest{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, trigger.warp_facing};
             if (*area_num == 8 && trigger.warp_area == 8 && story.test(0x0206, 1, 0) && !story.test(0x0205, 1, 0)) {
-                prime_warp(content, zenny, story, 8, 6, 10, dest);
+                prime_warp(content, zenny, story, 1, 8, 6, 10, dest);
             } else if (*area_num == 23 && trigger.warp_area == 23 && !story.test(0x020a, 1, 0)) {
-                prime_warp(content, zenny, story, 23, 8, 55, dest);
+                prime_warp(content, zenny, story, 1, 23, 8, 55, dest);
             } else if (*area_num == 22 && trigger.warp_area == 22 && trigger.sub_step == 8) {
                 set_local_flag(story, 1, 13);
-                prime_warp(content, zenny, story, 22, 9, 8, dest);
+                prime_warp(content, zenny, story, 1, 22, 9, 8, dest);
             } else if (*area_num == 22 && trigger.warp_area == 22 && trigger.sub_step == 11) {
-                prime_warp(content, zenny, story, 22, 9, 11, dest);
+                prime_warp(content, zenny, story, 1, 22, 9, 11, dest);
             } else {
                 warp_ = dest;
                 if (trigger.sub_step) story.step = trigger.sub_step;
@@ -181,7 +270,7 @@ bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldSt
         run(content, zenny, story, 7, 1, 11, 0);
     } else if (*area_num == 14 && story.test(0x021b, 1, 0) && !story.test(0x021c, 1, 0)) {
         set_local_flag(story, 1, 28);
-        party_change_ = 1;
+        party_changes_.push_back(1);
     } else if (*area_num == 22 && !story.test(0x020b, 1, 0)) {
         set_local_flag(story, 1, 11);
         run(content, zenny, story, 22, 1, 9, 0);
@@ -238,6 +327,93 @@ ScenarioRuntime::CustomStep ScenarioRuntime::handle_custom_step(u32 scene, u32 i
     if (story_->scenario == 0 && scene == 11 && (index == 3 || index == 4 || index == 5)) {
         cage_.ticks = index == 3 ? 60 : 900;
         return CustomStep::Pause;
+    }
+    if (story_->scenario == 2) {
+        // SCENA02 Scene_RunManorApproach (scene 2) step 20 climbs into Courtyard (AREA026).
+        if (scene == 2 && index == 20 && 26u < content_->areas.size()) {
+            warp_ = ScenarioWarp{26u, {49.f, 75.f}, 0x8bu};
+            area_ = 26u;
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Pause;
+        }
+        // SCENA02 Scene_RunUpperFight (scene 14) steps 6/8 branch only on leader facing; step 10 returns to field.
+        if (scene == 14 && index == 6 && 27u < content_->areas.size()) {
+            warp_ = ScenarioWarp{27u, {59.f, 26.f}, 0x81u};
+            area_ = 27u;
+            story_->step = 7;
+            return CustomStep::Pause;
+        }
+        if (scene == 14 && index == 8 && 27u < content_->areas.size()) {
+            set_local_flag(*story_, 2, 0x14);
+            warp_ = ScenarioWarp{27u, {60.f, 72.f}, 0x85u};
+            area_ = 27u;
+            story_->step = 10;
+            return CustomStep::Pause;
+        }
+        if (scene == 14 && index == 10) {
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        // SCENA02 Scene_ManorRoofRun (scene 16) steps 6/16/21 branch only on leader facing.
+        if (scene == 16 && index == 6 && 28u < content_->areas.size()) {
+            warp_ = ScenarioWarp{28u, {55.f, 9.f}, 0x81u};
+            area_ = 28u;
+            story_->step = 7;
+            return CustomStep::Pause;
+        }
+        if (scene == 16 && index == 16 && 28u < content_->areas.size()) {
+            set_local_flag(*story_, 2, 1);
+            warp_ = ScenarioWarp{28u, {40.f, 7.f}, 0x81u};
+            area_ = 28u;
+            story_->step = 17;
+            return CustomStep::Pause;
+        }
+        if (scene == 16 && index == 21 && 28u < content_->areas.size()) {
+            warp_ = ScenarioWarp{28u, {39.f, 9.f}, 0x81u};
+            area_ = 28u;
+            story_->step = 22;
+            return CustomStep::Pause;
+        }
+        // SCENA02 Scene_RunMcneilHeist (scene 17) step 28 also marks house heist completion flags (0x19/0x37).
+        if (scene == 17 && index == 28) {
+            set_local_flag(*story_, 2, 0x19);
+            set_local_flag(*story_, 2, 0x37);
+        }
+        // SCENA02 Scene_RunBunyanRecovery (scene 21) step 7 requests chapter advance to SCENA03.
+        if (scene == 21 && index == 7) {
+            set_local_flag(*story_, 2, 0x20);
+            chapter_advance_pending_ = true;
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        return CustomStep::None;
+    }
+    if (story_->scenario == 3) {
+        // SCENA03 Scene_RunCastlePrison (scene 3) step 12 branches on Balio/Sunder battle outcome.
+        if (scene == 3 && index == 12) {
+            story_->step = battle_defeated_ ? 20u : 13u;
+            battle_defeated_ = false;
+            return CustomStep::Continue;
+        }
+        // SCENA03 Scene_WyndiaLowerRun (scene 4) step 5 & Scene_RunGenmelArrival (scene 5) step 0 release control.
+        if ((scene == 4 && index == 5) || (scene == 5 && index == 0)) {
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        // SCENA03 Scene_RunBoumoreWarp (scene 8) step 20 grants Frost gene (6) and advances chapter to SCENA04.
+        if (scene == 8 && index == 20) {
+            set_local_flag(*story_, 3, 0x1e);
+            reward_gene_ = 6u;
+            chapter_advance_pending_ = true;
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        return CustomStep::None;
     }
     if (story_->scenario != 1) return CustomStep::None;
 
@@ -331,17 +507,42 @@ ScenarioRuntime::CustomStep ScenarioRuntime::handle_custom_step(u32 scene, u32 i
 }
 
 void ScenarioRuntime::on_step_commit(u32 scene, u32 index) {
-    if (story_->scenario != 1) return;
-    // Scene_BunyanPlateRun step 12 awards ITEM_PLATE (category 0, index 34).
-    if (scene == 5 && index == 12) reward_item_ = std::pair{0u, 34u};
-    // Scene_RunBunyanRaid step 15 dispatches Scene_RemoveRei before the firewood trial warp.
-    if (scene == 6 && index == 15) party_change_ = 2;
-    // Scene_RooftopConfrontationRun step 6 rejoins Rei (Party_JoinRei) at Mt. Glaus cabin.
-    if (scene == 8 && index == 6) party_change_ = 3;
-    // Story sleeps restore HP/AP via Char_RebuildPartyStats.
-    if ((scene == 8 && index == 18) || (scene == 12 && index == 10)) party_change_ = 4;
-    // Scene_BeginCubsScene / Scene_RunCubsScene marks flag 20 (cubs seen).
-    if (scene == 18 && index == 1) set_local_flag(*story_, 1, 20);
+    if (story_->scenario == 1) {
+        // Scene_BunyanPlateRun step 12 awards ITEM_PLATE (category 0, index 34).
+        if (scene == 5 && index == 12) reward_item_ = std::pair{0u, 34u};
+        // Scene_RunBunyanRaid step 15 dispatches Scene_RemoveRei before the firewood trial warp.
+        if (scene == 6 && index == 15) party_changes_.push_back(std::to_underlying(StoryPartyOp::RemoveRei));
+        // Scene_RooftopConfrontationRun step 6 rejoins Rei (Party_JoinRei) at Mt. Glaus cabin.
+        if (scene == 8 && index == 6) party_changes_.push_back(std::to_underlying(StoryPartyOp::RejoinRei));
+        // Story sleeps restore HP/AP via Char_RebuildPartyStats.
+        if ((scene == 8 && index == 18) || (scene == 12 && index == 10))
+            party_changes_.push_back(std::to_underlying(StoryPartyOp::HealParty));
+        // Scene_BeginCubsScene / Scene_RunCubsScene marks flag 20 (cubs seen).
+        if (scene == 18 && index == 1) set_local_flag(*story_, 1, 20);
+        return;
+    }
+    if (story_->scenario == 2) {
+        // Scene_RunManorEntry step 6 calls Game_ScenarioDispatch(0) = Scene_RemoveRei.
+        if (scene == 9 && index == 6) party_changes_.push_back(std::to_underlying(StoryPartyOp::RemoveRei));
+        // Story heals via Char_RebuildPartyStats.
+        if ((scene == 2 && index == 30) || (scene == 17 && index == 29) || (scene == 21 && index == 1))
+            party_changes_.push_back(std::to_underlying(StoryPartyOp::HealParty));
+        // Scene_GrantManorZenny awards +50 Zenny.
+        if (scene == 23 && index == 0) reward_zenny_ = 50;
+        // Scene_RunGuardBribe spends 50 Zenny on bribe acceptance.
+        if (scene == 24 && (index == 1 || index == 11 || index == 21)) reward_zenny_ = -50;
+        return;
+    }
+    if (story_->scenario == 3) {
+        // Scene_RunMyrnegAwakening step 4 discovers Flame gene (index 0).
+        if (scene == 1 && index == 4) reward_gene_ = 0u;
+        // Scene_RunCastlePrison steps 7/22 and Scene_RunBoumoreClimb step 9 restore HP/AP.
+        if ((scene == 3 && (index == 7 || index == 22)) || (scene == 6 && index == 9))
+            party_changes_.push_back(std::to_underlying(StoryPartyOp::HealParty));
+        // Scene_RunGenmelArrival step 11 calls Scene_RunScenario(1) = Party_JoinNinaYoung.
+        if (scene == 5 && index == 11) party_changes_.push_back(std::to_underlying(StoryPartyOp::JoinNina));
+        return;
+    }
 }
 
 void ScenarioRuntime::advance() {
@@ -377,6 +578,7 @@ void ScenarioRuntime::advance() {
             if (!std::ranges::contains(story_->conditions, key)) story_->conditions.push_back(key);
         }
         if (!was_action) on_step_commit(scene, index);
+        if (step.advance_chapter && !step.warp) chapter_advance_pending_ = true;
         story_->scene = step.exits.front().scene;
         story_->step = step.exits.front().step;
         if (step.warp) {
@@ -405,17 +607,18 @@ Opt<ScenarioWarp> ScenarioRuntime::take_warp() {
     const auto warp = std::exchange(warp_, {});
     if (warp && story_ && story_->scenario == 1 && warp->area == 14 && story_->test(0x021b, 1, 0) &&
         !story_->test(0x021c, 1, 0)) {
-        party_change_ = 1;
+        party_changes_.push_back(1);
     }
     // A checkpoint preview may be cancelled before the field load. Commit
     // Scene_RequestChapterAdvance only when the host accepts the warp.
     if (!warp || !chapter_ || visited_.empty()) return warp;
     const auto origin = visited_.back();
     const auto& step = chapter_->scenes[origin.scene].steps[origin.step];
-    if (!step.advance_chapter) {
+    if (!step.advance_chapter && !chapter_advance_pending_) {
         if (story_ && story_->scene == 0 && !dialogue_.active && !choice_.active && !encounter_) stop();
         return warp;
     }
+    chapter_advance_pending_ = false;
     // GAME + 0xa514 increments the overlay and skips the alternate intro.
     const u32 next = *story_->scenario == 15 ? 17 : *story_->scenario + 1;
     if (next >= content_->campaign.chapters.size()) return warp;
@@ -432,25 +635,64 @@ Opt<ScenarioWarp> ScenarioRuntime::take_warp() {
     return warp;
 }
 
+bool ScenarioRuntime::commit_pending_chapter_advance(const GameContent& content, FieldStory& story) {
+    if (!chapter_advance_pending_ || !story.scenario) return false;
+    const u32 next = *story.scenario == 15 ? 17 : *story.scenario + 1;
+    chapter_advance_pending_ = false;
+    if (next >= content.campaign.chapters.size()) return false;
+    story.chapter = next;
+    story.scenario = next;
+    story.scene = 0;
+    story.step = 0;
+    stop();
+    return true;
+}
+
 Opt<u32> ScenarioRuntime::take_encounter() {
     return std::exchange(encounter_, {});
 }
 
 Opt<u32> ScenarioRuntime::take_party_change() {
-    return std::exchange(party_change_, {});
+    if (party_changes_.empty()) return {};
+    const u32 next = party_changes_.front();
+    party_changes_.erase(party_changes_.begin());
+    return next;
 }
 
 Opt<std::pair<u32, u32>> ScenarioRuntime::take_reward_item() {
     return std::exchange(reward_item_, {});
 }
 
+Opt<i64> ScenarioRuntime::take_reward_zenny() {
+    return std::exchange(reward_zenny_, {});
+}
+
+Opt<u32> ScenarioRuntime::take_reward_gene() {
+    return std::exchange(reward_gene_, {});
+}
+
+bool ScenarioRuntime::defeat_continues() const noexcept {
+    if (!story_ || !story_->scenario) return false;
+    // SCENA02 Scene_RunCabinAttack (Balio/Sunder capture) and SCENA03 Scene_RunCastlePrison (Balio/Sunder rescue).
+    if (*story_->scenario == 2 && story_->scene == 19) return true;
+    if (*story_->scenario == 3 && story_->scene == 3) return true;
+    return false;
+}
+
 void ScenarioRuntime::victory(FieldStory& story) {
     // The mine battles return to their completion handlers after the wait state.
     if (&story != story_) return;
+    battle_defeated_ = false;
     if (story.scenario == 0 && ((story.scene == 5 && story.step == 16) ||
                                 (story.scene == 6 && (story.step == 12 || story.step == 22 || story.step == 32)) ||
                                 (story.scene == 7 && story.step == 2)))
         ++story.step;
+    advance();
+}
+
+void ScenarioRuntime::defeat(FieldStory& story) {
+    if (&story != story_) return;
+    battle_defeated_ = true;
     advance();
 }
 

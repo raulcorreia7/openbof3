@@ -345,4 +345,166 @@ TEST_CASE("script_lowerer_parity_test: test_retail_disc_script_bulk_lowering") {
     REQUIRE_MESSAGE(total_valid == total_lowered, "every lowered script must emit valid Luau syntax");
 }
 
+TEST_CASE("SCENA02 and SCENA03 campaign progression, party ops, genes, battles, and chapter advance") {
+    const char* path = std::getenv("BOF3_DISC");
+    if (!path || !*path) return;
+    DiscCueReader disc;
+    REQUIRE(disc.open(path).has_value());
+    bof3::GameContent content{};
+    load_campaign(disc, content.campaign);
+    content.areas.resize(200);
+    for (const auto& entry : disc.list_files()) {
+        if (!entry.path.starts_with("bin/world") || !entry.path.ends_with(".emi")) continue;
+        const auto pos = entry.path.rfind("area");
+        if (pos == Str::npos || pos + 7 > entry.path.size()) continue;
+        const u32 id = static_cast<u32>(std::stoul(entry.path.substr(pos + 4, 3)));
+        if (id >= content.areas.size()) continue;
+        auto& field = content.areas[id];
+        field.area_id = std::format("area{:03}", id);
+        if (id == 0u || id == 3u || id == 5u || id == 11u || id == 13u || id == 15u || id == 26u || id == 27u ||
+            id == 28u || id == 37u || id == 39u || id == 41u || id == 45u || id == 50u || id == 51u || id == 69u ||
+            id == 71u || id == 99u) {
+            const auto archive = read_archive(disc, entry.path);
+            field.messages = decode_field_messages(archive, &field.message_choices);
+        }
+    }
+
+    struct Trace {
+        std::vector<u32> warps;
+        std::vector<u32> battles;
+        std::vector<u32> party_ops;
+        std::vector<u32> genes;
+        i64 zenny_delta = 0;
+        bool advanced = false;
+    };
+    const auto drain = [&](bof3::ScenarioRuntime& sc, bof3::FieldStory& story, bool lose_battle = false) {
+        Trace out;
+        for (int tick = 0; tick < 512 && sc.active(); ++tick) {
+            while (const auto op = sc.take_party_change()) out.party_ops.push_back(*op);
+            if (const auto g = sc.take_reward_gene()) out.genes.push_back(*g);
+            if (const auto z = sc.take_reward_zenny()) out.zenny_delta += *z;
+            if (const auto w = sc.take_warp()) {
+                out.warps.push_back(w->area);
+                continue;
+            }
+            if (const auto enc = sc.take_encounter()) {
+                out.battles.push_back(*enc);
+                if (lose_battle && sc.defeat_continues())
+                    sc.defeat(story);
+                else
+                    sc.victory(story);
+                continue;
+            }
+            sc.update(engine::sim::HostInputConfirm);
+        }
+        while (const auto op = sc.take_party_change()) out.party_ops.push_back(*op);
+        if (const auto g = sc.take_reward_gene()) out.genes.push_back(*g);
+        if (const auto z = sc.take_reward_zenny()) out.zenny_delta += *z;
+        out.advanced = sc.commit_pending_chapter_advance(content, story);
+        return out;
+    };
+
+    // SCENA02: Manor approach, Rocky gate, Manor entry (RemoveRei), fights, Amalgam heist, Cabin Attack, Bunyan ->
+    // SCENA03.
+    bof3::FieldStory story;
+    story.chapter = 2;
+    story.scenario = 2;
+    bof3::ScenarioRuntime sc;
+
+    REQUIRE(sc.enter_chapter(content, 100, story, "area015"));
+    auto t = drain(sc, story);
+    CHECK(story.test(0x0200, 2, 0));
+    CHECK(story.test(0x0204, 2, 0));
+    CHECK(std::ranges::contains(t.warps, 15u));
+
+    // Rocky courtyard gate fight (Scene 8)
+    story.conditions.push_back(bof3::FieldStory::local_flag(2, 0x32));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area026", Vec2{52.f, 8.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x0207, 2, 0));
+
+    // Manor entry removes Rei and warps to AREA027
+    REQUIRE(sc.enter_chapter(content, 100, story, "area026", Vec2{30.f, 50.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.party_ops, std::to_underlying(bof3::StoryPartyOp::RemoveRei)));
+    CHECK(std::ranges::contains(t.warps, 27u));
+
+    // Manor gallery & upper fights (Scenes 12, 13, 14)
+    for (const auto& [pt, flag_bit] :
+         std::array<std::pair<Vec2, u32>, 3>{{{{9.f, 64.f}, 0x11u}, {{13.5f, 3.f}, 0x13u}, {{57.f, 72.f}, 0x14u}}}) {
+        REQUIRE(sc.enter_chapter(content, 100, story, "area027", pt, 0, 2));
+        t = drain(sc, story);
+        CHECK_FALSE(t.battles.empty());
+        CHECK(story.test(static_cast<u16>(0x0200u | flag_bit), 2, 0));
+    }
+
+    // Roof Amalgam heist (Scene 17) warps through McNeil (0) -> House (5) and sets 0x19/0x36/0x37.
+    REQUIRE(sc.enter_chapter(content, 100, story, "area028", Vec2{35.f, 95.f}, 0, 2));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(std::ranges::contains(t.warps, 0u));
+    CHECK(std::ranges::contains(t.warps, 5u));
+    CHECK(story.test(0x0219, 2, 0));
+    CHECK(story.test(0x0236, 2, 0));
+
+    // Cabin Attack (Scene 19): Balio & Sunder capture battle continues even on defeat and warps to Bunyan (3).
+    REQUIRE(sc.enter_chapter(content, 100, story, "area011"));
+    t = drain(sc, story, /*lose_battle=*/true);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x021d, 2, 0));
+    CHECK(story.test(0x021e, 2, 0));
+    CHECK(std::ranges::contains(t.warps, 3u));
+
+    // Bunyan recovery (Scene 21): removes Rei/Teepo, heals Ryu, sets 0x1f; exiting sets 0x20 and advances to SCENA03!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area003"));
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.party_ops, std::to_underlying(bof3::StoryPartyOp::RemoveReiTeepo)));
+    CHECK(story.test(0x021f, 2, 0));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area003", Vec2{85.5f, 28.f}, 0, 1));
+    t = drain(sc, story);
+    CHECK(story.test(bof3::FieldStory::local_flag(2, 0x20), 2, 0));
+    CHECK(t.advanced);
+    CHECK(story.chapter == 3u);
+    CHECK(story.scenario == 3u);
+
+    // SCENA03: Mt. Myrneg awakening (Flame gene 0) chains through Wyndia World Map (45) -> Castle (39) -> Basement
+    // (41)!
+    story.conditions.push_back(bof3::FieldStory::local_flag(3, 0));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area051", Vec2{3.f, 4.f}, 0, 1));
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.genes, 0u));
+    CHECK(std::ranges::contains(t.warps, 45u));
+    CHECK(std::ranges::contains(t.warps, 39u));
+    CHECK(std::ranges::contains(t.warps, 41u));
+    CHECK(story.test(0x0202, 3, 0));
+    CHECK(story.test(0x0203, 3, 0));
+    CHECK(story.test(0x0206, 3, 0));
+
+    // Basement trigger (92, 7) -> Balio & Sunder rescue battle (defeat path heals via Char_RebuildPartyStats)
+    REQUIRE(sc.enter_chapter(content, 100, story, "area041", Vec2{92.f, 7.f}, 0, 1));
+    t = drain(sc, story, /*lose_battle=*/true);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x0207, 3, 0));
+    CHECK(std::ranges::contains(t.party_ops, std::to_underlying(bof3::StoryPartyOp::HealParty)));
+
+    // Eygnock Road -> Genmel arrival rejoins Nina and warps to AREA050
+    story.conditions.push_back(bof3::FieldStory::local_flag(3, 0x16));
+    story.conditions.push_back(bof3::FieldStory::local_flag(3, 0x17));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area069", {}, 0, 1));
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.party_ops, std::to_underlying(bof3::StoryPartyOp::JoinNina)));
+    CHECK(std::ranges::contains(t.warps, 50u));
+    CHECK(story.test(0x021a, 3, 0));
+
+    // Mt. Boumore 2nd arrive trigger (15, 73) -> Scene_RunBoumoreWarp grants Frost gene 6 and advances to SCENA04!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area071", Vec2{15.f, 73.f}, 0, 2));
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.genes, 6u));
+    CHECK(story.test(bof3::FieldStory::local_flag(3, 0x1e), 3, 0));
+    CHECK(t.advanced);
+    CHECK(story.chapter == 4u);
+    CHECK(story.scenario == 4u);
+}
+
 } // namespace

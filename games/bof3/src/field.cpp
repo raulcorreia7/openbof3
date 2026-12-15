@@ -2,6 +2,7 @@
 
 #include <bof3/compat/cell.hpp>
 #include <bof3/compat/height.hpp>
+#include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
 #include <bof3/compat/woods.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
@@ -380,9 +381,14 @@ bool woods_trigger_active(const compat::WoodsTrigger& trigger) {
     return trigger.blocks_step || trigger.scene != 0 || trigger.warp_area != 0 || trigger.set_flag != 0;
 }
 
+bool manor_trigger_active(const compat::ManorTrigger& trigger) {
+    return trigger.blocks_step || trigger.scene != 0 || trigger.warp_area != 0 || trigger.set_flag != 0;
+}
+
 // Retail steps on a half-cell lattice, so exact half-integer guards (such as
 // X == 105.5 in AREA010) must be sampled wherever a continuous step crosses them.
-Opt<std::pair<compat::WoodsTrigger, Vec2>> probe_woods_segment(u32 area, Vec2 from, Vec2 to, u64 flags) {
+template <typename Eval>
+auto probe_half_lattice_segment(Vec2 from, Vec2 to, Eval&& eval) -> Opt<std::pair<decltype(eval(from)), Vec2>> {
     struct Sample {
         f32 t;
         Vec2 point;
@@ -407,10 +413,32 @@ Opt<std::pair<compat::WoodsTrigger, Vec2>> probe_woods_segment(u32 area, Vec2 fr
     samples.push_back({1.0f, to});
     std::ranges::stable_sort(samples, {}, &Sample::t);
     for (const auto& sample : samples) {
-        const auto trigger = compat::woods_step(area, sample.point.x, sample.point.y, flags);
-        if (woods_trigger_active(trigger)) return std::pair{trigger, sample.point};
+        const auto trigger = eval(sample.point);
+        if constexpr (std::is_same_v<decltype(trigger), const compat::WoodsTrigger>) {
+            if (woods_trigger_active(trigger)) return std::pair{trigger, sample.point};
+        } else {
+            if (manor_trigger_active(trigger)) return std::pair{trigger, sample.point};
+        }
     }
     return {};
+}
+
+Opt<std::pair<compat::WoodsTrigger, Vec2>> probe_woods_segment(u32 area, Vec2 from, Vec2 to, u64 flags) {
+    return probe_half_lattice_segment(from, to, [&](Vec2 pt) { return compat::woods_step(area, pt.x, pt.y, flags); });
+}
+
+Opt<std::pair<compat::ManorTrigger, Vec2>> probe_manor_segment(u32 area, u32 room, u32 party_size, Vec2 from, Vec2 to,
+                                                               u64 flags) {
+    return probe_half_lattice_segment(
+        from, to, [&](Vec2 pt) { return compat::manor_step(area, room, party_size, 0u, pt.x, pt.y, flags); });
+}
+
+Opt<std::pair<compat::ManorTrigger, Vec2>> probe_wyndia_segment(u32 area, u32 room, Vec2 from, Vec2 to, u64 flags) {
+    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
+        auto hit = compat::wyndia_step(area, room, pt.x, pt.y, flags);
+        if (!manor_trigger_active(hit)) hit = compat::wyndia_arrive(area, pt.x, pt.y, flags);
+        return hit;
+    });
 }
 
 bool try_start_ladder(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate) {
@@ -458,7 +486,12 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
                       (field.map.area_id == "area024" || field.map.area_id == "area002") && story.test(0x0205, 0, room);
     const auto area_num = parse_area_index(field.map.area_id);
     const bool woods = area_num && story.scenario == 1 && story.chapter == 1 && story.scene == 0;
+    const bool manor = area_num && story.scenario == 2 && story.chapter == 2 && story.scene == 0;
+    const bool wyndia = area_num && story.scenario == 3 && story.chapter == 3 && story.scene == 0;
     const u64 woods_flags = woods ? scene_flag_mask(story, 1) : 0;
+    const u64 manor_flags = manor ? scene_flag_mask(story, 2) : 0;
+    const u64 wyndia_flags = wyndia ? scene_flag_mask(story, 3) : 0;
+    const u32 party_size = static_cast<u32>(roster.active.size());
     f32 distance = 0;
     for (u32 i = 0; i < steps; ++i) {
         // Resolve each axis separately so that the party can slide along a blocked ledge.
@@ -499,6 +532,18 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
                     field.trigger_scene = ScenarioTarget{10, 0};
                     break;
                 }
+            }
+        }
+        if (manor) {
+            if (const auto hit = probe_manor_segment(*area_num, room, party_size, from, next, manor_flags)) {
+                field.trigger_pos = hit->second;
+                if (hit->first.blocks_step) break;
+            }
+        }
+        if (wyndia) {
+            if (const auto hit = probe_wyndia_segment(*area_num, room, from, next, wyndia_flags)) {
+                field.trigger_pos = hit->second;
+                if (hit->first.blocks_step) break;
             }
         }
         if (can_step(field, p, {next.x, p.y})) {
@@ -663,6 +708,18 @@ u64 reward_id(const FieldObject& object) {
 
 FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory& inventory, const ItemCatalog* items,
                     const SceneDispatch* dispatch) {
+    // SCENA03 Scene_CheckWyndiaCell: Mt. Boumore burst cell at AREA099 (35, 79) facing up.
+    if (field.story.scenario == 3 && field.story.chapter == 3 && field.story.scene == 0 &&
+        field.map.area_id == "area099" && !field.story.test(0x021d, 3, 0)) {
+        const u32 cx = static_cast<u32>(std::max(0.f, std::floor(player.x)));
+        const u32 cy = static_cast<u32>(std::max(0.f, std::floor(player.z)));
+        const u32 facing = field.facing.z < -0.5f ? 1u : 0u;
+        const auto cell = compat::wyndia_cell(99u, cx, cy, facing);
+        if (cell.scene) {
+            field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
+            return FieldEvent::Scenario;
+        }
+    }
     const entt::entity e = nearby(world, field, player);
     if (e == entt::null) return FieldEvent::None;
     const auto& action = world.registry().get<Interactable>(e);

@@ -534,6 +534,62 @@ record_ports(
         "Shisu_ScoreDish": "Four-ratio weighted Shisu score formula, verified against native decomp",
     },
 )
+record_ports(
+    "emi/scenario/scena02/00",
+    "compat/include/bof3/compat/manor_wyndia.hpp",
+    "compat/manor_wyndia_test.cpp",
+    {
+        "Scene_CheckManorStep": "All SCENA02 McNeil Manor, Courtyard, Roof and Bunyan step guards, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena02/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunManorApproach": "McNeil Manor approach entry, flags 0/4 and courtyard climb",
+        "Scene_RunCourtyardGate": "Rocky courtyard gate scripted encounter and flag 7",
+        "Scene_RunManorEntry": "Manor interior entry, Rei separation and AREA027 warp",
+        "Scene_RunManorFight": "Manor Kassen scripted battle and flag 0x11",
+        "Scene_RunGalleryFight": "Manor Galtel scripted battle and flags 0x12/0x13",
+        "Scene_RunUpperFight": "Manor Doksen scripted battle, facing warps and flag 0x14",
+        "Scene_RunMcneilHeist": "Roof Amalgam boss, McNeil/Cedar Woods House warps and flags 0x19/0x36/0x37",
+        "Scene_RunCabinAttack": "Balio & Sunder capture battle with defeat continuation to Bunyan's Cabin",
+        "Scene_RunBunyanRecovery": "Bunyan solo-Ryu recovery, heal and deferred chapter advance to SCENA03",
+        "Scene_RemoveReiTeepo": "Remove Rei and Teepo from active party into reserve for solo Ryu arc",
+    },
+)
+record_ports(
+    "emi/scenario/scena03/00",
+    "compat/include/bof3/compat/manor_wyndia.hpp",
+    "compat/manor_wyndia_test.cpp",
+    {
+        "Scene_CheckWyndiaStep": "All six SCENA03 Wyndia/Basement/Genmel/Myrneg/Eygnock/Boumore step guards, verified against native decomp",
+        "Scene_CheckWyndiaArrive": "Mt. Boumore 2nd arrive guard (Scene_MountBoumoreSecondBegin), verified against native decomp",
+        "Scene_CheckWyndiaCell": "Mt. Boumore burst cell probe (g_SceneWyndiaCellTriggers), verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena03/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunMyrnegAwakening": "Mt. Myrneg awakening, Flame gene discovery and chain to Wyndia Castle",
+        "Scene_RunCastlePrison": "Wyndia Castle Basement prison, Balio/Sunder victory/defeat branches and heal",
+        "Scene_RunGenmelArrival": "Eygnock Road separation, Genmel arrival and Nina rejoin (Party_JoinNinaYoung)",
+        "Party_JoinNinaYoung": "Recruit or restore Nina into active party preserving progression",
+        "Scene_RunBoumoreBurst": "Mt. Boumore burst cell event and flag 0x1d",
+        "Scene_RunBoumoreWarp": "Mt. Boumore warp cutscene, Frost gene discovery and deferred chapter advance to SCENA04",
+    },
+)
+record_ports(
+    GAME,
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RequestChapterAdvance": "Deferred chapter increment on next field transition (skipping alternate intro 16->17)",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

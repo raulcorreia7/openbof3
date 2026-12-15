@@ -200,6 +200,13 @@ bool Adventure::enter(const FieldMap& data, bool restoring, Opt<Vec2> landing) {
 
 void Adventure::travel(usize index, Opt<Vec2> landing, bool returning) {
     const auto& target = index < content.areas.size() ? content.areas[index] : gym;
+    if (index < content.areas.size() && scenario.commit_pending_chapter_advance(content, game.story)) {
+        const auto next = game.story.chapter.value_or(game.progress.chapter_index);
+        if (next < content.campaign.chapters.size()) {
+            game.set_chapter(next);
+            game.progress.active_scenario_id = content.campaign.chapters[next].id;
+        }
+    }
     if (map.current_node_id != target.area_id) {
         if (!map.can_travel(target.area_id) && !map.travel_to(gym.area_id)) return;
         if (!map.travel_to(target.area_id)) return;
@@ -320,14 +327,67 @@ void Adventure::field_step(u32 keys, f32 dt) {
         scenario.update(keys, dt);
         if (keys & HostInputCancel) pending_action.reset();
         const auto apply_party_change = [&](u32 change) {
-            if (change == 1) {
+            switch (static_cast<StoryPartyOp>(change)) {
+            case StoryPartyOp::JoinWoodsTrio:
                 join_woods_party(game);
-            } else if (change == 2) {
+                break;
+            case StoryPartyOp::RemoveRei:
                 remove_woods_rei(game);
-            } else if (change == 3) {
+                break;
+            case StoryPartyOp::RejoinRei:
                 rejoin_woods_rei(game);
-            } else if (change == 4) {
+                break;
+            case StoryPartyOp::HealParty:
                 heal_party(game);
+                break;
+            case StoryPartyOp::RemoveReiTeepo:
+                remove_story_member(game, "Rei");
+                remove_story_member(game, "Teepo");
+                break;
+            case StoryPartyOp::ResetToRyu:
+                set_story_party(game, {"ryu"});
+                break;
+            case StoryPartyOp::JoinNina:
+                join_story_member(game, "nina");
+                break;
+            case StoryPartyOp::RemoveNina:
+                remove_story_member(game, "Nina");
+                break;
+            case StoryPartyOp::JoinMomo:
+                join_story_member(game, "momo");
+                break;
+            case StoryPartyOp::RemoveMomo:
+                remove_story_member(game, "Momo");
+                break;
+            case StoryPartyOp::JoinPeco:
+                join_story_member(game, "peco");
+                break;
+            case StoryPartyOp::RemovePeco:
+                remove_story_member(game, "Peco");
+                break;
+            case StoryPartyOp::JoinGarr:
+                join_story_member(game, "garr");
+                break;
+            case StoryPartyOp::RemoveGarr:
+                remove_story_member(game, "Garr");
+                break;
+            case StoryPartyOp::PartyRyuNinaMomo:
+                set_story_party(game, {"ryu", "nina", "momo"});
+                break;
+            case StoryPartyOp::PartyRyuGarr:
+                set_story_party(game, {"ryu", "garr"});
+                break;
+            case StoryPartyOp::PartyRyuGarrNina:
+                set_story_party(game, {"ryu", "garr", "nina"});
+                break;
+            case StoryPartyOp::PartyRyuNinaRei:
+                set_story_party(game, {"ryu", "nina", "rei"});
+                break;
+            case StoryPartyOp::PartyRyuReiGarr:
+                set_story_party(game, {"ryu", "rei", "garr"});
+                break;
+            case StoryPartyOp::None:
+                break;
             }
         };
         if (const auto reward = scenario.take_reward_item()) {
@@ -335,7 +395,12 @@ void Adventure::field_step(u32 keys, f32 dt) {
             game.inventory.items[id] += 1;
             apply_caps_to_inventory(game.world, game.inventory);
         }
-        if (const auto change = scenario.take_party_change()) apply_party_change(*change);
+        if (const auto z = scenario.take_reward_zenny()) {
+            game.inventory.zenny = std::max<i64>(0, game.inventory.zenny + *z);
+            apply_caps_to_inventory(game.world, game.inventory);
+        }
+        if (const auto gene_idx = scenario.take_reward_gene()) (void)discover_gene(game, *gene_idx);
+        while (const auto change = scenario.take_party_change()) apply_party_change(*change);
         if (!scenario.active() && pending_gene) {
             finish_gene();
             return;
@@ -348,14 +413,15 @@ void Adventure::field_step(u32 keys, f32 dt) {
                 game.set_chapter(chapter);
                 game.progress.active_scenario_id = content.campaign.chapters[chapter].id;
             }
-            if (const auto change = scenario.take_party_change()) apply_party_change(*change);
+            while (const auto change = scenario.take_party_change()) apply_party_change(*change);
             if (warp->area < content.areas.size()) {
                 travel(warp->area, warp->position);
                 if (!scenario.active() && game.grid) {
                     scenario.set_hero_name(hero_name(game));
-                    (void)scenario.enter_woods(content, game.inventory.zenny, game.story, game.grid->area_id, {},
-                                               field.story.room.value_or(0));
-                    if (const auto change = scenario.take_party_change()) apply_party_change(*change);
+                    (void)scenario.enter_chapter(content, game.inventory.zenny, game.story, game.grid->area_id, {},
+                                                 field.story.room.value_or(0),
+                                                 static_cast<u32>(game.roster.active.size()));
+                    while (const auto change = scenario.take_party_change()) apply_party_change(*change);
                 }
             }
         }
@@ -406,11 +472,22 @@ void Adventure::field_step(u32 keys, f32 dt) {
         return;
     if (game.grid) {
         scenario.set_hero_name(hero_name(game));
-        if (scenario.enter_woods(content, game.inventory.zenny, game.story, game.grid->area_id, {},
-                                 field.story.room.value_or(0)))
+        if (scenario.enter_chapter(content, game.inventory.zenny, game.story, game.grid->area_id, {},
+                                   field.story.room.value_or(0), static_cast<u32>(game.roster.active.size())))
             return;
-        if (const auto change = scenario.take_party_change()) {
-            if (*change == 1) join_woods_party(game);
+        while (const auto change = scenario.take_party_change()) {
+            if (*change == std::to_underlying(StoryPartyOp::JoinWoodsTrio))
+                join_woods_party(game);
+            else if (*change == std::to_underlying(StoryPartyOp::RemoveReiTeepo)) {
+                remove_story_member(game, "Rei");
+                remove_story_member(game, "Teepo");
+            } else if (*change == std::to_underlying(StoryPartyOp::ResetToRyu)) {
+                set_story_party(game, {"ryu"});
+            } else if (*change == std::to_underlying(StoryPartyOp::RemoveNina)) {
+                remove_story_member(game, "Nina");
+            } else if (*change == std::to_underlying(StoryPartyOp::HealParty)) {
+                heal_party(game);
+            }
         }
     }
     if (game.clock.total_ticks % 10 == 0) (void)history.push_frame(game.clock.total_ticks, snapshot());
@@ -429,7 +506,8 @@ void Adventure::field_step(u32 keys, f32 dt) {
                              field.trigger_scene->step);
             }
         } else if (field.trigger_pos) {
-            scenario.enter_woods(content, game.inventory.zenny, game.story, game.area.area_id, field.trigger_pos);
+            scenario.enter_chapter(content, game.inventory.zenny, game.story, game.area.area_id, field.trigger_pos,
+                                   field.story.room.value_or(0), static_cast<u32>(game.roster.active.size()));
         } else {
             scenario.enter_mine(content, game.inventory.zenny, game.story, game.area.area_id,
                                 field.story.room.value_or(0), field.trigger_x);
@@ -475,9 +553,11 @@ void Adventure::field_step(u32 keys, f32 dt) {
                        field.return_to_previous);
                 if (!scenario.active() && game.grid) {
                     scenario.set_hero_name(hero_name(game));
-                    (void)scenario.enter_woods(content, game.inventory.zenny, game.story, game.grid->area_id, {},
-                                               field.story.room.value_or(0));
-                    if (const auto change = scenario.take_party_change(); change && *change == 1)
+                    (void)scenario.enter_chapter(content, game.inventory.zenny, game.story, game.grid->area_id, {},
+                                                 field.story.room.value_or(0),
+                                                 static_cast<u32>(game.roster.active.size()));
+                    if (const auto change = scenario.take_party_change();
+                        change && *change == std::to_underlying(StoryPartyOp::JoinWoodsTrio))
                         join_woods_party(game);
                 }
             }
@@ -523,9 +603,13 @@ void Adventure::update(u32 keys, f32 dt) {
         break;
     case Page::Battle:
         if (combat.update(game, keys, dt)) {
-            page = combat.defeated() ? Page::Title : Page::Field;
+            const bool allow_defeat = scripted_battle && scenario.defeat_continues();
+            page = (combat.defeated() && !allow_defeat) ? Page::Title : Page::Field;
             if (scripted_battle) {
-                if (combat.victory()) scenario.victory(game.story);
+                if (combat.victory())
+                    scenario.victory(game.story);
+                else if (allow_defeat)
+                    scenario.defeat(game.story);
                 scripted_battle = false;
             }
             if (heal_after_battle && !combat.defeated()) restore_party();

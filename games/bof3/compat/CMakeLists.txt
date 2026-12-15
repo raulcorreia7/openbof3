@@ -44,19 +44,38 @@ if(BOF3_COMPAT_DECOMP_DIR)
     read_match(probe_cell engine/state/mode/game_scenario_call.c "s8 func_801A7AD8")
     read_match(bunyan_plate_begin overlays/scenario/scena01/00/scenario_triggers.c "s32 Scene_BunyanPlateBegin")
     read_match(woods_cell overlays/scenario/scena01/00/scenario_triggers.c "s8 Scene_CheckWoodsCell")
+    read_match(manor_step overlays/scenario/scena02/00/scenario_triggers.c "s8 Scene_CheckManorStep")
+    read_match(scene_show_message overlays/scenario/shared/Scene_ShowMessage.inc.c "static s32 Scene_ShowMessage")
+    read_match(wyndia_exit overlays/scenario/scena03/00/scenario_triggers.c "static s8 Scene_CheckWyndiaExit")
+    read_match(wyndia_basement overlays/scenario/scena03/00/scenario_triggers.c "static s32 Scene_CheckBasementTrigger")
+    read_match(wyndia_genmel overlays/scenario/scena03/00/scenario_triggers.c "static s8 Scene_CheckGenmelExit")
+    read_match(wyndia_myrneg overlays/scenario/scena03/00/scenario_triggers.c "static s32 Scene_MountMyrnegBegin")
+    read_match(wyndia_eygnock overlays/scenario/scena03/00/scenario_triggers.c "static s8 Scene_EygnockRoadBegin")
+    read_match(wyndia_boumore_first overlays/scenario/scena03/00/scenario_triggers.c "static s8 Scene_MountBoumoreFirstBegin")
+    read_match(wyndia_step overlays/scenario/scena03/00/scenario_triggers.c "s8 Scene_CheckWyndiaStep")
+    read_match(wyndia_boumore_second overlays/scenario/scena03/00/scenario_triggers.c "static s8 Scene_MountBoumoreSecondBegin")
+    read_match(wyndia_arrive overlays/scenario/scena03/00/scenario_triggers.c "s8 Scene_CheckWyndiaArrive")
+    read_match(wyndia_prompt_burst overlays/scenario/scena03/00/scenario_triggers.c "void Scene_PromptBoumoreBurst")
+    read_match(wyndia_cell overlays/scenario/scena03/00/scenario_triggers.c "s8 Scene_CheckWyndiaCell")
     configure_file(mine.c.in mine.c @ONLY)
     configure_file(woods.c.in woods.c @ONLY)
-    add_library(bof3_native_mine STATIC "${CMAKE_CURRENT_BINARY_DIR}/mine.c" "${CMAKE_CURRENT_BINARY_DIR}/woods.c")
+    configure_file(manor_wyndia.c.in manor_wyndia.c @ONLY)
+    add_library(
+        bof3_native_mine STATIC
+        "${CMAKE_CURRENT_BINARY_DIR}/mine.c"
+        "${CMAKE_CURRENT_BINARY_DIR}/woods.c"
+        "${CMAKE_CURRENT_BINARY_DIR}/manor_wyndia.c"
+    )
     target_compile_features(bof3_native_mine PRIVATE c_std_11)
     set_target_properties(bof3_native_mine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     target_link_libraries(bof3_compat INTERFACE bof3_native_mine)
-    target_compile_definitions(bof3_compat INTERFACE BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1)
+    target_compile_definitions(bof3_compat INTERFACE BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1 BOF3_NATIVE_MANOR_WYNDIA=1)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(bof3_compat_test mine_test.cpp shop_test.cpp woods_test.cpp height_test.cpp battle_test.cpp
-                                    dragon_test.cpp progression_test.cpp emi_test.cpp input_test.cpp render_test.cpp
-                                    activities_test.cpp)
+    add_executable(bof3_compat_test mine_test.cpp shop_test.cpp woods_test.cpp manor_wyndia_test.cpp height_test.cpp
+                                    battle_test.cpp dragon_test.cpp progression_test.cpp emi_test.cpp input_test.cpp
+                                    render_test.cpp activities_test.cpp)
     if(BOF3_COMPAT_DECOMP_DIR)
         read_match(cell_blocked engine/area/collision/area_cell_blocked.c "u8 Area_CellIsBlocked")
         execute_process(
@@ -145,6 +164,7 @@ if(BUILD_TESTING)
     add_test(NAME bof3_compat_mine COMMAND bof3_compat_test)
     add_test(NAME bof3_compat_shop COMMAND bof3_compat_test shop)
     add_test(NAME bof3_compat_woods COMMAND bof3_compat_test woods)
+    add_test(NAME bof3_compat_manor_wyndia COMMAND bof3_compat_test manor_wyndia)
     add_test(NAME bof3_compat_height COMMAND bof3_compat_test height)
     add_test(NAME bof3_compat_battle COMMAND bof3_compat_test battle)
     add_test(NAME bof3_compat_dragon COMMAND bof3_compat_test dragon)

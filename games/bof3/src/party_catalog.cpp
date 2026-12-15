@@ -265,6 +265,84 @@ void heal_party(Session& game) {
     }
 }
 
+bool join_story_member(Session& game, StrView id) {
+    if (!game.prototypes) return false;
+    const auto* rec = game.prototypes->find("character", id);
+    if (!rec) return false;
+    const Str& target_name = member_name(*rec);
+    auto& registry = game.world.registry();
+    const auto matches = [&](entt::entity e) {
+        const auto* member = registry.try_get<MemberName>(e);
+        return member && member->name == target_name;
+    };
+    if (!std::ranges::any_of(game.roster.active, matches)) {
+        if (const auto it = std::ranges::find_if(game.roster.reserve, matches); it != game.roster.reserve.end()) {
+            const entt::entity member = *it;
+            game.roster.reserve.erase(it);
+            game.roster.active.push_back(member);
+        } else {
+            join(game, *rec, true);
+        }
+    }
+    for (const auto actor : game.roster.active) {
+        (void)registry.get_or_emplace<engine::sim::Transform>(actor, game.area.player_pos);
+        (void)registry.get_or_emplace<engine::sim::PrevTransform>(actor, game.area.player_pos);
+    }
+    return true;
+}
+
+bool remove_story_member(Session& game, StrView name, bool keep_reserve) {
+    auto& registry = game.world.registry();
+    auto& active = game.roster.active;
+    const auto it = std::ranges::find_if(active, [&](entt::entity e) {
+        const auto* member = registry.try_get<MemberName>(e);
+        return member && member->name == name;
+    });
+    if (it == active.end()) return false;
+    const entt::entity member = *it;
+    active.erase(it);
+    if (keep_reserve && !std::ranges::contains(game.roster.reserve, member)) game.roster.reserve.push_back(member);
+    const auto ryu = std::ranges::find_if(active, [&](entt::entity e) {
+        const auto* m = registry.try_get<MemberName>(e);
+        return m && m->name == "Ryu";
+    });
+    if (ryu != active.end() && ryu != active.begin()) std::ranges::rotate(active, ryu);
+    return true;
+}
+
+bool set_story_party(Session& game, std::initializer_list<StrView> ids) {
+    if (!game.prototypes || ids.size() == 0) return false;
+    auto& registry = game.world.registry();
+    std::vector<Str> wanted_names;
+    wanted_names.reserve(ids.size());
+    for (const StrView id : ids) {
+        if (!join_story_member(game, id)) continue;
+        if (const auto* rec = game.prototypes->find("character", id)) wanted_names.push_back(member_name(*rec));
+    }
+    if (wanted_names.empty()) return false;
+    std::vector<entt::entity> next_active;
+    next_active.reserve(wanted_names.size());
+    for (const auto& name : wanted_names) {
+        const auto it = std::ranges::find_if(game.roster.active, [&](entt::entity e) {
+            const auto* m = registry.try_get<MemberName>(e);
+            return m && m->name == name;
+        });
+        if (it != game.roster.active.end()) next_active.push_back(*it);
+    }
+    for (const entt::entity e : game.roster.active) {
+        if (!std::ranges::contains(next_active, e) && !std::ranges::contains(game.roster.reserve, e))
+            game.roster.reserve.push_back(e);
+    }
+    game.roster.active = std::move(next_active);
+    for (const auto actor : game.roster.active) {
+        const auto* m = registry.try_get<MemberName>(actor);
+        if (m && m->name == "Ryu") registry.remove<FieldAppearance>(actor);
+        (void)registry.get_or_emplace<engine::sim::Transform>(actor, game.area.player_pos);
+        (void)registry.get_or_emplace<engine::sim::PrevTransform>(actor, game.area.player_pos);
+    }
+    return true;
+}
+
 void unlock_party(Session& game) {
     if (!game.prototypes) return;
     unlock_genes(game, true);
