@@ -1,5 +1,8 @@
+#include <bof3/compat/emi.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
+#include <content/retail/area.hpp>
 #include <content/retail/emi.hpp>
+#include <content/retail/packed_sprite.hpp>
 #include <content/retail/registry.hpp>
 #include <content/retail/str.hpp>
 #include <foundation/host/files.hpp>
@@ -196,6 +199,185 @@ TEST_CASE("legacy_adapter_test: disc asset inventory") {
               << " archive_entries=" << archive_entries << '\n';
     for (const auto& [id, count] : totals) std::cout << id << '=' << count << '\n';
     if (output && *output) foundation::host::replace_file(output, manifest.view());
+}
+
+TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_validation") {
+    // 1. Missing and invalid files MUST fail cleanly without fabricating replacements.
+    {
+        DiscCueReader missing_disc;
+        const auto bad_open = missing_disc.open("/nonexistent/openbof3_missing_disc.cue");
+        CHECK_FALSE(bad_open.has_value());
+
+        // Corrupt CUE pointing to missing BIN
+        const auto tmp_dir = std::filesystem::temp_directory_path() / "openbof3_p06_negative";
+        std::filesystem::create_directories(tmp_dir);
+        const auto bad_cue = tmp_dir / "broken.cue";
+        foundation::host::replace_file(
+            bad_cue.string(), "FILE \"missing_track.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+        DiscCueReader broken_disc;
+        CHECK_FALSE(broken_disc.open(bad_cue.string()).has_value());
+
+        // C entrypoints must reject missing disc without fabricating data.
+        Str error;
+        std::vector<Str> media_names;
+        u32 movie_id = 0;
+        CHECK(engine_open_media(bad_cue.string().c_str(), &media_names, &error, &movie_id) == nullptr);
+        CHECK_FALSE(error.empty());
+        CHECK(media_names.empty());
+
+        std::vector<engine::sim::RenderImage> sprites;
+        error.clear();
+        CHECK_FALSE(engine_load_sprites(bad_cue.string().c_str(), &sprites, &error));
+        CHECK_FALSE(error.empty());
+        CHECK(sprites.empty());
+
+        std::vector<engine::sim::RenderImage> enemies;
+        error.clear();
+        CHECK_FALSE(engine_load_enemies(bad_cue.string().c_str(), &enemies, &error));
+        CHECK_FALSE(error.empty());
+        CHECK(enemies.empty());
+
+        std::filesystem::remove_all(tmp_dir);
+    }
+    {
+        // Truncated / malformed EMI archives and corrupt LZ77 payloads must throw without fabricating data.
+        const std::vector<byte> empty_bytes{};
+        CHECK_THROWS(content::retail::parse_emi(empty_bytes));
+        const std::vector<byte> bad_magic(64, byte{0xAB});
+        CHECK_THROWS(content::retail::parse_emi(bad_magic));
+        std::vector<byte> truncated_emi(2048, byte{0});
+        // Valid-looking count=999 exceeding 2048-byte header capacity.
+        truncated_emi[0] = byte{0xE7};
+        truncated_emi[1] = byte{0x03};
+        CHECK_THROWS(content::retail::parse_emi(truncated_emi));
+        // Truncated packed sprite and malformed area payloads must throw without fabricating data.
+        const std::vector<byte> bad_packed{byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0x80}};
+        CHECK_THROWS(content::retail::parse_packed_sprite(bad_packed));
+        CHECK_THROWS(content::retail::parse_area(bad_magic));
+    }
+
+    // 2. Real-disc consumer accounting across all 887 files (including all 171 scan-only files) + missing-entry check.
+    const char* source = std::getenv("BOF3_DISC");
+    if (!source || !*source) return;
+    DiscCueReader disc;
+    REQUIRE(disc.open(source).has_value());
+
+    // Requesting a non-existent archive inside a valid disc must return an error without fabricating an area.
+    engine::core::JobSystem jobs(2);
+    const auto cache_dir = std::filesystem::temp_directory_path() / "openbof3_p06_missing_entry";
+    std::filesystem::remove_all(cache_dir);
+    const auto missing_area = stream_and_cook_area_async(disc, "bin/world00/area999.emi", jobs, cache_dir.string());
+    CHECK_FALSE(missing_area.has_value());
+    std::filesystem::remove_all(cache_dir);
+
+    // Every one of the 887 files on disc maps to a known retail consumer family.
+    const auto files = disc.list_files();
+    REQUIRE(files.size() == 887u);
+    std::map<StrView, usize> consumers;
+    for (const auto& f : files) {
+        if (f.path.starts_with("bin/world"))
+            ++consumers["areas"];
+        else if (f.path.starts_with("bin/benemy/"))
+            ++consumers["benemy"];
+        else if (f.path.starts_with("bin/bgm/"))
+            ++consumers["bgm"];
+        else if (f.path.starts_with("bin/bmagic/"))
+            ++consumers["bmagic"];
+        else if (f.path.starts_with("bin/boss/"))
+            ++consumers["boss"];
+        else if (f.path.starts_with("bin/bplchar/"))
+            ++consumers["bplchar"];
+        else if (f.path.starts_with("bin/plchar/"))
+            ++consumers["plchar"];
+        else if (f.path.starts_with("bin/scenario/"))
+            ++consumers["scenario"];
+        else if (f.path.starts_with("bin/etc/"))
+            ++consumers["etc"];
+        else if (f.path.starts_with("bin/battle/"))
+            ++consumers["battle"];
+        else if (f.path.starts_with("bin/bmag_xa/") || f.path.starts_with("bin/sce_xa/") ||
+                 f.path.starts_with("logo/") || f.path == "system.cnf" || f.path == "slus_004.22")
+            ++consumers["boot_and_xa"];
+        else
+            ++consumers["unknown"];
+    }
+    CHECK(consumers["unknown"] == 0u);
+    CHECK(consumers["areas"] == 200u);
+    CHECK(consumers["benemy"] == 200u);
+    CHECK(consumers["bgm"] == 81u);
+    CHECK(consumers["bmagic"] == 144u);
+    CHECK(consumers["boss"] == 40u);
+    CHECK(consumers["bplchar"] == 121u);
+    CHECK(consumers["plchar"] == 38u);
+    CHECK(consumers["scenario"] == 25u);
+    CHECK(consumers["etc"] == 22u);
+    CHECK(consumers["battle"] == 9u);
+    CHECK(consumers["boot_and_xa"] == 7u);
+
+    // Verify all 13 non-benemy/bmagic/plp scan-only files decode cleanly and have known retail consumers.
+    constexpr std::array<StrView, 13> kNamedScanOnly{
+        "bin/battle/batl_dra.emi",   "bin/battle/batl_ovr.emi",   "bin/battle/batl_re2.emi",
+        "bin/bplchar/bpld349.emi",   "bin/bplchar/bplu349.emi",   "bin/etc/endkanji.emi",
+        "bin/etc/mtest.emi",         "bin/etc/rtest.emi",         "bin/scenario/sce10eff.emi",
+        "bin/scenario/sce15ef0.emi", "bin/scenario/sce15ef1.emi", "bin/scenario/sce15ef2.emi",
+        "bin/scenario/sce15ef3.emi",
+    };
+    for (const StrView path : kNamedScanOnly) {
+        CAPTURE(path);
+        const auto bytes = disc.read_file(path);
+        REQUIRE(bytes.has_value());
+        CHECK_FALSE(content::retail::parse_emi(*bytes).entries.empty());
+    }
+
+    // Verify every row of EMI_PartyFindArchive's 19-row table maps to existing pl/plp/bpld/bplu archives on disc.
+    const auto hex_char = [](u8 id) -> char { return id < 10u ? static_cast<char>('0' + id) : 'a'; };
+    for (usize row = 0; row < bof3::compat::kPartyArchiveMembers.size(); ++row) {
+        const auto& trio = bof3::compat::kPartyArchiveMembers[row];
+        CHECK(bof3::compat::find_party_archive(trio[0], trio[1], trio[2]) == row);
+        Str suffix;
+        suffix.push_back(hex_char(trio[0]));
+        suffix.push_back(hex_char(trio[1]));
+        suffix.push_back(hex_char(trio[2]));
+        CHECK(disc.find_file("bin/plchar/pl" + suffix + ".emi").has_value());
+        CHECK(disc.find_file("bin/plchar/plp" + suffix + ".emi").has_value());
+        CHECK(disc.find_file("bin/bplchar/bpld" + suffix + ".emi").has_value());
+        CHECK(disc.find_file("bin/bplchar/bplu" + suffix + ".emi").has_value());
+    }
+
+    // 3. Media catalog open -> reject 0 and out-of-range ids -> select valid track (1-based) -> clean close/release.
+    Str media_err;
+    std::vector<Str> catalog_names;
+    u32 movie_id = 0;
+    void* catalog = engine_open_media(source, &catalog_names, &media_err, &movie_id);
+    REQUIRE(catalog != nullptr);
+    CHECK(media_err.empty());
+    CHECK_FALSE(catalog_names.empty());
+    CHECK(movie_id > 0u);
+
+    engine::client::AudioClip clip;
+    std::vector<engine::sim::RenderImage> frames;
+    f32 fps = 0.0f;
+    bool loop = false;
+    media_err.clear();
+    CHECK_FALSE(engine_select_media(catalog, 0u, &clip, &frames, &fps, &loop, &media_err));
+    CHECK_FALSE(media_err.empty());
+    CHECK(clip.pcm_interleaved.empty());
+
+    media_err.clear();
+    CHECK(engine_select_media(catalog, 1u, &clip, &frames, &fps, &loop, &media_err));
+    CHECK_FALSE(clip.pcm_interleaved.empty());
+
+    // Out-of-range media index must fail cleanly without fabricating clips or frames.
+    clip = {};
+    frames.clear();
+    media_err.clear();
+    CHECK_FALSE(engine_select_media(catalog, static_cast<u32>(catalog_names.size() + 50u), &clip, &frames, &fps, &loop,
+                                    &media_err));
+    CHECK_FALSE(media_err.empty());
+    CHECK(clip.pcm_interleaved.empty());
+    CHECK(frames.empty());
+
+    engine_close_media(catalog);
 }
 
 } // namespace

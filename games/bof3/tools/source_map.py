@@ -447,6 +447,25 @@ record_ports(
         "Menu_UpdateSkillInk": "Skill Ink recording and Skill Notes transfer/inoculation across party members",
     },
 )
+record_ports(
+    EXE,
+    "compat/include/bof3/compat/emi.hpp",
+    "compat/emi_test.cpp",
+    {
+        "EMI_PartyFindArchive": "19-row party trio archive selector table (D_80181B34), verified against native decomp",
+        "EMI_ArchiveLoadFamily": "EMI family table lookup and archive dispatch (plchar/plp/bpld/bplu), verified against native decomp",
+        "EMI_PartyLoadCode": "Party personal-action code archive dispatch (plp), verified against native decomp",
+        "EMI_PartyLoad": "Party field sprite archive dispatch (pl), verified against native decomp",
+    },
+)
+record_ports(
+    EXE,
+    "legacy/src/streams.hpp",
+    "legacy/tests/legacy_adapter_test.cpp",
+    {
+        "EMI_ReadToc": "EMI archive TOC parsing, 887-file disc inventory, 171 scan-only consumer mapping, and negative error handling",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

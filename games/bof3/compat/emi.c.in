@@ -1,0 +1,86 @@
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef uint8_t u8;
+typedef int8_t s8;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef uint32_t u32;
+typedef int32_t s32;
+
+#define GAME_NONE 0xFFu
+#define EMI_LOADED_INDEX_MASK 0x7Fu
+#define EMI_LOADED_PL 0x80u
+#define EMI_FAMILY_PL 0u
+#define EMI_FAMILY_BPLD 1u
+#define EMI_FAMILY_BPLU 2u
+#define EMI_FAMILY_PLP 3u
+#define EMI_SLOT_BPLD 475u
+#define EMI_SLOT_BPLU (475u + 19u)
+#define EMI_SLOT_PL 618u
+#define EMI_SLOT_PLP (618u + 19u)
+#define FAKE_REG(type, name, reg) type name
+
+typedef struct {
+    u8 emi_loaded_character_index;
+} SaveData;
+
+typedef struct {
+    struct {
+        u8 bytes[8];
+    } cells;
+} ScratchPad;
+
+static SaveData g_SaveData;
+static ScratchPad g_ScratchPad;
+static u32 g_LastLoadedEmi;
+static u8 g_LoadTriggered;
+static u8 g_NotFoundTriggered;
+
+static const u8 D_80181B34[20][3] = {
+    {0, 1, 2},   {0, 1, 5},  {0, 1, 6},  {0, 2, 5},  {0, 2, 6},  {0, 3, 4},  {0, 5, 6},
+    {2, 4, 7},   {2, 5, 7},  {2, 6, 7},  {2, 7, 8},  {2, 7, 10}, {3, 4, 9},  {4, 5, 7},
+    {4, 6, 7},   {4, 7, 8},  {5, 6, 7},  {5, 7, 8},  {6, 7, 8},  {0, 0, 0},
+};
+
+static void SYS_ShowFileNotFound(void) {
+    g_NotFoundTriggered = 1u;
+}
+
+static void EMI_ArchiveLoad(u32 emi_id) {
+    g_LastLoadedEmi = emi_id;
+    g_LoadTriggered = 1u;
+}
+
+static void EMI_ArchiveLoadFamily(u8 index, u8 family);
+
+#define MATCH
+
+@party_find_archive@
+
+#undef MATCH
+#define MATCH static
+
+@archive_load_family@
+
+@party_load_code@
+
+@party_load@
+
+u8 bof3_native_find_party_archive(u8 member_a, u8 member_b, u8 member_c, u8 loaded_index, u8* out_not_found) {
+    g_SaveData.emi_loaded_character_index = loaded_index;
+    g_NotFoundTriggered = 0u;
+    u8 res = EMI_PartyFindArchive(member_a, member_b, member_c);
+    if (out_not_found) *out_not_found = g_NotFoundTriggered;
+    return res;
+}
+
+u8 bof3_native_archive_load_family(u8 index, u8 family, u8 loaded_index, u32* out_slot_id, u8* out_next_loaded) {
+    g_SaveData.emi_loaded_character_index = loaded_index;
+    g_LastLoadedEmi = 0u;
+    g_LoadTriggered = 0u;
+    EMI_ArchiveLoadFamily(index, family);
+    if (out_slot_id) *out_slot_id = g_LastLoadedEmi;
+    if (out_next_loaded) *out_next_loaded = g_SaveData.emi_loaded_character_index;
+    return g_LoadTriggered;
+}
