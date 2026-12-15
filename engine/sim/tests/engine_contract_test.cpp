@@ -1,5 +1,6 @@
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/luau_host.hpp>
+#include <engine/sim/rewind.hpp>
 
 #include <cmath>
 #include <cstring>
@@ -401,6 +402,38 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
 
     std::error_code ec;
     std::filesystem::remove_all(*tmp_dir, ec);
+}
+
+TEST_CASE("engine_contract: rewind_buffer_exact_memory_accounting") {
+    constexpr usize kMaxBytes = 4096u;
+    constexpr usize kFrameRawBytes = 16u * 1024u;
+    RewindBuffer rewind{kMaxBytes};
+
+    std::vector<byte> raw(kFrameRawBytes, byte{0});
+    for (u64 tick = 1; tick <= 100; ++tick) {
+        // Highly compressible payload: LZ4 compresses 16 KiB down to ~100 bytes,
+        // exposing any capacity leak from LZ4_compressBound() (~16.4 KiB per frame).
+        std::fill(raw.begin(), raw.end(), static_cast<byte>(tick & 0xFFu));
+        raw[0] = static_cast<byte>((tick >> 8u) & 0xFFu);
+        raw[kFrameRawBytes - 1u] = static_cast<byte>(tick & 0x7Fu);
+
+        REQUIRE(rewind.push_frame(tick, ByteSpan{raw}));
+        CHECK(rewind.compressed_bytes() <= kMaxBytes);
+        CHECK(rewind.allocated_bytes() == rewind.compressed_bytes());
+        CHECK(rewind.allocated_bytes() <= kMaxBytes);
+    }
+
+    CHECK(rewind.frame_count() > 1u);
+    std::vector<byte> restored;
+    u64 restored_tick = 0;
+    REQUIRE(rewind.step_back(restored, &restored_tick));
+    CHECK(restored_tick == 100u);
+    CHECK(restored == raw);
+
+    rewind.clear();
+    CHECK(rewind.frame_count() == 0u);
+    CHECK(rewind.compressed_bytes() == 0u);
+    CHECK(rewind.allocated_bytes() == 0u);
 }
 
 } // namespace

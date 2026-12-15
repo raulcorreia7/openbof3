@@ -31,6 +31,7 @@ public:
     void clear() noexcept;
 
     [[nodiscard]] usize compressed_bytes() const noexcept { return compressed_bytes_; }
+    [[nodiscard]] usize allocated_bytes() const noexcept;
     [[nodiscard]] usize raw_bytes_total() const noexcept { return raw_bytes_total_; }
     [[nodiscard]] usize max_bytes() const noexcept { return max_bytes_; }
     [[nodiscard]] usize frame_count() const noexcept { return frames_.size(); }
@@ -46,6 +47,7 @@ private:
     void evict_to_fit(usize incoming_bytes) noexcept;
 
     std::deque<FrameEntry> frames_;
+    std::vector<byte> scratch_;
     usize max_bytes_ = 0;
     usize compressed_bytes_ = 0;
     usize raw_bytes_total_ = 0;
