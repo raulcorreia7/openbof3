@@ -16,9 +16,10 @@ target_sources(bof3_legacy PUBLIC
 		include/bof3/legacy/retail_tables.hpp
 		include/bof3/legacy/script_lowerer.hpp
 )
+# The adapter produces AudioClip data and synth callbacks. Only playback tests need the client runtime.
+target_include_directories(bof3_legacy PUBLIC "$<TARGET_PROPERTY:engine::client,HEADER_DIRS>")
 target_link_libraries(bof3_legacy
 	PUBLIC
-		openbof3::sdk_client
 		engine::core
 		bof3::slice
 	PRIVATE
@@ -31,6 +32,7 @@ if(BUILD_TESTING)
 	add_executable(games_bof3_legacy_tests)
 	target_link_libraries(games_bof3_legacy_tests PRIVATE
 		bof3::legacy
+		openbof3::sdk_client
 		openbof3::sdk_content_retail
 		openbof3::test_main
 		openbof3::warnings
