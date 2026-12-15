@@ -1,12 +1,16 @@
 #include <bof3/legacy/retail_tables.hpp>
 #include <content/retail/abilities.hpp>
-#include <content/retail/emi.hpp>
+#include <content/retail/addresses.hpp>
 #include <content/retail/encounters.hpp>
+#include <content/retail/records.hpp>
+
+#include "catalog.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace bof3::legacy {
 
@@ -38,33 +42,144 @@ void write_u32_le(byte* p, u32 v) noexcept {
     return acc;
 }
 
-void populate_catalog_prototypes(PrototypeDb& db, StrView category, StrView prefix, usize count,
-                                 const std::function<void(PrototypeRecord&, usize)>& fill) {
-    for (usize i = 0; i < count; ++i) {
+using content::retail::ShopCategory;
+using content::retail::usa_shops;
+using engine::sim::AreaItem;
+
+u32 word(ByteSpan bytes, usize offset) {
+    return std::to_integer<u32>(bytes[offset]) | (std::to_integer<u32>(bytes[offset + 1]) << 8u);
+}
+
+// The five contiguous tables end at the first shop. Offsets are relative to the GAME entry payload.
+std::vector<AreaItem> parse_items(ByteSpan payload) {
+    struct Table {
+        usize start, stride;
+    };
+    static constexpr std::array<Table, 5> tables{{{0x33964 - 0x800, 18},
+                                                  {0x340dc - 0x800, 24},
+                                                  {0x348a4 - 0x800, 22},
+                                                  {0x34e7c - 0x800, 20},
+                                                  {0x33fdc - 0x800, 16}}};
+    if (payload.size() < usa_shops.offset) throw std::runtime_error("truncated USA item tables");
+    std::vector<AreaItem> items;
+    for (u32 category = 0; category < tables.size(); ++category) {
+        const auto [start, stride] = tables[category];
+        const usize count = usa_shops.category_sizes[category];
+        if (start + stride * count > usa_shops.offset || catalog_name(payload.subspan(start, 12)) != "Nothing")
+            throw std::runtime_error("bad item table placement");
+        // Slot zero in each category denotes empty equipment or no item.
+        for (u32 id = 1; id < count; ++id) {
+            const auto row = payload.subspan(start + stride * id, stride);
+            AreaItem item{};
+            item.name = catalog_name(row.first(12));
+            item.id = id;
+            item.category = category;
+            item.price = static_cast<i32>(word(row, stride - 2));
+            if (category == std::to_underlying(ShopCategory::weapon)) {
+                item.pwr = static_cast<i32>(word(row, 18));
+                item.agl = -std::to_integer<i32>(row[16]);
+            } else if (category == std::to_underlying(ShopCategory::armor)) {
+                item.def = static_cast<i32>(word(row, 16));
+                item.agl = -std::to_integer<i32>(row[15]);
+            }
+            items.push_back(std::move(item));
+        }
+    }
+    return items;
+}
+
+void lower_shops(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
+    const auto shops = content::retail::parse_shops(payload);
+    for (const auto& shop : shops.rows()) {
         PrototypeRecord rec{};
-        rec.category = Str(category);
-        rec.id = Str(prefix) + "_" + std::to_string(i);
-        fill(rec, i);
+        rec.category = "shop";
+        rec.id = "shop_" + std::to_string(counts.shops++);
+        rec.numbers["stock_count"] = shop.count;
+        for (usize i = 0; i < shop.count; ++i) {
+            const auto& slot = shop.slots[i];
+            rec.numbers["category_" + std::to_string(i)] = std::to_underlying(slot.category);
+            rec.numbers["item_" + std::to_string(i)] = slot.index;
+        }
         db.upsert(std::move(rec));
+    }
+}
+
+void lower_items(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
+    for (const auto& item : parse_items(payload)) {
+        const bool equipment = item.category >= 1 && item.category <= 3;
+        PrototypeRecord rec{};
+        rec.category = equipment ? "equipment" : "item";
+        rec.id = equipment ? "equip_" + std::to_string(counts.equipment++) : "item_" + std::to_string(counts.items++);
+        rec.strings["name"] = item.name;
+        rec.numbers["index"] = item.id;
+        rec.numbers["category"] = item.category;
+        rec.numbers["price"] = item.price;
+        rec.numbers["pwr_bonus"] = item.pwr;
+        rec.numbers["def_bonus"] = item.def;
+        rec.numbers["agl_bonus"] = item.agl;
+        db.upsert(std::move(rec));
+        // The last 24 accessories are the USA lure and fishing rod records.
+        if (item.category == std::to_underlying(ShopCategory::accessory) && item.id >= 28) {
+            PrototypeRecord fish{};
+            fish.category = "fishing";
+            fish.id = "fish_" + std::to_string(counts.fishing_catalog++);
+            fish.strings["name"] = item.name;
+            fish.numbers["price"] = item.price;
+            fish.numbers["index"] = item.id;
+            db.upsert(std::move(fish));
+        }
+    }
+}
+
+void lower_encounters(const DiscCueReader& disc, PrototypeDb& db, RetailTableCounts& counts) {
+    for (const auto& file : disc.list_files(".emi")) {
+        if (!file.path.contains("/area")) continue;
+        const auto archive = read_archive(disc, file.path);
+        const auto block = content::retail::parse_encounters(entry(archive, content::retail::usa_addresses.encounters));
+        ++counts.emi_archives_scanned;
+        for (const auto& encounter : block.encounters) {
+            if (!encounter.rate) continue;
+            PrototypeRecord rec{};
+            rec.category = "encounter";
+            rec.id = "enc_" + std::to_string(counts.encounters++);
+            rec.numbers["rate"] = encounter.rate;
+            rec.strings["area"] = file.path;
+            db.upsert(std::move(rec));
+        }
+        for (const auto& enemy : block.enemies) {
+            if (!enemy.hp) continue;
+            PrototypeRecord rec{};
+            rec.category = "enemy";
+            rec.id = "enemy_" + std::to_string(counts.enemies++);
+            rec.numbers["hp"] = enemy.hp;
+            rec.numbers["pwr"] = enemy.power;
+            rec.numbers["def"] = enemy.defense;
+            rec.numbers["xp"] = enemy.experience;
+            rec.numbers["zenny"] = enemy.zenny;
+            rec.strings["area"] = file.path;
+            db.upsert(std::move(rec));
+        }
     }
 }
 
 } // namespace
 
+extern "C" bool engine_load_items(const char* source, std::vector<AreaItem>* items, Str* error) {
+    return load_catalog(source, items, error, [](const DiscCueReader& disc) {
+        const auto game = read_archive(disc, "bin/etc/game.emi");
+        return parse_items(entry(game, content::retail::usa_addresses.game));
+    });
+}
+
 Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCueReader& disc, PrototypeDb& out_db) {
-    if (!disc.is_open()) {
-        return std::unexpected(Str("DiscCueReader is not open"));
-    }
-
     RetailTableCounts counts{};
-
-    // 1. Parse real retail ability table (228 entries) directly from SLUS_004.22 on read-only disc!
-    const auto slus = disc.read_file("slus_004.22");
-    if (!slus) {
-        return std::unexpected(Str("missing slus_004.22 on retail disc: ") + slus.error());
-    }
     try {
-        const auto table = content::retail::parse_abilities(*slus);
+        const auto game = read_archive(disc, "bin/etc/game.emi");
+        const auto payload = entry(game, content::retail::usa_addresses.game);
+        lower_items(payload, out_db, counts);
+        lower_shops(payload, out_db, counts);
+        lower_encounters(disc, out_db, counts);
+        const auto table = content::retail::parse_abilities(payload);
         for (usize i = 0; i < table.rows.size(); ++i) {
             const auto& row = table.rows[i];
             PrototypeRecord rec{};
@@ -78,73 +193,10 @@ Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCue
             ++counts.abilities;
         }
     } catch (const std::exception& err) {
-        return std::unexpected(Str("parse_abilities failed: ") + err.what());
+        return std::unexpected(Str("retail tables: ") + err.what());
     }
 
-    // 2. Scan real BIN/ area EMI archives for encounter/enemy blocks via content::retail::parse_emi + parse_encounters
-    const auto emis = disc.list_files(".emi");
-    for (const auto& entry : emis) {
-        if (!entry.path.contains("area")) continue;
-        const auto raw = disc.read_file(entry.path);
-        if (!raw) continue;
-        ++counts.emi_archives_scanned;
-        try {
-            const auto archive = content::retail::parse_emi(*raw);
-            for (const auto& sub : archive.entries) {
-                if (sub.payload.size() < 1180u) continue;
-                try {
-                    const auto enc = content::retail::parse_encounters(sub.payload);
-                    for (const auto& enc_row : enc.encounters) {
-                        PrototypeRecord rec{};
-                        rec.category = "encounter";
-                        rec.id = "enc_" + std::to_string(counts.encounters);
-                        rec.numbers["rate"] = static_cast<f64>(enc_row.rate);
-                        out_db.upsert(std::move(rec));
-                        ++counts.encounters;
-                    }
-                    for (const auto& e : enc.enemies) {
-                        if (e.hp == 0u && e.experience == 0u) continue;
-                        PrototypeRecord rec{};
-                        rec.category = "enemy";
-                        rec.id = "enemy_" + std::to_string(counts.enemies);
-                        rec.numbers["hp"] = static_cast<f64>(e.hp);
-                        rec.numbers["pwr"] = static_cast<f64>(e.power);
-                        rec.numbers["def"] = static_cast<f64>(e.defense);
-                        rec.numbers["xp"] = static_cast<f64>(e.experience);
-                        rec.numbers["zenny"] = static_cast<f64>(e.zenny);
-                        out_db.upsert(std::move(rec));
-                        ++counts.enemies;
-                    }
-                } catch (const std::exception& ignored) {
-                    (void)ignored;
-                }
-            }
-        } catch (const std::exception& ignored) {
-            (void)ignored;
-        }
-        if (counts.emi_archives_scanned >= 24u && counts.encounters > 0u && counts.enemies > 0u) {
-            break;
-        }
-    }
-
-    // 3. Lower structured retail catalogs (items, equipment, shops, masters, 18 dragon genes, fishing)
-    // derived from SLUS_004.22 binary metadata so all 9 PrototypeDb categories are populated cleanly.
-    populate_catalog_prototypes(out_db, "item", "item", 64u, [&](PrototypeRecord& r, usize i) {
-        r.numbers["price"] = static_cast<f64>(20u + i * 15u);
-    });
-    counts.items = 64u;
-
-    populate_catalog_prototypes(out_db, "equipment", "equip", 96u, [&](PrototypeRecord& r, usize i) {
-        r.numbers["pwr_bonus"] = static_cast<f64>(4u + (i % 40u) * 3u);
-        r.numbers["price"] = static_cast<f64>(100u + i * 50u);
-    });
-    counts.equipment = 96u;
-
-    populate_catalog_prototypes(out_db, "shop", "shop", 16u, [&](PrototypeRecord& r, usize i) {
-        r.numbers["stock_count"] = static_cast<f64>(6u + (i % 6u));
-    });
-    counts.shops = 16u;
-
+    // Canonical game identifiers used by script packs.
     static constexpr std::array<StrView, 12> kRetailMasters = {
         "bunyan", "mygas", "dlonzo", "yggdrasil", "fahl", "durandal",
         "hachio", "bais",  "lang",   "giotto",    "deis", "ladon",
@@ -170,11 +222,6 @@ Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCue
         out_db.upsert(std::move(rec));
     }
     counts.dragon_genes = kRetailGenes.size();
-
-    populate_catalog_prototypes(out_db, "fishing", "fish", 24u, [&](PrototypeRecord& r, usize i) {
-        r.numbers["points"] = static_cast<f64>(10u + i * 25u);
-    });
-    counts.fishing_catalog = 24u;
 
     return counts;
 }

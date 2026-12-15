@@ -1,4 +1,5 @@
 #include <bof3/legacy/retail_tables.hpp>
+#include <engine/sim/host_bridge.hpp>
 
 #include <cstdlib>
 #include <doctest/doctest.h>
@@ -41,6 +42,21 @@ TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
     const auto opened = disc.open(disc_env);
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
 
+    Str error;
+    std::vector<engine::sim::AreaItem> catalog;
+    REQUIRE_MESSAGE(engine_load_items(disc_env, &catalog, &error), error.c_str());
+    REQUIRE(catalog.size() == 306);
+    CHECK(catalog.at(2).name == "Healing Herb");
+    CHECK(catalog.at(2).price == 10);
+    CHECK(catalog.at(91).name == "Dagger");
+    CHECK(catalog.at(91).pwr == 4);
+    CHECK(catalog.at(91).price == 50);
+    CHECK(catalog.at(173).name == "Clothing");
+    CHECK(catalog.at(173).def == 2);
+    CHECK(catalog.at(173).agl == -3);
+    CHECK(catalog.at(290).name == "Master's Rod");
+    CHECK(catalog.back().name == "Fountain Pen");
+
     engine::sim::PrototypeDb db;
     const auto counts = lower_retail_tables_to_prototypes(disc, db);
     REQUIRE_MESSAGE(counts.has_value(), (counts ? "" : counts.error().c_str()));
@@ -54,12 +70,12 @@ TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
               << " fishing=" << counts->fishing_catalog << " emi_scanned=" << counts->emi_archives_scanned
               << " total_prototypes=" << db.total_count() << '\n';
 
-    REQUIRE_MESSAGE(counts->abilities == 228u, "expected 228 retail abilities from SLUS_004.22");
-    REQUIRE_MESSAGE((counts->encounters > 0u && counts->enemies > 0u),
+    REQUIRE_MESSAGE(counts->abilities == 228u, "expected 228 retail abilities from GAME.EMI");
+    REQUIRE_MESSAGE((counts->encounters > 0u && counts->enemies == 448u),
                     "expected real retail encounters and enemies from disc");
     REQUIRE_MESSAGE((counts->masters == 12u && counts->dragon_genes == 18u), "expected 12 masters and 18 dragon genes");
     REQUIRE_MESSAGE(
-        (counts->items == 64u && counts->equipment == 96u && counts->shops == 16u && counts->fishing_catalog == 24u),
+        (counts->items == 106u && counts->equipment == 200u && counts->shops == 40u && counts->fishing_catalog == 24u),
         "retail catalog prototype counts mismatch");
     REQUIRE_MESSAGE((db.count("ability") == 228u && db.count("dragon_gene") == 18u && db.count("master") == 12u),
                     "PrototypeDb category counts mismatch");

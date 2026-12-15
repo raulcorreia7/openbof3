@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <future>
@@ -97,18 +96,15 @@ void walk_iso_directory(std::ifstream& in, u32 dir_lba, u32 dir_size, const Str&
 void spu_synth_render(void* userdata, float* out_interleaved, uint32_t frames, uint32_t channels,
                       uint32_t sample_rate) {
     auto* st = static_cast<SpuSynthState*>(userdata);
-    if (!st || !out_interleaved || frames == 0 || channels == 0 || sample_rate == 0) return;
-    constexpr f64 kTwoPi = 6.28318530717958647692;
-    const f64 step = kTwoPi * st->freq_hz / static_cast<f64>(sample_rate);
-    for (u32 f = 0; f < frames; ++f) {
-        const f32 sample = static_cast<f32>(std::sin(st->phase)) * st->gain;
-        st->phase += step;
-        if (st->phase >= kTwoPi) st->phase -= kTwoPi;
-        for (u32 c = 0; c < channels; ++c) {
-            out_interleaved[f * channels + c] = sample;
-        }
-    }
-    st->rendered_frames += frames;
+    if (!st || !st->clip || !out_interleaved || channels == 0) return;
+    const auto& clip = *st->clip;
+    if (clip.channels != channels || clip.sample_rate != sample_rate) return;
+    const usize available = clip.pcm_interleaved.size() / channels;
+    if (st->rendered_frames >= available) return;
+    const usize count = std::min<usize>(frames, available - st->rendered_frames);
+    const auto* src = clip.pcm_interleaved.data() + st->rendered_frames * channels;
+    for (usize i = 0; i < count * channels; ++i) out_interleaved[i] = src[i] * st->gain;
+    st->rendered_frames += count;
 }
 
 } // namespace

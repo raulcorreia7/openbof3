@@ -72,9 +72,9 @@ struct CookedAreaSummary {
 };
 
 struct SpuSynthState {
-    f64 phase = 0.0;
-    f64 freq_hz = 220.0;
-    f32 gain = 0.25f;
+    // The producer retains the decoded SPU clip until the callback has stopped.
+    const engine::client::AudioClip* clip = nullptr;
+    f32 gain = 1.0f;
     u64 rendered_frames = 0;
 };
 
@@ -90,4 +90,21 @@ void register_retail_format_adapters(engine::core::FormatAdapterRegistry& regist
 // Builds an AudioSynthNode C-ABI custom synth hook for SPU ADPCM/voice playback.
 [[nodiscard]] AudioSynthNode make_spu_synth_node(SpuSynthState* state) noexcept;
 
+// Decode the score and effect bank to immutable 48 kHz stereo clips. Slot zero is the looping score.
+extern "C" bool engine_load_audio(const char* source, std::vector<engine::client::AudioClip>* clips, Str* error);
+
 } // namespace bof3::legacy
+
+namespace engine::sim {
+struct AreaGridPayload;
+struct AreaItem;
+struct RenderImage;
+} // namespace engine::sim
+
+// Load the entire catalog transactionally so failed reads leave the previous scene intact.
+extern "C" bool engine_load_areas(const char* source, std::vector<engine::sim::AreaGridPayload>* areas,
+                                  engine::core::Str* error);
+extern "C" bool engine_load_sprites(const char* source, std::vector<engine::sim::RenderImage>* sprites,
+                                    engine::core::Str* error);
+extern "C" bool engine_load_items(const char* source, std::vector<engine::sim::AreaItem>* items,
+                                  engine::core::Str* error);

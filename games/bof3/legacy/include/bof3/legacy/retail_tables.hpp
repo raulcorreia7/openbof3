@@ -35,8 +35,7 @@ struct Ps1MemoryCardImport {
     std::vector<std::pair<u64, i64>> inventory_items;
 };
 
-// Bulk-enumerates retail tables from read-only BOF3_DISC (SLUS_004.22 + BIN/ EMI archives)
-// into OpenBOF3 PrototypeDb records across all 9 categories.
+// Load GAME and AREA tables from the supplied disc plus canonical master and gene identifiers.
 [[nodiscard]] Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCueReader& disc,
                                                                                  engine::sim::PrototypeDb& out_db);
 

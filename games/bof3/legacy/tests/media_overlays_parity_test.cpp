@@ -2,7 +2,9 @@
 #include <content/retail/emi.hpp>
 #include <engine/client/audio.hpp>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <iostream>
@@ -14,7 +16,8 @@ namespace {
 using namespace bof3::legacy;
 
 TEST_CASE("media_overlays_parity_test: test_spu_synth_node_zero_xrun") {
-    SpuSynthState spu;
+    const engine::client::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.25f)};
+    SpuSynthState spu{&clip};
     const AudioSynthNode node = make_spu_synth_node(&spu);
     engine::client::AudioEngine audio(48000u, 2u, 32u, 512u);
     REQUIRE_MESSAGE(audio.attach_synth_node(node), "failed to attach SPU AudioSynthNode");
@@ -33,6 +36,24 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
     DiscCueReader disc;
     const auto opened = disc.open(disc_env);
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
+
+    std::vector<engine::client::AudioClip> clips;
+    Str error;
+    REQUIRE_MESSAGE(engine_load_audio(disc_env, &clips, &error), error);
+    REQUIRE(clips.size() == 5);
+    REQUIRE(clips.front().pcm_interleaved.size() > 55 * 48000 * 2);
+    for (const auto& clip : clips) {
+        CHECK(clip.sample_rate == 48000);
+        CHECK(clip.channels == 2);
+        CHECK(std::ranges::any_of(clip.pcm_interleaved, [](f32 value) { return std::abs(value) > 0.01f; }));
+    }
+    SpuSynthState spu{&clips.front()};
+    engine::client::AudioEngine audio;
+    REQUIRE(audio.attach_synth_node(make_spu_synth_node(&spu)));
+    std::vector<f32> mixed(4096 * 2);
+    audio.render_audio_frames(mixed.data(), 4096, 2);
+    CHECK(audio.audible_frames() > 3000);
+    CHECK(audio.xrun_count() == 0);
 
     const auto all_files = disc.list_files("");
     usize xa_files = 0;

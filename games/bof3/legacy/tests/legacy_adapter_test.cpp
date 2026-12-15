@@ -23,7 +23,8 @@ TEST_CASE("legacy_adapter_test: test_adapter_registration_and_spu_hook") {
     }
 
     // Verify SPU AudioSynthNode hook integrates cleanly with AudioEngine
-    SpuSynthState spu{};
+    const engine::client::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.5f)};
+    SpuSynthState spu{&clip, 0.5f};
     const AudioSynthNode node = make_spu_synth_node(&spu);
     engine::client::AudioEngine audio(48000, 2, 16, 512);
     REQUIRE_MESSAGE(audio.attach_synth_node(node), "attach_synth_node failed");
@@ -34,6 +35,9 @@ TEST_CASE("legacy_adapter_test: test_adapter_registration_and_spu_hook") {
     f32 peak = 0.0f;
     for (f32 s : out) peak = std::max(peak, std::abs(s));
     REQUIRE_MESSAGE(peak > 0.05f, "SPU synth hook produced silence");
+    CHECK(peak == 0.25f);
+    audio.render_audio_frames(out.data(), 512, 2);
+    CHECK(audio.audible_frames() == 512);
 }
 
 TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {

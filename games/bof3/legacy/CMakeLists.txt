@@ -1,5 +1,8 @@
 add_library(bof3_legacy SHARED
 	src/retail_adapter.cpp
+	src/field_catalog.cpp
+	src/field_sprites.cpp
+	src/sound.cpp
 	src/retail_tables.cpp
 	src/script_lowerer.cpp
 )
@@ -20,45 +23,20 @@ target_link_libraries(bof3_legacy
 		bof3::slice
 	PRIVATE
 		openbof3::sdk_content_retail
+		openbof3::sdk_content_localization
 		openbof3::warnings
 )
 
 if(BUILD_TESTING)
-	add_executable(games_bof3_legacy_test tests/legacy_adapter_test.cpp)
-	target_link_libraries(games_bof3_legacy_test PRIVATE bof3::legacy openbof3::test_main openbof3::warnings)
-	add_test(NAME games_bof3_legacy COMMAND games_bof3_legacy_test)
-
-	add_executable(games_bof3_retail_tables_parity_test tests/retail_tables_parity_test.cpp)
-	target_link_libraries(games_bof3_retail_tables_parity_test PRIVATE bof3::legacy openbof3::test_main openbof3::warnings)
-	add_test(NAME games_bof3_retail_tables_parity COMMAND games_bof3_retail_tables_parity_test)
-
-	add_executable(games_bof3_areas_enumerating_parity_test tests/areas_enumerating_parity_test.cpp)
-	target_link_libraries(games_bof3_areas_enumerating_parity_test
-		PRIVATE
-			bof3::legacy
-			openbof3::sdk_content_retail
-			openbof3::test_main
-			openbof3::warnings
+	add_executable(games_bof3_legacy_tests)
+	target_link_libraries(games_bof3_legacy_tests PRIVATE
+		bof3::legacy
+		openbof3::sdk_content_retail
+		openbof3::test_main
+		openbof3::warnings
 	)
-	add_test(NAME games_bof3_areas_enumerating_parity COMMAND games_bof3_areas_enumerating_parity_test)
-
-	add_executable(games_bof3_script_lowerer_parity_test tests/script_lowerer_parity_test.cpp)
-	target_link_libraries(games_bof3_script_lowerer_parity_test
-		PRIVATE
-			bof3::legacy
-			openbof3::sdk_content_retail
-			openbof3::test_main
-			openbof3::warnings
-	)
-	add_test(NAME games_bof3_script_lowerer_parity COMMAND games_bof3_script_lowerer_parity_test)
-
-	add_executable(games_bof3_media_overlays_parity_test tests/media_overlays_parity_test.cpp)
-	target_link_libraries(games_bof3_media_overlays_parity_test
-		PRIVATE
-			bof3::legacy
-			openbof3::sdk_content_retail
-			openbof3::test_main
-			openbof3::warnings
-	)
-	add_test(NAME games_bof3_media_overlays_parity COMMAND games_bof3_media_overlays_parity_test)
+	add_doctest_source(games_bof3_legacy_tests games_bof3_legacy tests/legacy_adapter_test.cpp)
+	foreach(name IN ITEMS retail_tables areas_enumerating script_lowerer media_overlays)
+		add_doctest_source(games_bof3_legacy_tests games_bof3_${name}_parity tests/${name}_parity_test.cpp)
+	endforeach()
 endif()
