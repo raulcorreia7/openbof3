@@ -27,8 +27,9 @@ target_sources(openbof3_sdk_client INTERFACE
 target_link_libraries(openbof3_sdk_client INTERFACE openbof3::sdk_api engine::client)
 
 add_subdirectory(pack)
+add_subdirectory(modding)
 add_subdirectory(content)
 
 add_library(openbof3_sdk INTERFACE)
 add_library(openbof3::sdk ALIAS openbof3_sdk)
-target_link_libraries(openbof3_sdk INTERFACE openbof3::sdk_api openbof3::sdk_pack)
+target_link_libraries(openbof3_sdk INTERFACE openbof3::sdk_api openbof3::sdk_pack openbof3::sdk_modding)
