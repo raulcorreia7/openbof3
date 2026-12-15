@@ -319,6 +319,11 @@ void Adventure::field_step(u32 keys, f32 dt) {
     if (scenario.active()) {
         scenario.update(keys, dt);
         if (keys & HostInputCancel) pending_action.reset();
+        if (const auto reward = scenario.take_reward_item()) {
+            const u64 id = item_id(reward->first, reward->second);
+            game.inventory.items[id] += 1;
+            apply_caps_to_inventory(game.world, game.inventory);
+        }
         if (!scenario.active() && pending_gene) {
             finish_gene();
             return;
@@ -332,7 +337,12 @@ void Adventure::field_step(u32 keys, f32 dt) {
                 game.progress.active_scenario_id = content.campaign.chapters[chapter].id;
             }
             if (const auto change = scenario.take_party_change()) {
-                if (*change == 1) join_woods_party(game);
+                if (*change == 1)
+                    join_woods_party(game);
+                else if (*change == 2)
+                    remove_woods_rei(game);
+                else if (*change == 3)
+                    rejoin_woods_rei(game);
             }
             if (warp->area < content.areas.size()) travel(warp->area, warp->position);
         }
@@ -394,11 +404,21 @@ void Adventure::field_step(u32 keys, f32 dt) {
     switch (event) {
     case FieldEvent::Scenario:
         scenario.set_hero_name(hero_name(game));
-        if (field.trigger_pos)
+        game.story.leader = field.story.leader;
+        if (field.trigger_scene) {
+            const auto current = std::ranges::find(content.areas, game.area.area_id, &FieldMap::area_id);
+            if (current != content.areas.end()) {
+                const auto overlay = game.story.scenario.value_or(current->initial_chapter);
+                scenario.run(content, game.inventory.zenny, game.story,
+                             static_cast<u32>(current - content.areas.begin()), overlay, field.trigger_scene->scene,
+                             field.trigger_scene->step);
+            }
+        } else if (field.trigger_pos) {
             scenario.enter_woods(content, game.inventory.zenny, game.story, game.area.area_id, field.trigger_pos);
-        else
+        } else {
             scenario.enter_mine(content, game.inventory.zenny, game.story, game.area.area_id,
                                 field.story.room.value_or(0), field.trigger_x);
+        }
         break;
     case FieldEvent::Battle: {
         // Scene_RunWakingCabin sets g_GameFlags |= 0x60 (suppressing random
@@ -428,7 +448,7 @@ void Adventure::field_step(u32 keys, f32 dt) {
     case FieldEvent::Talk:
         scenario.set_hero_name(hero_name(game));
         pending_action = field.action_index;
-        if (field.message_index < game.grid->messages.size())
+        if (game.grid && field.message_index < game.grid->messages.size())
             scenario.start(*game.grid, field.message_index, game.inventory.zenny);
         if (!scenario.active()) run_action();
         break;

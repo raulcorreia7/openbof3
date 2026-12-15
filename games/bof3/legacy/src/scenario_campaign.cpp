@@ -323,6 +323,23 @@ void opening_tracks(const DiscCueReader& disc, ScenarioCampaign& campaign) {
             campaign.chapters.at(chapter).scenes.at(scene).steps.at(step).messages.push_back(*command >> 8);
         }
     };
+    const auto mixed_tracks = [&](u32 chapter, u32 area, u32 scene, std::initializer_list<std::array<u32, 4>> calls) {
+        const auto archive = read_archive(disc, std::format("bin/world00/area{:03}.emi", area));
+        const auto overlay = entry(archive, usa_addresses.modules[6]);
+        const auto local = [&](u32 address) {
+            const auto offset = address - usa_addresses.modules[6];
+            if (offset >= overlay.size()) throw std::runtime_error("invalid actor script address");
+            return offset;
+        };
+        const auto header = local(word(*exe, 0xe9974 + area * 4));
+        for (const auto& [step, slot, script, pc] : calls) {
+            const auto table_offset = local(word(overlay, header + slot));
+            const auto code = local(word(overlay, table_offset + script * 4));
+            const auto command = read_le<u16>(overlay, code + pc);
+            if (!command || (*command & 255u) != 0xe3) throw std::runtime_error("missing opening actor message");
+            campaign.chapters.at(chapter).scenes.at(scene).steps.at(step).messages.push_back(*command >> 8);
+        }
+    };
     tracks(0, 4, 2, {{2, 4, 2}, {2, 4, 8}, {6, 10, 7}, {6, 9, 28}, {6, 10, 23}, {6, 9, 71}});
     tracks(0, 24, 5, {{3, 3, 6}, {3, 2, 20}, {3, 3, 42}, {3, 2, 37}, {3, 2, 60}, {13, 15, 40}, {15, 16, 43}});
     tracks(0, 24, 8, {{0, 17, 10}, {0, 17, 15}, {0, 17, 36}});
@@ -374,6 +391,39 @@ void opening_tracks(const DiscCueReader& disc, ScenarioCampaign& campaign) {
             {19, 2, 62},
             {19, 3, 108}},
            20);
+    // Yraall Road intro (Scene 3 steps 0..4) and Bunyan ambush (steps 10..22).
+    mixed_tracks(1, 19, 3,
+                 {{1, 20, 4, 28},
+                  {1, 20, 3, 31},
+                  {1, 20, 3, 46},
+                  {11, 20, 5, 2},
+                  {11, 20, 5, 7},
+                  {11, 20, 5, 18},
+                  {11, 20, 7, 24},
+                  {11, 20, 6, 33},
+                  {11, 20, 7, 44},
+                  {11, 20, 5, 135},
+                  {11, 20, 7, 66},
+                  {11, 16, 0, 24},
+                  {11, 16, 0, 43},
+                  {11, 16, 0, 59},
+                  {11, 20, 7, 96},
+                  {11, 20, 7, 118},
+                  {11, 20, 6, 114},
+                  {11, 20, 7, 137}});
+    // Bunyan's Cabin lockpick indoor entry (Scene 5 step 11).
+    mixed_tracks(
+        1, 8, 5,
+        {{11, 16, 3, 27}, {11, 20, 10, 12}, {11, 16, 4, 20}, {11, 16, 3, 92}, {11, 16, 3, 125}, {11, 20, 10, 124}});
+    // Bunyan's Cabin raid: food found (step 2), outdoor confrontation (step 11),
+    // firewood briefing (step 16), retry (step 21), and completion (step 25).
+    mixed_tracks(1, 8, 6, {{2, 16, 8, 34},    {2, 16, 8, 170},  {2, 20, 13, 47},  {2, 16, 8, 61},   {2, 16, 8, 90},
+                           {2, 16, 8, 221},   {2, 20, 13, 134}, {2, 20, 13, 152}, {2, 16, 9, 126},  {11, 20, 16, 42},
+                           {11, 16, 1, 96},   {11, 16, 1, 117}, {11, 20, 17, 19}, {11, 20, 17, 21}, {11, 16, 1, 131},
+                           {11, 16, 1, 141},  {11, 16, 1, 161}, {11, 20, 17, 64}, {11, 16, 1, 179}, {11, 20, 17, 81},
+                           {11, 20, 17, 130}, {16, 16, 1, 210}, {16, 16, 11, 3},  {16, 20, 20, 18}, {16, 20, 19, 25},
+                           {16, 16, 11, 14},  {21, 20, 22, 17}, {25, 16, 11, 39}, {25, 20, 23, 27}, {25, 16, 11, 62},
+                           {25, 20, 24, 31},  {25, 20, 24, 39}});
 }
 } // namespace
 

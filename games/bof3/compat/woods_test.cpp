@@ -105,6 +105,18 @@ bool check_woods_triggers() {
     if (!check(96, 1.f, 17.f, 0, {0, 0, 0, 0.f, 0.f, 0, 24, false, false})) return false;
     if (!check(96, 1.5f, 18.5f, 0, {0, 0, 0, 0.f, 0.f, 0, 24, false, false})) return false;
 
+    // Area 8 Bunyan cabin locked door cell trigger (Scene_CheckWoodsCell + Scene_BunyanPlateBegin).
+    const WoodsTrigger bunyan_door{5, 0, 0, 0.f, 0.f, 0, 0, true, true};
+    if (woods_cell(8, 50, 22, 7, bit(3)) != bunyan_door) return false;
+    if (woods_cell(8, 51, 22, 7, bit(3)) != bunyan_door) return false;
+    if (woods_cell(8, 50, 22, 7, 0) != WoodsTrigger{}) return false;
+    if (woods_cell(8, 50, 22, 7, bit(3) | bit(4)) != WoodsTrigger{}) return false;
+    if (woods_cell(8, 50, 22, 3, bit(3)) != WoodsTrigger{}) return false;
+    if (woods_cell(8, 49, 22, 7, bit(3)) != WoodsTrigger{}) return false;
+    if (woods_cell(8, 52, 22, 7, bit(3)) != WoodsTrigger{}) return false;
+    if (woods_cell(8, 50, 21, 7, bit(3)) != WoodsTrigger{}) return false;
+    if (woods_cell(10, 50, 22, 7, bit(3)) != WoodsTrigger{}) return false;
+
 #ifdef BOF3_NATIVE_WOODS
     constexpr std::array xs{0.5f,  1.f,   1.5f,  2.5f,  21.f,          22.f,   22.5f,        26.f,
                             28.5f, 39.f,  39.5f, 48.f,  61.f,          72.f,   73.5f,        81.f,
@@ -140,7 +152,24 @@ bool check_woods_triggers() {
             }
         }
     }
-    std::puts("Matched native SCENA01 Scene_StartPositionEvent across all guarded areas and boundaries");
+    for (unsigned area : {7u, 8u, 10u, 19u}) {
+        for (unsigned cx = 49; cx <= 52; ++cx) {
+            for (unsigned cy = 21; cy <= 23; ++cy) {
+                for (unsigned facing = 0; facing < 9; ++facing) {
+                    for (std::uint64_t flags : {std::uint64_t{0}, bit(3), bit(4), bit(3) | bit(4)}) {
+                        if (woods_cell(area, cx, cy, facing, flags) !=
+                            portable_woods_cell(area, cx, cy, facing, flags)) {
+                            std::fprintf(stderr, "SCENA01 cell mismatch area=%u (%u,%u) f=%u flags=0x%llx\n", area, cx,
+                                         cy, facing, static_cast<unsigned long long>(flags));
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::puts("Matched native SCENA01 Scene_StartPositionEvent and Scene_CheckWoodsCell across all guarded areas and "
+              "boundaries");
 #endif
     return true;
 }

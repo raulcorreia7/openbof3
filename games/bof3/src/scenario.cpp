@@ -8,6 +8,7 @@
 #include "ui_assets.hpp"
 
 #include <algorithm>
+#include <format>
 #include <utility>
 
 namespace bof3 {
@@ -81,6 +82,7 @@ Opt<StrView> ScenarioRuntime::lift_destination() const noexcept {
 
 void ScenarioRuntime::stop() {
     cage_ = {};
+    wood_chop_ = {};
     scheduler_.threads.clear();
     dialogue_ = {};
     choice_ = {};
@@ -140,6 +142,21 @@ bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldSt
         if (trigger.scene) {
             run(content, zenny, story, *area_num, 1, trigger.scene, trigger.sub_step);
         } else if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
+            // Exiting Bunyan's cabin after finding the food (flag 6 set, flag 5 clear)
+            // warps outside to (52, 23.5) and resumes Scene_RunBunyanRaid at step 10.
+            if (*area_num == 8 && trigger.warp_area == 8 && story.test(0x0206, 1, 0) && !story.test(0x0205, 1, 0) &&
+                content.campaign.chapters.size() > 1) {
+                stop();
+                content_ = &content;
+                chapter_ = &content.campaign.chapters[1];
+                story_ = &story;
+                story.chapter = 1;
+                story.scenario = 1;
+                story.scene = 6;
+                story.step = 10;
+                area_ = 8;
+                zenny_ = zenny;
+            }
             warp_ = ScenarioWarp{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, trigger.warp_facing};
             if (trigger.sub_step) story.step = trigger.sub_step;
         }
@@ -198,6 +215,36 @@ void ScenarioRuntime::advance() {
         const auto scene = story_->scene;
         const auto index = story_->step;
         if (!action_ && (scene >= chapter_->scenes.size() || index >= chapter_->scenes[scene].steps.size())) break;
+        // Scene_BunyanPlateRun (0x801f9874) step 0 branches on party leader == CHAR_ID_REI (4).
+        if (!action_ && story_->scenario == 1 && scene == 5 && index == 0) {
+            const bool rei_leads = story_->leader == 4;
+            if (!pending_) {
+                visited_.push_back({scene, index});
+                ScenarioScript script{chapter_->id, {}};
+                append_message(script, content_->areas[area_], rei_leads ? 8u : 7u);
+                pending_ = true;
+                if (!script.ops.empty()) {
+                    play(std::move(script), zenny_);
+                    return;
+                }
+            }
+            pending_ = false;
+            story_->scene = 5;
+            story_->step = rei_leads ? 2u : 1u;
+            continue;
+        }
+        // Scene_RunBunyanRaid (0x801f9aa0) step 0 waits passively for chest flag 4.
+        if (!action_ && story_->scenario == 1 && scene == 6 && index == 0) {
+            story_->scene = 0;
+            story_->step = 0;
+            break;
+        }
+        // Scene_RunBunyanRaid cases 18..20 run Bunyan's 30-second firewood chopping trial
+        // (area008_13.c Area_TimerStart/Area_TimerEnd: 30s at 30 Hz = 900 ticks, target >= 16 logs).
+        if (!action_ && story_->scenario == 1 && scene == 6 && index == 18) {
+            wood_chop_ = {900, 0, 0, 0.f, true, false};
+            return;
+        }
         const auto& step = action_ ? *action_ : chapter_->scenes[scene].steps[index];
         if (step.dynamic || step.exits.size() != 1) break;
         // Scene_RunCageEscape pauses on the train until the player rocks
@@ -224,6 +271,10 @@ void ScenarioRuntime::advance() {
             const auto key = (flag >> 8) == 2 ? FieldStory::local_flag(story_->scenario.value(), flag & 63u) : flag;
             if (!std::ranges::contains(story_->conditions, key)) story_->conditions.push_back(key);
         }
+        // Scene_BunyanPlateRun step 12 awards ITEM_PLATE (category 0, index 34).
+        if (!action_ && story_->scenario == 1 && scene == 5 && index == 12) reward_item_ = std::pair{0u, 34u};
+        // Scene_RunBunyanRaid step 15 dispatches Scene_RemoveRei before the firewood trial warp.
+        if (!action_ && story_->scenario == 1 && scene == 6 && index == 15) party_change_ = 2;
         story_->scene = step.exits.front().scene;
         story_->step = step.exits.front().step;
         if (step.warp) {
@@ -279,6 +330,10 @@ Opt<u32> ScenarioRuntime::take_encounter() {
 
 Opt<u32> ScenarioRuntime::take_party_change() {
     return std::exchange(party_change_, {});
+}
+
+Opt<std::pair<u32, u32>> ScenarioRuntime::take_reward_item() {
+    return std::exchange(reward_item_, {});
 }
 
 void ScenarioRuntime::victory(FieldStory& story) {
@@ -350,17 +405,54 @@ void ScenarioRuntime::rock_cage(u32 keys, f32 dt) {
     }
 }
 
+void ScenarioRuntime::step_wood_chop(u32 keys, f32 dt) {
+    using namespace engine::sim;
+    wood_chop_.pressed |= (keys & (HostInputAction | HostInputConfirm)) != 0;
+    wood_chop_.fraction += std::clamp(dt, 0.f, 60.f) * 30.f;
+    while (wood_chop_.fraction >= 1.f && wood_chop_.ticks > 0) {
+        wood_chop_.fraction -= 1.f;
+        const bool pressed = std::exchange(wood_chop_.pressed, false);
+        if (pressed && wood_chop_.ready) {
+            ++wood_chop_.logs;
+            wood_chop_.ready = false;
+            wood_chop_.cooldown = 10;
+        } else if (!wood_chop_.ready) {
+            if (wood_chop_.cooldown > 0) --wood_chop_.cooldown;
+            if (wood_chop_.cooldown == 0) wood_chop_.ready = true;
+        }
+        --wood_chop_.ticks;
+        if (wood_chop_.ticks == 0) {
+            const bool passed = wood_chop_.logs >= 16;
+            wood_chop_ = {};
+            if (passed) {
+                story_->step = 25;
+            } else {
+                std::erase_if(visited_,
+                              [](const ScenarioTarget& t) { return t.scene == 6 && (t.step == 18 || t.step == 21); });
+                story_->step = 21;
+            }
+            advance();
+            return;
+        }
+    }
+}
+
 void ScenarioRuntime::update(u32 keys, f32 dt) {
     using namespace engine::sim;
     // Mine events can consume their one-shot flags before the dialogue.
     // Keep that continuation alive while allowing checkpoint previews to close.
     const bool escaping = story_ && story_->scenario == 0 && story_->scene >= 6 && story_->test(0x0205, 0, 0);
-    if ((keys & HostInputCancel) && !escaping) {
+    const bool wood_trial = wood_chop_.ticks && story_ && story_->test(0x0205, 1, 0);
+    if ((keys & HostInputCancel) && !escaping && !wood_trial) {
         stop();
         return;
     }
     if (story_ && cage_.ticks) {
         rock_cage(keys, dt);
+        return;
+    }
+    if (story_ && wood_chop_.ticks) {
+        step_wood_chop(keys, dt);
         return;
     }
     if (choice_.active) {
@@ -390,7 +482,9 @@ void ScenarioRuntime::update(u32 keys, f32 dt) {
 }
 
 void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
-    if (!dialogue_.active && !choice_.active && (!cage_.ticks || !story_ || story_->step == 3)) return;
+    if (!dialogue_.active && !choice_.active && (!cage_.ticks || !story_ || story_->step == 3) &&
+        (!wood_chop_.ticks || !story_))
+        return;
     auto& frame = host.frame;
     const f32 aspect = static_cast<f32>(host.width) / static_cast<f32>(host.height);
     const f32 width = std::min(.89f, 1.14f / aspect);
@@ -402,6 +496,24 @@ void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
     frame.reload_safe = false;
     frame.status_banner = dialogue_.current_page_text();
     draw_window(host, x, .62f, width, .32f);
+    if (story_ && wood_chop_.ticks) {
+        const u32 secs = wood_chop_.ticks / 30u;
+        const u32 hundredths = ((wood_chop_.ticks % 30u) * 100u) / 30u;
+        frame.active_mode = "WoodChop";
+        frame.status_banner =
+            std::format("Chop firewood: {}/16 logs ({:02}.{:02}s)", wood_chop_.logs, secs, hundredths);
+        frame.counters.emplace_back("wood_logs", wood_chop_.logs);
+        frame.counters.emplace_back("wood_ticks", wood_chop_.ticks);
+        frame.counters.emplace_back("wood_ready", wood_chop_.ready ? 1u : 0u);
+        label(frame, left, .676f, size, frame.status_banner, gold);
+        label(frame, left, .742f, size,
+              wood_chop_.ready ? "Log set! Press Action or Confirm to chop" : "Setting log...");
+        const f32 length = width * .824f;
+        const f32 progress = std::min(1.f, static_cast<f32>(wood_chop_.logs) / 16.f);
+        rect(frame, left, .826f, length, .022f, Vec4{.09f, .09f, .17f, 1.f}, 15);
+        rect(frame, left, .826f, length * progress, .022f, gold, 16);
+        return;
+    }
     if (story_ && cage_.ticks) {
         constexpr float base = .55f;
         const float height = .24f * scale;

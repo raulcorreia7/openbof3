@@ -204,6 +204,56 @@ bool join_woods_party(Session& game) {
     return true;
 }
 
+// Scene_RemoveRei (0x801fe244): remove Rei from the active party while
+// retaining his stats/gear in reserve for Party_JoinRei at Mt. Glaus.
+bool remove_woods_rei(Session& game) {
+    auto& registry = game.world.registry();
+    auto& active = game.roster.active;
+    const auto is_rei = [&](entt::entity e) {
+        const auto* member = registry.try_get<MemberName>(e);
+        return member && member->name == "Rei";
+    };
+    const auto it = std::ranges::find_if(active, is_rei);
+    if (it == active.end()) return false;
+    const entt::entity rei = *it;
+    active.erase(it);
+    if (!std::ranges::contains(game.roster.reserve, rei)) game.roster.reserve.push_back(rei);
+    // Keep Ryu leading for Bunyan's firewood trial (Scene_RunBunyanRaid cases 18..21).
+    const auto ryu = std::ranges::find_if(active, [&](entt::entity e) {
+        const auto* member = registry.try_get<MemberName>(e);
+        return member && member->name == "Ryu";
+    });
+    if (ryu != active.end() && ryu != active.begin()) std::ranges::rotate(active, ryu);
+    return true;
+}
+
+// Party_JoinRei (0x801fe224): restore Rei from reserve (or catalog) to active party.
+bool rejoin_woods_rei(Session& game) {
+    auto& registry = game.world.registry();
+    const auto is_rei = [&](entt::entity e) {
+        const auto* member = registry.try_get<MemberName>(e);
+        return member && member->name == "Rei";
+    };
+    if (std::ranges::any_of(game.roster.active, is_rei)) return true;
+    const auto it = std::ranges::find_if(game.roster.reserve, is_rei);
+    if (it != game.roster.reserve.end()) {
+        const entt::entity rei = *it;
+        game.roster.reserve.erase(it);
+        game.roster.active.push_back(rei);
+    } else if (game.prototypes) {
+        const auto* rec = game.prototypes->find("character", "rei");
+        if (!rec) return false;
+        join(game, *rec, true);
+    } else {
+        return false;
+    }
+    for (const auto actor : game.roster.active) {
+        (void)registry.get_or_emplace<engine::sim::Transform>(actor, game.area.player_pos);
+        (void)registry.get_or_emplace<engine::sim::PrevTransform>(actor, game.area.player_pos);
+    }
+    return true;
+}
+
 void unlock_party(Session& game) {
     if (!game.prototypes) return;
     unlock_genes(game, true);

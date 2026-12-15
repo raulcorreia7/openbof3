@@ -369,6 +369,7 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
     const auto steps = static_cast<u32>(std::ceil(glm::length(motion) / 0.2f));
     field.trigger_x.reset();
     field.trigger_pos.reset();
+    field.trigger_scene.reset();
     const auto& story = field.story;
     const auto room = story.room.value_or(0);
     const bool mine = story.room && story.scenario == 0 && story.chapter == 0 && story.scene == 0 &&
@@ -573,11 +574,31 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
         }
         field.message = std::format("Found {} {}", balance - before, reward);
         field.message_timer = 2.0f;
+        // Scene_RunBunyanRaid (0x801f9aa0) case 0 waits on chest flag 4 inside Bunyan's cabin.
+        if (field.map.area_id == "area008" && object.placement && object.placement->id == 4 &&
+            field.story.scenario == 1 && field.story.chapter == 1 && field.story.test(0x0204, 1, 0) &&
+            !field.story.test(0x0206, 1, 0)) {
+            field.trigger_scene = ScenarioTarget{6, 1};
+            return FieldEvent::Scenario;
+        }
         break;
     }
     case PlacementKind::Warp:
         if (object.placement && field.story.scenario == 1 && field.story.chapter == 1 && field.story.scene == 0) {
             if (const auto area_num = parse_area_index(field.map.area_id)) {
+                // Bunyan's Cabin front door (AREA008 (50.5, 22.0)) stays locked until flag 4 is set
+                // via Scene_CheckWoodsCell -> Scene_BunyanPlateBegin -> Scene_BunyanPlateRun.
+                if (*area_num == 8 && !field.story.test(0x0204, 1, 0) &&
+                    glm::distance(object.placement->position, Vec2{50.5f, 22.0f}) < 0.25f) {
+                    const auto cell = compat::woods_cell(8, 50, 22, 7, scene_flag_mask(field.story, 1));
+                    if (cell.scene) {
+                        field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
+                        return FieldEvent::Scenario;
+                    }
+                    field.message = "...locked!";
+                    field.message_timer = 1.5f;
+                    return FieldEvent::None;
+                }
                 const Vec2 from{player.x, player.z};
                 const Vec2 extent = glm::max(object.placement->half_extent, Vec2{});
                 const Vec2 contact =
@@ -687,6 +708,9 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
     field.destination.clear();
     field.service_id.reset();
     field.action_index.reset();
+    field.trigger_x.reset();
+    field.trigger_pos.reset();
+    field.trigger_scene.reset();
     field.message.clear();
     populate(world, field, player, roster, story, dispatch, true);
     for (const entt::entity e : roster.active) {

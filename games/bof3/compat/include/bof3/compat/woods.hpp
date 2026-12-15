@@ -112,6 +112,21 @@ constexpr WoodsTrigger portable_woods_step_fixed(unsigned area, std::int32_t x, 
     return {};
 }
 
+// Exact port of SCENA01 Scene_CheckWoodsCell (0x801fe03c) + func_801A7AD8 +
+// Scene_BunyanPlateBegin (0x801fe0a4). Evaluates cell-interact triggers (such
+// as Bunyan's locked cabin door at AREA008 (50..51, 22) facing left).
+constexpr WoodsTrigger portable_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+                                           std::uint64_t flags) {
+    using detail::flag_set;
+    const unsigned x = cell_x & 0xffu;
+    const unsigned y = cell_y & 0xffu;
+    if ((area & 0xffffu) == 8u && y == 22u && (x == 50u || x == 51u) && (facing & 0xffu) == 7u && flag_set(flags, 3) &&
+        !flag_set(flags, 4)) {
+        return {5, 0, 0, 0.f, 0.f, 0, 0, true, true};
+    }
+    return {};
+}
+
 constexpr WoodsTrigger portable_woods_step(unsigned area, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
     return portable_woods_step_fixed(area, static_cast<std::int32_t>(x * 65536.f),
@@ -132,6 +147,8 @@ struct NativeWoodsResult {
 };
 
 extern "C" NativeWoodsResult bof3_woods_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
+extern "C" NativeWoodsResult bof3_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+                                             std::uint64_t flags);
 
 inline WoodsTrigger woods_step(unsigned area, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
@@ -147,8 +164,22 @@ inline WoodsTrigger woods_step(unsigned area, float x, float y, std::uint64_t fl
             r.blocked != 0,
             r.script_active != 0};
 }
+
+inline WoodsTrigger woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing, std::uint64_t flags) {
+    const auto r = bof3_woods_cell(area, cell_x, cell_y, facing, flags);
+    return {r.scene,
+            r.sub_step,
+            r.warp_area,
+            static_cast<float>(r.warp_x) / 65536.f,
+            static_cast<float>(r.warp_y) / 65536.f,
+            r.warp_facing,
+            r.set_flag,
+            r.blocked != 0,
+            r.script_active != 0};
+}
 #else
 inline constexpr auto woods_step = portable_woods_step;
+inline constexpr auto woods_cell = portable_woods_cell;
 #endif
 
 } // namespace bof3::compat

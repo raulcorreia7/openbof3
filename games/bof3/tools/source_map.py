@@ -61,6 +61,7 @@ def record_ports(image, implementation, test, behaviors):
 
 
 WOODS = "emi/scenario/scena01/00"
+BUNYAN = "emi/world00/area008/13"
 SPELLS = "emi/battle/battle/15"
 RPG_TEST = "tests/rpg_systems_parity_test.cpp"
 DAMAGE_TEST = "tests/battle_minigames_campaign_parity_test.cpp"
@@ -72,6 +73,8 @@ record_ports(
     "compat/woods_test.cpp",
     {
         "Scene_StartPositionEvent": "All seven SCENA01 area position guards, optional native comparison",
+        "Scene_CheckWoodsCell": "Cedar Woods cell interaction probe (g_SceneWoodsCellTriggers), optional native comparison",
+        "Scene_BunyanPlateBegin": "Bunyan cabin door lockpick trigger (flags 3 & !4), optional native comparison",
     },
 )
 record_ports(
@@ -92,6 +95,14 @@ record_ports(
 )
 record_ports(
     WOODS,
+    "src/party_catalog.cpp",
+    "tests/bunyan_raid.py",
+    {
+        "Scene_RemoveRei": "Remove Rei from active party for Mt. Glaus while retaining reserve stats",
+    },
+)
+record_ports(
+    WOODS,
     "src/scenario.cpp",
     "tests/dauna.py",
     {
@@ -108,6 +119,27 @@ record_ports(
         "Scene_EnterCedarRegion": "McNeil Village arrival entry and Farm party transition",
         "Scene_RunMcneilArrival": "McNeil arrival, exit guard, Farm departure and flag 28",
         "Scene_DepartToFarm": "Teepo McNeil interaction into Farm transition",
+    },
+)
+record_ports(
+    WOODS,
+    "src/scenario.cpp",
+    "tests/bunyan_raid.py",
+    {
+        "Scene_RunYraallAmbush": "Yraall Road intro (flag 2) and Bunyan ambush (flag 3)",
+        "Scene_BunyanPlateRun": "Bunyan cabin lockpick leader check, indoor entry, flag 4 and ITEM_PLATE",
+        "Scene_ShowBunyanWarning": "Bunyan cabin exit warning while chest flag 4 / scene flag 6 is clear",
+        "Scene_RunBunyanRaid": "Food raid (flag 6), outdoor confrontation, Rei departure (flag 5) and firewood trial (flag 7)",
+    },
+)
+record_ports(
+    BUNYAN,
+    "src/scenario.cpp",
+    "tests/bunyan_raid.py",
+    {
+        "Area_TimerStart": "30-second firewood trial countdown initialization (900 ticks at 30 Hz)",
+        "Area_TimerTick": "30 Hz firewood countdown and HUD progress updates",
+        "Area_TimerEnd": "16-log threshold pass/retry evaluation at countdown end",
     },
 )
 record_ports(
