@@ -48,6 +48,7 @@ void Adventure::render() {
     f.counters.emplace_back("step", game.story.step);
     f.counters.emplace_back("all_skills", all_skills(game));
     f.counters.emplace_back("areas", content.areas.size());
+    if (!mod_areas_.empty()) f.counters.emplace_back("mod_areas", mod_areas_.size());
     f.counters.emplace_back("items", content.items.size());
 
     f.counters.emplace_back("masters", game.masters.masters.size());
@@ -138,7 +139,12 @@ void Adventure::render() {
     case Page::Menu: {
         f.active_mode = "Menu";
         f.counters.emplace_back("cursor", menu_cursor);
-        panel(host, game.grid == &gym ? "Developer Test Area" : "Party menu", scale);
+        panel(host,
+              game.grid == &gym ? StrView{"Developer Test Area"}
+                                : (game.grid && game.grid->is_mod_area && !game.grid->display_name.empty()
+                                       ? StrView{game.grid->display_name}
+                                       : StrView{"Party menu"}),
+              scale);
         label(f, .655f, .12f, .034f * scale, std::format("{} Zenny", game.inventory.zenny), green);
         if (!content.art.empty() && !is_whelp(game)) {
             const auto& reg = game.world.registry();
@@ -175,7 +181,7 @@ void Adventure::render() {
         break;
     case Page::WorldMap:
         draw_world_map(host, content, destination, scale, game.progress.chapter_index, destination_region,
-                       destination_spot);
+                       destination_spot, mod_areas_);
         break;
     case Page::Enemy:
     case Page::Boss:

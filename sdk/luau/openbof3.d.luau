@@ -12,6 +12,75 @@ export type Prototype = {
     [string]: any,
 }
 
+export type CustomAreaPrototype = Prototype & {
+    type: "custom_area",
+    name: string?,
+    atlas_source: string?,
+    width: number,
+    height: number,
+    spawn_x: number?,
+    spawn_y: number?,
+    wall_border: boolean?,
+    safe_zone: boolean?,
+    all_items_shop: boolean?,
+    guaranteed_escape: boolean?,
+    unlock_sandbox_kit: boolean?,
+    bgm_area: string?,
+    bgm_track: number?,
+}
+
+export type CustomAreaRegionPrototype = Prototype & {
+    type: "custom_area_region",
+    area: string,
+    order: number?,
+    x: number,
+    y: number,
+    w: number?,
+    h: number?,
+    cell_code: number?,
+    height: number?,
+    ramp_dir: ("none" | "north" | "south" | "east" | "west")?,
+    height_start: number?,
+    height_end: number?,
+}
+
+export type CustomAreaEntityPrototype = Prototype & {
+    type: "custom_area_entity",
+    area: string,
+    kind: string,
+    x: number,
+    y: number,
+    label: string?,
+    dialogue: string?,
+    sprite_area: string?,
+    sprite_kind: string?,
+    character_sprite: number?,
+    target_area: string?,
+    target_x: number?,
+    target_y: number?,
+    target_activity: string?,
+    target_chapter: number?,
+    spawner_mode: string?,
+    control_event: string?,
+    control_payload: number?,
+}
+
+export type CustomAreaTriggerPrototype = Prototype & {
+    type: "custom_area_trigger",
+    area: string,
+    x: number,
+    y: number,
+    w: number?,
+    h: number?,
+    once: boolean?,
+    banner: string?,
+    event: string?,
+    payload: number?,
+    warp_area: string?,
+    warp_x: number?,
+    warp_y: number?,
+}
+
 export type EcsApi = {
     create: () -> Entity,
     destroy: (entity: Entity) -> (),

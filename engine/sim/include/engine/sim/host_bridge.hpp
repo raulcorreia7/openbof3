@@ -123,7 +123,7 @@ using LoadContent = bool (*)(const char*, ContentPackage*, Str*);
 struct HostBridge {
     ContentPackage content;
     std::vector<Str> media_names;
-    Str mod_path, profile_dir;
+    Str mod_path, profile_dir, start_area;
     InputSnapshot input;
     u32 width = 1280, height = 720;
     RenderFrameOutput frame;

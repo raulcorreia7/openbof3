@@ -54,6 +54,20 @@ StrView object_name(PlacementKind kind) {
         return "Dragon Gene";
     case PlacementKind::Actor:
         return "Talk";
+    case PlacementKind::Master:
+        return "Master";
+    case PlacementKind::Skills:
+        return "Skill Ink";
+    case PlacementKind::PartyStation:
+        return "Party & Genes";
+    case PlacementKind::BattleSpawner:
+        return "Battle Spawner";
+    case PlacementKind::BossSpawner:
+        return "Boss Spawner";
+    case PlacementKind::ActivityPortal:
+        return "Activity Portal";
+    case PlacementKind::ChapterPortal:
+        return "Chapter Portal";
     default:
         return {};
     }
@@ -248,7 +262,9 @@ void spawn_object(SimWorld& world, Exploration& field, Vec2 position, const Fiel
     const auto name = object_name(object.kind);
     const bool chest = object.kind == PlacementKind::Chest;
     Opt<Interactable> action;
-    if (!name.empty() && (object.kind != PlacementKind::Actor || object.message_index || object.action_index)) {
+    const bool has_actor_action =
+        object.message_index || object.action_index || (object.placement && !object.placement->control_event.empty());
+    if (!name.empty() && (object.kind != PlacementKind::Actor || has_actor_action)) {
         // Shopkeepers and innkeepers can stand two tiles behind a solid counter.
         const bool counter =
             object.placement && (object.kind == PlacementKind::Shop || object.kind == PlacementKind::Inn);
@@ -477,6 +493,33 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
         if (glm::distance(player, field.trail.breadcrumbs.front()) > 0.15f) {
             record_leader_breadcrumb(field.trail, player);
         }
+        if (field.data && !field.data->mod_triggers.empty()) {
+            const auto& trigs = field.data->mod_triggers;
+            if (field.fired_mod_triggers.size() != trigs.size()) field.fired_mod_triggers.assign(trigs.size(), 0u);
+            for (usize ti = 0; ti < trigs.size(); ++ti) {
+                const auto& trig = trigs[ti];
+                if (trig.once && field.fired_mod_triggers[ti] != 0u) continue;
+                const bool was_in =
+                    from.x >= trig.min.x && from.y >= trig.min.y && from.x < trig.max.x && from.y < trig.max.y;
+                const bool now_in = p.x >= trig.min.x && p.y >= trig.min.y && p.x < trig.max.x && p.y < trig.max.y;
+                if (!now_in || was_in) continue;
+                field.fired_mod_triggers[ti] = 1u;
+                if (!trig.event_name.empty()) {
+                    world.events().enqueue(engine::sim::LuauNamedEvent{StrId{trig.event_name}, trig.payload});
+                }
+                if (!trig.banner.empty()) {
+                    field.message = trig.banner;
+                    field.message_timer = 2.5f;
+                }
+                if (!trig.warp_area.empty()) {
+                    field.destination = trig.warp_area;
+                    field.destination_position = trig.warp_pos.value_or(Vec2{});
+                    field.mod_trigger_warp = true;
+                    break;
+                }
+            }
+            if (field.mod_trigger_warp) break;
+        }
         if (field.trigger_x || field.trigger_pos || field.trigger_scene) break;
     }
     if (!roster.active.empty()) {
@@ -660,6 +703,10 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
     if (action.kind == InteractionKind::SearchSpot && action.triggered) return FieldEvent::None;
     const auto result = trigger_interaction(world, e, field.facing);
     const auto& object = world.registry().get<FieldObject>(e);
+    if (object.placement && !object.placement->control_event.empty()) {
+        world.events().enqueue(
+            engine::sim::LuauNamedEvent{StrId{object.placement->control_event}, object.placement->control_payload});
+    }
     switch (object.kind) {
     case PlacementKind::Chest: {
         const u64 item = reward_id(object);
@@ -739,16 +786,40 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
             field.destination = point.area_id;
             field.destination_position = {point.position.x, point.position.z};
         } else if (object.placement) {
-            field.destination = std::format("area{:03}", object.value);
+            field.destination = object.placement->target_area.empty() ? std::format("area{:03}", object.value)
+                                                                      : object.placement->target_area;
             field.destination_position = object.placement->destination;
         }
         return FieldEvent::Warp;
     case PlacementKind::Shop:
     case PlacementKind::Inn:
-        if (object.placement) field.service_id = object.value;
+        if (object.placement && (object.value != 0u || !field.data || !field.data->is_mod_area))
+            field.service_id = object.value;
         return object.kind == PlacementKind::Shop ? FieldEvent::Shop : FieldEvent::Inn;
     case PlacementKind::Camp:
         return FieldEvent::Camp;
+    case PlacementKind::Master:
+        return FieldEvent::Master;
+    case PlacementKind::Skills:
+        return FieldEvent::Skills;
+    case PlacementKind::PartyStation:
+        return FieldEvent::PartyStation;
+    case PlacementKind::BattleSpawner:
+        field.spawner_mode = object.placement ? object.placement->spawner_mode : Str{};
+        field.service_id = object.value;
+        return FieldEvent::BattleSpawner;
+    case PlacementKind::BossSpawner:
+        field.spawner_mode = object.placement ? object.placement->spawner_mode : Str{};
+        field.service_id = object.value;
+        return FieldEvent::BossSpawner;
+    case PlacementKind::ActivityPortal:
+        field.target_activity = object.placement ? object.placement->target_activity : Str{};
+        field.service_id = object.value ? Opt<u32>{object.value} : std::nullopt;
+        return FieldEvent::ActivityPortal;
+    case PlacementKind::ChapterPortal:
+        field.target_chapter = object.placement ? object.placement->target_chapter : std::nullopt;
+        field.target_sequence = object.placement ? object.placement->target_sequence : 0u;
+        return FieldEvent::ChapterPortal;
     case PlacementKind::Gene: {
         const auto* line = object.placement->line(field.story, *field.data, false);
         if (!line || !line->system_message) break;
@@ -818,6 +889,12 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
     field.return_to_previous = false;
     field.destination.clear();
     field.service_id.reset();
+    field.target_activity.clear();
+    field.target_chapter.reset();
+    field.target_sequence = 0u;
+    field.spawner_mode.clear();
+    field.fired_mod_triggers.assign(data.mod_triggers.size(), 0u);
+    field.mod_trigger_warp = false;
     field.action_index.reset();
     field.trigger_x.reset();
     field.trigger_pos.reset();
@@ -852,8 +929,8 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
     area.camera_distance = field.camera.distance;
     area.facing = field.facing;
     step_camera_rig(field.camera, player, 0, 0, true, 0);
-    field.encounters = EncounterZone{StrId{data.area_id}, 1.0f / 28.0f, 0, {}};
-    if (!data.formations.empty()) field.encounters.formations.push_back("local"_id);
+    field.encounters = EncounterZone{StrId{data.area_id}, data.safe_zone ? 0.0f : (1.0f / 28.0f), 0, {}};
+    if (!data.safe_zone && !data.formations.empty()) field.encounters.formations.push_back("local"_id);
     field.walking = false;
     field.burst_timer = 0;
     field.message_timer = 0;
@@ -919,6 +996,10 @@ FieldEvent step_field(Exploration& field, SimWorld& world, FieldArea& area, Part
     area.camera_distance = field.camera.distance;
     area.facing = field.facing;
     step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
+    if (field.mod_trigger_warp) {
+        field.mod_trigger_warp = false;
+        return FieldEvent::Warp;
+    }
     if (field.trigger_x || field.trigger_pos || field.trigger_scene) return FieldEvent::Scenario;
     if (confirm) return interact(field, world, area.player_pos, inventory, items, dispatch);
     const auto roll = step_encounter_danger(world, field.encounters, field.rng, distance);
@@ -1192,7 +1273,10 @@ void draw_objects(const Exploration& field, const SimWorld& world, const Project
                     continue;
                 }
             }
-            if (action && !object.placement) field_label(frame, p, camera, object_name(object.kind), jade);
+            if (action && !object.placement)
+                field_label(frame, p, camera, object_name(object.kind), jade);
+            else if (field.data && field.data->is_mod_area && object.placement && !object.placement->label.empty())
+                field_label(frame, p, camera, object.placement->label, gold);
             continue;
         }
         const f32 height = static_cast<f32>(sprite.height) * camera.dy / 32.0f;
@@ -1267,6 +1351,8 @@ void draw_hud(const Exploration& field, const SimWorld& world, const FieldArea& 
         const auto& object = world.registry().get<FieldObject>(e);
         if (interaction.triggered && object.kind == PlacementKind::Chest) {
             prompt = "Empty chest";
+        } else if (field.data && field.data->is_mod_area && object.placement && !object.placement->label.empty()) {
+            prompt = std::format("Confirm    /    {}", object.placement->label);
         } else if (object.kind == PlacementKind::Warp && object.placement) {
             prompt = object.placement->return_to_previous
                          ? "Confirm    /    Return"

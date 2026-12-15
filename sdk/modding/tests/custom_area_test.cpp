@@ -1,0 +1,191 @@
+#include <engine/sim/world.hpp>
+#include <openbof3/modding/custom_area.hpp>
+#include <openbof3/modding/mod_loader.hpp>
+
+#include <doctest/doctest.h>
+
+using namespace openbof3::sdk;
+using namespace openbof3::sdk::modding;
+
+TEST_CASE(
+    "sdk::modding custom_area extracts regions, heights, ledges, ladders, entities, and triggers from data.luau") {
+    engine::sim::SimWorld world;
+    TwoStageModLoader loader(world);
+
+    ModPackage pkg{};
+    pkg.manifest.id = "mod.test_sandbox";
+    pkg.manifest.version = {1, 0, 0};
+    pkg.manifest.sdk_api_version = {1, 0, 0};
+    pkg.manifest.kind = openbof3::sdk::PackKind::Mod;
+    pkg.data_luau = R"luau(
+data.extend({
+    {
+        type = "custom_area",
+        id = "dev-gym",
+        name = "Sandbox Gym",
+        atlas_source = "area002",
+        width = 24,
+        height = 20,
+        spawn_x = 12.5,
+        spawn_y = 10.5,
+        wall_border = true,
+        safe_zone = true,
+        all_items_shop = true,
+        floor_tile_x = 38,
+        floor_tile_y = 28,
+    },
+    {
+        type = "custom_area_region",
+        id = "dev-gym.terrace",
+        area = "dev-gym",
+        order = 1,
+        x = 3, y = 6, w = 4, h = 4,
+        height = 0.75,
+        cell_code = 0x00,
+    },
+    {
+        type = "custom_area_region",
+        id = "dev-gym.ledge_top",
+        area = "dev-gym",
+        order = 2,
+        x = 4, y = 6, w = 2, h = 1,
+        height = 0.75,
+        cell_code = 0x70,
+    },
+    {
+        type = "custom_area_region",
+        id = "dev-gym.ledge_bot",
+        area = "dev-gym",
+        order = 3,
+        x = 4, y = 5, w = 2, h = 1,
+        height = 0.0,
+        cell_code = 0x70,
+    },
+    {
+        type = "custom_area_region",
+        id = "dev-gym.ladder",
+        area = "dev-gym",
+        order = 4,
+        x = 7, y = 7, w = 1, h = 1,
+        height = 0.375,
+        cell_code = 0xB3,
+    },
+    {
+        type = "custom_area_region",
+        id = "dev-gym.ramp",
+        area = "dev-gym",
+        order = 5,
+        x = 3, y = 10, w = 2, h = 4,
+        ramp_dir = "north",
+        height_start = 0.0,
+        height_end = 0.75,
+    },
+    {
+        type = "custom_area_entity",
+        id = "dev-gym.portal_retail",
+        area = "dev-gym",
+        kind = "portal",
+        x = 12.5, y = 3.5,
+        label = "To Area 000",
+        target_area = "area000",
+        target_x = 10.5, target_y = 10.5,
+    },
+    {
+        type = "custom_area_entity",
+        id = "dev-gym.chapter_0",
+        area = "dev-gym",
+        kind = "chapter_portal",
+        x = 6.5, y = 3.5,
+        label = "SCENA00",
+        target_chapter = 0,
+    },
+    {
+        type = "custom_area_entity",
+        id = "dev-gym.boss",
+        area = "dev-gym",
+        kind = "boss_spawner",
+        x = 18.5, y = 10.5,
+        label = "Wildcard Boss",
+        spawner_mode = "wildcard_boss",
+    },
+    {
+        type = "custom_area_trigger",
+        id = "dev-gym.terrace_trig",
+        area = "dev-gym",
+        x = 4.0, y = 7.0, w = 2.0, h = 2.0,
+        once = false,
+        banner = "Entered Terrace",
+        event = "dev_gym.terrace",
+        payload = 42,
+    },
+})
+)luau";
+
+    auto report = loader.load_all({std::move(pkg)});
+    REQUIRE(report.has_value());
+
+    auto from_db = extract_custom_areas(loader.luau().prototypes());
+    REQUIRE(from_db.has_value());
+    REQUIRE(from_db->size() == 1u);
+
+    const CustomAreaSpec& area = from_db->front();
+    CHECK(area.id == "dev-gym");
+    CHECK(area.name == "Sandbox Gym");
+    CHECK(area.atlas_source == "area002");
+    CHECK(area.width == 24u);
+    CHECK(area.height == 20u);
+    CHECK(area.default_floor.use_coords);
+    CHECK(area.default_floor.x == 38u);
+    CHECK(area.default_floor.y == 28u);
+    CHECK(area.all_items_shop);
+    REQUIRE(area.regions.size() == 5u);
+    CHECK(area.regions[0].id == "dev-gym.terrace");
+    CHECK(area.regions[1].cell_code == Opt<u8>{0x70u});
+    CHECK(area.regions[3].cell_code == Opt<u8>{0xB3u});
+    CHECK(area.regions[4].ramp_dir == CustomRampDir::North);
+    CHECK(area.entities.size() == 3u);
+    REQUIRE(area.triggers.size() == 1u);
+    CHECK(area.triggers.front().event_name == "dev_gym.terrace");
+    CHECK(area.triggers.front().payload == doctest::Approx(42.0));
+
+    // PrototypeRegistry round-trip must also succeed cleanly.
+    auto from_reg = extract_custom_areas(loader.prototypes());
+    REQUIRE(from_reg.has_value());
+    REQUIRE(from_reg->size() == 1u);
+    CHECK(from_reg->front().id == "dev-gym");
+}
+
+TEST_CASE("sdk::modding custom_area validates bounds and rejects malformed specs") {
+    engine::sim::PrototypeDb db;
+    engine::sim::PrototypeRecord area{};
+    area.category = "custom_area";
+    area.id = "bad_area";
+    area.numbers["width"] = 8;
+    area.numbers["height"] = 8;
+    area.numbers["spawn_x"] = 20; // Out of bounds!
+    area.numbers["spawn_y"] = 4;
+    db.upsert(area);
+
+    engine::sim::PrototypeRecord portal{};
+    portal.category = "custom_area_entity";
+    portal.id = "bad_portal";
+    portal.strings["area"] = "bad_area";
+    portal.strings["kind"] = "portal";
+    portal.numbers["x"] = 4;
+    portal.numbers["y"] = 4;
+    // Missing target_area!
+    db.upsert(portal);
+
+    auto res = extract_custom_areas(db);
+    CHECK_FALSE(res.has_value());
+    CHECK(res.error().size() >= 2u);
+}
+
+TEST_CASE("sdk::modding compute_ramp_corners generates continuous monotonic heights") {
+    const auto bottom = compute_ramp_corners(CustomRampDir::North, 0, 3, 1, 4, 0.0f, 0.75f);
+    const auto top = compute_ramp_corners(CustomRampDir::North, 0, 0, 1, 4, 0.0f, 0.75f);
+    CHECK(bottom[2] == doctest::Approx(0.0f));
+    CHECK(bottom[0] == doctest::Approx(0.1875f));
+    CHECK(top[0] == doctest::Approx(0.75f));
+    CHECK(top[2] == doctest::Approx(0.5625f));
+}
