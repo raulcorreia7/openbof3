@@ -109,59 +109,30 @@ endif()
 if(BUILD_TESTING)
 	option(OPENBOF3_CONTENT_RUST_ORACLE "Enable external Rust oracle comparison tests (oracle.cpp / player.cpp)" OFF)
 
-	add_executable(sdk_content_addon_test tests/addon_test.cpp)
-	target_link_libraries(sdk_content_addon_test PRIVATE content::data openbof3::test_main)
-	add_test(NAME sdk_content_addon COMMAND sdk_content_addon_test)
-
-	add_executable(sdk_content_campaign_test tests/campaign_test.cpp)
-	target_link_libraries(sdk_content_campaign_test PRIVATE content::data openbof3::test_main)
-	add_test(NAME sdk_content_campaign COMMAND sdk_content_campaign_test)
-
-	set(OPENBOF3_CONTENT_SYNTHETIC_TESTS
-		emi
-		area
-		cells
-		texture
-		sprite
-		vab
-		sep
-		xa
-		script
-		registry
-		abilities
-		actors
-		animation
-		cues
-		encounters
-		messages
-		module
-		packed_sprite
-		records
-		reserve
-		resources
-		str
-	)
-	foreach(test_name IN LISTS OPENBOF3_CONTENT_SYNTHETIC_TESTS)
-		add_executable(sdk_content_${test_name}_test tests/retail/${test_name}.cpp)
-		target_include_directories(sdk_content_${test_name}_test PRIVATE tests)
-		target_link_libraries(sdk_content_${test_name}_test PRIVATE content::retail content::localization openbof3::test_main)
-		add_test(NAME sdk_content_${test_name} COMMAND sdk_content_${test_name}_test)
-	endforeach()
-
-	if(TARGET content::mounted)
-		add_executable(sdk_content_mounted_test tests/retail/mounted.cpp)
-		target_include_directories(sdk_content_mounted_test PRIVATE tests)
-		target_link_libraries(sdk_content_mounted_test PRIVATE content::mounted openbof3::test_main)
-		add_test(NAME sdk_content_mounted COMMAND sdk_content_mounted_test)
+	if(TARGET content::data)
+		add_executable(sdk_content_data_tests)
+		target_link_libraries(sdk_content_data_tests PRIVATE content::data openbof3::test_main)
+		add_doctest_source(sdk_content_data_tests sdk_content_addon tests/addon_test.cpp)
+		add_doctest_source(sdk_content_data_tests sdk_content_campaign tests/campaign_test.cpp)
 	endif()
 
-	add_executable(sdk_content_localization_font_test tests/localization/font.cpp)
-	target_include_directories(sdk_content_localization_font_test PRIVATE tests)
-	target_link_libraries(sdk_content_localization_font_test PRIVATE content::localization openbof3::test_main)
-	add_test(NAME sdk_content_localization_font COMMAND sdk_content_localization_font_test)
+	add_executable(sdk_content_retail_tests)
+	target_include_directories(sdk_content_retail_tests PRIVATE tests)
+	target_link_libraries(sdk_content_retail_tests PRIVATE content::retail content::localization openbof3::test_main)
+	foreach(name IN ITEMS
+		abilities actors animation area cells cues emi encounters messages module packed_sprite
+		records registry reserve resources script sep sprite str texture vab xa
+	)
+		add_doctest_source(sdk_content_retail_tests sdk_content_${name} tests/retail/${name}.cpp)
+	endforeach()
+	if(TARGET content::mounted)
+		target_link_libraries(sdk_content_retail_tests PRIVATE content::mounted)
+		add_doctest_source(sdk_content_retail_tests sdk_content_mounted tests/retail/mounted.cpp)
+	endif()
 
-	add_executable(sdk_content_localization_text_test tests/localization/text.cpp)
-	target_include_directories(sdk_content_localization_text_test PRIVATE tests)
-	target_link_libraries(sdk_content_localization_text_test PRIVATE content::localization openbof3::test_main)
-	add_test(NAME sdk_content_localization_text COMMAND sdk_content_localization_text_test)
+	add_executable(sdk_content_localization_tests)
+	target_include_directories(sdk_content_localization_tests PRIVATE tests)
+	target_link_libraries(sdk_content_localization_tests PRIVATE content::localization openbof3::test_main)
+	add_doctest_source(sdk_content_localization_tests sdk_content_localization_font tests/localization/font.cpp)
+	add_doctest_source(sdk_content_localization_tests sdk_content_localization_text tests/localization/text.cpp)
 endif()
