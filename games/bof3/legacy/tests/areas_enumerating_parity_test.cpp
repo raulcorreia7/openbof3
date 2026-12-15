@@ -347,6 +347,36 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(lift.position == Vec2(51.5f, 65.5f));
     CHECK(lift.message_index == 32u);
 
+    // Verify all 13 field-acquired dragon genes exist at their exact retail area with the exact gene index.
+    // Together with the 5 scenario-granted genes (0=Flame & 6=Defender in SCENA03, 3=Shadow & 16=Fusion in SCENA08,
+    // 17=Infinity in SCENA13), all 18 genes (mask 0x3FFFF) are accounted for.
+    constexpr std::array<std::pair<usize, u32>, 13> kFieldGeneRoutes{{
+        {54u, 10u},  // Thorn (AREA054)
+        {67u, 1u},   // Frost (AREA067)
+        {75u, 12u},  // Mutant (AREA075)
+        {77u, 7u},   // Eldritch (AREA077)
+        {93u, 11u},  // Reverse (AREA093)
+        {100u, 2u},  // Thunder (AREA100)
+        {103u, 8u},  // Miracle (AREA103)
+        {105u, 9u},  // Gross (AREA105)
+        {114u, 13u}, // Question (AREA114)
+        {117u, 5u},  // Force (AREA117)
+        {123u, 14u}, // Trance (AREA123)
+        {145u, 15u}, // Failure (AREA145)
+        {146u, 4u},  // Radiance (AREA146)
+    }};
+    u32 covered_gene_mask = (1u << 0u) | (1u << 3u) | (1u << 6u) | (1u << 16u) | (1u << 17u);
+    for (const auto& [area_idx, expected_gene] : kFieldGeneRoutes) {
+        CAPTURE(area_idx);
+        CAPTURE(expected_gene);
+        const auto& spots = areas.at(area_idx).placements;
+        const auto found = std::ranges::find_if(
+            spots, [&](const Placement& p) { return p.kind == PlacementKind::Gene && p.value == expected_gene; });
+        CHECK_MESSAGE(found != spots.end(), "missing expected field dragon gene placement");
+        if (found != spots.end()) covered_gene_mask |= (1u << expected_gene);
+    }
+    CHECK(covered_gene_mask == 0x3FFFFu);
+
     std::vector<engine::sim::RenderImage> monsters;
     REQUIRE_MESSAGE(engine_load_enemies(source, &monsters, &error), error.c_str());
     // 105 direct references and 70 scripted opponents, including both Torch slots from AREA120.

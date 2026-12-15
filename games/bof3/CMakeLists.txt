@@ -86,7 +86,8 @@ if(BUILD_TESTING)
 	add_test(NAME bof3_playable_slice COMMAND bof3_playable_slice_test)
 
 	add_executable(bof3_parity_tests)
-	target_link_libraries(bof3_parity_tests PRIVATE bof3::slice openbof3::sdk_client openbof3::test_main openbof3::warnings)
+	target_link_libraries(bof3_parity_tests PRIVATE bof3::slice bof3::compat openbof3::sdk_client openbof3::test_main
+	                                                openbof3::warnings)
 	target_compile_definitions(bof3_parity_tests PRIVATE
 		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)

@@ -1,5 +1,7 @@
 #include "battle.hpp"
 
+#include <bof3/compat/dragon.hpp>
+
 #include "draw.hpp"
 #include "party_catalog.hpp"
 #include "session.hpp"
@@ -76,7 +78,7 @@ struct DragonTemplate {
     i64 upkeep;
 };
 
-bool restore_form(Session& game, BattleUnit& unit, std::array<u8, 9>& ranks) {
+bool restore_form(Session& game, BattleUnit& unit, std::array<u8, 9>& ranks, Str& splice) {
     auto& registry = game.world.registry();
     const auto member = game.roster.active[unit.id - 1];
     auto* saved = registry.try_get<DragonTemplate>(member);
@@ -86,6 +88,7 @@ bool restore_form(Session& game, BattleUnit& unit, std::array<u8, 9>& ranks) {
     saved->human.defending = false;
     unit = std::move(saved->human);
     ranks = saved->resistances;
+    splice.clear();
     registry.remove<DragonTemplate>(member);
     return true;
 }
@@ -250,7 +253,7 @@ void Combat::start(Session& game, u64 seed, bool boss, const Enemy* opponent, co
     gene_cursor_.reset();
     skill_cursor_.reset();
     stolen_ = learned_ = 0;
-    impacts_ = boss_music_ = signal_ = 0;
+    impacts_ = boss_music_ = signal_ = reactions_ = 0;
     available_genes_ = game.genes.unlocked_genes;
     gene_costs_.clear();
     gene_titles_.clear();
@@ -268,6 +271,7 @@ void Combat::start(Session& game, u64 seed, bool boss, const Enemy* opponent, co
     fx_ = {};
     party_size_ = game.roster.active.size();
     party_resistances_.resize(party_size_);
+    party_splices_.assign(party_size_, {});
     std::vector<BattleUnit> units;
     units.reserve(party_size_ + (boss || !game.grid ? 1 : game.grid->units.size()));
     for (usize i = 0; i < party_size_; ++i) {
@@ -358,7 +362,7 @@ void Combat::advance(Session& game) {
                 const auto* form = game.world.registry().try_get<DragonTemplate>(member);
                 if (!form) continue;
                 if (unit.ap < form->upkeep)
-                    restore_form(game, unit, party_resistances_[unit.id - 1]);
+                    restore_form(game, unit, party_resistances_[unit.id - 1], party_splices_[unit.id - 1]);
                 else
                     unit.ap -= form->upkeep;
             }
@@ -385,7 +389,7 @@ void Combat::settle(Session& game) {
     u32 gained = 0;
     for (usize i = 0; i < party_size_; ++i) {
         auto& unit = battle_.combatants[i];
-        if (unit.form_id) restore_form(game, unit, party_resistances_[i]);
+        if (unit.form_id) restore_form(game, unit, party_resistances_[i], party_splices_[i]);
         const auto member = game.roster.active[i];
         auto& stats = game.world.registry().get<ActorStats>(member);
         stats.hp = std::min(stats.max_hp, unit.hp);
@@ -443,7 +447,8 @@ void Combat::hit(Session& game, BattleCommand cmd) {
     fx_.emit_damage({x, 0, 0}, damage, result.critical);
     if (result.critical) fx_.trigger_flash(1.0f, .8f, .3f, .35f);
     if (target.is_party) {
-        if (!target.alive() && target.form_id) restore_form(game, target, party_resistances_[target.id - 1]);
+        if (!target.alive() && target.form_id)
+            restore_form(game, target, party_resistances_[target.id - 1], party_splices_[target.id - 1]);
         return;
     }
     const auto* foe = opponents_[target.id - 1 - party_size_].record;
@@ -462,31 +467,27 @@ namespace {
 
 // battle/15/battle_damage_rules.c: elemental damage adds every selected
 // element. Healing and status rolls use separate tables on the same row.
-u8 rank_at(Span<const u8> ranks, usize index) {
-    if (index < ranks.size() && ranks[index] < 8) return ranks[index];
-    return index == 5 ? 5 : 2;
+std::array<u8, 9> normalized_ranks(Span<const u8> ranks) {
+    std::array<u8, 9> out{2, 2, 2, 2, 2, 5, 2, 2, 2};
+    for (usize i = 0; i < std::min<usize>(ranks.size(), out.size()); ++i) {
+        if (ranks[i] < 8u) out[i] = ranks[i];
+    }
+    return out;
 }
 
 f64 resistance(Span<const u8> ranks, u32 elements, bool physical) {
-    constexpr auto multipliers = std::to_array<f64>({3, 2, 1, .75, .5, .25, 0, -1});
     constexpr auto holy = std::to_array<f64>({3, 2, 2, 1.5, 1.25, 1, .5, 0});
-    f64 factor = 0;
-    for (usize i = 0; i < 5; ++i)
-        if (elements & (1u << i)) factor += multipliers[rank_at(ranks, i)];
-    if (!(elements & 31u)) factor = 1;
-    if (physical && (elements & 32u)) factor *= holy[rank_at(ranks, 5)];
+    const auto norm = normalized_ranks(ranks);
+    f64 factor =
+        (elements & 31u) ? static_cast<f64>(compat::sum_element_damage(norm, static_cast<u16>(elements))) / 100.0 : 1.0;
+    if (physical && (elements & 32u)) factor *= holy[norm[5]];
     return factor;
 }
 
 bool status_hit(BattleSession& battle, const BattleUnit& actor, const BattleUnit& target, Span<const u8> ranks,
                 const Ability& skill) {
-    const auto mask = skill.elements | ((skill.ability_flags & 1u) << 8);
-    if (!(mask & 0x1c0u)) return true;
-    usize index = 6;
-    if (mask & 128u) index = 7;
-    if (mask & 256u) index = 8;
-    constexpr auto rates = std::to_array<i64>({-1, 150, 100, 75, 50, 25, 0, 0});
-    const auto rate = rates[rank_at(ranks, index)];
+    const auto mask = static_cast<u16>(skill.elements | ((skill.ability_flags & 1u) << 8u));
+    const auto rate = compat::element_status_hit_rate(normalized_ranks(ranks), mask);
     if (rate < 0) return true;
     const auto threshold = std::min(100, 50 + actor.intl / 5) * rate * std::max(50, 125 - target.intl / 5) / 10000;
     return std::cmp_less(battle.rng.battle().next_u32() % 100u, threshold);
@@ -496,9 +497,10 @@ bool support_spell(const BattleUnit& actor, BattleUnit& target, const Ability& s
     const auto name = StrView{spell.name};
     if (spell.id == 32 || spell.id == 33 || (spell.id >= 70 && spell.id <= 74) ||
         (spell.id >= 174 && spell.id <= 178)) {
-        constexpr auto rates = std::to_array<i64>({-300, -200, -100, 0, 50, 100, 200, 400});
-        const auto amount = static_cast<i64>(static_cast<long double>(spell.power) * (100LL + actor.intl) *
-                                             rates[rank_at(ranks, 5)] / 10000);
+        const auto norm = normalized_ranks(ranks);
+        const auto power = static_cast<u8>(std::clamp<u32>(spell.power, 0u, std::numeric_limits<u8>::max()));
+        const auto intl = static_cast<u16>(std::clamp<i32>(actor.intl, 0, std::numeric_limits<u16>::max()));
+        const i64 amount = -static_cast<i64>(compat::calc_heal(power, intl, norm[5]));
         target.hp += std::clamp(amount, -target.hp, target.max_hp - target.hp);
     } else if (name == "Cure" || name == "Rest" || name == "Snooze") {
         target.hp += std::min<i64>(target.max_hp - target.hp, spell.power);
@@ -573,7 +575,7 @@ bool Combat::cast(Session& game, BattleCommand cmd, const Ability& skill) {
         return false;
     }
     if (skill.id == 217 && actor.is_party) {
-        if (!restore_form(game, actor, party_resistances_[actor.id - 1])) {
+        if (!restore_form(game, actor, party_resistances_[actor.id - 1], party_splices_[actor.id - 1])) {
             log_ = "Already in human form";
             return false;
         }
@@ -645,7 +647,7 @@ bool Combat::cast(Session& game, BattleCommand cmd, const Ability& skill) {
         const u32 count = strikes(battle_, skill.name);
         for (u32 i = 0; i < count && unit.alive(); ++i) hit(game, cmd);
         battle_.damage_multiplier = 1.0;
-        if (foe) react(unit, skill.elements, true);
+        if (foe) react(unit, skill.elements, true, physical);
     }
     if (!used) {
         if (actor.is_party) log_ = skill.name + " is unavailable";
@@ -698,6 +700,10 @@ bool turn_trigger(u32 condition, const BattleUnit& unit, const BattleSession& ba
         return unit.hp <= unit.max_hp / 2;
     case 13:
         return unit.ap <= unit.max_ap / 5;
+    case 14:
+        return std::ranges::any_of(battle.combatants, [](const auto& other) {
+            return !other.is_party && other.alive() && other.hp <= other.max_hp / 4;
+        });
     case 15:
         return std::cmp_less(living(false), std::ranges::count(battle.combatants, false, &BattleUnit::is_party));
     case 16:
@@ -735,7 +741,7 @@ bool turn_trigger(u32 condition, const BattleUnit& unit, const BattleSession& ba
     }
 }
 
-bool hit_trigger(u32 condition, const BattleUnit& unit, u32 elements, bool physical) {
+bool hit_trigger(u32 condition, const BattleUnit& unit, u32 elements, bool physical, bool nothing_to_steal) {
     if (condition <= 8) {
         constexpr auto bits = std::to_array<u32>({1, 2, 4, 8, 16, 32, 64, 256, 128});
         return (elements & bits[condition]) != 0;
@@ -747,10 +753,14 @@ bool hit_trigger(u32 condition, const BattleUnit& unit, u32 elements, bool physi
         return physical;
     case 22:
         return unit.statuses.has("status.blind"_id);
+    case 23:
+        return unit.statuses.has("status.poison"_id);
     case 24:
-        return unit.def == 0;
+        return nothing_to_steal;
     case 36:
         return physical;
+    case 37:
+        return !unit.alive();
     case 33:
     case 34:
     case 35:
@@ -764,21 +774,25 @@ bool hit_trigger(u32 condition, const BattleUnit& unit, u32 elements, bool physi
 
 void Combat::react(BattleUnit& enemy, u32 elements, bool attacked, bool physical) {
     auto& state = opponents_[enemy.id - 1 - party_size_];
-    if (!state.record || !enemy.alive()) return;
+    if (!state.record) return;
     const auto& reactions = state.record->reactions;
+    const bool nothing_to_steal = state.robbed || !state.record->steal.rate;
     for (usize i = 0; i < reactions.size(); ++i) {
         const auto& rule = reactions[i];
         const auto code = rule.condition;
+        if (!enemy.alive() && code != 37u) continue;
         const bool on_hit = code <= 10 || (code >= 22 && code <= 24) || (code >= 33 && code <= 37);
         if (attacked != on_hit) continue;
-        const bool matches =
-            on_hit ? hit_trigger(code, enemy, elements, physical) : turn_trigger(code, enemy, battle_, signal_);
+        const bool repeatable = code >= 33 && code <= 36;
+        const bool matches = on_hit ? hit_trigger(code, enemy, elements, physical, nothing_to_steal)
+                                    : turn_trigger(code, enemy, battle_, signal_);
         if (!matches) {
             if (!on_hit) state.triggered[i] = 0;
             continue;
         }
-        if (state.triggered[i]) continue;
-        state.triggered[i] = 1;
+        if (!repeatable && state.triggered[i]) continue;
+        if (!repeatable) state.triggered[i] = 1;
+        ++reactions_;
         state.tactics = &rule;
         const auto mult = rule.value / 10.0;
         switch (rule.modifier) {
@@ -974,7 +988,13 @@ bool Combat::player_turn(Session& game, BattleUnit& actor) {
             return false;
         }
         if (*gene_cursor_ < available_genes_.size()) {
-            if (!std::erase(selected_genes_, *gene_cursor_)) selected_genes_.push_back(*gene_cursor_);
+            if (!std::erase(selected_genes_, *gene_cursor_)) {
+                if (selected_genes_.size() >= 3u) {
+                    log_ = "Select up to 3 genes";
+                    return false;
+                }
+                selected_genes_.push_back(*gene_cursor_);
+            }
             return false;
         }
         if (selected_genes_.empty()) {
@@ -993,16 +1013,24 @@ bool Combat::player_turn(Session& game, BattleUnit& actor) {
             game.world.registry().emplace_or_replace<DragonTemplate>(member, actor, ranks, (cost + 1) / 2);
         }
         const auto form = transform(game, battle_, actor, available_genes_, selected_genes_);
+        party_splices_[actor.id - 1] = !form.splice_id.empty() ? form.splice_id : form.form_id;
         actor.ap -= cost;
         if (form.affinity_ranks)
             ranks = *form.affinity_ranks;
         else if (!form.splice_id.empty())
             apply_resistances(game, "dragon_splice", form.splice_id, ranks);
         log_ = actor.display() + " transformed into " + form.form_id;
+        // Battle_BuildGeneActionList / Battle_ApplyFormStats: dragon forms replace
+        // Ryu's ability list with the form's skills terminated by Revert (0xD9 = 217),
+        // except Controlled Kaiser / custom mod forms which retain human skills.
+        if (!training_ && !form.custom_mod_form && form.form_id != "kaiser_controlled") {
+            actor.known_skills.clear();
+        }
         for (auto value : form.granted_abilities) {
             const StrId id{value};
             if (!training_ && !ability(id)) continue;
-            if (!std::ranges::contains(actor.known_skills, id)) actor.known_skills.push_back(id);
+            std::erase(actor.known_skills, id);
+            actor.known_skills.push_back(id);
         }
         fx_.trigger_flash(.5f, 1, .9f, .5f);
         selected_genes_.clear();
@@ -1135,19 +1163,30 @@ void monster(RenderFrameOutput& frame, Vec2 feet, f32 size, f32 aspect, bool bos
     box(2, 3, 2, 1, navy);
 }
 
-usize party_pose(const BattleUnit& unit) {
+usize party_pose(const BattleUnit& unit, StrView splice_id) {
     // Only mapped source poses may be displayed during a disc encounter.
     if (!unit.form_id) {
         const auto actor = actor_index(unit.name, 7);
         if (actor < 7) return 27u + actor;
         return std::numeric_limits<usize>::max();
     }
+    if (!splice_id.empty()) {
+        const auto slot = compat::dragon_sprite_slot(splice_id, splice_id);
+        if (slot != std::numeric_limits<usize>::max()) return slot;
+    }
     if (unit.form_id == "whelp"_id || unit.form_id == "flame_whelp"_id || unit.form_id == "frost_whelp"_id ||
-        unit.form_id == "thunder_whelp"_id || unit.form_id == "radiance_whelp"_id || unit.form_id == "shadow_whelp"_id)
+        unit.form_id == "thunder_whelp"_id || unit.form_id == "radiance_whelp"_id ||
+        unit.form_id == "shadow_whelp"_id || unit.form_id == "whelp_failure"_id || unit.form_id == "wildfire"_id)
         return 46;
-    if (unit.form_id == "dragon"_id) return 34;
-    if (unit.form_id == "behemoth"_id) return 40;
-    if (unit.form_id == "warrior"_id) return 41;
+    if (unit.form_id == "dragon"_id || unit.form_id == "trygon"_id) return 34;
+    if (unit.form_id == "pygmy"_id) return 35;
+    if (unit.form_id == "tiamat"_id) return 38;
+    if (unit.form_id == "behemoth"_id || unit.form_id == "mammoth"_id) return 40;
+    if (unit.form_id == "warrior"_id || unit.form_id == "myrmidon"_id) return 41;
+    if (unit.form_id == "kaiser_controlled"_id || unit.form_id == "kaiser_berserk"_id ||
+        unit.form_id == "kaiser_failure"_id || unit.form_id == "kaiser"_id)
+        return 27;
+    if (unit.form_id == "hybrid"_id) return 37;
     return std::numeric_limits<usize>::max();
 }
 
@@ -1179,7 +1218,9 @@ usize Combat::draw_side(RenderFrameOutput& frame, Span<const BattleUnit> side, u
         const auto started = attack_start_[unit.id - 1];
         const RenderImage* sprite = nullptr;
         if (unit.is_party)
-            sprite = battle_pose(frame.sprites, party_animations_, party_pose(unit), time_, started);
+            sprite = battle_pose(frame.sprites, party_animations_,
+                                 party_pose(unit, i < party_splices_.size() ? StrView{party_splices_[i]} : StrView{}),
+                                 time_, started);
         else if (source)
             sprite = battle_pose(enemy_art_, enemy_animations_, source->sprite_id, time_, started);
         const bool boss = !unit.is_party && (!phases_.empty() || (source && source->boss));
@@ -1278,7 +1319,15 @@ void Combat::draw(RenderFrameOutput& frame, f32 aspect) const {
     frame.counters.emplace_back("stolen", stolen_);
     frame.counters.emplace_back("learned", learned_);
     frame.counters.emplace_back("can_learn", battle_.active && !units[target_].examinable_skills.empty());
-    if (party_size_) frame.counters.emplace_back("hp", units.front().hp);
+    if (party_size_) {
+        frame.counters.emplace_back("hp", units.front().hp);
+        frame.counters.emplace_back("ap", units.front().ap);
+    }
+    const bool any_transformed =
+        std::ranges::any_of(units.first(party_size_), [](const BattleUnit& u) { return static_cast<bool>(u.form_id); });
+    frame.counters.emplace_back("transformed", any_transformed ? 1 : 0);
+    frame.counters.emplace_back("reactions", reactions_);
+    frame.counters.emplace_back("enemy_hp", battle_.active ? units[target_].hp : 0);
     for (const auto& popup : fx_.popups) {
         label(frame, popup.world_pos.x, .34f - popup.world_pos.y * .11f, .065f * scale, to_string(-popup.value),
               popup.critical ? gold : ivory);

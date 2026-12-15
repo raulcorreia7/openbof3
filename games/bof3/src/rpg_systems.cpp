@@ -1,3 +1,4 @@
+#include <bof3/compat/dragon.hpp>
 #include <bof3/rpg_systems.hpp>
 #include <foundation/base/hash.hpp>
 
@@ -585,13 +586,19 @@ StrView basic_form(const Affinities& values) {
 }
 
 void apply_affinities(DragonFormResult& result, const Affinities& values) {
-    constexpr std::array bonus{-5, -2, 0, 3, 6};
     constexpr std::array<u8, 5> elemental{0, 1, 2, 6, 7};
     constexpr std::array<u8, 5> shadow{2, 2, 2, 5, 6};
     constexpr std::array<u8, 5> radiance{4, 4, 5, 6, 7};
     const auto rank = [&](usize i) { return static_cast<usize>(std::clamp(values[i], -2, 2) + 2); };
     const std::array stats{&result.hp_mult, &result.pwr_mult, &result.def_mult, &result.agl_mult, &result.intel_mult};
-    for (usize i = 0; i < stats.size(); ++i) *stats[i] = (*stats[i] * 10 + bonus[rank(i + 5)]) / 10;
+    for (usize i = 0; i < stats.size(); ++i) {
+        const auto bonus = compat::affinity_bonus(static_cast<i8>(std::clamp(values[i + 5], -127, 127)));
+        const f64 percent = *stats[i] * 10.0 + static_cast<f64>(bonus);
+        if (i == 0)
+            *stats[i] = percent > 0.0 ? percent / 10.0 : 0.01;
+        else
+            *stats[i] = percent > 0.0 ? percent / 10.0 : 0.0;
+    }
     result.affinity_ranks = {elemental[rank(0)], elemental[rank(1)], elemental[rank(2)], 2, 2, radiance[rank(4)], 2,
                              shadow[rank(3)],    shadow[rank(3)]};
 }

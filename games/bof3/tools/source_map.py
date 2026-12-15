@@ -379,6 +379,32 @@ record_ports(
         "Party_GetWalkType": "Split-layer walkability, directional 0xB0..0xB8 ladders, 0x70 one-way ledges, and height-step blocking on retail maps",
     },
 )
+record_ports(
+    SPELLS,
+    "compat/include/bof3/compat/dragon.hpp",
+    "compat/dragon_test.cpp",
+    {
+        "Battle_CalcHeal": "Healing and undead holy-damage scaling table, verified against native decomp",
+    },
+)
+record_ports(
+    SPELLS,
+    "src/battle.cpp",
+    "tests/boss_dragon_parity.py",
+    {
+        "Battle_EnterDragonForm": "3-gene cap, dragon form transformation, skill list replacement, and 25-form sprite mapping",
+        "Battle_TriggerEnemyEvents": "On-hit elemental, repeatable physical, poison, nothing-to-steal, and lethal enemy reactions",
+        "Battle_RunEnemyEvents": "Turn-phase enemy HP/AP/low-HP/formation reaction transitions",
+    },
+)
+record_ports(
+    "emi/battle/battle/03",
+    "src/battle.cpp",
+    "tests/boss_dragon_parity.py",
+    {
+        "Battle_RebuildFormBattler": "Restore Form (0xD9) human template HP/skills/resistances restoration with AP and status carryover",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

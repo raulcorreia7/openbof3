@@ -63,6 +63,7 @@ private:
     std::vector<std::vector<const Enemy*>> boss_records_;
     std::vector<Opponent> opponents_;
     std::vector<std::array<u8, 9>> party_resistances_;
+    std::vector<Str> party_splices_;
     SpellEffectGraph training_spells_;
     bool training_ = true;
     std::vector<BossPhaseDef> phases_;
@@ -78,7 +79,7 @@ private:
     Action action_ = Action::Attack;
     Opt<usize> gene_cursor_, skill_cursor_;
     usize stolen_ = 0, learned_ = 0;
-    u32 boss_music_ = 0, impacts_ = 0, signal_ = 0;
+    u32 boss_music_ = 0, impacts_ = 0, signal_ = 0, reactions_ = 0;
     Str log_;
     f32 time_ = 0;
 };

@@ -1,4 +1,5 @@
 #include <bof3/battle_engine.hpp>
+#include <bof3/compat/dragon.hpp>
 #include <bof3/minigames_presentation.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/client/frame_graph.hpp>
@@ -755,6 +756,169 @@ TEST_CASE("Priority 03 unrestricted encounter lifecycle: EX turn, misses, status
     const auto loss = wipe_test.evaluate_outcome();
     CHECK_FALSE(loss.victory);
     CHECK(loss.game_over);
+}
+
+TEST_CASE("battle_minigames_campaign_parity_test: priority_04_boss_reactions_spell_dragon_and_revert") {
+    using namespace engine::sim;
+
+    // 1. All 25 retail dragon forms map to non-empty sprite slots (DRG00..08, PAPYD00, or Ryu Kaiser).
+    constexpr std::array<std::pair<StrView, StrView>, 25> kAllForms{{
+        {"whelp", ""},          {"flame_whelp", ""},    {"frost_whelp", ""},    {"thunder_whelp", ""},
+        {"dragon", ""},         {"warrior", ""},        {"behemoth", ""},       {"kaiser_controlled", ""},
+        {"trygon", ""},         {"wildfire", ""},       {"kaiser_failure", ""}, {"kaiser_berserk", ""},
+        {"whelp_failure", ""},  {"tiamat", ""},         {"myrmidon", ""},       {"mammoth", ""},
+        {"pygmy", ""},          {"hybrid", "hybrid_0"}, {"hybrid", "hybrid_1"}, {"hybrid", "hybrid_2"},
+        {"hybrid", "hybrid_3"}, {"hybrid", "hybrid_6"}, {"hybrid", "hybrid_7"}, {"hybrid", "hybrid_8"},
+        {"hybrid", "hybrid_9"},
+    }};
+    for (const auto& [form_id, splice_id] : kAllForms) {
+        CHECK(compat::dragon_sprite_slot(form_id, splice_id) != std::numeric_limits<usize>::max());
+    }
+
+    // 2. Non-training Combat exercising boss reactions, spell cast, 3-gene cap, Trygon fusion, and Revert restoration.
+    PrototypeDb db;
+    db.upsert({"dragon_gene", "flame", {{"index", 0}, {"ap_cost", 5}}, {{"name", "Flame"}}, {{"base", true}}});
+    db.upsert({"dragon_gene", "frost", {{"index", 1}, {"ap_cost", 5}}, {{"name", "Frost"}}, {{"base", true}}});
+    db.upsert({"dragon_gene", "thunder", {{"index", 2}, {"ap_cost", 5}}, {{"name", "Thunder"}}, {{"base", true}}});
+    db.upsert({"dragon_gene", "force", {{"index", 5}, {"ap_cost", 8}}, {{"name", "Force"}}, {{"base", true}}});
+    db.upsert({"dragon_splice",
+               "trygon",
+               {{"index", 5},
+                {"hp_mult", 2.2},
+                {"pwr_mult", 1.8},
+                {"def_mult", 1.8},
+                {"agl_mult", 1.2},
+                {"intel_mult", 1.0},
+                {"skill_0", 122}},
+               {{"name", "Trygon"}, {"gene_0", "flame"}, {"gene_1", "frost"}, {"gene_2", "thunder"}},
+               {}});
+
+    GameContent host;
+    host.abilities.resize(220u);
+    // Flare (id=91): fire magic spell, cost 3, power 40, fire element (1), enemy target (flags 0x20), magic
+    // (ability_flags 4).
+    host.abilities[91] = Ability{"Flare", 91u, 3u, 40u, 1u, 0u, 0x20u, 4u, "Fire attack"};
+    // Flame Breath (id=122): dragon breath attack, cost 0, power 50, fire element (1), enemy target (0x20).
+    host.abilities[122] = Ability{"Flame Breath", 122u, 0u, 50u, 1u, 0u, 0x20u, 0u, "Fire breath"};
+    // Revert (id=217): restores human form, cost 0.
+    host.abilities[217] = Ability{"Revert", 217u, 0u, 0u, 0u, 0u, 0u, 0u, "Return to human"};
+
+    Enemy boss;
+    boss.name = "Phase Boss";
+    boss.id = 900u;
+    boss.hp = 600;
+    boss.pwr = 8;
+    boss.def = 5;
+    boss.agl = 4;
+    boss.xp = 300;
+    boss.money = 150;
+    boss.level = 10;
+    boss.ap = 80;
+    boss.intellect = 10;
+    boss.boss = true;
+    boss.special_id = 12u;
+    boss.resistances = {1, 2, 2, 2, 2, 5, 2, 2, 2}; // Fire weak (200%)
+    boss.tactics = {0u, {}, 0u, 0u, 0u, 0u};
+    // Reaction 0: Fire hit once (condition 0 = BATTLE_EVENT_HIT_FIRE) -> raises DEF x1.2
+    boss.reactions.push_back(Tactics{0u, {}, 0u, 3u, 16u, 12u});
+    // Reaction 1: Repeatable physical attack (condition 36 = BATTLE_EVENT_REPEAT_HIT_BY_ATTACK) -> signal=1
+    boss.reactions.push_back(Tactics{0u, {}, 36u, 7u, 1u, 0u});
+    // Reaction 2: HP <= 50% turn trigger (condition 12 = BATTLE_EVENT_HP_HALF) -> raises PWR x1.2
+    boss.reactions.push_back(Tactics{0u, {}, 12u, 3u, 32u, 12u});
+    FieldMap area;
+    area.area_id = "test_boss_arena";
+    area.units.push_back(boss);
+    host.areas.push_back(area);
+
+    Session game;
+    game.prototypes = &db;
+    game.abilities = host.abilities;
+    game.area.area_id = "test_boss_arena";
+    const auto ryu = game.world.registry().create();
+    game.world.registry().emplace<MemberName>(ryu, "Ryu");
+    auto& stats = game.world.registry().emplace<ActorStats>(ryu);
+    stats.level = 12u;
+    stats.hp = stats.max_hp = 200;
+    stats.ap = stats.max_ap = 60;
+    stats.pwr = 45;
+    stats.def = 25;
+    stats.agl = 30;
+    stats.intel = 35;
+    auto& book = game.world.registry().emplace<AbilityBook>(ryu);
+    learn_ability(book, 91u);
+    party_add_member(game.world, game.roster, ryu, true);
+    for (const StrView g : {"flame", "frost", "thunder", "force"}) game.genes.unlock(g);
+
+    Combat combat;
+    combat.configure(host);
+    combat.start(game, 0xCAFEBABEULL, true, &host.areas.front().units.front());
+
+    const auto counter = [&](StrView key) -> i64 {
+        RenderFrameOutput frame;
+        combat.draw(frame);
+        for (const auto& [k, v] : frame.counters) {
+            if (k == key) return static_cast<i64>(v);
+        }
+        return -1;
+    };
+    const auto banner = [&]() {
+        RenderFrameOutput frame;
+        combat.draw(frame);
+        return frame.status_banner;
+    };
+
+    REQUIRE(counter("transformed") == 0);
+    REQUIRE(counter("reactions") == 0);
+    const i64 boss_hp_initial = counter("enemy_hp");
+    REQUIRE(boss_hp_initial == 600);
+
+    // A. Cast Flare (Action::Ability = down once, confirm to open skill list, confirm to cast Flare).
+    CHECK_FALSE(combat.update(game, HostInputDown));
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK(banner() == "Select an ability");
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK(counter("ap") == 57); // 60 - 3 AP
+    CHECK(counter("enemy_hp") < boss_hp_initial);
+    CHECK(counter("reactions") == 1); // Fire reaction fired!
+
+    // B. Physical Attack twice -> repeatable condition 36 fires on BOTH hits!
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK(counter("reactions") == 2);
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK(counter("reactions") == 3);
+
+    // C. Open Dragon Genes (4x Down -> Confirm), verify 3-gene cap, fuse Flame+Frost+Thunder -> Trygon.
+    for (int i = 0; i < 4; ++i) CHECK_FALSE(combat.update(game, HostInputDown));
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK(banner() == "Choose genes, then Fuse");
+    // Select Flame (0), Frost (1), Thunder (2)
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK_FALSE(combat.update(game, HostInputDown));
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK_FALSE(combat.update(game, HostInputDown));
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    // Attempting to select a 4th gene (Force, index 3) is rejected by the retail 3-gene cap.
+    CHECK_FALSE(combat.update(game, HostInputDown));
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK(banner() == "Select up to 3 genes");
+    // Move to Fuse (index 4) and confirm -> transforms into Trygon (costs 5+5+5 = 15 AP).
+    CHECK_FALSE(combat.update(game, HostInputDown));
+    CHECK_FALSE(combat.update(game, HostInputConfirm));
+    CHECK(counter("transformed") == 1);
+    CHECK(counter("hp") > 350); // 200 * 2.2 = 440 minus any boss hit
+    CHECK(counter("ap") <= 42); // 57 - 15 (minus round upkeep if round advanced)
+    CHECK(banner().find("trygon") != Str::npos);
+
+    // D. Cast Revert (last ability in Ryu's known_skills: Flare=0, Flame Breath=1, Revert=2).
+    const i64 ap_before_revert = counter("ap");
+    CHECK_FALSE(combat.update(game, HostInputDown));    // Ability
+    CHECK_FALSE(combat.update(game, HostInputConfirm)); // Open skill list
+    CHECK_FALSE(combat.update(game, HostInputUp));      // Wrap to last entry = Revert (id=217)
+    CHECK_FALSE(combat.update(game, HostInputConfirm)); // Cast Revert
+    CHECK(counter("transformed") == 0);
+    CHECK(counter("hp") <= 200);              // Restored to human HP template
+    CHECK(counter("ap") <= ap_before_revert); // AP carried over from dragon form
+    CHECK(banner() == "Ryu used Revert");
 }
 
 } // namespace

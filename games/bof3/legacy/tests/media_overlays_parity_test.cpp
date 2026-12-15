@@ -233,4 +233,72 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
     REQUIRE_MESSAGE(all_files.size() >= 300u, "expected >= 300 files on retail BOF3 disc");
 }
 
+TEST_CASE("media_overlays_parity_test: 35 boss, 124 bmagic, and 19 plchar overlays") {
+    const char* disc_env = std::getenv("BOF3_DISC");
+    if (!disc_env || *disc_env == '\0') return;
+
+    DiscCueReader disc;
+    REQUIRE(disc.open(disc_env).has_value());
+
+    const auto verify_emi = [&](const Str& path) {
+        CAPTURE(path);
+        const auto raw = disc.read_file(path);
+        REQUIRE_MESSAGE(raw.has_value(), (raw ? "" : raw.error()));
+        const auto emi = content::retail::parse_emi(*raw);
+        REQUIRE_FALSE(emi.entries.empty());
+        return emi.entries.size();
+    };
+
+    // 35 boss code overlays (matching src/overlays/boss/boss* in pinned enhanced decomp).
+    constexpr std::array<StrView, 35> kBossOverlays{
+        "boss001", "boss002", "boss004", "boss007", "boss008", "boss012", "boss013", "boss014", "boss015",
+        "boss017", "boss018", "boss021", "boss022", "boss023", "boss024", "boss025", "boss028", "boss029",
+        "boss030", "boss031", "boss032", "boss033", "boss034", "boss035", "boss036", "boss037", "boss038",
+        "boss040", "boss042", "boss049", "boss050", "boss051", "boss052", "boss054", "boss055",
+    };
+    for (const StrView name : kBossOverlays) {
+        CHECK(verify_emi("bin/boss/" + Str(name) + ".emi") >= 2u);
+    }
+
+    // 124 bmagic spell overlays (matching src/overlays/bmagic/magic* in pinned enhanced decomp) + Kaiser packs.
+    constexpr std::array<StrView, 124> kMagicOverlays{
+        "magic001", "magic002", "magic003", "magic004", "magic006", "magic008", "magic009", "magic010", "magic012",
+        "magic013", "magic015", "magic017", "magic020", "magic021", "magic038", "magic039", "magic040", "magic041",
+        "magic042", "magic043", "magic044", "magic045", "magic046", "magic048", "magic050", "magic052", "magic053",
+        "magic054", "magic055", "magic056", "magic057", "magic058", "magic059", "magic060", "magic062", "magic063",
+        "magic064", "magic065", "magic066", "magic067", "magic068", "magic069", "magic070", "magic071", "magic072",
+        "magic073", "magic074", "magic075", "magic076", "magic078", "magic079", "magic080", "magic081", "magic082",
+        "magic083", "magic086", "magic087", "magic088", "magic091", "magic092", "magic093", "magic094", "magic095",
+        "magic096", "magic097", "magic098", "magic099", "magic100", "magic101", "magic102", "magic103", "magic104",
+        "magic105", "magic106", "magic107", "magic108", "magic109", "magic110", "magic111", "magic113", "magic114",
+        "magic115", "magic116", "magic117", "magic118", "magic120", "magic121", "magic122", "magic123", "magic124",
+        "magic125", "magic126", "magic129", "magic130", "magic131", "magic132", "magic137", "magic138", "magic143",
+        "magic144", "magic145", "magic146", "magic150", "magic151", "magic154", "magic158", "magic159", "magic161",
+        "magic162", "magic166", "magic167", "magic168", "magic169", "magic172", "magic173", "magic213", "magic216",
+        "magic218", "magic219", "magic220", "magic222", "magic223", "magic225", "magic226",
+    };
+    for (const StrView name : kMagicOverlays) {
+        CHECK(verify_emi("bin/bmagic/" + Str(name) + ".emi") >= 1u);
+    }
+    for (const StrView kaiser : {"kaizar_d", "kaizar_f", "kaizar_n"}) {
+        CHECK(verify_emi("bin/bmagic/" + Str(kaiser) + ".emi") >= 1u);
+    }
+
+    // 19 playable party/form overlay sets (plp*, pl*, bpld*, bplu*) + 9 dragon sprites + papyd00.
+    constexpr std::array<StrView, 19> kPlcharSuffixes{
+        "012", "015", "016", "025", "026", "034", "056", "247", "257", "267",
+        "278", "27a", "349", "457", "467", "478", "567", "578", "678",
+    };
+    for (const StrView suffix : kPlcharSuffixes) {
+        CHECK(verify_emi("bin/plchar/plp" + Str(suffix) + ".emi") >= 1u);
+        CHECK(verify_emi("bin/plchar/pl" + Str(suffix) + ".emi") >= 1u);
+        CHECK(verify_emi("bin/bplchar/bpld" + Str(suffix) + ".emi") >= 1u);
+        CHECK(verify_emi("bin/bplchar/bplu" + Str(suffix) + ".emi") >= 1u);
+    }
+    for (u32 drg = 0; drg < 9u; ++drg) {
+        CHECK(verify_emi("bin/bplchar/drg0" + std::to_string(drg) + "_00.emi") >= 1u);
+    }
+    CHECK(verify_emi("bin/bplchar/papyd00.emi") >= 1u);
+}
+
 } // namespace

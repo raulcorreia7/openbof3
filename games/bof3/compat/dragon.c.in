@@ -1,0 +1,223 @@
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef uint8_t u8;
+typedef int8_t s8;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef uint32_t u32;
+typedef int32_t s32;
+
+#define COMBATANT_COUNT 11u
+#define BATTLE_PARTY_CHARACTERS_COUNT 3u
+#define PARTY_SLOT_COUNT 3u
+#define GAME_NONE 0xFFu
+#define GENE_FUSION 16u
+#define BYTE_MASK 0xFFu
+#define LOBU(x) ((u8)(x))
+#define CLAMP_MIN(x, lo)       \
+    do {                       \
+        if ((x) < (lo)) {      \
+            (x) = (lo);        \
+        }                      \
+    } while (0)
+#define HOOK_VALUE(id, val, ...) (val)
+
+#define BATTLER_IS_PLAYER(idx) ((idx) < 3u)
+#define ENEMY_COMBATANT(idx) (g_BattleEnemyBattlers[(idx) - 3u])
+
+#define ELEM_FIRE 0x0001u
+#define ELEM_FROST 0x0002u
+#define ELEM_ELECTRIC 0x0004u
+#define ELEM_EARTH 0x0008u
+#define ELEM_WIND 0x0010u
+#define ELEM_PSIONIC 0x0040u
+#define ELEM_STATUS 0x0080u
+#define ELEM_DEATH 0x0100u
+
+#define RES_INDEX_HOLY 5u
+#define RES_INDEX_PSIONIC 6u
+#define RES_INDEX_STATUS 7u
+#define RES_INDEX_DEATH 8u
+
+typedef struct {
+    u8 resistances[9];
+} CompatStats;
+
+typedef struct {
+    u8 character_id;
+    CompatStats stats;
+} CompatCharacter;
+
+typedef struct {
+    CompatCharacter chr;
+} CompatPartyMember;
+
+typedef struct {
+    CompatStats stats;
+} CompatEnemyBattler;
+
+typedef struct {
+    u8 gene_count;
+    u8 genes[3];
+    u8 living_party_count;
+    u8 active_battler;
+    u8 action_id;
+} CompatBattleState;
+
+typedef struct {
+    CompatPartyMember members[3];
+} CompatGameState;
+
+typedef struct {
+    u8 power;
+} CompatAbility;
+
+static CompatBattleState g_Battle;
+static CompatGameState g_Game;
+static CompatEnemyBattler g_BattleEnemyBattlers[8];
+static CompatAbility g_Abilities[2];
+static u16 D_801EC312;
+static u8 D_800B6F5C;
+static u8 g_SlotBlocked[3];
+
+static u8 D_800B4D4C[11] = {
+    0x00, 0x07, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x07, 0x00,
+};
+
+static u8 D_800B4D58[11][3] = {
+    {0x11, 0x0E, 0x04},
+    {0x00, 0x01, 0x02},
+    {0x08, 0x0B, 0x0A},
+    {0x11, 0x0F, 0xFF},
+    {0x11, 0xFF, 0xFF},
+    {0x0F, 0xFF, 0xFF},
+    {0x10, 0xFF, 0xFF},
+    {0x03, 0x0E, 0xFF},
+    {0x05, 0x0E, 0xFF},
+    {0x08, 0x0D, 0xFF},
+    {0x0C, 0x0D, 0xFF},
+};
+
+static s8 D_800B4E8C[5] = {-5, -2, 0, 3, 6};
+
+static u16 D_800B492C[16] = {0x0055, 0x005A, 0x005F, 0x0064, 0x0069, 0x006E, 0x0073, 0x0078,
+                             0x012C, 0x00C8, 0x0064, 0x004B, 0x0032, 0x0019, 0x0000, 0xFF9C};
+static s16 g_BattleElementHitRates[8] = {(s16)0xFFFF, 0x0096, 0x0064, 0x004B, 0x0032, 0x0019, 0x0000, 0x0000};
+static s16 g_BattleElementDamageRates[8] = {0x012C, 0x00C8, 0x0064, 0x004B, 0x0032, 0x0019, 0x0000, (s16)0xFF9C};
+static s16 g_BattleHolyHitRates[8] = {(s16)0xFFFF, 0x00C8, 0x0064, 0x0032, 0x0019, 0x0000, 0x0000, 0x0000};
+static s16 g_BattleHealRates[8] = {(s16)0xFED4, (s16)0xFF38, (s16)0xFF9C, 0x0000, 0x0032, 0x0064, 0x00C8, 0x0190};
+
+static u8 Battle_SlotIsBlocked(u8 slot) {
+    return slot < 3u ? g_SlotBlocked[slot] : 1u;
+}
+
+static bool Battle_CheckGeneSlotFree(u8 selection_id, u8 column_index);
+static u8 Battle_PickFusionFormation(void);
+static u8 Battle_PickFormation(void);
+static u8 Battle_HasGene(u8 selection_id);
+
+#define MATCH
+
+@pick_gene_form_row@
+
+@check_gene_slot_free@
+
+@pick_fusion_formation@
+
+@pick_formation@
+
+@has_gene@
+
+@get_affinity_bonus@
+
+@sum_element_damage@
+
+@get_element_resistance@
+
+@get_element_damage@
+
+@get_rule_resistance@
+
+#undef MATCH
+#define MATCH static
+
+@calc_heal@
+
+u8 bof3_native_pick_gene_form_row(const u8* genes, u8 count, u8 ally0_char_id, u8 ally1_char_id, u8 living_party_count,
+                                  u8* out_palette) {
+    g_Battle.gene_count = count;
+    for (u8 i = 0; i < 3u; ++i) g_Battle.genes[i] = i < count ? genes[i] : GAME_NONE;
+    g_Battle.living_party_count = living_party_count;
+    g_Battle.active_battler = 0u;
+    g_Game.members[0].chr.character_id = 0u;
+    g_Game.members[1].chr.character_id = ally0_char_id;
+    g_Game.members[2].chr.character_id = ally1_char_id;
+    g_SlotBlocked[0] = 0u;
+    g_SlotBlocked[1] = living_party_count < 2u ? 1u : 0u;
+    g_SlotBlocked[2] = living_party_count < 3u ? 1u : 0u;
+    D_800B6F5C = 0u;
+    u8 row = Battle_PickGeneFormRow();
+    if (out_palette) *out_palette = D_800B6F5C;
+    return row;
+}
+
+s8 bof3_native_get_affinity_bonus(s8 affinity) {
+    return Battle_GetAffinityBonus(affinity);
+}
+
+s16 bof3_native_sum_element_damage(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
+    u8 idx = is_enemy ? 3u : 0u;
+    for (u8 i = 0; i < 9u; ++i) {
+        if (is_enemy)
+            g_BattleEnemyBattlers[0].stats.resistances[i] = ranks[i];
+        else
+            g_Game.members[0].chr.stats.resistances[i] = ranks[i];
+    }
+    return Battle_SumElementDamage(idx, element_mask);
+}
+
+s16 bof3_native_get_element_resistance(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
+    u8 idx = is_enemy ? 3u : 0u;
+    for (u8 i = 0; i < 9u; ++i) {
+        if (is_enemy)
+            g_BattleEnemyBattlers[0].stats.resistances[i] = ranks[i];
+        else
+            g_Game.members[0].chr.stats.resistances[i] = ranks[i];
+    }
+    return Battle_GetElementResistance(idx, element_mask);
+}
+
+s16 bof3_native_get_element_damage(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
+    u8 idx = is_enemy ? 3u : 0u;
+    for (u8 i = 0; i < 9u; ++i) {
+        if (is_enemy)
+            g_BattleEnemyBattlers[0].stats.resistances[i] = ranks[i];
+        else
+            g_Game.members[0].chr.stats.resistances[i] = ranks[i];
+    }
+    return Battle_GetElementDamage(idx, element_mask);
+}
+
+s16 bof3_native_get_rule_resistance(u8 is_enemy, const u8 ranks[9], u16 rule_mask) {
+    u8 idx = is_enemy ? 3u : 0u;
+    for (u8 i = 0; i < 9u; ++i) {
+        if (is_enemy)
+            g_BattleEnemyBattlers[0].stats.resistances[i] = ranks[i];
+        else
+            g_Game.members[0].chr.stats.resistances[i] = ranks[i];
+    }
+    return Battle_GetRuleResistance(idx, rule_mask);
+}
+
+s16 bof3_native_calc_heal(u8 is_enemy, u8 power, u16 caster_intl, u8 holy_rank) {
+    u8 idx = is_enemy ? 3u : 0u;
+    g_Battle.action_id = 0u;
+    g_Abilities[0].power = power;
+    D_801EC312 = caster_intl;
+    if (is_enemy)
+        g_BattleEnemyBattlers[0].stats.resistances[RES_INDEX_HOLY] = holy_rank;
+    else
+        g_Game.members[0].chr.stats.resistances[RES_INDEX_HOLY] = holy_rank;
+    return (s16)Battle_CalcHeal(0u, idx);
+}
