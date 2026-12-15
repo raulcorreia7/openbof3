@@ -16,6 +16,85 @@ namespace {
     return h;
 }
 
+// Matched Battle_RollBaseDamage, Battle_CalcPartyDefense and Battle_ScaleDamage
+// (battle/03/battle_damage.c). Keep the eight fractional bits through resistance.
+i64 party_defense(const BattleSession& battle, const BattleUnit& target) {
+    i64 total = 0;
+    i64 count = 0;
+    for (const auto& member : battle.combatants) {
+        if (!member.is_party) continue;
+        total += member.def;
+        ++count;
+    }
+    return (total / count + target.def) / 2;
+}
+
+i64 physical_roll(BattleSession& battle, const BattleUnit& actor, const BattleUnit& target, i64 power, f64 multiplier,
+                  bool ignore_defense) {
+    auto& rng = battle.rng.battle();
+    const bool incoming = !actor.is_party && target.is_party;
+    const auto defense = incoming ? party_defense(battle, target) : target.def;
+    i64 base = std::max<i64>(0, power - (ignore_defense ? 0 : defense));
+    // The damage floor makes the first level-band divisor (10) the only reachable entry.
+    if (incoming) base += static_cast<i64>(actor.level) * (2 + (rng.next_u32() & 1u)) / 10;
+    base += rng.next_u32() & 1u;
+    constexpr auto spread = std::to_array<i64>({218, 230, 243, 256, 269, 282, 294, 307});
+    // The fixed-point scale expression always reaches its 205 minimum for nonnegative base damage.
+    const auto fixed = base * 205 * spread[rng.next_u32() & 7u] / 256;
+    const auto scaled = static_cast<i64>(static_cast<f64>(fixed) * multiplier);
+    return (scaled + 128) >> 8;
+}
+
+// g_BattleAbilityEffectIds in battle/15/battle_escape.c dispatches to these
+// Battle_RollHPDamage divisors in battle_spell_effects.c.
+i64 hp_divisor(u64 id) {
+    switch (id) {
+    case 46:
+    case 47:
+    case 120:
+    case 122:
+    case 123:
+    case 124:
+    case 125:
+    case 127:
+    case 220:
+    case 223:
+        return 3;
+    case 131:
+        return 1;
+    case 132:
+    case 218:
+    case 219:
+    case 221:
+    case 224:
+        return 2;
+    default:
+        return 0;
+    }
+}
+
+i64 ability_damage(BattleSession& battle, const BattleUnit& actor, const BattleUnit& target, const BattleCommand& cmd,
+                   i64 power, f64 multiplier) {
+    // Battle_RollActionDamage and Battle_RollHPDamage, battle/15/battle_damage_rules.c.
+    const auto id = cmd.ability_or_item_id.hash;
+    if (id == 120 && actor.name == "Whelp") return 9999; // Whelp's fixed effect, not a damage cap.
+    const auto variance = 85 + 5 * (battle.rng.battle().next_u32() & 7u);
+    const auto divisor = hp_divisor(id);
+    long double damage;
+    if (divisor) {
+        const auto base = actor.hp / divisor;
+        damage = static_cast<long double>(base) * variance * multiplier / 100;
+    } else {
+        const auto defense = std::max(50, 100 - target.intl / 5);
+        const auto scaled = std::trunc(static_cast<long double>(power) * (100LL + actor.intl) * defense / 100);
+        damage = std::trunc(scaled * multiplier) * variance / 10000;
+    }
+    if (damage >= static_cast<long double>(std::numeric_limits<i64>::max())) return std::numeric_limits<i64>::max();
+    if (damage <= -static_cast<long double>(std::numeric_limits<i64>::max())) return -std::numeric_limits<i64>::max();
+    const auto value = static_cast<i64>(damage);
+    return id == 120 ? std::max<i64>(0, value - target.def) : value;
+}
+
 } // namespace
 
 // --- RW-40: StatusEffectSet ---
@@ -45,11 +124,11 @@ i32 StatusEffectSet::potency_of(StrId status_id) const noexcept {
     return it == active.end() ? 0 : it->potency;
 }
 
-void StatusEffectSet::tick_turn_end(i64& hp, i64 max_hp) {
+void StatusEffectSet::tick_turn_end(i64& hp, i64) {
     for (StatusInstance& s : active) {
         if (s.status_id == "status.poison"_id && hp > 1) {
-            const i64 tick_dmg = std::max<i64>(1, max_hp / 16);
-            hp = std::max<i64>(1, hp - tick_dmg);
+            // Battle_SetPoisonDamage: round current HP / 10, without overflowing hp + 5.
+            hp -= hp / 10 + (hp % 10 >= 5);
         }
         if (s.remaining_turns > 0u) --s.remaining_turns;
     }
@@ -314,28 +393,40 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
             }
         }
 
-        const u32 hit_roll = rng.battle().next_u32() % 100u;
-        const u32 hit_chance = actor->statuses.has("status.blind"_id) ? 65u : 95u;
-        if (hit_roll >= hit_chance) {
-            out.hit = false;
-            return out;
+        f64 multiplier = damage_multiplier;
+        if (elem.hash != 0 && elem == target->weak_element_id) multiplier *= 2;
+        if (elem.hash != 0 && elem == target->resist_element_id) multiplier *= .5;
+        i64 dmg = 0;
+        if (is_magic) {
+            dmg = ability_damage(*this, *actor, *target, cmd, spell_pwr, multiplier);
+        } else {
+            // Battle_CalcDamage handles critical hits and incapacitated targets before accuracy.
+            auto& stream = rng.battle();
+            const auto power = actor->pwr + spell_pwr;
+            out.critical = stream.next_u32() % 100u < 10u;
+            dmg = physical_roll(*this, *actor, *target, power, multiplier, false);
+            const bool wakes = target->statuses.has("status.sleep"_id) || target->statuses.has("status.confused"_id);
+            if (wakes || target->statuses.has("status.paralyzed"_id)) {
+                target->statuses.remove("status.sleep"_id);
+                target->statuses.remove("status.confused"_id);
+                if (!dmg) dmg = 1;
+            } else if (!out.critical) {
+                if (actor->statuses.has("status.blind"_id) && (stream.next_u32() & 2u)) return out;
+                if ((actor->is_party || target->is_party) && stream.next_u32() % 100u >= 95u) return out;
+            }
+            if (target->defending) {
+                constexpr auto guard = std::to_array<i64>({50, 50, 50, 50, 60, 60, 60, 70});
+                dmg = dmg * guard[stream.next_u32() & 7u] / 100;
+            }
+            if (out.critical) dmg = dmg * 2 + physical_roll(*this, *actor, *target, power, multiplier, true) / 4;
+            if (target->statuses.has("status.poison"_id)) dmg -= dmg >> 2;
+            if ((wakes || out.critical) && !dmg) dmg = 1;
         }
         out.hit = true;
-
-        const i64 atk_stat = is_magic ? (actor->intl + spell_pwr) : (actor->pwr + spell_pwr);
-        const i64 def_stat = static_cast<i64>(target->def) * (target->defending ? 2 : 1);
-        i64 dmg = std::max<i64>(1, atk_stat * 2 - def_stat);
-        if (!actor->front_row && !is_magic) dmg = std::max<i64>(1, (dmg * 3) / 4);
-        if (elem.hash != 0 && elem == target->weak_element_id) dmg *= 2;
-        if (elem.hash != 0 && elem == target->resist_element_id) dmg = std::max<i64>(1, dmg / 2);
-
-        const u32 crit_roll = rng.battle().next_u32() % 100u;
-        if (crit_roll < 10u) {
-            out.critical = true;
-            dmg = (dmg * 3) / 2;
-        }
-        dmg = std::max<i64>(1, static_cast<i64>(std::llround(static_cast<f64>(dmg) * damage_multiplier)));
-        target->hp = std::max<i64>(0, target->hp - dmg);
+        if (dmg < 0)
+            target->hp += std::min(target->max_hp - target->hp, -dmg);
+        else
+            target->hp = std::max<i64>(0, target->hp - dmg);
         out.damage = dmg;
 
         if (status_to_apply.hash != 0 && target->alive()) {

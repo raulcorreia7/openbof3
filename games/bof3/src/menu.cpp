@@ -1,0 +1,179 @@
+#include "adventure.hpp"
+#include "party_catalog.hpp"
+
+#include <algorithm>
+
+namespace bof3 {
+using namespace engine::sim;
+void Adventure::browse(usize& cursor, usize size, u32 keys) {
+    if (!size) return;
+    if (keys & HostInputUp) cursor = (cursor + size - 1) % size;
+    if (keys & HostInputDown) cursor = (cursor + 1) % size;
+}
+
+Span<const Adventure::Entry> Adventure::choices(Page screen) {
+    static constexpr auto title = std::to_array<Entry>({
+        {"New Game", [](Adventure& a) { a.new_game(false); }},
+        {"Load Diary", [](Adventure& a) { a.load(); }},
+        {"Settings", [](Adventure& a) { a.page = Page::Settings; }},
+        {"Mods", [](Adventure& a) { a.page = Page::Mods; }},
+        {"Developer Test Area", [](Adventure& a) { a.new_game(true); }},
+        {"Quit", [](Adventure& a) { a.host.request_quit = true; }},
+    });
+    static constexpr auto menu = std::to_array<Entry>({
+        {"Party", [](Adventure& a) { a.open(Activity::Party); }},
+        {"Items", [](Adventure& a) { a.open(Activity::Items); }},
+        {"Equipment", [](Adventure& a) { a.open(Activity::Equipment); }},
+        {"Skills", [](Adventure& a) { a.open(Activity::Skills); }},
+        {"Master", [](Adventure& a) { a.open(Activity::Master); }},
+        {"Shop", [](Adventure& a) { a.open(Activity::Shop); }},
+        {"Inn", [](Adventure& a) { a.open(Activity::Inn); }},
+        {"Camp", [](Adventure& a) { a.open(Activity::Camp); }},
+        {"Fishing", [](Adventure& a) { a.open(Activity::Fishing); }},
+        {"Fairy Village", [](Adventure& a) { a.open(Activity::FairyVillage); }},
+        {"Minigame", [](Adventure& a) { a.open(Activity::Minigame); }},
+        {"World Map",
+         [](Adventure& a) {
+             const auto& areas = a.content.areas;
+             a.destination_spot = a.destination_region = 0;
+             a.destination =
+                 static_cast<usize>(std::ranges::find(areas, a.game.grid->area_id, &FieldMap::area_id) - areas.begin());
+             a.page = Page::WorldMap;
+         }},
+        {"Settings", [](Adventure& a) { a.page = Page::Settings; }},
+        {"Mods", [](Adventure& a) { a.page = Page::Mods; }},
+        {"Cheats",
+         [](Adventure& a) {
+             for (auto& row : a.cheats.rows)
+                 if (row.id == "skills"_id) row.value = all_skills(a.game);
+             a.page = Page::Cheats;
+         }},
+        {"Media",
+         [](Adventure& a) {
+             if (a.host.media_names.empty())
+                 a.notice("No media loaded");
+             else
+                 a.page = Page::Media;
+         }},
+        {"Battle", [](Adventure& a) { a.encounter(false); }},
+        {"Boss", [](Adventure& a) { a.page = Page::Boss; }},
+        {"Save", [](Adventure& a) { a.save(); }},
+        {"Load", [](Adventure& a) { a.load(); }},
+        {"Title",
+         [](Adventure& a) {
+             a.page = Page::Title;
+             a.title_cursor = 0;
+         }},
+        {"Name Entry",
+         [](Adventure& a) {
+             a.names.open(a.game);
+             a.page = Page::NameEntry;
+         }},
+        {"Chapters",
+         [](Adventure& a) {
+             if (a.content.campaign.chapters.empty())
+                 a.notice("Insert a game disc to browse chapters");
+             else
+                 a.page = Page::Chapters;
+         }},
+    });
+    if (screen == Page::Title) return title;
+    return menu;
+}
+
+void Adventure::select(u32 keys) {
+    if (page == Page::Menu && (keys & (HostInputCancel | HostInputMenu))) {
+        page = Page::Field;
+        return;
+    }
+    const auto entries = choices(page);
+    auto& cursor = page == Page::Title ? title_cursor : menu_cursor;
+    browse(cursor, entries.size(), keys);
+    if (keys & HostInputConfirm) {
+        back = page;
+        entries[cursor].activate(*this);
+    }
+}
+
+void Adventure::edit(u32 keys) {
+    auto& menu = page == Page::Settings ? settings : cheats;
+    if (keys & HostInputUp) menu.move_vertical(-1);
+    if (keys & HostInputDown) menu.move_vertical(1);
+    if (keys & HostInputLeft) menu.adjust_horizontal(-1);
+    if (keys & HostInputRight) menu.adjust_horizontal(1);
+    if ((keys & HostInputCancel) && !menu.cancel()) page = back;
+    if (!(keys & HostInputConfirm)) return;
+    const auto commit = menu.confirm();
+    if (commit) apply_option(commit->row_id, commit->new_value);
+}
+
+void Adventure::unlock() {
+    unlock_party(game);
+    sync_gene_flags(game);
+    for (const auto& item : stock.entries) {
+        auto& count = game.inventory.items[item.proto_id];
+        if (!count) count = 1;
+    }
+    apply_caps_to_inventory(game.world, game.inventory);
+    for (auto& row : cheats.rows) {
+        if (row.id == "skills"_id) row.value = 1;
+        if (row.id == "unlock"_id) row.value = 0;
+    }
+    notice(is_whelp(game) ? "Items, genes and skills unlocked. Recruit allies after the train."
+                          : "Party, items, genes and skills unlocked");
+}
+
+void Adventure::apply_option(StrId id, i32 value) {
+    struct Binding {
+        StrId id;
+        void (*apply)(Adventure&, i32);
+    };
+    static constexpr auto modifiers = std::to_array<Binding>({
+        {"speed"_id, [](Adventure& a, i32 v) { a.travel_speed = static_cast<f32>(v); }},
+        {"language"_id, [](Adventure& a, i32 v) { a.locale.set_locale(languages[static_cast<usize>(v)]); }},
+        {"font"_id, [](Adventure& a, i32 v) { a.disc_font = v != 0; }},
+        {"safe"_id, [](Adventure& a, i32 v) { a.skip_encounters = v != 0; }},
+        {"lures"_id, [](Adventure& a, i32 v) { a.activities.set_keep_lures(v != 0); }},
+        {"skills"_id, [](Adventure& a, i32 v) { set_all_skills(a.game, v != 0); }},
+        {"unlock"_id,
+         [](Adventure& a, i32 v) {
+             if (v) a.unlock();
+         }},
+        {"heal"_id, [](Adventure& a, i32 v) { a.heal_after_battle = v != 0; }},
+    });
+    const auto* const mod = std::ranges::find(modifiers, id, &Binding::id);
+    if (mod != modifiers.end()) mod->apply(*this, value);
+}
+
+void Adventure::chapter_step(u32 keys) {
+    if (keys & HostInputCancel) {
+        page = Page::Menu;
+        return;
+    }
+    const auto& chapters = content.campaign.chapters;
+    const auto last = chapter_index;
+    browse(chapter_index, chapters.size(), keys);
+    if (last != chapter_index) sequence_index = 0;
+    const auto& chapter = chapters[chapter_index];
+    const auto count = chapter.entries.size();
+    if (!count) return;
+    if (keys & HostInputLeft) sequence_index = (sequence_index + count - 1) % count;
+    if (keys & HostInputRight) sequence_index = (sequence_index + 1) % count;
+    if (!(keys & HostInputConfirm)) return;
+    const auto& [area, target] = chapter.entries[sequence_index];
+    if (area >= content.areas.size() || target.scene >= chapter.scenes.size()) return;
+    const auto& steps = chapter.scenes[target.scene].steps;
+    if (target.step >= steps.size() || steps[target.step].dynamic) {
+        notice("This scene needs a story event");
+        return;
+    }
+    game.story = {};
+    game.dispatch.return_stack.clear();
+    game.set_chapter(static_cast<u32>(chapter_index));
+    game.progress.active_scenario_id = chapter.id;
+    travel(area);
+    scenario.set_hero_name(hero_name(game));
+    scenario.run(content, game.inventory.zenny, game.story, area, static_cast<u32>(chapter_index), target.scene,
+                 target.step);
+}
+} // namespace bof3

@@ -1,0 +1,66 @@
+#pragma once
+
+#include <bof3/content.hpp>
+#include <bof3/field_worldmap.hpp>
+#include <openbof3/sdk/host_bridge.hpp>
+
+#include <array>
+
+namespace bof3 {
+
+struct SceneDispatch;
+
+enum class FieldEvent : u8 { None, Battle, Shop, Warp, Inn, Camp, Talk, Scenario, Gene };
+
+struct TerrainTile {
+    std::array<f32, 4> corners{};
+    Vec4 tint{};
+    u16 texture = 0;
+};
+
+struct Exploration {
+    AreaDef map;
+    const FieldMap* data = nullptr;
+    Vec2 origin{};
+    FieldStory story;
+    bool has_return = false;
+    bool return_to_previous = false;
+    Str destination;
+    Vec2 destination_position{};
+    usize message_index = 0;
+    Opt<u32> action_index;
+    Opt<u32> gene;
+    Opt<f32> trigger_x;
+    Opt<u32> service_id;
+    Str message;
+    std::vector<TerrainTile> terrain;
+    engine::sim::RenderImage atlas{};
+    CameraRig camera;
+    PartyFollowerChain trail;
+    EncounterZone encounters;
+    engine::core::RngHub rng{};
+    Vec3 facing{0.0f, 0.0f, 1.0f};
+    f32 stride = 0.0f;
+    f32 message_timer = 0.0f;
+    f32 burst_timer = 0.0f;
+    Vec2 burst{};
+    bool walking = false;
+    bool preview = false;
+};
+
+[[nodiscard]] bool enter_field(Exploration& field, engine::sim::SimWorld& world, FieldArea& area,
+                               const PartyRoster& roster, const FieldMap& data, bool restore_position = false,
+                               Opt<Vec2> destination = std::nullopt, const FieldStory& story = {},
+                               const SceneDispatch* dispatch = nullptr);
+[[nodiscard]] FieldEvent step_field(Exploration& field, engine::sim::SimWorld& world, FieldArea& area,
+                                    PartyRoster& roster, Inventory& inventory, const engine::sim::InputSnapshot& input,
+                                    f32 dt, const ItemCatalog* items = nullptr, const FieldStory& story = {},
+                                    const SceneDispatch* dispatch = nullptr);
+enum class FieldView : u8 { Play, Dialogue, Awakening, Background };
+
+// Return the projected scene anchor so scene actors and overlays share one camera.
+Vec2 draw_field(const Exploration& field, engine::sim::SimWorld& world, const FieldArea& area,
+                const PartyRoster& roster, engine::sim::RenderFrameOutput& frame, ViewportRect viewport,
+                FieldView mode = FieldView::Play, u64 ticks = 0);
+
+} // namespace bof3

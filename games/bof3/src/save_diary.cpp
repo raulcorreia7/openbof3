@@ -1,4 +1,4 @@
-#include "diary.hpp"
+#include "save_diary.hpp"
 
 #include <bof3/enhanced_services.hpp>
 #include <foundation/base/bytes.hpp>
@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <concepts>
+#include <type_traits>
 
 namespace bof3 {
 namespace {
@@ -19,7 +21,7 @@ using foundation::base::fnv1a64;
 // The on-disk envelope checks the complete payload against accidental corruption.
 // It never loads an EnTT memory image or externally supplied entity identifiers.
 constexpr u32 kDiaryMagic = 0x52414944u; // DIAR
-constexpr u32 kDiaryVersion = 1u;
+constexpr u32 kDiaryVersion = 4u;
 
 class Writer {
 public:
@@ -43,8 +45,11 @@ private:
         return true;
     }
 
+    bool put(i32 value) { return put(std::bit_cast<u32>(value)); }
     bool put(i64 value) { return put(std::bit_cast<u64>(value)); }
     bool put(f32 value) { return std::isfinite(value) && put(std::bit_cast<u32>(value)); }
+    bool put(f64 value) { return std::isfinite(value) && put(std::bit_cast<u64>(value)); }
+    bool put(Opt<u32> value) { return put(value.has_value()) && (!value || put(*value)); }
     bool put(FormationKind value) { return put(static_cast<u8>(value)); }
     bool put(bool value) { return put(static_cast<u8>(value)); }
 
@@ -65,7 +70,8 @@ public:
     bool list(auto& values, auto element) {
         u32 count = 0;
         // Every element occupies at least one length or scalar. Grow only as data is consumed.
-        if (!get(count) || count > remaining() / sizeof(u32)) return false;
+        constexpr usize minimum = std::min(sizeof(values.front()), sizeof(u32));
+        if (!get(count) || count > remaining() / minimum) return false;
         for (u32 i = 0; i < count; ++i) {
             if (!element(values.emplace_back())) return false;
         }
@@ -82,18 +88,21 @@ private:
         return true;
     }
 
-    bool get(i64& value) {
-        u64 bits = 0;
+    template <class T>
+        requires(std::signed_integral<T> || std::floating_point<T>)
+    bool get(T& value) {
+        std::conditional_t<sizeof(T) == 4, u32, u64> bits = 0;
         if (!get(bits)) return false;
-        value = std::bit_cast<i64>(bits);
+        value = std::bit_cast<T>(bits);
+        if constexpr (std::floating_point<T>) return std::isfinite(value);
         return true;
     }
 
-    bool get(f32& value) {
-        u32 bits = 0;
-        if (!get(bits)) return false;
-        value = std::bit_cast<f32>(bits);
-        return std::isfinite(value);
+    bool get(Opt<u32>& value) {
+        bool present = false;
+        if (!get(present)) return false;
+        value.reset();
+        return !present || get(value.emplace());
     }
 
     bool get(FormationKind& value) {
@@ -146,18 +155,33 @@ bool party_fields(auto& io, auto& diary, auto& mods) {
 
 struct SavedMember {
     MemberName name;
+    Opt<u32> appearance;
     CharacterProgression progress;
     AbilityBook abilities;
 };
 
-bool session_fields(auto& io, auto& active, auto& members, auto& shop) {
+bool session_fields(auto& io, auto& active, auto& members, auto& shop, u32 version) {
     auto member = [&](auto& m) {
         auto& p = m.progress;
-        return io(m.name.name, p.exp, p.poisoned, p.confused) &&
-               io.list(m.abilities.learned_ids, [&](auto& id) { return io(id); });
+        return io(m.name.name) && (version < 3 || io(m.name.alias)) && (version < 4 || io(m.appearance)) &&
+               io(p.exp, p.poisoned, p.confused) && io.list(m.abilities.learned_ids, [&](auto& id) { return io(id); });
     };
     return io(active) && io.list(members, member) && io(shop.shop_id.hash) &&
            io.list(shop.entries, [&](auto& item) { return io(item.proto_id, item.base_price, item.stock); });
+}
+
+bool campaign_fields(auto& io, auto& flags, auto& progress, auto& clock, auto& dispatch, auto& story) {
+    auto scalar = [&](auto& value) { return io(value); };
+    auto point = [&](auto& entry) {
+        auto& p = entry.position;
+        return io(entry.area_id, p.x, p.y, p.z) && !entry.area_id.empty();
+    };
+    return io(clock.total_seconds, clock.total_ticks) && clock.total_seconds >= 0 &&
+           io.list(flags, [&](auto& flag) { return io(flag.first.hash, flag.second); }) &&
+           io(progress.chapter_index, progress.active_scenario_id) && io.list(progress.completed_scenarios, scalar) &&
+           io.list(dispatch.return_stack, point) && io.list(dispatch.gene_banners_shown, scalar) &&
+           io(dispatch.inn_rests, story.chapter, story.scene, story.step, story.scenario) &&
+           io.list(story.conditions, scalar);
 }
 
 bool valid_session(const SaveDiary& diary, u32 active, const std::vector<SavedMember>& members, const ShopStock& shop) {
@@ -193,6 +217,7 @@ void restore_members(Session& game, u32 active, std::vector<SavedMember>& member
         const auto actor = party[i];
         auto& m = members[i];
         registry.emplace<MemberName>(actor, std::move(m.name));
+        if (m.appearance) registry.emplace<FieldAppearance>(actor, *m.appearance);
         registry.emplace<CharacterProgression>(actor, m.progress);
         registry.emplace<AbilityBook>(actor, std::move(m.abilities));
         registry.emplace<engine::sim::Transform>(actor, engine::sim::Transform{game.area.player_pos});
@@ -245,14 +270,20 @@ std::vector<byte> write_diary(const Session& game) {
         if (!reg.valid(actor) || !reg.all_of<ActorStats>(actor)) return {};
         auto& m = members.emplace_back();
         if (const auto* name = reg.try_get<MemberName>(actor)) m.name = *name;
+        if (const auto* appearance = reg.try_get<FieldAppearance>(actor)) m.appearance = appearance->character;
         if (const auto* progress = reg.try_get<CharacterProgression>(actor)) m.progress = *progress;
         if (const auto* book = reg.try_get<AbilityBook>(actor)) m.abilities = *book;
     }
     const auto diary = capture_save_diary(game.world, game.area, roster, game.inventory, game.notes, game.genes);
     if (!valid_session(diary, active, members, game.shop)) return {};
     const auto body = serialize_save_diary_bytes(diary);
+    std::vector<std::pair<StrId, i32>> flags(game.flags.values.begin(), game.flags.values.end());
+    std::ranges::sort(flags);
     Writer out;
-    if (body.empty() || !out(kDiaryMagic, kDiaryVersion) || !session_fields(out, active, members, game.shop)) return {};
+    if (body.empty() || !out(kDiaryMagic, kDiaryVersion) ||
+        !session_fields(out, active, members, game.shop, kDiaryVersion))
+        return {};
+    if (!campaign_fields(out, flags, game.progress, game.clock, game.dispatch, game.story)) return {};
     out.bytes.append_range(body);
     append_le(out.bytes, fnv1a64(ByteSpan{out.bytes}));
     return std::move(out.bytes);
@@ -269,9 +300,26 @@ bool read_diary(Session& game, ByteSpan bytes, const WorldMapGraph* map) {
     u32 active = 0;
     std::vector<SavedMember> members;
     ShopStock shop;
-    if (!in(magic, version) || magic != kDiaryMagic || version != kDiaryVersion ||
-        !session_fields(in, active, members, shop))
+    if (!in(magic, version) || magic != kDiaryMagic || version == 0 || version > kDiaryVersion ||
+        !session_fields(in, active, members, shop, version))
         return false;
+
+    // The first envelope had no campaign section. Loading it starts with fresh story state.
+    FlagStore flags;
+    ScenarioProgress progress;
+    PlayClock clock;
+    SceneDispatch dispatch;
+    FieldStory story;
+    if (version >= 2) {
+        std::vector<std::pair<StrId, i32>> entries;
+        if (!campaign_fields(in, entries, progress, clock, dispatch, story)) return false;
+        for (const auto& [key, value] : entries) {
+            if (!flags.values.emplace(key, value).second) return false;
+        }
+        for (const auto& point : dispatch.return_stack) {
+            if (map && !map->nodes.contains(point.area_id)) return false;
+        }
+    }
 
     auto diary = deserialize_save_diary_bytes(payload.last(in.remaining()));
     if (!diary || !valid_session(*diary, active, members, shop)) return false;
@@ -281,6 +329,11 @@ bool read_diary(Session& game, ByteSpan bytes, const WorldMapGraph* map) {
         return false;
     restore_members(game, active, members);
     game.shop = std::move(shop);
+    game.flags = std::move(flags);
+    game.progress = std::move(progress);
+    game.clock = clock;
+    game.dispatch = std::move(dispatch);
+    game.story = std::move(story);
     return true;
 }
 

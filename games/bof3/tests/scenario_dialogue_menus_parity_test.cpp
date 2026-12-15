@@ -2,6 +2,8 @@
 #include <engine/client/ui.hpp>
 #include <openbof3/sdk/pack.hpp>
 
+#include "../src/scenario.hpp"
+
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
@@ -290,3 +292,100 @@ TEST_CASE("scenario_dialogue_menus_parity_test: test_all_menus_responsive_and_lu
 }
 
 } // namespace
+
+TEST_CASE("page and typewriter boundaries keep complete UTF-8 code points") {
+    bof3::DialogueSession dialogue;
+    dialogue.open("", "Ä贈色\fNext", "", 0, 2);
+    REQUIRE(dialogue.pages.size() == 4u);
+    CHECK(dialogue.pages[0] == "Ä贈");
+    dialogue.step_typewriter(1);
+    CHECK(dialogue.revealed_chars == 2u);
+    dialogue.step_typewriter(1);
+    CHECK(dialogue.waiting_confirm);
+    REQUIRE(dialogue.advance_page());
+    CHECK(dialogue.current_page_text() == "色");
+}
+
+TEST_CASE("dialogue and choice share the interactive scenario scheduler") {
+    using namespace engine::sim;
+    bof3::FieldMap area;
+    area.messages = {"Two pages\fOne choice", "First"};
+    area.message_choices = {{"Yes", "{hero_name} has {zenny} Zenny"}, {}};
+    bof3::ScenarioRuntime scenario;
+    scenario.set_hero_name("Alex");
+    scenario.start(area, 0, 200);
+    for (int i = 0; i < 4; ++i) {
+        REQUIRE(scenario.active());
+        scenario.update(HostInputConfirm);
+    }
+    REQUIRE(scenario.active());
+    scenario.update(HostInputDown);
+    HostBridge host;
+    scenario.draw(host, 1.f);
+    CHECK(host.frame.status_banner == "Alex has 200 Zenny");
+    CHECK_FALSE(scenario.selection());
+    scenario.update(HostInputConfirm);
+    CHECK(scenario.selection() == 1u);
+    CHECK_FALSE(scenario.lift_destination());
+    CHECK_FALSE(scenario.active());
+    scenario.start(area, 0, 200);
+    scenario.update(HostInputCancel);
+    CHECK_FALSE(scenario.active());
+    CHECK_FALSE(scenario.selection());
+    scenario.start(area, 9999, 200);
+    CHECK_FALSE(scenario.active());
+}
+
+TEST_CASE("Dauna lift routes to the other floors and Quit stays on the current floor") {
+    using namespace engine::sim;
+    bof3::FieldMap area;
+    area.messages.resize(33);
+    area.message_choices.resize(33);
+    area.message_choices[32] = {"First", "Second", "Quit"};
+    bof3::ScenarioRuntime scenario;
+    for (const auto& [source, first, second] :
+         std::array{std::array{"area002", "area004", "area108"}, std::array{"area004", "area108", "area002"},
+                    std::array{"area108", "area004", "area002"}}) {
+        area.area_id = source;
+        scenario.start(area, 32, 0);
+        CHECK_FALSE(scenario.lift_destination());
+        scenario.update(HostInputConfirm);
+        CHECK(scenario.lift_destination() == first);
+        scenario.start(area, 32, 0);
+        scenario.update(HostInputDown);
+        scenario.update(HostInputConfirm);
+        CHECK(scenario.lift_destination() == second);
+        scenario.start(area, 32, 0);
+        scenario.update(HostInputDown);
+        scenario.update(HostInputDown);
+        scenario.update(HostInputConfirm);
+        CHECK_FALSE(scenario.lift_destination());
+    }
+}
+
+TEST_CASE("actor handlers enter resolved scene steps without guessing branch outcomes") {
+    using namespace engine::sim;
+    bof3::GameContent content{};
+    auto& area = content.areas.emplace_back();
+    area.initial_chapter = 0;
+    area.messages = {"First", "Second"};
+    auto& chapter = content.campaign.chapters.emplace_back();
+    chapter.scenes.resize(2);
+    auto& actor = chapter.interactions.emplace_back();
+    actor.exits.push_back({1, 0});
+    auto& step = chapter.scenes[1].steps.emplace_back();
+    step.messages = {0};
+    step.exits.push_back({1, 1});
+    auto& fork = chapter.scenes[1].steps.emplace_back();
+    fork.messages = {1};
+    fork.exits = {{0, 0}, {1, 0}};
+    bof3::ScenarioRuntime scenario;
+    bof3::FieldStory story;
+    CHECK_FALSE(scenario.interact(content, 0, story, 0, 99));
+    REQUIRE(scenario.interact(content, 0, story, 0, 0));
+    CHECK(story.scene == 1);
+    scenario.update(HostInputConfirm);
+    scenario.update(HostInputConfirm);
+    CHECK_FALSE(scenario.active());
+    CHECK(story.step == 1);
+}

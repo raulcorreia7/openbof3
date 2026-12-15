@@ -157,10 +157,30 @@ void DialogueSession::open(StrView speaker_name, StrView raw_utf8_text, StrView 
     speaker = Str(speaker_name);
     pages.clear();
     const Str expanded = substitute_vars(raw_utf8_text, hero_name, zenny);
-    const usize chunk = std::max<usize>(page_chars, 16u);
-    for (usize pos = 0; pos < expanded.size(); pos += chunk) {
-        pages.push_back(expanded.substr(pos, chunk));
+    const usize chunk = std::max<usize>(page_chars, 1u);
+    usize start = 0;
+    usize lines = 1;
+    usize chars = 0;
+    for (usize pos = 0; pos < expanded.size(); ++pos) {
+        const char ch = expanded[pos];
+        if (ch == '\f' || (ch == '\n' && lines == 4)) {
+            if (pos > start) pages.push_back(expanded.substr(start, pos - start));
+            start = pos + 1;
+            lines = 1;
+            chars = 0;
+            continue;
+        }
+        if ((static_cast<u8>(ch) & 0xc0u) == 0x80u) continue;
+        if (chars == chunk) {
+            pages.push_back(expanded.substr(start, pos - start));
+            start = pos;
+            chars = 0;
+            lines = 1;
+        }
+        if (ch == '\n') ++lines;
+        ++chars;
     }
+    if (start < expanded.size()) pages.push_back(expanded.substr(start));
     if (pages.empty()) pages.emplace_back();
     current_page = 0u;
     revealed_chars = 0u;
@@ -170,11 +190,15 @@ void DialogueSession::open(StrView speaker_name, StrView raw_utf8_text, StrView 
 
 void DialogueSession::step_typewriter(usize chars_per_tick) noexcept {
     if (!active || current_page >= pages.size()) return;
-    const usize page_len = pages[current_page].size();
-    revealed_chars = std::min(page_len, revealed_chars + std::max<usize>(chars_per_tick, 1u));
-    if (revealed_chars >= page_len) {
-        waiting_confirm = true;
+    const auto& page = pages[current_page];
+    usize remaining = std::max<usize>(chars_per_tick, 1u);
+    while (revealed_chars < page.size() && remaining != 0) {
+        ++revealed_chars;
+        while (revealed_chars < page.size() && (static_cast<u8>(page[revealed_chars]) & 0xc0u) == 0x80u)
+            ++revealed_chars;
+        --remaining;
     }
+    waiting_confirm = revealed_chars == page.size();
 }
 
 bool DialogueSession::advance_page() noexcept {
@@ -307,7 +331,9 @@ void ScenarioScheduler::step(ScenarioContext& ctx) {
                 break;
             case ScenarioOpKind::ShowChoice:
                 if (ctx.choice != nullptr) {
-                    ctx.choice->open(op.choices);
+                    auto choices = op.choices;
+                    for (auto& choice : choices) choice = substitute_vars(choice, ctx.hero_name, ctx.zenny);
+                    ctx.choice->open(std::move(choices));
                     yielded = true;
                 }
                 break;

@@ -1,8 +1,11 @@
 #include <bof3/field_worldmap.hpp>
+#include <bof3/scenario_dialogue_menus.hpp>
 #include <engine/sim/luau_host.hpp>
 
-#include "../src/exploration.hpp"
+#include "../src/field.hpp"
+#include "../src/session.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
@@ -240,17 +243,21 @@ TEST_CASE("field exploration keeps interactions, collision and camera-relative c
     Inventory inventory;
     party_add_member(world, roster, world.registry().create());
 
-    AreaGridPayload grid;
-    grid.area_id = "courtyard";
+    FieldMap grid;
+    grid.area_id = "dev_gym";
     grid.width = grid.height = 11;
     grid.tiles.assign(grid.width * grid.height, 0);
     for (u32 z = 0; z < grid.height; ++z) grid.tiles[z * grid.width + 9] = 1;
     grid.corners.resize(grid.tiles.size(), {16, 16, 16, 16});
     grid.grid.resize(grid.tiles.size(), 1);
-    grid.atlas_width = 32;
+    grid.atlas_width = 48;
     grid.atlas_height = 16;
-    grid.atlas.resize(32 * 16 * 4, byte{255});
+    grid.atlas.resize(48 * 16 * 4, byte{255});
+    grid.animations.push_back({1, 4, {{1, 1}, {3, 2}}});
+    grid.units.emplace_back();
+    grid.scripted_formations = {{0}};
     REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(field.encounters.formations.empty());
     const auto step = [&](u32 held, u32 pressed, f32 dt) {
         return step_field(field, world, area, roster, inventory, {held, pressed}, dt);
     };
@@ -282,6 +289,24 @@ TEST_CASE("field exploration keeps interactions, collision and camera-relative c
     CHECK(frame.triangles.front().texture == 1);
     CHECK(frame.triangles.front().uv_a == Vec2(16, 0));
     CHECK(frame.triangles.front().uv_b == Vec2(32, 0));
+    const auto sample = [&](u64 ticks) {
+        RenderFrameOutput animated;
+        draw_field(field, world, area, roster, animated, {720, 1280}, FieldView::Play, ticks);
+        REQUIRE_FALSE(animated.triangles.empty());
+        return animated.triangles.front().uv_a;
+    };
+    CHECK(sample(3) == Vec2(16, 0));
+    CHECK(sample(4) == Vec2(32, 0));
+    CHECK(sample(8) == Vec2(16, 0));
+    grid.animations.front().gate = 0x0001;
+    CHECK(sample(4) == Vec2(16, 0));
+    field.story.conditions.push_back(FieldStory::local_flag(0, 1));
+    CHECK(sample(4) == Vec2(32, 0));
+    RenderFrameOutput background;
+    draw_field(field, world, area, roster, background, {720, 1280}, FieldView::Background);
+    CHECK_FALSE(background.triangles.empty());
+    CHECK(background.labels.empty());
+    CHECK(background.images.size() == 1);
 
     grid.tiles.assign(grid.tiles.size(), 1);
     REQUIRE(enter_field(field, world, area, roster, grid));
@@ -290,6 +315,170 @@ TEST_CASE("field exploration keeps interactions, collision and camera-relative c
     CHECK(step(HostInputRight, 0, 1.0f) == FieldEvent::None);
     CHECK(area.player_pos == preview);
     CHECK(step(0, HostInputConfirm, 0) == FieldEvent::Warp);
+}
+
+TEST_CASE("decoded placements select arrivals, individual chest flags, dialogue and warp destinations") {
+    SimWorld world;
+    register_field_pipelines(world);
+    FieldArea area;
+    Exploration field;
+    PartyRoster roster;
+    Inventory inventory;
+    FieldMap grid;
+    grid.area_id = "courtyard";
+    grid.width = grid.height = 10;
+    grid.tiles.assign(grid.width * grid.height, 0);
+    grid.tiles[35] = 1;
+    grid.messages = {"", "Welcome"};
+    grid.placements = {{PlacementKind::Entrance, {1.5f, 1.5f}},        {PlacementKind::Chest, {1.5f, 1.5f}, 42, 0, 100},
+                       {PlacementKind::Chest, {8.5f, 1.5f}, 43, 0, 2}, {PlacementKind::Warp, {4.5f, 8.5f}, 44, 0, 17},
+                       {PlacementKind::Actor, {8.5f, 8.5f}, 45},       {PlacementKind::Shop, {3.5f, 3.5f}, 46, 0, 7}};
+    ItemCatalog items;
+    items.add(ItemDef{1, "Herb"});
+    grid.placements[2].item_proto_id = (1ULL << 32u) | 3u;
+    grid.placements[3].destination = {5.5f, 3.5f};
+    grid.placements[3].half_extent = {3.5f, 0.5f};
+    grid.placements[4].message_index = 1;
+    auto& sprite = grid.placements[4].image;
+    sprite.width = sprite.height = 4;
+    sprite.rgba.resize(64, byte{255});
+    const auto confirm = [&] {
+        return step_field(field, world, area, roster, inventory, {0, HostInputConfirm}, 0, &items);
+    };
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(area.player_pos == Vec3(1.5f, 0, 1.5f));
+    CHECK(confirm() == FieldEvent::None);
+    CHECK(inventory.zenny == 100);
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{8.5f, 1.5f}));
+    CHECK(confirm() == FieldEvent::None);
+    CHECK(inventory.items.at(1) == 2);
+    CHECK(field.message == "Found 2 Herb");
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(confirm() == FieldEvent::None);
+    CHECK(inventory.zenny == 100);
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{1.5f, 8.5f}));
+    CHECK(confirm() == FieldEvent::Warp);
+    CHECK(field.destination == "area017");
+    REQUIRE(enter_field(field, world, area, roster, grid, false, field.destination_position));
+    CHECK(glm::distance(area.player_pos, Vec3{5.5f, 0, 3.5f}) == doctest::Approx(1.0));
+    grid.tiles[23] = 1; // Service counter
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{3.5f, 1.25f}));
+    CHECK(confirm() == FieldEvent::Shop);
+    CHECK(field.service_id == 7u);
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{8.5f, 8.5f}));
+    CHECK_FALSE(field.service_id.has_value());
+    CHECK(confirm() == FieldEvent::Talk);
+    CHECK(field.message_index == 1);
+    RenderFrameOutput frame;
+    draw_field(field, world, area, roster, frame, {});
+    REQUIRE(frame.images.size() == 1);
+    CHECK(frame.images.front().view.data() == sprite.rgba.data());
+
+    grid.placements[1].opened = sprite;
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    RenderFrameOutput collected;
+    draw_field(field, world, area, roster, collected, {});
+    CHECK(std::ranges::any_of(collected.images, [&](const RenderImage& image) {
+        return image.view.data() == grid.placements[1].opened.rgba.data();
+    }));
+}
+
+TEST_CASE("field actions persist collision changes, switch leaders and refresh guarded actors") {
+    SimWorld world;
+    register_field_pipelines(world);
+    FieldArea area;
+    Exploration field;
+    PartyRoster roster;
+    Inventory inventory;
+    FieldStory story;
+    SceneDispatch dispatch;
+    for (const auto* name : {"Rei", "Ryu", "Garr", "Nina"}) {
+        const auto e = world.registry().create();
+        world.registry().emplace<MemberName>(e, MemberName{name});
+        party_add_member(world, roster, e);
+    }
+    FieldMap grid;
+    grid.area_id = "forest";
+    grid.width = grid.height = 10;
+    grid.tiles.assign(100, 0);
+    grid.messages = {"", "Welcome", "Ready"};
+    grid.placements = {{PlacementKind::Entrance, {2.5f, 2.5f}},
+                       {PlacementKind::Decoration, {2.5f, 3.5f}, 1},
+                       {PlacementKind::Actor, {2.5f, 2.5f}, 2},
+                       {PlacementKind::Warp, {8.5f, 8.5f}, 3}};
+    grid.music_zones.push_back({{0, 0}, {5, 5}, 1, 0, {}});
+    grid.music_zones.push_back({{5, 5}, {10, 10}, 2, 0, {}});
+    auto& obstacle = grid.placements[1];
+    obstacle.target = TargetKind::Bush;
+    auto& npc = grid.placements[2];
+    npc.guard.clauses.push_back({{0x021c}, false});
+    npc.dialogue.push_back({{}, 1});
+    npc.dialogue.push_back({{{{{0x021d}, false}}}, 2});
+    npc.speed = 1;
+    npc.waypoints = {{3.5f, 2.5f}, {2.5f, 2.5f}};
+    grid.placements[3].return_to_previous = true;
+    const auto step = [&](u32 key, f32 dt = 0) {
+        return step_field(field, world, area, roster, inventory, {0, key}, dt, nullptr, story, &dispatch);
+    };
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(field.story.room == 1u);
+    CHECK(field.story.test(0x0b04, 0, 1));       // Rei, portrait 2
+    CHECK_FALSE(field.story.test(0x0b02, 0, 1)); // Garr
+    CHECK(step(HostInputConfirm) == FieldEvent::None);
+    CHECK(step(HostInputAction) == FieldEvent::None);
+    CHECK_FALSE(is_cell_walkable(field.map, 2, 3));
+    world.registry().get<MemberName>(roster.active.at(1)).alias = "Nina";
+    CHECK(step(HostInputLeader) == FieldEvent::None);
+    CHECK(world.registry().get<MemberName>(roster.active.front()).name == "Ryu");
+    CHECK(field.message.ends_with("Nina"));
+    CHECK(field.story.test(0x0b00, 0, 1));
+    CHECK_FALSE(field.story.test(0x0b01, 0, 1));
+    const auto ryu = roster.active.front();
+    world.registry().emplace<FieldAppearance>(ryu, FieldAppearance::ryu_pajamas);
+    CHECK(step(0) == FieldEvent::None);
+    CHECK(field.story.test(0x0b09, 0, 1));
+    CHECK_FALSE(field.story.test(0x0b00, 0, 1));
+    world.registry().remove<FieldAppearance>(ryu);
+    CHECK(step(HostInputAction) == FieldEvent::None);
+    CHECK(is_cell_walkable(field.map, 2, 3));
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(is_cell_walkable(field.map, 2, 3));
+    story.conditions.push_back(0x021c);
+    CHECK(step(HostInputConfirm, 0.5f) == FieldEvent::Talk);
+    CHECK(field.message_index == 1);
+    auto actors = world.registry().view<Transform, Interactable>();
+    REQUIRE(actors.begin() != actors.end());
+    CHECK(actors.get<Transform>(*actors.begin()).position.x == 3.0f);
+    CHECK(step(0, 0.5f) == FieldEvent::None);
+    CHECK(actors.get<Transform>(*actors.begin()).position.x == 3.5f);
+    CHECK(step(0, 1.0f) == FieldEvent::None);
+    CHECK(actors.get<Transform>(*actors.begin()).position.x == 2.5f);
+    CHECK(step(0, 0.5f) == FieldEvent::None);
+    CHECK(actors.get<Transform>(*actors.begin()).position.x == 2.5f);
+    story.conditions.push_back(0x021d);
+    CHECK(step(HostInputConfirm) == FieldEvent::Talk);
+    CHECK(field.message_index == 2);
+    npc.dialogue = {{{}, std::nullopt, 17u}};
+    story.conditions.pop_back();
+    CHECK(step(HostInputConfirm) == FieldEvent::Talk);
+    CHECK(field.message_index == grid.messages.size());
+    CHECK(field.action_index == 17u);
+    obstacle.target = TargetKind::HeavyRock;
+    obstacle.id = 4;
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(step(HostInputLeader) == FieldEvent::None);
+    CHECK(step(HostInputAction) == FieldEvent::None);
+    CHECK(is_cell_walkable(field.map, 2, 3));
+    CHECK_FALSE(is_cell_walkable(field.map, 2, 4));
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{8.5f, 8.5f}));
+    CHECK_FALSE(is_cell_walkable(field.map, 2, 4));
+    CHECK(step(HostInputConfirm) == FieldEvent::None);
+    CHECK(field.story.room == 2u);
+    dispatch.push_return_point("forest", {1.5f, 0, 7.5f});
+    CHECK(step(HostInputConfirm) == FieldEvent::Warp);
+    CHECK(field.return_to_previous);
+    CHECK(field.destination == "forest");
+    CHECK(field.destination_position == Vec2(1.5f, 7.5f));
 }
 
 } // namespace

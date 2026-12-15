@@ -3,9 +3,10 @@
 #include <engine/client/audio.hpp>
 #include <engine/client/frame_graph.hpp>
 
-#include "../src/combat.hpp"
+#include "../src/battle.hpp"
 #include "../src/session.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
@@ -55,6 +56,79 @@ std::vector<BattleUnit> make_6v12_roster() {
         roster.push_back(std::move(e));
     }
     return roster;
+}
+
+TEST_CASE("Matched damage rolls keep physical, magic and HP-based actions distinct") {
+    BattleUnit actor;
+    actor.id = 1;
+    actor.is_party = true;
+    actor.intl = 100;
+    actor.hp = actor.max_hp = 200;
+    actor.pwr = 100;
+    BattleUnit target;
+    target.id = 2;
+    target.is_party = false;
+    target.hp = target.max_hp = 1000;
+    target.intl = 100;
+    target.def = 100;
+    BattleSession battle;
+    battle.start(0xB0F3, {actor, target});
+    auto& enemy = battle.combatants.back();
+    const BattleCommand attack{BattleCommandKind::Attack, 1, 2, {}, {}, 0};
+    BattleCommand spell{BattleCommandKind::Ability, 1, 2, StrId{118u}, {}, 100};
+    SUBCASE("Burn scales by caster intellect and target intellect, ignoring physical defense") {
+        // Battle_RollActionDamage: 100 * 200 * 80 / 100, followed by one of eight spreads.
+        constexpr std::array<i64, 8> values{136, 144, 152, 160, 168, 176, 184, 192};
+        const auto result = battle.execute_command(spell);
+        CHECK(result.hit);
+        CHECK(std::ranges::contains(values, result.damage));
+        CHECK(enemy.hp == enemy.max_hp - result.damage);
+        battle.damage_multiplier = -1;
+        enemy.hp = 999;
+        CHECK(battle.execute_command(spell).damage < 0);
+        CHECK(enemy.hp == 1000);
+        battle.damage_multiplier = 0;
+        CHECK(battle.execute_command(spell).damage == 0);
+        CHECK(enemy.hp == 1000);
+    }
+    SUBCASE("Kaiser Breath rolls against current HP and Whelp has a fixed breath effect") {
+        spell.ability_or_item_id = StrId{131u};
+        spell.power_bonus = 0;
+        battle.combatants.front().hp = 100;
+        constexpr std::array<i64, 8> values{85, 90, 95, 100, 105, 110, 115, 120};
+        CHECK(std::ranges::contains(values, battle.execute_command(spell).damage));
+        spell.ability_or_item_id = StrId{120u};
+        battle.combatants.front().name = "Whelp";
+        CHECK(battle.execute_command(spell).damage == 9999);
+        CHECK(enemy.hp == 0);
+    }
+    SUBCASE("Physical attacks wake sleepers even when defense cancels the base power") {
+        enemy.statuses.apply("status.sleep"_id, 3);
+        const auto result = battle.execute_command(attack);
+        CHECK(result.hit);
+        CHECK(result.damage >= 1);
+        if (!result.critical) CHECK(result.damage == 1);
+        CHECK_FALSE(enemy.statuses.has("status.sleep"_id));
+    }
+    SUBCASE("The physical spread keeps precision beyond the original damage cap") {
+        battle.combatants.front().pwr = 100100;
+        enemy.statuses.apply("status.sleep"_id, 3);
+        CHECK(battle.execute_command(attack).damage > 60000);
+    }
+}
+
+TEST_CASE("Poison rounds a tenth of the current HP at turn end") {
+    StatusEffectSet poison;
+    poison.apply("status.poison"_id, 3);
+    i64 hp = 145;
+    poison.tick_turn_end(hp, 1000);
+    CHECK(hp == 130);
+    poison.tick_turn_end(hp, 1000);
+    CHECK(hp == 117);
+    hp = 4;
+    poison.tick_turn_end(hp, 1000);
+    CHECK(hp == 4);
+    CHECK_FALSE(poison.has("status.poison"_id));
 }
 
 TEST_CASE("battle_minigames_campaign_parity_test: test_6v12_deterministic_replay_and_commands") {
@@ -122,7 +196,7 @@ TEST_CASE("Battle commands commit one result to the active party") {
     apprentice_to_master(game.world, member, registry.create(), "bunyan");
     game.genes.unlock("flame");
 
-    AreaGridPayload grid;
+    FieldMap grid;
     grid.area_id = game.area.area_id = "encounter";
     grid.units.push_back({"Ripper", 2, 20, 6, 2, 6, 50, 5});
     grid.units.push_back({"Goo", 1, 25, 4, 2, 6, 100, 15});
@@ -179,6 +253,225 @@ TEST_CASE("Battle commands commit one result to the active party") {
         CHECK(stats.hp == 0);
         CHECK(game.inventory.zenny == 0);
         CHECK(press(HostInputConfirm));
+    }
+}
+
+TEST_CASE("Decoded battles use the selected enemy, independent steal and drop tables, and ability records") {
+    using namespace engine::sim;
+    GameContent host;
+    host.abilities = {{"Blind", 8, 0, 0, 128, 0x33, 0x6a, 0x0a}, {"Frost", 94, 2, 10, 2, 2, 0xe2, 0x14}};
+    host.abilities.push_back({"Snooze", 152, 0, 0, 0, 3, 0x0e, 2});
+    auto& area = host.areas.emplace_back();
+    auto& foe = area.units.emplace_back(Enemy{"Test foe", 2, 20, 1, 1, 4, 3, 5});
+    foe.skills = {94, 8};
+    foe.drop = {3, 0, 7};
+    foe.steal = {88, 0, 7};
+    foe.boss = true;
+    area.units.push_back(foe);
+    area.units.back().skills = {94, 152};
+    host.enemies.resize(3);
+    host.enemies[2].width = host.enemies[2].height = 1;
+    host.enemies[2].rgba.resize(4);
+    host.sprites.resize(28);
+    host.sprites[27] = host.enemies[2];
+    Session game;
+    register_rpg_pipelines(game.world);
+    auto& registry = game.world.registry();
+    const auto member = registry.create();
+    auto& stats = registry.emplace<ActorStats>(member);
+    registry.emplace<MemberName>(member, "Ryu");
+    auto& book = registry.emplace<AbilityBook>(member);
+    book.learned_ids.push_back(94);
+    game.roster.active.push_back(member);
+    Combat combat;
+    combat.configure(host);
+    REQUIRE(combat.bosses.bosses.size() == 1);
+    CHECK(combat.bosses.bosses.front().max_hp == 20);
+    combat.start(game, 42, true);
+    RenderFrameOutput frame;
+    frame.sprites = host.sprites;
+    combat.draw(frame);
+    REQUIRE(frame.images.size() == 2);
+    CHECK(frame.images.front().view.data() == host.sprites[27].rgba.data());
+    CHECK(frame.images.front().w < 0);
+    CHECK(frame.images.back().view.data() == host.enemies[2].rgba.data());
+    CHECK(frame.images.back().w > 0);
+    const auto choose = [&](u32 offset) {
+        for (u32 i = 0; i < offset; ++i) REQUIRE_FALSE(combat.update(game, HostInputDown));
+        REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+    };
+    for (u32 i = 0; i < 64 && !has_ability(book, 8); ++i) choose(2);
+    REQUIRE(has_ability(book, 8));
+    choose(3);
+    CHECK(game.inventory.items.at(kSkillInk) == 1);
+    CHECK_FALSE(game.inventory.items.contains(kHerb));
+    choose(1);
+    choose(0);
+    for (u32 i = 0; i < 10 && !game.inventory.zenny; ++i) choose(0);
+    CHECK(stats.ap == 18);
+    CHECK(game.inventory.zenny == 5);
+    CHECK(game.inventory.items.at(kHerb) == 1);
+    CHECK(game.inventory.items.at(kSkillInk) == 1);
+
+    // A rank-zero skill marked learnable always succeeds, regardless of RNG seed.
+    combat.start(game, 19, false, &area.units.back());
+    choose(2);
+    CHECK(has_ability(book, 152));
+}
+
+TEST_CASE("Decoded battles switch tactics at round two and sample the matching enemy attack") {
+    using namespace engine::sim;
+    GameContent host{};
+    auto& area = host.areas.emplace_back();
+    auto& enemy = area.units.emplace_back(Enemy{"Test foe", 2, 20, 1, 1, 4, 3, 5});
+    enemy.sprite_id = 1;
+    enemy.action_flags = 0xe0;
+    enemy.tactics.pattern = 0x55;                     // all four decisions guard
+    enemy.reactions.push_back({0, {}, 19, 6, 2, 20}); // round 2, normal attack and double EXP
+    host.enemy_animations.resize(2);
+    auto& animation = host.enemy_animations[1];
+    for (auto* clip : {&animation.idle, &animation.attack}) {
+        auto& image = clip->frames.emplace_back();
+        image.width = image.height = 1;
+        image.rgba.resize(4);
+        clip->steps.push_back({6, 0});
+    }
+    Session game;
+    register_rpg_pipelines(game.world);
+    auto& registry = game.world.registry();
+    const auto member = registry.create();
+    registry.emplace<ActorStats>(member).agl = 5;
+    game.roster.active.push_back(member);
+    Combat combat;
+    combat.configure(host);
+    combat.start(game, 42, false, &enemy);
+    const auto guard = [&] {
+        REQUIRE_FALSE(combat.update(game, HostInputUp));
+        REQUIRE_FALSE(combat.update(game, HostInputUp));
+        REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+    };
+    const auto check_frame = [&](const BattleClip& clip) {
+        RenderFrameOutput frame;
+        combat.draw(frame);
+        REQUIRE(frame.images.size() == 1);
+        CHECK(frame.images.front().view.data() == clip.frames.front().rgba.data());
+    };
+    guard();
+    check_frame(animation.idle);
+    guard();
+    check_frame(animation.attack);
+    REQUIRE_FALSE(combat.update(game, 0, .2f));
+    check_frame(animation.idle);
+    for (u32 i = 0; i < 10 && !combat.victory(); ++i) REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+    REQUIRE(combat.victory());
+    RenderFrameOutput result;
+    combat.draw(result);
+    CHECK(result.status_banner.find("6 EXP") != Str::npos);
+    CHECK(combat.impacts() > 0);
+}
+
+TEST_CASE("Decoded battles distinguish Nue retreat from defeat and preserve renamed heroes") {
+    using namespace engine::sim;
+    GameContent host{};
+    auto& area = host.areas.emplace_back();
+    auto& nue = area.units.emplace_back(Enemy{"Nue", 14, 64, 1, 0, 3, 10, 4});
+    nue.drop = {3, 0, 7};
+    Session game;
+    register_rpg_pipelines(game.world);
+    auto& registry = game.world.registry();
+    const auto member = registry.create();
+    registry.emplace<ActorStats>(member);
+    registry.emplace<MemberName>(member, "Ryu", "Hero");
+    game.roster.active.push_back(member);
+    Combat combat;
+    combat.configure(host);
+    const auto fight = [&](u32 script) {
+        nue.special_id = script;
+        combat.start(game, 42, false, &nue);
+        RenderFrameOutput frame;
+        combat.draw(frame);
+        CHECK(std::ranges::any_of(frame.labels, [](const auto& text) { return text.text == "Hero"; }));
+        for (u32 i = 0; i < 10 && !combat.victory(); ++i) REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+        REQUIRE(combat.victory());
+        combat.draw(frame);
+        return frame.status_banner;
+    };
+    CHECK(fight(2) == "Nue fled");
+    CHECK(game.inventory.zenny == 0);
+    CHECK_FALSE(game.inventory.items.contains(kHerb));
+    CHECK(fight(1).starts_with("Victory"));
+    CHECK(game.inventory.zenny == 4);
+    CHECK(game.inventory.items.at(kHerb) == 1);
+}
+
+TEST_CASE("Decoded battles in the mine require Whelp Breath to release the two scripted opponents") {
+    using namespace engine::sim;
+    GameContent host;
+    host.abilities.push_back({"Whelp Breath", 120, 0, 0, 0, 2, 0x3a, 0x10});
+    auto& area = host.areas.emplace_back();
+    area.area_id = "area002";
+    area.units.push_back({"Worker", 12, 65535, 10, 4, 3, 65, 20});
+    area.units.back().special_id = 4;
+    area.units.push_back({"Operator", 28, 65535, 0, 999, 0, 0, 0});
+    area.units.back().special_id = 5;
+    area.scripted_formations = {{0, 1}};
+    area.scripted_slots = {7};
+    host.campaign.encounters.resize(6);
+    host.campaign.encounters[1] = {0x4f, 1, 4, 4};
+    host.campaign.encounters[5] = {0x45, 1, 6, 2};
+    Session game;
+    game.area.area_id = "area024";
+    register_rpg_pipelines(game.world);
+    auto& registry = game.world.registry();
+    const auto member = registry.create();
+    registry.emplace<ActorStats>(member);
+    registry.emplace<MemberName>(member, "Whelp");
+    auto& book = registry.emplace<AbilityBook>(member);
+    book.learned_ids.push_back(120);
+    game.roster.active.push_back(member);
+    Combat combat;
+    combat.configure(host);
+    SUBCASE("Scene 5 selects the Gary and Mogu formation by its original slot") {
+        area.area_id = "area024";
+        area.units.push_back({"Gary", 29, 65535, 10, 8, 0, 0, 0});
+        area.units.back().special_id = 6;
+        area.units.push_back({"Mogu", 30, 65535, 10, 9, 0, 0, 0});
+        area.units.back().special_id = 7;
+        area.scripted_slots = {4, 7};
+        area.scripted_formations = {{2, 3}, {0, 1}};
+        combat.start(game, 42, false, nullptr, &area, 1);
+        CHECK(combat.boss_music() == 1);
+        REQUIRE_FALSE(combat.update(game, HostInputDown));
+        REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+        REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+        REQUIRE(combat.victory());
+        CHECK(combat.impacts() == 2);
+        CHECK(game.inventory.zenny == 0);
+        return;
+    }
+    SUBCASE("An absent script slot cannot start the first encounter instead") {
+        combat.start(game, 42, false, nullptr, &area, 5);
+        RenderFrameOutput missing;
+        combat.draw(missing);
+        CHECK(missing.status_banner == "No encounter data here");
+        REQUIRE(combat.update(game, HostInputConfirm));
+        return;
+    }
+    SUBCASE("Worker and Operator") {
+        combat.start(game, 42, false, nullptr, &area);
+        CHECK(combat.boss_music() == 4);
+        REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+        RenderFrameOutput frame;
+        combat.draw(frame);
+        CHECK(frame.status_banner.find("Whelp Breath") != Str::npos);
+        CHECK(game.inventory.zenny == 0);
+        REQUIRE_FALSE(combat.update(game, HostInputDown));
+        REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+        REQUIRE_FALSE(combat.update(game, HostInputConfirm));
+        combat.draw(frame);
+        CHECK(frame.status_banner.find("65 EXP") != Str::npos);
+        REQUIRE(combat.update(game, HostInputConfirm));
+        CHECK(game.inventory.zenny == 20);
     }
 }
 

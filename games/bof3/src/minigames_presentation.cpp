@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace bof3 {
 
@@ -63,11 +64,13 @@ void FairyVillageState::step_village_tick() {
     ++generation_ticks;
     for (const FairyEntity& f : fairies) {
         if (f.job == FairyJob::Hunting) {
-            food_stock += 3;
+            food_stock += 3 + static_cast<i64>(f.aptitude[0]);
+        } else if (f.job == FairyJob::Scholar) {
+            culture += 1 + f.aptitude[3];
         } else if (f.job == FairyJob::Building || f.job == FairyJob::Clearing) {
             for (FairyRoom& r : rooms) {
                 if (!r.built) {
-                    r.progress += 25u;
+                    r.progress = std::min(r.build_threshold, r.progress + 25u + 5u * f.aptitude[1]);
                     if (r.progress >= r.build_threshold) r.built = true;
                     break;
                 }
@@ -89,6 +92,62 @@ void DesertNavigation::steer_toward_north_star(f32 step_distance) noexcept {
     if (position.y >= 100.0f) {
         reached_oasis = true;
     }
+}
+
+void DesertNavigation::walk_night(u32 direction) noexcept {
+    if (reached_oasis || !water) return;
+    if (direction == 0) position.y += 1;
+    if (direction == 1) position.x -= 1;
+    if (direction == 2) position.x += 1;
+    if (direction == 3) position.y -= 1;
+    ++nights_elapsed;
+    --water;
+    reached_oasis = position == Vec2(-2, 5);
+}
+
+bool ShisuRecipe::knead() noexcept {
+    if (!portions[0] || !portions[1] || kneads >= 8) return false;
+    ++kneads;
+    return true;
+}
+
+bool ShisuRecipe::balanced() const noexcept {
+    // Shisu_ScoreDish uses the original seed count for vinegar, but subtracts kneads for texture.
+    if (!kneads || kneads > 8 || !portions[0] || !portions[1]) return false;
+    const auto ratio = [](i64 amount, i64 ideal) {
+        const auto percent = amount * 100 / ideal;
+        return std::max<i64>(0, amount < ideal ? percent : 200 - percent);
+    };
+    const i64 fish = portions[0];
+    const i64 seeds = portions[1];
+    const i64 vinegar = portions[2];
+    const i64 root = portions[3];
+    const auto base = ratio((seeds - kneads) * 5, fish * 4);
+    const auto acidity = ratio(vinegar * 4, seeds);
+    const auto texture = std::max<i64>(0, 100 - 25 * std::abs(static_cast<i64>(kneads) - 2));
+    const auto balance = ratio(seeds - kneads + root, fish + vinegar);
+    const auto score = (fish * 10 * base + seeds * (acidity * texture / 100) + balance * 16) / 100;
+    return score >= 51;
+}
+
+void VillageCasino::shuffle() {
+    std::ranges::iota(deck, 1u);
+    for (usize i = deck.size() - 1; i; --i) std::swap(deck[i], deck[rng.minigame().range(0, i)]);
+    attempts = 0;
+    turned = 0;
+}
+
+std::pair<u32, u32> VillageCasino::compare_digits() const noexcept {
+    u32 hits = 0;
+    u32 blows = 0;
+    const auto answer = std::span{deck}.first(digits.size());
+    for (usize i = 0; i < digits.size(); ++i) {
+        if (digits[i] == answer[i])
+            ++hits;
+        else if (std::ranges::contains(answer, digits[i]))
+            ++blows;
+    }
+    return {hits, blows};
 }
 
 void ShisuSession::start_order(std::vector<StrId> order) {

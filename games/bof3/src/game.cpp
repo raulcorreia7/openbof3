@@ -15,6 +15,10 @@ bool on_load(const EngineApi* api, bool reload) {
     auto& ctx = context(api);
     auto* bridge = ctx.find<HostBridge>();
     if (!bridge) return false;
+    if (bridge->content.data && bridge->content.schema != bof3::GameContent::schema) {
+        bridge->frame.status_banner = "Incompatible content package";
+        return false;
+    }
     return ctx.emplace<bof3::Adventure>(*bridge).start(reload);
 }
 

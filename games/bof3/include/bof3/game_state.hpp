@@ -98,11 +98,14 @@ struct DamageContext {
     bool critical = false;
 };
 
+enum class ShopRate : u8 { Standard, Coupons, Flier, Antiques };
+
 struct ShopPriceContext {
     u64 proto_id = 0;
     i64 base_price = 0;
     i64 final_price = 0;
     bool is_sell = false;
+    ShopRate rate = ShopRate::Standard;
 };
 
 struct ShopStockContext {
@@ -137,8 +140,11 @@ void apply_caps_to_party(engine::sim::SimWorld& world, Party& party);
 void apply_caps_to_inventory(engine::sim::SimWorld& world, Inventory& inv);
 
 // Shop transactions routed through ShopPricePipeline and cap rules.
-[[nodiscard]] bool shop_buy_item(engine::sim::SimWorld& world, Inventory& inv, ShopStock& shop, u64 proto_id, i64 qty);
-[[nodiscard]] bool shop_sell_item(engine::sim::SimWorld& world, Inventory& inv, u64 proto_id, i64 qty, i64 base_price);
+[[nodiscard]] i64 shop_price(engine::sim::SimWorld& world, const ShopEntry& item, bool selling, ShopRate rate);
+[[nodiscard]] bool shop_buy_item(engine::sim::SimWorld& world, Inventory& inv, ShopStock& shop, u64 proto_id, i64 qty,
+                                 ShopRate rate = ShopRate::Standard);
+[[nodiscard]] bool shop_sell_item(engine::sim::SimWorld& world, Inventory& inv, u64 proto_id, i64 qty, i64 base_price,
+                                  ShopRate rate = ShopRate::Standard);
 
 // Turn-based battle round routed through TurnOrderPipeline, DamageFormulaPipeline, and Luau damage hooks.
 void resolve_battle_round(engine::sim::SimWorld& world, BattleState& battle);

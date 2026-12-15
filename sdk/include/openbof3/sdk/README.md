@@ -1,3 +1,3 @@
-# OpenBOF3 SDK Public Headers
+# OpenBOF SDK Public Headers
 
 Public C ABI (`EngineApi`/`GameApi`) and C++23 SDK headers consumed identically by `games/bof3/`, `games/sandbox/`, community mods, DLC packs, and Total Conversions.

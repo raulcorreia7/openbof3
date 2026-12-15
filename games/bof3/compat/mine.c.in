@@ -1,0 +1,48 @@
+// Decomp @revision@. Bind just the globals read or written by these
+// functions. Independent calls on different game workers share no state.
+#include <stdint.h>
+
+typedef int8_t s8;
+typedef uint8_t u8;
+typedef int32_t s32;
+typedef uint32_t u32;
+
+#define MATCH static
+#define FIX_INT(x) ((x) >> 16)
+enum {
+    BYTE_MASK = 0xff,
+    AREA_ID_DAUNA_MINE_WORKER = 2,
+    AREA_ID_DAUNA_MINE_WHELP = 24,
+    SCENARIO_STATE_SCRIPT_ACTIVE = 1 << 6,
+    GAME_FLAG_SCRIPT_ACTIVE = 1 << 8
+};
+
+static _Thread_local struct {
+    unsigned area_id, cell_type;
+} g_GameArea;
+static _Thread_local struct {
+    u8 flags_01, step, sub_step;
+} g_ScenarioState;
+static _Thread_local u8 g_SceneFlags[1];
+static _Thread_local u32 g_GameFlags;
+
+@test_flag@
+
+@set_active@
+
+@test_step@
+
+unsigned bof3_mine_step(unsigned area, unsigned room, s32 x, unsigned flags) {
+    g_GameArea.area_id = area;
+    g_GameArea.cell_type = room;
+    g_SceneFlags[0] = (u8)flags;
+    g_GameFlags = 0;
+    g_ScenarioState.flags_01 = 0;
+    g_ScenarioState.step = 0;
+    g_ScenarioState.sub_step = 0;
+
+    const s8 blocked = Scene_TestStepTrigger(x, 0);
+    const int active = (g_GameFlags & GAME_FLAG_SCRIPT_ACTIVE) &&
+                       (g_ScenarioState.flags_01 & SCENARIO_STATE_SCRIPT_ACTIVE);
+    return g_ScenarioState.step | (blocked ? 256u : 0u) | (active ? 512u : 0u);
+}

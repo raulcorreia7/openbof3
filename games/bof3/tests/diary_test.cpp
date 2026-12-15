@@ -1,8 +1,9 @@
 #include <bof3/enhanced_services.hpp>
+#include <engine/sim/rewind.hpp>
 #include <foundation/base/bytes.hpp>
 #include <foundation/base/hash.hpp>
 
-#include "../src/diary.hpp"
+#include "../src/save_diary.hpp"
 #include "../src/session.hpp"
 
 #include <array>
@@ -83,6 +84,138 @@ TEST_CASE("SaveDiary preserves uncapped party and stable bytes across world repl
     REQUIRE(read_diary(loaded, saved));
     CHECK_FALSE(registry.valid(actor));
     CHECK(write_diary(loaded) == saved);
+}
+
+TEST_CASE("Campaign progress survives reload and rewind, including field conditions and nested returns") {
+    Session game;
+    populate(game);
+    game.flags.set("ore"_id, 0);
+    game.flags.set("debt"_id, -270);
+    game.progress.active_scenario_id = "scena00";
+    SceneDispatch::advance_chapter(game.progress, "scena01");
+    game.set_chapter(7);
+    game.story.scene = 19;
+    game.story.step = 3;
+    game.story.scenario = 0;
+    for (u16 i = 0; i < 1024; ++i) game.story.conditions.push_back(i);
+    game.dispatch.push_return_point("mine", {12.25f, -1.0f, 4.0f});
+    game.dispatch.push_return_point("inn", {3.0f, 0.0f, 7.0f});
+    game.dispatch.trigger_gene_found("aurora");
+    game.dispatch.inn_rests = 4;
+    game.clock.total_ticks = 5'000'000'000;
+    game.clock.step(0.1);
+    const auto saved = write_diary(game);
+    REQUIRE_FALSE(saved.empty());
+    game.flags.values.clear();
+    game.flags.set("debt"_id, -270);
+    game.flags.set("ore"_id, 0);
+    CHECK(write_diary(game) == saved);
+
+    Session loaded;
+    populate(loaded);
+    loaded.flags.set("other"_id, 1);
+    WorldMapGraph routes;
+    routes.add_node({"cedar_woods", "Cedar Woods"});
+    routes.add_node({"mine", "Mine"});
+    const auto lead = loaded.roster.active.front();
+    CHECK_FALSE(read_diary(loaded, saved, &routes));
+    CHECK(loaded.world.registry().valid(lead));
+    CHECK(loaded.flags.has("other"_id));
+    routes.add_node({"inn", "Inn"});
+    engine::sim::RewindBuffer history(65536);
+    REQUIRE(history.push_frame(game.clock.total_ticks, saved));
+    std::vector<byte> snapshot;
+    REQUIRE(history.step_back(snapshot));
+    REQUIRE(read_diary(loaded, snapshot, &routes));
+    CHECK_FALSE(loaded.flags.has("other"_id));
+    CHECK(loaded.flags.has("ore"_id));
+    CHECK(loaded.flags.get("debt"_id) == -270);
+    CHECK(loaded.progress.chapter_index == 7);
+    CHECK(loaded.progress.active_scenario_id == "scena01");
+    CHECK(loaded.progress.is_completed("scena00"));
+    CHECK(loaded.clock.total_seconds == 0.1);
+    CHECK(loaded.clock.total_ticks == 5'000'000'001);
+    CHECK(loaded.story == game.story);
+    CHECK(loaded.dispatch.gene_banners_shown == game.dispatch.gene_banners_shown);
+    CHECK(loaded.dispatch.inn_rests == 4);
+    CHECK(write_diary(loaded) == saved);
+    const auto inn = loaded.dispatch.pop_return_point();
+    REQUIRE(inn);
+    CHECK(inn->area_id == "inn");
+    const auto mine = loaded.dispatch.pop_return_point();
+    REQUIRE(mine);
+    CHECK(mine->area_id == "mine");
+    CHECK(mine->position == Vec3(12.25f, -1.0f, 4.0f));
+    loaded.clock.total_seconds = std::numeric_limits<f64>::infinity();
+    CHECK(write_diary(loaded).empty());
+    loaded.reset_campaign();
+    CHECK(loaded.story == FieldStory{});
+    CHECK(loaded.clock.total_ticks == 0);
+    CHECK(loaded.progress.completed_scenarios.empty());
+    CHECK(loaded.dispatch.gene_banners_shown.empty());
+    CHECK(loaded.flags.values.empty());
+}
+
+TEST_CASE("Earlier diaries preserve party identity without a display alias") {
+    Session game;
+    populate(game);
+    game.roster.active.resize(1);
+    game.roster.reserve.clear();
+    const auto diary = capture_save_diary(game.world, game.area, game.roster, game.inventory, game.notes, game.genes);
+
+    // Original session header, one unnamed character with no skills, and an empty shop.
+    using foundation::base::append_le;
+    std::vector<byte> old;
+    for (const u32 word : {0x52414944u, 1u, 1u, 1u, 0u}) append_le(old, word);
+    append_le(old, u64{250});
+    append_le(old, u8{1});
+    append_le(old, u8{0});
+    append_le(old, u32{0});
+    append_le(old, u64{0});
+    append_le(old, u32{0});
+    u64 ticks = 0;
+    SUBCASE("Version one has no campaign data") {}
+    SUBCASE("Versions two and three have a clock") {
+        SUBCASE("Version two has no aliases") {
+            foundation::base::store_le(old.data() + sizeof(u32), u32{2});
+        }
+        SUBCASE("Version three has aliases without alternate field appearances") {
+            foundation::base::store_le(old.data() + sizeof(u32), u32{3});
+            old.insert(old.begin() + 5 * sizeof(u32), sizeof(u32), byte{});
+        }
+        ticks = 412;
+        append_le(old, u64{0});
+        append_le(old, ticks);
+        // Empty flags, chapter, scenario, completed list, returns, banners and inn count.
+        for (u32 i = 0; i < 7; ++i) append_le(old, u32{0});
+        append_le(old, u8{0});
+        append_le(old, u32{0});
+        append_le(old, u32{0});
+        append_le(old, u8{0});
+        append_le(old, u32{0});
+    }
+    old.append_range(serialize_save_diary_bytes(diary));
+    append_le(old, foundation::base::fnv1a64(ByteSpan{old}));
+
+    game.flags.set("opened"_id, 1);
+    game.set_chapter(8);
+    game.clock.step(2.0);
+    game.dispatch.push_return_point("elsewhere", {});
+    REQUIRE(read_diary(game, old));
+    CHECK(game.flags.values.empty());
+    CHECK(game.progress.chapter_index == 0);
+    CHECK(game.story == FieldStory{});
+    CHECK(game.clock.total_seconds == 0);
+    CHECK(game.clock.total_ticks == ticks);
+    CHECK(game.dispatch.return_stack.empty());
+    CHECK(game.world.registry().get<MemberName>(game.roster.active.at(0)).alias.empty());
+    CHECK_FALSE(game.world.registry().all_of<FieldAppearance>(game.roster.active.at(0)));
+    const auto& member = game.world.registry().get<CharacterProgression>(game.roster.active.at(0));
+    CHECK(member.exp == 250);
+    CHECK(member.poisoned);
+    const auto current = write_diary(game);
+    REQUIRE_FALSE(current.empty());
+    CHECK(foundation::base::load_le<u32>(current.data() + sizeof(u32)) == 4u);
 }
 
 TEST_CASE("Damaged SaveDiary cannot partially replace a running party") {

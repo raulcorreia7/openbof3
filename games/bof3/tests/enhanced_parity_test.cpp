@@ -1,6 +1,8 @@
 #include <bof3/enhanced_services.hpp>
 
+#include "../src/activities.hpp"
 #include "../src/mod_menu.hpp"
+#include "../src/session.hpp"
 
 #include <array>
 #include <chrono>
@@ -13,6 +15,96 @@
 namespace {
 
 using namespace bof3;
+
+TEST_CASE("enhanced_parity_test: AREA030 fish records score in tenths and promote at the threshold") {
+    using namespace engine::sim;
+    Session game;
+    PrototypeDb db;
+    PrototypeRecord species;
+    species.category = "fish";
+    species.id = "56";
+    species.numbers["max_cm"] = 30;
+    species.numbers["points"] = 100;
+    db.upsert(std::move(species));
+    game.prototypes = &db;
+    const std::vector<Item> catalog{{.name = "Jellyfish",
+                                     .id = 56,
+                                     .category = 0,
+                                     .price = 10,
+                                     .pwr = 0,
+                                     .def = 0,
+                                     .agl = 0,
+                                     .effect = 416,
+                                     .magnitude = 20}};
+    game.catalog = catalog;
+    Activities panel;
+    const auto records = [&](StrView length, StrView expected) {
+        game.world.mod_saves().set("bof3.fishing.56", std::as_bytes(std::span{length}));
+        panel.open(game, Activity::Fishing);
+        REQUIRE_FALSE(panel.update(game, HostInputDown, 0.01f));
+        REQUIRE_FALSE(panel.update(game, HostInputConfirm, 0.01f));
+        RenderFrameOutput frame;
+        panel.draw(game, frame);
+        CHECK(std::ranges::count(frame.labels, expected, &RenderLabel::text) == 1);
+    };
+    records("0", "Fish records    0 points    Rank 0");
+    records("29", "Fish records    90 points    Rank 0");
+    records("30", "Fish records    100 points    Rank 1");
+    records("31", "Fish records    100 points    Rank 1");
+}
+
+TEST_CASE("enhanced_parity_test: COMMU00 stock uses hunter aptitude and feeds each worker twice") {
+    using namespace engine::sim;
+    Session game;
+    PrototypeDb db;
+    PrototypeRecord hunter;
+    hunter.category = "fairy";
+    hunter.id = "0";
+    hunter.numbers["hunting"] = 3;
+    db.upsert(std::move(hunter));
+    game.prototypes = &db;
+    Activities panel;
+    const auto advance = [&](StrView state, StrView expected) {
+        game.world.mod_saves().set("bof3.village", std::as_bytes(std::span{state}));
+        panel.open(game, Activity::FairyVillage);
+        REQUIRE_FALSE(panel.update(game, HostInputConfirm, 0.01f));
+        RenderFrameOutput frame;
+        panel.draw(game, frame);
+        CHECK(std::ranges::any_of(frame.labels, [&](const auto& label) { return label.text.starts_with(expected); }));
+    };
+    advance("0 10 1 3 2 0 0 0 0 0 0", "Day 1    Food 10    ");
+    advance("0 5 0 0 0 0 0 0 0 0 0", "Day 1    Food 0    ");
+    advance("0 98 1 1 1 0 0 0 0 0 0", "Day 1    Food 99    ");
+}
+
+TEST_CASE("enhanced_parity_test: Shisu_ScoreDish requires 51 points and caps kneading at eight rounds") {
+    ShisuRecipe recipe{{9, 5, 2, 5}, 2};
+    CHECK_FALSE(recipe.balanced()); // 50
+    recipe.portions[3] = 6;
+    CHECK(recipe.balanced()); // 51
+    recipe = {{9, 1, 0, 0}, 0};
+    for (u32 round = 0; round < 8; ++round) REQUIRE(recipe.knead());
+    CHECK_FALSE(recipe.knead());
+    CHECK(recipe.portions[1] == 1);
+    CHECK_FALSE(recipe.balanced());
+
+    // Shisu_End spends the fish and seed even on a failed dish with no seasonings.
+    using namespace engine::sim;
+    Session game;
+    game.inventory.items = {{item_id(0, 77), 1}, {item_id(0, 35), 1}};
+    Activities panel;
+    panel.open(game, Activity::Minigame);
+    auto press = [&](u32 key) { REQUIRE_FALSE(panel.update(game, key, 0.01f)); };
+    press(HostInputConfirm);
+    press(HostInputConfirm);
+    press(HostInputDown);
+    press(HostInputConfirm);
+    for (u32 i = 0; i < 3; ++i) press(HostInputDown);
+    press(HostInputConfirm);
+    press(HostInputDown);
+    press(HostInputConfirm);
+    CHECK(game.inventory.items.empty());
+}
 
 TEST_CASE("enhanced_parity_test: test_bounded_lz4_rewind_and_quick_save") {
     constexpr usize kTightCapBytes = 16u * 1024u;

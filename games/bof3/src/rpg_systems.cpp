@@ -1,10 +1,13 @@
 #include <bof3/rpg_systems.hpp>
 #include <foundation/base/hash.hpp>
 
-#include "diary.hpp"
+#include "save_diary.hpp"
+#include "session.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <string>
 
 namespace bof3 {
@@ -15,6 +18,14 @@ using engine::sim::RuleStage;
 using engine::sim::SimWorld;
 
 namespace {
+
+using engine::sim::PrototypeRecord;
+
+f64 field(const PrototypeRecord& rec, StrView name, f64 fallback) {
+    const auto it = rec.numbers.find(Str{name});
+    if (it == rec.numbers.end() || !std::isfinite(it->second) || it->second < 0) return fallback;
+    return it->second;
+}
 
 [[nodiscard]] bool contains_gene(Span<const StrView> genes, StrView target) noexcept {
     return std::ranges::any_of(genes, [target](StrView g) { return g == target; });
@@ -105,8 +116,73 @@ FormationBonus compute_formation_bonus(SimWorld& world, FormationKind kind, usiz
 
 i64 xp_required_for_level(u32 level, i64 base_xp_step) noexcept {
     if (level <= 1u) return 0;
-    const i64 n = static_cast<i64>(level - 1u);
-    return base_xp_step * n * (n + 1) / 2;
+    const u64 n = level - 1u;
+    const auto steps = static_cast<i64>(n * (n + 1u) / 2u);
+    if (base_xp_step <= 0) return 0;
+    if (steps > std::numeric_limits<i64>::max() / base_xp_step) return std::numeric_limits<i64>::max();
+    return base_xp_step * steps;
+}
+
+namespace {
+i64 growth_value(const PrototypeRecord& rec, StrView name, i64 fallback = 0) {
+    const auto value = field(rec, name, -1.0);
+    return value < 0 || value >= 0x1p53 ? fallback : static_cast<i64>(value);
+}
+
+struct LevelGain {
+    i64 required = 0;
+    GrowthProfile stats;
+    const PrototypeRecord* row = nullptr;
+};
+
+struct GrowthCurve {
+    const PrototypeDb* catalog = nullptr;
+    const PrototypeRecord* character = nullptr;
+
+    LevelGain next(u32 level, const GrowthProfile& fallback) const {
+        LevelGain gain{xp_required_for_level(level, fallback.base_xp_step), fallback};
+        if (!character) return gain;
+        const auto levels = growth_value(*character, "growth_levels");
+        if (!levels || !std::in_range<u32>(levels)) return gain;
+        const auto count = static_cast<u32>(levels);
+        const auto* row = catalog->find("growth", character->id + "_" + std::to_string(std::min(level, count)));
+        if (!row) return gain;
+        gain.required = growth_value(*row, "exp", gain.required);
+        if (level > count) {
+            // Continue beyond the authored curve at the last nonzero EXP interval.
+            const auto step = std::max<i64>(1, growth_value(*character, "growth_step", fallback.base_xp_step));
+            if ((level - count) > (std::numeric_limits<i64>::max() - gain.required) / step)
+                gain.required = std::numeric_limits<i64>::max();
+            else
+                gain.required += (level - count) * step;
+            return gain;
+        }
+        gain.stats.hp_per_lv = growth_value(*row, "hp");
+        gain.stats.ap_per_lv = growth_value(*row, "ap");
+        gain.stats.pwr_per_lv = growth_value(*row, "pwr");
+        gain.stats.def_per_lv = growth_value(*row, "def");
+        gain.stats.agl_per_lv = growth_value(*row, "agl");
+        gain.stats.intel_per_lv = growth_value(*row, "intel");
+        gain.row = row;
+        return gain;
+    }
+};
+
+GrowthCurve growth_curve(const SimWorld& world, entt::entity actor, const PrototypeDb* prototypes) {
+    if (!prototypes) return {};
+    const auto* member = world.registry().try_get<MemberName>(actor);
+    if (!member) return {};
+    for (const auto& id : prototypes->ids("character")) {
+        const auto* row = prototypes->find("character", id);
+        const auto name = row->strings.find("name");
+        if (name != row->strings.end() && name->second == member->name) return {prototypes, row};
+    }
+    return {};
+}
+} // namespace
+
+i64 character_xp_for_level(const SimWorld& world, entt::entity actor, u32 level, const PrototypeDb& prototypes) {
+    return growth_curve(world, actor, &prototypes).next(level, {}).required;
 }
 
 void full_restore_actor(ActorStats& stats, CharacterProgression* prog) noexcept {
@@ -298,10 +374,12 @@ void MasterCatalog::sync_from_prototypes(const PrototypeDb& prototypes) {
         def.def_mod = num("def_mod");
         def.agl_mod = num("agl_mod");
         def.intel_mod = num("intel_mod");
-        const i64 ms_lv = num("milestone_level");
-        const i64 ms_skill = num("milestone_skill");
-        if (ms_lv > 0 && ms_skill > 0) {
-            def.milestone_skills.emplace_back(static_cast<u32>(ms_lv), static_cast<u64>(ms_skill));
+        for (usize i = 0;; ++i) {
+            const auto suffix = i == 0 ? Str{} : "_" + std::to_string(i);
+            const i64 level = num("milestone_level" + suffix);
+            const i64 skill = num("milestone_skill" + suffix);
+            if (level <= 0 || !std::in_range<u32>(level) || skill <= 0) break;
+            def.milestone_skills.emplace_back(static_cast<u32>(level), static_cast<u64>(skill));
         }
         register_master(std::move(def));
     }
@@ -318,13 +396,13 @@ void apprentice_to_master(SimWorld& world, entt::entity actor, entt::entity mast
 }
 
 u32 grant_experience(SimWorld& world, entt::entity actor, i64 xp_gain, const GrowthProfile& growth,
-                     const MasterCatalog& masters) {
+                     const MasterCatalog& masters, const PrototypeDb* prototypes) {
     if (xp_gain <= 0) return 0;
     auto* stats = world.registry().try_get<ActorStats>(actor);
     if (!stats) return 0;
 
     auto& prog = world.registry().get_or_emplace<CharacterProgression>(actor);
-    prog.exp += xp_gain;
+    prog.exp = std::min(prog.exp, std::numeric_limits<i64>::max() - xp_gain) + xp_gain;
 
     const MasterDef* master = nullptr;
     auto* app = world.registry().try_get<Apprenticeship>(actor);
@@ -333,7 +411,10 @@ u32 grant_experience(SimWorld& world, entt::entity actor, i64 xp_gain, const Gro
     }
 
     u32 gained = 0;
-    while (prog.exp >= xp_required_for_level(stats->level + 1u, growth.base_xp_step)) {
+    const auto curve = growth_curve(world, actor, prototypes);
+    while (stats->level < std::numeric_limits<u32>::max()) {
+        const auto gain = curve.next(stats->level + 1, growth);
+        if (prog.exp < gain.required) break;
         const i64 capped_next =
             evaluate_cap_rule(world, "bof3.stat_clamp_level"_id, static_cast<i64>(stats->level) + 1);
         if (std::cmp_less_equal(capped_next, stats->level)) break;
@@ -341,14 +422,22 @@ u32 grant_experience(SimWorld& world, entt::entity actor, i64 xp_gain, const Gro
         stats->level += 1u;
         ++gained;
 
-        stats->max_hp = std::max<i64>(1, stats->max_hp + growth.hp_per_lv + (master ? master->hp_mod : 0));
-        stats->hp = stats->max_hp;
-        stats->max_ap = std::max<i64>(0, stats->max_ap + growth.ap_per_lv + (master ? master->ap_mod : 0));
-        stats->ap = stats->max_ap;
-        stats->pwr = std::max<i64>(1, stats->pwr + growth.pwr_per_lv + (master ? master->pwr_mod : 0));
-        stats->def = std::max<i64>(1, stats->def + growth.def_per_lv + (master ? master->def_mod : 0));
-        stats->agl = std::max<i64>(1, stats->agl + growth.agl_per_lv + (master ? master->agl_mod : 0));
-        stats->intel = std::max<i64>(1, stats->intel + growth.intel_per_lv + (master ? master->intel_mod : 0));
+        const auto increase = [](i64 base, i64 modifier) { return std::max<i64>(0, base + modifier); };
+        stats->max_hp += increase(gain.stats.hp_per_lv, master ? master->hp_mod : 0);
+        // Char_ApplyLevelUps raises capacity without restoring spent HP or AP.
+        stats->max_ap += increase(gain.stats.ap_per_lv, master ? master->ap_mod : 0);
+        stats->pwr += increase(gain.stats.pwr_per_lv, master ? master->pwr_mod : 0);
+        stats->def += increase(gain.stats.def_per_lv, master ? master->def_mod : 0);
+        stats->agl += increase(gain.stats.agl_per_lv, master ? master->agl_mod : 0);
+        stats->intel += increase(gain.stats.intel_per_lv, master ? master->intel_mod : 0);
+
+        if (gain.row) {
+            for (usize i = 0;; ++i) {
+                const auto skill = growth_value(*gain.row, "skill_" + std::to_string(i));
+                if (!skill) break;
+                learn_ability(world.registry().get_or_emplace<AbilityBook>(actor), static_cast<u64>(skill));
+            }
+        }
 
         if (app != nullptr && master != nullptr) {
             app->levels_gained += 1u;
@@ -396,32 +485,197 @@ bool DragonGeneBank::has(StrView gene_id) const noexcept {
     return std::ranges::any_of(unlocked_genes, [gene_id](const Str& g) { return g == gene_id; });
 }
 
-DragonFormResult fuse_dragon_genes(SimWorld& world, const PrototypeDb* prototypes, Span<const StrView> genes) {
+namespace {
+void grant_form_skills(DragonFormResult& form, const PrototypeRecord& rec) {
+    for (usize i = 0;; ++i) {
+        const auto id = field(rec, "skill_" + std::to_string(i), 0);
+        if (!id || id >= 0x1p53) break;
+        const auto skill = static_cast<u64>(id);
+        if (!std::ranges::contains(form.granted_abilities, skill)) form.granted_abilities.push_back(skill);
+    }
+}
+
+bool matches_splice(const PrototypeRecord& form, Span<const StrView> genes) {
+    for (usize i = 0;; ++i) {
+        const auto key = form.strings.find("gene_" + std::to_string(i));
+        if (key == form.strings.end()) return i != 0;
+        if (!contains_gene(genes, key->second)) return false;
+    }
+}
+
+// Battle_PickFormation (battle_gene_menu.c, enhanced 96da8fd7c). The row
+// depends on both other living characters, regardless of party order.
+const PrototypeRecord* hybrid_form(const PrototypeDb& catalog, Span<const StrView> genes, StrView first,
+                                   StrView second) {
+    const auto pair = [&](StrView a, StrView b) { return (a == first && b == second) || (a == second && b == first); };
+    const auto variant = [&](usize row, StrView modifier) {
+        return catalog.find("dragon_splice", "hybrid_" + std::to_string(row + contains_gene(genes, modifier)));
+    };
+    if (pair("Nina", "Garr") || pair("Nina", "Peco")) return variant(0, "eldritch");
+    if (pair("Peco", "Garr") || pair("Peco", "Rei")) return variant(2, "shadow");
+    if (pair("Rei", "Momo") || pair("Rei", "Nina")) return variant(6, "force");
+    if (pair("Momo", "Nina") || pair("Momo", "Peco")) return variant(8, "question");
+    return nullptr;
+}
+
+const PrototypeRecord* find_splice(const PrototypeDb& prototypes, Span<const StrView> genes, StrView first,
+                                   StrView second) {
+    // Battle_PickGeneFormRow scans menu order. Row six redirects to Fusion.
+    const PrototypeRecord* match = nullptr;
+    for (const auto& id : prototypes.ids("dragon_splice")) {
+        const auto* form = prototypes.find("dragon_splice", id);
+        if (form->id == "hybrid" || !matches_splice(*form, genes)) continue;
+        if (!match || field(*form, "index", 0) < field(*match, "index", 0)) match = form;
+    }
+    if ((!match || field(*match, "index", 0) > 10) && contains_gene(genes, "fusion") && !first.empty() &&
+        !second.empty()) {
+        // Garr with Rei or Momo returns zero, continuing to later recipes.
+        if (const auto* hybrid = hybrid_form(prototypes, genes, first, second)) return hybrid;
+        if (first != "Garr" && second != "Garr") return nullptr;
+        const auto ally = first == "Garr" ? second : first;
+        if (ally != "Rei" && ally != "Momo") return nullptr;
+    }
+    return match;
+}
+
+// Battle_RebuildFormAffinities, D_800B4D7C. Elemental opposites cancel
+// before Reverse and Thorn. The last four channels select the form and skills.
+using Affinities = std::array<int, 14>;
+Affinities affinities(const PrototypeDb& catalog, Span<const StrView> genes, engine::core::Xoshiro256PlusPlus* rng) {
+    // Flame, Frost, Thunder, Shadow, Radiance, Force, Defender, Eldritch,
+    // Miracle, Gross. Only these ten rows have additive effects.
+    static constexpr std::array<Affinities, 10> effects{{
+        {1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+        {-1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+        {0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+        {0, 0, 0, 1, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+        {0, 0, 0, -1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0},
+        {0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 1, 1, 0, 0},
+        {0, 0, 0, 0, 0, 1, 0, 1, -1, 0, 1, 0, 1, 0},
+        {0, 0, 0, 0, 0, 0, -1, 0, 0, 1, 1, 0, 0, 0},
+        {0, 0, 0, 0, 0, 1, 1, 1, -1, 0, 0, 0, 0, 1},
+        {0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0},
+    }};
+    Affinities values{};
+    for (const auto id : genes) {
+        const auto* gene = catalog.find("dragon_gene", id);
+        if (!gene) continue;
+        const auto index = growth_value(*gene, "index", -1);
+        if (index < 0 || std::cmp_greater_equal(index, effects.size())) continue;
+        const auto& row = effects[static_cast<usize>(index)];
+        for (usize i = 0; i < values.size(); ++i) values[i] += row[i];
+    }
+    if (contains_gene(genes, "reverse"))
+        for (usize i = 0; i < 10; ++i) values[i] = -values[i];
+    if (contains_gene(genes, "thorn"))
+        for (auto& value : values) value *= 2;
+    if (contains_gene(genes, "mutant") && rng) {
+        for (auto& value : values) {
+            const bool change = value ? (rng->next_u32() & 1u) != 0 : rng->next_u32() % 10 == 0;
+            if (change) value += (rng->next_u32() & 1u) ? 1 : -1;
+        }
+    }
+    return values;
+}
+
+StrView basic_form(const Affinities& values) {
+    if (values[13] > 0) return "behemoth";
+    if (values[11] > 0) return "warrior";
+    return values[10] >= 2 ? "dragon" : "whelp";
+}
+
+void apply_affinities(DragonFormResult& result, const Affinities& values) {
+    constexpr std::array bonus{-5, -2, 0, 3, 6};
+    constexpr std::array<u8, 5> elemental{0, 1, 2, 6, 7};
+    constexpr std::array<u8, 5> shadow{2, 2, 2, 5, 6};
+    constexpr std::array<u8, 5> radiance{4, 4, 5, 6, 7};
+    const auto rank = [&](usize i) { return static_cast<usize>(std::clamp(values[i], -2, 2) + 2); };
+    const std::array stats{&result.hp_mult, &result.pwr_mult, &result.def_mult, &result.agl_mult, &result.intel_mult};
+    for (usize i = 0; i < stats.size(); ++i) *stats[i] = (*stats[i] * 10 + bonus[rank(i + 5)]) / 10;
+    result.affinity_ranks = {elemental[rank(0)], elemental[rank(1)], elemental[rank(2)], 2, 2, radiance[rank(4)], 2,
+                             shadow[rank(3)],    shadow[rank(3)]};
+}
+
+// Battle_BuildGeneActionList and Battle_AppendComboIds. Nine distinct
+// attacks fit before Revert. Additional combos use D_800B4EB0 rows 5..14.
+void grant_combo_skills(DragonFormResult& result, const PrototypeDb& catalog, const Affinities& values) {
+    constexpr auto elements = std::to_array<StrView>({"flame", "frost", "thunder", "shadow", "radiance"});
+    constexpr std::array<u64, 5> spells{93, 96, 99, 106, 77};
+    auto& skills = result.granted_abilities;
+    const auto append = [&](u64 id) {
+        if (!std::ranges::contains(skills, id)) skills.push_back(id);
+    };
+    for (usize i = 0; i < elements.size(); ++i) {
+        if (values[i] <= 0) continue;
+        if (const auto* gene = catalog.find("dragon_gene", elements[i])) grant_form_skills(result, *gene);
+        if (result.splice_id == "whelp") result.form_id = Str(elements[i]) + "_whelp";
+        if (values[9] > 0) append(spells[i]);
+        if (i == 0 && values[3] > 0) append(55);
+    }
+    if (values[12] > 0) append(26);
+    if (values[11] > 0) append(39);
+    if (values[9] > 0) {
+        append(115);
+        append(72);
+        append(73);
+    }
+    if (skills.size() > 9) skills.resize(9);
+}
+
+DragonFormResult splice_form(const PrototypeDb& catalog, const PrototypeRecord& form, const Affinities* values) {
+    DragonFormResult result;
+    result.form_id = form.id.starts_with("hybrid_") ? "hybrid" : form.id;
+    result.splice_id = form.id;
+    result.hp_mult = field(form, "hp_mult", 1.0);
+    result.pwr_mult = field(form, "pwr_mult", 1.0);
+    result.def_mult = field(form, "def_mult", 1.0);
+    result.agl_mult = field(form, "agl_mult", 1.0);
+    result.intel_mult = field(form, "intel_mult", 1.0);
+    grant_form_skills(result, form);
+    if (values) {
+        apply_affinities(result, *values);
+        grant_combo_skills(result, catalog, *values);
+    }
+    result.granted_abilities.push_back(217); // Revert
+    return result;
+}
+
+} // namespace
+
+DragonFormResult fuse_dragon_genes(SimWorld& world, const PrototypeDb* prototypes, Span<const StrView> genes,
+                                   StrView companion, StrView second, engine::core::Xoshiro256PlusPlus* rng) {
     DragonFormResult res{"whelp", 1.25, 1.25, 1.15, 1.10, {3001u}, false};
     if (genes.empty()) return res;
 
-    // 1. Check data-driven custom mod dragon forms from PrototypeDb (e.g., 19th custom gene!)
+    // A mod-supplied gene can override the standard splicing recipes.
     if (prototypes != nullptr) {
         for (const StrView g : genes) {
             if (const auto* proto = prototypes->find("dragon_gene", g)) {
-                auto num = [&](StrView k, f64 fallback) -> f64 {
-                    const auto it = proto->numbers.find(Str(k));
-                    return it == proto->numbers.end() ? fallback : it->second;
-                };
+                if (proto->flags.contains("base") && proto->flags.at("base")) continue;
                 res.form_id = "custom_" + proto->id;
-                res.hp_mult = num("hp_mult", 2.0);
-                res.pwr_mult = num("pwr_mult", 2.5);
-                res.def_mult = num("def_mult", 1.8);
-                res.agl_mult = num("agl_mult", 1.6);
-                res.granted_abilities = {3901u};
+                res.hp_mult = field(*proto, "hp_mult", 2.0);
+                res.pwr_mult = field(*proto, "pwr_mult", 2.5);
+                res.def_mult = field(*proto, "def_mult", 1.8);
+                res.agl_mult = field(*proto, "agl_mult", 1.6);
+                res.intel_mult = field(*proto, "intel_mult", 1.0);
+                res.granted_abilities.clear();
+                grant_form_skills(res, *proto);
                 res.custom_mod_form = true;
                 break;
             }
         }
     }
 
-    // 2. Classic BOF3 1/2/3-gene fusion matrix (all 18 retail genes supported)
-    if (!res.custom_mod_form) {
+    if (prototypes && !res.custom_mod_form && prototypes->count("dragon_splice")) {
+        if (const auto* special = find_splice(*prototypes, genes, companion, second)) {
+            res = splice_form(*prototypes, *special, nullptr);
+        } else {
+            const auto values = affinities(*prototypes, genes, rng);
+            if (const auto* basic = prototypes->find("dragon_splice", basic_form(values)))
+                res = splice_form(*prototypes, *basic, &values);
+        }
+    } else if (!res.custom_mod_form) {
+        // The standalone developer area can exercise fusion without a disc.
         if (contains_gene(genes, "infinity") && contains_gene(genes, "trance") && contains_gene(genes, "radiance")) {
             res = DragonFormResult{"kaiser_controlled", 2.50, 2.50, 2.20, 1.80, {3101u, 3102u, 3103u}, false};
         } else if (contains_gene(genes, "infinity")) {
@@ -457,8 +711,12 @@ bool shop_buy_item_checked(SimWorld& world, Inventory& inv, ShopStock& shop, Sho
 
 bool inn_rest(SimWorld& world, PartyRoster& roster, Inventory& inv, i64 price_per_member) {
     const i64 total_members = static_cast<i64>(roster.active.size() + roster.reserve.size());
-    const i64 cost = std::max<i64>(0, price_per_member) * total_members;
-    if (inv.zenny < cost) return false;
+    if (total_members && price_per_member > std::numeric_limits<i64>::max() / total_members) return false;
+    return inn_rest_for_total(world, roster, inv, std::max<i64>(0, price_per_member) * total_members);
+}
+
+bool inn_rest_for_total(SimWorld& world, PartyRoster& roster, Inventory& inv, i64 cost) {
+    if (cost < 0 || inv.zenny < cost) return false;
     inv.zenny -= cost;
 
     auto restore_list = [&](const std::vector<entt::entity>& list) {

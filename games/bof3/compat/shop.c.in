@@ -1,0 +1,34 @@
+// Test-only bindings for the unmodified Enhanced shop calculations.
+#include <stdint.h>
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef int ItemCategory;
+#define MATCH static
+#define HALF_MASK 0xffff
+#define BYTE_MASK 0xff
+#define PERCENT_FULL 100
+#define ITEM_CATEGORY_ITEM 0
+#define SHOP_ANTIQUE_FIRST 43
+#define SHOP_ANTIQUE_COUNT 12U
+#define SHOP_ANTIQUE_PRICE_MULTIPLIER 50
+#define HOOK_VALUE(id, original, ...) (original)
+
+static _Thread_local u32 price;
+static u32 Item_GetPrice(s32 category, s32 id) {
+    (void)category;
+    (void)id;
+    return price;
+}
+
+@apply_percent@
+
+@get_sell_price@
+
+s32 shop_reference_buy(s32 base, s32 percent) {
+    return Shop_ApplyPercent(base, percent);
+}
+
+u32 shop_reference_sell(u32 base, int category, s32 item, s32 antique) {
+    price = base;
+    return Shop_GetSellPrice(category, item, antique);
+}

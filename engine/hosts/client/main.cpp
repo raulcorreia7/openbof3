@@ -1,3 +1,4 @@
+#include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/core/crash_report.hpp>
 #include <engine/core/dynlib.hpp>
@@ -6,9 +7,11 @@
 
 #include "media.hpp"
 #include "renderer.hpp"
+#include "retro.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
@@ -27,9 +30,10 @@ using Clock = std::chrono::steady_clock;
 struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str source, profile, mod, movie, font;
+    Str source, profile, mod, movie, font, core;
     UVec2 size{1280, 720};
     bool offscreen = false;
+    bool help = false;
 };
 
 Options parse_options(int argc, char** argv) {
@@ -37,6 +41,10 @@ Options parse_options(int argc, char** argv) {
     if (const auto* path = std::getenv(DEFAULT_CONTENT_ENV)) opts.source = path;
     for (int i = 1; i < argc; ++i) {
         const StrView flag(argv[i]);
+        if (flag == "--help" || flag == "-h") {
+            opts.help = true;
+            return opts;
+        }
         if (flag == "--offscreen") {
             opts.offscreen = true;
             continue;
@@ -51,6 +59,8 @@ Options parse_options(int argc, char** argv) {
             }
         } else if (flag == "--game")
             opts.game = argv[i];
+        else if (flag == "--core")
+            opts.core = argv[i];
         else if (flag == "--adapter")
             opts.adapter = argv[i];
         else if (flag == "--source")
@@ -66,6 +76,8 @@ Options parse_options(int argc, char** argv) {
         else
             throw std::invalid_argument("unknown option " + Str(flag));
     }
+    if (!opts.core.empty() && (opts.source.empty() || !opts.movie.empty() || !opts.mod.empty()))
+        throw std::invalid_argument("--core requires a disc source and is incompatible with --movie and --mod");
     if (opts.profile.empty()) {
         const char* home = std::getenv("HOME");
         if (!home) throw std::invalid_argument("specify --profile DIRECTORY");
@@ -94,8 +106,10 @@ Command parse_command(const Str& line) {
                                                        {"reload", InputKeyReload},
                                                        {"module", InputKeyReloadGame},
                                                        {"rewind", InputKeyRewind},
-                                                       {"battle", InputKeyBattle},
-                                                       {"shop", InputKeyShop},
+                                                       {DEFAULT_AUX_NORTH, InputKeyAuxNorth},
+                                                       {"action", InputKeyAction},
+                                                       {"leader", InputKeyLeader},
+                                                       {DEFAULT_AUX_WEST, InputKeyAuxWest},
                                                        {"share", InputKeyShare},
                                                        {"previous", InputKeyPrevious},
                                                        {"next", InputKeyNext}};
@@ -106,13 +120,14 @@ Command parse_command(const Str& line) {
         throw std::invalid_argument("expected KEY FRAMES [PNG]");
     }
     std::getline(input >> std::ws, cmd.capture);
-    for (const auto& [name, bit] : keys) {
-        if (key == name) {
-            cmd.input = {bit, bit};
-            return cmd;
-        }
+    std::istringstream chord{key};
+    while (std::getline(chord, key, '+')) {
+        const auto* const match = std::ranges::find_if(keys, [&](const auto& binding) { return binding.first == key; });
+        if (match == std::end(keys)) throw std::invalid_argument("unknown input " + key);
+        cmd.input.held_mask |= match->second;
     }
-    throw std::invalid_argument("unknown input " + key);
+    cmd.input.pressed_mask = cmd.input.held_mask;
+    return cmd;
 }
 
 class Client {
@@ -126,30 +141,33 @@ public:
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
         bridge.mod_path = options.mod;
-        if (!options.source.empty()) {
-            if (!adapter.open(options.adapter))
-                throw std::runtime_error("cannot open content adapter " + options.adapter);
-            const auto load = reinterpret_cast<LoadAreas>(adapter.symbol("engine_load_areas"));
-            Str error;
-            if (!load || !load(options.source.c_str(), &bridge.areas, &error))
-                throw std::runtime_error("cannot load content: " + error);
-            using Sprites = bool (*)(const char*, std::vector<RenderImage>*, Str*);
-            using Items = bool (*)(const char*, std::vector<AreaItem>*, Str*);
-            const auto sprites = reinterpret_cast<Sprites>(adapter.symbol("engine_load_sprites"));
-            const auto items = reinterpret_cast<Items>(adapter.symbol("engine_load_items"));
-            if (sprites && !sprites(options.source.c_str(), &bridge.sprites, &error)) throw std::runtime_error(error);
-            if (items && !items(options.source.c_str(), &bridge.items, &error)) throw std::runtime_error(error);
-        }
-        if (!host.load_dynamic(options.game))
-            throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
-        if (!window.initialize({host.game_api()->game_id, bridge.width, bridge.height, false}))
+        if (options.core.empty()) open_game();
+        if (!window.initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false}))
             throw std::runtime_error("window creation failed");
         if (!renderer.open(options.offscreen ? nullptr : window.native_window(),
                            options.font.empty() ? nullptr : options.font.c_str()))
             throw std::runtime_error("graphics initialization failed");
-        if (!media.open(adapter, options.source.empty() ? nullptr : options.source.c_str(),
-                        options.movie.empty() ? nullptr : options.movie.c_str()))
+        if (!options.core.empty()) {
+            retro.emplace().open(options.core, options.source, options.profile);
+            return;
+        }
+        const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
+        if (!media.open(adapter, options.source.empty() ? nullptr : options.source.c_str(), *movie ? movie : nullptr,
+                        &bridge.media_names))
             throw std::runtime_error("media initialization failed");
+    }
+
+    void open_game() {
+        if (!options.source.empty()) {
+            if (!adapter.open(options.adapter))
+                throw std::runtime_error("cannot open content adapter " + options.adapter);
+            const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
+            Str error;
+            if (!load || !load(options.source.c_str(), &bridge.content, &error))
+                throw std::runtime_error("cannot load content: " + error);
+        }
+        if (!host.load_dynamic(options.game))
+            throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
     }
 
     void report(StrView reason) const {
@@ -173,16 +191,23 @@ public:
             ++shares;
         }
         if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
-        constexpr f64 dt = 1.0 / 60;
+        constexpr f64 dt = FrameSchedule::seconds;
         for (u32 i = 0; i < cmd.frames; ++i) {
-            if (media.playing_movie() && (cmd.input.pressed_mask & (InputKeyConfirm | InputKeyCancel))) {
+            if (media.should_skip(cmd.input)) {
                 media.skip_movie();
                 cmd.input = {};
             }
             bridge.input = media.playing_movie() ? InputSnapshot{} : cmd.input;
-            host.tick(dt);
-            media.update(bridge.frame, dt, bridge.width, bridge.height);
+            if (retro) {
+                retro->tick(bridge);
+            } else {
+                host.tick(dt);
+                media.update(bridge.frame, dt, bridge.width, bridge.height);
+            }
             cmd.input.pressed_mask = 0;
+            // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
+            if (bridge.request_quit) break;
+            if ((!options.offscreen || retro) && i + 1 != cmd.frames) continue;
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
                                i + 1 == cmd.frames && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr))
                 throw std::runtime_error("GPU draw or capture failed");
@@ -196,20 +221,27 @@ public:
             if (ch <= ' ') ch = '_';
         std::cout << std::setprecision(9) << "FRAME mode=" << f.active_mode
                   << " area=" << (f.location.empty() ? "-" : f.location) << " x=" << f.position.x
-                  << " z=" << f.position.z << " hp=" << f.primary_hp << " currency=" << f.currency
-                  << " party=" << f.party_size << " level=" << f.level;
+                  << " z=" << f.position.z;
         for (const auto& [name, value] : f.counters) std::cout << ' ' << name << '=' << value;
-        std::cout << " saves=" << f.save_count << " editing=" << f.menu_editing << " speed=" << f.menu_committed_speed
-                  << " areas=" << bridge.areas.size() << " items=" << bridge.items.size()
-                  << " xruns=" << media.xrun_count() << " audio=" << media.rendered_frames()
-                  << " audible=" << media.audible_frames() << " movie=" << media.movie_frames()
-                  << " reloads=" << f.reload_count << " generation=" << host.reload_generation() << " share=" << shares
-                  << " banner=" << banner << '\n'
+        std::cout << " saves=" << f.save_count << " editing=" << f.menu_editing
+                  << " xruns=" << (retro ? retro->xrun_count() : media.xrun_count())
+                  << " audio=" << (retro ? retro->rendered_frames() : media.rendered_frames())
+                  << " audible=" << (retro ? retro->audible_frames() : media.audible_frames())
+                  << " playing_movie=" << media.playing_movie() << " movie=" << media.movie_frames()
+                  << " active_media=" << media.active_selection() << " score=" << f.background_music.value_or(0)
+                  << " cues=" << f.audio_triggers.size() << " reloads=" << f.reload_count
+                  << " generation=" << host.reload_generation() << " share=" << shares << " banner=" << banner << '\n'
                   << std::flush;
     }
 
     void run() {
-        auto next = Clock::now();
+        auto period = FrameSchedule::interval;
+        if (retro) {
+            const auto rate = retro->fps();
+            if (!std::isfinite(rate) || rate < 1 || rate > 1000) throw std::runtime_error("invalid core frame rate");
+            period = std::chrono::nanoseconds{std::llround(1e9 / rate)};
+        }
+        FrameSchedule schedule(Clock::now(), period);
         Str line;
         while (!bridge.request_quit && !window.should_close()) {
             window.poll_events();
@@ -219,31 +251,52 @@ public:
                 print_frame();
                 continue;
             }
-            auto size = window.framebuffer_size();
-            bridge.width = size.x;
-            bridge.height = size.y;
-            step({{window.input_mask(), window.pressed_mask()}, 1, {}});
-            next += std::chrono::nanoseconds{16'666'667};
-            std::this_thread::sleep_until(next);
-            if (Clock::now() - next > std::chrono::milliseconds{100}) next = Clock::now();
+            const auto size = window.framebuffer_size();
+            if (size.x && size.y) {
+                bridge.width = size.x;
+                bridge.height = size.y;
+                const auto ticks = schedule.advance(Clock::now());
+                if (ticks) step({{window.input_mask(), window.pressed_mask()}, ticks, {}});
+            } else {
+                schedule = FrameSchedule(Clock::now() + period, period);
+            }
+            std::this_thread::sleep_until(schedule.deadline());
         }
     }
 
 private:
-    Media media;
-    const Options& options;
+    // The adapter outlives decoded content and media. The game host releases
+    // its callbacks before the world and its registry are destroyed.
     DynLib adapter;
     SimWorld world;
+    Media media;
+    const Options& options;
     HostBridge& bridge;
     GameHost host;
     SdlWindowPlatform window;
     Renderer renderer;
+    Opt<Retro> retro;
     u64 shares = 0;
 };
 } // namespace
 
 int main(int argc, char** argv) try {
     const auto options = parse_options(argc, argv);
+    if (options.help) {
+        std::cout << DEFAULT_WINDOW_TITLE << "  " << argv[0]
+                  << " [options]\n"
+                     "  --source FILE       Disc image (default from " DEFAULT_CONTENT_ENV ")\n"
+                     "  --profile DIR       Saves and settings\n"
+                     "  --size WIDTHxHEIGHT Initial window size\n"
+                     "  --font FILE         Fallback font\n"
+                     "  --mod DIR           Load a mod pack\n"
+                     "  --movie FILE        Opening video, disc for the bundled movie, or none\n"
+                     "  --game FILE         Game module\n"
+                     "  --adapter FILE      Content adapter\n"
+                     "  --core FILE         Play disc through a software core\n"
+                     "  --offscreen         Read frame commands from standard input\n";
+        return 0;
+    }
     Client client(options);
     client.open();
     try {

@@ -46,6 +46,14 @@ def check_capture(path: Path, *, terrain: bool = False) -> bytes:
 
 @contextmanager
 def client(executable: Path, output: Path, profile: Path, *options):
+    for name in ("DISPLAY", "WAYLAND_DISPLAY"):
+        os.environ.pop(name, None)
+    os.environ.update(
+        SDL_VIDEO_DRIVER="offscreen",
+        SDL_AUDIO_DRIVER="dummy",
+        PULSE_SERVER="/dev/null",
+        PIPEWIRE_REMOTE="/dev/null",
+    )
     args = [executable, "--offscreen", "--profile", profile, *options]
     with subprocess.Popen(
         args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
@@ -108,32 +116,46 @@ def menus(step):
         opened = step("confirm", mode=page)
         if page == "Fishing":
             step("confirm", 10, mode=page, shot="fishing")
-            for _ in range(8):
-                catch = step("confirm", 23, mode=page)
+            for _ in range(10):
+                catch = step("confirm", mode=page)
+                if "points" not in catch["banner"]:
+                    catch = step("none", 25, mode=page)
                 if "points" in catch["banner"]:
                     break
-            assert int(catch["currency"]) > int(opened["currency"]), catch
+            assert "points" in catch["banner"], catch
+            assert int(catch["held"]) == int(opened["held"]) + 1, catch
         elif page == "FairyVillage":
             step("down")
             adjust(step)
             step("up")
             step("confirm", mode=page, shot="village")
         elif page == "Minigame":
-            step("confirm")
-            for _ in range(3):
-                step("down")
-            step("confirm")
-            step("up")
-            step("up")
-            step("confirm")
+            step("confirm", mode=page, shot="shisu")
+            step("cancel", mode=page)
             step("down")
-            plated = step("confirm", mode=page)
-            assert "400_/_400" in plated["banner"], plated
+            step("confirm", mode=page, shot="desert")
+            step("confirm", mode=page)
+            step("cancel", mode=page)
             step("down")
             step("down")
-            for _ in range(5):
-                desert = step("confirm", mode=page)
-            assert "oasis" in desert["banner"], desert
+            step("confirm", mode=page, shot="well")
+            for depth in range(1, 9):
+                bucket = step("confirm", mode=page)
+                if "Splash" in bucket["banner"]:
+                    break
+            assert "Splash" in bucket["banner"], bucket
+            for key in ("left", "right", "left", "right"):
+                bucket = step(key, mode=page)
+            assert "Full!" in bucket["banner"], bucket
+            for _ in range(depth):
+                reward = step("up", mode=page)
+            assert "Received" in reward["banner"] and "Vinegar" in reward["banner"], (
+                reward
+            )
+            step("cancel", mode=page)
+            step("down")
+            step("confirm", mode=page, shot="cards")
+            step("cancel", mode=page)
         elif page == "Camp":
             step("confirm", mode=page)
         elif page == "Equipment":
@@ -165,30 +187,60 @@ def menus(step):
     step("cancel", mode="Menu")
     for _ in range(3):
         step("up")
+    step("confirm", mode="WorldMap", shot="cedar", region=16, destination=3)
+    step("left", destination=23)
+    step("right", destination=3)
+    step("next", region=33)
+    step("previous", region=16)
+    step("left", spot=12)
+    step("confirm", mode="Fishing", shot="regional-fishing")
+    step("cancel", mode="Menu")
     step("confirm", mode="WorldMap")
-    step("down")
+    step("left", destination=23)
     destination = step("confirm", mode="Field")
     assert destination["area"] != "area003", destination
     step("load", mode="Field", area="area003")
 
 
+def training_battle(step):
+    step("battle", mode="Enemy")
+    for _ in range(6):
+        step("down")
+    step("confirm", mode="Battle", enemy=24, enemy_art=1, can_learn=1)
+    for index, result in ((2, "learned"), (3, "stolen")):
+        for _ in range(16):
+            for _ in range(index):
+                step("down")
+            action = step("confirm", mode="Battle")
+            if int(action[result]):
+                break
+        assert int(action[result]) == 1, action
+    for _ in range(12):
+        if "Victory" in step("confirm", mode="Battle")["banner"]:
+            break
+    step("confirm", mode="DevGym")
+
+
 def battle(step, *, boss=False):
     if boss:
         step("menu", mode="Menu")
-        for _ in range(4):
+        for _ in range(6):
             step("up")
         step("confirm", mode="Boss")
         start = step("confirm", mode="Battle", shot="boss")
     else:
         start = step("battle", shot="battle", mode="Battle")
-        for index, effect in ((2, "learned"), (3, "stole")):
-            for _ in range(index):
-                step("down")
-            action = step("confirm", mode="Battle")
-            assert effect in action["banner"], action
-    for _ in range(4):
+        assert int(start["enemy_art"]) > 0, start
+    for _ in range(8):
+        for _ in range(4):
+            step("down")
+        choose = step("confirm", mode="Battle")
+        if "Only_Ryu" not in choose["banner"]:
+            break
         step("down")
-    step("confirm", mode="Battle")
+        step("down")
+        step("confirm", mode="Battle")  # Defend until Ryu's turn.
+    assert "Choose_genes" in choose["banner"], choose
     if boss:
         step("up")
         step("up")  # Last unlocked gene is the mod's Aurora.
@@ -207,7 +259,52 @@ def battle(step, *, boss=False):
 
 
 def field(step, profile):
-    step(shot="title", mode="Title", areas=200, items=306)
+    step(
+        shot="title",
+        mode="Title",
+        areas=200,
+        items=306,
+        abilities=228,
+        stores=40,
+        media=7032,
+    )
+    state = step("confirm", area="area004", party=1, hp=15, currency=0, held=0)
+    seen = set()
+    lines = set()
+    for _ in range(180):
+        seen.add(state["area"])
+        if state["mode"] == "Battle":
+            break
+        shot = ""
+        if state["mode"] == "Dialogue":
+            line = state["banner"]
+            if (
+                state["area"] == "area004"
+                and "When_magical" in line
+                and line not in lines
+            ):
+                shot = "intro"
+            if state["area"] == "area024" and "egg" in line and line not in lines:
+                shot = "worker-dialogue"
+            lines.add(line)
+        state = step("confirm" if state["mode"] == "Dialogue" else "none", shot=shot)
+    assert seen == {"area002", "area004", "area031", "area024"}, seen
+    assert len(lines) >= 19 and any("chrysm" in line.lower() for line in lines), lines
+    mine = step(shot="workers", mode="Battle", enemy=29, enemy_art=2, party_art=1)
+    assert int(mine["geometry"]) > 0, mine
+    step("down")
+    step("confirm")
+    won = step("confirm", mode="Battle", currency=0)
+    assert "Victory" in won["banner"] and "0_EXP" in won["banner"], won
+    step("confirm", mode="Field", area="area024")
+    step("save", saves=1)
+    step("load", area="area024", party=1, hp=15)
+    step("menu")
+    for _ in range(12):
+        step("up")
+    step("confirm", mode="WorldMap", shot="world-map")
+    for _ in range(21):
+        step("up")
     initial = step("confirm", shot="field", mode="Field", area="area003", party=3)
     moved = step("right", 12, mode="Field")
     assert moved["x"] != initial["x"] or moved["z"] != initial["z"]
@@ -215,7 +312,7 @@ def field(step, profile):
     bought = step("confirm", mode="Shop")
     assert int(bought["currency"]) < int(moved["currency"])
     step("cancel", mode="Field")
-    saved = step("save", saves=1)
+    saved = step("save", saves=2)
     diary = profile / "SaveDiary.dat"
     payload = diary.read_bytes()
     assert payload
@@ -231,12 +328,37 @@ def field(step, profile):
     assert int(spent["currency"]) < int(saved["currency"])
     step("cancel", mode="Field")
     step("load", **expected)
-    step("save", saves=2)
-    assert diary.read_bytes() == payload
+    step("save", saves=3)
+    # The play clock now advances on Save. Replay the same Load + Save from identical bytes.
+    replayed = diary.read_bytes()
+    assert replayed != payload
+    diary.write_bytes(payload)
+    step("load", **expected, ticks=saved["ticks"])
+    step("save", saves=4)
+    assert diary.read_bytes() == replayed
     reloaded = step("module", **expected)
     assert int(reloaded["generation"]) > int(saved["generation"])
     menus(step)
+    step("module", speed=2, **expected)
     battle(step)
+    step("menu")
+    for _ in range(8):
+        step("up")
+    step("confirm", mode="Media", track=1)
+    step("next", track=101)
+    step("previous", track=1)
+    step("right", track=10)
+    step("left", track=1)
+    step("confirm", mode="Media", shot="music")
+    deadline = time.monotonic() + 10
+    while True:
+        time.sleep(0.02)
+        playing = step("none")
+        if playing["active_media"] == "1" or time.monotonic() >= deadline:
+            break
+    assert playing["active_media"] == "1", playing
+    step("cancel", mode="Menu")
+    step("cancel", mode="Field")
     report = step("share", share=1)
     assert int(report["audio"]) > 0 and int(report["audible"]) > 0, report
     with zipfile.ZipFile(next(profile.rglob("*.share.zip"))) as bundle:
@@ -282,6 +404,29 @@ def modded(step, pack, profile, initial):
     assert int(gym["masters"]) == int(initial["masters"]) + 1, gym
     assert int(gym["genes"]) > 18, gym
     battle(step, boss=True)
+    step("menu", mode="Menu", all_skills=1)
+    step("up")
+    step("confirm", mode="Chapters", chapters=20, shot="chapters")
+    step("up", overlay=19)
+    step("down", overlay=0)
+    step("cancel", mode="Menu")
+    step("up")
+    step("confirm", mode="NameEntry", editing=0)
+    step("confirm", editing=1, shot="names")
+    step("confirm", editing=1)
+    step("cancel", editing=0)
+    step("cancel", mode="Menu")
+    for _ in range(7):
+        step("up")
+    step("confirm", mode="Cheats")
+    step("down")
+    step("down")
+    step("confirm", editing=1)
+    step("left", all_skills=1)
+    step("confirm", all_skills=0)
+    step("cancel", mode="Menu")
+    step("cancel", mode="DevGym")
+    training_battle(step)
     step("battle", mode="Enemy")
     step("down")
     step("confirm", mode="Battle")
@@ -297,37 +442,55 @@ def sweep_areas(step, output: Path):
     started = time.monotonic()
     total = int(step(mode="Title")["areas"])
     assert total == 200
-    start = step("confirm", mode="Field", area="area003")
+    # Fixed training stations exercise interaction and save logic without altering retail maps.
+    for _ in range(4):
+        step("down")
+    start = step("confirm", mode="DevGym", area="dev_gym")
+    step("action", mode="DevGym", banner="Slash____/____Bush")
+    step("leader", mode="DevGym", banner="Leader____/____Nina")
+    step("leader", mode="DevGym", banner="Leader____/____Rei")
+    for _ in range(int(start["party"]) - 3):
+        step("leader", mode="DevGym")
+    step("leader", mode="DevGym", banner="Leader____/____Ryu")
     step("right", 40)
     loot = int(start["currency"]) + 150
-    step("confirm", mode="Field", currency=loot)
+    step("confirm", mode="DevGym", currency=loot)
     step("save")
-    step("load", mode="Field", currency=loot)
-    step("confirm", mode="Field", currency=loot)
+    step("load", mode="DevGym", currency=loot)
+    step("confirm", mode="DevGym", currency=loot)
     step("left", 86)
     step("confirm", mode="Shop")
-    step("cancel", mode="Field")
+    step("cancel", mode="DevGym")
     step("right", 46)
     step("up", 57)
-    step("confirm", mode="Field", area="area004")
+    step("confirm", mode="Field", area="area000")
     previews = set()
     for i in range(total):
         step("menu", mode="Menu")
-        for _ in range(9):
+        for _ in range(12):
             step("up")
         step("confirm", mode="WorldMap")
-        if i == 0:
-            for _ in range(4):
-                step("up")
-        else:
+        if i:
             step("down")
         shot = f"field-{i:03}"
         name = f"area{i:03}"
         state = step("confirm", shot=shot, mode="Field", area=name)
         check_capture(output / f"{shot}.png", terrain=True)
-        moved = step("right", 2, mode="Field", area=name)
-        if (moved["x"], moved["z"]) == (state["x"], state["z"]):
+        # A retail entrance may be against a wall. Try all directions before declaring a preview.
+        for direction in ("right", "left", "up", "down"):
+            moved = step(direction, 2, mode="Field", area=name)
+            if (moved["x"], moved["z"]) != (state["x"], state["z"]):
+                break
+        else:
             previews.add(name)
+        if name == "area103":
+            # The chest at (9, 10) grants an item only once, including across diary reloads.
+            step("down", 23, mode="Field", area=name)
+            step("confirm", mode="Field", banner="Found_1_Life_Shard")
+            step("save")
+            step("load", mode="Field", area=name)
+            step("none", 160, banner="")
+            step("confirm", mode="Field", banner="")
     print(
         f"{total} areas rendered, {total - len(previews)} moved, "
         f"{len(previews)} previews in {time.monotonic() - started:.2f}s: {sorted(previews)}"
@@ -336,6 +499,46 @@ def sweep_areas(step, output: Path):
     assert previews == {
         f"area{index:03}" for index in (25, 30, 31, 89, 129, 149, 186, 189, 190)
     }
+
+
+def sweep_chapters(step):
+    """Check all disc checkpoint landings independently of story progression."""
+    for _ in range(4):
+        step("down")
+    step(
+        "confirm", mode="DevGym", all_skills=1, party=7, genes=18, masters=17, held=306
+    )
+
+    def chapters():
+        step("menu", mode="Menu")
+        step("up")
+        return step("confirm", mode="Chapters", chapters=20)
+
+    page = chapters()
+    opened = 0
+    pages = 0
+    accessible = set()
+    for overlay in range(20):
+        if overlay:
+            page = step("down", mode="Chapters", overlay=overlay)
+        for sequence in range(int(page["sequences"])):
+            if sequence:
+                page = step("right", sequence=sequence)
+            target = f"area{int(page['destination']):03}"
+            state = step("confirm", area=target, chapter=overlay)
+            assert state["mode"] in ("Field", "Dialogue", "Choice"), state
+            opened += 1
+            pages += state["mode"] in ("Dialogue", "Choice")
+            accessible.add(overlay)
+            closed = step("cancel")
+            if closed["mode"] == "Menu":
+                step("cancel", mode="Field")
+            page = chapters()
+    print(
+        f"Opened {opened} checkpoints across {len(accessible)} overlays, {pages} with immediate dialogue or choice"
+    )
+    assert accessible == set(range(17)), accessible
+    assert opened == 337 and pages > 0, (opened, pages)
 
 
 def offline_gym(step):
@@ -353,7 +556,7 @@ def offline_gym(step):
     step("save", saves=1)
     step("module", area="dev_gym", mode="DevGym")
     step("menu")
-    for _ in range(4):
+    for _ in range(6):
         step("up")
     step("confirm", mode="Boss")
     step("up")
@@ -370,7 +573,14 @@ def offline_gym(step):
     step("confirm", mode="DevGym", hp=100)
 
 
-def main(executable: Path, output: Path, areas: bool = False, offline: bool = False):
+def main(
+    executable: Path,
+    output: Path,
+    areas: bool = False,
+    offline: bool = False,
+    disc_movie: bool = False,
+    chapters: bool = False,
+):
     if not __debug__:
         raise RuntimeError("The playthrough requires Python assertions")
     if offline:
@@ -378,21 +588,15 @@ def main(executable: Path, output: Path, areas: bool = False, offline: bool = Fa
     elif not os.getenv("BOF3_DISC"):
         print("Set BOF3_DISC to exercise the client on a supplied disc.")
         return 77
-    for name in ("DISPLAY", "WAYLAND_DISPLAY"):
-        os.environ.pop(name, None)
-    os.environ.update(
-        SDL_VIDEO_DRIVER="offscreen",
-        SDL_AUDIO_DRIVER="dummy",
-        PULSE_SERVER="/dev/null",
-        PIPEWIRE_REMOTE="/dev/null",
-    )
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
         run = Path(temp)
         profile = run / "profile"
-        if areas or offline:
+        if areas or offline or chapters:
             with client(executable, run, profile) as step:
-                if offline:
+                if chapters:
+                    sweep_chapters(step)
+                elif offline:
                     offline_gym(step)
                 else:
                     sweep_areas(step, run)
@@ -407,7 +611,7 @@ def main(executable: Path, output: Path, areas: bool = False, offline: bool = Fa
             size = f"{width}x{height}"
             with client(executable, run, profile, "--size", size) as step:
                 step("down", mode="Title")
-                state = step("confirm", mode="Field", area="area003", currency=1488)
+                state = step("confirm", mode="Field", area="area003", currency=1490)
                 turned = step("next", shot=f"camera-{size}", mode="Field")
                 assert (state["x"], state["z"]) == (turned["x"], turned["z"])
                 data = (run / f"camera-{size}.png").read_bytes()
@@ -417,6 +621,16 @@ def main(executable: Path, output: Path, areas: bool = False, offline: bool = Fa
         )
         with client(executable, run, profile, "--mod", pack) as step:
             modded(step, pack, profile, initial)
+        if disc_movie:
+            with client(executable, run, profile, "--movie", "disc") as step:
+                intro = step("none", 120, shot="disc-movie")
+                assert int(intro["movie"]) > 0, intro
+                step("cancel", playing_movie=1)
+                step("confirm", playing_movie=1)
+                step("menu", playing_movie=0, mode="Title")
+            with client(executable, run, profile, "--movie", "disc") as step:
+                step("none", 440, movie=220, playing_movie=1)
+                step("none", movie=220, playing_movie=0, mode="Title")
         if shutil.which("ffmpeg"):
             movie = run / "intro.mpg"
             args = (
@@ -430,8 +644,27 @@ def main(executable: Path, output: Path, areas: bool = False, offline: bool = Fa
                 assert int(movie_frame["movie"]) > 0
                 step("cancel", mode="Title")
         captures = list(run.glob("*.png"))
-        distinct = {check_capture(path) for path in captures}
-        assert len(distinct) == len(captures) >= 7, captures
+        distinct = {}
+        for path in captures:
+            digest = check_capture(path)
+            assert digest not in distinct, (path.name, distinct.get(digest))
+            distinct[digest] = path.name
+        assert {
+            "title.png",
+            "intro.png",
+            "worker-dialogue.png",
+            "field.png",
+            "menu.png",
+            "battle.png",
+            "dev_gym.png",
+            "boss.png",
+            "fishing.png",
+            "world-map.png",
+            "chapters.png",
+            "names.png",
+            "well.png",
+            "cards.png",
+        } <= set(distinct.values())
         for path in captures:
             path.replace(output / path.name)
     return 0
@@ -448,7 +681,20 @@ if __name__ == "__main__":
     mode.add_argument(
         "--areas", action="store_true", help="Run the full retail field sweep only"
     )
+    mode.add_argument(
+        "--chapters",
+        action="store_true",
+        help="Enter every verified scenario checkpoint",
+    )
+    parser.add_argument("--disc-movie", action="store_true")
     args = parser.parse_args()
     sys.exit(
-        main(args.executable.resolve(), args.output.resolve(), args.areas, args.offline)
+        main(
+            args.executable.resolve(),
+            args.output.resolve(),
+            args.areas,
+            args.offline,
+            args.disc_movie,
+            args.chapters,
+        )
     )

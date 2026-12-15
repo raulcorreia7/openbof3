@@ -2,9 +2,9 @@
 
 #include <foundation/host/files.hpp>
 
-#include "diary.hpp"
-#include "draw.hpp"
-#include "sprite.hpp"
+#include "party_catalog.hpp"
+#include "save_diary.hpp"
+#include "world_map.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,22 +15,13 @@ namespace bof3 {
 using namespace engine::sim;
 
 namespace {
-constexpr auto languages =
-    std::to_array<StrView>({"en", "de", "ru", "el", "vi", "ja", "ko", "zh_hans", "zh_hant", "ar", "he", "hi", "th"});
-
-void browse(usize& cursor, usize size, u32 keys) {
-    if (!size) return;
-    if (keys & HostInputUp) cursor = (cursor + size - 1) % size;
-    if (keys & HostInputDown) cursor = (cursor + 1) % size;
-}
-
 void add_stock(Session& game, ItemDef item) {
     game.shop.entries.push_back({item.proto_id, item.price, 100});
     game.items.add(std::move(item));
 }
 
-AreaGridPayload training_ground() {
-    AreaGridPayload gym;
+FieldMap training_ground(const GameContent& content) {
+    FieldMap gym;
     gym.area_id = "dev_gym";
     gym.width = 24;
     gym.height = 24;
@@ -38,38 +29,75 @@ AreaGridPayload training_ground() {
         for (u32 x = 0; x < gym.width; ++x) {
             const bool edge = x == 0 || z == 0 || x + 1 == gym.width || z + 1 == gym.height;
             gym.tiles.push_back(edge ? 1 : 0);
-            u32 tint = (x + z) % 2 ? 0x806039u : 0x704c32u;
-            if (x % 5 == 2 || z % 5 == 2) tint = 0x7a9561u;
-            gym.colors.push_back(edge ? 0x39211cu : tint);
         }
     }
+    const auto find_area = [&](StrView id) { return std::ranges::find(content.areas, id, &FieldMap::area_id); };
+    const auto mine = find_area("area002");
+    if (mine != content.areas.end() && mine->width > 38 && mine->height > 29 &&
+        mine->grid.size() >= mine->width * mine->height) {
+        gym.atlas = mine->atlas;
+        gym.atlas_width = mine->atlas_width;
+        gym.atlas_height = mine->atlas_height;
+        for (u32 row = 0; row < gym.height; ++row) {
+            const auto tile = mine->grid[(28 + row % 2) * mine->width + 38];
+            gym.grid.insert(gym.grid.end(), gym.width, tile);
+        }
+    }
+    const auto station = [&](StrView id, PlacementKind kind) {
+        const auto area = find_area(id);
+        if (area == content.areas.end()) return;
+        for (const auto& actor : area->placements) {
+            if (actor.kind != kind || actor.image.rgba.empty()) continue;
+            auto& art = gym.placements.emplace_back();
+            art.kind = kind;
+            art.image = actor.image;
+            art.opened = actor.opened;
+            break;
+        }
+    };
+    station("area103", PlacementKind::Chest);
+    station("area000", PlacementKind::Shop);
+    station("area000", PlacementKind::Inn);
     return gym;
 }
 } // namespace
 
-Adventure::Adventure(HostBridge& bridge) : host(bridge), gym(training_ground()) {
+Adventure::Adventure(HostBridge& bridge) : host(bridge), content(game_content(bridge)), gym(training_ground(content)) {
     register_field_pipelines(game.world);
-    game.masters.register_defaults();
+    if (content.catalog.count("master") == 0) game.masters.register_defaults();
+    mods.host().prototypes() = content.catalog;
+    game.stores = content.stores;
+    game.catalog = content.items;
+    game.abilities = content.abilities;
+    combat.configure(content);
     game.prototypes = &mods.host().prototypes();
     game.shop = {"village"_id, {}};
-    add_stock(game, {kHerb, "Herb", ItemCategory::Consumable, 12});
-    add_stock(game, {kSkillInk, "Skill Ink", ItemCategory::Consumable, 100});
-    add_stock(game, {3, "Broad Sword", ItemCategory::Weapon, 120, 0, 8});
-    add_stock(game, {4, "Leather Armor", ItemCategory::Armor, 90, 0, 0, 6});
-    add_stock(game, {5, "Speed Boots", ItemCategory::Accessory, 75, 0, 0, 0, 5});
-    for (const auto& entry : host.items) {
+    if (content.items.empty()) {
+        add_stock(game, {kHerb, "Herb", ItemCategory::Consumable, 12});
+        add_stock(game, {kSkillInk, "Skill Ink", ItemCategory::Consumable, 100});
+        add_stock(game, {3, "Broad Sword", ItemCategory::Weapon, 120, 0, 8});
+        add_stock(game, {4, "Leather Armor", ItemCategory::Armor, 90, 0, 0, 6});
+        add_stock(game, {5, "Speed Boots", ItemCategory::Accessory, 75, 0, 0, 0, 5});
+    }
+    for (const auto& entry : content.items) {
         if (entry.category > static_cast<u32>(ItemCategory::KeyItem)) continue;
-        const u64 id = (static_cast<u64>(entry.category + 1) << 32u) | entry.id;
-        add_stock(game, {id, entry.name, static_cast<ItemCategory>(entry.category), std::max(1, entry.price), 0,
-                         entry.pwr, entry.def, entry.agl});
+        const u64 id = item_id(entry.category, entry.id);
+        add_stock(game, {id, entry.name, static_cast<ItemCategory>(entry.category), entry.price, 0, entry.pwr,
+                         entry.def, entry.agl});
     }
     stock = game.shop;
     locale.register_13_language_defaults();
     settings.rows = {{"speed"_id, "Travel speed", 1, 1, 8},
                      {"language"_id, "Title language", 0, 0, static_cast<i32>(languages.size() - 1)}};
+    if (!content.art.empty()) settings.rows.push_back({"font"_id, "Disc lettering", 1});
     cheats.rows = {{"safe"_id, "Skip random battles", 0}, {"heal"_id, "Restore party after battle", 0}};
+    if (!content.abilities.empty()) {
+        cheats.rows.push_back({"skills"_id, "All skills", 0});
+        cheats.rows.push_back({"lures"_id, "Keep fishing lures", 0});
+        cheats.rows.push_back({"unlock"_id, "Unlock party, gear and genes", 0});
+    }
     map.add_node({gym.area_id, "Developer Test Area"});
-    for (const auto& area : host.areas) {
+    for (const auto& area : content.areas) {
         map.add_node({area.area_id, area.area_id, WorldNodeKind::Dungeon});
         map.add_edge(gym.area_id, area.area_id);
         for (const auto& unit : area.units)
@@ -84,8 +112,15 @@ bool Adventure::start(bool reload) {
     }
     game.masters.sync_from_prototypes(*game.prototypes);
     if (reload) {
-        settings.rows.front().value = host.frame.menu_committed_speed;
-        travel_speed = static_cast<f32>(host.frame.menu_committed_speed);
+        for (auto* menu : {&settings, &cheats}) {
+            for (auto& row : menu->rows) {
+                for (const auto& [id, value] : host.reload_options) {
+                    if (row.id != id || id == "skills"_id || id == "unlock"_id) continue;
+                    row.value = std::clamp(value, row.min_value, row.max_value);
+                    apply_option(id, row.value);
+                }
+            }
+        }
     }
     if (reload && !host.reload_state.empty()) {
         if (!restore(host.reload_state)) return false;
@@ -100,61 +135,62 @@ void Adventure::notice(Str text) {
     message_time = 2.5f;
 }
 
+// START.EMI row zero begins with the Whelp and empty pockets. Practice
+// supplies belong to the gym and to manual jumps out of the mine.
+static void practice_supplies(Session& game) {
+    game.inventory.zenny += 1500;
+    game.inventory.items.insert({{kHerb, 5}, {kSkillInk, 2}, {3, 1}, {4, 1}, {5, 1}});
+    if (!game.catalog.empty()) {
+        game.inventory.items[item_id(3, 28)] = 5;
+        game.inventory.items[item_id(3, 46)] = 1;
+    }
+}
+
 void Adventure::new_game(bool training) {
-    if (!training && host.areas.empty()) {
+    if (!training && content.areas.empty()) {
         notice("New Game needs BOF3_DISC. Developer Test Area works offline.");
         return;
     }
     history.clear();
+    game.reset_campaign();
+    scenario = {};
+    scripted_battle = false;
     auto& reg = game.world.registry();
     reg.clear();
     game.world.mod_saves().clear();
     mods.host().restore_mod_saves();
     game.inventory = {};
-    game.inventory.zenny = 1500;
-    game.inventory.items = {{kHerb, 5}, {kSkillInk, 2}, {3, 1}, {4, 1}, {5, 1}};
     game.roster = {};
     game.notes = {};
     game.genes = {};
     game.shop = stock;
     if (training) {
+        practice_supplies(game);
         for (const auto& item : stock.entries) game.inventory.items.try_emplace(item.proto_id, 1);
+        if (!content.items.empty()) {
+            for (u32 id : {35u, 36u, 77u, 86u, 91u}) game.inventory.items[item_id(0, id)] = 30;
+        }
     }
-    for (const StrView id : {"flame", "frost", "thunder", "force"}) game.genes.unlock(id);
+    if (training || !start_whelp(game)) start_party(game, mods, training);
     if (training) {
-        for (const StrView id : {"defender", "eldritch", "miracle", "shadow", "radiance", "mutant", "gross", "thorn",
-                                 "reverse", "failure", "fusion", "infinity", "trance", "question"})
-            game.genes.unlock(id);
-    }
-    for (const StrView name : {"Ryu", "Nina", "Rei"}) {
-        const auto actor = reg.create();
-        reg.emplace<MemberName>(actor, Str{name});
-        reg.emplace<ActorStats>(actor);
-        reg.emplace<CharacterProgression>(actor);
-        reg.emplace<AbilityBook>(actor).learned_ids.push_back("bmagic001"_id.hash);
-        party_add_member(game.world, game.roster, actor);
-    }
-    mods.apply_party(game.roster, game.masters, game.genes);
-    constexpr auto companions = std::to_array<StrView>({"Teepo", "Momo", "Peco", "Garr"});
-    usize index = 0;
-    for (auto actor : game.roster.active) {
-        if (reg.all_of<MemberName>(actor)) continue;
-        reg.emplace<MemberName>(actor,
-                                index < companions.size() ? Str(companions[index]) : std::format("Ally {}", index + 1));
-        ++index;
-    }
-    const auto first = std::ranges::find(host.areas, "area003", &AreaGridPayload::area_id);
-    if (training)
         enter(gym);
-    else
-        enter(first != host.areas.end() ? *first : host.areas.front());
+        return;
+    }
+    const auto first = std::ranges::find(content.areas, "area004", &FieldMap::area_id);
+    game.progress.active_scenario_id = "scena00";
+    if (first != content.areas.end() && enter(*first, false, Vec2{59, 5}))
+        scenario.opening(content, game.inventory.zenny, game.story);
 }
 
-bool Adventure::enter(const AreaGridPayload& data, bool restoring) {
-    if (!enter_field(field, game.world, game.area, game.roster, data, restoring)) {
+bool Adventure::enter(const FieldMap& data, bool restoring, Opt<Vec2> landing) {
+    sync_gene_flags(game);
+    if (!enter_field(field, game.world, game.area, game.roster, data, restoring, landing, game.story, &game.dispatch)) {
         notice("Cannot enter " + data.area_id);
         return false;
     }
+    pending_action.reset();
+    pending_gene.reset();
+    gene_ticks = 0;
     game.grid = &data;
     map.current_node_id = data.area_id;
     page = Page::Field;
@@ -162,13 +198,22 @@ bool Adventure::enter(const AreaGridPayload& data, bool restoring) {
     return true;
 }
 
-void Adventure::travel(usize index) {
-    const auto& target = index < host.areas.size() ? host.areas[index] : gym;
+void Adventure::travel(usize index, Opt<Vec2> landing, bool returning) {
+    const auto& target = index < content.areas.size() ? content.areas[index] : gym;
     if (map.current_node_id != target.area_id) {
         if (!map.can_travel(target.area_id) && !map.travel_to(gym.area_id)) return;
         if (!map.travel_to(target.area_id)) return;
     }
-    enter(target);
+    const bool record = !returning && game.area.area_id != target.area_id &&
+                        std::ranges::any_of(target.placements, [&](const Placement& placement) {
+                            return placement.return_to_previous && placement.active(game.story, target);
+                        });
+    if (record) game.dispatch.push_return_point(game.area.area_id, game.area.player_pos);
+    const auto previous = returning ? game.dispatch.pop_return_point() : Opt<ReturnPoint>{};
+    if (enter(target, false, landing)) return;
+    if (record) (void)game.dispatch.pop_return_point();
+    if (previous) game.dispatch.return_stack.push_back(*previous);
+    map.current_node_id = game.area.area_id;
 }
 
 std::vector<byte> Adventure::snapshot() {
@@ -177,6 +222,9 @@ std::vector<byte> Adventure::snapshot() {
 }
 
 void Adventure::suspend() {
+    host.reload_options.clear();
+    for (const auto* menu : {&settings, &cheats})
+        for (const auto& row : menu->rows) host.reload_options.emplace_back(row.id, row.value);
     if (page == Page::Field) host.reload_state = snapshot();
 }
 
@@ -184,8 +232,8 @@ bool Adventure::restore(ByteSpan bytes) {
     if (!read_diary(game, bytes, &map)) return false;
     mods.host().restore_mod_saves();
     if (game.area.area_id == gym.area_id) return enter(gym, true);
-    const auto it = std::ranges::find(host.areas, game.area.area_id, &AreaGridPayload::area_id);
-    return it != host.areas.end() && enter(*it, true);
+    const auto it = std::ranges::find(content.areas, game.area.area_id, &FieldMap::area_id);
+    return it != content.areas.end() && enter(*it, true);
 }
 
 void Adventure::save() {
@@ -223,11 +271,11 @@ void Adventure::load() {
     }
 }
 
-void Adventure::open(Activity which) {
-    back = page;
+void Adventure::open(Activity which, Opt<u32> service) {
+    back = page == Page::WorldMap ? Page::Menu : page;
     page = Page::Activity;
     activity = which;
-    activities.open(game, which);
+    activities.open(game, which, service);
 }
 
 void Adventure::encounter(bool boss) {
@@ -237,12 +285,69 @@ void Adventure::encounter(bool boss) {
         return;
     }
     const auto* foe = page == Page::Enemy ? opponents[opponent].unit : nullptr;
-    combat.start(game, clock.total_ticks, boss, foe);
+    combat.start(game, game.clock.total_ticks, boss, foe);
     page = Page::Battle;
-    host.frame.audio_triggers.push_back({3});
+}
+
+void Adventure::run_action() {
+    const auto action = std::exchange(pending_action, {});
+    if (!action) return;
+    const auto current = std::ranges::find(content.areas, game.area.area_id, &FieldMap::area_id);
+    if (current != content.areas.end())
+        scenario.interact(content, game.inventory.zenny, game.story, static_cast<u32>(current - content.areas.begin()),
+                          *action);
+}
+
+// Scene_RunGeneFound commits after the voice of the Brood, then waits for
+// both the discovery text and XA stream before returning control.
+void Adventure::finish_gene() {
+    const auto index = std::exchange(pending_gene, {});
+    if (!index || content.system_messages.size() <= 0xfa) return;
+    const auto name = discover_gene(game, *index);
+    if (!name) return;
+    auto text = content.system_messages[0xfa];
+    const auto marker = text.find("{gene}");
+    if (marker != Str::npos) text.replace(marker, 6, *name);
+    scenario.message(std::move(text), game.inventory.zenny);
+    sound.gene_found(host);
+    gene_ticks = GameAudio::gene_ticks;
 }
 
 void Adventure::field_step(u32 keys, f32 dt) {
+    if (gene_ticks) --gene_ticks;
+    if (gene_ticks && !scenario.active()) return;
+    if (scenario.active()) {
+        scenario.update(keys, dt);
+        if (keys & HostInputCancel) pending_action.reset();
+        if (!scenario.active() && pending_gene) {
+            finish_gene();
+            return;
+        }
+        if (!scenario.active() && !scenario.lift_destination()) run_action();
+        if (const auto warp = scenario.take_warp()) {
+            const auto chapter = game.story.chapter.value_or(game.progress.chapter_index);
+            if (chapter != game.progress.chapter_index && chapter < content.campaign.chapters.size()) {
+                if (chapter == 1 && is_whelp(game)) start_child(game);
+                game.set_chapter(chapter);
+                game.progress.active_scenario_id = content.campaign.chapters[chapter].id;
+            }
+            if (warp->area < content.areas.size()) travel(warp->area, warp->position);
+        }
+        if (const auto script = scenario.take_encounter()) {
+            scripted_battle = true;
+            combat.start(game, game.clock.total_ticks, false, nullptr, game.grid, *script);
+            page = Page::Battle;
+            return;
+        }
+        if (const auto id = scenario.lift_destination()) {
+            const auto dest = std::ranges::find(content.areas, *id, &FieldMap::area_id);
+            if (dest == content.areas.end()) return;
+            const auto panel = std::ranges::find(dest->placements, Opt<usize>{32}, &Placement::message_index);
+            if (panel != dest->placements.end())
+                travel(static_cast<usize>(dest - content.areas.begin()), panel->position + Vec2{1, 0});
+        }
+        return;
+    }
     if (keys & (HostInputMenu | HostInputCancel)) {
         menu_cursor = 0;
         message_time = 0;
@@ -257,11 +362,11 @@ void Adventure::field_step(u32 keys, f32 dt) {
         load();
         return;
     }
-    if (keys & HostInputShop) {
+    if (keys & HostInputAuxWest) {
         open(Activity::Shop);
         return;
     }
-    if (keys & HostInputBattle) {
+    if (keys & HostInputAuxNorth) {
         encounter(false);
         return;
     }
@@ -270,114 +375,58 @@ void Adventure::field_step(u32 keys, f32 dt) {
         if (history.step_back(bytes) && restore(bytes)) notice("Rewound");
         return;
     }
-    if (clock.total_ticks % 10 == 0) (void)history.push_frame(clock.total_ticks, snapshot());
-    const auto event =
-        step_field(field, game.world, game.area, game.roster, game.inventory, host.input, dt * travel_speed);
+    if (game.grid && field.story.room &&
+        scenario.enter_mine(content, game.inventory.zenny, game.story, game.grid->area_id, *field.story.room))
+        return;
+    if (game.clock.total_ticks % 10 == 0) (void)history.push_frame(game.clock.total_ticks, snapshot());
+    const auto event = step_field(field, game.world, game.area, game.roster, game.inventory, host.input,
+                                  dt * travel_speed, &game.items, game.story, &game.dispatch);
     switch (event) {
+    case FieldEvent::Scenario:
+        scenario.enter_mine(content, game.inventory.zenny, game.story, game.area.area_id, field.story.room.value_or(0),
+                            field.trigger_x);
+        break;
     case FieldEvent::Battle:
         if (!skip_encounters) encounter(false);
         break;
     case FieldEvent::Shop:
-        open(Activity::Shop);
+        open(Activity::Shop, field.service_id);
         break;
     case FieldEvent::Inn:
-        open(Activity::Inn);
+        open(Activity::Inn, field.service_id);
         break;
     case FieldEvent::Camp:
         open(Activity::Camp);
         break;
+    case FieldEvent::Gene:
+        if (field.message_index < content.system_messages.size()) {
+            pending_gene = field.gene;
+            scenario.set_hero_name(hero_name(game));
+            scenario.message(content.system_messages[field.message_index], game.inventory.zenny);
+        }
+        break;
+    case FieldEvent::Talk:
+        scenario.set_hero_name(hero_name(game));
+        pending_action = field.action_index;
+        if (field.message_index < game.grid->messages.size())
+            scenario.start(*game.grid, field.message_index, game.inventory.zenny);
+        if (!scenario.active()) run_action();
+        break;
     case FieldEvent::Warp: {
-        const auto current = std::ranges::find(host.areas, game.area.area_id, &AreaGridPayload::area_id);
-        travel((static_cast<usize>(current - host.areas.begin()) + 1) % (host.areas.size() + 1));
+        if (!field.destination.empty()) {
+            const auto next = std::ranges::find(content.areas, field.destination, &FieldMap::area_id);
+            if (next != content.areas.end())
+                travel(static_cast<usize>(next - content.areas.begin()), field.destination_position,
+                       field.return_to_previous);
+            return;
+        }
+        const auto current = std::ranges::find(content.areas, game.area.area_id, &FieldMap::area_id);
+        travel((static_cast<usize>(current - content.areas.begin()) + 1) % (content.areas.size() + 1));
         break;
     }
     case FieldEvent::None:
         break;
     }
-}
-
-Span<const Adventure::Entry> Adventure::choices(Page screen) {
-    static constexpr auto title = std::to_array<Entry>({
-        {"New Game", [](Adventure& a) { a.new_game(false); }},
-        {"Load Diary", [](Adventure& a) { a.load(); }},
-        {"Settings", [](Adventure& a) { a.page = Page::Settings; }},
-        {"Mods", [](Adventure& a) { a.page = Page::Mods; }},
-        {"Developer Test Area", [](Adventure& a) { a.new_game(true); }},
-        {"Quit", [](Adventure& a) { a.host.request_quit = true; }},
-    });
-    static constexpr auto menu = std::to_array<Entry>({
-        {"Party", [](Adventure& a) { a.open(Activity::Party); }},
-        {"Items", [](Adventure& a) { a.open(Activity::Items); }},
-        {"Equipment", [](Adventure& a) { a.open(Activity::Equipment); }},
-        {"Skills", [](Adventure& a) { a.open(Activity::Skills); }},
-        {"Master", [](Adventure& a) { a.open(Activity::Master); }},
-        {"Shop", [](Adventure& a) { a.open(Activity::Shop); }},
-        {"Inn", [](Adventure& a) { a.open(Activity::Inn); }},
-        {"Camp", [](Adventure& a) { a.open(Activity::Camp); }},
-        {"Fishing", [](Adventure& a) { a.open(Activity::Fishing); }},
-        {"Fairy Village", [](Adventure& a) { a.open(Activity::FairyVillage); }},
-        {"Minigame", [](Adventure& a) { a.open(Activity::Minigame); }},
-        {"World Map",
-         [](Adventure& a) {
-             const auto& areas = a.host.areas;
-             a.destination = static_cast<usize>(
-                 std::ranges::find(areas, a.game.grid->area_id, &AreaGridPayload::area_id) - areas.begin());
-             a.page = Page::WorldMap;
-         }},
-        {"Settings", [](Adventure& a) { a.page = Page::Settings; }},
-        {"Mods", [](Adventure& a) { a.page = Page::Mods; }},
-        {"Cheats", [](Adventure& a) { a.page = Page::Cheats; }},
-        {"Battle", [](Adventure& a) { a.encounter(false); }},
-        {"Boss", [](Adventure& a) { a.page = Page::Boss; }},
-        {"Save", [](Adventure& a) { a.save(); }},
-        {"Load", [](Adventure& a) { a.load(); }},
-        {"Title",
-         [](Adventure& a) {
-             a.page = Page::Title;
-             a.title_cursor = 0;
-         }},
-    });
-    if (screen == Page::Title) return title;
-    return menu;
-}
-
-void Adventure::select(u32 keys) {
-    if (page == Page::Menu && (keys & (HostInputCancel | HostInputMenu))) {
-        page = Page::Field;
-        return;
-    }
-    const auto entries = choices(page);
-    auto& cursor = page == Page::Title ? title_cursor : menu_cursor;
-    browse(cursor, entries.size(), keys);
-    if (keys & HostInputConfirm) {
-        back = page;
-        entries[cursor].activate(*this);
-    }
-}
-
-void Adventure::edit(u32 keys) {
-    auto& menu = page == Page::Settings ? settings : cheats;
-    if (keys & HostInputUp) menu.move_vertical(-1);
-    if (keys & HostInputDown) menu.move_vertical(1);
-    if (keys & HostInputLeft) menu.adjust_horizontal(-1);
-    if (keys & HostInputRight) menu.adjust_horizontal(1);
-    if ((keys & HostInputCancel) && !menu.cancel()) page = back;
-    if (!(keys & HostInputConfirm)) return;
-    const auto commit = menu.confirm();
-    if (!commit) return;
-
-    struct Binding {
-        StrId id;
-        void (*apply)(Adventure&, i32);
-    };
-    static constexpr auto modifiers = std::to_array<Binding>({
-        {"speed"_id, [](Adventure& a, i32 v) { a.travel_speed = static_cast<f32>(v); }},
-        {"language"_id, [](Adventure& a, i32 v) { a.locale.set_locale(languages[static_cast<usize>(v)]); }},
-        {"safe"_id, [](Adventure& a, i32 v) { a.skip_encounters = v != 0; }},
-        {"heal"_id, [](Adventure& a, i32 v) { a.heal_after_battle = v != 0; }},
-    });
-    const auto* const mod = std::ranges::find(modifiers, commit->row_id, &Binding::id);
-    if (mod != modifiers.end()) mod->apply(*this, commit->new_value);
 }
 
 void Adventure::restore_party() {
@@ -393,6 +442,12 @@ void Adventure::update(u32 keys, f32 dt) {
         return;
     }
     switch (page) {
+    case Page::Chapters:
+        chapter_step(keys);
+        break;
+    case Page::NameEntry:
+        if (!names.update(game, keys)) page = Page::Menu;
+        break;
     case Page::Field:
         field_step(keys, dt);
         break;
@@ -406,14 +461,40 @@ void Adventure::update(u32 keys, f32 dt) {
     case Page::Battle:
         if (combat.update(game, keys, dt)) {
             page = combat.defeated() ? Page::Title : Page::Field;
+            if (scripted_battle) {
+                if (combat.victory()) scenario.victory(game.story);
+                scripted_battle = false;
+            }
             if (heal_after_battle && !combat.defeated()) restore_party();
         }
         break;
     case Page::WorldMap:
-        browse(destination, host.areas.size() + 1, keys);
-        if (keys & HostInputConfirm) travel(destination);
+        browse(destination, content.areas.size() + 1, keys);
+        destination = world_map_step(content, destination, keys, destination_region, destination_spot);
+        if (keys & HostInputConfirm) {
+            if (destination_spot) {
+                open(Activity::Fishing, static_cast<u32>(destination_spot - 1));
+                break;
+            }
+            if (is_whelp(game) && destination != 2 && destination != 4 && destination != 24 && destination != 31) {
+                practice_supplies(game);
+                start_party(game, mods, false);
+            }
+            travel(destination);
+        }
         if (keys & HostInputCancel) page = back;
         break;
+    case Page::Media: {
+        const auto count = host.media_names.size();
+        browse(media_index, count, keys);
+        if (keys & HostInputLeft) media_index = (media_index + count - 9 % count) % count;
+        if (keys & HostInputRight) media_index = (media_index + 9) % count;
+        if (keys & HostInputNext) media_index = (media_index + 100) % count;
+        if (keys & HostInputPrevious) media_index = (media_index + count - 100 % count) % count;
+        if (keys & HostInputConfirm) host.frame.media_selection = static_cast<u32>(media_index + 1);
+        if (keys & HostInputCancel) page = back;
+        break;
+    }
     case Page::Enemy:
         browse(opponent, opponents.size(), keys);
         if (keys & HostInputConfirm) encounter(false);
@@ -434,198 +515,6 @@ void Adventure::update(u32 keys, f32 dt) {
     }
 }
 
-namespace {
-constexpr Vec4 gold{1, .8f, .42f, 1};
-constexpr Vec4 ivory{1, .965f, .86f, 1};
-constexpr Vec4 green{.45f, .93f, .83f, 1};
-constexpr Vec4 blue{.03f, .075f, .15f, .97f};
-
-void skyline(RenderFrameOutput& frame, f32 aspect) {
-    constexpr i32 bands = 100;
-    for (i32 i = 0; i < bands; ++i) {
-        const f32 y = static_cast<f32>(i) / bands;
-        const f32 t = std::min(1.0f, y * 1.65f);
-        rect(frame, 0, y, 1, .011f, glm::mix(Vec4{.036f, .079f, .19f, 1}, Vec4{.93f, .46f, .28f, 1}, t * t), 0);
-    }
-    const auto point = [aspect](f32 a) {
-        return Vec2{.72f + .164f * std::cos(a) / aspect, .389f + .164f * std::sin(a)};
-    };
-    for (i32 i = 0; i < 64; ++i) {
-        const auto angle = static_cast<f32>(i) * .098175f;
-        triangle(frame, {.72f, .389f}, point(angle), point(angle + .099f), {1, .86f, .55f, 1}, 1);
-    }
-    for (u32 layer = 2; layer <= 5; ++layer) {
-        const f32 depth = static_cast<f32>(layer);
-        const Vec4 tint{.22f - .036f * depth, .26f - .03f * depth, .39f - .04f * depth, 1};
-        const f32 base = .49f + .09f * depth;
-        rect(frame, 0, base, 1, 1 - base, tint, layer);
-        for (i32 i = -1; i < 12; ++i) {
-            const f32 x = static_cast<f32>(i) * .095f;
-            const f32 peak = base - .18f - .105f * std::cos(x * 29 + depth * 4);
-            triangle(frame, {x - .2f, base}, {x, peak}, {x + .19f, base}, tint, layer);
-        }
-    }
-    for (u32 i = 0; i < 3; ++i)
-        draw_actor(frame, {.76f - static_cast<f32>(i) * .112f / aspect, .864f}, .155f, aspect, i, false, 7);
-}
-
-void selection(RenderFrameOutput& frame, f32 x, f32 y, f32 width, f32 height, StrView text, bool current) {
-    if (current) {
-        rect(frame, x, y, width, .061f, {.095f, .28f, .36f, 1}, 12);
-        rect(frame, x, y, .004f, .061f, gold, 13);
-    }
-    label(frame, x + .017f, y + .009f, height, text, current ? gold : ivory);
-}
-
-void panel(RenderFrameOutput& f, StrView title, f32 scale) {
-    rect(f, .10f, .075f, .8f, .85f, blue);
-    rect(f, .10f, .075f, .8f, .004f, gold, 11);
-    label(f, .14f, .114f, .049f * scale, title, gold);
-}
-} // namespace
-
-void Adventure::render() {
-    auto& f = host.frame;
-    const auto aspect = static_cast<f32>(host.width) / static_cast<f32>(host.height);
-    const auto scale = std::min(1.0f, aspect / 1.53f);
-    f.sprites = host.sprites;
-    f.menu_committed_speed = settings.rows.front().value;
-    f.reload_safe = page == Page::Title || page == Page::Field;
-    f.menu_editing = false;
-    f.status_banner.clear();
-    f.location = game.area.area_id;
-    f.position = game.area.player_pos;
-    f.party_size = game.roster.active.size();
-    f.counters.clear();
-    f.counters.emplace_back("masters", game.masters.masters.size());
-    f.counters.emplace_back("genes", game.genes.unlocked_genes.size());
-    f.currency = game.inventory.zenny;
-    if (f.party_size) {
-        const auto& stats = game.world.registry().get<ActorStats>(game.roster.active.front());
-        f.primary_hp = stats.hp;
-        f.level = stats.level;
-    }
-
-    if (page == Page::Title ||
-        (page != Page::Field && page != Page::Menu && back == Page::Title && page != Page::Battle))
-        skyline(f, aspect);
-    else if (page != Page::Battle)
-        draw_field(field, game.world, game.area, game.roster, f, {host.width, host.height});
-    const auto title_rows = choices(Page::Title);
-    const auto menu_rows = choices(Page::Menu);
-    switch (page) {
-    case Page::Title:
-        f.active_mode = "Title";
-        label(f, .082f, .115f, .028f * scale, "O P E N    B O F   /   I I I", green);
-        label(f, .077f, .166f, .087f * scale, "Breath of Fire III", ivory);
-        rect(f, .08f, .30f, .39f, .50f, blue);
-        rect(f, .08f, .30f, .39f, .004f, gold);
-        for (usize i = 0; i < title_rows.size(); ++i) {
-            selection(f, .10f, .334f + .073f * static_cast<f32>(i), .35f, .032f * scale,
-                      i ? title_rows[i].title : locale.get("title.start"), i == title_cursor);
-        }
-        label(f, .083f, .85f, .026f * scale, "↑ ↓   Browse       Enter   Select", green);
-        break;
-    case Page::Field:
-        f.active_mode = game.grid == &gym ? "DevGym" : "Field";
-        if (message_time > 0) break;
-        rect(f, 0, .936f, 1, .064f, blue);
-        label(f, .025f, .951f, .025f * scale,
-              "WASD   Move      Q / E   Rotate      Enter   Talk      Tab   Menu      B   Battle      H   Shop      F5 "
-              "/ F9   Diary",
-              ivory);
-        break;
-    case Page::Menu:
-        f.active_mode = "Menu";
-        panel(f, game.grid == &gym ? "Developer Test Area" : "Party menu", scale);
-        label(f, .655f, .12f, .034f * scale, std::format("{} Zenny", f.currency), green);
-        for (usize i = 0; i < menu_rows.size(); ++i)
-            selection(f, i < 10 ? .14f : .51f, .20f + .067f * static_cast<f32>(i % 10), .35f, .032f * scale,
-                      menu_rows[i].title, i == menu_cursor);
-        break;
-    case Page::Mods:
-        f.active_mode = "Mods";
-        mods.draw(f, scale);
-        break;
-    case Page::Activity: {
-        static constexpr auto modes =
-            std::to_array<StrView>({"Fishing", "FairyVillage", "Minigame", "Shop", "Inn", "Master", "Equipment",
-                                    "Skills", "Party", "Items", "Camp"});
-        f.active_mode = modes[static_cast<usize>(activity)];
-        activities.draw(game, f, aspect);
-        break;
-    }
-    case Page::Battle:
-        f.active_mode = "Battle";
-        combat.draw(f, aspect);
-        break;
-    case Page::Enemy:
-    case Page::Boss:
-    case Page::WorldMap: {
-        usize current = destination;
-        usize count = host.areas.size() + 1;
-        f.active_mode = "WorldMap";
-        StrView title = "World Map";
-        if (page == Page::Boss) {
-            current = combat.boss_index;
-            count = combat.bosses.bosses.size();
-            f.active_mode = "Boss";
-            title = "Boss battles";
-        } else if (page == Page::Enemy) {
-            current = opponent;
-            count = opponents.size();
-            f.active_mode = "Enemy";
-            title = "Enemy training";
-        }
-        panel(f, title, scale);
-        const usize first = current > 4 ? current - 4 : 0;
-        for (usize i = first; i < std::min(first + 9, count); ++i) {
-            Str row;
-            if (page == Page::Boss)
-                row = combat.bosses.bosses[i].name;
-            else if (page == Page::Enemy) {
-                const auto& foe = opponents[i];
-                row = std::format("{}     {}     {} HP", foe.origin, foe.unit->name, foe.unit->hp);
-            } else {
-                const auto& data = i < host.areas.size() ? host.areas[i] : gym;
-                row = std::format("{}       {} × {}", data.area_id, data.width, data.height);
-            }
-            selection(f, .14f, .20f + .07f * static_cast<f32>(i - first), .72f, .032f * scale, row, current == i);
-        }
-        label(f, .14f, .86f, .028f * scale,
-              std::format("{} / {}      Enter   Select     Esc   Back", current + 1, count), green);
-        break;
-    }
-    case Page::Settings:
-    case Page::Cheats: {
-        const bool config = page == Page::Settings;
-        f.active_mode = config ? "Settings" : "Cheats";
-        panel(f, f.active_mode, scale);
-        const auto& menu = config ? settings : cheats;
-        f.menu_editing = menu.is_editing();
-        for (usize i = 0; i < menu.rows.size(); ++i) {
-            const auto& row = menu.rows[i];
-            const f32 y = .24f + .085f * static_cast<f32>(i);
-            selection(f, .14f, y, .72f, .034f * scale, row.label, menu.cursor == i);
-            const auto val = menu.is_editing_row(i) ? row.draft_value : row.value;
-            Str value = val ? "On" : "Off";
-            if (config && row.id == "speed"_id) value = std::to_string(val) + "×";
-            if (config && row.id == "language"_id) value = languages[static_cast<usize>(val)];
-            label(f, .65f, y + .01f, .033f * scale, menu.is_editing_row(i) ? "< " + value + " >" : value, green);
-        }
-        label(f, .15f, .83f, .029f * scale,
-              f.menu_editing ? "← →   Adjust      Enter   Apply      Esc   Revert" : "Enter   Edit      Esc   Back",
-              ivory);
-        break;
-    }
-    }
-    if (message_time > 0 && page != Page::Mods && page != Page::Battle && page != Page::Activity) {
-        f.status_banner = message;
-        rect(f, .05f, .91f, .90f, .078f, blue, 23);
-        label(f, .075f, .927f, .03f * scale, message, gold, 24);
-    }
-}
-
 void Adventure::tick(f32 dt) {
     auto& f = host.frame;
     f.quads.clear();
@@ -633,17 +522,14 @@ void Adventure::tick(f32 dt) {
     f.labels.clear();
     f.images.clear();
     f.audio_triggers.clear();
-    clock.step(dt);
+    f.media_selection = 0;
+    game.clock.step(dt);
     message_time -= dt;
     u32 keys = host.input.pressed_mask;
     if (repeat.step_action(InputAction::Up, (host.input.held_mask & HostInputUp) != 0)) keys |= HostInputUp;
     if (repeat.step_action(InputAction::Down, (host.input.held_mask & HostInputDown) != 0)) keys |= HostInputDown;
-    if (keys) {
-        u32 cue = keys & HostInputConfirm ? 0u : 1u;
-        if (keys & HostInputCancel) cue = 2u;
-        f.audio_triggers.push_back({cue});
-    }
     update(keys, dt);
+    sound.tick(host, game, combat, page, keys);
     game.world.tick(dt);
     render();
 }

@@ -20,10 +20,11 @@ constexpr std::pair<SDL_Scancode, InputKeyBits> keys[] = {
     {SDL_SCANCODE_RIGHT, InputKeyRight},   {SDL_SCANCODE_D, InputKeyRight},   {SDL_SCANCODE_RETURN, InputKeyConfirm},
     {SDL_SCANCODE_SPACE, InputKeyConfirm}, {SDL_SCANCODE_Z, InputKeyConfirm}, {SDL_SCANCODE_BACKSPACE, InputKeyCancel},
     {SDL_SCANCODE_X, InputKeyCancel},      {SDL_SCANCODE_TAB, InputKeyMenu},  {SDL_SCANCODE_M, InputKeyMenu},
-    {SDL_SCANCODE_ESCAPE, InputKeyEscape}, {SDL_SCANCODE_H, InputKeyShop},    {SDL_SCANCODE_B, InputKeyBattle},
+    {SDL_SCANCODE_ESCAPE, InputKeyEscape}, {SDL_SCANCODE_H, InputKeyAuxWest}, {SDL_SCANCODE_B, InputKeyAuxNorth},
     {SDL_SCANCODE_F5, InputKeySave},       {SDL_SCANCODE_F9, InputKeyLoad},   {SDL_SCANCODE_R, InputKeyRewind},
     {SDL_SCANCODE_F6, InputKeyReload},     {SDL_SCANCODE_E, InputKeyNext},    {SDL_SCANCODE_Q, InputKeyPrevious},
-    {SDL_SCANCODE_F7, InputKeyReloadGame}, {SDL_SCANCODE_F8, InputKeyShare},
+    {SDL_SCANCODE_F, InputKeyAction},      {SDL_SCANCODE_L, InputKeyLeader},  {SDL_SCANCODE_F7, InputKeyReloadGame},
+    {SDL_SCANCODE_F8, InputKeyShare},
 };
 
 constexpr std::pair<SDL_GamepadButton, InputKeyBits> buttons[] = {
@@ -33,8 +34,10 @@ constexpr std::pair<SDL_GamepadButton, InputKeyBits> buttons[] = {
     {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, InputKeyRight},
     {SDL_GAMEPAD_BUTTON_SOUTH, InputKeyConfirm},
     {SDL_GAMEPAD_BUTTON_EAST, InputKeyCancel},
-    {SDL_GAMEPAD_BUTTON_WEST, InputKeyShop},
-    {SDL_GAMEPAD_BUTTON_NORTH, InputKeyBattle},
+    {SDL_GAMEPAD_BUTTON_WEST, InputKeyAuxWest},
+    {SDL_GAMEPAD_BUTTON_NORTH, InputKeyAuxNorth},
+    {SDL_GAMEPAD_BUTTON_LEFT_STICK, InputKeyAction},
+    {SDL_GAMEPAD_BUTTON_RIGHT_STICK, InputKeyLeader},
     {SDL_GAMEPAD_BUTTON_START, InputKeyMenu},
     {SDL_GAMEPAD_BUTTON_BACK, InputKeyRewind},
     {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, InputKeyPrevious},
@@ -55,6 +58,8 @@ u32 gamepad_mask(SDL_Gamepad* pad) {
     constexpr i32 deadzone = 12000;
     const auto x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
     const auto y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+    if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > deadzone) mask |= InputKeyLeftTrigger;
+    if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > deadzone) mask |= InputKeyRightTrigger;
     if (x < -deadzone) mask |= InputKeyLeft;
     if (x > deadzone) mask |= InputKeyRight;
     if (y < -deadzone) mask |= InputKeyUp;

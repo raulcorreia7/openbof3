@@ -1,10 +1,12 @@
+#include <bof3/compat/shop.hpp>
 #include <bof3/game_state.hpp>
 #include <engine/sim/snapshot.hpp>
 
-#include "diary.hpp"
+#include "save_diary.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 
 namespace bof3 {
@@ -22,7 +24,15 @@ void register_bof3_pipelines(SimWorld& world) {
 
     auto& price_pipe = world.rules().get_or_create<ShopPriceContext>(kPipeShopPrice);
     price_pipe.add_rule("bof3.base_price"_id, RuleStage::Resolve, 10, [](ShopPriceContext& ctx, bool&) {
-        ctx.final_price = ctx.is_sell ? std::max<i64>(1, ctx.base_price / 2) : std::max<i64>(1, ctx.base_price);
+        u32 percent = 100;
+        if (ctx.rate == ShopRate::Flier) percent = 70;
+        if (ctx.rate == ShopRate::Coupons) percent = 80;
+        // Retail item IDs use category + 1 in the high word. The five original
+        // diary shortcuts have no category word and cannot denote antiques.
+        const auto category = static_cast<u32>(ctx.proto_id >> 32) - 1u;
+        ctx.final_price = ctx.is_sell ? compat::sell_price(ctx.base_price, category, static_cast<u32>(ctx.proto_id),
+                                                           ctx.rate == ShopRate::Antiques)
+                                      : compat::buy_price(ctx.base_price, percent);
     });
 
     auto& turn_pipe = world.rules().get_or_create<TurnOrderContext>(kPipeTurnOrder);
@@ -83,16 +93,22 @@ void apply_caps_to_inventory(SimWorld& world, Inventory& inv) {
     }
 }
 
-bool shop_buy_item(SimWorld& world, Inventory& inv, ShopStock& shop, u64 proto_id, i64 qty) {
+i64 shop_price(SimWorld& world, const ShopEntry& item, bool selling, ShopRate rate) {
+    ShopPriceContext ctx{item.proto_id, item.base_price, item.base_price, selling, rate};
+    (void)world.rules().get_or_create<ShopPriceContext>(kPipeShopPrice).execute(ctx);
+    return ctx.final_price;
+}
+
+bool shop_buy_item(SimWorld& world, Inventory& inv, ShopStock& shop, u64 proto_id, i64 qty, ShopRate rate) {
     if (qty <= 0) return false;
     auto it = std::ranges::find_if(shop.entries, [proto_id](const ShopEntry& e) { return e.proto_id == proto_id; });
     if (it == shop.entries.end() || it->stock < qty) return false;
 
-    ShopPriceContext pctx{proto_id, it->base_price, it->base_price, false};
-    (void)world.rules().get_or_create<ShopPriceContext>(kPipeShopPrice).execute(pctx);
-
-    const i64 total_cost = pctx.final_price * qty;
-    if (inv.zenny < total_cost) return false;
+    const auto price = shop_price(world, *it, false, rate);
+    if (price < 0 || inv.zenny < 0 || price > inv.zenny / qty) return false;
+    const auto held = inv.items.find(proto_id);
+    if (held != inv.items.end() && held->second > std::numeric_limits<i64>::max() - qty) return false;
+    const i64 total_cost = price * qty;
 
     inv.zenny -= total_cost;
     it->stock -= qty;
@@ -101,17 +117,17 @@ bool shop_buy_item(SimWorld& world, Inventory& inv, ShopStock& shop, u64 proto_i
     return true;
 }
 
-bool shop_sell_item(SimWorld& world, Inventory& inv, u64 proto_id, i64 qty, i64 base_price) {
+bool shop_sell_item(SimWorld& world, Inventory& inv, u64 proto_id, i64 qty, i64 base_price, ShopRate rate) {
     if (qty <= 0) return false;
     auto it = inv.items.find(proto_id);
     if (it == inv.items.end() || it->second < qty) return false;
 
-    ShopPriceContext pctx{proto_id, base_price, base_price, true};
-    (void)world.rules().get_or_create<ShopPriceContext>(kPipeShopPrice).execute(pctx);
+    const auto price = shop_price(world, {proto_id, base_price, 0}, true, rate);
+    if (price < 0 || inv.zenny < 0 || price > (std::numeric_limits<i64>::max() - inv.zenny) / qty) return false;
 
     it->second -= qty;
     if (it->second == 0) inv.items.erase(it);
-    inv.zenny += pctx.final_price * qty;
+    inv.zenny += price * qty;
     apply_caps_to_inventory(world, inv);
     return true;
 }

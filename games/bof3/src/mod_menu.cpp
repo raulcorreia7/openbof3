@@ -6,6 +6,7 @@
 #include "draw.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <sstream>
 #include <toml++/toml.hpp>
 
@@ -309,7 +310,10 @@ void ModMenu::draw(RenderFrameOutput& frame, f32 scale) const {
 void ModMenu::apply_party(PartyRoster& party, MasterCatalog& masters, DragonGeneBank& genes) {
     const auto& prototypes = host_.prototypes();
     masters.sync_from_prototypes(prototypes);
-    for (const auto& id : prototypes.ids("dragon_gene")) genes.unlock(id);
+    for (const auto& id : prototypes.ids("dragon_gene")) {
+        const auto& flags = prototypes.find("dragon_gene", id)->flags;
+        if (!flags.contains("base") || !flags.at("base")) genes.unlock(id);
+    }
     auto& registry = world_.registry();
     usize slot = 0;
     for (const auto& id : prototypes.ids("party_member")) {
@@ -328,9 +332,15 @@ void ModMenu::apply_party(PartyRoster& party, MasterCatalog& masters, DragonGene
         if (master != member->strings.end() && masters.find(master->second)) {
             apprentice_to_master(world_, actor, registry.create(), master->second);
         }
+        const auto level = member->numbers.find("level");
+        if (level != member->numbers.end() && level->second > 1 && level->second <= std::numeric_limits<u32>::max()) {
+            const auto required = character_xp_for_level(world_, actor, static_cast<u32>(level->second), prototypes);
+            const auto current = registry.get_or_emplace<CharacterProgression>(actor).exp;
+            grant_experience(world_, actor, required - current, GrowthProfile{}, masters, &prototypes);
+        }
         const auto exp = member->numbers.find("exp");
         if (exp != member->numbers.end() && exp->second > 0 && exp->second < 0x1p53) {
-            grant_experience(world_, actor, static_cast<i64>(exp->second), GrowthProfile{}, masters);
+            grant_experience(world_, actor, static_cast<i64>(exp->second), GrowthProfile{}, masters, &prototypes);
         }
     }
 }

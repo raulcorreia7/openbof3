@@ -1,0 +1,9 @@
+#pragma once
+
+#include <bof3/content.hpp>
+
+namespace bof3 {
+usize world_map_step(const GameContent& content, usize destination, u32 keys, usize& selected, usize& spot);
+void draw_world_map(engine::sim::HostBridge& host, const GameContent& content, usize destination, f32 scale,
+                    u32 chapter, usize selected, usize spot);
+} // namespace bof3

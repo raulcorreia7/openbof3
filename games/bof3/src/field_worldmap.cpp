@@ -56,7 +56,11 @@ void register_field_pipelines(SimWorld& world) {
             break;
         case FieldActionKind::Push:
             if (tk == TargetKind::HeavyRock || tk == TargetKind::Crate) {
-                ctx.target->position.x += 1.0f;
+                if (std::abs(ctx.direction.x) >= std::abs(ctx.direction.z)) {
+                    ctx.target->position.x += std::copysign(1.0f, ctx.direction.x);
+                } else {
+                    ctx.target->position.z += std::copysign(1.0f, ctx.direction.z);
+                }
                 ctx.target->activated = true;
                 ctx.succeeded = true;
             }
@@ -205,8 +209,8 @@ bool switch_party_leader(PartyRoster& roster, usize new_leader_index) {
 
 // --- RW-14: Personal Field Actions ---
 
-bool execute_field_action(SimWorld& world, FieldActionKind action, FieldActionTarget& target) {
-    FieldActionContext ctx{action, &target, false};
+bool execute_field_action(SimWorld& world, FieldActionKind action, FieldActionTarget& target, Vec3 direction) {
+    FieldActionContext ctx{action, &target, false, direction};
     (void)world.rules().get_or_create<FieldActionContext>(kPipeFieldAction).execute(ctx);
     return ctx.succeeded;
 }
@@ -316,6 +320,7 @@ void step_actor_locomotion(SimWorld& world, f32 dt) {
         }
 
         if (loc.waypoints.empty()) continue;
+        loc.timer += dt;
         const Vec3 target = loc.waypoints[loc.current_waypoint % loc.waypoints.size()];
         const Vec3 delta{target.x - tf.position.x, target.y - tf.position.y, target.z - tf.position.z};
         const f32 dist = vec3_len(delta);
@@ -323,6 +328,7 @@ void step_actor_locomotion(SimWorld& world, f32 dt) {
         if (dist <= step || dist < 1e-4f) {
             tf.position = target;
             loc.current_waypoint = (loc.current_waypoint + 1u) % loc.waypoints.size();
+            if (loc.current_waypoint == 0 && loc.mode == LocomotionMode::Walk) loc.mode = LocomotionMode::Idle;
         } else {
             tf.position.x += (delta.x / dist) * step;
             tf.position.y += (delta.y / dist) * step;

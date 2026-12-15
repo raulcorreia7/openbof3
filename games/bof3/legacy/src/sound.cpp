@@ -1,7 +1,9 @@
+#include <content/retail/cues.hpp>
 #include <content/retail/sep.hpp>
 #include <content/retail/vab.hpp>
 
 #include "catalog.hpp"
+#include "streams.hpp"
 
 #include <algorithm>
 #include <array>
@@ -23,22 +25,14 @@ struct Sample {
 // SPU ADPCM blocks hold 28 little-nibble-first samples and one predictor pair.
 // https://psx-spx.consoledev.net/soundprocessingunitspu/
 Sample decode_sample(Span<AdpcmFrame> blocks) {
-    constexpr std::array<i32, 5> a = {0, 60, 115, 98, 122};
-    constexpr std::array<i32, 5> b = {0, 0, -52, -55, -60};
     Sample out;
     out.pcm.reserve(blocks.size() * 28);
-    i32 prev = 0;
-    i32 older = 0;
+    AdpcmHistory history;
     for (const auto& block : blocks) {
-        const usize filter = block.filter_shift >> 4;
-        const i32 scale = 4096 >> (block.filter_shift & 15);
         if ((block.flags & 4) != 0) out.loop = out.pcm.size();
         for (usize i = 0; i < 28; ++i) {
             const i32 nibble = (std::to_integer<i32>(block.nibbles[i / 2]) >> (4 * (i % 2))) & 15;
-            const i32 prediction = (a[filter] * prev + b[filter] * older + 32) >> 6;
-            older = prev;
-            prev = std::clamp(prediction + ((nibble ^ 8) - 8) * scale, -32768, 32767);
-            out.pcm.push_back(static_cast<f32>(prev) / 32768.0f);
+            out.pcm.push_back(history.decode(nibble, block.filter_shift));
         }
         if ((block.flags & 1) == 0) continue;
         out.repeats = (block.flags & 2) != 0;
@@ -161,7 +155,9 @@ struct Sequencer {
     std::vector<Voice> voices;
     u8 status = 0;
 
-    bool event(const Bank& bank, ScoreReader& reader) {
+    bool has_notes = false;
+
+    bool event(const Bank* bank, ScoreReader& reader) {
         u8 arg = reader.next();
         if (arg == 0xff) {
             if (reader.next() == 0x2f && reader.next() == 0) return false;
@@ -182,7 +178,10 @@ struct Sequencer {
         case 8:
         case 9:
             std::erase_if(voices, [&](const Voice& voice) { return voice.channel == channel && voice.key == arg; });
-            if (value != 0 && status >> 4 == 9) play_note(voices, bank, controls, channel, arg, value);
+            if (value != 0 && status >> 4 == 9) {
+                has_notes = true;
+                if (bank) play_note(voices, *bank, controls, channel, arg, value);
+            }
             break;
         case 11:
             if (arg == 7) controls.volume = value;
@@ -198,10 +197,14 @@ struct Sequencer {
     }
 };
 
-AudioClip render_music(const EmiArchive& archive) {
-    const Bank bank(archive, 0);
+AudioClip render_music(const DiscCueReader& disc, StrView path, u32 index) {
+    const auto archive = read_archive(disc, path);
     const auto package = parse_sep(entry(archive, 0, 10));
-    const auto& song = package.sequences.front();
+    const auto& song = package.sequences.at(index);
+    // The first score in BGM019 uses programs 12/13 absent in its local bank.
+    // The same score is also slot 2 in BGM108, paired with those instruments.
+    const bool shared = path == "bin/bgm/bgm019.emi" && index == 0;
+    const Bank bank = shared ? Bank(read_archive(disc, "bin/bgm/bgm108.emi"), 0) : Bank(archive, 0);
     const f64 samples_per_tick =
         static_cast<f64>(song.microseconds_per_quarter) * kRate / (1e6 * song.ticks_per_quarter);
     ScoreReader reader(song.score);
@@ -221,7 +224,7 @@ AudioClip render_music(const EmiArchive& archive) {
             if (!mix_voice(voice, segment, sequencer.channels[voice.channel].bend)) voice.sample = nullptr;
         }
         std::erase_if(sequencer.voices, [](const Voice& voice) { return !voice.sample; });
-    } while (sequencer.event(bank, reader));
+    } while (sequencer.event(&bank, reader));
     if (out.empty()) throw std::runtime_error("empty music sequence");
     f32 peak = 0;
     for (const f32 value : out) peak = std::max(peak, std::abs(value));
@@ -239,21 +242,183 @@ AudioClip render_effect(const Sample& sample) {
     return clip;
 }
 
-std::vector<AudioClip> sound_bank(const DiscCueReader& disc) {
-    std::vector<AudioClip> bank;
-    bank.push_back(render_music(read_archive(disc, "bin/bgm/bgm002.emi")));
-    const Bank effects(read_archive(disc, "bin/world00/area000.emi"), 2);
-    // Confirm, cursor, cancel and battle cues for the slice.
-    for (const usize id : {10u, 16u, 14u, 12u}) {
-        bank.push_back(render_effect(effects.samples.at(id)));
+// A type-8 cue selects one or more adjacent VAB tones. Its low key is
+// the played note. Preserve the relative pitch, volume and pan of each layer.
+AudioClip render_cue(const Bank& bank, const Cue& cue) {
+    const auto& program = bank.header.programs[cue.program];
+    const auto& tones = bank.header.blocks.at(bank.block_by_program[cue.program]);
+    std::vector<Voice> voices;
+    usize frames = 0;
+    for (usize index = cue.tone; index <= usize{cue.tone} + cue.layers; ++index) {
+        if (index >= program.tones) throw std::runtime_error("invalid effect layer");
+        const auto& tone = tones.at(index);
+        const auto& sample = bank.samples.at(tone.sample);
+        const auto pitch =
+            (44100.0f / kRate) *
+            std::exp2((static_cast<f32>(tone.low - tone.center) + static_cast<f32>(tone.shift) / 128.0f) / 12.0f);
+        const f32 pan = static_cast<f32>(tone.pan) / 127.0f;
+        const f32 gain = static_cast<f32>(tone.volume) / 127.0f;
+        voices.push_back({&sample, 0, tone.low, pitch, gain * (1.0f - pan), gain * pan});
+        frames = std::max(frames, static_cast<usize>(std::ceil(static_cast<f64>(sample.pcm.size()) / pitch)));
     }
-    return bank;
+    AudioClip clip;
+    clip.pcm_interleaved.resize(2 * frames);
+    for (auto& voice : voices) mix_voice(voice, clip.pcm_interleaved, 0);
+    return clip;
 }
+
+std::vector<AudioClip> sound_bank(const DiscCueReader& disc) {
+    std::vector<AudioClip> clips;
+    clips.push_back(render_music(disc, "bin/etc/demo.emi", 0));
+    // BATTLE includes both the common menu bank (1) and battle effects (2).
+    const auto archive = read_archive(disc, "bin/battle/battle.emi");
+    for (const u32 id : {1u, 2u}) {
+        const Bank bank(archive, id);
+        const auto cues = parse_cues(entry(archive, id, 8));
+        for (const auto& cue : cues.records) clips.push_back(render_cue(bank, cue));
+    }
+    return clips;
+}
+
+// Many SEP slots carry only mixer setup. Use the same event parser as playback.
+bool has_notes(const Sequence& song) {
+    ScoreReader reader(song.score);
+    Sequencer sequencer;
+    do {
+        (void)reader.delta();
+        if (!sequencer.event(nullptr, reader)) return false;
+    } while (!sequencer.has_notes);
+    return true;
+}
+
+// Empty slots and silent padding blocks are not sound cues.
+bool has_signal(Span<AdpcmFrame> blocks) {
+    for (const auto& block : blocks) {
+        if (std::ranges::any_of(block.nibbles, [](byte b) { return b != byte{}; })) return true;
+        if ((block.flags & 1u) != 0) break;
+    }
+    return false;
+}
+
+void index_samples(const EmiArchive& archive, const EmiEntry& file, StrView path, std::vector<Track>& tracks) {
+    const auto header = parse_vab_header(file.payload);
+    const auto body = parse_vab_body(entry(archive, file.ram_ptr, 7));
+    validate_bank(header, body);
+    auto blocks = Span<AdpcmFrame>(body.frames);
+    for (u32 i = 1; i <= header.sample_count; ++i) {
+        const usize count = header.sample_sizes[i] / 2;
+        if (has_signal(blocks.first(count))) tracks.push_back({Str(path), file.ram_ptr, i, TrackKind::Sample});
+        blocks = blocks.subspan(count);
+    }
+}
+
+void index_archive(const DiscCueReader& disc, StrView path, std::vector<Track>& tracks) {
+    const auto archive = read_archive(disc, path);
+    for (const auto& file : archive.entries) {
+        if (file.file_type == 10) {
+            const auto package = parse_sep(file.payload);
+            for (u32 i = 0; i < package.sequences.size(); ++i) {
+                if (has_notes(package.sequences[i])) tracks.push_back({Str(path), file.ram_ptr, i, TrackKind::Music});
+            }
+        } else if (file.file_type == 6) {
+            index_samples(archive, file, path, tracks);
+        }
+    }
+}
+
+Str track_name(const Track& track) {
+    const auto file = std::filesystem::path(track.path).stem().string();
+    const auto number = std::to_string(track.index);
+    switch (track.kind) {
+    case TrackKind::Music:
+        return score_name(file, track.index);
+    case TrackKind::Xa:
+        return "XA  " + file + " / " + number;
+    case TrackKind::Movie:
+        return "Movie  " + file;
+    case TrackKind::Sample:
+        return "Sample  " + file + " / " + std::to_string(track.bank) + " / " + number;
+    }
+    throw std::runtime_error("unknown track type");
+}
+
+struct MediaCatalog {
+    DiscCueReader disc;
+    std::vector<Track> tracks;
+
+    std::vector<Str> index() {
+        for (const auto& file : disc.list_files(".emi")) index_archive(disc, file.path, tracks);
+        index_streams(disc, tracks);
+        std::ranges::sort(tracks, [](const Track& a, const Track& b) {
+            return std::tie(a.kind, a.path, a.bank, a.index) < std::tie(b.kind, b.path, b.bank, b.index);
+        });
+        std::vector<Str> names;
+        names.reserve(tracks.size());
+        for (const auto& track : tracks) names.push_back(track_name(track));
+        return names;
+    }
+
+    AudioClip decode(const Track& track, std::vector<engine::sim::RenderImage>& frames, f32& fps) const {
+        if (track.kind == TrackKind::Music) return render_music(disc, track.path, track.index);
+        if (track.kind == TrackKind::Sample) {
+            const Bank bank(read_archive(disc, track.path), track.bank);
+            return render_effect(bank.samples.at(track.index));
+        }
+        return decode_stream(disc, track, frames, fps);
+    }
+};
 
 } // namespace
 
 extern "C" bool engine_load_audio(const char* source, std::vector<AudioClip>* clips, Str* error) {
     return load_catalog(source, clips, error, sound_bank);
+}
+
+extern "C" void* engine_open_media(const char* source, std::vector<Str>* names, Str* error, u32* movie_id) {
+    if (!source || !names || !error) return nullptr;
+    error->clear();
+    try {
+        auto catalog = std::make_unique<MediaCatalog>();
+        const auto opened = catalog->disc.open(source);
+        if (!opened) throw std::runtime_error(opened.error());
+        *names = catalog->index();
+        if (movie_id) {
+            const auto& tracks = catalog->tracks;
+            const auto path = opening_movie(catalog->disc);
+            const auto movie = std::ranges::find_if(
+                tracks, [&](const Track& track) { return track.kind == TrackKind::Movie && track.path == path; });
+            *movie_id = movie == tracks.end() ? 0u : static_cast<u32>(movie - tracks.begin()) + 1u;
+        }
+        return catalog.release();
+    } catch (const std::exception& e) {
+        *error = e.what();
+        return nullptr;
+    }
+}
+
+extern "C" void engine_close_media(void* catalog) {
+    delete static_cast<MediaCatalog*>(catalog);
+}
+
+extern "C" bool engine_select_media(void* catalog, u32 id, AudioClip* clip,
+                                    std::vector<engine::sim::RenderImage>* frames, f32* fps, bool* loop, Str* error) {
+    if (!catalog || !clip || !frames || !fps || !loop || !error) return false;
+    error->clear();
+    try {
+        const auto& library = *static_cast<const MediaCatalog*>(catalog);
+        if (id == 0 || id > library.tracks.size()) throw std::runtime_error("invalid media selection");
+        const auto& track = library.tracks[id - 1];
+        std::vector<engine::sim::RenderImage> decoded;
+        f32 rate = 0;
+        *clip = library.decode(track, decoded, rate);
+        *frames = std::move(decoded);
+        *fps = rate;
+        *loop = track.kind == TrackKind::Music;
+        return true;
+    } catch (const std::exception& e) {
+        *error = e.what();
+        return false;
+    }
 }
 
 } // namespace bof3::legacy

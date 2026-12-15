@@ -1,3 +1,4 @@
+#include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
 
 #include <doctest/doctest.h>
@@ -9,6 +10,22 @@
 namespace {
 
 using namespace engine::client;
+
+TEST_CASE("platform: fixed simulation deadlines preserve phase and bound stalls") {
+    const FrameSchedule::Clock::time_point start;
+    const auto dt = FrameSchedule::interval;
+    FrameSchedule frames(start);
+    CHECK(frames.advance(start) == 1);
+    CHECK(frames.advance(start + dt / 2) == 0);
+    CHECK(frames.advance(start + 3 * dt + dt / 2) == 3);
+    CHECK(frames.deadline() == start + 4 * dt);
+    CHECK(frames.advance(start + 500 * dt) == FrameSchedule::catch_up_limit);
+    CHECK(frames.deadline() == start + 501 * dt);
+    CHECK(frames.advance(start + 501 * dt) == 1);
+    FrameSchedule pal(start, std::chrono::milliseconds{20});
+    CHECK(pal.advance(start + std::chrono::milliseconds{79}) == 4);
+    CHECK(pal.deadline() == start + std::chrono::milliseconds{80});
+}
 
 TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
 #if defined(ENGINE_HAS_SDL3)
@@ -62,9 +79,9 @@ TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
     key_ev.key.down = false;
     REQUIRE(SDL_PushEvent(&key_ev));
     platform.poll_events();
-    CHECK((platform.pressed_mask() & InputKeyShop) != 0u);
+    CHECK((platform.pressed_mask() & InputKeyAuxWest) != 0u);
     CHECK((platform.pressed_mask() & InputKeyEscape) == 0u);
-    CHECK((platform.input_mask() & InputKeyShop) == 0u);
+    CHECK((platform.input_mask() & InputKeyAuxWest) == 0u);
 
     SDL_Event wheel{};
     wheel.type = SDL_EVENT_MOUSE_WHEEL;

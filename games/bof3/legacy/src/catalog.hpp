@@ -1,15 +1,29 @@
 #pragma once
-
+#include <bof3/content.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
 #include <content/localization/text.hpp>
 #include <content/retail/emi.hpp>
+#include <content/retail/messages.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <stdexcept>
 
 namespace bof3::legacy {
 
-template <class T, class Decode> bool load_catalog(const char* source, std::vector<T>* out, Str* error, Decode decode) {
+void load_system_messages(const DiscCueReader& disc, GameContent& content);
+void load_scores(const DiscCueReader& disc, GameContent& content);
+void decode_music_zones(ByteSpan data, usize area, FieldMap& out);
+void decode_field_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index,
+                         bof3::FieldMap& area);
+void connect_field_entrances(std::vector<bof3::FieldMap>& areas);
+
+void lower_fishing_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
+void lower_minigames_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
+void load_campaign(const DiscCueReader& disc, ScenarioCampaign& campaign);
+void load_world_map(const DiscCueReader& disc, WorldMapContent& map);
+void lower_party_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
+
+template <class T, class Decode> bool load_catalog(const char* source, T* out, Str* error, Decode decode) {
     if (!error) return false;
     error->clear();
     if (!source || !*source || !out) {
@@ -54,5 +68,8 @@ inline Str catalog_name(ByteSpan bytes) {
     }
     return name;
 }
+
+Str catalog_description(const content::retail::MessageTable& table, usize slot);
+void describe_items(const DiscCueReader& disc, std::vector<bof3::Item>& items);
 
 } // namespace bof3::legacy

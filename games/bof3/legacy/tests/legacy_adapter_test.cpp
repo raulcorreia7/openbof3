@@ -1,9 +1,18 @@
 #include <bof3/legacy/retail_adapter.hpp>
+#include <content/retail/emi.hpp>
+#include <content/retail/registry.hpp>
+#include <content/retail/str.hpp>
+#include <foundation/host/files.hpp>
 
+#include "../src/streams.hpp"
+
+#include <algorithm>
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <iostream>
+#include <map>
+#include <sstream>
 #include <vector>
 
 namespace {
@@ -81,6 +90,112 @@ TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
                     "expected disk cache hit on repeated area stream");
 
     std::filesystem::remove_all(cache_dir);
+}
+
+using Counts = std::map<StrView, usize>;
+
+Counts audit_archive(const std::vector<byte>& bytes) {
+    using namespace content::retail;
+    auto archive = parse_emi(bytes);
+    Counts counts;
+    for (auto& entry : archive.entries) {
+        const Input input{entry.payload, entry.file_type, entry.ram_ptr};
+        const auto* codec = classify_entry(input);
+        REQUIRE(codec != nullptr);
+        CAPTURE(codec->id);
+        entry.payload = codec->encode(codec->decode(input));
+        ++counts[codec->id];
+    }
+    REQUIRE(encode_emi(archive) == bytes);
+    return counts;
+}
+
+Counts audit_stream(const DiscCueReader& disc, const DiscFileEntry& file) {
+    using namespace content::retail;
+    REQUIRE(file.size % 2048 == 0);
+    Counts counts;
+    std::vector<byte> movie;
+    sectors(disc, file, [&](ByteSpan payload) {
+        const auto xa = parse_xa(payload);
+        REQUIRE(std::ranges::equal(encode_xa(xa), payload));
+        if ((xa.submode & 4u) != 0)
+            ++counts["audio-sector"];
+        else if ((xa.submode & 2u) != 0)
+            ++counts["video-sector"];
+        else
+            ++counts["other-sector"];
+        if (file.path.starts_with("logo/")) movie.append_range(payload);
+    });
+    if (!movie.empty()) {
+        const auto decoded = parse_str(movie);
+        REQUIRE(encode_str(decoded) == movie);
+        counts["movie-frame"] = decoded.frames().size();
+    }
+    return counts;
+}
+
+Counts audit_file(const DiscCueReader& disc, const DiscFileEntry& file) {
+    if (file.path.ends_with(".str")) return audit_stream(disc, file);
+    auto bytes = disc.read_file(file.path);
+    REQUIRE_MESSAGE(bytes.has_value(), (bytes ? "" : bytes.error().c_str()));
+    REQUIRE(bytes->size() == file.size);
+    if (file.path.ends_with(".emi")) return audit_archive(*bytes);
+    const StrView view{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
+    if (file.path == "system.cnf") {
+        REQUIRE(view.starts_with("BOOT = cdrom:"));
+        return {{"boot-config", 1}};
+    }
+    REQUIRE(view.starts_with("PS-X EXE"));
+    return {{"executable-header", 1}};
+}
+
+TEST_CASE("legacy_adapter_test: disc asset inventory") {
+    const char* source = std::getenv("BOF3_DISC");
+    const char* output = std::getenv("BOF3_ASSET_INVENTORY");
+    if (!source || !*source) {
+        REQUIRE_MESSAGE((!output || !*output), "BOF3_ASSET_INVENTORY requires BOF3_DISC");
+        return;
+    }
+    DiscCueReader disc;
+    const auto opened = disc.open(source);
+    REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
+
+    auto files = disc.list_files();
+    std::ranges::sort(files, {}, &DiscFileEntry::path);
+    REQUIRE(files.size() == 887);
+    REQUIRE(disc.list_files(".emi").size() == 880);
+    REQUIRE(disc.list_files(".str").size() == 4);
+    std::ostringstream manifest;
+    manifest << "path\tlba\tiso_bytes\tdecoded_parts\n";
+    Counts totals;
+    u64 iso_bytes = 0;
+    usize archive_entries = 0;
+    StrView previous;
+    for (const auto& file : files) {
+        CAPTURE(file.path);
+        REQUIRE(file.path > previous);
+        previous = file.path;
+        iso_bytes += file.size;
+        manifest << file.path << '\t' << file.lba << '\t' << file.size << '\t';
+        const auto parts = audit_file(disc, file);
+        for (const auto& [id, count] : parts) {
+            totals[id] += count;
+            if (file.path.ends_with(".emi")) archive_entries += count;
+            if (id != parts.begin()->first) manifest << ',';
+            manifest << id << '=' << count;
+        }
+        manifest << '\n';
+    }
+    REQUIRE(iso_bytes == 385249350);
+    REQUIRE(archive_entries == 6344);
+    REQUIRE(totals["audio-sector"] == 26599);
+    REQUIRE(totals["video-sector"] == 1011);
+    REQUIRE(totals["other-sector"] == 32905);
+    REQUIRE(totals["movie-frame"] == 231);
+    std::cout << "[disc inventory] files=" << files.size() << " iso_bytes=" << iso_bytes
+              << " archive_entries=" << archive_entries << '\n';
+    for (const auto& [id, count] : totals) std::cout << id << '=' << count << '\n';
+    if (output && *output) foundation::host::replace_file(output, manifest.view());
 }
 
 } // namespace

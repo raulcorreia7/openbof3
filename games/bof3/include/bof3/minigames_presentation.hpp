@@ -12,6 +12,7 @@
 #include <bof3/battle_engine.hpp>
 #include <engine/core/format_adapters.hpp>
 
+#include <array>
 #include <vector>
 
 namespace bof3 {
@@ -58,6 +59,10 @@ enum class FairyJob : u8 {
     Expedition,
     Music,
     Casino,
+    Scholar,
+    Antiques,
+    Fortune,
+    Gift,
 };
 
 struct FairyEntity {
@@ -66,6 +71,7 @@ struct FairyEntity {
     FairyJob job = FairyJob::Idle;
     u32 diligence = 50;
     u32 skill = 50;
+    std::array<u32, 4> aptitude{};
 };
 
 struct FairyRoom {
@@ -81,6 +87,12 @@ struct FairyVillageState {
     std::vector<FairyRoom> rooms;
     i64 food_stock = 10;
     u32 generation_ticks = 0;
+    u32 culture = 0;
+    u64 copy_item = 0;
+    u32 delivery_day = 0;
+    u64 expedition_item = 0;
+    u32 return_day = 0;
+    u32 gift = 0;
 
     void init_default_commu_scenes();
     void add_fairy(StrView name, FairyJob job);
@@ -97,7 +109,29 @@ struct DesertNavigation {
     bool reached_oasis = false;
     u32 nights_elapsed = 0;
 
+    u32 water = 16;
     void steer_toward_north_star(f32 step_distance) noexcept;
+    void walk_night(u32 direction) noexcept;
+};
+
+struct ShisuRecipe {
+    std::array<u32, 4> portions{};
+    u32 kneads = 0;
+    [[nodiscard]] bool knead() noexcept;
+    [[nodiscard]] bool balanced() const noexcept;
+};
+
+struct VillageCasino {
+    std::array<u32, 9> deck{};
+    static constexpr usize code_length = 3;
+    std::array<u32, code_length> digits{1, 2, 3};
+    usize turned = 0;
+    u32 attempts = 0;
+    i64 stake = 1;
+    i64 pot = 0;
+    engine::core::RngHub rng;
+    void shuffle();
+    [[nodiscard]] std::pair<u32, u32> compare_digits() const noexcept;
 };
 
 struct ShisuSession {

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(OpenBOF3 VERSION 0.1.0 LANGUAGES C CXX)
+project(OpenBOF VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -67,14 +67,35 @@ if(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
 	target_compile_definitions(openbof3_client PRIVATE
 		DEFAULT_GAME_PATH="$<TARGET_FILE:bof3_game>"
 		DEFAULT_ADAPTER_PATH="$<TARGET_FILE:bof3_legacy>"
+		DEFAULT_WINDOW_TITLE="OpenBOF"
 		DEFAULT_CONTENT_ENV="BOF3_DISC"
+		DEFAULT_AUX_NORTH="battle"
+		DEFAULT_AUX_WEST="shop"
 	)
 	if(BUILD_TESTING)
 		find_package(Python3 REQUIRED COMPONENTS Interpreter)
+		find_program(AST_GREP_EXECUTABLE ast-grep)
+		if(AST_GREP_EXECUTABLE AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
+			add_test(NAME bof3_source_map COMMAND ${Python3_EXECUTABLE} -B
+				${PROJECT_SOURCE_DIR}/games/bof3/tools/test_source_map.py)
+		endif()
+		add_test(NAME openbof_help COMMAND $<TARGET_FILE:openbof3_client> --profile unused --help)
+		set_tests_properties(openbof_help PROPERTIES PASS_REGULAR_EXPRESSION "--source FILE")
 		add_test(NAME bof3_client_playthrough COMMAND ${Python3_EXECUTABLE}
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures)
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures $<$<BOOL:${OPENBOF3_MOVIE_FOUND}>:--disc-movie>
+			COMMAND_EXPAND_LISTS)
 		set_tests_properties(bof3_client_playthrough PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+		add_test(NAME bof3_client_dauna COMMAND ${Python3_EXECUTABLE} -B
+			${PROJECT_SOURCE_DIR}/games/bof3/tests/dauna.py
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/dauna)
+		add_test(NAME bof3_client_gene COMMAND ${Python3_EXECUTABLE} -B
+			${PROJECT_SOURCE_DIR}/games/bof3/tests/gene.py
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/gene)
+		add_test(NAME bof3_client_disc COMMAND ${Python3_EXECUTABLE} -B
+			${PROJECT_SOURCE_DIR}/games/bof3/tests/disc.py
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/disc)
+		set_tests_properties(bof3_client_dauna bof3_client_gene bof3_client_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
 		add_test(NAME bof3_client_offline COMMAND ${Python3_EXECUTABLE}
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures --offline)

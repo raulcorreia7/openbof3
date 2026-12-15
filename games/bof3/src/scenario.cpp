@@ -1,0 +1,390 @@
+#include "scenario.hpp"
+
+#include <bof3/compat/mine.hpp>
+
+#include "draw.hpp"
+#include "sprite.hpp"
+#include "ui_assets.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace bof3 {
+namespace {
+using engine::sim::HostBridge;
+
+void append_message(ScenarioScript& script, const FieldMap& area, usize index) {
+    if (index >= area.messages.size()) return;
+    const auto& text = area.messages[index];
+    if (!text.empty()) {
+        script.ops.push_back({ScenarioOpKind::ShowDialogue, {}, 0, 0, {}, {}, {text}});
+    }
+    if (index < area.message_choices.size() && !area.message_choices[index].empty()) {
+        script.ops.push_back({ScenarioOpKind::ShowChoice, {}, 0, 0, {}, {}, area.message_choices[index]});
+    }
+}
+} // namespace
+
+void ScenarioRuntime::message(Str text, i64 zenny) {
+    stop();
+    ScenarioScript script{"system", {}};
+    script.ops.push_back({ScenarioOpKind::ShowDialogue, {}, 0, 0, {}, {}, {std::move(text)}});
+    play(std::move(script), zenny);
+}
+
+void ScenarioRuntime::start(const FieldMap& area, usize index, i64 zenny) {
+    stop();
+    ScenarioScript script{area.area_id, {}};
+    append_message(script, area, index);
+    play(std::move(script), zenny);
+
+    // The Dauna panels list the other floors in B1/B2/B3 order, followed by Quit.
+    // The later B3 map uses slot 1 in place of the opening map's slot 32.
+    if ((area.area_id == "area002" && index == 32) || (area.area_id == "area034" && index == 1))
+        lift_stops_ = {"area004", "area108"};
+    else if (area.area_id == "area004" && index == 32)
+        lift_stops_ = {"area108", "area002"};
+    else if (area.area_id == "area108" && index == 32)
+        lift_stops_ = {"area004", "area002"};
+}
+
+Opt<StrView> ScenarioRuntime::lift_destination() const noexcept {
+    const auto selected = selection();
+    if (!selected || *selected >= lift_stops_.size() || lift_stops_[*selected].empty()) return {};
+    return lift_stops_[*selected];
+}
+
+void ScenarioRuntime::stop() {
+    cage_ = {};
+    scheduler_.threads.clear();
+    dialogue_ = {};
+    choice_ = {};
+    chapter_ = nullptr;
+    action_ = nullptr;
+    story_ = nullptr;
+    content_ = nullptr;
+    warp_.reset();
+    pending_ = false;
+    encounter_.reset();
+    visited_.clear();
+}
+
+void ScenarioRuntime::opening(const GameContent& content, i64 zenny, FieldStory& story) {
+    if (content.campaign.chapters.empty()) return;
+    const auto& entries = content.campaign.chapters.front().entries;
+    const auto first = std::ranges::find_if(entries, [](const auto& entry) { return entry.first == 4; });
+    if (first != entries.end()) run(content, zenny, story, first->first, 0, first->second.scene, first->second.step);
+}
+
+bool ScenarioRuntime::enter_mine(const GameContent& content, i64 zenny, FieldStory& story, StrView area, u32 room,
+                                 Opt<f32> x) {
+    if (active() || story.scenario != 0 || story.chapter != 0 || story.scene != 0 || !story.test(0x0205, 0, room))
+        return false;
+    // SCENA00 + 0x2c80 initializes rooms. The movement callback at +0x5c18
+    // compares the integer part of the player's 16.16 X coordinate.
+    if (area != "area024" && area != "area002") return false;
+    const bool met_miner = story.test(0x0206, 0, room);
+    const auto trigger =
+        x ? compat::mine_step(area == "area002" ? 2u : 24u, room, *x, met_miner, story.test(0x0207, 0, room))
+          : compat::MineTrigger{};
+    if (trigger.scene == 7) {
+        run(content, zenny, story, 2, 0, 7);
+    } else if (area == "area024" && room == 0 && !met_miner) {
+        run(content, zenny, story, 24, 0, 8);
+    } else if (area == "area024" && !content.campaign.chapters.empty()) {
+        const auto& scenes = content.campaign.chapters.front().scenes;
+        if (scenes.size() <= 6 || scenes[6].steps.empty()) return false;
+        const auto& routes = scenes[6].steps.front().exits;
+        if (room >= routes.size()) return false;
+        if (trigger.scene == 6 || (room == 2 && !story.test(0x0208, 0, room)) ||
+            (room == 4 && !story.test(0x0209, 0, room)))
+            run(content, zenny, story, 24, 0, routes[room].scene, routes[room].step);
+    }
+    return active();
+}
+
+void ScenarioRuntime::run(const GameContent& content, i64 zenny, FieldStory& story, u32 area, u32 overlay, u32 scene,
+                          u32 step) {
+    stop();
+    if (overlay >= content.campaign.chapters.size() || area >= content.areas.size()) return;
+    const auto& chapter = content.campaign.chapters[overlay];
+    if (scene >= chapter.scenes.size() || step >= chapter.scenes[scene].steps.size()) return;
+    content_ = &content;
+    chapter_ = &chapter;
+    story_ = &story;
+    story.chapter = overlay;
+    story.scenario = overlay;
+    story.scene = scene;
+    story.step = step;
+    area_ = area;
+    zenny_ = zenny;
+    advance();
+}
+
+bool ScenarioRuntime::interact(const GameContent& content, i64 zenny, FieldStory& story, u32 area, u32 action) {
+    if (area >= content.areas.size()) return false;
+    const auto overlay = story.chapter.value_or(content.areas[area].initial_chapter);
+    if (overlay >= content.campaign.chapters.size()) return false;
+    const auto& chapter = content.campaign.chapters[overlay];
+    if (action >= chapter.interactions.size()) return false;
+    const auto& handler = chapter.interactions[action];
+    if (handler.dynamic || handler.exits.size() != 1) return false;
+    stop();
+    action_ = &handler;
+    chapter_ = &chapter;
+    content_ = &content;
+    story_ = &story;
+    area_ = area;
+    zenny_ = zenny;
+    story.scenario = overlay;
+    advance();
+    return active();
+}
+
+void ScenarioRuntime::advance() {
+    while (chapter_ && story_ && !warp_ && !encounter_ && !dialogue_.active && !choice_.active) {
+        const auto scene = story_->scene;
+        const auto index = story_->step;
+        if (!action_ && (scene >= chapter_->scenes.size() || index >= chapter_->scenes[scene].steps.size())) break;
+        const auto& step = action_ ? *action_ : chapter_->scenes[scene].steps[index];
+        if (step.dynamic || step.exits.size() != 1) break;
+        // Scene_RunCageEscape pauses on the train until the player rocks
+        // the cage or the two 900-frame waits elapse.
+        if (!action_ && story_->scenario == 0 && scene == 11 && (index == 3 || index == 4 || index == 5)) {
+            cage_.ticks = index == 3 ? 60 : 900;
+            return;
+        }
+        if (!pending_) {
+            const ScenarioTarget target{scene, index};
+            if (std::ranges::contains(visited_, target)) break;
+            if (!action_) visited_.push_back(target);
+            ScenarioScript script{chapter_->id, {}};
+            for (const auto slot : step.messages) append_message(script, content_->areas[area_], slot);
+            pending_ = true;
+            if (!script.ops.empty()) {
+                play(std::move(script), zenny_);
+                return;
+            }
+        }
+        pending_ = false;
+        action_ = nullptr;
+        for (u16 flag : step.set_flags) {
+            const auto key = (flag >> 8) == 2 ? FieldStory::local_flag(story_->scenario.value(), flag & 63u) : flag;
+            if (!std::ranges::contains(story_->conditions, key)) story_->conditions.push_back(key);
+        }
+        story_->scene = step.exits.front().scene;
+        story_->step = step.exits.front().step;
+        if (step.warp) {
+            if (step.warp->area >= content_->areas.size()) break;
+            warp_ = step.warp;
+            area_ = step.warp->area;
+            // SCENA00 + 0x29b0 distinguishes the outbound mine cart from the
+            // opening ride via local flag 1. Its return warp clears the scene.
+            if (story_->scenario == 0 && area_ == 31 && story_->scene == 0 && story_->test(0x0201, 0, 0))
+                story_->scene = 9;
+            // The Cedar Woods arrival resets the scene on leaving the
+            // forest. The house entry routine starts Scene_RunWakingCabin.
+            if (story_->scenario == 1 && scene == 1 && area_ == 10 && story_->scene == 0 && !story_->test(0x0201, 1, 0))
+                story_->scene = 2;
+            return;
+        }
+        if (step.encounter) {
+            encounter_ = step.encounter;
+            return;
+        }
+    }
+    if (!dialogue_.active && !choice_.active && !warp_ && !encounter_) stop();
+}
+
+Opt<ScenarioWarp> ScenarioRuntime::take_warp() {
+    const auto warp = std::exchange(warp_, {});
+    // A checkpoint preview may be cancelled before the field load. Commit
+    // Scene_RequestChapterAdvance only when the host accepts the warp.
+    if (!warp || !chapter_ || visited_.empty()) return warp;
+    const auto origin = visited_.back();
+    const auto& step = chapter_->scenes[origin.scene].steps[origin.step];
+    if (!step.advance_chapter) return warp;
+    // GAME + 0xa514 increments the overlay and skips the alternate intro.
+    const u32 next = *story_->scenario == 15 ? 17 : *story_->scenario + 1;
+    if (next >= content_->campaign.chapters.size()) return warp;
+    story_->chapter = next;
+    story_->scenario = next;
+    story_->scene = story_->step = 0;
+    chapter_ = &content_->campaign.chapters[next];
+    visited_.clear();
+    // SCENA01 + 0x17c0 selects the first Cedar Woods scene on a fresh chapter.
+    if (next == 1 && area_ == 9 && !story_->test(0x0200, 1, 0)) story_->scene = 1;
+    return warp;
+}
+
+Opt<u32> ScenarioRuntime::take_encounter() {
+    return std::exchange(encounter_, {});
+}
+
+void ScenarioRuntime::victory(FieldStory& story) {
+    // The mine battles return to their completion handlers after the wait state.
+    if (&story != story_) return;
+    if (story.scenario == 0 && ((story.scene == 5 && story.step == 16) ||
+                                (story.scene == 6 && (story.step == 12 || story.step == 22 || story.step == 32)) ||
+                                (story.scene == 7 && story.step == 2)))
+        ++story.step;
+    advance();
+}
+
+void ScenarioRuntime::play(ScenarioScript script, i64 zenny) {
+    scheduler_.threads.clear();
+    dialogue_ = {};
+    choice_ = {};
+    lift_stops_ = {};
+    zenny_ = zenny;
+    scheduler_.start(std::move(script));
+    resume();
+}
+
+void ScenarioRuntime::resume() {
+    ScenarioContext context;
+    context.dialogue = &dialogue_;
+    context.choice = &choice_;
+    context.zenny = zenny_;
+    context.hero_name = hero_name_;
+    scheduler_.step(context);
+    if (dialogue_.active) dialogue_.step_typewriter(1);
+}
+
+void ScenarioRuntime::rock_cage(u32 keys, f32 dt) {
+    using namespace engine::sim;
+    // Keep an edge that lands between the original 30 Hz field updates.
+    cage_.pressed |= (keys & (HostInputLeft | HostInputRight | HostInputUp | HostInputDown)) != 0;
+    cage_.fraction += std::clamp(dt, 0.f, 60.f) * 30.f;
+    while (cage_.fraction >= 1.f) {
+        cage_.fraction -= 1.f;
+        const bool pressed = std::exchange(cage_.pressed, false);
+        --cage_.ticks;
+        if (story_->step == 3) {
+            if (!cage_.ticks) {
+                story_->step = 4;
+                cage_.ticks = 900;
+            }
+            continue;
+        }
+        if (story_->step == 4) {
+            if (pressed || !cage_.ticks) {
+                story_->step = 5;
+                cage_.ticks = 900;
+            }
+            continue;
+        }
+        if (pressed) {
+            ++cage_.presses;
+            cage_.idle = 0;
+        } else if (++cage_.idle >= 21) {
+            cage_.presses = 0;
+            cage_.idle = 0;
+        }
+        if (cage_.presses >= 31 || !cage_.ticks) {
+            cage_ = {};
+            story_->step = 6;
+            advance();
+            return;
+        }
+    }
+}
+
+void ScenarioRuntime::update(u32 keys, f32 dt) {
+    using namespace engine::sim;
+    // Mine events can consume their one-shot flags before the dialogue.
+    // Keep that continuation alive while allowing checkpoint previews to close.
+    const bool escaping = story_ && story_->scenario == 0 && story_->scene >= 6 && story_->test(0x0205, 0, 0);
+    if ((keys & HostInputCancel) && !escaping) {
+        stop();
+        return;
+    }
+    if (story_ && cage_.ticks) {
+        rock_cage(keys, dt);
+        return;
+    }
+    if (choice_.active) {
+        if (keys & HostInputDown) choice_.move_cursor(1);
+        if (keys & HostInputUp) choice_.move_cursor(-1);
+        if (keys & HostInputConfirm) {
+            (void)choice_.commit();
+            resume();
+            if (chapter_) advance();
+        }
+        return;
+    }
+    if (!dialogue_.active) {
+        if (chapter_) advance();
+        return;
+    }
+    const bool confirm = (keys & HostInputConfirm) != 0;
+    if (confirm && dialogue_.waiting_confirm) {
+        if (!dialogue_.advance_page()) {
+            resume();
+            if (chapter_) advance();
+        } else
+            dialogue_.step_typewriter(1);
+        return;
+    }
+    dialogue_.step_typewriter(confirm ? dialogue_.current_page_text().size() : 1);
+}
+
+void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
+    if (!dialogue_.active && !choice_.active && (!cage_.ticks || !story_ || story_->step == 3)) return;
+    auto& frame = host.frame;
+    const f32 aspect = static_cast<f32>(host.width) / static_cast<f32>(host.height);
+    const f32 width = std::min(.89f, 1.14f / aspect);
+    const f32 x = (1.f - width) * .5f;
+    const f32 left = x + .088f * width;
+    const f32 size = .041f * scale;
+    const Vec4 gold{1.f, .84f, .52f, 1.f};
+    frame.active_mode = choice_.active ? "Choice" : "Dialogue";
+    frame.reload_safe = false;
+    frame.status_banner = dialogue_.current_page_text();
+    draw_window(host, x, .62f, width, .32f);
+    if (story_ && cage_.ticks) {
+        constexpr float base = .55f;
+        const float height = .24f * scale;
+        draw_car(host, .5f, base + height * .25f, height * 1.03f, 5);
+        float sway = 0;
+        if (cage_.presses) sway = cage_.presses % 2 == 0 ? .035f : -.035f;
+        const float center = .5f + sway * height / aspect;
+        if (frame.sprites.size() > whelp_pose && frame.sprites[whelp_pose].height) {
+            draw_sprite(frame, frame.sprites[whelp_pose], {center, base - height * .18f}, height * .48f, aspect, true,
+                        6);
+        }
+        draw_cage(host, center, base, height, 7);
+        frame.active_mode = "Cage";
+        frame.status_banner = "Tap directions to rock the cage";
+        frame.counters.emplace_back("cage_presses", cage_.presses);
+        frame.counters.emplace_back("cage_ticks", cage_.ticks);
+        label(frame, left, .704f, size, frame.status_banner);
+        const f32 length = width * .824f;
+        rect(frame, left, .806f, length, .02f, Vec4{.09f, .09f, .17f, 1.f}, 15);
+        rect(frame, left, .806f, length * static_cast<f32>(cage_.presses) / 31.f, .02f, gold, 16);
+        return;
+    }
+    if (choice_.active) {
+        const usize end = std::min(choice_.options.size(), choice_.scroll_offset + choice_.visible_rows);
+        for (usize i = choice_.scroll_offset; i < end; ++i) {
+            const f32 y = .671f + static_cast<f32>(i - choice_.scroll_offset) * .054f;
+            if (i == choice_.cursor) draw_cursor(host, left - .054f * width, y, size);
+            label(frame, left, y, size, choice_.options[i], i == choice_.cursor ? gold : Vec4{1});
+        }
+        frame.status_banner = choice_.options[choice_.cursor];
+        frame.counters.emplace_back("options", choice_.options.size());
+        return;
+    }
+
+    auto text = dialogue_.current_page_text().substr(0, dialogue_.revealed_chars);
+    f32 y = .664f;
+    while (!text.empty()) {
+        const auto end = text.find('\n');
+        label(frame, left, y, size, text.substr(0, end));
+        if (end == StrView::npos) break;
+        text.remove_prefix(end + 1);
+        y += .05f;
+    }
+    if (dialogue_.waiting_confirm) draw_cursor(host, x + width * .89f, .85f, .034f * scale);
+}
+} // namespace bof3

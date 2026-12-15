@@ -87,6 +87,15 @@ void write_pk4_archive(const std::filesystem::path& pk4_path, Span<const std::pa
     REQUIRE_MESSAGE(zip_close(za) == 0, "zip_close failed");
 }
 
+TEST_CASE("game rejects a mismatched content schema before reading adapter data") {
+    SimWorld world;
+    auto& bridge = world.registry().ctx().emplace<HostBridge>();
+    bridge.content = {1, std::make_shared<const int>(0)};
+    GameHost host(world);
+    CHECK_FALSE(host.load_dynamic(BOF3_GAME_LIB_PATH));
+    CHECK(bridge.frame.status_banner == "Incompatible content package");
+}
+
 // AC #1: Area -> 120+ fps Interpolation + 3D Physics -> Shop -> Battle -> Synthetic Save/Reload + ZeroFrameAllocations
 TEST_CASE("playable_slice_test: test_playable_slice_and_vanilla_caps") {
     SimWorld world;
@@ -323,12 +332,12 @@ end)
     const auto initial = bridge.frame.position;
     for (u32 i = 0; i < 30; ++i) step(HostInputRight);
     REQUIRE(bridge.frame.position != initial);
-    step(HostInputShop);
-    const auto before = bridge.frame.currency;
+    step(HostInputAuxWest);
+    const auto before = bridge.frame.counter("currency").value();
     step(HostInputConfirm);
-    REQUIRE(bridge.frame.currency < before);
+    REQUIRE(bridge.frame.counter("currency").value() < before);
     step(HostInputCancel);
-    const auto after = bridge.frame.currency;
+    const auto after = bridge.frame.counter("currency").value();
     const auto pos = bridge.frame.position;
     const auto shadow = host.shadow_path();
 
@@ -342,9 +351,9 @@ end)
     step(HostInputNone);
     CHECK(bridge.frame.active_mode == "DevGym");
     CHECK(bridge.frame.position == pos);
-    CHECK(bridge.frame.currency == after);
-    CHECK(bridge.frame.party_size == 3);
-    CHECK(bridge.frame.primary_hp == 100);
+    CHECK(bridge.frame.counter("currency").value() == after);
+    CHECK(bridge.frame.counter("party").value() == 3);
+    CHECK(bridge.frame.counter("hp").value() == 100);
     host.unload();
 
     std::filesystem::remove_all(tmp);

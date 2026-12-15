@@ -1,4 +1,5 @@
 #pragma once
+#include <bof3/content.hpp>
 
 // Optional Breath of Fire III retail adapter plugin (libbof3_legacy.so).
 // Strictly optional: games/bof3/ and games/sandbox/ link ZERO sdk_content_retail or libbof3_legacy.
@@ -46,6 +47,7 @@ public:
     DiscCueReader() = default;
 
     [[nodiscard]] Expected<void, Str> open(StrView cue_path);
+    [[nodiscard]] const std::filesystem::path& bin_path() const noexcept { return bin_path_; }
     [[nodiscard]] bool is_open() const noexcept { return !bin_path_.empty(); }
 
     [[nodiscard]] std::vector<DiscFileEntry> list_files(StrView suffix_filter = {}) const;
@@ -95,16 +97,26 @@ extern "C" bool engine_load_audio(const char* source, std::vector<engine::client
 
 } // namespace bof3::legacy
 
-namespace engine::sim {
-struct AreaGridPayload;
-struct AreaItem;
-struct RenderImage;
-} // namespace engine::sim
+extern "C" bool engine_load_content(const char* source, engine::sim::ContentPackage* package, engine::core::Str* error);
 
 // Load the entire catalog transactionally so failed reads leave the previous scene intact.
-extern "C" bool engine_load_areas(const char* source, std::vector<engine::sim::AreaGridPayload>* areas,
-                                  engine::core::Str* error);
+extern "C" bool engine_load_areas(const char* source, std::vector<bof3::FieldMap>* areas, engine::core::Str* error);
 extern "C" bool engine_load_sprites(const char* source, std::vector<engine::sim::RenderImage>* sprites,
                                     engine::core::Str* error);
-extern "C" bool engine_load_items(const char* source, std::vector<engine::sim::AreaItem>* items,
-                                  engine::core::Str* error);
+extern "C" bool engine_load_items(const char* source, std::vector<bof3::Item>* items, engine::core::Str* error);
+
+// The caller owns the catalog and must close it before unloading the adapter.
+extern "C" void* engine_open_media(const char* source, std::vector<engine::core::Str>* names, engine::core::Str* error,
+                                   engine::u32* movie_id = nullptr);
+extern "C" void engine_opening_policy(engine::u32* frame_limit, engine::u32* skip_mask);
+extern "C" void engine_close_media(void* catalog);
+extern "C" bool engine_select_media(void* catalog, engine::u32 id, engine::client::AudioClip* clip,
+                                    std::vector<engine::sim::RenderImage>* frames, engine::f32* fps, bool* loop,
+                                    engine::core::Str* error);
+extern "C" bool engine_load_art(const char* source, std::vector<engine::sim::RenderImage>* out,
+                                engine::core::Str* error);
+extern "C" bool engine_load_enemies(const char* source, std::vector<engine::sim::RenderImage>* out,
+                                    engine::core::Str* error);
+extern "C" bool engine_load_abilities(const char* source, std::vector<bof3::Ability>* out, engine::core::Str* error);
+extern "C" bool engine_load_stores(const char* source, std::vector<bof3::Shop>* out, engine::core::Str* error);
+extern "C" bool engine_load_party(const char* source, engine::sim::PrototypeDb* out, engine::core::Str* error);

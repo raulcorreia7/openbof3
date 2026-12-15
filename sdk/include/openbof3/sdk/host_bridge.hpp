@@ -6,12 +6,12 @@
 
 namespace openbof3::sdk {
 
-using engine::sim::AreaGridPayload;
-using engine::sim::AreaUnit;
 using engine::sim::AudioTrigger;
+using engine::sim::ContentPackage;
 using engine::sim::HostBridge;
 using engine::sim::HostInputBits;
 using engine::sim::InputSnapshot;
+using engine::sim::LoadContent;
 using engine::sim::RenderFrameOutput;
 using engine::sim::RenderImage;
 using engine::sim::RenderLabel;

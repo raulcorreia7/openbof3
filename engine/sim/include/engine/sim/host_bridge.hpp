@@ -1,13 +1,13 @@
 #pragma once
 
 // The host owns the bridge in SimWorld::registry().ctx() across module reloads.
-// Any game module (shared or static) consumes InputSnapshot / optional AreaGridPayload
+// Any game module (shared or static) consumes InputSnapshot / an optional content package
 // and emits RenderFrameOutput (2D quads + audio triggers + status HUD telemetry).
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
-#include <array>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -25,14 +25,16 @@ enum HostInputBits : u32 {
     HostInputConfirm = 1u << 4u,
     HostInputCancel = 1u << 5u,
     HostInputMenu = 1u << 6u,
-    HostInputShop = 1u << 17u,
-    HostInputBattle = 1u << 8u,
+    HostInputAuxWest = 1u << 17u,
+    HostInputAuxNorth = 1u << 8u,
     HostInputSave = 1u << 9u,
     HostInputLoad = 1u << 10u,
     HostInputRewind = 1u << 11u,
     HostInputReload = 1u << 12u,
     HostInputNext = 1u << 13u,
     HostInputPrevious = 1u << 14u,
+    HostInputAction = 1u << 18u,
+    HostInputLeader = 1u << 19u,
 };
 
 struct InputSnapshot {
@@ -81,38 +83,12 @@ struct AudioTrigger {
     f32 gain = 1.0f;
 };
 
-struct AreaItem {
-    Str name;
-    u32 id;
-    u32 category;
-    i32 price, pwr, def, agl;
-};
-
-struct AreaUnit {
-    Str name;
-    u32 id;
-    i32 hp, pwr, def, agl, xp, money;
-};
-
-// Neutral decoded area tile/walkability grid optionally injected by an external loader.
-struct AreaGridPayload {
-    Str area_id;
-    u32 width = 0u;
-    u32 height = 0u;
-    u32 decoded_cell_count = 0u;
-    std::vector<u8> tiles;
-    std::vector<std::array<i8, 4>> corners;
-    std::vector<u8> codes;
-    std::vector<u16> grid;
-    std::vector<u32> colors;
-    std::vector<AreaUnit> units;
-    std::vector<std::vector<u32>> formations;
-    std::vector<byte> atlas;
-    u32 atlas_width = 0, atlas_height = 0;
-};
-
 struct RenderFrameOutput {
     Span<const RenderImage> sprites{};
+    u32 media_selection = 0;
+    // A one-based catalog index, zero for silence, or empty for the startup score.
+    Opt<u32> background_music{};
+    bool stop_media = false;
     Vec4 clear_color{0.06f, 0.09f, 0.18f, 1.0f};
     std::vector<RenderQuad2D> quads;
     std::vector<RenderTriangle> triangles;
@@ -121,31 +97,37 @@ struct RenderFrameOutput {
     std::vector<AudioTrigger> audio_triggers;
     Str active_mode;
     Str status_banner;
-    i64 currency = 0;
-    i64 primary_hp = 0;
     u64 save_count = 0u;
     u64 reload_count = 0;
     Str location;
     Vec3 position{0.0f};
-    usize party_size = 0;
-    u32 level = 0;
     std::vector<std::pair<Str, usize>> counters;
     bool reload_safe = false;
     bool menu_editing = false;
-    i32 menu_committed_speed = 1;
+    [[nodiscard]] Opt<usize> counter(engine::core::StrView name) const {
+        for (const auto& [key, value] : counters)
+            if (name == key) return value;
+        return {};
+    }
 };
 
-using LoadAreas = bool (*)(const char*, std::vector<AreaGridPayload>*, Str*);
+// The adapter retains the concrete deleter. Unload it only after releasing the package.
+struct ContentPackage {
+    u64 schema = 0;
+    std::shared_ptr<const void> data;
+};
+
+using LoadContent = bool (*)(const char*, ContentPackage*, Str*);
 
 struct HostBridge {
-    std::vector<RenderImage> sprites;
-    std::vector<AreaItem> items;
-    std::vector<AreaGridPayload> areas;
+    ContentPackage content;
+    std::vector<Str> media_names;
     Str mod_path, profile_dir;
     InputSnapshot input;
     u32 width = 1280, height = 720;
     RenderFrameOutput frame;
     std::vector<byte> reload_state;
+    std::vector<std::pair<engine::core::StrId, i32>> reload_options;
     bool request_quit = false;
 };
 

@@ -1,4 +1,4 @@
-# OpenBOF3 top-level front door (delegates to CMakePresets.json)
+# OpenBOF build targets
 
 PRESET ?= linux-debug
 JOBS   ?= $(shell nproc 2>/dev/null || echo 4)
@@ -12,14 +12,19 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	PIPEWIRE_REMOTE=/dev/null \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml="
 
-.PHONY: help configure build test hygiene format lint asan tsan check clean distclean
+.PHONY: help game configure build test hygiene format lint asan tsan check clean distclean
 
 help: ## Show available targets and preset variables
-	@echo "OpenBOF3 Build Front Door (PRESET=$(PRESET), JOBS=$(JOBS))"
+	@echo "OpenBOF (PRESET=$(PRESET), JOBS=$(JOBS))"
 	@echo ""
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo ""
-	@echo "Presets: linux-debug | linux-release | linux-asan | linux-tsan | linux-static-game"
+	@echo "Presets: linux-sdl-gpu | linux-debug | linux-release | linux-asan | linux-tsan | linux-static-game"
+
+game: ## Build the playable Linux game in build/linux-sdl-gpu/bin
+	cmake --preset linux-sdl-gpu
+	cmake --build --preset linux-sdl-gpu --target openbof3_client -j $(JOBS)
+	@echo "Run ./build/linux-sdl-gpu/bin/openbof --help"
 
 configure: ## Configure the selected CMake preset
 	cmake --preset $(PRESET)

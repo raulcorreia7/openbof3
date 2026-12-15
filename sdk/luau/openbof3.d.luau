@@ -1,5 +1,5 @@
 --!strict
--- OpenBOF3 SDK Luau 0.750 type definitions (baseline; also emitted dynamically via LuauHost::emit_dts)
+-- OpenBOF SDK Luau 0.750 type definitions (baseline; also emitted dynamically via LuauHost::emit_dts)
 
 export type Entity = number
 export type StrId = number

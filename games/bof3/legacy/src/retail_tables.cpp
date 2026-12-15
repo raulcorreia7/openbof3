@@ -3,12 +3,14 @@
 #include <content/retail/addresses.hpp>
 #include <content/retail/encounters.hpp>
 #include <content/retail/records.hpp>
+#include <content/retail/resources.hpp>
 
 #include "catalog.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -44,14 +46,13 @@ void write_u32_le(byte* p, u32 v) noexcept {
 
 using content::retail::ShopCategory;
 using content::retail::usa_shops;
-using engine::sim::AreaItem;
 
 u32 word(ByteSpan bytes, usize offset) {
     return std::to_integer<u32>(bytes[offset]) | (std::to_integer<u32>(bytes[offset + 1]) << 8u);
 }
 
 // The five contiguous tables end at the first shop. Offsets are relative to the GAME entry payload.
-std::vector<AreaItem> parse_items(ByteSpan payload) {
+std::vector<Item> parse_items(ByteSpan payload) {
     struct Table {
         usize start, stride;
     };
@@ -61,7 +62,7 @@ std::vector<AreaItem> parse_items(ByteSpan payload) {
                                                   {0x34e7c - 0x800, 20},
                                                   {0x33fdc - 0x800, 16}}};
     if (payload.size() < usa_shops.offset) throw std::runtime_error("truncated USA item tables");
-    std::vector<AreaItem> items;
+    std::vector<Item> items;
     for (u32 category = 0; category < tables.size(); ++category) {
         const auto [start, stride] = tables[category];
         const usize count = usa_shops.category_sizes[category];
@@ -70,11 +71,20 @@ std::vector<AreaItem> parse_items(ByteSpan payload) {
         // Slot zero in each category denotes empty equipment or no item.
         for (u32 id = 1; id < count; ++id) {
             const auto row = payload.subspan(start + stride * id, stride);
-            AreaItem item{};
+            Item item{};
             item.name = catalog_name(row.first(12));
             item.id = id;
             item.category = category;
             item.price = static_cast<i32>(word(row, stride - 2));
+            // The final two words in every GAME record are the FIRST.EMI help reference and price.
+            const auto reference = word(row, stride - 4);
+            if (reference < 0x4000u) throw std::runtime_error("invalid item help reference");
+            item.effect = reference - 0x4000u;
+            if (category >= std::to_underlying(ShopCategory::weapon) &&
+                category <= std::to_underlying(ShopCategory::accessory)) {
+                item.eligible = std::to_integer<u32>(row[12]);
+                item.slot = std::to_integer<u32>(row[14]);
+            }
             if (category == std::to_underlying(ShopCategory::weapon)) {
                 item.pwr = static_cast<i32>(word(row, 18));
                 item.agl = -std::to_integer<i32>(row[16]);
@@ -131,7 +141,90 @@ void lower_items(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
     }
 }
 
+std::vector<Ability> parse_spellbook(const DiscCueReader& disc, ByteSpan payload) {
+    const auto first = read_archive(disc, "bin/etc/first.emi");
+    const auto resources = content::retail::parse_resources(entry(first, content::retail::usa_addresses.resources));
+    const auto table = content::retail::parse_abilities(payload);
+    std::vector<Ability> abilities;
+    abilities.reserve(table.rows.size());
+    for (const auto& row : table.rows) {
+        const auto id = static_cast<u32>(abilities.size());
+        // The last word references the help text bank in FIRST.EMI. Slot zero is blank.
+        const u32 reference = word(row.reserved, 0);
+        if (reference < 0x4000u) throw std::runtime_error("invalid ability help reference");
+        abilities.push_back(
+            {catalog_name(row.name), id, row.cost, row.power, row.elements, row.type, row.flags, row.ability_flags,
+             reference == 0x4000u ? Str{} : catalog_description(resources.second, reference - 0x4000u)});
+    }
+    return abilities;
+}
+
+void lower_abilities(const DiscCueReader& disc, ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
+    const auto abilities = parse_spellbook(disc, payload);
+    counts.abilities = abilities.size();
+    for (const auto& ability : abilities) {
+        PrototypeRecord rec{};
+        rec.category = "ability";
+        rec.id = "ability_" + std::to_string(ability.id);
+        rec.strings["name"] = ability.name;
+        rec.strings["description"] = ability.description;
+        rec.numbers["index"] = ability.id;
+        rec.numbers["ap_cost"] = ability.cost;
+        rec.numbers["power"] = ability.power;
+        rec.numbers["elements"] = ability.elements;
+        rec.numbers["type"] = ability.type;
+        rec.numbers["flags"] = ability.flags;
+        rec.numbers["ability_flags"] = ability.ability_flags;
+        db.upsert(std::move(rec));
+    }
+}
+
+Loot enemy_loot(content::retail::EnemyItem item) {
+    const auto& sizes = usa_shops.category_sizes;
+    if (item.category >= sizes.size() || item.index >= sizes[item.category] || item.rate > 7)
+        throw std::runtime_error("invalid enemy item");
+    return {item.index, item.category, item.rate, item.flags};
+}
+
+void lower_enemy(const Enemy& unit, const Str& path, PrototypeDb& db, RetailTableCounts& counts) {
+    PrototypeRecord rec{};
+    rec.category = "enemy";
+    rec.id = "enemy_" + std::to_string(counts.enemies++);
+    rec.strings["area"] = path;
+    rec.strings["name"] = unit.name;
+    rec.flags["boss"] = unit.boss;
+    rec.numbers["special_id"] = unit.special_id;
+    rec.numbers["action_flags"] = unit.action_flags;
+    rec.numbers["pattern"] = unit.tactics.pattern;
+    rec.numbers["reactions"] = static_cast<f64>(unit.reactions.size());
+    rec.numbers["index"] = unit.id;
+    rec.numbers["level"] = unit.level;
+    rec.numbers["hp"] = unit.hp;
+    rec.numbers["ap"] = unit.ap;
+    rec.numbers["pwr"] = unit.pwr;
+    rec.numbers["def"] = unit.def;
+    rec.numbers["agl"] = unit.agl;
+    rec.numbers["intellect"] = unit.intellect;
+    rec.numbers["xp"] = unit.xp;
+    rec.numbers["zenny"] = unit.money;
+    rec.numbers["drop_item"] = unit.drop.id;
+    rec.numbers["drop_category"] = unit.drop.category;
+    rec.numbers["drop_rate"] = unit.drop.rate;
+    rec.numbers["steal_item"] = unit.steal.id;
+    rec.numbers["steal_category"] = unit.steal.category;
+    rec.numbers["steal_rate"] = unit.steal.rate;
+    for (usize i = 0; i < unit.skills.size(); ++i) {
+        if (unit.skills[i] >= counts.abilities) throw std::runtime_error("unknown enemy skill");
+        rec.numbers["skill_" + std::to_string(i)] = unit.skills[i];
+    }
+    for (usize i = 0; i < unit.resistances.size(); ++i)
+        rec.numbers["resistance_" + std::to_string(i)] = unit.resistances[i];
+    db.upsert(std::move(rec));
+}
+
 void lower_encounters(const DiscCueReader& disc, PrototypeDb& db, RetailTableCounts& counts) {
+    const auto battle_archive = read_archive(disc, "bin/battle/battle.emi");
+    const auto battle = entry(battle_archive, content::retail::usa_addresses.modules[0]);
     for (const auto& file : disc.list_files(".emi")) {
         if (!file.path.contains("/area")) continue;
         const auto archive = read_archive(disc, file.path);
@@ -147,27 +240,81 @@ void lower_encounters(const DiscCueReader& disc, PrototypeDb& db, RetailTableCou
             db.upsert(std::move(rec));
         }
         for (const auto& enemy : block.enemies) {
-            if (!enemy.hp) continue;
-            PrototypeRecord rec{};
-            rec.category = "enemy";
-            rec.id = "enemy_" + std::to_string(counts.enemies++);
-            rec.numbers["hp"] = enemy.hp;
-            rec.numbers["pwr"] = enemy.power;
-            rec.numbers["def"] = enemy.defense;
-            rec.numbers["xp"] = enemy.experience;
-            rec.numbers["zenny"] = enemy.zenny;
-            rec.strings["area"] = file.path;
-            db.upsert(std::move(rec));
+            if (enemy.hp) lower_enemy(decode_enemy(enemy, battle), file.path, db, counts);
         }
     }
 }
 
 } // namespace
 
-extern "C" bool engine_load_items(const char* source, std::vector<AreaItem>* items, Str* error) {
+Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle) {
+    // The enemy decision routine selects a random two-bit pair from the pattern byte.
+    const auto pattern = [&](u8 index) {
+        constexpr usize table = 0x800b51f8 - content::retail::usa_addresses.modules[0];
+        if (index >= 35 || table + index >= battle.size()) throw std::runtime_error("invalid enemy decision pattern");
+        return std::to_integer<u32>(battle[table + index]);
+    };
+    Enemy unit{};
+    unit.id = enemy.id;
+    unit.sprite_id = unit.id;
+    unit.name = catalog_name(std::as_bytes(std::span{enemy.name}));
+    unit.hp = enemy.hp;
+    unit.ap = enemy.ap;
+    unit.level = enemy.level;
+    unit.pwr = enemy.power;
+    unit.def = enemy.defense;
+    unit.agl = enemy.agility;
+    unit.intellect = enemy.intellect;
+    unit.xp = enemy.experience;
+    unit.money = enemy.zenny;
+    unit.drop = enemy_loot(enemy.drop);
+    unit.steal = enemy_loot(enemy.steal);
+    unit.resistances.assign_range(enemy.resistances);
+
+    // Every USA scripted opponent has a nonzero index at +0x84 and 0xffff at +0x16.
+    // Invulnerable event actors also use this layout but have no fight to resolve.
+    unit.special_id = enemy.unknown_81[3];
+    if (enemy.hp == std::numeric_limits<u16>::max()) return unit;
+    unit.boss = unit.special_id != 0 && enemy.unknown_15[1] == 255 && enemy.unknown_15[2] == 255;
+
+    unit.action_flags = enemy.target;
+    unit.tactics.pattern = pattern(enemy.choice_ai);
+    unit.tactics.skills.assign_range(enemy.initial_skills);
+    // Keep repeated move slots as weights for combat and unique first-use order for the catalog.
+    const auto add_skills = [&](const auto& ids) {
+        for (u8 id : ids) {
+            if (id != 0 && !std::ranges::contains(unit.skills, id)) unit.skills.push_back(id);
+        }
+    };
+    add_skills(enemy.initial_skills);
+    for (const auto& action : enemy.actions) {
+        // Unused action slots contain stale skill bytes.
+        if (action.condition == 99) continue;
+        auto& rule = unit.reactions.emplace_back();
+        rule.condition = action.condition;
+        rule.modifier = action.parameters[0];
+        rule.mask = action.parameters[1];
+        rule.value = action.parameters[2];
+        rule.pattern = pattern(action.parameters[3]);
+        rule.skills.assign_range(action.skills);
+        add_skills(action.skills);
+    }
+    return unit;
+}
+
+extern "C" bool engine_load_abilities(const char* source, std::vector<Ability>* out, Str* error) {
+    return load_catalog(source, out, error, [](const DiscCueReader& disc) {
+        const auto game = read_archive(disc, "bin/etc/game.emi");
+        return parse_spellbook(disc, entry(game, content::retail::usa_addresses.game));
+    });
+}
+
+extern "C" bool engine_load_items(const char* source, std::vector<Item>* items, Str* error) {
     return load_catalog(source, items, error, [](const DiscCueReader& disc) {
         const auto game = read_archive(disc, "bin/etc/game.emi");
-        return parse_items(entry(game, content::retail::usa_addresses.game));
+        auto result = parse_items(entry(game, content::retail::usa_addresses.game));
+        describe_items(disc, result);
+        return result;
     });
 }
 
@@ -178,50 +325,14 @@ Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCue
         const auto payload = entry(game, content::retail::usa_addresses.game);
         lower_items(payload, out_db, counts);
         lower_shops(payload, out_db, counts);
+        lower_abilities(disc, payload, out_db, counts);
         lower_encounters(disc, out_db, counts);
-        const auto table = content::retail::parse_abilities(payload);
-        for (usize i = 0; i < table.rows.size(); ++i) {
-            const auto& row = table.rows[i];
-            PrototypeRecord rec{};
-            rec.category = "ability";
-            rec.id = "ability_" + std::to_string(i);
-            rec.numbers["ap_cost"] = static_cast<f64>(row.cost);
-            rec.numbers["power"] = static_cast<f64>(row.power);
-            rec.numbers["elements"] = static_cast<f64>(row.elements);
-            rec.numbers["type"] = static_cast<f64>(row.type);
-            out_db.upsert(std::move(rec));
-            ++counts.abilities;
-        }
+        lower_party_catalog(disc, out_db);
+        counts.masters = out_db.count("master");
+        counts.dragon_genes = out_db.count("dragon_gene");
     } catch (const std::exception& err) {
         return std::unexpected(Str("retail tables: ") + err.what());
     }
-
-    // Canonical game identifiers used by script packs.
-    static constexpr std::array<StrView, 12> kRetailMasters = {
-        "bunyan", "mygas", "dlonzo", "yggdrasil", "fahl", "durandal",
-        "hachio", "bais",  "lang",   "giotto",    "deis", "ladon",
-    };
-    for (usize i = 0; i < kRetailMasters.size(); ++i) {
-        PrototypeRecord rec{};
-        rec.category = "master";
-        rec.id = Str(kRetailMasters[i]);
-        rec.numbers["index"] = static_cast<f64>(i);
-        out_db.upsert(std::move(rec));
-    }
-    counts.masters = kRetailMasters.size();
-
-    static constexpr std::array<StrView, 18> kRetailGenes = {
-        "flame", "frost",   "thunder", "shadow",   "radiance", "force",   "eldritch", "miracle",  "gross",
-        "thorn", "reverse", "mutant",  "defender", "trance",   "failure", "infinity", "question", "fusion",
-    };
-    for (usize i = 0; i < kRetailGenes.size(); ++i) {
-        PrototypeRecord rec{};
-        rec.category = "dragon_gene";
-        rec.id = Str(kRetailGenes[i]);
-        rec.numbers["index"] = static_cast<f64>(i);
-        out_db.upsert(std::move(rec));
-    }
-    counts.dragon_genes = kRetailGenes.size();
 
     return counts;
 }

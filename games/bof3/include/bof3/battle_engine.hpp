@@ -66,6 +66,8 @@ struct BattleUnit {
     StrId drop_item_id{};
     u32 drop_rate_pct = 25;
 
+    Str alias{};
+    [[nodiscard]] const Str& display() const { return alias.empty() ? name : alias; }
     [[nodiscard]] bool alive() const noexcept { return hp > 0; }
 };
 

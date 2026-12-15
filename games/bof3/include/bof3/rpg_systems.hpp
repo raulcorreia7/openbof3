@@ -5,12 +5,15 @@
 // Zero console/retail caps in code (all caps live in opt-in vanilla_caps.luau).
 
 #include <bof3/game_state.hpp>
+#include <engine/core/rng.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/world.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <array>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -81,6 +84,8 @@ struct CharacterProgression {
 };
 
 [[nodiscard]] i64 xp_required_for_level(u32 level, i64 base_xp_step = 100) noexcept;
+[[nodiscard]] i64 character_xp_for_level(const engine::sim::SimWorld& world, entt::entity actor, u32 level,
+                                         const engine::sim::PrototypeDb& prototypes);
 void full_restore_actor(ActorStats& stats, CharacterProgression* prog = nullptr) noexcept;
 
 // --- RW-27: Inventory & Dynamic RelationStore Equipment ---
@@ -212,7 +217,7 @@ void apprentice_to_master(engine::sim::SimWorld& world, entt::entity actor, entt
 // Grants XP, advances 0..N levels applying Master growth modifiers & awarding milestone skills.
 // Returns total levels gained.
 u32 grant_experience(engine::sim::SimWorld& world, entt::entity actor, i64 xp_gain, const GrowthProfile& growth,
-                     const MasterCatalog& masters);
+                     const MasterCatalog& masters, const engine::sim::PrototypeDb* prototypes = nullptr);
 
 // --- RW-30: Skill Ink Bank (Skill Ink & Inoculation) ---
 
@@ -241,6 +246,9 @@ struct DragonFormResult {
     f64 agl_mult = 1.0;
     std::vector<u64> granted_abilities;
     bool custom_mod_form = false;
+    f64 intel_mult = 1.0;
+    Str splice_id{};
+    std::optional<std::array<u8, 9>> affinity_ranks{};
 };
 
 struct GeneFusionContext {
@@ -249,7 +257,9 @@ struct GeneFusionContext {
 };
 
 [[nodiscard]] DragonFormResult fuse_dragon_genes(engine::sim::SimWorld& world,
-                                                 const engine::sim::PrototypeDb* prototypes, Span<const StrView> genes);
+                                                 const engine::sim::PrototypeDb* prototypes, Span<const StrView> genes,
+                                                 StrView companion = {}, StrView second = {},
+                                                 engine::core::Xoshiro256PlusPlus* rng = nullptr);
 
 // --- RW-33: Shops & Inns ---
 
@@ -261,6 +271,7 @@ enum class ShopMode : u8 {
 [[nodiscard]] bool shop_buy_item_checked(engine::sim::SimWorld& world, Inventory& inv, ShopStock& shop, ShopMode mode,
                                          u64 proto_id, i64 qty);
 [[nodiscard]] bool inn_rest(engine::sim::SimWorld& world, PartyRoster& roster, Inventory& inv, i64 price_per_member);
+[[nodiscard]] bool inn_rest_for_total(engine::sim::SimWorld& world, PartyRoster& roster, Inventory& inv, i64 cost);
 
 // --- RW-35: Versioned Uncapped SaveDiary ---
 

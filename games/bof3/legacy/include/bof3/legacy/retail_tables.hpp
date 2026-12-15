@@ -11,7 +11,13 @@
 
 #include <vector>
 
+namespace content::retail {
+struct Enemy;
+}
+
 namespace bof3::legacy {
+
+[[nodiscard]] Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle);
 
 struct RetailTableCounts {
     usize items = 0;
@@ -35,7 +41,7 @@ struct Ps1MemoryCardImport {
     std::vector<std::pair<u64, i64>> inventory_items;
 };
 
-// Load GAME and AREA tables from the supplied disc plus canonical master and gene identifiers.
+// Lower GAME, AREA, STATUS, AFLDKWA, SISYOU and BATTLE records from the supplied disc.
 [[nodiscard]] Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCueReader& disc,
                                                                                  engine::sim::PrototypeDb& out_db);
 

@@ -1,19 +1,27 @@
 #pragma once
 
-// Retail PS1 script/scenario lowerer (RW-10): translates retail disc script tables
-// and scenario bytecode strictly inside games/bof3/legacy/ into native bof3::ScenarioScript IR
-// and valid strict Luau source. ZERO retail opcodes exist in games/bof3/libbof3_game.so.
+// Decode USA field dialogue and extract the supported calls from scenario overlays.
+// Neither the host nor the game executes instructions from the disc.
 
 #include <bof3/scenario_dialogue_menus.hpp>
 #include <engine/core/types.hpp>
 
 #include <cstddef>
 
+namespace content::retail {
+struct EmiArchive;
+}
+
 namespace bof3::legacy {
 
 using namespace engine::types;
 using engine::core::Str;
 using engine::core::StrView;
+
+[[nodiscard]] std::vector<Str> decode_field_messages(const content::retail::EmiArchive& archive,
+                                                     std::vector<std::vector<Str>>* choices = nullptr);
+[[nodiscard]] Opt<usize> resolve_field_message(ByteSpan overlay, usize script_table_offset, u16 ref,
+                                               Span<const u16> set_conditions = {});
 
 struct LoweredRetailScript {
     Str script_id;
@@ -23,11 +31,11 @@ struct LoweredRetailScript {
     usize record_count = 0;
 };
 
-// Parses a retail ScriptTable payload (content::retail::parse_script) and lowers it to ScenarioScript IR + Luau.
+// Animation tables provide timing data, separate from the event overlays.
 [[nodiscard]] Expected<LoweredRetailScript, Str> lower_retail_script_table(StrView script_id,
                                                                            Span<const std::byte> bytes);
 
-// Lowers a retail scenario/event bytecode blob into native ScenarioScript IR + strict Luau source.
+// Extracts immediate local message calls in code order. Dynamic calls and branches are omitted.
 [[nodiscard]] LoweredRetailScript lower_retail_scenario_blob(StrView script_id, Span<const std::byte> bytes);
 
 } // namespace bof3::legacy

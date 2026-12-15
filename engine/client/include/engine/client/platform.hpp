@@ -26,8 +26,10 @@ enum InputKeyBits : u32 {
     InputKeyConfirm = sim::HostInputConfirm,
     InputKeyCancel = sim::HostInputCancel,
     InputKeyMenu = sim::HostInputMenu,
-    InputKeyShop = sim::HostInputShop,
-    InputKeyBattle = sim::HostInputBattle,
+    InputKeyAction = sim::HostInputAction,
+    InputKeyLeader = sim::HostInputLeader,
+    InputKeyAuxWest = sim::HostInputAuxWest,
+    InputKeyAuxNorth = sim::HostInputAuxNorth,
     InputKeySave = sim::HostInputSave,
     InputKeyLoad = sim::HostInputLoad,
     InputKeyRewind = sim::HostInputRewind,
@@ -37,6 +39,8 @@ enum InputKeyBits : u32 {
     InputKeyReloadGame = 1u << 15u,
     InputKeyShare = 1u << 16u,
     InputKeyEscape = 1u << 7u,
+    InputKeyLeftTrigger = 1u << 20u,
+    InputKeyRightTrigger = 1u << 21u,
 };
 
 [[nodiscard]] bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);

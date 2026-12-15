@@ -1,9 +1,17 @@
+add_subdirectory(compat)
+
 add_library(bof3_slice STATIC
 	src/game_state.cpp
 	src/activities.cpp
-	src/combat.cpp
-	src/diary.cpp
-	src/exploration.cpp
+	src/activity_games.cpp
+	src/party_catalog.cpp
+	src/ui_assets.cpp
+	src/world_map.cpp
+	src/scenario.cpp
+	src/battle.cpp
+	src/save_diary.cpp
+	src/name_entry.cpp
+	src/field.cpp
 	src/mod_menu.cpp
 	src/rpg_systems.cpp
 	src/field_worldmap.cpp
@@ -18,6 +26,12 @@ target_sources(bof3_slice PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/bof3/battle_animation.hpp
+		include/bof3/content.hpp
+		include/bof3/world_map_content.hpp
+		include/bof3/field_story.hpp
+		include/bof3/map_geometry.hpp
+		include/bof3/scenario_content.hpp
 		include/bof3/game_state.hpp
 		include/bof3/rpg_systems.hpp
 		include/bof3/field_worldmap.hpp
@@ -31,6 +45,7 @@ target_link_libraries(bof3_slice
 		openbof3::sdk_api
 		openbof3::sdk_pack
 	PRIVATE
+		bof3::compat
 		foundation::host
 		tomlplusplus::tomlplusplus
 		openbof3::warnings
@@ -38,8 +53,11 @@ target_link_libraries(bof3_slice
 
 # Zero-legacy game module: MUST link ZERO sdk_content_retail and ZERO libbof3_legacy.so!
 add_library(bof3_game SHARED
-	src/bof3_game.cpp
+	src/game.cpp
 	src/adventure.cpp
+	src/audio.cpp
+	src/menu.cpp
+	src/presentation.cpp
 )
 target_compile_features(bof3_game PRIVATE cxx_std_23)
 target_link_libraries(bof3_game PRIVATE bof3::slice openbof3::sdk_api foundation::host openbof3::warnings)
@@ -72,6 +90,7 @@ if(BUILD_TESTING)
 	target_compile_definitions(bof3_parity_tests PRIVATE
 		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
+	add_doctest_source(bof3_parity_tests bof3_name_entry tests/name_entry_test.cpp)
 	add_doctest_source(bof3_parity_tests bof3_diary tests/diary_test.cpp)
 	foreach(name IN ITEMS rpg_systems field_worldmap scenario_dialogue_menus battle_minigames_campaign enhanced)
 		add_doctest_source(bof3_parity_tests bof3_${name}_parity tests/${name}_parity_test.cpp)

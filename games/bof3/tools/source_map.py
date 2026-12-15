@@ -1,0 +1,697 @@
+"""Index selected metadata from the pinned Enhanced C source without a checkout."""
+
+import argparse
+import ast
+import bisect
+import io
+import json
+import operator
+import re
+import sqlite3
+import subprocess
+import tempfile
+from collections import defaultdict
+from contextlib import closing
+from pathlib import Path
+
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[3]
+REVISION = (ROOT / "games/bof3/compat/revision.txt").read_text().strip()
+OUTPUT = ROOT / "build/linux-sdl-gpu/reference/source-map.sqlite"
+SCENE = "emi/scenario/scena00/00"
+GAME = "emi/etc/game/00"
+EXE = "exe/slus_004_22"
+# Each row describes only the behavior supported by the referenced test.
+PORTS = [
+    (
+        SCENE,
+        "Scene_TestStepTrigger",
+        "compat/include/bof3/compat/mine.hpp",
+        "compat/mine_test.cpp",
+        "Mine movement triggers, optional native comparison",
+    ),
+    (
+        SCENE,
+        "Scene_RunCageEscape",
+        "src/scenario.cpp",
+        "tests/dauna.py",
+        "Cage input and timer progression",
+    ),
+    (
+        GAME,
+        "g_GameShopStock",
+        "legacy/src/shop_catalog.cpp",
+        "legacy/tests/retail_tables_parity_test.cpp",
+        "Shop catalog import",
+    ),
+    (
+        EXE,
+        "g_AreaMapBundle",
+        "legacy/src/field_catalog.cpp",
+        "legacy/tests/areas_enumerating_parity_test.cpp",
+        "Terrain import",
+    ),
+]
+
+
+def record_ports(image, implementation, test, behaviors):
+    for name, scope in behaviors.items():
+        PORTS.append((image, name, implementation, test, scope))
+
+
+WOODS = "emi/scenario/scena01/00"
+SPELLS = "emi/battle/battle/15"
+RPG_TEST = "tests/rpg_systems_parity_test.cpp"
+DAMAGE_TEST = "tests/battle_minigames_campaign_parity_test.cpp"
+FIELD_TEST = "legacy/tests/areas_enumerating_parity_test.cpp"
+
+record_ports(
+    WOODS,
+    "src/party_catalog.cpp",
+    "tests/dauna.py",
+    {
+        "Scene_InitOpeningParty": "Replace Whelp with Ryu in pajamas",
+    },
+)
+record_ports(
+    WOODS,
+    "src/scenario.cpp",
+    "tests/dauna.py",
+    {
+        "Scene_RunWoodsArrival": "Arrival and transition into the house",
+        "Scene_RunWakingCabin": "Dialogue barriers and release to the field",
+    },
+)
+record_ports(
+    GAME,
+    "legacy/src/field_actors.cpp",
+    FIELD_TEST,
+    {
+        "Area_RunSetupRecords": "Spawn stream record lengths and conditional branches",
+        "g_SceneObjects": "Thirteen gene callbacks bound by slot and field guard",
+    },
+)
+record_ports(
+    EXE,
+    "src/field.cpp",
+    "tests/field_worldmap_parity_test.cpp",
+    {
+        "Game_IsLeaderEqual": "PL character ID, independent of portrait order and aliases",
+    },
+)
+record_ports(
+    EXE,
+    "src/party_catalog.cpp",
+    "tests/gene.py",
+    {
+        "Game_IsGeneFound": "Discovery guard reconstructed from learned genes",
+    },
+)
+record_ports(
+    GAME,
+    "src/adventure.cpp",
+    "tests/gene.py",
+    {
+        "Scene_RunGeneFound": "Trance grant and dialogue, nominal cue duration, diary reload",
+    },
+)
+record_ports(
+    EXE,
+    "src/audio.cpp",
+    "tests/gene.py",
+    {
+        "SND_XAStartStream": "Discovery cue 9",
+    },
+)
+record_ports(
+    GAME,
+    "src/rpg_systems.cpp",
+    RPG_TEST,
+    {
+        "Char_ApplyLevelUps": "Preserve current HP and AP when raising capacity",
+    },
+)
+record_ports(
+    SPELLS,
+    "src/rpg_systems.cpp",
+    RPG_TEST,
+    {
+        "Battle_PickFormation": "Fusion party and modifier predicates",
+        "Battle_PickGeneFormRow": "Menu order and Fusion redirect",
+        "Battle_RebuildFormAffinities": "Elemental cancellation",
+        "Battle_BuildGeneActionList": "Ordered dragon abilities",
+        "Battle_AppendComboIds": "Combo insertion",
+    },
+)
+record_ports(
+    "emi/battle/battle/03",
+    "src/battle_engine.cpp",
+    DAMAGE_TEST,
+    {
+        "Battle_RollBaseDamage": "Physical damage roll",
+        "Battle_CalcPartyDefense": "Party defense term",
+        "Battle_ScaleDamage": "Physical scaling",
+    },
+)
+record_ports(
+    SPELLS,
+    "src/battle_engine.cpp",
+    DAMAGE_TEST,
+    {
+        "Battle_RollActionDamage": "Spell damage roll",
+        "Battle_RollHPDamage": "HP-relative effect divisors",
+    },
+)
+record_ports(
+    "emi/world00/area030/04",
+    "src/activities.cpp",
+    RPG_TEST,
+    {
+        "Fishing_LureConsume": "Remove one lure when the line breaks, with keep-lure override",
+        "Fishing_CatchScore": "Length ratio in tenths",
+        "Fishing_TotalScore": "16-bit score sum",
+        "Fishing_DrawRank": "Rank thresholds",
+    },
+)
+record_ports(
+    "emi/etc/commu00/00",
+    "src/activity_games.cpp",
+    RPG_TEST,
+    {
+        "Fairy_UpdateFoodStock": "Food consumption per active fairy",
+    },
+)
+record_ports(
+    "emi/etc/shisu/00",
+    "src/activity_games.cpp",
+    RPG_TEST,
+    {
+        "Shisu_GetToppingSize": "Mackerel record to topping size",
+    },
+)
+record_ports(
+    "emi/etc/shisu/00",
+    "src/minigames_presentation.cpp",
+    RPG_TEST,
+    {
+        "Shisu_ScoreDish": "Seed, vinegar and kneading score terms",
+    },
+)
+
+record_ports(
+    "emi/etc/shop/00",
+    "compat/include/bof3/compat/shop.hpp",
+    "compat/shop_test.cpp",
+    {
+        "Shop_GetSellPrice": "Standard resale and antique item range",
+        "Shop_ApplyPercent": "Integer purchase price at 70, 80 and 100 percent",
+    },
+)
+record_ports(
+    "emi/etc/shop/00",
+    "src/activities.cpp",
+    RPG_TEST,
+    {
+        "Shop_PickPricePercent": "Active party Coupons and Flier priority at shops 6 and 7",
+    },
+)
+
+record_ports(
+    EXE,
+    "legacy/src/boot.cpp",
+    "legacy/tests/media_overlays_parity_test.cpp",
+    {
+        "g_LogoExePath": "Read the ISO path from the boot executable text segment",
+        "SYS_LoadExe": "Use the PS-X EXE load address and declared text size for file mapping",
+        "SYS_StartLogo": "Follow the logo executable path and resolve its stream sector",
+    },
+)
+record_ports(
+    "exe/logo",
+    "legacy/src/boot.cpp",
+    "tests/client_playthrough.py",
+    {
+        "Logo_Main": "Start skips the opening, other face buttons leave it running",
+        "Logo_DrawFrame": "Return to the title after displaying frame 220",
+    },
+)
+
+SCHEMA = """
+CREATE TABLE metadata(revision TEXT, parser TEXT);
+CREATE TABLE images(image TEXT PRIMARY KEY, sha1 TEXT);
+CREATE TABLE symbols(image TEXT, name TEXT, address INTEGER, type TEXT, size INTEGER,
+                     PRIMARY KEY(image,name)) WITHOUT ROWID;
+CREATE TABLE definitions(id INTEGER PRIMARY KEY, image TEXT, name TEXT, kind TEXT,
+                         path TEXT, line INTEGER, address INTEGER, matched INTEGER);
+CREATE TABLE edges(caller INTEGER, kind TEXT, name TEXT, target INTEGER, line INTEGER, slot INTEGER);
+CREATE TABLE constants(owner INTEGER, slot INTEGER, value INTEGER, line INTEGER);
+CREATE TABLE ids(name TEXT, value INTEGER, path TEXT, line INTEGER);
+CREATE TABLE ports(image TEXT, name TEXT, implementation TEXT, test TEXT, scope TEXT);
+CREATE VIEW links AS
+ SELECT a.image, a.name AS caller, e.kind, e.slot, e.name AS target,
+        b.image AS target_image, a.path, e.line, b.address AS target_address
+ FROM edges e JOIN definitions a ON a.id=e.caller LEFT JOIN definitions b ON b.id=e.target;
+"""
+RULES = """
+id: function
+language: C
+rule: {kind: function_definition}
+---
+id: global
+language: C
+rule:
+  kind: init_declarator
+  not:
+    inside: {kind: function_definition, stopBy: end}
+---
+id: lookup
+language: C
+rule: {kind: subscript_expression}
+---
+id: enum
+language: C
+rule: {kind: enumerator_list}
+---
+id: call
+language: C
+rule: {kind: call_expression}
+"""
+
+
+def snapshot(repo):
+    git = ["git", "--no-replace-objects", "--no-lazy-fetch", "-C", str(repo)]
+    paths = subprocess.check_output(
+        [*git, "ls-tree", "-r", "--name-only", REVISION, "config", "include", "src"],
+        text=True,
+    ).splitlines()
+    paths = [
+        p
+        for p in paths
+        if p.endswith((".h", ".c", "/splat.yaml"))
+        or p.startswith("config/symbols/")
+        and p.endswith(".toml")
+    ]
+    requests = "".join(f"{REVISION}:{p}\n" for p in paths).encode()
+    data = io.BytesIO(
+        subprocess.check_output([*git, "cat-file", "--batch"], input=requests)
+    )
+    files = {}
+    for path in paths:
+        _, kind, size = data.readline().split()
+        if kind != b"blob":
+            raise ValueError(path)
+        files[path] = data.read(int(size)).decode("utf-8", errors="replace")
+        if data.read(1) != b"\n":
+            raise ValueError(path)
+    return files
+
+
+def catalog(db, files):
+    owners = {}
+    addresses = {}
+    imports = {}
+    for path, text in files.items():
+        if path.endswith("/splat.yaml"):
+            image = path[7 : -len("/splat.yaml")]
+            digest = re.search(r"(?m)^sha1:\s*([0-9a-f]{40})", text)
+            db.execute(
+                "INSERT INTO images VALUES (?,?)",
+                (image, digest[1] if digest else None),
+            )
+            imports[image] = re.findall(r"(?m)^\s*- ((?:exe|emi)/[\w/]+)\s*$", text)
+            if image.startswith("emi/"):
+                owners["/".join(image.split("/")[-2:])] = image
+            for source in re.findall(
+                r"(?m)^\s*- \[\w+,\s*[\w.]+,\s*(engine/[\w/]+)", text
+            ):
+                owners[f"src/{source}.c"] = image
+        if path.startswith("config/symbols/"):
+            for image, entries in tomllib.loads(text).items():
+                for name, row in entries.items():
+                    addresses[image, name] = row["addr"]
+                    db.execute(
+                        "INSERT INTO symbols VALUES (?,?,?,?,?)",
+                        (image, name, row["addr"], row.get("type"), row.get("size")),
+                    )
+    return owners, addresses, imports
+
+
+def owner(path, owners):
+    if path.startswith("src/logo/"):
+        return "exe/logo"
+    if path.startswith("src/engine/slus/"):
+        return EXE
+    if path.startswith("src/engine/game/00/"):
+        return GAME
+    return owners.get(path) or owners.get("/".join(path.split("/")[-3:-1]))
+
+
+def placements(files, owners):
+    result = defaultdict(set)
+    for path, text in files.items():
+        image = owner(path, owners)
+        if not image or not path.endswith(".c") or path.endswith(".inc.c"):
+            continue
+        result[path].add(image)
+        for ref in re.findall(r'(?m)^#include\s+"([^"]+\.inc\.c)"', text):
+            result["src/" + ref].add(image)
+    return result
+
+
+def syntax(files):
+    # Batch whole files in memory. Attribute each node by its first line and
+    # reject parser recovery ranges extending into another translation unit.
+    starts, paths, parts = [], [], []
+    line = 0
+    for path, text in files.items():
+        if not path.endswith((".c", ".h")):
+            continue
+        starts.append(line)
+        paths.append(path)
+        parts.append(text + "\n\n")
+        line += text.count("\n") + 2
+        if line >= 5500:
+            yield from scan(starts, paths, parts)
+            starts, paths, parts = [], [], []
+            line = 0
+    if paths:
+        yield from scan(starts, paths, parts)
+
+
+def scan(starts, paths, parts):
+    output = subprocess.check_output(
+        ["ast-grep", "scan", "--stdin", "--inline-rules", RULES, "--json=stream"],
+        input="".join(parts).encode(),
+    )
+    for item in sorted(
+        map(json.loads, output.splitlines()),
+        key=lambda row: row["range"]["byteOffset"]["start"],
+    ):
+        begin = item["range"]["start"]["line"]
+        end = item["range"]["end"]["line"]
+        i = bisect.bisect_right(starts, begin) - 1
+        if i + 1 == len(starts) or end < starts[i + 1]:
+            yield (
+                paths[i],
+                begin - starts[i] + 1,
+                end - starts[i] + 1,
+                item["ruleId"],
+                item["text"],
+                item["range"]["start"]["column"],
+                item["range"]["end"]["column"],
+            )
+
+
+def entries(text):
+    """Split top-level initializer fields, preserving zero-based slot and line."""
+    depth = start = line = slot = 0
+    text = re.sub(
+        r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+        lambda m: " " + "\n" * m[0].count("\n"),
+        text,
+        flags=re.DOTALL,
+    )
+    for token in re.finditer(r"[][(){},]", text + ","):
+        if token[0] != ",":
+            depth += 1 if token[0] in "[({" else -1
+        elif depth == 0:
+            field = text[start : token.start()]
+            value = field.strip()
+            if value:
+                yield (
+                    slot,
+                    line + field[: len(field) - len(field.lstrip())].count("\n"),
+                    value,
+                )
+            start = token.end()
+            line += field.count("\n")
+            slot += 1
+
+
+OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.BitOr: operator.or_,
+    ast.BitAnd: operator.and_,
+    ast.LShift: operator.lshift,
+}
+
+
+def enum_value(expr, known):
+    # Never execute source expressions. Keep unsupported C arithmetic unknown.
+    def read(node):
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            return node.value
+        if isinstance(node, ast.Name):
+            return known[node.id]
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -read(node.operand)
+        if isinstance(node, ast.BinOp):
+            right = read(node.right)
+            if isinstance(node.op, ast.LShift) and not 0 <= right <= 31:
+                raise ValueError
+            return OPS[type(node.op)](read(node.left), right)
+        raise ValueError
+
+    expr = re.sub(r"\b(0x[\da-f]+|\d+)[ul]+\b", r"\1", expr, flags=re.IGNORECASE)
+    try:
+        value = read(ast.parse(expr, mode="eval").body)
+        if -(2**31) <= value < 2**32:
+            return value
+    except (ValueError, KeyError, SyntaxError):
+        return None
+
+
+def enums(db, path, line, text):
+    known = {}
+    value = 0
+    for _, offset, field in entries(text[1:-1]):
+        name, sep, expr = field.partition("=")
+        name = name.strip()
+        if not name.isidentifier():
+            value = None
+            continue
+        if sep:
+            value = enum_value(expr.strip(), known)
+        db.execute(
+            "INSERT INTO ids VALUES (?,?,?,?)", (name, value, path, line + offset)
+        )
+        if value is not None:
+            known[name] = value
+            value += 1
+
+
+def definition(kind, text):
+    if kind == "function":
+        match = re.search(r"(\w+)\s*\(", text.partition("{")[0])
+    else:
+        match = re.match(r"\**\s*(\w+)\s*(?:\[[^\]]*\]\s*)*=", text)
+    return match[1] if match else None
+
+
+def index(db, files):
+    db.executescript(SCHEMA)
+    parser = subprocess.check_output(["ast-grep", "--version"], text=True).strip()
+    db.execute("INSERT INTO metadata VALUES (?,?)", (REVISION, parser))
+    owners, symbols, imports = catalog(db, files)
+    symbol_owners = defaultdict(list)
+    for image, name in symbols:
+        symbol_owners[name].append(image)
+    definitions = defaultdict(list)
+    calls = defaultdict(list)
+    names = defaultdict(list)
+    images = placements(files, owners)
+    parsed = set()
+
+    def nodes():
+        for row in syntax(files):
+            if row[3] == "function":
+                parsed.add(row[:2])
+            yield row
+        # A conditional with alternative opening braces can confuse Tree-sitter.
+        # Recover only a top-level MATCH signature and its unindented terminator.
+        for path, source in files.items():
+            if not path.endswith(".c"):
+                continue
+            for decl in re.finditer(r"(?m)^MATCH\s+[^\n;{]+\([^\n;]*\)\s*\{", source):
+                line = source.count("\n", 0, decl.start()) + 1
+                if (path, line) in parsed:
+                    continue
+                stop = source.find("\n}", decl.end())
+                if stop != -1:
+                    text = source[decl.start() : stop + 2]
+                    yield path, line, line + text.count("\n"), "function", text, 0, 1
+
+    for path, line, end, kind, text, col, last in nodes():
+        if kind == "enum":
+            enums(db, path, line, text)
+        elif kind in ("call", "lookup"):
+            calls[path].append((line, col, kind, text))
+        elif name := definition(kind, text):
+            known = symbol_owners.get(name, [])
+            images_here = sorted(images[path]) or (known if len(known) == 1 else [None])
+            for image in images_here:
+                address = symbols.get((image, name))
+                if address is None:
+                    lines = files[path].splitlines()
+                    hint = (
+                        re.search(
+                            r"(?:func|D)_([\dA-Fa-f]{8})\s*\*/\s*$", lines[line - 2]
+                        )
+                        if line > 1
+                        else None
+                    )
+                    if hint:
+                        address = int(hint[1], 16)
+                    elif re.fullmatch(r"(?:func|D)_[\dA-Fa-f]{8}", name):
+                        address = int(name.split("_")[1], 16)
+                matched = int(
+                    kind == "function"
+                    and bool(re.search(r"\bMATCH\b", text.partition("{")[0]))
+                )
+                key = db.execute(
+                    "INSERT INTO definitions VALUES(NULL,?,?,?,?,?,?,?)",
+                    (image, name, kind, path, line, address, matched),
+                ).lastrowid
+                names[name].append((image, path, key))
+                definitions[path].append((line, end, key, image, kind, text, col, last))
+    link(db, definitions, calls, names, symbols, imports)
+    # This X-macro binds resident and area functions in one table. Store
+    # virtual addresses. Resolving by address alone would mix overlays.
+    scene_objects = names.get("g_SceneObjects", [])
+    for image, path, key in scene_objects:
+        if image != GAME:
+            continue
+        block = files[path].split("#define SCENE_HANDLERS(SCENE_HANDLER)", 1)[1]
+        block = block.split("DECLARE_SCENE_HANDLERS", 1)[0]
+        callbacks = list(re.finditer(r"SCENE_HANDLER\(func_([0-9A-Fa-f]{8})\)", block))
+        if len(callbacks) != 66:
+            raise ValueError("Unexpected g_SceneObjects shape")
+        start = (
+            files[path].count("\n", 0, files[path].index("#define SCENE_HANDLERS(")) + 1
+        )
+        for slot, match in enumerate(callbacks):
+            db.execute(
+                "INSERT INTO constants VALUES(?,?,?,?)",
+                (
+                    key,
+                    slot,
+                    int(match[1], 16),
+                    start + block.count("\n", 0, match.start()),
+                ),
+            )
+
+    db.executescript("""
+    CREATE INDEX by_owner ON constants(owner,slot);
+    CREATE INDEX by_name ON definitions(name);
+    CREATE INDEX by_address ON definitions(address);
+    CREATE INDEX by_target ON edges(target);
+    CREATE INDEX by_caller ON edges(caller);
+    CREATE INDEX by_enum ON ids(name);
+    CREATE INDEX by_slot ON edges(name);
+    CREATE INDEX by_symbol ON symbols(name);
+    """)
+
+
+def link(db, definitions, calls, names, symbols, imports):
+    for path, rows in definitions.items():
+        sites = sorted(calls[path])
+        for line, end, key, image, kind, text, col, last in rows:
+
+            def add(name, role, where, slot=None, *, path=path, image=image, key=key):
+                candidates = names.get(name, [])
+                if not candidates:
+                    return
+                same_file = [r for r in candidates if r[1] == path and r[0] == image]
+                same_image = [r for r in candidates if image and r[0] == image]
+                resident = [r for r in candidates if r[0] in (GAME, EXE)]
+                address = symbols.get((image, name))
+                aliases = [
+                    r
+                    for r in candidates
+                    if address and symbols.get((r[0], name)) == address
+                ]
+                explicit = [r for r in candidates if r[0] in imports.get(image, [])]
+                found = same_file or same_image or aliases or resident or explicit
+                target = found[0][2] if len(found) == 1 else None
+                db.execute(
+                    "INSERT INTO edges VALUES(?,?,?,?,?,?)",
+                    (key, role, name, target, where, slot),
+                )
+
+            if kind == "global":
+                value = text.partition("=")[2].strip()
+                if not value.startswith("{"):
+                    continue
+                for slot, offset, field in entries(value[1:-1]):
+                    if field.startswith("["):
+                        break
+                    ref = re.fullmatch(r"(?:\(\w+\*?\)\s*)?&?(\w+)", field)
+                    if ref and ref[1] in names:
+                        add(ref[1], "slot", line + offset, slot)
+                    elif re.fullmatch(
+                        r"-?(?:0[xX][0-9a-fA-F]+|0|[1-9]\d*)[uUlL]*", field
+                    ):
+                        number = int(field.rstrip("uUlL"), 0)
+                        if -(2**31) <= number < 2**32:
+                            db.execute(
+                                "INSERT INTO constants VALUES(?,?,?,?)",
+                                (key, slot, number, line + offset),
+                            )
+                continue
+            start = bisect.bisect_left(sites, (line, col))
+            for i in range(start, len(sites)):
+                where, column, role, expr = sites[i]
+                if (where, column) >= (end, last):
+                    break
+                direct = re.match(r"(\w+)\s*\(", expr)
+                indexed = re.match(r"(\w+)\s*\[", expr)
+                dispatch = re.match(r"SYS_DISPATCH\w*\s*\(\s*(\w+)", expr)
+                if role == "lookup":
+                    if indexed:
+                        add(indexed[1], "lookup", where)
+                elif dispatch or indexed:
+                    add((dispatch or indexed)[1], "dispatch", where)
+                elif direct:
+                    add(direct[1], "call", where)
+
+
+def build(repo, output):
+    files = snapshot(repo)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        path = Path(temp) / "map.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            index(db, files)
+            for image, name, impl, test, scope in PORTS:
+                if not db.execute(
+                    "SELECT 1 FROM symbols WHERE image=? AND name=?", (image, name)
+                ).fetchone():
+                    raise ValueError(name)
+                for file in (impl, test):
+                    if not (ROOT / "games/bof3" / file).is_file():
+                        raise FileNotFoundError(file)
+                db.execute(
+                    "INSERT INTO ports VALUES(?,?,?,?,?)",
+                    (image, name, impl, test, scope),
+                )
+            db.commit()
+            for table in (
+                "images",
+                "symbols",
+                "definitions",
+                "edges",
+                "constants",
+                "ids",
+                "ports",
+            ):
+                print(table, db.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+        path.replace(output)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("decomp", type=Path)
+    args = cli.parse_args()
+    build(args.decomp, OUTPUT)

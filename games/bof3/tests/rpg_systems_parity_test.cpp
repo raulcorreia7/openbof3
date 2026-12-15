@@ -9,6 +9,8 @@
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <numbers>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -25,6 +27,100 @@ Str read_file_str(const std::filesystem::path& path) {
     std::ostringstream ss;
     ss << in.rdbuf();
     return ss.str();
+}
+
+TEST_CASE("Char_ApplyLevelUps crosses the Purify threshold without refreshing current HP or AP") {
+    SimWorld world;
+    register_rpg_pipelines(world);
+    PrototypeDb db;
+    db.upsert({"character", "ryu", {{"growth_levels", 99}}, {{"name", "Ryu"}}, {}});
+    db.upsert({"growth",
+               "ryu_4",
+               {{"exp", 60}, {"hp", 4}, {"ap", 3}, {"pwr", 1}, {"def", 1}, {"agl", 0}, {"intel", 3}, {"skill_0", 75}},
+               {},
+               {}});
+    auto& registry = world.registry();
+    const auto actor = registry.create();
+    registry.emplace<MemberName>(actor, "Ryu");
+    auto& stats = registry.emplace<ActorStats>(actor, ActorStats{9, 25, 2, 8, 10, 12, 11, 18, 3, {}});
+    registry.emplace<CharacterProgression>(actor).exp = 58;
+    auto& book = registry.emplace<AbilityBook>(actor);
+    learn_ability(book, 70);
+    CHECK(grant_experience(world, actor, 1, {}, {}, &db) == 0);
+    CHECK_FALSE(has_ability(book, 75));
+    REQUIRE(grant_experience(world, actor, 1, {}, {}, &db) == 1);
+    CHECK(stats.level == 4);
+    CHECK(stats.max_hp == 29);
+    CHECK(stats.max_ap == 11);
+    CHECK(stats.hp == 9);
+    CHECK(stats.ap == 2);
+    CHECK(stats.pwr == 11);
+    CHECK(stats.def == 13);
+    CHECK(stats.agl == 11);
+    CHECK(stats.intel == 21);
+    CHECK(book.learned_ids == std::vector<u64>{70, 75});
+}
+
+TEST_CASE("Battle_RebuildFormAffinities resolves form, stats, ranks and ordered combos") {
+    SimWorld world;
+    register_rpg_pipelines(world);
+    PrototypeDb db;
+    db.upsert({"dragon_splice", "whelp", {{"hp_mult", 1.2}, {"skill_0", 120}, {"skill_1", 8}}, {}, {}});
+    db.upsert({"dragon_splice",
+               "dragon",
+               {{"hp_mult", 1.8}, {"pwr_mult", 1.5}, {"intel_mult", 1.0}, {"skill_0", 121}, {"skill_1", 13}},
+               {},
+               {}});
+    db.upsert({"dragon_gene", "flame", {{"index", 0}, {"skill_0", 122}, {"skill_1", 133}}, {}, {{"base", true}}});
+    db.upsert({"dragon_gene", "frost", {{"index", 1}, {"skill_0", 123}, {"skill_1", 134}}, {}, {{"base", true}}});
+    db.upsert({"dragon_gene", "eldritch", {{"index", 7}}, {}, {{"base", true}}});
+    db.upsert({"dragon_gene", "thorn", {{"index", 10}}, {}, {{"base", true}}});
+    db.upsert({"dragon_gene", "reverse", {{"index", 11}}, {}, {{"base", true}}});
+    const auto reversed = fuse_dragon_genes(world, &db, std::to_array<StrView>({"reverse", "flame"}));
+    CHECK(reversed.form_id == "frost_whelp");
+    CHECK(reversed.granted_abilities == std::vector<u64>{120, 8, 123, 134, 217});
+    REQUIRE(reversed.affinity_ranks);
+    CHECK(reversed.affinity_ranks->at(0) == 1);
+    CHECK(reversed.affinity_ranks->at(1) == 6);
+    const auto neutral = fuse_dragon_genes(world, &db, std::to_array<StrView>({"flame", "frost"}));
+    CHECK(neutral.form_id == "dragon");
+    CHECK(neutral.granted_abilities == std::vector<u64>{121, 13, 217});
+    const auto magic = fuse_dragon_genes(world, &db, std::to_array<StrView>({"thorn", "eldritch", "flame"}));
+    CHECK(magic.pwr_mult == doctest::Approx(1.0));
+    CHECK(magic.intel_mult == doctest::Approx(1.6));
+    CHECK(magic.granted_abilities == std::vector<u64>{121, 13, 122, 133, 93, 115, 72, 73, 217});
+    REQUIRE(magic.affinity_ranks);
+    CHECK(magic.affinity_ranks->at(0) == 7);
+    CHECK(magic.affinity_ranks->at(1) == 0);
+}
+
+TEST_CASE("Battle_PickFormation requires two living allies and the specific hybrid modifier") {
+    SimWorld world;
+    register_rpg_pipelines(world);
+    PrototypeDb db;
+    for (usize i = 0; i < 10; ++i) db.upsert({"dragon_splice", "hybrid_" + std::to_string(i), {}, {}, {}});
+    db.upsert({"dragon_splice", "whelp", {}, {}, {}});
+    db.upsert({"dragon_splice", "warrior", {}, {}, {}});
+    db.upsert({"dragon_gene", "force", {{"index", 5}}, {}, {{"base", true}}});
+    db.upsert({"dragon_gene", "shadow", {{"index", 3}}, {}, {{"base", true}}});
+    db.upsert({"dragon_splice", "myrmidon", {{"index", 12}}, {{"gene_0", "force"}, {"gene_1", "trance"}}, {}});
+    const auto form = [&](StrView first, StrView second, StrView modifier) {
+        return fuse_dragon_genes(world, &db, std::to_array<StrView>({"fusion", modifier}), first, second).splice_id;
+    };
+    CHECK(form("Nina", "", "eldritch") == "whelp");
+    CHECK(form("Garr", "Nina", "flame") == "hybrid_0");
+    CHECK(form("Nina", "Peco", "eldritch") == "hybrid_1");
+    CHECK(form("Garr", "Peco", "shadow") == "hybrid_3");
+    CHECK(form("Peco", "Rei", "force") == "hybrid_2");
+    CHECK(form("Rei", "Garr", "force") == "warrior");
+    const auto mixed = std::to_array<StrView>({"force", "trance", "fusion"});
+    CHECK(fuse_dragon_genes(world, &db, mixed, "Rei", "Garr").splice_id == "myrmidon");
+    CHECK(fuse_dragon_genes(world, &db, mixed, "Nina", "Rei").splice_id == "hybrid_7");
+    CHECK(form("Momo", "Garr", "shadow") == "whelp");
+    CHECK(form("Momo", "Rei", "force") == "hybrid_7");
+    CHECK(form("Rei", "Nina", "question") == "hybrid_6");
+    CHECK(form("Momo", "Nina", "question") == "hybrid_9");
+    CHECK(form("Peco", "Momo", "shadow") == "hybrid_8");
 }
 
 TEST_CASE("rpg_systems_parity_test: test_vanilla_caps_rpg_parity") {
@@ -313,6 +409,179 @@ TEST_CASE("Activity controls commit drafts explicitly and run transactions again
         CHECK(game.inventory.zenny == 80);
         CHECK(stats.hp == stats.max_hp);
     }
+    SUBCASE("Field inns charge the posted rate once for the entire party") {
+        const auto second = registry.create();
+        auto& reserve = registry.emplace<ActorStats>(second);
+        game.roster.reserve.push_back(second);
+        stats.hp = 5;
+        reserve.hp = 8;
+        panel.open(game, Activity::Inn, 20);
+        press(HostInputConfirm);
+        CHECK(game.inventory.zenny == 100);
+        CHECK(stats.hp == 5);
+        CHECK(reserve.hp == 8);
+        panel.open(game, Activity::Inn, 3);
+        press(HostInputConfirm);
+        CHECK(game.inventory.zenny == 70);
+        CHECK(stats.hp == stats.max_hp);
+        CHECK(reserve.hp == reserve.max_hp);
+        panel.open(game, Activity::Inn, 0);
+        press(HostInputConfirm);
+        CHECK(game.inventory.zenny == 70);
+    }
+    SUBCASE("Flier overrides active Coupons only at shops six and seven") {
+        std::vector<Shop> shops(9);
+        for (auto& store : shops) store.slots.emplace_back(0, 3);
+        game.stores = shops;
+        game.shop.entries.push_back({kHerb, 19, 1});
+        const auto coupon = item_id(3, 27);
+        game.inventory.items[coupon] = 1;
+        panel.open(game, Activity::Shop, 6);
+        press(HostInputConfirm);
+        CHECK(game.inventory.zenny == 81);
+        stats.equipment.push_back({"accessory2"_id, coupon});
+        panel.open(game, Activity::Shop, 6);
+        press(HostInputConfirm);
+        CHECK(game.inventory.zenny == 66);
+        game.inventory.items[item_id(4, 1)] = 1;
+        for (const auto store : {6u, 7u, 8u}) {
+            panel.open(game, Activity::Shop, store);
+            press(HostInputConfirm);
+        }
+        CHECK(game.inventory.zenny == 25);
+        CHECK(game.inventory.items.at(kHerb) == 5);
+    }
+    SUBCASE("Antique offers respect the item category and both ends of the collectible range") {
+        for (const auto id : {42u, 43u, 54u, 55u}) {
+            const auto key = item_id(0, id);
+            const auto quote = shop_price(game.world, {key, 17, 1}, true, ShopRate::Antiques);
+            CHECK(quote == ((id == 43 || id == 54) ? 850 : 8));
+        }
+        CHECK(shop_price(game.world, {item_id(3, 43), 17, 1}, true, ShopRate::Antiques) == 8);
+        const auto vase = item_id(0, 43);
+        game.inventory.items[vase] = 2;
+        REQUIRE(shop_sell_item(game.world, game.inventory, vase, 1, 17, ShopRate::Antiques));
+        CHECK(game.inventory.zenny == 950);
+        game.inventory.zenny = std::numeric_limits<i64>::max() - 3;
+        CHECK_FALSE(shop_sell_item(game.world, game.inventory, vase, 1, 17, ShopRate::Antiques));
+        CHECK(game.inventory.items.at(vase) == 1);
+        game.shop.entries.push_back({vase, std::numeric_limits<i64>::max(), 2});
+        CHECK_FALSE(shop_buy_item(game.world, game.inventory, game.shop, vase, 2));
+        CHECK(game.shop.entries.front().stock == 2);
+    }
+    SUBCASE("Area merchants sell the specified table and keep permanent offers") {
+        const std::vector<Shop> stores{{{{0, 88}}}, {{{0, 3}}}};
+        game.stores = stores;
+        game.shop.entries = {{kHerb, 10, 1}, {kSkillInk, 25, 1}};
+        panel.open(game, Activity::Shop, 0);
+        press(HostInputConfirm);
+        press(HostInputConfirm);
+        CHECK(game.inventory.zenny == 50);
+        CHECK(game.inventory.items.at(kSkillInk) == 2);
+        CHECK_FALSE(game.inventory.items.contains(kHerb));
+        panel.open(game, Activity::Shop, 1);
+        press(HostInputConfirm);
+        CHECK(game.inventory.items.at(kHerb) == 1);
+    }
+    SUBCASE("A catalog catch is kept in inventory until sold") {
+        const std::vector<Item> catalog{
+            {.name = "Worm", .id = 28, .category = 3, .price = 20, .pwr = 0, .def = 0, .agl = 0, .slot = 10},
+            {.name = "Wooden Rod", .id = 46, .category = 3, .price = 40, .pwr = 0, .def = 0, .agl = 0, .slot = 11},
+            {.name = "Jellyfish",
+             .id = 56,
+             .category = 0,
+             .price = 10,
+             .pwr = 0,
+             .def = 0,
+             .agl = 0,
+             .effect = 416,
+             .magnitude = 20},
+        };
+        game.catalog = catalog;
+        const auto fish = item_id(0, 56);
+        game.inventory.items[item_id(3, 28)] = 1;
+        game.inventory.items[item_id(3, 46)] = 1;
+        const auto lure = item_id(3, 28);
+        SUBCASE("A failed cast consumes just the equipped lure") {
+            game.inventory.items[lure] = 2;
+            panel.open(game, Activity::Fishing);
+            const auto snap = [&](f32 until_peak = 2.f * std::numbers::pi_v<f32> / 3.f - 1.5f) {
+                // Reach maximum cast distance, then pull without easing off.
+                REQUIRE_FALSE(panel.update(game, HostInputConfirm, until_peak));
+                for (int tap = 0; tap < 6; ++tap) REQUIRE_FALSE(panel.update(game, HostInputConfirm, .25f));
+                CHECK(render().status_banner.contains("snapped"));
+            };
+            panel.set_keep_lures(true);
+            snap(std::numbers::pi_v<f32> / 6.f);
+            CHECK(game.inventory.items.at(lure) == 2);
+            panel.set_keep_lures(false);
+            snap();
+            CHECK(game.inventory.items.at(lure) == 1);
+            snap();
+            CHECK_FALSE(game.inventory.items.contains(lure));
+            CHECK(game.inventory.items.at(item_id(3, 46)) == 1);
+            press(HostInputConfirm);
+            CHECK(render().status_banner.contains("tackle"));
+            return;
+        }
+        SUBCASE("A landed catch preserves the lure") {
+            game.shop.entries.push_back({fish, 10, 1});
+            panel.open(game, Activity::Fishing);
+            press(HostInputConfirm);
+            for (usize i = 0; i < 8 && !game.inventory.items.contains(fish); ++i) {
+                REQUIRE_FALSE(panel.update(game, HostInputConfirm, .25f));
+                REQUIRE_FALSE(panel.update(game, HostInputNone, .05f));
+                REQUIRE_FALSE(panel.update(game, HostInputNone, .20f));
+            }
+            CHECK(render().status_banner.contains("Jellyfish"));
+            CHECK(game.inventory.items.at(fish) == 1);
+            CHECK(game.inventory.zenny == 100);
+            panel.open(game, Activity::Shop);
+            press(HostInputDown);
+            press(HostInputConfirm);
+            CHECK(game.inventory.zenny == 105);
+            CHECK_FALSE(game.inventory.items.contains(fish));
+            CHECK(game.inventory.items.at(lure) == 1);
+        }
+    }
+    SUBCASE("Equipment honors retail eligibility, slots, and consumable restrictions") {
+        const std::vector<Item> catalog{
+            {.name = "Shield",
+             .id = 4,
+             .category = 2,
+             .price = 60,
+             .pwr = 0,
+             .def = 2,
+             .agl = 0,
+             .slot = 2,
+             .eligible = 1,
+             .effect = 2},
+        };
+        game.catalog = catalog;
+        const auto shield = item_id(2, 4);
+        game.items.add({shield, "Shield", ItemCategory::Armor});
+        game.inventory.items[shield] = 1;
+        stats.hp = 5;
+        panel.open(game, Activity::Items);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        CHECK(stats.hp == 5);
+        auto& name = registry.emplace<MemberName>(actor, "Nina");
+        name.alias = "Ryu";
+        panel.open(game, Activity::Equipment);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        CHECK(game.inventory.items.at(shield) == 1);
+        CHECK(stats.equipment.empty());
+        name.name = "Ryu";
+        name.alias = "Nina";
+        panel.open(game, Activity::Equipment);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        REQUIRE(stats.equipment.size() == 1);
+        CHECK(stats.equipment.front().slot_id == "shield"_id);
+        CHECK_FALSE(game.inventory.items.contains(shield));
+    }
     SUBCASE("Changing equipment returns the previous item to inventory") {
         game.items.add({3, "Sword", ItemCategory::Weapon});
         game.items.add({4, "Blade", ItemCategory::Weapon});
@@ -322,7 +591,7 @@ TEST_CASE("Activity controls commit drafts explicitly and run transactions again
         press(HostInputConfirm);
         game.inventory.items[4] = 1;
         panel.open(game, Activity::Equipment);
-        press(HostInputUp);
+        press(HostInputDown);
         press(HostInputConfirm);
         REQUIRE(stats.equipment.size() == 1);
         CHECK(stats.equipment.front().item_proto_id == 4);
@@ -369,6 +638,70 @@ TEST_CASE("Activity controls commit drafts explicitly and run transactions again
         CHECK(std::ranges::count(frame.labels, "Clearing", &RenderLabel::text) == 3);
         CHECK(std::ranges::any_of(frame.labels,
                                   [](const auto& text) { return text.text.starts_with("Day 1    Food 10"); }));
+    }
+    SUBCASE("Shisu reserves ingredients until a kneaded meal is served") {
+        game.inventory.items = {{item_id(0, 77), 1}, {item_id(0, 35), 9}, {item_id(0, 36), 2}, {item_id(0, 86), 4}};
+        panel.open(game, Activity::Minigame);
+        press(HostInputConfirm);
+        for (auto quantity : {1, 9, 2, 4}) {
+            for (int i = 0; i < quantity; ++i) press(HostInputConfirm);
+            press(HostInputDown);
+        }
+        press(HostInputDown);
+        press(HostInputConfirm);
+        CHECK(game.inventory.items.size() == 4);
+        press(HostInputUp);
+        press(HostInputConfirm);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        CHECK(game.inventory.items.empty());
+        press(HostInputCancel);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        press(HostInputConfirm);
+        press(HostInputConfirm);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        press(HostInputConfirm);
+        press(HostInputUp);
+        for (int i = 0; i < 3; ++i) press(HostInputConfirm);
+        CHECK(render().status_banner.contains("oasis"));
+    }
+    SUBCASE("Vinegar well lowers, fills and lifts the same length of rope") {
+        const auto vinegar = item_id(0, 36);
+        game.items.add({vinegar, "Vinegar", ItemCategory::Consumable});
+        panel.open(game, Activity::Minigame);
+        for (int i = 0; i < 3; ++i) press(HostInputDown);
+        press(HostInputConfirm);
+        int depth = 0;
+        do {
+            press(HostInputConfirm);
+            ++depth;
+        } while (depth < 8 && !render().status_banner.contains("Splash"));
+        REQUIRE(render().status_banner.contains("Splash"));
+        for (int i = 0; i < 2; ++i) {
+            press(HostInputLeft);
+            press(HostInputRight);
+        }
+        for (int i = 0; i < depth; ++i) press(HostInputUp);
+        CHECK(game.inventory.items.at(vinegar) == 1);
+    }
+    SUBCASE("Casino digits count hits separately from blows and draw without replacement") {
+        VillageCasino casino;
+        casino.shuffle();
+        auto deck = casino.deck;
+        std::ranges::sort(deck);
+        for (usize i = 0; i < deck.size(); ++i) CHECK(deck[i] == i + 1);
+        casino.digits = {casino.deck[0], casino.deck[2], casino.deck[1]};
+        const auto [hits, blows] = casino.compare_digits();
+        CHECK(hits == 1);
+        CHECK(blows == 2);
+        panel.open(game, Activity::Minigame);
+        press(HostInputUp);
+        press(HostInputConfirm);
+        press(HostInputConfirm);
+        CHECK(render().status_banner.contains("Zenny"));
+        CHECK(game.inventory.zenny == 100);
     }
     SUBCASE("Timed reeling brings a fish ashore") {
         panel.open(game, Activity::Fishing);

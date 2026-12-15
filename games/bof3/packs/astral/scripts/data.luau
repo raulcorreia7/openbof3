@@ -13,7 +13,7 @@ for slot = 1, 6 do
         type = "party_member",
         id = "star_" .. tostring(slot),
         master = "astral",
-        exp = 100 * (level - 1) * level / 2,
+        level = level,
     })
 end
 

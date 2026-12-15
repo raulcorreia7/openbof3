@@ -112,10 +112,11 @@ struct FieldActionContext {
     FieldActionKind action = FieldActionKind::Slash;
     FieldActionTarget* target = nullptr;
     bool succeeded = false;
+    Vec3 direction{1, 0, 0};
 };
 
-[[nodiscard]] bool execute_field_action(engine::sim::SimWorld& world, FieldActionKind action,
-                                        FieldActionTarget& target);
+[[nodiscard]] bool execute_field_action(engine::sim::SimWorld& world, FieldActionKind action, FieldActionTarget& target,
+                                        Vec3 direction = {1, 0, 0});
 
 // --- RW-15: 120+ fps Widescreen Camera ---
 
