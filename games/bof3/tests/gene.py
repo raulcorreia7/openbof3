@@ -9,45 +9,6 @@ from client_playthrough import check_capture, client
 from dauna import breath
 
 
-def approach(step):
-    step(mode="Title", areas=200)
-    step("confirm", area="area004", party=1)
-    breath(step, 5, 29, "opening")
-    visit(step, 123, 24)
-    step(genes=4, found_genes=0)
-
-    # Reach actor 633 at (16, 17) on foot from the eastern entrance.
-    step("up+left", 428, mode="Field")
-    step("up+right", 22, mode="Field")
-    reached = step("up+left", 50, mode="Field", shot="chrysm")
-    assert 16 <= float(reached["x"]) < 17 and 17 <= float(reached["z"]) < 18, reached
-    return {"x": reached["x"], "z": reached["z"]}
-
-
-def collect(step, position):
-    step("leader", banner="Leader____/____Nina", **position)
-    step("confirm", mode="Dialogue", genes=4, found_genes=0)
-    nina = step("none", 90, mode="Dialogue", shot="nina")
-    assert nina["banner"].startswith("I_feel_something"), nina
-    step("confirm", mode="Field", genes=4, found_genes=0, **position)
-
-    step("leader", banner="Leader____/____Rei", **position)
-    step("leader", banner="Leader____/____Ryu", **position)
-    step("confirm", mode="Dialogue", genes=4, found_genes=0)
-    ryu = step("none", 90, mode="Dialogue", shot="ryu")
-    assert "Ryu_hears_the_voice_of_The_Brood" in ryu["banner"], ryu
-    step("confirm", mode="Dialogue", genes=5, found_genes=1)
-    found = step("none", 60, mode="Dialogue", shot="trance", active_media=309)
-    assert found["banner"] == "You_found_the_Trance_gene!", found
-    step("confirm", genes=5, found_genes=1)
-    # The discovery sound keeps the field locked after the text closes.
-    locked = step("down+right", 60, mode="Field", **position)
-    assert int(locked["audible"]) > int(ryu["audible"]), locked
-    step("none", 290, mode="Field", genes=5, found_genes=1, **position)
-    step("confirm", mode="Field", genes=5, found_genes=1, **position)
-    step("save", saves=1, banner="Diary_saved")
-
-
 def visit(step, destination, origin):
     step("menu", mode="Menu")
     for _ in range(12):
@@ -77,13 +38,44 @@ def crystal(step, name, before):
     step("confirm", mode="Field", **after)
 
 
+def collect_trance(step, position, before):
+    """Verify Nina is rejected at the Chrysm crystal, then Ryu collects Trance under the discovery audio lock."""
+    genes_before = 4 + before
+    genes_after = 5 + before
+    found_after = before + 1
+
+    step("leader", banner="Leader____/____Nina", **position)
+    step("confirm", mode="Dialogue", genes=genes_before, found_genes=before)
+    nina = step("none", 90, mode="Dialogue", shot="nina")
+    assert nina["banner"].startswith("I_feel_something"), nina
+    step("confirm", mode="Field", genes=genes_before, found_genes=before, **position)
+
+    step("leader", banner="Leader____/____Rei", **position)
+    step("leader", banner="Leader____/____Ryu", **position)
+    step("confirm", mode="Dialogue", genes=genes_before, found_genes=before)
+    ryu = step("none", 90, mode="Dialogue", shot="ryu")
+    assert "Ryu_hears_the_voice_of_The_Brood" in ryu["banner"], ryu
+    step("confirm", mode="Dialogue", genes=genes_after, found_genes=found_after)
+    found = step("none", 60, mode="Dialogue", shot="trance", active_media=309)
+    assert found["banner"] == "You_found_the_Trance_gene!", found
+    step("confirm", genes=genes_after, found_genes=found_after)
+    # The discovery sound keeps the field locked after the text closes.
+    locked = step("down+right", 60, mode="Field", **position)
+    assert int(locked["audible"]) > int(ryu["audible"]), locked
+    step("none", 290, mode="Field", genes=genes_after, found_genes=found_after, **position)
+    step("confirm", mode="Field", genes=genes_after, found_genes=found_after, **position)
+    step("save", saves=1, banner="Diary_saved")
+
+
 def discoveries(step):
+    """Chain Mutant (area075), Reverse (area093), and Trance (area123) discoveries in one session."""
     step(mode="Title", areas=200)
     step("confirm", area="area004", party=1)
     breath(step, 5, 29, "opening")
 
-    # The northern path turns west twice on the approach to (22, 6).
+    # Mutant crystal at (22, 6): northern path turns west twice.
     visit(step, 75, 24)
+    step(genes=4, found_genes=0)
     step("down+right", 26)
     step("up+right", 600)
     step("up+left", 69)
@@ -93,7 +85,7 @@ def discoveries(step):
     step("up+left", 17)
     crystal(step, "Mutant", 0)
 
-    # Follow the bends in the southern trail to the crystal at (29, 45).
+    # Reverse crystal at (29, 45): follow the bends in the southern trail.
     visit(step, 93, 75)
     for east, south in (
         (43, 26),
@@ -109,11 +101,15 @@ def discoveries(step):
         step("down+left", south, mode="Field")
     crystal(step, "Reverse", 1)
 
+    # Trance crystal (actor 633) at (16, 17) on foot from the eastern entrance.
     visit(step, 123, 93)
-    step("up+right", 26)
-    step("up+left", 471)
-    crystal(step, "Trance", 2)
-    step("save", saves=1, banner="Diary_saved")
+    step("up+left", 428, mode="Field")
+    step("up+right", 22, mode="Field")
+    reached = step("up+left", 50, mode="Field", shot="chrysm")
+    assert 16 <= float(reached["x"]) < 17 and 17 <= float(reached["z"]) < 18, reached
+    position = {"x": reached["x"], "z": reached["z"]}
+    collect_trance(step, position, before=2)
+    return position
 
 
 def main(executable, output):
@@ -127,40 +123,24 @@ def main(executable, output):
         run = Path(temp)
         profile = run / "profile"
         with client(executable, run, profile, "--size", "640x360") as step:
-            position = approach(step)
-            collect(step, position)
+            position = discoveries(step)
 
-        # A fresh process cannot reuse the original party or pickup state.
+        # Fresh-process reload verifies all three gene flags persist and do not retrigger.
         with client(executable, run, profile, "--size", "640x360") as step:
             step("down", mode="Title")
             restored = {
                 "mode": "Field",
                 "area": "area123",
                 "party": 3,
-                "genes": 5,
-                "found_genes": 1,
+                "genes": 7,
+                "found_genes": 3,
             }
             step("confirm", banner="Diary_restored", **restored, **position)
             step("confirm", **restored, **position)
             step("none", 160, shot="restored", **restored, **position)
 
-        chain = run / "discoveries"
-        with client(executable, run, chain, "--size", "640x360") as step:
-            discoveries(step)
-        with client(executable, run, chain, "--size", "640x360") as step:
-            step("down", mode="Title")
-            step(
-                "confirm",
-                mode="Field",
-                area="area123",
-                genes=7,
-                found_genes=3,
-                banner="Diary_restored",
-            )
-            step("confirm", mode="Field", genes=7, found_genes=3)
-
         captures = list(run.glob("*.png"))
-        assert len(captures) == 8
+        assert len(captures) == 8, [p.name for p in captures]
         hashes = {check_capture(path, terrain=True) for path in captures}
         assert len(hashes) == len(captures)
         for path in captures:

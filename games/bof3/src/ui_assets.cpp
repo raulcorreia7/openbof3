@@ -217,7 +217,8 @@ void draw_title_art(HostBridge& host) {
           3);
 }
 
-void draw_title_menu(HostBridge& host, usize cursor, StrView start_label) {
+void draw_title_menu(HostBridge& host, usize cursor, StrView start_label, StrView continue_label,
+                     StrView options_label) {
     const auto ratio = aspect(host);
     const bool stacked = ratio < 1.24f;
     const f32 scale = stacked ? std::min(1.0f, ratio * 1.55f) : std::min(1.0f, ratio / 1.66f);
@@ -226,8 +227,10 @@ void draw_title_menu(HostBridge& host, usize cursor, StrView start_label) {
     const f32 x = stacked ? .5f - width / 2 : .5f - .776f * dx;
     const f32 y = stacked ? .335f : .215f;
     const f32 step = stacked ? .073f : .081f;
+    const StrView row_continue = continue_label.empty() ? StrView{"Load Diary"} : continue_label;
+    const StrView row_options = options_label.empty() ? StrView{"Settings"} : options_label;
     const auto rows =
-        std::to_array<StrView>({start_label, "Load Diary", "Settings", "Mods", "Developer Test Area", "Quit"});
+        std::to_array<StrView>({start_label, row_continue, row_options, "Mods", "Developer Test Area", "Quit"});
     draw_window(host, x, y, width, step * static_cast<f32>(rows.size()) + .052f);
     for (usize i = 0; i < rows.size(); ++i) {
         const f32 middle = y + .026f + (static_cast<f32>(i) + .5f) * step;

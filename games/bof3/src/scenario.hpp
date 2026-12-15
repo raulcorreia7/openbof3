@@ -36,12 +36,15 @@ public:
     void set_hero_name(StrView name) { hero_name_ = name; }
     void set_text_speed(usize chars_per_tick) noexcept { text_speed_ = std::max<usize>(1u, chars_per_tick); }
     void bind_session(FlagStore* flags, ScenarioProgress* progress, FadeState* fade, FieldArea* area,
-                      engine::sim::LuauHost* luau = nullptr) noexcept {
+                      engine::sim::LuauHost* luau = nullptr, ScreenEffectState* screen_effect = nullptr,
+                      engine::sim::SimWorld* world = nullptr) noexcept {
         flags_ = flags;
         progress_ = progress;
         fade_ = fade;
         area_state_ = area;
         luau_ = luau;
+        screen_effect_ = screen_effect;
+        world_ = world;
     }
     [[nodiscard]] bool take_cage_rocked() noexcept { return std::exchange(cage_rocked_, false); }
     void message(Str text, i64 zenny);
@@ -142,6 +145,9 @@ private:
     FadeState* fade_ = nullptr;
     FieldArea* area_state_ = nullptr;
     engine::sim::LuauHost* luau_ = nullptr;
+    ScreenEffectState* screen_effect_ = nullptr;
+    engine::sim::SimWorld* world_ = nullptr;
+    f32 draw_phase_ = 0.0f;
 };
 
 } // namespace bof3

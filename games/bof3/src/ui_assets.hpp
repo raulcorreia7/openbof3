@@ -48,7 +48,8 @@ void draw_window(engine::sim::HostBridge& host, f32 x, f32 y, f32 width, f32 hei
 void draw_window_art(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio, f32 x,
                      f32 y, f32 width, f32 height, u32 layer = 10);
 void draw_title_art(engine::sim::HostBridge& host);
-void draw_title_menu(engine::sim::HostBridge& host, usize cursor, engine::core::StrView start_label);
+void draw_title_menu(engine::sim::HostBridge& host, usize cursor, engine::core::StrView start_label,
+                     engine::core::StrView continue_label = {}, engine::core::StrView options_label = {});
 void draw_portrait(engine::sim::HostBridge& host, u32 actor, f32 x, f32 y, f32 height, u32 layer = 15);
 void draw_cursor(engine::sim::HostBridge& host, f32 x, f32 y, f32 height, u32 layer = 16);
 void draw_cursor_art(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio, f32 x,

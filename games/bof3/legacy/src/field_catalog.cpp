@@ -364,6 +364,121 @@ u32 bake_tile(const MapLayout& map, const FieldTexture& texture, FieldMap& area,
     return 0xff000000u | (sum[0] / count) | ((sum[1] / count) << 8u) | ((sum[2] / count) << 16u);
 }
 
+bool descriptor_valid(const MapLayout& map, u32 desc) noexcept {
+    if (desc == 0u) return true;
+    const u32 bank_idx = (desc >> 28u) & 3u;
+    const auto& bank = map.banks[bank_idx];
+    if ((desc & 0x800u) != 0u) return (desc & 0x7ffu) < bank.quads.size();
+    if ((desc & 0x700u) != 0u) return (desc & 255u) < bank.rectangles.size();
+    return true;
+}
+
+// Decodes retail Area_ApplyCellPatches object lists into conditional floor, corner, and walkability overrides.
+void decode_cell_patches(const MapLayout& layout, std::vector<u32>& descriptors, FieldMap& area) {
+    if (layout.objects.empty() || layout.tiles.empty()) return;
+    ankerl::unordered_dense::map<u32, u16> descriptor_slots;
+    descriptor_slots.reserve(descriptors.size());
+    for (usize i = 0; i < descriptors.size() && i <= std::numeric_limits<u16>::max(); ++i) {
+        descriptor_slots.try_emplace(descriptors[i], static_cast<u16>(i));
+    }
+    const auto intern_descriptor = [&](u32 desc) -> Opt<u16> {
+        if (desc == 0u) return u16{0u};
+        if (!descriptor_valid(layout, desc)) return std::nullopt;
+        if (const auto it = descriptor_slots.find(desc); it != descriptor_slots.end()) return it->second;
+        if (descriptors.size() >= std::numeric_limits<u16>::max()) return std::nullopt;
+        const auto slot = static_cast<u16>(descriptors.size());
+        descriptors.push_back(desc);
+        descriptor_slots.emplace(desc, slot);
+        return slot;
+    };
+
+    for (const auto& object : layout.objects) {
+        ankerl::unordered_dense::map<u16, usize> cell_to_patch;
+        const auto get_or_create_patch = [&](u8 col, u8 row) -> bof3::CellPatch& {
+            const u16 key = static_cast<u16>((u16{row} << 8u) | col);
+            if (const auto it = cell_to_patch.find(key); it != cell_to_patch.end()) {
+                return area.cell_patches[it->second];
+            }
+            const usize tile_idx = usize{row} * layout.width + col;
+            const auto& base = layout.tiles[tile_idx];
+            bof3::CellPatch patch{};
+            patch.x = col;
+            patch.y = row;
+            patch.gate = object.tag;
+            patch.grid = base.grid < descriptors.size() ? base.grid : 0u;
+            patch.code = base.code;
+            patch.flags = decode_cell_flags(base.code);
+            patch.corners = {static_cast<f32>(base.corners[0]) / 16.0f, static_cast<f32>(base.corners[1]) / 16.0f,
+                             static_cast<f32>(base.corners[2]) / 16.0f, static_cast<f32>(base.corners[3]) / 16.0f};
+            cell_to_patch.emplace(key, area.cell_patches.size());
+            area.cell_patches.push_back(patch);
+            return area.cell_patches.back();
+        };
+
+        const auto& words = object.words;
+        usize i = 0;
+        while (i < words.size()) {
+            const u32 head = words[i];
+            const u8 row = static_cast<u8>(head & 0xffu);
+            const u8 col = static_cast<u8>((head >> 8u) & 0xffu);
+            const u8 kind = static_cast<u8>(head >> 24u);
+            const bool in_bounds = col < layout.width && row < layout.height;
+            switch (kind) {
+            case 0u:
+                if (i + 2u >= words.size()) {
+                    i = words.size();
+                    break;
+                }
+                if (in_bounds && ((head >> 16u) & 0xfu) == 0u) {
+                    if (const auto slot = intern_descriptor(words[i + 2u])) {
+                        get_or_create_patch(col, row).grid = *slot;
+                    }
+                }
+                i += 3u;
+                break;
+            case 1u:
+                if (i + 1u >= words.size()) {
+                    i = words.size();
+                    break;
+                }
+                i += 2u;
+                break;
+            case 2u:
+                if (i + 2u >= words.size()) {
+                    i = words.size();
+                    break;
+                }
+                if (in_bounds) {
+                    const u32 packed = words[i + 2u];
+                    auto& patch = get_or_create_patch(col, row);
+                    patch.corners = {
+                        static_cast<f32>(static_cast<i8>(packed & 0xffu)) / 16.0f,
+                        static_cast<f32>(static_cast<i8>((packed >> 8u) & 0xffu)) / 16.0f,
+                        static_cast<f32>(static_cast<i8>((packed >> 16u) & 0xffu)) / 16.0f,
+                        static_cast<f32>(static_cast<i8>((packed >> 24u) & 0xffu)) / 16.0f,
+                    };
+                    patch.has_corners = true;
+                }
+                i += 3u;
+                break;
+            default:
+                if (i + 1u >= words.size()) {
+                    i = words.size();
+                    break;
+                }
+                if (in_bounds) {
+                    const u8 patched_code = static_cast<u8>((words[i + 1u] >> 16u) & 0xffu);
+                    auto& patch = get_or_create_patch(col, row);
+                    patch.code = patched_code;
+                    patch.flags = decode_cell_flags(patched_code);
+                }
+                i += 2u;
+                break;
+            }
+        }
+    }
+}
+
 void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
     const auto map = parse_area(entry(archive, usa_addresses.map));
     const auto& layout = map.layout();
@@ -372,8 +487,17 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
     area.width = layout.width;
     area.height = layout.height;
     area.decoded_cell_count = static_cast<u32>(layout.cells.size());
+    // Near-black retail backdrop colors retain the readable deep-blue fallback so beach and interior voids stay
+    // legible.
+    constexpr Vec4 kFallbackClearColor{0.049f, 0.098f, 0.187f, 1.0f};
+    const u16 bg = layout.colors[0];
+    const f32 bg_r = static_cast<f32>(bg & 31u) / 31.0f;
+    const f32 bg_g = static_cast<f32>((bg >> 5u) & 31u) / 31.0f;
+    const f32 bg_b = static_cast<f32>((bg >> 10u) & 31u) / 31.0f;
+    area.clear_color = (bg_r + bg_g + bg_b) < 0.08f ? kFallbackClearColor : Vec4{bg_r, bg_g, bg_b, 1.0f};
     auto descriptors = layout.descriptors;
     area.geometry = decode_map_geometry(layout, executable, descriptors);
+    decode_cell_patches(layout, descriptors, area);
     const auto slots = animated_slots(layout, texture, descriptors, area);
     area.atlas_width = atlas_columns * tile_size;
     area.atlas_height = static_cast<u32>((slots.size() + atlas_columns - 1) / atlas_columns) * tile_size;
@@ -431,6 +555,7 @@ void decode_units(const EmiArchive& archive, ByteSpan battle, FieldMap& area) {
             area.scripted_formations.push_back(std::move(formation));
         } else {
             area.formations.push_back(std::move(formation));
+            area.formation_weights.push_back(encounter.rate);
         }
     }
 }

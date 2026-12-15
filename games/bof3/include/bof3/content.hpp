@@ -111,6 +111,9 @@ struct Placement {
     Str spawner_mode{};
     Str control_event{};
     f64 control_payload = 0.0;
+    bool blocks_walk = false;
+    bool paces = false;
+    f32 pause_seconds = 0.0f;
 
     [[nodiscard]] bool active(const FieldStory& story, const FieldMap& data) const;
     [[nodiscard]] const FieldLine* line(const FieldStory& story, const FieldMap& data, bool action) const;
@@ -133,6 +136,7 @@ struct MusicZone {
     u32 room = 0;
     u32 music = 0;
     std::vector<std::pair<u16, u32>> variations;
+    u32 encounter_rate = 0;
 
     [[nodiscard]] u32 track(const FieldStory& story, u32 chapter) const {
         for (const auto& [flag, id] : variations)
@@ -171,13 +175,16 @@ struct FieldMap {
     std::vector<std::vector<Str>> message_choices;
     std::vector<Enemy> units;
     std::vector<std::vector<u32>> formations, scripted_formations;
+    std::vector<u32> formation_weights;
     std::vector<u32> scripted_slots;
     std::vector<byte> atlas;
     u32 atlas_width = 0, atlas_height = 0;
+    Vec4 clear_color{0.049f, 0.098f, 0.187f, 1.0f};
     u32 initial_chapter = 1;
     u32 last_room = 0;
     std::vector<MusicZone> music_zones;
     std::vector<MapQuad> geometry;
+    std::vector<CellPatch> cell_patches;
     std::vector<TileAnimation> animations;
     std::vector<AreaTrigger> mod_triggers;
     bool is_mod_area = false;
@@ -220,7 +227,7 @@ inline const FieldLine* Placement::line(const FieldStory& story, const FieldMap&
 
 // Shared by the game and its optional import adapter. The engine only owns its lifetime.
 struct GameContent {
-    static constexpr u64 schema = 0x424f463300000003ULL;
+    static constexpr u64 schema = 0x424f463300000004ULL;
     std::vector<Str> system_messages;
     engine::sim::PrototypeDb catalog;
     ScenarioCampaign campaign;

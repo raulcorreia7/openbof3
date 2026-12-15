@@ -13,6 +13,7 @@
 #include <ankerl/unordered_dense.h>
 #include <array>
 #include <bit>
+#include <filesystem>
 #include <glm/common.hpp>
 #include <iostream>
 #include <limits>
@@ -32,7 +33,7 @@ struct Vertex {
 };
 
 // Use texel coordinates so extending the atlas leaves previously built vertices intact.
-PipelineHandle create_pipeline(Device& device, TextureFormat format) {
+PipelineHandle create_pipeline(Device& device, TextureFormat format, BlendState blend_state) {
     constexpr cstr vertex_source = R"(#version 450
 layout(location = 0) in vec2 position;
 layout(location = 1) in vec2 texel;
@@ -75,9 +76,29 @@ void main() {
     desc.vertex_attributes = attributes;
     desc.color_format = format;
     desc.enable_blend = true;
+    desc.blend_state = blend_state;
     desc.num_fragment_samplers = 1;
-    desc.debug_name = "scene";
+    switch (blend_state) {
+    case BlendState::Alpha:
+        desc.debug_name = "scene_alpha";
+        break;
+    case BlendState::Additive:
+    case BlendState::QuarterAdditive:
+        desc.debug_name = "scene_additive";
+        break;
+    case BlendState::Subtractive:
+        desc.debug_name = "scene_subtractive";
+        break;
+    }
     return device.create_graphics_pipeline(desc);
+}
+
+// Quarter-additive routes through the additive GPU pipeline with 0.25x source alpha for uniform driver behavior.
+[[nodiscard]] constexpr Vec4 apply_blend_color(Vec4 rgba, sim::BlendMode blend) noexcept {
+    if (blend == sim::BlendMode::QuarterAdditive) {
+        rgba.w *= 0.25f;
+    }
+    return rgba;
 }
 
 struct Texture {
@@ -134,17 +155,50 @@ constexpr u32 font_size = 36;
 class GlyphAtlas {
 public:
     bool load(cstr path) {
-        if (path != nullptr) return shaper.load_font_file(path, font_size);
-        constexpr std::array fonts{
-            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
-            "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf"};
-        return std::ranges::any_of(fonts, [this](cstr font) { return shaper.load_font_file(font, font_size); });
+        Str primary_loaded;
+        if (path != nullptr) {
+            if (!shaper.load_font_file(path, font_size)) return false;
+            primary_loaded = path;
+        } else {
+            constexpr std::array fonts{
+                "/usr/share/fonts/noto/NotoSans-Regular.ttf",       "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",  "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+            };
+            for (cstr font : fonts) {
+                if (shaper.load_font_file(font, font_size)) {
+                    primary_loaded = font;
+                    break;
+                }
+            }
+            if (primary_loaded.empty()) return false;
+        }
+
+        constexpr std::array fallbacks{
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
+            "/usr/share/fonts/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSansThai-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+        };
+        std::error_code ec;
+        for (cstr fb : fallbacks) {
+            if (primary_loaded == fb) continue;
+            if (!std::filesystem::exists(fb, ec) || ec) continue;
+            (void)shaper.add_fallback_font(fb);
+        }
+        return true;
     }
 
-    Opt<Glyph> find(u32 id) {
-        if (auto it = glyphs.find(id); it != glyphs.end()) return it->second;
-        const auto bitmap = shaper.rasterize_glyph(id);
+    Opt<Glyph> find(u32 id, u32 font_index = 0) {
+        const u64 key = (u64{font_index} << 32u) | u64{id};
+        if (auto it = glyphs.find(key); it != glyphs.end()) return it->second;
+        const auto bitmap = shaper.rasterize_glyph(id, font_index);
         if (!bitmap || bitmap->width >= width) return std::nullopt;
         if (x + bitmap->width >= width) {
             x = 1;
@@ -164,7 +218,7 @@ public:
         const Glyph glyph{{x, y}, {bitmap->width, bitmap->height}, {bitmap->left, -bitmap->top}};
         x += bitmap->width + 1;
         dirty = true;
-        glyphs.emplace(id, glyph);
+        glyphs.emplace(key, glyph);
         return glyph;
     }
 
@@ -189,7 +243,7 @@ private:
     u32 y = 1;
     u32 bottom = 1;
     bool dirty = true;
-    ankerl::unordered_dense::map<u32, Glyph> glyphs;
+    ankerl::unordered_dense::map<u64, Glyph> glyphs;
     using Pixel = std::array<u8, 4>;
     std::vector<Pixel> pixels{static_cast<usize>(width) * height, Pixel{255, 255, 255, 0}};
 };
@@ -200,6 +254,7 @@ struct Batch {
     usize start;
     usize count;
     bool use_static_vb = false;
+    sim::BlendMode blend = sim::BlendMode::Alpha;
 };
 
 struct Scene {
@@ -218,11 +273,11 @@ struct Scene {
     };
     std::vector<Caption> captions;
 
-    void begin(u32 layer, TextureHandle image = {}) {
+    void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha) {
         if (!batches.empty() && !batches.back().use_static_vb && batches.back().layer == layer &&
-            batches.back().image == image)
+            batches.back().image == image && batches.back().blend == blend)
             return;
-        batches.push_back({layer, image, vertices.size(), 0, false});
+        batches.push_back({layer, image, vertices.size(), 0, false, blend});
     }
 
     void rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = white, Vec2 extent = {}) {
@@ -248,7 +303,7 @@ struct Scene {
         Vec2 pen{label.x * viewport.x, label.y * viewport.y + 0.85f * font_size * scale};
         begin(label.layer);
         for (const auto& shaped : run.glyphs) {
-            const auto glyph = atlas.find(shaped.glyph_id);
+            const auto glyph = atlas.find(shaped.glyph_id, shaped.font_index);
             if (!glyph) return false;
             const Vec2 offset{shaped.x_offset, -shaped.y_offset};
             const Vec2 pos = pen + (offset + glyph->bearing) * scale;
@@ -275,6 +330,7 @@ struct Scene {
                 static_hash = foundation::base::fnv1a64_mix_u64(
                     static_hash, static_cast<u64>(images[tri.texture - 1].handle.index) |
                                      (static_cast<u64>(images[tri.texture - 1].handle.generation) << 32u));
+                static_hash = foundation::base::fnv1a64_mix_u64(static_hash, static_cast<u64>(tri.blend));
                 const ByteSpan raw{reinterpret_cast<const byte*>(&tri), sizeof(sim::RenderTriangle)};
                 static_hash = foundation::base::fnv1a64_mix_u64(static_hash, foundation::base::fnv1a64(raw));
             }
@@ -293,12 +349,14 @@ struct Scene {
             for (const auto& tri : frame.triangles) {
                 if (tri.layer != 1u || tri.texture == 0u) continue;
                 const TextureHandle tex = images[tri.texture - 1].handle;
-                if (static_batches.empty() || static_batches.back().image != tex) {
-                    static_batches.push_back({1u, tex, static_vertices.size(), 0u, true});
+                const Vec4 color = apply_blend_color(tri.rgba, tri.blend);
+                if (static_batches.empty() || static_batches.back().image != tex ||
+                    static_batches.back().blend != tri.blend) {
+                    static_batches.push_back({1u, tex, static_vertices.size(), 0u, true, tri.blend});
                 }
-                static_vertices.push_back({tri.a, tri.uv_a, tri.rgba});
-                static_vertices.push_back({tri.b, tri.uv_b, tri.rgba});
-                static_vertices.push_back({tri.c, tri.uv_c, tri.rgba});
+                static_vertices.push_back({tri.a, tri.uv_a, color});
+                static_vertices.push_back({tri.b, tri.uv_b, color});
+                static_vertices.push_back({tri.c, tri.uv_c, color});
                 static_batches.back().count += 3u;
             }
             cached_static_count = static_tri_count;
@@ -313,15 +371,16 @@ struct Scene {
         vertices.reserve((frame.triangles.size() - static_tri_count) * 3 + frame.quads.size() * 6);
         for (const auto& tri : frame.triangles) {
             if (tri.layer == 1u && tri.texture != 0u) continue;
-            begin(tri.layer, tri.texture == 0 ? TextureHandle{} : images[tri.texture - 1].handle);
-            vertices.push_back({tri.a, tri.texture == 0 ? white : tri.uv_a, tri.rgba});
-            vertices.push_back({tri.b, tri.texture == 0 ? white : tri.uv_b, tri.rgba});
-            vertices.push_back({tri.c, tri.texture == 0 ? white : tri.uv_c, tri.rgba});
+            const Vec4 color = apply_blend_color(tri.rgba, tri.blend);
+            begin(tri.layer, tri.texture == 0 ? TextureHandle{} : images[tri.texture - 1].handle, tri.blend);
+            vertices.push_back({tri.a, tri.texture == 0 ? white : tri.uv_a, color});
+            vertices.push_back({tri.b, tri.texture == 0 ? white : tri.uv_b, color});
+            vertices.push_back({tri.c, tri.texture == 0 ? white : tri.uv_c, color});
             batches.back().count += 3;
         }
         for (const auto& quad : frame.quads) {
-            begin(quad.layer);
-            rect({quad.x, quad.y}, {quad.w, quad.h}, quad.rgba);
+            begin(quad.layer, {}, quad.blend);
+            rect({quad.x, quad.y}, {quad.w, quad.h}, apply_blend_color(quad.rgba, quad.blend));
         }
         for (usize i = 0; i < images.size(); ++i) {
             const auto& image = frame.images[i];
@@ -351,7 +410,9 @@ bool capture(Device& device, const Texture& target, cstr path) {
 struct Renderer::Impl {
     Device device;
     void* window = nullptr;
-    PipelineHandle pipeline{};
+    PipelineHandle pipeline_alpha{};
+    PipelineHandle pipeline_additive{};
+    PipelineHandle pipeline_subtractive{};
     SamplerHandle linear{};
     SamplerHandle nearest{};
     Texture offscreen;
@@ -438,13 +499,31 @@ struct Renderer::Impl {
         return device.end_upload_batch();
     }
 
+    [[nodiscard]] PipelineHandle pipeline_for_blend(sim::BlendMode blend) const noexcept {
+        switch (blend) {
+        case sim::BlendMode::Alpha:
+            return pipeline_alpha;
+        case sim::BlendMode::Additive:
+        case sim::BlendMode::QuarterAdditive:
+            return pipeline_additive;
+        case sim::BlendMode::Subtractive:
+            return pipeline_subtractive;
+        }
+        return pipeline_alpha;
+    }
+
     bool render(CommandListHandle cmd, TextureHandle target, Vec4 clear) {
         const std::array targets{target};
         device.cmd_begin_pass(cmd, {"scene", targets, {}, true, clear});
-        device.cmd_bind_pipeline(cmd, pipeline);
+        PipelineHandle bound_pipeline{};
         bool bound = true;
         for (const auto& batch : scene.batches) {
             if (batch.count == 0) continue;
+            const PipelineHandle desired = pipeline_for_blend(batch.blend);
+            if (desired != bound_pipeline) {
+                device.cmd_bind_pipeline(cmd, desired);
+                bound_pipeline = desired;
+            }
             const auto texture = batch.image ? batch.image : atlas.texture.handle;
             bound = device.cmd_bind_fragment_sampler(cmd, texture, batch.image ? nearest : linear);
             if (!bound) break;
@@ -469,10 +548,15 @@ bool Renderer::open(void* window, cstr font_path) {
     if (!device.is_ready() || !state->atlas.load(font_path)) return false;
     if (window != nullptr && !device.claim_window(window)) return false;
     state->window = window;
-    state->pipeline = create_pipeline(device, device.swapchain_format(window));
+    const TextureFormat format = device.swapchain_format(window);
+    state->pipeline_alpha = create_pipeline(device, format, BlendState::Alpha);
+    state->pipeline_additive = create_pipeline(device, format, BlendState::Additive);
+    state->pipeline_subtractive = create_pipeline(device, format, BlendState::Subtractive);
     state->linear = device.create_sampler({});
     state->nearest = device.create_sampler({false, false});
-    if (!device.valid(state->pipeline) || !device.valid(state->linear) || !device.valid(state->nearest)) return false;
+    if (!device.valid(state->pipeline_alpha) || !device.valid(state->pipeline_additive) ||
+        !device.valid(state->pipeline_subtractive) || !device.valid(state->linear) || !device.valid(state->nearest))
+        return false;
     std::cout << "SDL_GPU driver=" << device.driver_name() << (window ? " swapchain" : " offscreen") << '\n';
     impl_ = std::move(state);
     return true;

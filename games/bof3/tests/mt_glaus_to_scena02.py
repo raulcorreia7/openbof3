@@ -5,11 +5,10 @@ import os
 import tempfile
 from pathlib import Path
 
-from bunyan_raid import play_yraall_and_bunyan_raid
+from bunyan_raid import play_yraall_and_bunyan_raid, verify_post_bunyan_reload
 from cedar_woods import (
     check_house_guard_and_mcneil,
     drain_dialogue,
-    finish_battle,
     follow_waypoints,
     save_cabin_diary,
     walk_to,
@@ -180,18 +179,9 @@ def drain_to_choice(step, *, expect_substrings=()):
     return state, seen
 
 
-def play_mt_glaus_to_scena02(step):
-    """Reload post-Bunyan diary, defeat Nue twice, complete McNeil/Farm heist prep, and enter SCENA02."""
-    step("down", mode="Title")
-    step(
-        "confirm",
-        mode="Field",
-        area="area008",
-        chapter=1,
-        scene=0,
-        party=2,
-        banner="Diary_restored",
-    )
+def play_mt_glaus_to_scena02(step, expected_held):
+    """Reload post-Bunyan diary, verify Bunyan flag 7 dialogue, defeat Nue twice, and enter SCENA02."""
+    verify_post_bunyan_reload(step, expected_held)
 
     # Rest at Camp and buy Healing Herbs with earned Zenny before climbing Mt. Glaus.
     rest_at_camp(step)
@@ -201,6 +191,7 @@ def play_mt_glaus_to_scena02(step):
     walk_safe(
         step,
         [
+            (48.5, 17.5),
             (47.5, 17.5),
             (47.5, 16.5),
             (46.5, 16.5),
@@ -502,16 +493,16 @@ def main(executable, output):
         save_cabin_diary(executable, run, profile)
         with client(executable, run, profile, "--size", "640x360") as step:
             check_house_guard_and_mcneil(step)
-        with client(executable, run, profile, "--size", "640x360") as step:
-            play_yraall_and_bunyan_raid(step)
         for old in run.glob("*.png"):
             old.unlink()
         with client(executable, run, profile, "--size", "640x360") as step:
-            play_mt_glaus_to_scena02(step)
+            expected_held = play_yraall_and_bunyan_raid(step)
+        with client(executable, run, profile, "--size", "640x360") as step:
+            play_mt_glaus_to_scena02(step, expected_held)
         with client(executable, run, profile, "--size", "640x360") as step:
             verify_scena02_reload(step)
         captures = sorted(run.glob("*.png"))
-        assert len(captures) == 5, [p.name for p in captures]
+        assert len(captures) == 10, [p.name for p in captures]
         assert len({check_capture(path, terrain=True) for path in captures}) == len(captures)
         for path in captures:
             path.replace(output / path.name)

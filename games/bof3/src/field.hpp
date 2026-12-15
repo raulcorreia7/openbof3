@@ -43,11 +43,44 @@ struct ActiveLadder {
     bool active = false;
 };
 
+struct ActiveJump {
+    Vec3 from{};
+    Vec3 to{};
+    f32 progress = 0.0f;
+    f32 duration = 0.22f;
+    f32 arc_height = 0.55f;
+    bool active = false;
+};
+
+struct FieldPopup {
+    Str text;
+    Vec3 world_pos{};
+    f32 timer = 0.0f;
+    f32 duration = 0.9f;
+    Vec4 color{1.0f, 0.88f, 0.45f, 1.0f};
+};
+
+struct FollowerMotion {
+    Vec3 prev_pos{};
+    Vec2 facing{0.0f, 1.0f};
+    f32 stride = 0.0f;
+    bool moving = false;
+};
+
+struct BattleAnchorCache {
+    bool valid = false;
+    Vec2 query_xz{};
+    f32 yaw_rad = 0.0f;
+    f32 dx = 0.0f;
+    Vec3 origin{};
+};
+
 struct FieldSurface {
     std::array<Vec2, 4> corners{};
     Vec4 tint{};
     f32 depth = 0.0f;
     u32 texture = 0;
+    engine::sim::BlendMode blend = engine::sim::BlendMode::Alpha;
 };
 
 struct Exploration {
@@ -74,6 +107,13 @@ struct Exploration {
     bool mod_trigger_warp = false;
     Str message;
     std::vector<TerrainTile> terrain;
+    std::vector<CellFlags> active_cell_flags;
+    std::vector<std::array<f32, 4>> active_corner_heights;
+    std::vector<Vec2> solid_blockers;
+    std::vector<FieldPopup> popups;
+    std::vector<FollowerMotion> follower_motion;
+    std::vector<engine::sim::AudioTrigger> pending_audio;
+    Opt<engine::sim::RumbleRequest> pending_rumble;
     engine::sim::RenderImage atlas{};
     CameraRig camera;
     PartyFollowerChain trail;
@@ -85,8 +125,13 @@ struct Exploration {
     f32 burst_timer = 0.0f;
     Vec2 burst{};
     ActiveLadder ladder{};
+    ActiveJump jump{};
+    bool on_lifted_layer = false;
+    f32 hazard_cooldown = 0.0f;
+    u32 hazard_hits = 0u;
     bool walking = false;
     bool preview = false;
+    mutable BattleAnchorCache battle_anchor{};
 };
 
 [[nodiscard]] bool enter_field(Exploration& field, engine::sim::SimWorld& world, FieldArea& area,

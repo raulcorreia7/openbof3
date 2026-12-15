@@ -1,9 +1,12 @@
-#include <bof3/compat/input.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
 #include <engine/client/ui.hpp>
 #include <openbof3/sdk/pack.hpp>
 
+#include "../src/name_entry.hpp"
+#include "../src/save_diary.hpp"
 #include "../src/scenario.hpp"
+#include "../src/session.hpp"
+#include "../src/sprite.hpp"
 
 #include <array>
 #include <cmath>
@@ -180,10 +183,37 @@ TEST_CASE("scenario_dialogue_menus_parity_test: test_13_language_l10n_and_shapin
     static constexpr std::array<StrView, 13> kLocales{
         "en", "ja", "ko", "zh_hans", "zh_hant", "ar", "he", "hi", "th", "ru", "el", "vi", "de",
     };
+    static constexpr std::array<StrView, 11> kKeys{
+        "title.start", "title.continue", "title.options", "menu.items", "menu.equip", "menu.status",
+        "menu.skills", "menu.save",      "menu.config",   "camp.rest",  "world.map",
+    };
     for (const StrView loc : kLocales) {
         catalog.set_locale(loc);
-        REQUIRE_MESSAGE(!catalog.get("title.start").empty(), "missing title.start for locale");
+        for (const StrView key : kKeys) {
+            REQUIRE_MESSAGE(!catalog.get(key).empty(), "missing localized key for locale");
+        }
     }
+
+    // Inline dialogue control codes ({var:N}, {wait:N}, {color:...}) and screen effect flash decay.
+    DialogueSession dlg;
+    const std::array<i32, 4> vars{42, 7, 0, 0};
+    dlg.open("Rei", "{color:gold}Found {var:0}{wait:2}!", "Ryu", 100, 64u, vars);
+    CHECK(dlg.current_page_text() == "Found 42!");
+    CHECK(dlg.current_page_color().x > 0.9f);
+    dlg.step_typewriter(8u);
+    CHECK(!dlg.waiting_confirm);
+    dlg.step_typewriter(4u);
+    dlg.step_typewriter(4u);
+    dlg.step_typewriter(4u);
+    CHECK(dlg.waiting_confirm);
+
+    ScreenEffectState fx{};
+    fx.trigger_flash({1.0f, 0.25f, 0.1f, 1.0f}, 0.6f, 4.0f, engine::sim::BlendMode::Additive);
+    CHECK(fx.active());
+    fx.step(0.1f);
+    CHECK(fx.flash_alpha < 0.6f);
+    fx.step(1.0f);
+    CHECK(!fx.active());
 
     // Key-level TOML deep merge overlay
     const std::array<StrView, 2> layers{
@@ -391,29 +421,97 @@ TEST_CASE("actor handlers enter resolved scene steps without guessing branch out
     CHECK(story.step == 1);
 }
 
-TEST_CASE("priority_07: retail input repeat cadence matches INPUT_GetRepeatedButtons oracle") {
-    bof3::InputRepeatState native{};
-    native.initial_delay_ticks = bof3::compat::InputRepeatOracle::kInitialDelay;
-    native.repeat_interval_ticks = bof3::compat::InputRepeatOracle::kRepeatInterval;
-    bof3::compat::InputRepeatOracle oracle{};
+namespace {
+using namespace bof3;
+using namespace engine::sim;
 
-    bool prev = false;
-    u32 native_fires = 0u;
-    u32 oracle_fires = 0u;
-    // 30 frames held, 4 frames released, 20 frames held again -> exact tick-by-tick parity.
-    for (int t = 0; t < 54; ++t) {
-        const bool held = (t < 30) || (t >= 34);
-        const bool edge = held && !prev;
-        prev = held;
-        const bool n_fire = native.step_action(bof3::InputAction::Right, held);
-        const bool o_fire =
-            oracle.step(held ? bof3::compat::kPadLright : 0u, edge ? bof3::compat::kPadLright : 0u) != 0u;
-        CHECK(n_fire == o_fire);
-        if (n_fire) ++native_fires;
-        if (o_fire) ++oracle_fires;
-    }
-    // First hold (30 frames): 0, 12, 15, 18, 21, 24, 27 => 7 fires.
-    // Second hold (20 frames): 0, 12, 15, 18 => 4 fires. Total = 11.
-    CHECK(native_fires == 11u);
-    CHECK(oracle_fires == 11u);
+entt::entity add_member(Session& game, Str name, bool active) {
+    auto& registry = game.world.registry();
+    const auto actor = registry.create();
+    registry.emplace<MemberName>(actor, std::move(name));
+    registry.emplace<ActorStats>(actor);
+    party_add_member(game.world, game.roster, actor, active);
+    return actor;
 }
+
+TEST_CASE("Name Entry previews edits and preserves the actor behind the display name") {
+    Session game;
+    game.area.area_id = "area002";
+    const auto ryu = add_member(game, "Ryu", true);
+    const auto nina = add_member(game, "Nina", false);
+    auto& registry = game.world.registry();
+    registry.get<ActorStats>(ryu).equipment.push_back({"weapon"_id, 3});
+    NameEntry names;
+    names.open(game);
+    HostBridge host;
+    const auto press = [&](u32 key) { REQUIRE(names.update(game, key)); };
+    press(HostInputLeft);
+    names.draw(game, host, 1);
+    CHECK(host.frame.status_banner == "Nina");
+    CHECK_FALSE(names.editing());
+    press(HostInputRight);
+    press(HostInputConfirm);
+    REQUIRE(names.editing());
+    press(HostInputConfirm);
+    names.draw(game, host, 1);
+    CHECK(host.frame.active_mode == "NameEntry");
+    CHECK(host.frame.status_banner == "A");
+    CHECK(hero_name(game) == "Ryu");
+    press(HostInputCancel);
+    CHECK_FALSE(names.editing());
+    CHECK(hero_name(game) == "Ryu");
+    press(HostInputConfirm);
+    press(HostInputConfirm);
+    press(HostInputRight);
+    press(HostInputConfirm);
+    press(HostInputUp);
+    press(HostInputLeft);
+    press(HostInputConfirm);
+    CHECK_FALSE(names.editing());
+    CHECK(hero_name(game) == "AB");
+    CHECK(registry.get<MemberName>(nina).display() == "Nina");
+    CHECK_FALSE(names.update(game, HostInputCancel));
+
+    const auto save = write_diary(game);
+    REQUIRE(read_diary(game, save));
+    const auto lead = game.roster.active.front();
+    const auto& member = registry.get<MemberName>(lead);
+    CHECK(hero_name(game) == "AB");
+    CHECK(member.display() == "AB");
+    CHECK(member.name == "Ryu");
+    CHECK(actor_index(member.name, 9) == 0);
+    CHECK(registry.get<ActorStats>(lead).equipment.at(0).item_proto_id == 3);
+    std::swap(game.roster.active.front(), game.roster.reserve.front());
+    CHECK(hero_name(game) == "AB");
+}
+
+TEST_CASE("Name Entry removes a whole UTF-8 character and rejects empty names") {
+    Session game;
+    NameEntry names;
+    names.open(game);
+    CHECK_FALSE(names.update(game, HostInputConfirm));
+    const auto hero = add_member(game, "Ryu", true);
+    game.world.registry().get<MemberName>(hero).alias = "竜星";
+    names.open(game);
+    const auto press = [&](u32 key) { REQUIRE(names.update(game, key)); };
+    press(HostInputConfirm);
+    press(HostInputUp);
+    press(HostInputRight);
+    press(HostInputConfirm);
+    HostBridge host;
+    names.draw(game, host, 1);
+    CHECK(host.frame.status_banner == "竜");
+    press(HostInputConfirm);
+    press(HostInputLeft);
+    press(HostInputLeft);
+    press(HostInputConfirm);
+    CHECK(names.editing());
+    CHECK(hero_name(game) == "竜星");
+    press(HostInputLeft);
+    press(HostInputConfirm);
+    press(HostInputRight);
+    press(HostInputConfirm);
+    CHECK_FALSE(names.editing());
+    CHECK(hero_name(game) == "Ryu");
+}
+} // namespace

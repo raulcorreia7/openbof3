@@ -8,11 +8,20 @@ namespace bof3::legacy {
 
 namespace {
 
+constexpr u32 kFenceDescriptorCount = 4u;
+
+// Tile descriptors store the PS1 semi-transparency flag in bit 15 and the ABR blend mode in bits 12..13.
+void apply_descriptor_blend(MapQuad& quad, u32 desc) noexcept {
+    quad.semi_transparent = ((desc >> 15u) & 1u) != 0u;
+    quad.abr = static_cast<u8>((desc >> 12u) & 3u);
+}
+
 // SLUS +0xc1ce4 builds fences on the north or west edge, raising both
 // endpoints together if the adjacent edge stands higher at either end.
 void fence(const content::retail::MapLayout& map, const content::retail::MapCell& cell, u32 kind, ByteSpan executable,
            std::vector<u32>& descriptors, std::vector<MapQuad>& faces) {
-    const bool west = (kind & 1u) != 0;
+    const u32 part = kind % kFenceDescriptorCount;
+    const bool west = (part & 1u) != 0;
     if (cell.x >= map.width || cell.y >= map.height || (west ? cell.x : cell.y) == 0) return;
     const usize index = usize{cell.y} * map.width + cell.x;
     const auto& here = map.tiles[index].corners;
@@ -27,11 +36,13 @@ void fence(const content::retail::MapLayout& map, const content::retail::MapCell
     const Vec3 left{cell.x, a / 16.0f, cell.y};
     const Vec3 right{cell.x + (west ? 0 : 1), b / 16.0f, cell.y + (west ? 1 : 0)};
     const Vec3 rise{0, 0.5f, 0};
-    const usize offset = 0xe98e0u + kind * 4u;
+    const usize offset = 0xe98e0u + part * 4u;
     if (offset + 4 > executable.size()) throw std::runtime_error("missing field fence descriptor");
     u32 texture = 0;
     for (u32 i = 0; i < 4; ++i) texture |= std::to_integer<u32>(executable[offset + i]) << (8 * i);
-    faces.push_back({{left + rise, right + rise, left, right}, static_cast<u32>(descriptors.size())});
+    MapQuad quad{{left + rise, right + rise, left, right}, static_cast<u32>(descriptors.size())};
+    apply_descriptor_blend(quad, texture);
+    faces.push_back(quad);
     descriptors.push_back(texture);
 }
 
@@ -58,9 +69,11 @@ std::vector<MapQuad> decode_map_geometry(const content::retail::MapLayout& map, 
                 if (below[0] < top[2] || below[1] < top[3]) {
                     ++slot;
                     if (slot < map.descriptors.size() && map.descriptors[slot] != 0) {
-                        faces.push_back({{Vec3{x, top[2] / 16.0f, z + 1}, Vec3{x + 1, top[3] / 16.0f, z + 1},
-                                          Vec3{x, below[0] / 16.0f, z + 1}, Vec3{x + 1, below[1] / 16.0f, z + 1}},
-                                         slot});
+                        MapQuad quad{{Vec3{x, top[2] / 16.0f, z + 1}, Vec3{x + 1, top[3] / 16.0f, z + 1},
+                                      Vec3{x, below[0] / 16.0f, z + 1}, Vec3{x + 1, below[1] / 16.0f, z + 1}},
+                                     slot};
+                        apply_descriptor_blend(quad, map.descriptors[slot]);
+                        faces.push_back(quad);
                     }
                 }
             }
@@ -69,31 +82,35 @@ std::vector<MapQuad> decode_map_geometry(const content::retail::MapLayout& map, 
                 if (right[0] < top[1] || right[2] < top[3]) {
                     ++slot;
                     if (slot < map.descriptors.size() && map.descriptors[slot] != 0) {
-                        faces.push_back({{Vec3{x + 1, top[3] / 16.0f, z + 1}, Vec3{x + 1, top[1] / 16.0f, z},
-                                          Vec3{x + 1, right[2] / 16.0f, z + 1}, Vec3{x + 1, right[0] / 16.0f, z}},
-                                         slot});
+                        MapQuad quad{{Vec3{x + 1, top[3] / 16.0f, z + 1}, Vec3{x + 1, top[1] / 16.0f, z},
+                                      Vec3{x + 1, right[2] / 16.0f, z + 1}, Vec3{x + 1, right[0] / 16.0f, z}},
+                                     slot};
+                        apply_descriptor_blend(quad, map.descriptors[slot]);
+                        faces.push_back(quad);
                     }
                 }
             }
         }
     }
-    // SLUS +0xc0000 reads four packed vertices and one descriptor per
-    // opcode-zero face. 0x4001 is unconditional. Story-dependent cells
-    // stay out of this static mesh until their guards can be evaluated.
+    // SLUS +0xc0000 emits opcode-zero faces guarded by command.head (0x4001 is unconditional)
+    // and cell-side fences across handler opcodes 0x3f..0x4c.
     for (const auto& cell : map.cells) {
         for (const auto& command : cell.commands) {
-            if (command.opcode >= 0x3f && command.opcode <= 0x4a) {
-                const u32 kind = (command.opcode - 0x3fu) / 2;
-                const u32 first = kind < 4 ? kind : (kind - 4) * 2;
+            if (command.opcode >= 0x3fu && command.opcode <= 0x4cu) {
+                const u32 kind = (command.opcode - 0x3fu) / 2u;
+                const u32 first =
+                    kind < kFenceDescriptorCount ? kind : ((kind - kFenceDescriptorCount) * 2u) % kFenceDescriptorCount;
                 fence(map, cell, first, executable, descriptors, faces);
-                if (kind >= 4) fence(map, cell, first + 1, executable, descriptors, faces);
+                if (kind >= kFenceDescriptorCount) fence(map, cell, first + 1u, executable, descriptors, faces);
             }
-            if (command.opcode != 0 || command.head != 0x4001) continue;
+            if (command.opcode != 0) continue;
             const auto& words = command.operands;
             for (usize i = 0; i + 4 < words.size(); i += 5) {
                 if (words[i + 4] == 0) continue;
                 auto& face = faces.emplace_back();
                 face.texture = static_cast<u32>(descriptors.size());
+                face.gate = command.head;
+                apply_descriptor_blend(face, words[i + 4]);
                 descriptors.push_back(words[i + 4]);
                 for (usize j = 0; j < face.vertices.size(); ++j) {
                     const u32 word = words[i + j];

@@ -5,8 +5,10 @@
 // Zero legacy deps (ZERO sdk_content_retail, ZERO game_legacy.{dll,so,dylib}, ZERO SDL3, ZERO PS1 opcodes).
 
 #include <bof3/field_worldmap.hpp>
+#include <engine/sim/host_bridge.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <functional>
 #include <vector>
 
 namespace bof3 {
@@ -109,6 +111,21 @@ struct FadeState {
     void step(f32 dt) noexcept;
 };
 
+struct ScreenEffectState {
+    Vec4 tint_rgba{0.0f, 0.0f, 0.0f, 0.0f};
+    f32 flash_alpha = 0.0f;
+    Vec4 flash_color{1.0f, 1.0f, 1.0f, 1.0f};
+    f32 flash_decay = 4.0f;
+    engine::sim::BlendMode blend = engine::sim::BlendMode::Alpha;
+
+    void trigger_flash(Vec4 color, f32 alpha = 0.6f, f32 decay = 4.0f,
+                       engine::sim::BlendMode mode = engine::sim::BlendMode::Alpha) noexcept;
+    void set_tint(Vec4 rgba, engine::sim::BlendMode mode = engine::sim::BlendMode::Alpha) noexcept;
+    void clear() noexcept;
+    void step(f32 dt) noexcept;
+    [[nodiscard]] bool active() const noexcept;
+};
+
 // --- RW-06: Scene Dispatch ---
 
 struct ReturnPoint {
@@ -129,6 +146,11 @@ struct SceneDispatch {
 
 // --- RW-22 & RW-23: Dialogue & Choices ---
 
+struct DialogueWaitStop {
+    usize byte_offset = 0;
+    u32 ticks = 0;
+};
+
 struct DialogueSession {
     bool active = false;
     Str speaker;
@@ -136,11 +158,17 @@ struct DialogueSession {
     usize current_page = 0;
     usize revealed_chars = 0;
     bool waiting_confirm = false;
+    std::vector<std::vector<DialogueWaitStop>> page_waits;
+    std::vector<Vec4> page_colors;
+    u32 wait_ticks_remaining = 0;
+    usize next_wait_index = 0;
 
-    void open(StrView speaker_name, StrView raw_utf8_text, StrView hero_name, i64 zenny, usize page_chars = 120u);
+    void open(StrView speaker_name, StrView raw_utf8_text, StrView hero_name, i64 zenny, usize page_chars = 120u,
+              Span<const i32> script_vars = {});
     void step_typewriter(usize chars_per_tick) noexcept;
     [[nodiscard]] bool advance_page() noexcept;
     [[nodiscard]] StrView current_page_text() const noexcept;
+    [[nodiscard]] Vec4 current_page_color() const noexcept;
 };
 
 struct DialogueChoice {
@@ -222,6 +250,16 @@ struct ScenarioContext {
     std::vector<StrId> played_sounds;
     std::vector<Str> spawned_actors;
     u32 luau_calls_succeeded = 0;
+    ScreenEffectState* screen_effect = nullptr;
+    engine::sim::SimWorld* world = nullptr;
+    Span<const i32> script_vars{};
+    std::function<void(StrId actor, Vec3 target)> on_move_actor;
+    std::function<void(StrId actor, Vec3 direction)> on_face_actor;
+    std::function<void(StrView actor_name, Vec3 pos)> on_spawn_actor;
+    std::function<void(StrId sound_id, Vec3 pos)> on_play_sound;
+    std::function<void(Vec4 tint_rgba, f32 fade_target)> on_tint_screen;
+    std::function<void(StrView area_id, Vec3 pos)> on_warp_area;
+    std::function<void(u32 chapter_index, StrView scenario_id)> on_advance_chapter;
 };
 
 struct ScenarioScheduler {

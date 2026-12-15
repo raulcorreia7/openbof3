@@ -75,6 +75,8 @@ struct PartyFollowerChain {
 
 void record_leader_breadcrumb(PartyFollowerChain& chain, Vec3 leader_pos);
 void update_follower_chain(engine::sim::SimWorld& world, const PartyRoster& roster, const PartyFollowerChain& chain);
+[[nodiscard]] bool party_can_switch_leader(const PartyRoster& roster, bool climbing, bool jumping,
+                                           bool dialogue_or_scene_locked) noexcept;
 [[nodiscard]] bool switch_party_leader(PartyRoster& roster, usize new_leader_index);
 
 // --- RW-14: Personal Field Actions ---
@@ -135,6 +137,12 @@ struct CameraRig {
     f32 base_vfov_deg = 50.0f;
     bool encounter_zoom = false;
     bool teleported = false;
+    f32 visual_yaw_rad = 0.0f;
+    f32 shake_intensity = 0.0f;
+    f32 shake_timer = 0.0f;
+    f32 shake_phase = 0.0f;
+    Vec2 shake_offset{0.0f, 0.0f};
+    f32 encounter_zoom_t = 0.0f;
 };
 
 struct CameraFrameResult {
@@ -164,6 +172,8 @@ struct EncounterRollResult {
     StrId formation_id;
 };
 
+[[nodiscard]] f32 encounter_equipment_multiplier(const engine::sim::SimWorld& world, const PartyRoster& roster,
+                                                 const ItemCatalog* items) noexcept;
 [[nodiscard]] EncounterRollResult step_encounter_danger(engine::sim::SimWorld& world, EncounterZone& zone,
                                                         engine::core::RngHub& rng, f32 distance_walked);
 
@@ -184,6 +194,12 @@ struct ActorLocomotion {
     std::vector<Vec3> waypoints;
     usize current_waypoint = 0;
     f32 timer = 0.0f;
+    f32 pause_seconds = 0.0f;
+    f32 pause_remaining = 0.0f;
+    Vec3 anchor_pos{0.0f};
+    f32 wander_radius = 2.5f;
+    bool has_anchor = false;
+    bool facing_override = false;
 };
 
 enum class InteractionKind : u8 {
@@ -212,7 +228,7 @@ struct InteractionResult {
 
 [[nodiscard]] entt::entity spawn_field_actor(engine::sim::SimWorld& world, StrView prefab_name, Vec3 pos,
                                              ActorLocomotion locomotion, Opt<Interactable> interactable = std::nullopt);
-void step_actor_locomotion(engine::sim::SimWorld& world, f32 dt);
+void step_actor_locomotion(engine::sim::SimWorld& world, f32 dt, const AreaDef* walkmesh = nullptr);
 [[nodiscard]] entt::entity probe_interactable(const engine::sim::SimWorld& world, Vec3 actor_pos, Vec3 actor_forward,
                                               f32 max_distance = 2.5f);
 [[nodiscard]] InteractionResult trigger_interaction(engine::sim::SimWorld& world, entt::entity target,

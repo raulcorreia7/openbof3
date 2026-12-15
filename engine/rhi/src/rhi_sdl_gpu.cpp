@@ -664,12 +664,33 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
     color_target.format = to_sdl_texture_format(desc.color_format);
     if (desc.enable_blend) {
         color_target.blend_state.enable_blend = true;
-        color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-        color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-        color_target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-        color_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-        color_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-        color_target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+        switch (desc.blend_state) {
+        case BlendState::Alpha:
+            color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            color_target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            color_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            color_target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            break;
+        case BlendState::Additive:
+        case BlendState::QuarterAdditive:
+            color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color_target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            color_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+            color_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color_target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            break;
+        case BlendState::Subtractive:
+            color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color_target.blend_state.color_blend_op = SDL_GPU_BLENDOP_REVERSE_SUBTRACT;
+            color_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+            color_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            color_target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            break;
+        }
     }
 
     SDL_GPUGraphicsPipelineCreateInfo pipe_info{};
@@ -697,6 +718,7 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
     PipelineDesc pd{};
     pd.shader_id = core::StrId{desc.debug_name.empty() ? "graphics" : desc.debug_name};
     pd.shader_hash = foundation::base::fnv1a64(desc.vertex_spirv);
+    fnv_mix_u64(pd.shader_hash, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
     pd.debug_name = desc.debug_name;
     const u64 key = compute_pso_key(pd, backend());
 

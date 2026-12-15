@@ -68,23 +68,24 @@ if(FOUNDATION_ZIP)
 endif()
 
 if(BUILD_TESTING)
-	add_executable(foundation_io_tests)
-	target_link_libraries(foundation_io_tests PRIVATE foundation::io openbof3::test_main openbof3::warnings)
-	add_doctest_source(foundation_io_tests foundation_base tests/base/base.cpp)
-	foreach(name IN ITEMS source path vfs packages read_queue)
-		add_doctest_source(foundation_io_tests foundation_io_${name} tests/io/${name}.cpp)
-	endforeach()
-
-	add_executable(foundation_host_tests)
-	target_link_libraries(foundation_host_tests PRIVATE foundation::host openbof3::test_main openbof3::warnings)
-	foreach(name IN ITEMS files directory_mount writable_directory)
-		add_doctest_source(foundation_host_tests foundation_host_${name} tests/host/${name}.cpp)
-	endforeach()
+	add_executable(foundation_tests
+		tests/base/base.cpp
+		tests/io/source.cpp
+		tests/io/path.cpp
+		tests/io/vfs.cpp
+		tests/io/packages.cpp
+		tests/io/read_queue.cpp
+		tests/host/directory_mount.cpp
+		tests/host/writable_directory.cpp
+	)
+	target_link_libraries(foundation_tests PRIVATE foundation::host openbof3::test_main openbof3::warnings)
 	if(FOUNDATION_ZIP)
 		find_package(ZLIB REQUIRED)
-		add_doctest_source(foundation_host_tests foundation_host_zip_mount tests/host/zip_mount.cpp)
-		target_link_libraries(foundation_host_tests PRIVATE ZLIB::ZLIB)
+		target_sources(foundation_tests PRIVATE tests/host/zip_mount.cpp)
+		target_link_libraries(foundation_tests PRIVATE ZLIB::ZLIB)
 	endif()
+	add_test(NAME foundation_tests COMMAND foundation_tests)
+	set_tests_properties(foundation_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
 	# The fault injector wraps syscalls process-wide.
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

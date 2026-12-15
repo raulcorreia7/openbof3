@@ -1,8 +1,14 @@
+#include <engine/core/jobs.hpp>
+#include <engine/core/vfs.hpp>
+#include <foundation/host/directory_mount.hpp>
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/pack.hpp>
 #include <openbof3/sdk/render.hpp>
 
+#include <array>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <vector>
 
@@ -182,6 +188,140 @@ cyc_a = "1.0.0"
     auto cycle_res = resolve_pack_load_order(cycle_packs, foundation::io::version{1, 0, 0});
     REQUIRE_MESSAGE((!cycle_res.has_value() && cycle_res.error().kind == PackProblemKind::Cycle),
                     "dependency cycle not rejected");
+}
+
+TEST_CASE("pack_test: test_manifest_compat_aliases_and_diagnostics") {
+    const PackManifest future_major = must_parse(R"toml(
+[pack]
+id = "mod.future_major"
+version = "1.0.0"
+requires_sdk = "2.0.0"
+type = "mod"
+)toml");
+
+    const PackManifest future_minor = must_parse(R"toml(
+[pack]
+id = "mod.future_minor"
+version = "1.0.0"
+requires_sdk = "1.5.0"
+type = "mod"
+)toml");
+
+    const foundation::io::version host_sdk{1, 2, 0};
+
+    const std::vector<PackManifest> bad_major{future_major};
+    const auto r1 = resolve_pack_load_order(bad_major, host_sdk);
+    REQUIRE_MESSAGE(!r1.has_value(), "major requires_sdk mismatch must be rejected");
+    REQUIRE_MESSAGE(r1.error().kind == PackProblemKind::IncompatibleSdkApi,
+                    "expected IncompatibleSdkApi for major mismatch");
+    REQUIRE_MESSAGE((r1.error().pack_id == "mod.future_major" && !r1.error().detail.empty()),
+                    "missing diagnostic detail");
+
+    const std::vector<PackManifest> bad_minor{future_minor};
+    const auto r2 = resolve_pack_load_order(bad_minor, host_sdk);
+    REQUIRE_MESSAGE(!r2.has_value(), "minor requires_sdk > host must be rejected");
+    REQUIRE_MESSAGE(r2.error().kind == PackProblemKind::IncompatibleSdkApi,
+                    "expected IncompatibleSdkApi for minor mismatch");
+
+    const PackManifest overhaul_a = must_parse(R"toml(
+[pack]
+id = "mod.overhaul_a"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+conflicts = ["mod.overhaul_b"]
+)toml");
+
+    const PackManifest overhaul_b = must_parse(R"toml(
+[pack]
+id = "mod.overhaul_b"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+)toml");
+
+    const std::vector<PackManifest> conflicting{overhaul_a, overhaul_b};
+    const auto conflict = resolve_pack_load_order(conflicting, host_sdk);
+    REQUIRE_MESSAGE(!conflict.has_value(), "declared conflict must be rejected");
+    REQUIRE_MESSAGE(conflict.error().kind == PackProblemKind::Conflict, "expected Conflict problem kind");
+    REQUIRE_MESSAGE((conflict.error().pack_id == "mod.overhaul_a" && conflict.error().other_id == "mod.overhaul_b"),
+                    "conflict diagnostic must name both packs");
+    REQUIRE_MESSAGE(!conflict.error().detail.empty(), "conflict diagnostic must include detail");
+
+    const PackManifest base = must_parse(R"toml(
+[pack]
+id = "game.base"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "base"
+)toml");
+
+    const PackManifest tc = must_parse(R"toml(
+[pack]
+id = "sandbox.tc"
+version = "0.1.0"
+requires_sdk = "1.0.0"
+type = "total_conversion"
+replaces = ["game.base"]
+)toml");
+
+    const std::vector<PackManifest> tc_packs{base, tc};
+    const auto tc_plan = resolve_pack_load_order(tc_packs, foundation::io::version{1, 0, 0});
+    REQUIRE_MESSAGE(tc_plan.has_value(), "total_conversion replacing base should resolve");
+    REQUIRE_MESSAGE((tc_plan->order.size() == 1u && tc_plan->order[0].id == "sandbox.tc"),
+                    "expected only TC in final load order");
+    REQUIRE_MESSAGE((tc_plan->replaced_ids.size() == 1u && tc_plan->replaced_ids[0] == "game.base"),
+                    "expected base in replaced_ids");
+}
+
+TEST_CASE("pack_test: test_vfs_provenance_and_toml_deep_merge") {
+    // Key-level TOML overlays patch target keys without clobbering sibling keys.
+    const StrView base_locale = R"(
+[ui]
+title = "Base Title"
+start = "Start Game"
+quit = "Quit"
+)";
+    const StrView mod_locale = R"(
+[ui]
+title = "Modded Title"
+)";
+    const std::array<StrView, 2> layers{base_locale, mod_locale};
+    auto merged = deep_merge_toml_layers(layers);
+    REQUIRE_MESSAGE(merged.has_value(), "deep_merge_toml_layers failed");
+    REQUIRE_MESSAGE(merged->contains("Modded Title"), "overridden key missing in merged TOML");
+    REQUIRE_MESSAGE(merged->contains("Start Game"), "sibling key 'start' clobbered in merged TOML");
+    REQUIRE_MESSAGE(merged->contains("Quit"), "sibling key 'quit' clobbered in merged TOML");
+
+    // Deterministic VFS provenance resolves each asset path to its highest-priority mount.
+    const auto tmp = std::filesystem::temp_directory_path() / "openbof3_vfs_prov_test";
+    std::filesystem::remove_all(tmp);
+    const auto base_dir = tmp / "base";
+    const auto mod_dir = tmp / "mod";
+    std::filesystem::create_directories(base_dir / "assets/textures");
+    std::filesystem::create_directories(mod_dir / "assets/textures");
+    {
+        std::ofstream(base_dir / "assets/textures/hero.png") << "BASE";
+        std::ofstream(base_dir / "assets/textures/bg.png") << "BASE_BG";
+        std::ofstream(mod_dir / "assets/textures/hero.png") << "MOD";
+    }
+
+    engine::core::JobSystem jobs(1);
+    engine::core::AsyncVfs vfs(jobs);
+    auto m_base = foundation::host::make_directory_mount(base_dir.string());
+    auto m_mod = foundation::host::make_directory_mount(mod_dir.string());
+    REQUIRE_MESSAGE((m_base.has_value() && m_mod.has_value()), "failed to mount test directories");
+
+    vfs.add_mount(std::move(*m_base), 10, "base.pack");
+    vfs.add_mount(std::move(*m_mod), 50, "mod.hd_textures");
+
+    const auto hero_prov = vfs.resolve_provenance("assets/textures/hero.png");
+    const auto bg_prov = vfs.resolve_provenance("assets/textures/bg.png");
+    REQUIRE_MESSAGE((hero_prov.has_value() && *hero_prov == "mod.hd_textures"),
+                    "expected mod.hd_textures provenance for hero.png");
+    REQUIRE_MESSAGE((bg_prov.has_value() && *bg_prov == "base.pack"), "expected base.pack provenance for bg.png");
+
+    std::filesystem::remove_all(tmp);
 }
 
 } // namespace

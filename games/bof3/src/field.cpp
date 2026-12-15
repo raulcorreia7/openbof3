@@ -87,6 +87,89 @@ bool walkable(const AreaDef& map, Vec2 p) {
     return in_bounds(map, p) && is_cell_walkable(map, static_cast<u32>(p.x), static_cast<u32>(p.y));
 }
 
+bool gate_active(const FieldStory& story, u16 gate, u32 initial_chapter, u32 room) {
+    if (gate == 0x4001u || gate == 0xfc01u) return true;
+    if (gate == 0x4000u) return false;
+    if (gate >= 0x2000u && gate < 0x4000u) {
+        const u32 bank = ((gate >> 8u) & 31u) + ((gate & 255u) >> 6u);
+        return !story.test(FieldStory::local_flag(bank, gate & 63u), initial_chapter, room);
+    }
+    return story.test(gate, initial_chapter, room);
+}
+
+engine::sim::BlendMode quad_blend_mode(const MapQuad& face) noexcept {
+    if (!face.semi_transparent) return engine::sim::BlendMode::Alpha;
+    switch (face.abr & 3u) {
+    case 1u:
+        return engine::sim::BlendMode::Additive;
+    case 2u:
+        return engine::sim::BlendMode::Subtractive;
+    case 3u:
+        return engine::sim::BlendMode::QuarterAdditive;
+    default:
+        return engine::sim::BlendMode::Alpha;
+    }
+}
+
+Span<const std::array<f32, 4>> corner_heights_span(const Exploration& field) noexcept {
+    if (!field.active_corner_heights.empty()) return field.active_corner_heights;
+    if (field.data) return field.data->corner_heights;
+    return {};
+}
+
+CellFlags cell_flags_at(const Exploration& field, usize idx) noexcept {
+    if (idx < field.active_cell_flags.size()) return field.active_cell_flags[idx];
+    if (field.data && idx < field.data->cell_flags.size()) return field.data->cell_flags[idx];
+    return CellFlags::None;
+}
+
+void apply_cell_patches(Exploration& field, const FieldStory& story, u32 room) {
+    if (!field.data) return;
+    const auto& data = *field.data;
+    const usize count = static_cast<usize>(data.width) * data.height;
+    field.map.walkmesh_cells = data.tiles;
+    field.active_cell_flags = data.cell_flags;
+    field.active_corner_heights.clear();
+    if (data.cell_patches.empty()) return;
+    if (field.active_cell_flags.size() < count) field.active_cell_flags.resize(count, CellFlags::None);
+    for (usize i = 0; i < count && i < field.terrain.size(); ++i) {
+        field.terrain[i].corners = i < data.corner_heights.size() ? data.corner_heights[i] : std::array<f32, 4>{};
+        field.terrain[i].texture = i < data.grid.size() ? data.grid[i] : 0u;
+    }
+    for (const CellPatch& patch : data.cell_patches) {
+        if (patch.x >= data.width || patch.y >= data.height) continue;
+        if (!gate_active(story, patch.gate, data.initial_chapter, room)) continue;
+        const usize idx = static_cast<usize>(patch.y) * data.width + patch.x;
+        if (patch.grid != 0u && idx < field.terrain.size()) {
+            field.terrain[idx].texture = patch.grid;
+        }
+        const CellFlags eff_flags =
+            (patch.flags != CellFlags::None || patch.code == 0u) ? patch.flags : decode_cell_code_flags(patch.code);
+        field.active_cell_flags[idx] = eff_flags;
+        if (idx < field.map.walkmesh_cells.size()) {
+            field.map.walkmesh_cells[idx] = has_flag(eff_flags, CellFlags::Blocked) ? 1u : 0u;
+        }
+        if (patch.has_corners) {
+            if (field.active_corner_heights.empty()) {
+                field.active_corner_heights = data.corner_heights;
+                if (field.active_corner_heights.size() < count) field.active_corner_heights.resize(count);
+            }
+            field.active_corner_heights[idx] = patch.corners;
+            if (idx < field.terrain.size()) field.terrain[idx].corners = patch.corners;
+        }
+    }
+}
+
+bool blocked_by_actor(const Exploration& field, Vec2 from, Vec2 to) noexcept {
+    constexpr f32 kBlockerRadiusSq = 0.38f * 0.38f;
+    return std::ranges::any_of(field.solid_blockers, [&](Vec2 pos) {
+        const Vec2 df = from - pos;
+        const Vec2 dt = to - pos;
+        const f32 dist_to_sq = glm::dot(dt, dt);
+        return dist_to_sq < kBlockerRadiusSq && dist_to_sq < glm::dot(df, df);
+    });
+}
+
 u8 step_facing(i32 dx, i32 dy) {
     if (dx > 0) return 3u;
     if (dx < 0) return 7u;
@@ -95,41 +178,35 @@ u8 step_facing(i32 dx, i32 dy) {
 }
 
 bool step_height_blocked(const Exploration& field, i32 fx, i32 fy, i32 tx, i32 ty) {
-    if (!field.data || field.data->corner_heights.empty() || (fx == tx && fy == ty)) return false;
+    const auto base_heights = corner_heights_span(field);
+    if (!field.data || base_heights.empty() || (fx == tx && fy == ty)) return false;
     const auto w = field.map.width;
     const auto h = field.map.height;
     const auto from_idx = static_cast<usize>(fy) * w + static_cast<usize>(fx);
     const auto to_idx = static_cast<usize>(ty) * w + static_cast<usize>(tx);
-    if (from_idx >= field.data->cell_flags.size() || to_idx >= field.data->cell_flags.size()) return false;
-    const CellFlags from_flags = field.data->cell_flags[from_idx];
-    const CellFlags to_flags = field.data->cell_flags[to_idx];
+    if (from_idx >= base_heights.size() || to_idx >= base_heights.size()) return false;
     const i32 dx = tx - fx;
     const i32 dy = ty - fy;
     const Vec2 edge{static_cast<f32>(std::min(fx, tx)) + (dx != 0 ? 0.5f : 0.0f),
                     static_cast<f32>(std::min(fy, ty)) + (dy != 0 ? 0.5f : 0.0f)};
     const u8 mode = step_facing(dx, dy);
-    const auto step0 = sample_terrain_step(w, h, field.data->corner_heights, edge, mode);
+    const auto step0 = sample_terrain_step(w, h, base_heights, edge, mode);
     if (!step0.too_high()) return false;
     const bool has_lift = !field.data->lifted_corner_heights.empty() &&
-                          (field.data->lifted_corner_heights[from_idx] != field.data->corner_heights[from_idx] ||
-                           field.data->lifted_corner_heights[to_idx] != field.data->corner_heights[to_idx]);
+                          to_idx < field.data->lifted_corner_heights.size() &&
+                          from_idx < field.data->lifted_corner_heights.size() &&
+                          (field.data->lifted_corner_heights[from_idx] != base_heights[from_idx] ||
+                           field.data->lifted_corner_heights[to_idx] != base_heights[to_idx]);
     if (has_lift) {
         const auto step1 = sample_terrain_step(w, h, field.data->lifted_corner_heights, edge, mode);
         if (!step1.too_high()) return false;
-    }
-    // One-way jump-down ledge when stepping onto a lower ledge cell.
-    if (has_flag(from_flags, CellFlags::Ledge) && has_flag(to_flags, CellFlags::Ledge)) {
-        const f32 from_h =
-            sample_terrain_height(w, h, field.data->corner_heights, {static_cast<f32>(fx), static_cast<f32>(fy)});
-        const f32 to_h =
-            sample_terrain_height(w, h, field.data->corner_heights, {static_cast<f32>(tx), static_cast<f32>(ty)});
-        if (from_h > to_h) return false;
     }
     return true;
 }
 
 bool can_step(const Exploration& field, Vec2 from, Vec2 to) {
     if (!in_bounds(field.map, from) || !in_bounds(field.map, to)) return false;
+    if (blocked_by_actor(field, from, to)) return false;
     const i32 fx = static_cast<i32>(from.x);
     const i32 fy = static_cast<i32>(from.y);
     const i32 tx = static_cast<i32>(to.x);
@@ -138,16 +215,17 @@ bool can_step(const Exploration& field, Vec2 from, Vec2 to) {
     if (!field.data) return false;
     const usize from_idx = static_cast<usize>(fy) * field.map.width + static_cast<usize>(fx);
     const usize to_idx = static_cast<usize>(ty) * field.map.width + static_cast<usize>(tx);
-    if (from_idx >= field.data->cell_flags.size() || to_idx >= field.data->cell_flags.size() ||
-        to_idx >= field.data->tiles.size())
-        return false;
-    if (field.map.walkmesh_cells[to_idx] != field.data->tiles[to_idx]) return false;
-    if (!is_split_layer_passable(field.data->cell_flags[from_idx], field.data->cell_flags[to_idx])) return false;
+    if (to_idx >= field.map.walkmesh_cells.size()) return false;
+    const CellFlags from_flags = cell_flags_at(field, from_idx);
+    const CellFlags to_flags = cell_flags_at(field, to_idx);
+    if (!is_split_layer_passable(from_flags, to_flags)) return false;
     return !step_height_blocked(field, fx, fy, tx, ty);
 }
 
-Vec3 ground(const Exploration& field, Vec2 p) {
-    const auto& corners = field.terrain[static_cast<usize>(p.y) * field.map.width + static_cast<usize>(p.x)].corners;
+Vec3 ground(const Exploration& field, Vec2 p, bool use_lifted = false) {
+    const usize idx = static_cast<usize>(p.y) * field.map.width + static_cast<usize>(p.x);
+    const bool lifted = use_lifted && field.data && idx < field.data->lifted_corner_heights.size();
+    const auto& corners = lifted ? field.data->lifted_corner_heights[idx] : field.terrain[idx].corners;
     const Vec2 fraction = glm::fract(p);
     const f32 low = std::lerp(corners[0], corners[1], fraction.x);
     const f32 high = std::lerp(corners[2], corners[3], fraction.x);
@@ -278,9 +356,26 @@ void spawn_object(SimWorld& world, Exploration& field, Vec2 position, const Fiel
     }
 
     ActorLocomotion route{};
-    if (object.placement && object.placement->speed > 0 && !object.placement->waypoints.empty()) {
+    if (object.placement && object.placement->paces) {
+        route.mode = LocomotionMode::Pace;
+        route.speed = object.placement->speed > 0.0f ? object.placement->speed : 0.8f;
+        route.pause_seconds = object.placement->pause_seconds;
+        for (const Vec2 waypoint : object.placement->waypoints) {
+            if (in_bounds(field.map, waypoint)) route.waypoints.push_back(ground(field, waypoint));
+        }
+        if (route.waypoints.empty()) {
+            const Vec2 left = position - Vec2{0.5f, 0.0f};
+            const Vec2 right = position + Vec2{0.5f, 0.0f};
+            if (walkable(field.map, left) && walkable(field.map, right)) {
+                route.waypoints = {ground(field, left), ground(field, right)};
+            } else {
+                route.mode = LocomotionMode::Idle;
+            }
+        }
+    } else if (object.placement && object.placement->speed > 0 && !object.placement->waypoints.empty()) {
         route.mode = object.placement->route_loops ? LocomotionMode::Route : LocomotionMode::Walk;
         route.speed = object.placement->speed;
+        route.pause_seconds = object.placement->pause_seconds;
         for (const Vec2 waypoint : object.placement->waypoints) {
             if (in_bounds(field.map, waypoint)) route.waypoints.push_back(ground(field, waypoint));
         }
@@ -322,7 +417,8 @@ void populate(SimWorld& world, Exploration& field, Vec3 player, const PartyRoste
     field.story.leader = leader;
     const auto& story = field.story;
     field.has_return = can_return(dispatch);
-    field.map.walkmesh_cells = data.tiles;
+    apply_cell_patches(field, story, room.value_or(0u));
+    field.solid_blockers.clear();
     for (const entt::entity e : world.registry().view<FieldObject>()) world.registry().destroy(e);
     if (const auto area_num = parse_area_index(data.area_id); area_num && story.scenario) {
         spawn_area_triggers(world, *story.scenario, *area_num);
@@ -334,6 +430,9 @@ void populate(SimWorld& world, Exploration& field, Vec3 player, const PartyRoste
         if (data.area_id == "dev_gym") break;
         if (actor.kind == PlacementKind::Entrance || !actor.active(story, data)) continue;
         if (actor.return_to_previous && !field.has_return) continue;
+        if (actor.blocks_walk && actor.kind != PlacementKind::Warp) {
+            field.solid_blockers.push_back(actor.position);
+        }
         FieldObject object{actor.kind, actor.value, &actor};
         object.action_index = actor.action(story, data);
         const auto line = actor.message(story, data);
@@ -363,8 +462,12 @@ void populate(SimWorld& world, Exploration& field, Vec3 player, const PartyRoste
     practice(TargetKind::Switch, {0, -4});
 }
 
+Vec2 down_axis_for_yaw(f32 yaw_rad) {
+    return {std::copysign(diagonal, -std::sin(yaw_rad)), std::copysign(diagonal, -std::cos(yaw_rad))};
+}
+
 Vec2 down_axis(const CameraRig& camera) {
-    return {std::copysign(diagonal, -std::sin(camera.yaw_rad)), std::copysign(diagonal, -std::cos(camera.yaw_rad))};
+    return down_axis_for_yaw(camera.yaw_rad);
 }
 
 Vec2 move_axis(const InputSnapshot& input, const CameraRig& camera) {
@@ -400,16 +503,14 @@ bool try_start_ladder(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate
     const i32 dy = ty - fy;
     if ((dx == 0) == (dy == 0)) return false;
     const usize to_idx = static_cast<usize>(ty) * field.map.width + static_cast<usize>(tx);
-    if (to_idx >= field.data->cell_flags.size()) return false;
-    const CellFlags to_flags = field.data->cell_flags[to_idx];
+    const CellFlags to_flags = cell_flags_at(field, to_idx);
     const u8 facing = step_facing(dx, dy);
     if (!is_ladder_facing_allowed(to_flags, facing) && !is_ladder_climb_up_allowed(to_flags, facing)) return false;
     i32 lx = tx + dx;
     i32 ly = ty + dy;
     while (lx >= 0 && ly >= 0 && std::cmp_less(lx, field.map.width) && std::cmp_less(ly, field.map.height)) {
         const usize idx = static_cast<usize>(ly) * field.map.width + static_cast<usize>(lx);
-        if (idx >= field.data->cell_flags.size()) return false;
-        if (!has_flag(field.data->cell_flags[idx], CellFlags::Ladder)) break;
+        if (!has_flag(cell_flags_at(field, idx), CellFlags::Ladder)) break;
         lx += dx;
         ly += dy;
     }
@@ -420,6 +521,80 @@ bool try_start_ladder(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate
     field.ladder = ActiveLadder{player, dest, 0.0f, span / 3.0f, true};
     field.facing = {static_cast<f32>(dx), 0.0f, static_cast<f32>(dy)};
     return true;
+}
+
+bool try_start_ledge_jump(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate) {
+    const auto base_heights = corner_heights_span(field);
+    if (!field.data || base_heights.empty() || !in_bounds(field.map, from) || !in_bounds(field.map, candidate))
+        return false;
+    const i32 fx = static_cast<i32>(from.x);
+    const i32 fy = static_cast<i32>(from.y);
+    const i32 tx = static_cast<i32>(candidate.x);
+    const i32 ty = static_cast<i32>(candidate.y);
+    if (fx == tx && fy == ty) return false;
+    const usize from_idx = static_cast<usize>(fy) * field.map.width + static_cast<usize>(fx);
+    if (!has_flag(cell_flags_at(field, from_idx), CellFlags::Ledge)) return false;
+    const Vec2 landing{static_cast<f32>(tx) + 0.5f, static_cast<f32>(ty) + 0.5f};
+    if (!walkable(field.map, landing)) return false;
+    const f32 from_h = sample_terrain_height(field.map.width, field.map.height, base_heights,
+                                             {static_cast<f32>(fx), static_cast<f32>(fy)});
+    const f32 to_h = sample_terrain_height(field.map.width, field.map.height, base_heights,
+                                           {static_cast<f32>(tx), static_cast<f32>(ty)});
+    if (from_h <= to_h + kMaxStepRiseTiles) return false;
+    const Vec3 dest = ground(field, landing, false);
+    field.jump = ActiveJump{player, dest, 0.0f, 0.22f, 0.55f, true};
+    field.on_lifted_layer = false;
+    const Vec2 dir = glm::normalize(Vec2{dest.x - player.x, dest.z - player.z});
+    field.facing = {dir.x, 0.0f, dir.y};
+    field.pending_audio.push_back({3u, 0.75f, player, true});
+    return true;
+}
+
+void update_lifted_layer(Exploration& field, Vec2 from, Vec2 to, f32 current_y) {
+    if (!field.data || field.data->lifted_corner_heights.empty()) {
+        field.on_lifted_layer = false;
+        return;
+    }
+    const auto base_heights = corner_heights_span(field);
+    const usize to_idx = static_cast<usize>(to.y) * field.map.width + static_cast<usize>(to.x);
+    if (to_idx >= field.data->lifted_corner_heights.size() || to_idx >= base_heights.size()) return;
+    const bool has_diff = field.data->lifted_corner_heights[to_idx] != base_heights[to_idx];
+    const CellFlags to_flags = cell_flags_at(field, to_idx);
+    if (!has_flag(to_flags, CellFlags::SplitLayer) && !has_diff) {
+        field.on_lifted_layer = false;
+        return;
+    }
+    const f32 base_y = ground(field, to, false).y;
+    const f32 lift_y = ground(field, to, true).y;
+    if (std::abs(lift_y - base_y) < 1e-4f) {
+        if (!has_flag(to_flags, CellFlags::SplitLayer)) field.on_lifted_layer = false;
+        return;
+    }
+    const i32 fx = static_cast<i32>(from.x);
+    const i32 fy = static_cast<i32>(from.y);
+    const i32 tx = static_cast<i32>(to.x);
+    const i32 ty = static_cast<i32>(to.y);
+    if (fx != tx || fy != ty) {
+        const i32 dx = tx - fx;
+        const i32 dy = ty - fy;
+        const Vec2 edge{static_cast<f32>(std::min(fx, tx)) + (dx != 0 ? 0.5f : 0.0f),
+                        static_cast<f32>(std::min(fy, ty)) + (dy != 0 ? 0.5f : 0.0f)};
+        const u8 mode = step_facing(dx, dy);
+        const bool base_blocked =
+            sample_terrain_step(field.map.width, field.map.height, base_heights, edge, mode).too_high();
+        const bool lift_blocked =
+            sample_terrain_step(field.map.width, field.map.height, field.data->lifted_corner_heights, edge, mode)
+                .too_high();
+        if (base_blocked && !lift_blocked) {
+            field.on_lifted_layer = true;
+            return;
+        }
+        if (!base_blocked && lift_blocked) {
+            field.on_lifted_layer = false;
+            return;
+        }
+    }
+    field.on_lifted_layer = std::abs(current_y - lift_y) < std::abs(current_y - base_y);
 }
 
 f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, Vec3& player, Vec2 motion) {
@@ -482,17 +657,20 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
         }
         if (can_step(field, p, {next.x, p.y})) {
             p.x = next.x;
-        } else if (try_start_ladder(field, player, p, {next.x, p.y})) {
+        } else if (try_start_ladder(field, player, p, {next.x, p.y}) ||
+                   try_start_ledge_jump(field, player, p, {next.x, p.y})) {
             break;
         }
         if (can_step(field, p, {p.x, next.y})) {
             p.y = next.y;
-        } else if (try_start_ladder(field, player, p, {p.x, next.y})) {
+        } else if (try_start_ladder(field, player, p, {p.x, next.y}) ||
+                   try_start_ledge_jump(field, player, p, {p.x, next.y})) {
             break;
         }
         distance += glm::distance(from, p);
-        player = ground(field, p);
-        if (glm::distance(player, field.trail.breadcrumbs.front()) > 0.15f) {
+        update_lifted_layer(field, from, p, player.y);
+        player = ground(field, p, field.on_lifted_layer);
+        if (field.trail.breadcrumbs.empty() || glm::distance(player, field.trail.breadcrumbs.front()) > 0.15f) {
             record_leader_breadcrumb(field.trail, player);
         }
         if (field.data && !field.data->mod_triggers.empty()) {
@@ -581,23 +759,38 @@ struct PersonalAction {
     StrView actor;
     FieldActionKind kind;
     StrView label;
+    u32 sound_id;
+    bool heavy_impact;
 };
 
 const PersonalAction* current_action(const SimWorld& world, const PartyRoster& roster) {
     if (roster.active.empty()) return nullptr;
-    const auto* name = world.registry().try_get<MemberName>(roster.active.front());
-    if (!name) return nullptr;
+    const entt::entity leader = roster.active.front();
+    if (const auto* appearance = world.registry().try_get<FieldAppearance>(leader)) {
+        if (appearance->character == FieldAppearance::ryu_pajamas) return nullptr;
+    }
+    const auto* name = world.registry().try_get<MemberName>(leader);
+    if (!name || name->name == "Whelp") return nullptr;
     static constexpr auto actions = std::to_array<PersonalAction>({
-        {"Ryu", FieldActionKind::Slash, "Slash"},
-        {"Nina", FieldActionKind::Glide, "Glide"},
-        {"Rei", FieldActionKind::Picklock, "Picklock"},
-        {"Garr", FieldActionKind::Push, "Push"},
-        {"Momo", FieldActionKind::Cannon, "Cannon"},
-        {"Peco", FieldActionKind::Bash, "Bash"},
-        {"Teepo", FieldActionKind::Dash, "Dash"},
+        {"Ryu", FieldActionKind::Slash, "Slash", 10u, false},
+        {"Nina", FieldActionKind::Glide, "Glide", 11u, false},
+        {"Rei", FieldActionKind::Picklock, "Picklock", 12u, false},
+        {"Garr", FieldActionKind::Push, "Push", 13u, false},
+        {"Momo", FieldActionKind::Cannon, "Cannon", 14u, true},
+        {"Peco", FieldActionKind::Bash, "Bash", 15u, true},
+        {"Teepo", FieldActionKind::Dash, "Dash", 16u, false},
     });
     const auto* found = std::ranges::find(actions, name->name, &PersonalAction::actor);
     return found == actions.end() ? nullptr : found;
+}
+
+void emit_field_popup(Exploration& field, Str text, Vec3 world_pos, Vec4 color = gold) {
+    field.popups.push_back(FieldPopup{std::move(text), world_pos, 0.0f, 0.9f, color});
+}
+
+void trigger_camera_shake(CameraRig& camera, f32 intensity, f32 duration) noexcept {
+    camera.shake_intensity = std::max(camera.shake_intensity, intensity);
+    camera.shake_timer = std::max(camera.shake_timer, duration);
 }
 
 entt::entity nearest_target(const SimWorld& world, const Exploration& field, Vec3 player) {
@@ -624,15 +817,25 @@ void use_action(Exploration& field, SimWorld& world, const PartyRoster& roster, 
         field.message = "No field action";
         return;
     }
+    const auto emit_fx = [&](Vec3 pos, StrView popup_label) {
+        emit_field_popup(field, Str(popup_label), pos);
+        field.pending_audio.push_back({action->sound_id, 0.85f, pos, true});
+        if (action->heavy_impact || action->kind == FieldActionKind::Roll) {
+            trigger_camera_shake(field.camera, 0.16f, 0.22f);
+            field.pending_rumble = engine::sim::RumbleRequest{0.48f, 0.28f, 100u};
+        }
+    };
     if (action->kind == FieldActionKind::Glide || action->kind == FieldActionKind::Dash) {
         field.burst_timer = 0.3f;
         field.burst = Vec2{field.facing.x, field.facing.z} * 7.0f;
         field.message = action->label;
+        emit_fx(player, action->label);
         return;
     }
     const auto e = nearest_target(world, field, player);
     if (e == entt::null) {
         field.message = std::format("{}    /    No target", action->label);
+        emit_fx(player, action->label);
         return;
     }
     auto& target = world.registry().get<FieldActionTarget>(e);
@@ -658,6 +861,7 @@ void use_action(Exploration& field, SimWorld& world, const PartyRoster& roster, 
     foundation::base::append_le(bytes, std::bit_cast<u32>(p.y));
     world.mod_saves().set(target_key(field.map, world.registry().get<FieldObject>(e)), bytes);
     field.message = std::format("{}    /    {}", action->label, target_name(target.kind));
+    emit_fx(next.position, action->label);
 }
 
 u64 reward_id(const FieldObject& object) {
@@ -727,6 +931,8 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
         }
         field.message = std::format("Found {} {}", balance - before, reward);
         field.message_timer = 2.0f;
+        emit_field_popup(field, std::format("+{} {}", balance - before, reward),
+                         world.registry().get<Transform>(e).position, jade);
         // Scene_RunBunyanRaid (0x801f9aa0) case 0 waits on chest flag 4 inside Bunyan's cabin.
         if (field.map.area_id == "area008" && object.placement && object.placement->id == 4 &&
             field.story.scenario == 1 && field.story.chapter == 1 && field.story.test(0x0204, 1, 0) &&
@@ -832,6 +1038,14 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
     }
     case PlacementKind::Actor:
         if (!object.message_index && !object.action_index) break;
+        if (auto* loc = world.registry().try_get<ActorLocomotion>(e)) {
+            const Vec3 npc_pos = world.registry().get<Transform>(e).position;
+            const Vec2 to_player{player.x - npc_pos.x, player.z - npc_pos.z};
+            if (glm::dot(to_player, to_player) > 1e-4f) {
+                loc->yaw_rad = std::atan2(to_player.x, to_player.y);
+                loc->facing_override = true;
+            }
+        }
         field.action_index = object.action_index;
         field.message_index = object.message_index.value_or(field.data->messages.size());
         return FieldEvent::Talk;
@@ -861,168 +1075,67 @@ Vec2 select_arrival(const AreaDef& map, const FieldMap& data, Span<const Vec2> c
     return nearest;
 }
 
-} // namespace
-
-bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const PartyRoster& roster, const FieldMap& data,
-                 bool restore_position, Opt<Vec2> destination, const FieldStory& story, const SceneDispatch* dispatch) {
-    const usize count = static_cast<usize>(data.width) * data.height;
-    if (count == 0 || data.tiles.size() != count) return false;
-    field.map = AreaDef{data.area_id, data.width, data.height, {}, data.tiles};
-    field.atlas = {0, 0, 0, 0, data.atlas_width, data.atlas_height, {}, 0, data.atlas};
-    field.terrain.resize(count);
-    for (usize i = 0; i < count; ++i) {
-        auto& tile = field.terrain[i];
-        tile.corners = i < data.corner_heights.size() ? data.corner_heights[i] : std::array<f32, 4>{};
-        tile.texture = i < data.grid.size() ? data.grid[i] : 0u;
-        const u32 color = i < data.colors.size() ? data.colors[i] : 0xffffffu;
-        tile.tint = Vec4{color & 255u, (color >> 8u) & 255u, (color >> 16u) & 255u, 255u} / 255.0f;
-    }
-    const auto entry = reachable_cells(field.map, data);
-    field.preview = entry.largest.empty();
-    const Vec2 spawn = select_arrival(field.map, data, entry.largest, destination ? destination : entry.entrance);
-    const Vec2 saved{area.player_pos.x, area.player_pos.z};
-    const Opt<f32> saved_yaw = restore_position ? area.camera_yaw : std::nullopt;
-    const Opt<f32> saved_distance = restore_position ? area.camera_distance : std::nullopt;
-    const Vec3 saved_facing = restore_position ? area.facing : Vec3{0.0f, 0.0f, 1.0f};
-    const Vec3 player = ground(field, restore_position && walkable(field.map, saved) ? saved : spawn);
-    area = FieldArea{data.area_id, data.width, data.height, player, saved_yaw, saved_distance, saved_facing};
-    field.data = &data;
-    field.origin = spawn;
-    field.return_to_previous = false;
-    field.destination.clear();
-    field.service_id.reset();
-    field.target_activity.clear();
-    field.target_chapter.reset();
-    field.target_sequence = 0u;
-    field.spawner_mode.clear();
-    field.fired_mod_triggers.assign(data.mod_triggers.size(), 0u);
-    field.mod_trigger_warp = false;
-    field.action_index.reset();
-    field.trigger_x.reset();
-    field.trigger_pos.reset();
-    field.trigger_scene.reset();
-    field.message.clear();
-    field.ladder = {};
-    field.facing = glm::length(saved_facing) > 0.1f ? glm::normalize(saved_facing) : Vec3{0.0f, 0.0f, 1.0f};
-    populate(world, field, player, roster, story, dispatch, true);
-    for (const entt::entity e : roster.active) {
-        world.registry().emplace_or_replace<Transform>(e, Transform{player});
-        world.registry().emplace_or_replace<engine::sim::PrevTransform>(e, engine::sim::PrevTransform{player});
-        world.registry().emplace_or_replace<engine::sim::Teleported>(e);
-    }
-    field.trail.breadcrumbs.clear();
-    field.trail.spacing_steps = 5;
-    record_leader_breadcrumb(field.trail, player);
-    // Tiny rooms occupy a small island of a shared map. Frame the local floor at entry,
-    // keeping the scale steady while walking around its edges.
-    usize visible = 0;
-    for (usize i = 0; i < field.terrain.size(); ++i) {
-        if (field.terrain[i].tint == Vec4{0, 0, 0, 1}) continue;
-        if (glm::distance(center(field.map, i), Vec2{player.x, player.z}) <= 7.0f) ++visible;
-    }
-    if (saved_distance && std::isfinite(*saved_distance)) {
-        field.camera.distance = std::clamp(*saved_distance, 4.0f, 30.0f);
-    } else {
-        field.camera.distance = CameraRig{}.distance;
-        if (visible != 0) field.camera.distance *= std::clamp(std::sqrt(static_cast<f32>(visible) / 80.0f), 0.5f, 1.0f);
-    }
-    field.camera.yaw_rad = saved_yaw && std::isfinite(*saved_yaw) ? *saved_yaw : -std::numbers::pi_v<f32> * 0.75f;
-    area.camera_yaw = field.camera.yaw_rad;
-    area.camera_distance = field.camera.distance;
-    area.facing = field.facing;
-    step_camera_rig(field.camera, player, 0, 0, true, 0);
-    field.encounters = EncounterZone{StrId{data.area_id}, data.safe_zone ? 0.0f : (1.0f / 28.0f), 0, {}};
-    if (!data.safe_zone && !data.formations.empty()) field.encounters.formations.push_back("local"_id);
-    field.walking = false;
-    field.burst_timer = 0;
-    field.message_timer = 0;
-    return true;
-}
-
-FieldEvent step_field(Exploration& field, SimWorld& world, FieldArea& area, PartyRoster& roster, Inventory& inventory,
-                      const InputSnapshot& input, f32 dt, const ItemCatalog* items, const FieldStory& story,
-                      const SceneDispatch* dispatch) {
-    if (field.data) populate(world, field, area.player_pos, roster, story, dispatch);
-    for (const entt::entity e : roster.active) {
-        if (const auto* tr = world.registry().try_get<Transform>(e)) {
-            world.registry().emplace_or_replace<engine::sim::PrevTransform>(e,
-                                                                            engine::sim::PrevTransform{tr->position});
-            world.registry().remove<engine::sim::Teleported>(e);
+void sync_follower_motion(Exploration& field, const SimWorld& world, const PartyRoster& roster, bool reset) {
+    field.follower_motion.resize(roster.active.size());
+    for (usize i = 0; i < roster.active.size(); ++i) {
+        const auto* tr = world.registry().try_get<Transform>(roster.active[i]);
+        if (!tr) continue;
+        auto& fm = field.follower_motion[i];
+        if (reset) {
+            fm.prev_pos = tr->position;
+            fm.facing = {field.facing.x, field.facing.z};
+            fm.stride = 0.0f;
+            fm.moving = false;
+            continue;
         }
-    }
-    const bool confirm = (input.pressed_mask & engine::sim::HostInputConfirm) != 0u;
-    if ((input.pressed_mask & engine::sim::HostInputNext) != 0u) field.camera.yaw_rad -= std::numbers::pi_v<f32> * 0.5f;
-    if ((input.pressed_mask & engine::sim::HostInputPrevious) != 0u)
-        field.camera.yaw_rad += std::numbers::pi_v<f32> * 0.5f;
-    if (field.preview) return confirm ? FieldEvent::Warp : FieldEvent::None;
-    if (!std::isfinite(dt) || dt < 0) return FieldEvent::None;
-    field.message_timer -= dt;
-    step_actor_locomotion(world, dt);
-    const Vec2 axis = move_axis(input, field.camera);
-    if (axis != Vec2{}) field.facing = {axis.x, 0, axis.y};
-    if (input.pressed_mask & engine::sim::HostInputLeader) {
-        field.burst_timer = 0;
-        field.message_timer = 1.5f;
-        if (!switch_party_leader(roster, 1)) {
-            field.message = "No other active member";
+        const Vec2 delta{tr->position.x - fm.prev_pos.x, tr->position.z - fm.prev_pos.z};
+        const f32 dist = glm::length(delta);
+        if (dist > 1e-3f) {
+            fm.facing = delta / dist;
+            fm.stride += dist * 6.5f;
+            fm.moving = true;
         } else {
-            const auto* name = world.registry().try_get<MemberName>(roster.active.front());
-            if (field.data) populate(world, field, area.player_pos, roster, story, dispatch);
-            for (const entt::entity e : roster.active) {
-                if (const auto* tr = world.registry().try_get<Transform>(e)) {
-                    world.registry().emplace_or_replace<engine::sim::PrevTransform>(
-                        e, engine::sim::PrevTransform{tr->position});
-                    world.registry().remove<engine::sim::Teleported>(e);
-                }
-            }
-            field.message = name ? std::format("Leader    /    {}", name->display()) : "Leader changed";
+            fm.moving = false;
         }
+        fm.prev_pos = tr->position;
     }
-    if (input.pressed_mask & engine::sim::HostInputAction) use_action(field, world, roster, area.player_pos);
-    if (field.ladder.active) {
-        field.ladder.progress += dt / std::max(0.05f, field.ladder.duration);
-        const f32 t = std::min(1.0f, field.ladder.progress);
-        const Vec3 prev = area.player_pos;
-        area.player_pos = glm::mix(field.ladder.from, field.ladder.to, t);
-        if (t >= 1.0f) field.ladder.active = false;
-        field.walking = true;
-        field.stride += glm::distance(prev, area.player_pos) * 6.5f;
-        if (!roster.active.empty()) {
-            if (glm::distance(area.player_pos, field.trail.breadcrumbs.front()) > 0.15f)
-                record_leader_breadcrumb(field.trail, area.player_pos);
-            world.registry().emplace_or_replace<Transform>(roster.active.front(), Transform{area.player_pos});
-            field.trail.max_breadcrumbs = field.trail.spacing_steps * roster.active.size();
-            update_follower_chain(world, roster, field.trail);
-        }
-        area.camera_yaw = field.camera.yaw_rad;
-        area.camera_distance = field.camera.distance;
-        area.facing = field.facing;
-        step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
-        return FieldEvent::None;
-    }
-    const f32 burst = std::min(field.burst_timer, dt);
-    field.burst_timer -= burst;
-    const Vec2 motion = burst > 0 ? field.burst * burst : axis * (3.5f * dt);
-    const f32 distance = move_player(field, world, roster, area.player_pos, motion);
-    field.walking = distance > 0 || field.ladder.active;
-    if (field.walking && field.data && !field.data->music_zones.empty())
-        populate(world, field, area.player_pos, roster, story, dispatch);
-    field.stride += distance * 6.5f;
-    area.camera_yaw = field.camera.yaw_rad;
-    area.camera_distance = field.camera.distance;
-    area.facing = field.facing;
-    step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
-    if (field.mod_trigger_warp) {
-        field.mod_trigger_warp = false;
-        return FieldEvent::Warp;
-    }
-    if (field.trigger_x || field.trigger_pos || field.trigger_scene) return FieldEvent::Scenario;
-    if (confirm) return interact(field, world, area.player_pos, inventory, items, dispatch);
-    const auto roll = step_encounter_danger(world, field.encounters, field.rng, distance);
-    return roll.triggered ? FieldEvent::Battle : FieldEvent::None;
 }
 
-namespace {
+void trigger_hazard_damage(Exploration& field, SimWorld& world, const PartyRoster& roster, Vec3 player_pos) {
+    field.hazard_cooldown = 0.45f;
+    ++field.hazard_hits;
+    i64 leader_damage = 0;
+    for (usize i = 0; i < roster.active.size(); ++i) {
+        auto* stats = world.registry().try_get<ActorStats>(roster.active[i]);
+        if (!stats || stats->max_hp <= 0) continue;
+        const i64 dmg = std::max<i64>(1, stats->max_hp / 10);
+        const i64 next_hp = std::max<i64>(1, stats->hp - dmg);
+        const i64 dealt = std::max<i64>(0, stats->hp - next_hp);
+        stats->hp = next_hp;
+        if (i == 0u) leader_damage = dealt > 0 ? dealt : dmg;
+    }
+    if (auto* fx = world.registry().ctx().find<ScreenEffectState>()) {
+        fx->trigger_flash({0.95f, 0.28f, 0.08f, 1.0f}, 0.48f, 3.2f, engine::sim::BlendMode::Additive);
+    }
+    field.pending_rumble = engine::sim::RumbleRequest{0.45f, 0.25f, 95u};
+    field.pending_audio.push_back({18u, 0.9f, player_pos, true});
+    trigger_camera_shake(field.camera, 0.14f, 0.20f);
+    emit_field_popup(field, std::format("-{}", std::max<i64>(1, leader_damage)), player_pos + Vec3{0.0f, 0.45f, 0.0f},
+                     Vec4{1.0f, 0.35f, 0.20f, 1.0f});
+}
+
+f32 compute_zone_danger_rate(const FieldMap& data, Vec2 pos) noexcept {
+    if (data.safe_zone || data.formations.empty()) return 0.0f;
+    constexpr f32 kDefaultRate = 1.0f / 28.0f;
+    const bool has_explicit_rates =
+        std::ranges::any_of(data.music_zones, [](const MusicZone& z) { return z.encounter_rate > 0u; });
+    if (!has_explicit_rates) return kDefaultRate;
+    const MusicZone* zone = data.zone(pos);
+    if (!zone) return kDefaultRate;
+    if (zone->encounter_rate == 0u) return 0.0f;
+    const f32 scaled = kDefaultRate * (static_cast<f32>(zone->encounter_rate) / 2.0f);
+    return std::clamp(scaled, 1.0f / 56.0f, 1.0f / 10.0f);
+}
 
 struct Projection {
     Vec3 origin;
@@ -1046,31 +1159,48 @@ void frame_battle(const Exploration& field, Projection& camera) {
     camera.dx *= 1.65f;
     camera.dy *= 1.65f;
     const Vec2 origin{camera.origin.x, camera.origin.z};
+    if (field.battle_anchor.valid && glm::distance(origin, field.battle_anchor.query_xz) < 0.5f &&
+        std::abs(field.battle_anchor.yaw_rad - field.camera.yaw_rad) < 0.01f &&
+        std::abs(field.battle_anchor.dx - camera.dx) < 1e-3f) {
+        camera.origin = field.battle_anchor.origin;
+        return;
+    }
+    const i32 min_x = std::max<i32>(0, static_cast<i32>(std::floor(origin.x - 10.0f)));
+    const i32 max_x = std::min<i32>(static_cast<i32>(field.map.width), static_cast<i32>(std::ceil(origin.x + 10.0f)));
+    const i32 min_z = std::max<i32>(0, static_cast<i32>(std::floor(origin.y - 10.0f)));
+    const i32 max_z = std::min<i32>(static_cast<i32>(field.map.height), static_cast<i32>(std::ceil(origin.y + 10.0f)));
     auto best = std::numeric_limits<f32>::lowest();
     constexpr u32 rows = 5;
     constexpr u32 columns = 11;
-    for (usize i = 0; i < field.terrain.size(); ++i) {
-        const auto candidate = center(field.map, i);
-        const auto delta = candidate - origin;
-        const f32 distance = glm::dot(delta, delta);
-        if (distance > 100 || !field.terrain[i].texture) continue;
-        f32 score = -0.5f * distance;
-        for (u32 row = 0; row < rows; ++row) {
-            const auto back = (static_cast<f32>(row) * .096f - .22f) / (camera.pitch * camera.dy);
-            for (u32 col = 0; col < columns; ++col) {
-                const auto across = (static_cast<f32>(col) * .09f - .45f) / camera.dx;
-                const auto sample = candidate + back * camera.down + across * camera.right;
-                if (!in_bounds(field.map, sample)) continue;
-                const auto slot = static_cast<usize>(sample.y) * field.map.width + static_cast<usize>(sample.x);
-                const auto& tile = field.terrain[slot];
-                if (tile.texture && tile.tint != Vec4{0, 0, 0, 1}) score += row == 3 ? 5.0f : 1.0f;
+    Vec3 best_origin = camera.origin;
+    for (i32 z = min_z; z < max_z; ++z) {
+        for (i32 x = min_x; x < max_x; ++x) {
+            const usize i = static_cast<usize>(z) * field.map.width + static_cast<usize>(x);
+            if (i >= field.terrain.size() || !field.terrain[i].texture) continue;
+            const auto candidate = center(field.map, i);
+            const auto delta = candidate - origin;
+            const f32 distance = glm::dot(delta, delta);
+            if (distance > 100.0f) continue;
+            f32 score = -0.5f * distance;
+            for (u32 row = 0; row < rows; ++row) {
+                const auto back = (static_cast<f32>(row) * .096f - .22f) / (camera.pitch * camera.dy);
+                for (u32 col = 0; col < columns; ++col) {
+                    const auto across = (static_cast<f32>(col) * .09f - .45f) / camera.dx;
+                    const auto sample = candidate + back * camera.down + across * camera.right;
+                    if (!in_bounds(field.map, sample)) continue;
+                    const auto slot = static_cast<usize>(sample.y) * field.map.width + static_cast<usize>(sample.x);
+                    const auto& tile = field.terrain[slot];
+                    if (tile.texture && tile.tint != Vec4{0, 0, 0, 1}) score += row == 3 ? 5.0f : 1.0f;
+                }
+            }
+            if (score > best) {
+                best = score;
+                best_origin = ground(field, candidate);
             }
         }
-        if (score > best) {
-            best = score;
-            camera.origin = ground(field, candidate);
-        }
     }
+    camera.origin = best_origin;
+    field.battle_anchor = BattleAnchorCache{true, origin, field.camera.yaw_rad, camera.dx, best_origin};
 }
 
 // Bias the view toward nearby scenery when an arrival or doorway is at a map edge.
@@ -1105,6 +1235,259 @@ void frame_floor(const Exploration& field, Projection& camera, bool background) 
     if (background) frame_battle(field, camera);
 }
 
+} // namespace
+
+bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const PartyRoster& roster, const FieldMap& data,
+                 bool restore_position, Opt<Vec2> destination, const FieldStory& story, const SceneDispatch* dispatch) {
+    const usize count = static_cast<usize>(data.width) * data.height;
+    if (count == 0 || data.tiles.size() != count) return false;
+    field.map = AreaDef{data.area_id, data.width, data.height, {}, data.tiles};
+    field.data = &data;
+    field.atlas = {0, 0, 0, 0, data.atlas_width, data.atlas_height, {}, 0, data.atlas};
+    field.terrain.resize(count);
+    for (usize i = 0; i < count; ++i) {
+        auto& tile = field.terrain[i];
+        tile.corners = i < data.corner_heights.size() ? data.corner_heights[i] : std::array<f32, 4>{};
+        tile.texture = i < data.grid.size() ? data.grid[i] : 0u;
+        const u32 color = i < data.colors.size() ? data.colors[i] : 0xffffffu;
+        tile.tint = Vec4{color & 255u, (color >> 8u) & 255u, (color >> 16u) & 255u, 255u} / 255.0f;
+    }
+    apply_cell_patches(field, story, story.room.value_or(0u));
+    const auto entry = reachable_cells(field.map, data);
+    field.preview = entry.largest.empty();
+    const Vec2 spawn = select_arrival(field.map, data, entry.largest, destination ? destination : entry.entrance);
+    const Vec2 saved{area.player_pos.x, area.player_pos.z};
+    const Opt<f32> saved_yaw = restore_position ? area.camera_yaw : std::nullopt;
+    const Opt<f32> saved_distance = restore_position ? area.camera_distance : std::nullopt;
+    const Vec3 saved_facing = restore_position ? area.facing : Vec3{0.0f, 0.0f, 1.0f};
+    const Vec3 player = ground(field, restore_position && walkable(field.map, saved) ? saved : spawn);
+    area = FieldArea{data.area_id, data.width, data.height, player, saved_yaw, saved_distance, saved_facing};
+    field.origin = spawn;
+    field.return_to_previous = false;
+    field.destination.clear();
+    field.service_id.reset();
+    field.target_activity.clear();
+    field.target_chapter.reset();
+    field.target_sequence = 0u;
+    field.spawner_mode.clear();
+    field.fired_mod_triggers.assign(data.mod_triggers.size(), 0u);
+    field.mod_trigger_warp = false;
+    field.action_index.reset();
+    field.trigger_x.reset();
+    field.trigger_pos.reset();
+    field.trigger_scene.reset();
+    field.message.clear();
+    field.popups.clear();
+    field.pending_audio.clear();
+    field.pending_rumble.reset();
+    field.ladder = {};
+    field.jump = {};
+    field.on_lifted_layer = false;
+    field.hazard_cooldown = 0.0f;
+    field.hazard_hits = 0u;
+    field.battle_anchor = {};
+    field.facing = glm::length(saved_facing) > 0.1f ? glm::normalize(saved_facing) : Vec3{0.0f, 0.0f, 1.0f};
+    populate(world, field, player, roster, story, dispatch, true);
+    field.trail.breadcrumbs.clear();
+    field.trail.spacing_steps = 5;
+    const usize needed_crumbs = std::max<usize>(1u, roster.active.size() * field.trail.spacing_steps);
+    field.trail.max_breadcrumbs = std::max<usize>(needed_crumbs, 64u);
+    Vec2 back_dir{-field.facing.x, -field.facing.z};
+    const f32 back_len = glm::length(back_dir);
+    back_dir = back_len > 1e-4f ? (back_dir / back_len) : Vec2{0.0f, -1.0f};
+    std::vector<Vec3> seeded(needed_crumbs, player);
+    Vec2 cur{player.x, player.z};
+    for (usize s = 1; s < needed_crumbs; ++s) {
+        const Vec2 cand = cur + back_dir * 0.15f;
+        if (can_step(field, cur, cand)) cur = cand;
+        seeded[s] = ground(field, cur);
+    }
+    for (usize s = needed_crumbs; s-- > 0;) {
+        record_leader_breadcrumb(field.trail, seeded[s]);
+    }
+    for (const entt::entity e : roster.active) {
+        world.registry().emplace_or_replace<Transform>(e, Transform{player});
+    }
+    update_follower_chain(world, roster, field.trail);
+    for (const entt::entity e : roster.active) {
+        const Vec3 pos = world.registry().get<Transform>(e).position;
+        world.registry().emplace_or_replace<engine::sim::PrevTransform>(e, engine::sim::PrevTransform{pos});
+        world.registry().emplace_or_replace<engine::sim::Teleported>(e);
+    }
+    sync_follower_motion(field, world, roster, true);
+    // Tiny rooms occupy a small island of a shared map. Frame the local floor at entry,
+    // keeping the scale steady while walking around its edges.
+    usize visible = 0;
+    for (usize i = 0; i < field.terrain.size(); ++i) {
+        if (field.terrain[i].tint == Vec4{0, 0, 0, 1}) continue;
+        if (glm::distance(center(field.map, i), Vec2{player.x, player.z}) <= 7.0f) ++visible;
+    }
+    if (saved_distance && std::isfinite(*saved_distance)) {
+        field.camera.distance = std::clamp(*saved_distance, 4.0f, 30.0f);
+    } else {
+        field.camera.distance = CameraRig{}.distance;
+        if (visible != 0) field.camera.distance *= std::clamp(std::sqrt(static_cast<f32>(visible) / 80.0f), 0.5f, 1.0f);
+    }
+    field.camera.encounter_zoom = false;
+    field.camera.yaw_rad = saved_yaw && std::isfinite(*saved_yaw) ? *saved_yaw : -std::numbers::pi_v<f32> * 0.75f;
+    area.camera_yaw = field.camera.yaw_rad;
+    area.camera_distance = field.camera.distance;
+    area.facing = field.facing;
+    step_camera_rig(field.camera, player, 0, 0, true, 0);
+    if (field.atlas.width && !field.terrain.empty()) {
+        const auto view = compute_camera_framing(world, field.camera, ViewportRect{1280u, 720u}, 1.0f);
+        const Vec2 down = down_axis(field.camera);
+        Projection pre{player,
+                       down,
+                       {down.y, -down.x},
+                       std::sin(field.camera.pitch_rad),
+                       std::cos(field.camera.pitch_rad),
+                       1.0f / view.visible_world_width,
+                       1.0f / view.visible_world_height};
+        frame_floor(field, pre, true);
+    }
+    field.encounters = EncounterZone{StrId{data.area_id}, compute_zone_danger_rate(data, {player.x, player.z}), 0, {}};
+    if (!data.safe_zone && !data.formations.empty()) field.encounters.formations.push_back("local"_id);
+    field.walking = false;
+    field.burst_timer = 0;
+    field.message_timer = 0;
+    return true;
+}
+
+FieldEvent step_field(Exploration& field, SimWorld& world, FieldArea& area, PartyRoster& roster, Inventory& inventory,
+                      const InputSnapshot& input, f32 dt, const ItemCatalog* items, const FieldStory& story,
+                      const SceneDispatch* dispatch) {
+    if (field.data) populate(world, field, area.player_pos, roster, story, dispatch);
+    for (const entt::entity e : roster.active) {
+        if (const auto* tr = world.registry().try_get<Transform>(e)) {
+            world.registry().emplace_or_replace<engine::sim::PrevTransform>(e,
+                                                                            engine::sim::PrevTransform{tr->position});
+            world.registry().remove<engine::sim::Teleported>(e);
+        }
+    }
+    const bool confirm = (input.pressed_mask & engine::sim::HostInputConfirm) != 0u;
+    if ((input.pressed_mask & engine::sim::HostInputNext) != 0u) field.camera.yaw_rad -= std::numbers::pi_v<f32> * 0.5f;
+    if ((input.pressed_mask & engine::sim::HostInputPrevious) != 0u)
+        field.camera.yaw_rad += std::numbers::pi_v<f32> * 0.5f;
+    if (field.preview) return confirm ? FieldEvent::Warp : FieldEvent::None;
+    if (!std::isfinite(dt) || dt < 0) return FieldEvent::None;
+    field.message_timer -= dt;
+    if (field.hazard_cooldown > 0.0f) field.hazard_cooldown = std::max(0.0f, field.hazard_cooldown - dt);
+    for (auto& popup : field.popups) popup.timer += dt;
+    std::erase_if(field.popups, [](const FieldPopup& p) { return p.timer >= p.duration; });
+    step_actor_locomotion(world, dt, &field.map);
+    const Vec2 axis = move_axis(input, field.camera);
+    if (axis != Vec2{}) field.facing = {axis.x, 0, axis.y};
+    if (input.pressed_mask & engine::sim::HostInputLeader) {
+        field.burst_timer = 0;
+        field.message_timer = 1.5f;
+        const bool locked = field.story.scene != 0u;
+        if (!party_can_switch_leader(roster, field.ladder.active, field.jump.active, locked)) {
+            field.message = roster.active.size() <= 1u ? "No other active member" : "Cannot switch leader right now";
+        } else if (!switch_party_leader(roster, 1)) {
+            field.message = "No other active member";
+        } else {
+            const auto* name = world.registry().try_get<MemberName>(roster.active.front());
+            if (field.data) populate(world, field, area.player_pos, roster, story, dispatch);
+            for (const entt::entity e : roster.active) {
+                if (const auto* tr = world.registry().try_get<Transform>(e)) {
+                    world.registry().emplace_or_replace<engine::sim::PrevTransform>(
+                        e, engine::sim::PrevTransform{tr->position});
+                    world.registry().remove<engine::sim::Teleported>(e);
+                }
+            }
+            sync_follower_motion(field, world, roster, true);
+            field.message = name ? std::format("Leader    /    {}", name->display()) : "Leader changed";
+        }
+    }
+    if ((input.pressed_mask & engine::sim::HostInputAction) && !field.ladder.active && !field.jump.active) {
+        use_action(field, world, roster, area.player_pos);
+    }
+    if (field.jump.active) {
+        field.jump.progress += dt / std::max(0.05f, field.jump.duration);
+        const f32 t = std::min(1.0f, field.jump.progress);
+        const Vec3 prev = area.player_pos;
+        Vec3 pos = glm::mix(field.jump.from, field.jump.to, t);
+        pos.y += 4.0f * field.jump.arc_height * t * (1.0f - t);
+        area.player_pos = t >= 1.0f ? field.jump.to : pos;
+        if (t >= 1.0f) field.jump.active = false;
+        field.walking = true;
+        field.stride += glm::distance(prev, area.player_pos) * 6.5f;
+        if (!roster.active.empty()) {
+            if (field.trail.breadcrumbs.empty() ||
+                glm::distance(area.player_pos, field.trail.breadcrumbs.front()) > 0.15f)
+                record_leader_breadcrumb(field.trail, area.player_pos);
+            world.registry().emplace_or_replace<Transform>(roster.active.front(), Transform{area.player_pos});
+            field.trail.max_breadcrumbs = std::max<usize>(field.trail.spacing_steps * roster.active.size(), 64u);
+            update_follower_chain(world, roster, field.trail);
+            sync_follower_motion(field, world, roster, false);
+        }
+        area.camera_yaw = field.camera.yaw_rad;
+        area.camera_distance = field.camera.distance;
+        area.facing = field.facing;
+        step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
+        return FieldEvent::None;
+    }
+    if (field.ladder.active) {
+        field.ladder.progress += dt / std::max(0.05f, field.ladder.duration);
+        const f32 t = std::min(1.0f, field.ladder.progress);
+        const Vec3 prev = area.player_pos;
+        area.player_pos = glm::mix(field.ladder.from, field.ladder.to, t);
+        if (t >= 1.0f) field.ladder.active = false;
+        field.walking = true;
+        field.stride += glm::distance(prev, area.player_pos) * 6.5f;
+        if (!roster.active.empty()) {
+            if (field.trail.breadcrumbs.empty() ||
+                glm::distance(area.player_pos, field.trail.breadcrumbs.front()) > 0.15f)
+                record_leader_breadcrumb(field.trail, area.player_pos);
+            world.registry().emplace_or_replace<Transform>(roster.active.front(), Transform{area.player_pos});
+            field.trail.max_breadcrumbs = std::max<usize>(field.trail.spacing_steps * roster.active.size(), 64u);
+            update_follower_chain(world, roster, field.trail);
+            sync_follower_motion(field, world, roster, false);
+        }
+        area.camera_yaw = field.camera.yaw_rad;
+        area.camera_distance = field.camera.distance;
+        area.facing = field.facing;
+        step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
+        return FieldEvent::None;
+    }
+    const f32 burst = std::min(field.burst_timer, dt);
+    field.burst_timer -= burst;
+    const Vec2 motion = burst > 0 ? field.burst * burst : axis * (3.5f * dt);
+    const f32 distance = move_player(field, world, roster, area.player_pos, motion);
+    sync_follower_motion(field, world, roster, false);
+    field.walking = distance > 0 || field.ladder.active || field.jump.active;
+    if (field.walking && field.data && !field.data->music_zones.empty())
+        populate(world, field, area.player_pos, roster, story, dispatch);
+    if (distance > 0.0f && field.hazard_cooldown <= 0.0f &&
+        in_bounds(field.map, {area.player_pos.x, area.player_pos.z})) {
+        const usize cell_idx =
+            static_cast<usize>(area.player_pos.z) * field.map.width + static_cast<usize>(area.player_pos.x);
+        if (has_flag(cell_flags_at(field, cell_idx), CellFlags::Hazard)) {
+            trigger_hazard_damage(field, world, roster, area.player_pos);
+        }
+    }
+    field.stride += distance * 6.5f;
+    area.camera_yaw = field.camera.yaw_rad;
+    area.camera_distance = field.camera.distance;
+    area.facing = field.facing;
+    step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
+    if (field.mod_trigger_warp) {
+        field.mod_trigger_warp = false;
+        return FieldEvent::Warp;
+    }
+    if (field.trigger_x || field.trigger_pos || field.trigger_scene) return FieldEvent::Scenario;
+    if (confirm) return interact(field, world, area.player_pos, inventory, items, dispatch);
+    if (field.data) {
+        const f32 base_rate = compute_zone_danger_rate(*field.data, {area.player_pos.x, area.player_pos.z});
+        field.encounters.danger_per_step = base_rate * encounter_equipment_multiplier(world, roster, items);
+    }
+    const auto roll = step_encounter_danger(world, field.encounters, field.rng, distance);
+    return roll.triggered ? FieldEvent::Battle : FieldEvent::None;
+}
+
+namespace {
+
 // Depth along the viewing axis keeps cliffs, roofs and floors together on camera turns.
 void project_face(engine::core::ArenaVec<FieldSurface>& visible, const Projection& camera, const MapQuad& face,
                   Vec4 tint) {
@@ -1122,7 +1505,7 @@ void project_face(engine::core::ArenaVec<FieldSurface>& visible, const Projectio
     if (lo.x >= 1 || lo.y >= 1 || hi.x <= 0 || hi.y <= 0) return;
     const auto depth =
         glm::dot(camera.down, Vec2{center_point.x, center_point.z}) * camera.elevation + center_point.y * camera.pitch;
-    visible.push_back({points, tint, depth, face.texture});
+    visible.push_back({points, tint, depth, face.texture, quad_blend_mode(face)});
 }
 
 bool animation_enabled(const FieldStory& story, const TileAnimation& clip) noexcept {
@@ -1163,7 +1546,7 @@ void animate_tiles(const Exploration& field, engine::core::ArenaVec<FieldSurface
 }
 
 void draw_terrain(const Exploration& field, const Projection& camera, RenderFrameOutput& frame, f64 elapsed_seconds) {
-    frame.clear_color = {0.049f, 0.098f, 0.187f, 1.0f};
+    frame.clear_color = field.data ? field.data->clear_color : Vec4{0.049f, 0.098f, 0.187f, 1.0f};
     const u32 columns = field.atlas.width / 16u;
     const auto capacity = columns * (field.atlas.height / 16u);
     u32 atlas = 0;
@@ -1188,8 +1571,11 @@ void draw_terrain(const Exploration& field, const Projection& camera, RenderFram
     }
     const auto floors = visible.size();
     if (field.data && atlas) {
+        const u32 room = field.story.room.value_or(0u);
         for (const auto& face : field.data->geometry) {
-            if (face.texture && face.texture < capacity) project_face(visible, camera, face, Vec4{1});
+            if (!face.texture || face.texture >= capacity) continue;
+            if (!gate_active(field.story, face.gate, field.data->initial_chapter, room)) continue;
+            project_face(visible, camera, face, Vec4{1});
         }
     }
     frame.counters.emplace_back("geometry", visible.size() - floors);
@@ -1202,8 +1588,8 @@ void draw_terrain(const Exploration& field, const Projection& camera, RenderFram
         const Vec2 uv{16 * (surface.texture % columns), 16 * (surface.texture / columns)};
         constexpr Vec2 u{16, 0};
         constexpr Vec2 v{0, 16};
-        frame.triangles.push_back({a, b, c, surface.tint, 1, atlas, uv, uv + u, uv + v});
-        frame.triangles.push_back({b, d, c, surface.tint, 1, atlas, uv + u, uv + u + v, uv + v});
+        frame.triangles.push_back({a, b, c, surface.tint, 1, atlas, uv, uv + u, uv + v, surface.blend});
+        frame.triangles.push_back({b, d, c, surface.tint, 1, atlas, uv + u, uv + u + v, uv + v, surface.blend});
     }
 }
 
@@ -1250,7 +1636,7 @@ void draw_objects(const Exploration& field, const SimWorld& world, const Project
         const bool opened = (action && object.kind == PlacementKind::Chest && action->triggered) ||
                             (target && target->activated && art->opened.width);
         const auto& route = registry.get<ActorLocomotion>(e);
-        const bool moving = route.mode == LocomotionMode::Route || route.mode == LocomotionMode::Walk;
+        const bool moving = route.mode != LocomotionMode::Idle && route.pause_remaining <= 0.0f;
         const auto* pose = moving && !opened ? art->motion.sample_at(route.timer) : nullptr;
         const auto& still = opened ? art->opened : art->image;
         const auto& sprite = pose ? *pose : still;
@@ -1299,8 +1685,9 @@ void draw_objects(const Exploration& field, const SimWorld& world, const Project
         const f32 half_width = static_cast<f32>(sprite.width) * camera.dx / 64.0f;
         if (p.y < 0 || p.y - height > 1 || p.x + half_width < 0 || p.x - half_width > 1) continue;
         if (object.kind == PlacementKind::Actor) shadow(frame, p, camera.dx, camera.dy);
-        const bool left = moving ? glm::dot(camera.right, Vec2{std::sin(route.yaw_rad), std::cos(route.yaw_rad)}) < 0
-                                 : art->facing_left;
+        const bool left = (moving || route.facing_override)
+                              ? glm::dot(camera.right, Vec2{std::sin(route.yaw_rad), std::cos(route.yaw_rad)}) < 0
+                              : art->facing_left;
         // Animation clips face right. The static actor images were imported facing left.
         draw_sprite(frame, sprite, p, height, camera.dy / camera.dx, pose ? !left : left, 3);
     }
@@ -1318,8 +1705,8 @@ Vec3 interpolated_pos(const entt::registry& registry, entt::entity e, f32 alpha)
 
 void draw_party(const Exploration& field, SimWorld& world, const PartyRoster& roster, const Projection& camera,
                 RenderFrameOutput& frame, f32 alpha) {
-    const f32 stride = field.walking ? std::sin(field.stride) : 0.0f;
-    const bool left = glm::dot(camera.right, Vec2{field.facing.x, field.facing.z}) < 0;
+    const f32 leader_stride = field.walking ? std::sin(field.stride) : 0.0f;
+    const bool leader_left = glm::dot(camera.right, Vec2{field.facing.x, field.facing.z}) < 0;
     for (usize i = roster.active.size(); i-- > 0;) {
         if (i * field.trail.spacing_steps >= field.trail.breadcrumbs.size()) continue;
         const entt::entity e = roster.active[i];
@@ -1333,6 +1720,13 @@ void draw_party(const Exploration& field, SimWorld& world, const PartyRoster& ro
         const bool pajamas = appearance && appearance->character == FieldAppearance::ryu_pajamas;
         const bool whelp = name && name->name == "Whelp";
         if (!i && appearance) frame.counters.emplace_back("appearance", appearance->character);
+        f32 stride = leader_stride;
+        bool left = leader_left;
+        if (i > 0u && i < field.follower_motion.size()) {
+            const auto& fm = field.follower_motion[i];
+            stride = fm.moving ? std::sin(fm.stride) : 0.0f;
+            left = glm::dot(camera.right, fm.facing) < 0;
+        }
         usize pose = pajamas ? pajamas_pose : whelp_pose;
         if (stride < -0.5f) ++pose;
         if (stride > 0.5f) pose += 2;
@@ -1342,6 +1736,23 @@ void draw_party(const Exploration& field, SimWorld& world, const PartyRoster& ro
         } else {
             draw_actor(frame, p, 1.52f * camera.dy, camera.dy / camera.dx, index, left, 5, stride);
         }
+    }
+}
+
+void draw_popups(const Exploration& field, const Projection& camera, RenderFrameOutput& frame) {
+    for (const auto& popup : field.popups) {
+        const f32 frac = std::clamp(popup.timer / std::max(popup.duration, 0.05f), 0.0f, 1.0f);
+        const f32 fade = frac > 0.7f ? std::clamp((1.0f - frac) / 0.3f, 0.0f, 1.0f) : 1.0f;
+        const Vec2 p = camera.project(popup.world_pos + Vec3{0.0f, 0.55f + 0.65f * frac, 0.0f});
+        if (p.x < 0.02f || p.x > 0.98f || p.y < 0.02f || p.y > 0.95f) continue;
+        const f32 h = std::clamp(camera.dy * 0.34f, 0.024f, 0.045f);
+        const f32 w = (0.14f + 0.17f * static_cast<f32>(popup.text.size())) * camera.dx;
+        Vec4 bg = ink;
+        bg.a *= fade * 0.85f;
+        Vec4 fg = popup.color;
+        fg.a *= fade;
+        rect(frame, p.x - w * 0.5f, p.y - h * 1.1f, w, h * 1.35f, bg, 8);
+        label(frame, p.x - w * 0.42f, p.y - h * 0.92f, h, popup.text, fg, 9);
     }
 }
 
@@ -1409,7 +1820,9 @@ Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area
         player_world = interpolated_pos(world.registry(), roster.active.front(), clamped_alpha);
     }
     const auto view = compute_camera_framing(world, field.camera, viewport, clamped_alpha);
-    const Vec2 down = down_axis(field.camera);
+    const Vec2 down = mode == FieldView::Play
+                          ? Vec2{-std::sin(field.camera.visual_yaw_rad), -std::cos(field.camera.visual_yaw_rad)}
+                          : down_axis(field.camera);
     Projection camera{player_world,
                       down,
                       {down.y, -down.x},
@@ -1417,6 +1830,11 @@ Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area
                       std::cos(field.camera.pitch_rad),
                       1.0f / view.visible_world_width,
                       1.0f / view.visible_world_height};
+    if (mode == FieldView::Play && field.camera.shake_timer > 0.0f) {
+        const Vec2 shake_world = camera.right * field.camera.shake_offset.x + camera.down * field.camera.shake_offset.y;
+        camera.origin.x += shake_world.x;
+        camera.origin.z += shake_world.y;
+    }
     if (mode == FieldView::Awakening && camera.pitch > .001f) {
         // Keep both miners above the dialogue box, with the crystal between them.
         camera.dx *= .72f;
@@ -1435,13 +1853,16 @@ Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area
     draw_objects(field, world, camera, frame);
     if (!field.preview && mode != FieldView::Awakening) draw_party(field, world, roster, camera, frame, clamped_alpha);
     if (mode == FieldView::Play) {
+        draw_popups(field, camera, frame);
         draw_hud(field, world, area, roster, frame, view.aspect);
         const i64 deg = std::llround(field.camera.yaw_rad * (180.0f / std::numbers::pi_v<f32>));
         const u64 yaw_deg = static_cast<u64>(((deg % 360) + 360) % 360);
         const u64 elev = static_cast<u64>(std::max<i64>(0, std::llround(area.player_pos.y * 16.0f)));
         frame.counters.emplace_back("elev", elev);
         frame.counters.emplace_back("yaw_deg", yaw_deg);
+        frame.counters.emplace_back("hazard_hits", field.hazard_hits);
         if (field.ladder.active) frame.counters.emplace_back("climbing", 1u);
+        if (field.jump.active) frame.counters.emplace_back("jumping", 1u);
     }
     return player;
 }

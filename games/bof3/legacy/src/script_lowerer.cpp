@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <sstream>
 #include <variant>
 
@@ -20,30 +21,155 @@ using content::retail::usa_addresses;
 using foundation::base::load_be;
 using foundation::base::read_le;
 
+void append_luau_string(std::ostringstream& oss, StrView text) {
+    oss << '"';
+    for (const char c : text) {
+        if (c == '\\') {
+            oss << "\\\\";
+        } else if (c == '"') {
+            oss << "\\\"";
+        } else if (c == '\n') {
+            oss << "\\n";
+        } else if (c == '\r') {
+            oss << "\\r";
+        } else if (c == '\t') {
+            oss << "\\t";
+        } else if (static_cast<u8>(c) < 0x20u) {
+            oss << ' ';
+        } else {
+            oss << c;
+        }
+    }
+    oss << '"';
+}
+
+Str resolve_symbol_key(const ScenarioOp& op, StrView prefix) {
+    if (!op.text.empty()) return op.text;
+    return std::format("{}_{:016x}", prefix, op.key.hash);
+}
+
+void emit_luau_op(std::ostringstream& oss, const ScenarioOp& op, usize index, StrView indent) {
+    switch (op.kind) {
+    case ScenarioOpKind::WaitFrames:
+        oss << indent << "ctx.wait_frames(" << op.arg_i32 << ")\n";
+        break;
+    case ScenarioOpKind::ShowDialogue:
+        oss << indent << "ctx.show_message(" << op.arg_i32 << ")\n";
+        break;
+    case ScenarioOpKind::ShowChoice: {
+        oss << indent << "local _choices_" << index << ": ScenarioChoiceList = {";
+        for (usize i = 0; i < op.choices.size(); ++i) {
+            if (i > 0u) oss << ", ";
+            append_luau_string(oss, op.choices[i]);
+        }
+        oss << "}\n" << indent << "local _ = ctx.show_choice(_choices_" << index << ")\n";
+        break;
+    }
+    case ScenarioOpKind::SetFlag:
+        oss << indent << "ctx.set_flag(";
+        append_luau_string(oss, resolve_symbol_key(op, "flag"));
+        oss << ", " << op.arg_i32 << ")\n";
+        break;
+    case ScenarioOpKind::BranchFlag:
+        break;
+    case ScenarioOpKind::MoveActor:
+        oss << indent << "ctx.move_actor(";
+        append_luau_string(oss, op.text.empty() ? StrView{"actor"} : StrView{op.text});
+        oss << ", " << op.vec.x << ", " << op.vec.y << ", " << op.vec.z << ")\n";
+        break;
+    case ScenarioOpKind::FaceActor:
+        oss << indent << "ctx.face_actor(";
+        append_luau_string(oss, op.text.empty() ? StrView{"actor"} : StrView{op.text});
+        oss << ", " << op.arg_i32 << ")\n";
+        break;
+    case ScenarioOpKind::PlaySound:
+        oss << indent << "ctx.play_sound(";
+        append_luau_string(oss, resolve_symbol_key(op, "se"));
+        oss << ")\n";
+        break;
+    case ScenarioOpKind::TintScreen:
+        oss << indent << "ctx.tint_screen(" << op.arg_i32 << ")\n";
+        break;
+    case ScenarioOpKind::WarpArea:
+        oss << indent << "ctx.warp_area(";
+        append_luau_string(oss, op.text);
+        oss << ", " << op.vec.x << ", " << op.vec.y << ", " << op.vec.z << ")\n";
+        break;
+    case ScenarioOpKind::AdvanceChapter:
+        oss << indent << "ctx.advance_chapter(" << op.arg_i32 << ", ";
+        append_luau_string(oss, op.text);
+        oss << ")\n";
+        break;
+    case ScenarioOpKind::SpawnActor:
+    case ScenarioOpKind::CallLuau:
+        break;
+    }
+}
+
+// Emits a strict-typed Luau scenario module whose run context mirrors ScenarioOpKind without inline table types.
 Str emit_luau_for_ir(const ScenarioScript& ir) {
     std::ostringstream oss;
-    oss << "--!strict\nlocal M = {}\nM.id = \"";
+    oss << "--!strict\n"
+        << "export type ScenarioChoiceList = { string }\n\n"
+        << "export type ScenarioRunContext = {\n"
+        << "\twait_frames: (frames: number) -> (),\n"
+        << "\tshow_message: (message_id: number) -> (),\n"
+        << "\tshow_choice: (choices: ScenarioChoiceList) -> number,\n"
+        << "\tset_flag: (key: string, value: number) -> (),\n"
+        << "\tget_flag: (key: string) -> number,\n"
+        << "\tmove_actor: (actor_id: string, x: number, y: number, z: number) -> (),\n"
+        << "\tface_actor: (actor_id: string, facing: number) -> (),\n"
+        << "\tplay_sound: (sound_id: string) -> (),\n"
+        << "\ttint_screen: (level: number) -> (),\n"
+        << "\twarp_area: (area_id: string, x: number, y: number, z: number) -> (),\n"
+        << "\tadvance_chapter: (chapter_index: number, scenario_id: string) -> (),\n"
+        << "}\n\n"
+        << "local M = {}\n"
+        << "M.id = \"";
     for (const char c : ir.id) {
         const bool safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
         oss << (safe ? c : '_');
     }
-    oss << "\"\nfunction M.run(ctx: any)\n";
-    for (const auto& op : ir.ops) {
-        if (op.kind == ScenarioOpKind::WaitFrames) oss << "    ctx.wait_frames(" << op.arg_i32 << ")\n";
-        if (op.kind == ScenarioOpKind::ShowDialogue) oss << "    ctx.show_message(" << op.arg_i32 << ")\n";
+    oss << "\"\n\nfunction M.run(ctx: ScenarioRunContext): ()\n";
+
+    const bool has_branches =
+        std::ranges::any_of(ir.ops, [](const ScenarioOp& op) { return op.kind == ScenarioOpKind::BranchFlag; });
+    if (!has_branches) {
+        for (usize i = 0; i < ir.ops.size(); ++i) emit_luau_op(oss, ir.ops[i], i, "\t");
+    } else {
+        oss << "\tlocal ip: number = 1\n"
+            << "\tlocal steps: number = 0\n"
+            << "\twhile ip <= " << ir.ops.size() << " and steps < 4096 do\n"
+            << "\t\tsteps += 1\n";
+        for (usize i = 0; i < ir.ops.size(); ++i) {
+            const auto& op = ir.ops[i];
+            oss << "\t\tif ip == " << (i + 1u) << " then\n";
+            if (op.kind == ScenarioOpKind::BranchFlag) {
+                const usize target = std::min(op.branch_target, ir.ops.size()) + 1u;
+                oss << "\t\t\tif ctx.get_flag(";
+                append_luau_string(oss, resolve_symbol_key(op, "flag"));
+                oss << ") == " << op.arg_i32 << " then\n"
+                    << "\t\t\t\tip = " << target << "\n"
+                    << "\t\t\telse\n"
+                    << "\t\t\t\tip += 1\n"
+                    << "\t\t\tend\n";
+            } else {
+                emit_luau_op(oss, op, i, "\t\t\t");
+                oss << "\t\t\tip += 1\n";
+            }
+            oss << "\t\t\tcontinue\n\t\tend\n";
+        }
+        oss << "\t\tbreak\n\tend\n";
     }
-    oss << "end\nreturn M\n";
+    oss << "end\n\nreturn M\n";
     return oss.str();
 }
 
-// The USA executable reads a 16-bit offset from 0x80010000 + 2 * a0 at 0x80150224.
-// Resolve only calls that assign an immediate message slot in the branch delay slot.
-Opt<u32> local_message_call(ByteSpan bytes, usize offset) {
-    constexpr u32 jal_message = 0x0c054089;
-    constexpr u32 addiu_a0_zero = 0x24040000;
-    if (read_le<u32>(bytes, offset) != jal_message) return {};
+// Resolves a MIPS jal with an immediate register assignment in its branch delay slot.
+Opt<u32> delay_slot_imm_call(ByteSpan bytes, usize offset, u32 jal_word, u32 addiu_prefix) {
+    if (read_le<u32>(bytes, offset) != jal_word) return {};
     const auto arg = read_le<u32>(bytes, offset + 4);
-    if (!arg || (*arg & 0xffff0000u) != addiu_a0_zero) return {};
+    if (!arg || (*arg & 0xffff0000u) != addiu_prefix) return {};
     return *arg & 0xffffu;
 }
 
@@ -200,16 +326,35 @@ Expected<LoweredRetailScript, Str> lower_retail_script_table(StrView script_id, 
         out.script_id = Str(script_id);
         out.ir.id = out.script_id;
         out.section_count = table.sections().size();
-        for (const auto& section : table.sections()) {
+        for (usize sec_idx = 0; sec_idx < table.sections().size(); ++sec_idx) {
+            const auto& section = table.sections()[sec_idx];
+            const Str actor_name = std::format("actor_{}", sec_idx);
             for (const auto& rec : section.records) {
                 if (!rec) continue;
                 ++out.record_count;
                 i32 ticks = 0;
                 for (const auto step : rec->steps) {
-                    if (step.delay >= 128) break;
+                    if (step.delay >= 128) {
+                        if (ticks > 0) {
+                            out.ir.ops.push_back({ScenarioOpKind::WaitFrames, {}, ticks, 0, {}, {}, {}});
+                            ticks = 0;
+                        }
+                        out.ir.ops.push_back(
+                            {ScenarioOpKind::FaceActor, {}, static_cast<i32>(step.target), 0, actor_name, {}, {}});
+                        break;
+                    }
                     ticks += step.delay;
                 }
                 if (ticks > 0) out.ir.ops.push_back({ScenarioOpKind::WaitFrames, {}, ticks, 0, {}, {}, {}});
+                if (rec->frames.size() >= 2u && !rec->frames.front().empty() && !rec->frames.back().empty()) {
+                    const auto& first_cell = rec->frames.front().front();
+                    const auto& last_cell = rec->frames.back().front();
+                    const Vec3 delta{static_cast<f32>(last_cell.x - first_cell.x) / 16.0f, 0.0f,
+                                     static_cast<f32>(last_cell.y - first_cell.y) / 16.0f};
+                    if (delta.x != 0.0f || delta.z != 0.0f) {
+                        out.ir.ops.push_back({ScenarioOpKind::MoveActor, {}, 0, 0, actor_name, delta, {}});
+                    }
+                }
             }
         }
         out.luau_source = emit_luau_for_ir(out.ir);
@@ -220,12 +365,59 @@ Expected<LoweredRetailScript, Str> lower_retail_script_table(StrView script_id, 
 }
 
 LoweredRetailScript lower_retail_scenario_blob(StrView script_id, ByteSpan bytes) {
+    // USA SLUS_004.22 scenario helper call targets and immediate delay-slot register encodings.
+    constexpr u32 kJalMessage = 0x0c054089u;
+    constexpr u32 kJalWaitWindow = 0x0c0662f1u;
+    constexpr u32 kJalSetFlag = 0x0c056d60u;
+    constexpr u32 kJalClearFlag = 0x0c056d6au;
+    constexpr u32 kJalTestFlag = 0x0c056d75u;
+    constexpr u32 kJalSePlay = 0x0c0577c6u;
+    constexpr u32 kJalBgmPlay = 0x0c058708u;
+    constexpr u32 kJalPaletteTint = 0x0c0556beu;
+    constexpr u32 kJalAreaChange = 0x0c067e8au;
+    constexpr u32 kJalAdvanceChapter = 0x0c069e3eu;
+    constexpr u32 kJalMoveActor = 0x0c06aee8u;
+    constexpr u32 kJalSnapFacing = 0x0c06ee3au;
+    constexpr u32 kAddiuA0Zero = 0x24040000u;
+    constexpr u32 kAddiuA1Zero = 0x24050000u;
+    constexpr u32 kAddiuA2Zero = 0x24060000u;
+
     LoweredRetailScript out;
     out.script_id = Str(script_id);
     out.ir.id = out.script_id;
     for (usize pos = 0; pos + 8 <= bytes.size(); pos += 4) {
-        const auto id = local_message_call(bytes, pos);
-        if (id) out.ir.ops.push_back({ScenarioOpKind::ShowDialogue, {}, static_cast<i32>(*id), 0, {}, {}, {}});
+        if (const auto id = delay_slot_imm_call(bytes, pos, kJalMessage, kAddiuA0Zero)) {
+            out.ir.ops.push_back({ScenarioOpKind::ShowDialogue, {}, static_cast<i32>(*id), 0, {}, {}, {}});
+        } else if (const auto frames = delay_slot_imm_call(bytes, pos, kJalWaitWindow, kAddiuA0Zero)) {
+            out.ir.ops.push_back({ScenarioOpKind::WaitFrames, {}, static_cast<i32>(*frames), 0, {}, {}, {}});
+        } else if (const auto bit = delay_slot_imm_call(bytes, pos, kJalSetFlag, kAddiuA1Zero)) {
+            const Str name = std::format("flag_{:04x}", *bit);
+            out.ir.ops.push_back({ScenarioOpKind::SetFlag, StrId{name}, 1, 0, name, {}, {}});
+        } else if (const auto bit = delay_slot_imm_call(bytes, pos, kJalClearFlag, kAddiuA1Zero)) {
+            const Str name = std::format("flag_{:04x}", *bit);
+            out.ir.ops.push_back({ScenarioOpKind::SetFlag, StrId{name}, 0, 0, name, {}, {}});
+        } else if (const auto bit = delay_slot_imm_call(bytes, pos, kJalTestFlag, kAddiuA1Zero)) {
+            const Str name = std::format("flag_{:04x}", *bit);
+            out.ir.ops.push_back({ScenarioOpKind::BranchFlag, StrId{name}, 1, out.ir.ops.size() + 2u, name, {}, {}});
+        } else if (const auto se = delay_slot_imm_call(bytes, pos, kJalSePlay, kAddiuA0Zero)) {
+            const Str name = std::format("se.{:03}", *se);
+            out.ir.ops.push_back({ScenarioOpKind::PlaySound, StrId{name}, static_cast<i32>(*se), 0, name, {}, {}});
+        } else if (const auto bgm = delay_slot_imm_call(bytes, pos, kJalBgmPlay, kAddiuA0Zero)) {
+            const Str name = std::format("bgm.{:03}", *bgm);
+            out.ir.ops.push_back({ScenarioOpKind::PlaySound, StrId{name}, static_cast<i32>(*bgm), 0, name, {}, {}});
+        } else if (const auto delta = delay_slot_imm_call(bytes, pos, kJalPaletteTint, kAddiuA0Zero)) {
+            out.ir.ops.push_back(
+                {ScenarioOpKind::TintScreen, {}, static_cast<i32>(static_cast<i16>(*delta)), 0, {}, {}, {}});
+        } else if (const auto area = delay_slot_imm_call(bytes, pos, kJalAreaChange, kAddiuA0Zero)) {
+            out.ir.ops.push_back(
+                {ScenarioOpKind::WarpArea, {}, static_cast<i32>(*area), 0, std::format("area{:03}", *area), {}, {}});
+        } else if (read_le<u32>(bytes, pos) == kJalAdvanceChapter) {
+            out.ir.ops.push_back({ScenarioOpKind::AdvanceChapter, {}, 1, 0, {}, {}, {}});
+        } else if (const auto dir = delay_slot_imm_call(bytes, pos, kJalMoveActor, kAddiuA1Zero)) {
+            out.ir.ops.push_back({ScenarioOpKind::MoveActor, {}, static_cast<i32>(*dir), 0, "actor", {}, {}});
+        } else if (const auto facing = delay_slot_imm_call(bytes, pos, kJalSnapFacing, kAddiuA2Zero)) {
+            out.ir.ops.push_back({ScenarioOpKind::FaceActor, {}, static_cast<i32>(*facing), 0, "actor", {}, {}});
+        }
     }
     out.record_count = out.ir.ops.size();
     out.section_count = out.record_count == 0 ? 0u : 1u;

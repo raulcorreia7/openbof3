@@ -70,6 +70,7 @@ void decode_music_zones(ByteSpan data, usize area, FieldMap& out) {
         MusicZone zone{};
         zone.start = Vec2{octet(row, 0), octet(row, 1)};
         zone.end = Vec2{octet(row, 2) + 1, octet(row, 3) + 1};
+        zone.encounter_rate = row.size() >= 5u ? octet(row, 4) : 0u;
         zone.room = octet(row, 5);
         if (octet(row, 7))
             conditional(data, octet(row, 6), zone);

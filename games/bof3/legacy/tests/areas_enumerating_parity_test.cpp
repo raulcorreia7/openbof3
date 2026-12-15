@@ -106,10 +106,21 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     std::cout << "[games_bof3_areas_enumerating_parity] maps=" << areas.size() << " cells=" << cells
               << " tiles=" << tiles << " traversable=" << traversable << " units=" << units << '\n';
     CHECK(tiles == 1263531u);
-    CHECK(faces == 96819u);
-    CHECK(animated_maps == 114u);
-    CHECK(timelines == 12744u);
-    CHECK(keyframes == 78237u);
+    CHECK(faces == 99535u);
+    CHECK(animated_maps == 117u);
+    CHECK(timelines == 14197u);
+    CHECK(keyframes == 84054u);
+    usize patched_maps = 0;
+    usize rated_zones = 0;
+    for (const auto& area : areas) {
+        CHECK(area.formation_weights.size() == area.formations.size());
+        if (!area.cell_patches.empty()) ++patched_maps;
+        for (const auto& z : area.music_zones) {
+            if (z.encounter_rate > 0u) ++rated_zones;
+        }
+    }
+    CHECK(patched_maps > 0u);
+    CHECK(rated_zones > 0u);
     // Priority 08: AREA075 animates CLUT palettes (0x80) and its ABR=2 0x8000 semi-transparent
     // subtractive water-edge cell quads must NEVER bake opaque black (0,0,0,255).
     const auto& area075 = areas.at(75);
