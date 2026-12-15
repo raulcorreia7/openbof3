@@ -1,7 +1,7 @@
+#include <doctest/doctest.h>
+
 #include "content/data/campaign.hpp"
 
-#include <cstdlib>
-#include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -29,11 +29,6 @@ constexpr std::string_view valid_campaign = R"json({
   ]
 })json";
 
-void require(bool condition, std::string_view message) {
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(EXIT_FAILURE);
-    }
 }
 
 void rejects(std::string json, std::string_view expected) {
@@ -47,18 +42,16 @@ void rejects(std::string json, std::string_view expected) {
         }
         return;
     }
-    require(false, "invalid campaign was accepted");
+    REQUIRE_MESSAGE((false), "invalid campaign was accepted");
 }
 
 } // namespace
 
-int main() {
+TEST_CASE("sdk_content_campaign") {
     const auto campaign = content::data::parse_campaign(valid_campaign);
-    require(campaign.id == "test-campaign", "campaign id was not parsed");
-    require(campaign.palette[0] == 0x001122 && campaign.palette[3] == 0xddeeff,
-            "palette colors were not decoded");
-    require(campaign.chapters.size() == 3 && campaign.chapters[2].hp == 60,
-            "chapters were not parsed");
+    REQUIRE_MESSAGE((campaign.id == "test-campaign"), "campaign id was not parsed");
+    REQUIRE_MESSAGE((campaign.palette[0] == 0x001122 && campaign.palette[3] == 0xddeeff), "palette colors were not decoded");
+    REQUIRE_MESSAGE((campaign.chapters.size() == 3 && campaign.chapters[2].hp == 60), "chapters were not parsed");
 
     auto invalid = std::string(valid_campaign);
     invalid.insert(invalid.find("\"max_hp\""), "\"surprise\": true,\n  ");

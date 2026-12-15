@@ -1,3 +1,5 @@
+#include <doctest/doctest.h>
+
 #include <content/retail/actors.hpp>
 #include <content/retail/script.hpp>
 
@@ -52,6 +54,6 @@ void retail(const Disc& bin) {
 
 } // namespace
 
-int main(int argc, char**) {
-	return run(argc, synthetic, retail);
+TEST_CASE("sdk_content_retail_actors") {
+    CHECK(run(1, synthetic, retail) == 0);
 }

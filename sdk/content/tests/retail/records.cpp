@@ -1,3 +1,5 @@
+#include <doctest/doctest.h>
+
 #include <content/retail/records.hpp>
 
 #include "../corpus.hpp"
@@ -96,6 +98,6 @@ void retail(const Disc& bin) {
 
 } // namespace
 
-int main(int argc, char**) {
-	return run(argc, synthetic, retail);
+TEST_CASE("sdk_content_retail_records") {
+    CHECK(run(1, synthetic, retail) == 0);
 }

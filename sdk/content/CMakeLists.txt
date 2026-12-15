@@ -107,6 +107,16 @@ if(TARGET foundation::io)
 endif()
 
 if(BUILD_TESTING)
+	option(OPENBOF3_CONTENT_RUST_ORACLE "Enable external Rust oracle comparison tests (oracle.cpp / player.cpp)" OFF)
+
+	add_executable(sdk_content_addon_test tests/addon_test.cpp)
+	target_link_libraries(sdk_content_addon_test PRIVATE content::data openbof3::test_main)
+	add_test(NAME sdk_content_addon COMMAND sdk_content_addon_test)
+
+	add_executable(sdk_content_campaign_test tests/campaign_test.cpp)
+	target_link_libraries(sdk_content_campaign_test PRIVATE content::data openbof3::test_main)
+	add_test(NAME sdk_content_campaign COMMAND sdk_content_campaign_test)
+
 	set(OPENBOF3_CONTENT_SYNTHETIC_TESTS
 		emi
 		area
@@ -118,6 +128,18 @@ if(BUILD_TESTING)
 		xa
 		script
 		registry
+		abilities
+		actors
+		animation
+		cues
+		encounters
+		messages
+		module
+		packed_sprite
+		records
+		reserve
+		resources
+		str
 	)
 	foreach(test_name IN LISTS OPENBOF3_CONTENT_SYNTHETIC_TESTS)
 		add_executable(sdk_content_${test_name}_test tests/retail/${test_name}.cpp)
