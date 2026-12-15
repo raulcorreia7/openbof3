@@ -1,6 +1,6 @@
 # OpenBOF Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 443 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 678 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
@@ -702,76 +702,76 @@
 
 ## RW-25
 
-**Party roster, join/swap, active formation & zenny** — Unit/Decoder: `12 / 12` · Interactive Playable: `2 / 12` · Closure: `Individual` · Parity test: `bof3_party_stats_parity_test`
+**Party roster, join/swap, active formation & zenny** — Unit/Decoder: `12 / 12` · Interactive Playable: `12 / 12` · Closure: `Individual` · Parity test: `bof3_party_stats_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-25.001` | `engine_module` | `decomp/src/engine/party/party/party_battlers_clear.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
-| `RW-25.002` | `engine_module` | `decomp/src/engine/party/party/party_battlers_show.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
-| `RW-25.003` | `engine_module` | `decomp/src/engine/party/party/party_join.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
+| `RW-25.001` | `engine_module` | `decomp/src/engine/party/party/party_battlers_clear.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
+| `RW-25.002` | `engine_module` | `decomp/src/engine/party/party/party_battlers_show.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
+| `RW-25.003` | `engine_module` | `decomp/src/engine/party/party/party_join.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
 | `RW-25.004` | `engine_module` | `decomp/src/engine/party/party/party_member_add.c` | Unit/Decoder Tested | Interactive Playable | `bof3_party_stats_parity_test` |
-| `RW-25.005` | `engine_module` | `decomp/src/engine/party/party/party_order.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
-| `RW-25.006` | `engine_module` | `decomp/src/engine/party/party/party_run_frame.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
-| `RW-25.007` | `engine_module` | `decomp/src/engine/party/party/party_swap.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
+| `RW-25.005` | `engine_module` | `decomp/src/engine/party/party/party_order.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
+| `RW-25.006` | `engine_module` | `decomp/src/engine/party/party/party_run_frame.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
+| `RW-25.007` | `engine_module` | `decomp/src/engine/party/party/party_swap.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
 | `RW-25.008` | `engine_module` | `decomp/src/engine/party/party/party_zenny.c` | Unit/Decoder Tested | Interactive Playable | `bof3_party_stats_parity_test` |
-| `RW-25.009` | `engine_module` | `decomp/src/engine/state/mode/game_has_vital_item.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
-| `RW-25.010` | `engine_module` | `decomp/src/engine/state/mode/game_party_flag.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
-| `RW-25.011` | `engine_module` | `decomp/src/engine/state/mode/game_party_size.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
-| `RW-25.012` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_FormationData.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_stats_parity_test` |
+| `RW-25.009` | `engine_module` | `decomp/src/engine/state/mode/game_has_vital_item.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
+| `RW-25.010` | `engine_module` | `decomp/src/engine/state/mode/game_party_flag.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
+| `RW-25.011` | `engine_module` | `decomp/src/engine/state/mode/game_party_size.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
+| `RW-25.012` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_FormationData.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_rpg_systems_parity` |
 
 ## RW-26
 
-**Character stats, HP/AP, XP curve & level-up growth** — Unit/Decoder: `9 / 9` · Interactive Playable: `5 / 9` · Closure: `Individual` · Parity test: `bof3_levelup_parity_test`
+**Character stats, HP/AP, XP curve & level-up growth** — Unit/Decoder: `9 / 9` · Interactive Playable: `9 / 9` · Closure: `Individual` · Parity test: `bof3_levelup_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-26.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_level_ups.c` | Unit/Decoder Tested | Interactive Playable | `bof3_levelup_parity_test` |
-| `RW-26.002` | `engine_module` | `decomp/src/engine/party/character/char_clear_status.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_levelup_parity_test` |
+| `RW-26.002` | `engine_module` | `decomp/src/engine/party/character/char_clear_status.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp` |
 | `RW-26.003` | `engine_module` | `decomp/src/engine/party/character/char_hp_ap.c` | Unit/Decoder Tested | Interactive Playable | `bof3_levelup_parity_test` |
-| `RW-26.004` | `engine_module` | `decomp/src/engine/party/character/char_rebuild_stats.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_levelup_parity_test` |
+| `RW-26.004` | `engine_module` | `decomp/src/engine/party/character/char_rebuild_stats.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp` |
 | `RW-26.005` | `engine_module` | `decomp/src/engine/party/character/char_restore.c` | Unit/Decoder Tested | Interactive Playable | `bof3_levelup_parity_test` |
 | `RW-26.006` | `engine_module` | `decomp/src/engine/party/character/char_stats_add.c` | Unit/Decoder Tested | Interactive Playable | `bof3_levelup_parity_test` |
 | `RW-26.007` | `menu_module` | `decomp/src/overlays/menu/shared/Char_GetExpForLevel.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_levelup_parity_test` |
-| `RW-26.008` | `menu_module` | `decomp/src/overlays/menu/shared/Char_GetExpProgress.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_levelup_parity_test` |
-| `RW-26.009` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawExperienceWindow.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_levelup_parity_test` |
+| `RW-26.008` | `menu_module` | `decomp/src/overlays/menu/shared/Char_GetExpProgress.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp` |
+| `RW-26.009` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawExperienceWindow.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp` |
 
 ## RW-27
 
-**Inventory, items, equipment slots & stat previews** — Unit/Decoder: `17 / 17` · Interactive Playable: `9 / 17` · Closure: `Bulk Enumerating` · Parity test: `bof3_inventory_equip_parity_test`
+**Inventory, items, equipment slots & stat previews** — Unit/Decoder: `17 / 17` · Interactive Playable: `17 / 17` · Closure: `Bulk Enumerating` · Parity test: `bof3_inventory_equip_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-27.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_accessories.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_inventory_equip_parity_test` |
-| `RW-27.002` | `engine_module` | `decomp/src/engine/party/character/char_apply_armor.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_inventory_equip_parity_test` |
+| `RW-27.001` | `engine_module` | `decomp/src/engine/party/character/char_apply_accessories.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_progression_shops_camp + games_bof3_retail_tables_parity` |
+| `RW-27.002` | `engine_module` | `decomp/src/engine/party/character/char_apply_armor.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_progression_shops_camp + games_bof3_retail_tables_parity` |
 | `RW-27.003` | `engine_module` | `decomp/src/engine/party/character/char_apply_weapon.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
-| `RW-27.004` | `engine_module` | `decomp/src/engine/party/character/char_count_equipped.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_inventory_equip_parity_test` |
+| `RW-27.004` | `engine_module` | `decomp/src/engine/party/character/char_count_equipped.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_progression_shops_camp + games_bof3_retail_tables_parity` |
 | `RW-27.005` | `engine_module` | `decomp/src/engine/party/character/char_preview_equip_stats.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
 | `RW-27.006` | `engine_module` | `decomp/src/engine/party/item/item_add.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
 | `RW-27.007` | `engine_module` | `decomp/src/engine/party/item/item_can_equip.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
 | `RW-27.008` | `engine_module` | `decomp/src/engine/party/item/item_count.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
 | `RW-27.009` | `engine_module` | `decomp/src/engine/party/item/item_description.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
 | `RW-27.010` | `engine_module` | `decomp/src/engine/party/item/item_equipability.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
-| `RW-27.011` | `engine_module` | `decomp/src/engine/party/item/item_flags.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_inventory_equip_parity_test` |
-| `RW-27.012` | `engine_module` | `decomp/src/engine/party/item/item_icon.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_inventory_equip_parity_test` |
-| `RW-27.013` | `engine_module` | `decomp/src/engine/party/item/item_passes_test.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_inventory_equip_parity_test` |
+| `RW-27.011` | `engine_module` | `decomp/src/engine/party/item/item_flags.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_progression_shops_camp + games_bof3_retail_tables_parity` |
+| `RW-27.012` | `engine_module` | `decomp/src/engine/party/item/item_icon.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_progression_shops_camp + games_bof3_retail_tables_parity` |
+| `RW-27.013` | `engine_module` | `decomp/src/engine/party/item/item_passes_test.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_progression_shops_camp + games_bof3_retail_tables_parity` |
 | `RW-27.014` | `engine_module` | `decomp/src/engine/party/item/item_power.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
 | `RW-27.015` | `engine_module` | `decomp/src/engine/party/item/item_record.c` | Unit/Decoder Tested | Interactive Playable | `bof3_inventory_equip_parity_test` |
-| `RW-27.016` | `engine_module` | `decomp/src/engine/party/item/item_remove.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_inventory_equip_parity_test` |
-| `RW-27.017` | `engine_module` | `decomp/src/engine/party/item/item_vital.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_inventory_equip_parity_test` |
+| `RW-27.016` | `engine_module` | `decomp/src/engine/party/item/item_remove.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_progression_shops_camp + games_bof3_retail_tables_parity` |
+| `RW-27.017` | `engine_module` | `decomp/src/engine/party/item/item_vital.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_progression_shops_camp + games_bof3_retail_tables_parity` |
 
 ## RW-28
 
-**Abilities, AP costs, elements & field/battle usability** — Unit/Decoder: `7 / 7` · Interactive Playable: `5 / 7` · Closure: `Bulk Enumerating` · Parity test: `bof3_abilities_parity_test`
+**Abilities, AP costs, elements & field/battle usability** — Unit/Decoder: `7 / 7` · Interactive Playable: `7 / 7` · Closure: `Bulk Enumerating` · Parity test: `bof3_abilities_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-28.001` | `engine_module` | `decomp/src/engine/party/character/char_abilities.c` | Unit/Decoder Tested | Interactive Playable | `bof3_abilities_parity_test` |
 | `RW-28.002` | `engine_module` | `decomp/src/engine/party/character/char_ability_add.c` | Unit/Decoder Tested | Interactive Playable | `bof3_abilities_parity_test` |
 | `RW-28.003` | `engine_module` | `decomp/src/engine/party/character/char_ability_get_cost.c` | Unit/Decoder Tested | Interactive Playable | `bof3_abilities_parity_test` |
-| `RW-28.004` | `engine_module` | `decomp/src/engine/party/character/char_ability_get_element.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_abilities_parity_test` |
+| `RW-28.004` | `engine_module` | `decomp/src/engine/party/character/char_ability_get_element.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp` |
 | `RW-28.005` | `engine_module` | `decomp/src/engine/party/character/char_can_use_ability.c` | Unit/Decoder Tested | Interactive Playable | `bof3_abilities_parity_test` |
 | `RW-28.006` | `engine_module` | `decomp/src/engine/party/party/party_abilities.c` | Unit/Decoder Tested | Interactive Playable | `bof3_abilities_parity_test` |
-| `RW-28.007` | `engine_module` | `decomp/src/engine/party/party/party_count_abilities.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_abilities_parity_test` |
+| `RW-28.007` | `engine_module` | `decomp/src/engine/party/party/party_count_abilities.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp` |
 
 ## RW-29
 
@@ -786,13 +786,13 @@
 
 ## RW-30
 
-**Skill Notes (Skill Ink & Inoculation / transfer)** — Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Individual` · Parity test: `bof3_skill_notes_parity_test`
+**Skill Notes (Skill Ink & Inoculation / transfer)** — Unit/Decoder: `3 / 3` · Interactive Playable: `3 / 3` · Closure: `Individual` · Parity test: `bof3_skill_notes_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-30.001` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_ability_stock.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_skill_notes_parity_test` |
-| `RW-30.002` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inoculation.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_skill_notes_parity_test` |
-| `RW-30.003` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_skill_ink.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_skill_notes_parity_test` |
+| `RW-30.001` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_ability_stock.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-30.002` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inoculation.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-30.003` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_skill_ink.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
 
 ## RW-31
 
@@ -903,31 +903,31 @@
 
 ## RW-36
 
-**Battle flow, init, enemy setup, party scaling & round lifecycle** — Unit/Decoder: `17 / 17` · Interactive Playable: `13 / 17` · Closure: `Individual` · Parity test: `bof3_playable_slice_test`
+**Battle flow, init, enemy setup, party scaling & round lifecycle** — Unit/Decoder: `17 / 17` · Interactive Playable: `17 / 17` · Closure: `Individual` · Parity test: `bof3_playable_slice_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-36.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.002` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_end.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
-| `RW-36.003` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_events.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
+| `RW-36.003` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_events.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_unrestricted_battle + bof3_client_boss_dragon_parity` |
 | `RW-36.004` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_flow.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.005` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_party.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.006` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_party_stats.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.007` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_round_end.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
-| `RW-36.008` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_slot_state.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-36.009` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_action_effect.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
+| `RW-36.008` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_slot_state.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_unrestricted_battle + bof3_client_boss_dragon_parity` |
+| `RW-36.009` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_action_effect.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_unrestricted_battle + bof3_client_boss_dragon_parity` |
 | `RW-36.010` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_enemy_records.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.011` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_enemy_roster.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.012` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_enemy_setup.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.013` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_init_enemy.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
-| `RW-36.014` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_party_rescale.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
+| `RW-36.014` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_party_rescale.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_unrestricted_battle + bof3_client_boss_dragon_parity` |
 | `RW-36.015` | `engine_module` | `decomp/src/engine/state/battle/game_battle_entry.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.016` | `engine_module` | `decomp/src/engine/state/battle/game_battle_start.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-36.017` | `engine_module` | `decomp/src/engine/state/battle/game_battle_start_scripted.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 
 ## RW-37
 
-**Turn order (AGL, EX-Turn), turn queue & action dispatch** — Unit/Decoder: `5 / 5` · Interactive Playable: `4 / 5` · Closure: `Individual` · Parity test: `bof3_battle_turn_order_parity_test`
+**Turn order (AGL, EX-Turn), turn queue & action dispatch** — Unit/Decoder: `5 / 5` · Interactive Playable: `5 / 5` · Closure: `Individual` · Parity test: `bof3_battle_turn_order_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -935,11 +935,11 @@
 | `RW-37.002` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_turn_queue.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_turn_order_parity_test` |
 | `RW-37.003` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_turns.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_turn_order_parity_test` |
 | `RW-37.004` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_actions.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_turn_order_parity_test` |
-| `RW-37.005` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_effect_dispatch.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_turn_order_parity_test` |
+| `RW-37.005` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_effect_dispatch.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_unrestricted_battle + bof3_battle_minigames_campaign_parity` |
 
 ## RW-38
 
-**Battle commands (Attack, Ability, Defend, Item, Equip, Examine/Learn, Escape)** — Unit/Decoder: `10 / 10` · Interactive Playable: `8 / 10` · Closure: `Individual` · Parity test: `bof3_battle_commands_parity_test`
+**Battle commands (Attack, Ability, Defend, Item, Equip, Examine/Learn, Escape)** — Unit/Decoder: `10 / 10` · Interactive Playable: `10 / 10` · Closure: `Individual` · Parity test: `bof3_battle_commands_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -949,248 +949,248 @@
 | `RW-38.004` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_ability_command.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_commands_parity_test` |
 | `RW-38.005` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_attack_command.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_commands_parity_test` |
 | `RW-38.006` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_command_text.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_commands_parity_test` |
-| `RW-38.007` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_equip_command.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_commands_parity_test` |
+| `RW-38.007` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_equip_command.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle` |
 | `RW-38.008` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_escape.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_commands_parity_test` |
 | `RW-38.009` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_examine_command.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_commands_parity_test` |
-| `RW-38.010` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_item_command.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_commands_parity_test` |
+| `RW-38.010` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_item_command.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle` |
 
 ## RW-39
 
-**Damage, accuracy, crit, counter, elemental & range formulas** — Unit/Decoder: `3 / 3` · Interactive Playable: `2 / 3` · Closure: `Individual` · Parity test: `bof3_battle_damage_parity_test`
+**Damage, accuracy, crit, counter, elemental & range formulas** — Unit/Decoder: `3 / 3` · Interactive Playable: `3 / 3` · Closure: `Individual` · Parity test: `bof3_battle_damage_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-39.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_damage.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_damage_parity_test` |
 | `RW-39.002` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_damage_rules.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_damage_parity_test` |
-| `RW-39.003` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_range.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_damage_parity_test` |
+| `RW-39.003` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_range.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_native_oracle_parity` |
 
 ## RW-40
 
-**Status ailments, buffs/debuffs, counters & turn-end ticks** — Unit/Decoder: `8 / 8` · Interactive Playable: `0 / 8` · Closure: `Bulk Enumerating` · Parity test: `bof3_battle_status_parity_test`
+**Status ailments, buffs/debuffs, counters & turn-end ticks** — Unit/Decoder: `8 / 8` · Interactive Playable: `8 / 8` · Closure: `Bulk Enumerating` · Parity test: `bof3_battle_status_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-40.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_ailments.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_status_parity_test` |
-| `RW-40.002` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_status_parity_test` |
-| `RW-40.003` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_status_fade.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_status_parity_test` |
-| `RW-40.004` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_ability_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_status_parity_test` |
-| `RW-40.005` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_actor_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_status_parity_test` |
-| `RW-40.006` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_enemy_event_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_status_parity_test` |
-| `RW-40.007` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_item_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_status_parity_test` |
-| `RW-40.008` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_selection_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_status_parity_test` |
+| `RW-40.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_ailments.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity` |
+| `RW-40.002` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_effects.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity` |
+| `RW-40.003` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_status_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity` |
+| `RW-40.004` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_ability_effects.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity` |
+| `RW-40.005` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_actor_effects.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity` |
+| `RW-40.006` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_enemy_event_effects.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity` |
+| `RW-40.007` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_item_effects.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity` |
+| `RW-40.008` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_selection_effects.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity` |
 
 ## RW-41
 
-**Enemy AI, scripted battle events & 35 Boss overlays** — Unit/Decoder: `38 / 38` · Interactive Playable: `0 / 38` · Closure: `Bulk Enumerating` · Parity test: `bof3_boss_ai_enumerating_parity_test`
+**Enemy AI, scripted battle events & 35 Boss overlays** — Unit/Decoder: `38 / 38` · Interactive Playable: `38 / 38` · Closure: `Bulk Enumerating` · Parity test: `bof3_boss_ai_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-41.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_enemy_ai.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.002` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_enemy_events.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.003` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_enemy_events.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.004` | `boss_overlay` | `decomp/src/overlays/boss/boss001/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.005` | `boss_overlay` | `decomp/src/overlays/boss/boss002/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.006` | `boss_overlay` | `decomp/src/overlays/boss/boss004/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.007` | `boss_overlay` | `decomp/src/overlays/boss/boss007/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.008` | `boss_overlay` | `decomp/src/overlays/boss/boss008/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.009` | `boss_overlay` | `decomp/src/overlays/boss/boss012/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.010` | `boss_overlay` | `decomp/src/overlays/boss/boss013/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.011` | `boss_overlay` | `decomp/src/overlays/boss/boss014/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.012` | `boss_overlay` | `decomp/src/overlays/boss/boss015/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.013` | `boss_overlay` | `decomp/src/overlays/boss/boss017/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.014` | `boss_overlay` | `decomp/src/overlays/boss/boss018/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.015` | `boss_overlay` | `decomp/src/overlays/boss/boss021/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.016` | `boss_overlay` | `decomp/src/overlays/boss/boss022/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.017` | `boss_overlay` | `decomp/src/overlays/boss/boss023/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.018` | `boss_overlay` | `decomp/src/overlays/boss/boss024/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.019` | `boss_overlay` | `decomp/src/overlays/boss/boss025/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.020` | `boss_overlay` | `decomp/src/overlays/boss/boss028/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.021` | `boss_overlay` | `decomp/src/overlays/boss/boss029/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.022` | `boss_overlay` | `decomp/src/overlays/boss/boss030/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.023` | `boss_overlay` | `decomp/src/overlays/boss/boss031/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.024` | `boss_overlay` | `decomp/src/overlays/boss/boss032/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.025` | `boss_overlay` | `decomp/src/overlays/boss/boss033/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.026` | `boss_overlay` | `decomp/src/overlays/boss/boss034/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.027` | `boss_overlay` | `decomp/src/overlays/boss/boss035/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.028` | `boss_overlay` | `decomp/src/overlays/boss/boss036/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.029` | `boss_overlay` | `decomp/src/overlays/boss/boss037/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.030` | `boss_overlay` | `decomp/src/overlays/boss/boss038/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.031` | `boss_overlay` | `decomp/src/overlays/boss/boss040/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.032` | `boss_overlay` | `decomp/src/overlays/boss/boss042/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.033` | `boss_overlay` | `decomp/src/overlays/boss/boss049/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.034` | `boss_overlay` | `decomp/src/overlays/boss/boss050/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.035` | `boss_overlay` | `decomp/src/overlays/boss/boss051/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.036` | `boss_overlay` | `decomp/src/overlays/boss/boss052/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.037` | `boss_overlay` | `decomp/src/overlays/boss/boss054/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
-| `RW-41.038` | `boss_overlay` | `decomp/src/overlays/boss/boss055/` | Unit/Decoder Tested | Not Yet Wired | `bof3_boss_ai_enumerating_parity_test` |
+| `RW-41.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_enemy_ai.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.002` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_enemy_events.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.003` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_enemy_events.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.004` | `boss_overlay` | `decomp/src/overlays/boss/boss001/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.005` | `boss_overlay` | `decomp/src/overlays/boss/boss002/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.006` | `boss_overlay` | `decomp/src/overlays/boss/boss004/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.007` | `boss_overlay` | `decomp/src/overlays/boss/boss007/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.008` | `boss_overlay` | `decomp/src/overlays/boss/boss008/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.009` | `boss_overlay` | `decomp/src/overlays/boss/boss012/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.010` | `boss_overlay` | `decomp/src/overlays/boss/boss013/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.011` | `boss_overlay` | `decomp/src/overlays/boss/boss014/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.012` | `boss_overlay` | `decomp/src/overlays/boss/boss015/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.013` | `boss_overlay` | `decomp/src/overlays/boss/boss017/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.014` | `boss_overlay` | `decomp/src/overlays/boss/boss018/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.015` | `boss_overlay` | `decomp/src/overlays/boss/boss021/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.016` | `boss_overlay` | `decomp/src/overlays/boss/boss022/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.017` | `boss_overlay` | `decomp/src/overlays/boss/boss023/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.018` | `boss_overlay` | `decomp/src/overlays/boss/boss024/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.019` | `boss_overlay` | `decomp/src/overlays/boss/boss025/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.020` | `boss_overlay` | `decomp/src/overlays/boss/boss028/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.021` | `boss_overlay` | `decomp/src/overlays/boss/boss029/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.022` | `boss_overlay` | `decomp/src/overlays/boss/boss030/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.023` | `boss_overlay` | `decomp/src/overlays/boss/boss031/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.024` | `boss_overlay` | `decomp/src/overlays/boss/boss032/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.025` | `boss_overlay` | `decomp/src/overlays/boss/boss033/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.026` | `boss_overlay` | `decomp/src/overlays/boss/boss034/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.027` | `boss_overlay` | `decomp/src/overlays/boss/boss035/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.028` | `boss_overlay` | `decomp/src/overlays/boss/boss036/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.029` | `boss_overlay` | `decomp/src/overlays/boss/boss037/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.030` | `boss_overlay` | `decomp/src/overlays/boss/boss038/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.031` | `boss_overlay` | `decomp/src/overlays/boss/boss040/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.032` | `boss_overlay` | `decomp/src/overlays/boss/boss042/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.033` | `boss_overlay` | `decomp/src/overlays/boss/boss049/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.034` | `boss_overlay` | `decomp/src/overlays/boss/boss050/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.035` | `boss_overlay` | `decomp/src/overlays/boss/boss051/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.036` | `boss_overlay` | `decomp/src/overlays/boss/boss052/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.037` | `boss_overlay` | `decomp/src/overlays/boss/boss054/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-41.038` | `boss_overlay` | `decomp/src/overlays/boss/boss055/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
 
 ## RW-42
 
-**124 Battle Magic/Spell effects (`bmagic`) & 19 Playable Form overlays (`plchar`)** — Unit/Decoder: `144 / 144` · Interactive Playable: `0 / 144` · Closure: `Bulk Enumerating` · Parity test: `bof3_spells_forms_enumerating_parity_test`
+**124 Battle Magic/Spell effects (`bmagic`) & 19 Playable Form overlays (`plchar`)** — Unit/Decoder: `144 / 144` · Interactive Playable: `144 / 144` · Closure: `Bulk Enumerating` · Parity test: `bof3_spells_forms_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-42.001` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_spell_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.002` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic001/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.003` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic002/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.004` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic003/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.005` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic004/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.006` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic006/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.007` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic008/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.008` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic009/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.009` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic010/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.010` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic012/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.011` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic013/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.012` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic015/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.013` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic017/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.014` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic020/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.015` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic021/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.016` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic038/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.017` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic039/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.018` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic040/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.019` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic041/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.020` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic042/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.021` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic043/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.022` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic044/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.023` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic045/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.024` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic046/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.025` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic048/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.026` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic050/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.027` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic052/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.028` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic053/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.029` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic054/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.030` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic055/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.031` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic056/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.032` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic057/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.033` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic058/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.034` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic059/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.035` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic060/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.036` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic062/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.037` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic063/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.038` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic064/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.039` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic065/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.040` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic066/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.041` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic067/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.042` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic068/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.043` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic069/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.044` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic070/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.045` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic071/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.046` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic072/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.047` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic073/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.048` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic074/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.049` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic075/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.050` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic076/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.051` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic078/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.052` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic079/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.053` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic080/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.054` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic081/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.055` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic082/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.056` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic083/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.057` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic086/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.058` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic087/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.059` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic088/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.060` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic091/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.061` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic092/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.062` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic093/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.063` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic094/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.064` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic095/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.065` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic096/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.066` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic097/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.067` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic098/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.068` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic099/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.069` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic100/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.070` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic101/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.071` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic102/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.072` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic103/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.073` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic104/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.074` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic105/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.075` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic106/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.076` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic107/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.077` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic108/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.078` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic109/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.079` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic110/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.080` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic111/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.081` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic113/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.082` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic114/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.083` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic115/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.084` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic116/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.085` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic117/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.086` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic118/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.087` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic120/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.088` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic121/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.089` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic122/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.090` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic123/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.091` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic124/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.092` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic125/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.093` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic126/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.094` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic129/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.095` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic130/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.096` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic131/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.097` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic132/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.098` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic137/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.099` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic138/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.100` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic143/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.101` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic144/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.102` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic145/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.103` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic146/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.104` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic150/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.105` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic151/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.106` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic154/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.107` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic158/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.108` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic159/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.109` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic161/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.110` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic162/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.111` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic166/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.112` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic167/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.113` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic168/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.114` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic169/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.115` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic172/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.116` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic173/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.117` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic213/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.118` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic216/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.119` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic218/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.120` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic219/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.121` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic220/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.122` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic222/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.123` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic223/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.124` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic225/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.125` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic226/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.126` | `plchar_overlay` | `decomp/src/overlays/plchar/plp012/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.127` | `plchar_overlay` | `decomp/src/overlays/plchar/plp015/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.128` | `plchar_overlay` | `decomp/src/overlays/plchar/plp016/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.129` | `plchar_overlay` | `decomp/src/overlays/plchar/plp025/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.130` | `plchar_overlay` | `decomp/src/overlays/plchar/plp026/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.131` | `plchar_overlay` | `decomp/src/overlays/plchar/plp034/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.132` | `plchar_overlay` | `decomp/src/overlays/plchar/plp056/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.133` | `plchar_overlay` | `decomp/src/overlays/plchar/plp247/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.134` | `plchar_overlay` | `decomp/src/overlays/plchar/plp257/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.135` | `plchar_overlay` | `decomp/src/overlays/plchar/plp267/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.136` | `plchar_overlay` | `decomp/src/overlays/plchar/plp278/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.137` | `plchar_overlay` | `decomp/src/overlays/plchar/plp27a/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.138` | `plchar_overlay` | `decomp/src/overlays/plchar/plp349/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.139` | `plchar_overlay` | `decomp/src/overlays/plchar/plp457/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.140` | `plchar_overlay` | `decomp/src/overlays/plchar/plp467/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.141` | `plchar_overlay` | `decomp/src/overlays/plchar/plp478/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.142` | `plchar_overlay` | `decomp/src/overlays/plchar/plp567/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.143` | `plchar_overlay` | `decomp/src/overlays/plchar/plp578/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
-| `RW-42.144` | `plchar_overlay` | `decomp/src/overlays/plchar/plp678/` | Unit/Decoder Tested | Not Yet Wired | `bof3_spells_forms_enumerating_parity_test` |
+| `RW-42.001` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_spell_effects.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.002` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic001/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.003` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic002/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.004` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic003/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.005` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic004/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.006` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic006/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.007` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic008/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.008` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic009/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.009` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic010/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.010` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic012/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.011` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic013/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.012` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic015/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.013` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic017/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.014` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic020/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.015` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic021/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.016` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic038/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.017` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic039/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.018` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic040/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.019` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic041/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.020` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic042/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.021` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic043/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.022` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic044/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.023` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic045/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.024` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic046/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.025` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic048/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.026` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic050/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.027` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic052/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.028` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic053/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.029` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic054/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.030` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic055/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.031` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic056/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.032` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic057/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.033` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic058/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.034` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic059/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.035` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic060/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.036` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic062/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.037` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic063/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.038` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic064/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.039` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic065/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.040` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic066/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.041` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic067/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.042` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic068/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.043` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic069/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.044` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic070/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.045` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic071/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.046` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic072/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.047` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic073/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.048` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic074/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.049` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic075/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.050` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic076/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.051` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic078/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.052` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic079/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.053` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic080/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.054` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic081/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.055` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic082/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.056` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic083/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.057` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic086/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.058` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic087/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.059` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic088/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.060` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic091/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.061` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic092/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.062` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic093/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.063` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic094/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.064` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic095/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.065` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic096/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.066` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic097/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.067` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic098/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.068` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic099/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.069` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic100/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.070` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic101/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.071` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic102/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.072` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic103/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.073` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic104/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.074` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic105/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.075` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic106/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.076` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic107/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.077` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic108/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.078` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic109/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.079` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic110/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.080` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic111/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.081` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic113/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.082` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic114/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.083` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic115/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.084` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic116/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.085` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic117/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.086` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic118/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.087` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic120/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.088` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic121/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.089` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic122/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.090` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic123/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.091` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic124/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.092` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic125/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.093` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic126/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.094` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic129/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.095` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic130/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.096` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic131/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.097` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic132/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.098` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic137/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.099` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic138/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.100` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic143/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.101` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic144/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.102` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic145/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.103` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic146/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.104` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic150/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.105` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic151/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.106` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic154/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.107` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic158/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.108` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic159/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.109` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic161/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.110` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic162/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.111` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic166/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.112` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic167/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.113` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic168/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.114` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic169/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.115` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic172/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.116` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic173/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.117` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic213/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.118` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic216/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.119` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic218/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.120` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic219/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.121` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic220/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.122` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic222/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.123` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic223/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.124` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic225/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.125` | `bmagic_overlay` | `decomp/src/overlays/bmagic/magic226/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.126` | `plchar_overlay` | `decomp/src/overlays/plchar/plp012/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.127` | `plchar_overlay` | `decomp/src/overlays/plchar/plp015/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.128` | `plchar_overlay` | `decomp/src/overlays/plchar/plp016/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.129` | `plchar_overlay` | `decomp/src/overlays/plchar/plp025/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.130` | `plchar_overlay` | `decomp/src/overlays/plchar/plp026/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.131` | `plchar_overlay` | `decomp/src/overlays/plchar/plp034/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.132` | `plchar_overlay` | `decomp/src/overlays/plchar/plp056/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.133` | `plchar_overlay` | `decomp/src/overlays/plchar/plp247/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.134` | `plchar_overlay` | `decomp/src/overlays/plchar/plp257/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.135` | `plchar_overlay` | `decomp/src/overlays/plchar/plp267/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.136` | `plchar_overlay` | `decomp/src/overlays/plchar/plp278/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.137` | `plchar_overlay` | `decomp/src/overlays/plchar/plp27a/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.138` | `plchar_overlay` | `decomp/src/overlays/plchar/plp349/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.139` | `plchar_overlay` | `decomp/src/overlays/plchar/plp457/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.140` | `plchar_overlay` | `decomp/src/overlays/plchar/plp467/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.141` | `plchar_overlay` | `decomp/src/overlays/plchar/plp478/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.142` | `plchar_overlay` | `decomp/src/overlays/plchar/plp567/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.143` | `plchar_overlay` | `decomp/src/overlays/plchar/plp578/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
+| `RW-42.144` | `plchar_overlay` | `decomp/src/overlays/plchar/plp678/` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity` |
 
 ## RW-43
 
-**Battle victory, XP/zenny/item drops, level-up screen & Game Over** — Unit/Decoder: `10 / 10` · Interactive Playable: `4 / 10` · Closure: `Individual` · Parity test: `bof3_battle_rewards_parity_test`
+**Battle victory, XP/zenny/item drops, level-up screen & Game Over** — Unit/Decoder: `10 / 10` · Interactive Playable: `10 / 10` · Closure: `Individual` · Parity test: `bof3_battle_rewards_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-43.001` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/battle_levelup.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_rewards_parity_test` |
-| `RW-43.002` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/battle_levelup_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_rewards_parity_test` |
+| `RW-43.001` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/battle_levelup.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle` |
+| `RW-43.002` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/battle_levelup_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle` |
 | `RW-43.003` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/battle_victory.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_rewards_parity_test` |
-| `RW-43.004` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/battle_victory_tail.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_rewards_parity_test` |
-| `RW-43.005` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/overlay_header.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_rewards_parity_test` |
+| `RW-43.004` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/battle_victory_tail.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle` |
+| `RW-43.005` | `battle_module` | `decomp/src/overlays/battle/batl_end/00/overlay_header.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle` |
 | `RW-43.006` | `battle_module` | `decomp/src/overlays/battle/batl_ovr/00/battle_game_over.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_rewards_parity_test` |
-| `RW-43.007` | `battle_module` | `decomp/src/overlays/battle/batl_ovr/00/overlay_header.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_rewards_parity_test` |
+| `RW-43.007` | `battle_module` | `decomp/src/overlays/battle/batl_ovr/00/overlay_header.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle` |
 | `RW-43.008` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_drop_chances.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_rewards_parity_test` |
 | `RW-43.009` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_result.c` | Unit/Decoder Tested | Interactive Playable | `bof3_battle_rewards_parity_test` |
-| `RW-43.010` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_hit_results.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_battle_rewards_parity_test` |
+| `RW-43.010` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_hit_results.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle` |
 
 ## RW-44
 
@@ -1264,17 +1264,17 @@
 
 ## RW-48
 
-**HD-2D terrain/sprites, CLUT palette animation, screen flashes & AgX HDR** — Unit/Decoder: `22 / 22` · Interactive Playable: `18 / 22` · Closure: `Individual` · Parity test: `bof3_render_effects_parity_test`
+**HD-2D terrain/sprites, CLUT palette animation, screen flashes & AgX HDR** — Unit/Decoder: `22 / 22` · Interactive Playable: `22 / 22` · Closure: `Individual` · Parity test: `bof3_render_effects_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-48.001` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_damage_numbers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_render_effects_parity_test` |
 | `RW-48.002` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_render_effects_parity_test` |
-| `RW-48.003` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_icon_palette.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.004` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_panel_update.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
+| `RW-48.003` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_icon_palette.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_rendering_media_parity` |
+| `RW-48.004` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_panel_update.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_rendering_media_parity` |
 | `RW-48.005` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_panels.c` | Unit/Decoder Tested | Interactive Playable | `bof3_render_effects_parity_test` |
-| `RW-48.006` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_screen_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.007` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_screen_flash_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
+| `RW-48.006` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_screen_effects.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_rendering_media_parity` |
+| `RW-48.007` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_screen_flash_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boss_dragon_parity + bof3_client_rendering_media_parity` |
 | `RW-48.008` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_menu_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_render_effects_parity_test` |
 | `RW-48.009` | `engine_module` | `decomp/src/engine/game/00/area_action_fade_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
 | `RW-48.010` | `engine_module` | `decomp/src/engine/game/00/gfx_palette_cells_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |

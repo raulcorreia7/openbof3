@@ -824,6 +824,7 @@ void Adventure::encounter(bool boss) {
     }
     const auto* foe = page == Page::Enemy ? opponents[opponent].unit : nullptr;
     field.camera.encounter_zoom = true;
+    combat.set_adult_era(game.story.chapter.value_or(game.progress.chapter_index) >= 10u);
     combat.start(game, field.rng.encounter().next_u64(), boss, foe);
     page = Page::Battle;
     game.world.dispatcher().trigger(BattleStartedEvent{boss, false, game.roster.active.size()});
@@ -898,6 +899,7 @@ void Adventure::field_step(u32 keys, f32 dt) {
         }
         if (const auto script = scenario.take_encounter()) {
             scripted_battle = true;
+            combat.set_adult_era(game.story.chapter.value_or(game.progress.chapter_index) >= 10u);
             combat.start(game, game.clock.total_ticks, false, nullptr, game.grid, *script);
             page = Page::Battle;
             game.world.dispatcher().trigger(BattleStartedEvent{false, true, game.roster.active.size()});
@@ -1013,6 +1015,7 @@ void Adventure::field_step(u32 keys, f32 dt) {
             const auto foe = std::ranges::find_if(
                 opponents, [&](const Opponent& o) { return o.unit && o.unit->id == *field.service_id; });
             if (foe != opponents.end()) {
+                combat.set_adult_era(game.story.chapter.value_or(game.progress.chapter_index) >= 10u);
                 combat.start(game, game.clock.total_ticks, false, foe->unit);
                 page = Page::Battle;
                 game.world.dispatcher().trigger(BattleStartedEvent{false, false, game.roster.active.size()});
@@ -1142,8 +1145,14 @@ void Adventure::update(u32 keys, f32 dt) {
             break;
         }
         break;
-    case Page::Battle:
-        if (combat.update(game, keys, dt)) {
+    case Page::Battle: {
+        const bool finished = combat.update(game, keys, dt);
+        if (const auto flash = combat.take_screen_flash()) {
+            if (auto* fx = game.world.registry().ctx().find<ScreenEffectState>()) {
+                fx->trigger_flash(flash->color, flash->alpha, flash->decay, flash->blend);
+            }
+        }
+        if (finished) {
             field.camera.encounter_zoom = false;
             const bool was_scripted = scripted_battle;
             const bool allow_defeat = scripted_battle && scenario.defeat_continues();
@@ -1160,6 +1169,7 @@ void Adventure::update(u32 keys, f32 dt) {
                 BattleEndedEvent{combat.victory(), combat.defeated(), allow_defeat, was_scripted});
         }
         break;
+    }
     case Page::WorldMap:
         if (keys & (HostInputAction | HostInputAuxWest)) {
             if (!game.area.area_id.empty()) {

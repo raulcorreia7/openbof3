@@ -182,20 +182,32 @@ inline constexpr u16 kElementDeath = 1u << 8u;
 [[nodiscard]] constexpr usize dragon_sprite_slot(StrView form_id, StrView splice_id) noexcept {
     constexpr usize kNone = ~usize{0};
     const StrView key = !splice_id.empty() ? splice_id : form_id;
-    if (key == "whelp" || key == "whelp_failure" || key == "wildfire" || key == "flame_whelp" || key == "frost_whelp" ||
-        key == "thunder_whelp" || key == "radiance_whelp" || key == "shadow_whelp")
+    if (key == "whelp" || key == "whelp_failure" || key == "wildfire" || key == "flame_whelp" ||
+        key == "radiance_whelp" || key == "shadow_whelp")
         return 46u;
-    if (key == "dragon" || key == "trygon") return 34u;
+    if (key == "dragon") return 34u;
     if (key == "pygmy") return 35u;
     if (key == "hybrid_6" || key == "hybrid_7") return 36u;
-    if (key == "hybrid_0" || key == "hybrid_1") return 37u;
+    if (key == "hybrid_0" || key == "hybrid_1" || key == "hybrid") return 37u;
     if (key == "tiamat") return 38u;
     if (key == "hybrid_2" || key == "hybrid_3") return 39u;
-    if (key == "behemoth" || key == "mammoth") return 40u;
-    if (key == "warrior" || key == "myrmidon") return 41u;
+    if (key == "behemoth") return 40u;
+    if (key == "warrior") return 41u;
     if (key == "hybrid_8" || key == "hybrid_9") return 42u;
-    if (key == "kaiser_controlled" || key == "kaiser_berserk" || key == "kaiser_failure" || key == "kaiser") return 27u;
-    if (key == "hybrid") return 37u;
+    if (key == "kaiser_controlled" || key == "kaiser_berserk" || key == "kaiser_failure" || key == "kaiser") return 53u;
+    if (key == "weretiger") return 54u;
+    // Paired and elemental dragon variants map to the extended sprite bank (slots 55..63).
+    if (key == "trygon" || key == "frost_dragon" || key == "thunder_dragon") return 55u;
+    if (key == "frost_pygmy" || key == "thunder_pygmy" || key == "pygmy_alt") return 56u;
+    if (key == "hybrid_6_alt" || key == "hybrid_7_alt") return 57u;
+    if (key == "hybrid_0_alt" || key == "hybrid_1_alt") return 58u;
+    if (key == "frost_tiamat" || key == "thunder_tiamat" || key == "tiamat_alt") return 59u;
+    if (key == "hybrid_2_alt" || key == "hybrid_3_alt") return 60u;
+    if (key == "mammoth" || key == "frost_behemoth" || key == "thunder_behemoth") return 61u;
+    if (key == "myrmidon" || key == "frost_warrior" || key == "thunder_warrior") return 62u;
+    if (key == "hybrid_8_alt" || key == "hybrid_9_alt") return 63u;
+    if (key.starts_with("frost_")) return 55u;
+    if (key.starts_with("thunder_")) return 56u;
     return kNone;
 }
 

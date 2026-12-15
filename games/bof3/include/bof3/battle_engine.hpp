@@ -67,8 +67,12 @@ struct BattleUnit {
     u32 drop_rate_pct = 25;
 
     Str alias{};
+    bool berserk = false;
+    bool merged_into_fusion = false;
+    bool adult_form = false;
+    bool weretiger = false;
     [[nodiscard]] const Str& display() const { return alias.empty() ? name : alias; }
-    [[nodiscard]] bool alive() const noexcept { return hp > 0; }
+    [[nodiscard]] bool alive() const noexcept { return hp > 0 && !merged_into_fusion; }
 };
 
 // --- RW-37: Turn Order & ExTurn ---
@@ -191,10 +195,25 @@ struct PlayableFormCatalog {
 
 // --- RW-43: Battle Rewards ---
 
+struct LevelUpRecord {
+    Str name;
+    u32 old_level = 1;
+    u32 new_level = 1;
+    i64 d_hp = 0;
+    i64 d_ap = 0;
+    i32 d_pwr = 0;
+    i32 d_def = 0;
+    i32 d_agl = 0;
+    i32 d_int = 0;
+    std::vector<Str> learned_skills;
+};
+
 struct BattleRewardSummary {
     i64 total_exp = 0;
     i64 total_zenny = 0;
     std::vector<StrId> dropped_items;
+    std::vector<Str> dropped_item_names;
+    std::vector<LevelUpRecord> level_ups;
     bool victory = false;
     bool game_over = false;
 };

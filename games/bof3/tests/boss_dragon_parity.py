@@ -44,6 +44,7 @@ def open_dev_boss(step):
         step("down", mode="Boss")
     start = step("confirm", mode="Battle", shot="boss-start")
     assert int(start["bosses"]) >= 35, start
+    assert int(start["boss_overlays"]) >= 35, start
     assert int(start["enemy_art"]) > 0, start
     assert int(start["party_art"]) > 0, start
     assert int(start["transformed"]) == 0, start
@@ -63,6 +64,13 @@ def exercise_boss_spell_dragon_and_revert(step):
         step("down", mode="Battle")
     after_spell = step("confirm", mode="Battle", shot="boss-spell")
     assert "used_" in after_spell["banner"] or "_HP" in after_spell["banner"], after_spell
+    assert int(after_spell["spell_fx"]) >= 1, after_spell
+
+    # Verify mid-battle Item picker and Equip submenu open and cancel cleanly.
+    step("action", mode="Battle")
+    step("cancel", mode="Battle")
+    step("menu", mode="Battle")
+    step("cancel", mode="Battle")
 
     # 2. Wait for Ryu's turn, verify the retail 3-gene cap, and transform into Dragon form.
     ryu = find_ryu_turn(step)
@@ -134,6 +142,7 @@ def exercise_boss_spell_dragon_and_revert(step):
         final = step("confirm", mode="Battle")
     assert "Victory" in final["banner"], final
     assert int(final["reactions"]) >= 1, ("Expected at least one boss phase reaction", final)
+    step("none", 1, mode="Battle", shot="boss-victory")
     step("confirm", mode="DevGym")
     step("save", saves=1, banner="Diary_saved")
     return {
@@ -163,7 +172,7 @@ def main(executable, output):
             step("confirm", mode="DevGym", banner="Diary_restored", genes=18)
 
         captures = list(run.glob("*.png"))
-        assert len(captures) == 4, captures
+        assert len(captures) == 5, captures
         hashes = {check_capture(path, terrain=False) for path in captures}
         assert len(hashes) == len(captures), "Expected 4 distinct battle captures"
         for path in captures:

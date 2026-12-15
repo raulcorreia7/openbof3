@@ -64,6 +64,10 @@ bool party_swap_members(PartyRoster& roster, usize active_index, usize reserve_i
 bool party_reorder_active(PartyRoster& roster, usize index_a, usize index_b);
 [[nodiscard]] FormationBonus compute_formation_bonus(engine::sim::SimWorld& world, FormationKind kind,
                                                      usize member_slot);
+[[nodiscard]] f64 formation_target_weight(FormationKind kind, usize member_slot, usize party_size) noexcept;
+[[nodiscard]] bool has_vital_item(const Inventory& inv, u64 vital_proto_id) noexcept;
+[[nodiscard]] u32 party_flag_mask(const engine::sim::SimWorld& world, const PartyRoster& roster) noexcept;
+[[nodiscard]] usize party_active_size(const PartyRoster& roster) noexcept;
 
 // --- RW-26: XP Curve, Growth & Level-Up Progression ---
 
@@ -81,11 +85,25 @@ struct CharacterProgression {
     i64 exp = 0;
     bool poisoned = false;
     bool confused = false;
+    bool blind = false;
+    bool asleep = false;
+    bool egg = false;
+    bool berserk = false;
+};
+
+struct ExpProgress {
+    i64 current_exp = 0;
+    i64 level_start_exp = 0;
+    i64 next_level_exp = 100;
+    f32 ratio = 0.0f;
 };
 
 [[nodiscard]] i64 xp_required_for_level(u32 level, i64 base_xp_step = 100) noexcept;
 [[nodiscard]] i64 character_xp_for_level(const engine::sim::SimWorld& world, entt::entity actor, u32 level,
                                          const engine::sim::PrototypeDb& prototypes);
+[[nodiscard]] ExpProgress char_get_exp_progress(const engine::sim::SimWorld& world, entt::entity actor,
+                                                const engine::sim::PrototypeDb* prototypes = nullptr);
+void char_clear_status(CharacterProgression* prog, bool clear_all = true) noexcept;
 void full_restore_actor(ActorStats& stats, CharacterProgression* prog = nullptr) noexcept;
 
 // --- RW-27: Inventory & Dynamic RelationStore Equipment ---
@@ -141,6 +159,8 @@ struct EquipStatDiff {
 [[nodiscard]] ActorStats compute_effective_stats(engine::sim::SimWorld& world, entt::entity actor,
                                                  const ItemCatalog& catalog, FormationKind formation,
                                                  usize party_slot = 0);
+void char_rebuild_stats(engine::sim::SimWorld& world, entt::entity actor, const ItemCatalog& catalog,
+                        FormationKind formation, usize party_slot = 0);
 
 // --- RW-28: Abilities & Magic Book ---
 

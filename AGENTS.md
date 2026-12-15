@@ -43,6 +43,7 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 / `SDL_GPU`, Google Highway (run
   - Use explicit named `type` / `export type` aliases everywhere: ZERO anonymous inline `{ ... }` table types in function signatures or variable annotations, ZERO untyped function parameters or returns, and ZERO `any` escapes.
   - Keep `sdk/luau/openbof3.d.luau`, `engine/sim/src/luau_dts_emitter.cpp`, `mods/dev-gym/`, and `games/bof3/packs/astral/` strictly in sync and passing `luau-lsp analyze --platform=standard --defs=sdk/luau/openbof3.d.luau`, `luau-analyze --mode=strict`, `selene`, and `stylua --check`.
 - **Zero synthetic placeholders:** Render and play real retail disc assets (via `BOF3_DISC`) or mod-provided cooked assets only.
+- **1:1 retail fidelity + 100% replaceable everything:** Default presentation and mechanics match 1997 PS1 BOF3, while UI layers (`HUD`/`Windows`/`Dialogue`/`Battle`/`Notification`), VFS assets, `PrototypeRegistry` tables, and `--!strict` Luau rules remain declaratively replaceable by mods. Use exact semantic BOF3 domain names (`AreaMap`, `FieldActor`, `ScenarioState`, `BattleParty`, `EnemyBattler`, `DragonGene`, `Master`, `SkillInk`, `EncounterFormation`, `WindowStyle`, `MessageTable`, `FairyJob`, `FishingRod`) adapted into EnTT/Luau subsystems, and prove each subsystem end-to-end on the Act 1 vertical slice (`Boot -> Dauna Mine SCENA00 -> Battle -> World Map -> Cedar Woods SCENA01`) before horizontal expansion (see `docs/architecture/vertical-slice-and-moddability.md`).
 
 ## Honest Dual-Track Closure (`decision-007`)
 

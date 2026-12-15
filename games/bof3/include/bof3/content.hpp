@@ -24,6 +24,9 @@ struct Item {
     u32 slot = 0, eligible = 0, effect = 0;
     Str description{};
     u32 magnitude = 0;
+    i32 intl = 0;
+    u32 elements = 0;
+    u32 flags = 0;
 };
 
 struct Shop {
@@ -225,9 +228,28 @@ inline const FieldLine* Placement::line(const FieldStory& story, const FieldMap&
     return nullptr;
 }
 
+struct BossOverlayRecord {
+    u32 id = 0;
+    Str file;
+    u32 entry_count = 0;
+    u32 special_id = 0;
+    u32 hp_phase_pct = 50;
+};
+
+struct SpellEffectRecord {
+    u32 id = 0;
+    Str file;
+    u32 entry_count = 0;
+    u8 element = 0;
+    u8 blend_mode = 1;
+    Vec4 color{1.0f, 0.85f, 0.35f, 0.85f};
+    f32 duration = 0.45f;
+    bool targets_all = false;
+};
+
 // Shared by the game and its optional import adapter. The engine only owns its lifetime.
 struct GameContent {
-    static constexpr u64 schema = 0x424f463300000004ULL;
+    static constexpr u64 schema = 0x424f463300000005ULL;
     std::vector<Str> system_messages;
     engine::sim::PrototypeDb catalog;
     ScenarioCampaign campaign;
@@ -241,6 +263,8 @@ struct GameContent {
     std::vector<Str> scores;
     // Empty entries keep the current field score through the encounter.
     std::vector<Str> battle_packages;
+    std::vector<BossOverlayRecord> boss_overlays;
+    std::vector<SpellEffectRecord> spell_effects;
 };
 
 inline const GameContent& game_content(const engine::sim::HostBridge& host) {

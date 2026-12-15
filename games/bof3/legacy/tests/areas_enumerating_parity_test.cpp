@@ -454,7 +454,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
 
     std::vector<engine::sim::RenderImage> sprites;
     REQUIRE_MESSAGE(engine_load_sprites(source, &sprites, &error), error.c_str());
-    REQUIRE(sprites.size() == 50);
+    REQUIRE(sprites.size() == 64);
     CHECK(sprites.at(47).rgba != sprites.at(0).rgba);
     CHECK(sprites.at(47).rgba != sprites.at(48).rgba);
     CHECK(sprites.at(48).rgba != sprites.at(49).rgba);
@@ -498,8 +498,8 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     const auto has_attack = [](const auto& action) { return action.attack.sample(0) != nullptr; };
     CHECK(std::ranges::count_if(clips, has_idle) == 177);
     CHECK(std::ranges::count_if(clips, has_attack) == 106);
-    CHECK(std::ranges::count_if(content.party_animations, has_idle) == 17);
-    CHECK(std::ranges::count_if(content.party_animations, has_attack) == 17);
+    CHECK(std::ranges::count_if(content.party_animations, has_idle) == 31);
+    CHECK(std::ranges::count_if(content.party_animations, has_attack) == 31);
     CHECK(content.party_animations.at(27).idle.duration() == 18);
     CHECK(content.party_animations.at(27).attack.duration() == 19);
     CHECK(content.party_animations.at(38).attack.duration() == 16);

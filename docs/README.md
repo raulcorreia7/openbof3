@@ -4,11 +4,12 @@ Source-backed architecture contracts, runtime guides, modding references, and em
 
 ## Core Architecture Contracts
 
-| Document                                                                       | Scope                                                                                                                                                                      |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`architecture/engine-game-contract.md`](architecture/engine-game-contract.md) | `EngineApi`/`GameApi` → `EngineServices`/`GameModuleApi` C ABI, hot-reload quiesce & schema migration, `.dll`/`.so`/`.dylib` rules, 5-tier arenas, zero-global EnTT state. |
-| [`architecture/subsystems.md`](architecture/subsystems.md)                     | Layer DAG, engine subsystems (`core`, `rhi`, `audio`, `vfs`, `logging`, `events`, `scripting`), `games/bof3` subsystems, and CI-enforced dependency rules.                 |
-| [`architecture/modding-and-assets.md`](architecture/modding-and-assets.md)     | Factorio two-stage Data/Control Luau modding, unlimited `PrototypeDb` → `PrototypeRegistry`, typed Hook/Trigger registries, source assets → `openbof_cook` `.pk4` packs.   |
+| Document                                                                                           | Scope                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`architecture/engine-game-contract.md`](architecture/engine-game-contract.md)                     | `EngineApi`/`GameApi` → `EngineServices`/`GameModuleApi` C ABI, hot-reload quiesce & schema migration, `.dll`/`.so`/`.dylib` rules, 5-tier arenas, zero-global EnTT state. |
+| [`architecture/subsystems.md`](architecture/subsystems.md)                                         | Layer DAG, engine subsystems (`core`, `rhi`, `audio`, `vfs`, `logging`, `events`, `scripting`), `games/bof3` subsystems, and CI-enforced dependency rules.                 |
+| [`architecture/modding-and-assets.md`](architecture/modding-and-assets.md)                         | Factorio two-stage Data/Control Luau modding, unlimited `PrototypeDb` → `PrototypeRegistry`, typed Hook/Trigger registries, source assets → `openbof_cook` `.pk4` packs.   |
+| [`architecture/vertical-slice-and-moddability.md`](architecture/vertical-slice-and-moddability.md) | 1:1 retail look + 100% replaceable declarative UI/rules/assets, Act 1 vertical-slice parity gate, and ubiquitous BOF3 domain vocabulary on EnTT/Luau.                      |
 
 ## Client, Retail Compatibility & Refactor Guides
 

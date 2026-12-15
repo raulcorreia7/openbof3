@@ -69,7 +69,8 @@ int run_dragon_compat_test() {
         if (dragon_sprite_slot("mammoth", "") != 40u) return fail("mammoth sprite slot mismatch"), 1;
         if (dragon_sprite_slot("myrmidon", "") != 41u) return fail("myrmidon sprite slot mismatch"), 1;
         if (dragon_sprite_slot("hybrid", "hybrid_8") != 42u) return fail("hybrid_8 sprite slot mismatch"), 1;
-        if (dragon_sprite_slot("kaiser_controlled", "") != 27u) return fail("kaiser sprite slot mismatch"), 1;
+        if (dragon_sprite_slot("kaiser_controlled", "") != 53u) return fail("kaiser sprite slot mismatch"), 1;
+        if (dragon_sprite_slot("weretiger", "") != 54u) return fail("weretiger sprite slot mismatch"), 1;
     }
 
 #ifdef COMPAT_NATIVE_DRAGON

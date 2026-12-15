@@ -1,12 +1,15 @@
 #include <bof3/rpg_formulas.hpp>
 #include <bof3/rpg_systems.hpp>
+#include <foundation/base/bytes.hpp>
 #include <foundation/base/hash.hpp>
 
 #include "save_diary.hpp"
 #include "session.hpp"
+#include "sprite.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -113,6 +116,49 @@ FormationBonus compute_formation_bonus(SimWorld& world, FormationKind kind, usiz
     return ctx.bonus;
 }
 
+f64 formation_target_weight(FormationKind kind, usize member_slot, usize party_size) noexcept {
+    if (party_size <= 1u) return 1.0;
+    switch (kind) {
+    case FormationKind::Attack:
+        return member_slot == 0u ? 1.5 : 0.85;
+    case FormationKind::Defense:
+        return member_slot == 0u ? 1.8 : 0.65;
+    case FormationKind::Refuge:
+        return member_slot == 0u ? 1.6 : 0.5;
+    case FormationKind::Default:
+    case FormationKind::Chain:
+    case FormationKind::Magic:
+    case FormationKind::Custom:
+        return 1.0;
+    }
+    return 1.0;
+}
+
+bool has_vital_item(const Inventory& inv, u64 vital_proto_id) noexcept {
+    const auto it = inv.items.find(vital_proto_id);
+    return it != inv.items.end() && it->second > 0;
+}
+
+u32 party_flag_mask(const SimWorld& world, const PartyRoster& roster) noexcept {
+    u32 mask = 0u;
+    const auto accumulate = [&](const std::vector<entt::entity>& members) {
+        for (const entt::entity e : members) {
+            if (!world.registry().valid(e)) continue;
+            const auto* member = world.registry().try_get<MemberName>(e);
+            if (!member) continue;
+            const u32 idx = actor_index(member->name, 32u);
+            if (idx < 32u) mask |= (u32{1} << idx);
+        }
+    };
+    accumulate(roster.active);
+    accumulate(roster.reserve);
+    return mask;
+}
+
+usize party_active_size(const PartyRoster& roster) noexcept {
+    return roster.active.size();
+}
+
 // --- RW-26: XP Curve & Level-Up Progression ---
 
 i64 xp_required_for_level(u32 level, i64 base_xp_step) noexcept {
@@ -186,13 +232,48 @@ i64 character_xp_for_level(const SimWorld& world, entt::entity actor, u32 level,
     return growth_curve(world, actor, &prototypes).next(level, {}).required;
 }
 
+ExpProgress char_get_exp_progress(const SimWorld& world, entt::entity actor, const PrototypeDb* prototypes) {
+    ExpProgress out{};
+    if (!world.registry().valid(actor)) return out;
+    const auto* stats = world.registry().try_get<ActorStats>(actor);
+    if (!stats) return out;
+    const auto* prog = world.registry().try_get<CharacterProgression>(actor);
+
+    const u32 level = std::max(1u, stats->level);
+    const u32 next_level = level < std::numeric_limits<u32>::max() ? level + 1u : level;
+    const i64 level_start =
+        prototypes ? character_xp_for_level(world, actor, level, *prototypes) : xp_required_for_level(level);
+    const i64 next_exp =
+        prototypes ? character_xp_for_level(world, actor, next_level, *prototypes) : xp_required_for_level(next_level);
+    const i64 current = prog ? prog->exp : 0;
+
+    out.current_exp = current;
+    out.level_start_exp = level_start;
+    out.next_level_exp = std::max(level_start, next_exp);
+    const f64 span = static_cast<f64>(out.next_level_exp) - static_cast<f64>(out.level_start_exp);
+    if (span > 0.0) {
+        const f64 frac = (static_cast<f64>(current) - static_cast<f64>(out.level_start_exp)) / span;
+        out.ratio = static_cast<f32>(std::clamp(frac, 0.0, 1.0));
+    } else {
+        out.ratio = current >= out.next_level_exp ? 1.0f : 0.0f;
+    }
+    return out;
+}
+
+void char_clear_status(CharacterProgression* prog, bool clear_all) noexcept {
+    if (prog == nullptr) return;
+    if (clear_all) prog->poisoned = false;
+    prog->confused = false;
+    prog->blind = false;
+    prog->asleep = false;
+    prog->egg = false;
+    prog->berserk = false;
+}
+
 void full_restore_actor(ActorStats& stats, CharacterProgression* prog) noexcept {
     stats.hp = stats.max_hp;
     stats.ap = stats.max_ap;
-    if (prog != nullptr) {
-        prog->poisoned = false;
-        prog->confused = false;
-    }
+    char_clear_status(prog, true);
 }
 
 // --- RW-27: Inventory & Dynamic RelationStore Equipment ---
@@ -294,6 +375,21 @@ ActorStats compute_effective_stats(SimWorld& world, entt::entity actor, const It
     out.intel = static_cast<i64>(std::llround(static_cast<f64>(out.intel) * fb.intel_mult));
     apply_caps_to_actor(world, out);
     return out;
+}
+
+void char_rebuild_stats(SimWorld& world, entt::entity actor, const ItemCatalog& catalog, FormationKind formation,
+                        usize party_slot) {
+    if (!world.registry().valid(actor)) return;
+    auto* stats = world.registry().try_get<ActorStats>(actor);
+    if (!stats) return;
+    const ActorStats effective = compute_effective_stats(world, actor, catalog, formation, party_slot);
+    stats->max_hp = std::max<i64>(1, stats->max_hp);
+    stats->max_ap = std::max<i64>(0, stats->max_ap);
+    const i64 clamped_hp = std::clamp<i64>(stats->hp, 0, std::max<i64>(1, effective.max_hp));
+    const i64 clamped_ap = std::clamp<i64>(stats->ap, 0, std::max<i64>(0, effective.max_ap));
+    apply_caps_to_actor(world, *stats);
+    stats->hp = std::clamp<i64>(clamped_hp, 0, std::max<i64>(1, effective.max_hp));
+    stats->ap = std::clamp<i64>(clamped_ap, 0, std::max<i64>(0, effective.max_ap));
 }
 
 // --- RW-28: Abilities & Magic Book ---
@@ -740,6 +836,218 @@ bool inn_rest_for_total(SimWorld& world, PartyRoster& roster, Inventory& inv, i6
 
 // --- RW-35: Versioned Uncapped SaveDiary ---
 
+namespace {
+
+// Encodes reserve party members inside SaveBlob::mod_saves so direct SaveDiary captures
+// preserve reserve members without altering SaveDiary's public fields or v6 wire layout.
+constexpr StrView kReservePartyModSaveKey = "__bof3.reserve_party";
+
+Str serialize_reserve_party(const SimWorld& world, const std::vector<entt::entity>& reserve) {
+    using foundation::base::append_le;
+    std::vector<entt::entity> valid_reserve;
+    valid_reserve.reserve(reserve.size());
+    const auto& reg = world.registry();
+    for (const entt::entity e : reserve) {
+        if (reg.valid(e) && reg.all_of<ActorStats>(e)) valid_reserve.push_back(e);
+    }
+    if (valid_reserve.empty()) return {};
+
+    std::vector<byte> buf;
+    const auto put_u8 = [&](u8 v) { append_le(buf, v); };
+    const auto put_u32 = [&](u32 v) { append_le(buf, v); };
+    const auto put_u64 = [&](u64 v) { append_le(buf, v); };
+    const auto put_i64 = [&](i64 v) { append_le(buf, std::bit_cast<u64>(v)); };
+    const auto put_str = [&](StrView s) {
+        put_u32(static_cast<u32>(s.size()));
+        buf.append_range(std::as_bytes(std::span{s}));
+    };
+
+    put_u32(1u);
+    put_u32(static_cast<u32>(valid_reserve.size()));
+    for (const entt::entity e : valid_reserve) {
+        const auto& st = reg.get<ActorStats>(e);
+        put_i64(st.hp);
+        put_i64(st.max_hp);
+        put_i64(st.ap);
+        put_i64(st.max_ap);
+        put_i64(st.pwr);
+        put_i64(st.def);
+        put_i64(st.agl);
+        put_i64(st.intel);
+        put_u32(st.level);
+        put_u32(static_cast<u32>(st.equipment.size()));
+        for (const auto& eq : st.equipment) {
+            put_u64(eq.slot_id.hash);
+            put_u64(eq.item_proto_id);
+        }
+
+        const auto* name = reg.try_get<MemberName>(e);
+        put_u8(name ? 1u : 0u);
+        if (name) {
+            put_str(name->name);
+            put_str(name->alias);
+        }
+
+        const auto* prog = reg.try_get<CharacterProgression>(e);
+        put_u8(prog ? 1u : 0u);
+        if (prog) {
+            put_i64(prog->exp);
+            const u8 status_bits =
+                static_cast<u8>((prog->poisoned ? 1u : 0u) | (prog->confused ? 2u : 0u) | (prog->blind ? 4u : 0u) |
+                                (prog->asleep ? 8u : 0u) | (prog->egg ? 16u : 0u) | (prog->berserk ? 32u : 0u));
+            put_u8(status_bits);
+        }
+
+        const auto* book = reg.try_get<AbilityBook>(e);
+        put_u8(book ? 1u : 0u);
+        if (book) {
+            put_u32(static_cast<u32>(book->learned_ids.size()));
+            for (const u64 sid : book->learned_ids) put_u64(sid);
+        }
+
+        const auto* app = reg.try_get<Apprenticeship>(e);
+        put_u8(app ? 1u : 0u);
+        if (app) {
+            put_str(app->master_id);
+            put_u32(app->levels_gained);
+            put_u32(static_cast<u32>(app->claimed_skills.size()));
+            for (const u64 sid : app->claimed_skills) put_u64(sid);
+        }
+    }
+    return {reinterpret_cast<const char*>(buf.data()), buf.size()};
+}
+
+bool deserialize_reserve_party(SimWorld& world, StrView payload, std::vector<entt::entity>& out_reserve) {
+    foundation::base::byte_reader in(std::as_bytes(std::span{payload}));
+    const auto get_u8 = [&](u8& v) {
+        const auto r = in.le<u8>();
+        if (!r) return false;
+        v = *r;
+        return true;
+    };
+    const auto get_u32 = [&](u32& v) {
+        const auto r = in.le<u32>();
+        if (!r) return false;
+        v = *r;
+        return true;
+    };
+    const auto get_u64 = [&](u64& v) {
+        const auto r = in.le<u64>();
+        if (!r) return false;
+        v = *r;
+        return true;
+    };
+    const auto get_i64 = [&](i64& v) {
+        u64 bits = 0;
+        if (!get_u64(bits)) return false;
+        v = std::bit_cast<i64>(bits);
+        return true;
+    };
+    const auto get_str = [&](Str& s) {
+        u32 len = 0;
+        if (!get_u32(len)) return false;
+        const auto chunk = in.take(len);
+        if (!chunk) return false;
+        s.assign(reinterpret_cast<const char*>(chunk->data()), len);
+        return true;
+    };
+
+    u32 version = 0;
+    u32 count = 0;
+    if (!get_u32(version) || version != 1u || !get_u32(count)) return false;
+
+    auto& reg = world.registry();
+    out_reserve.reserve(count);
+    for (u32 i = 0; i < count; ++i) {
+        ActorStats st{};
+        u32 eq_count = 0;
+        if (!get_i64(st.hp) || !get_i64(st.max_hp) || !get_i64(st.ap) || !get_i64(st.max_ap) || !get_i64(st.pwr) ||
+            !get_i64(st.def) || !get_i64(st.agl) || !get_i64(st.intel) || !get_u32(st.level) || !get_u32(eq_count) ||
+            eq_count > in.remaining() / (sizeof(u64) * 2u)) {
+            return false;
+        }
+        st.equipment.reserve(eq_count);
+        for (u32 j = 0; j < eq_count; ++j) {
+            EquipmentSlot slot{};
+            if (!get_u64(slot.slot_id.hash) || !get_u64(slot.item_proto_id)) return false;
+            st.equipment.push_back(slot);
+        }
+
+        u8 has_name = 0;
+        if (!get_u8(has_name)) return false;
+        Opt<MemberName> name;
+        if (has_name) {
+            name.emplace();
+            if (!get_str(name->name) || !get_str(name->alias)) return false;
+        }
+
+        u8 has_prog = 0;
+        if (!get_u8(has_prog)) return false;
+        Opt<CharacterProgression> prog;
+        if (has_prog) {
+            u8 bits = 0;
+            prog.emplace();
+            if (!get_i64(prog->exp) || !get_u8(bits)) return false;
+            prog->poisoned = (bits & 1u) != 0u;
+            prog->confused = (bits & 2u) != 0u;
+            prog->blind = (bits & 4u) != 0u;
+            prog->asleep = (bits & 8u) != 0u;
+            prog->egg = (bits & 16u) != 0u;
+            prog->berserk = (bits & 32u) != 0u;
+        }
+
+        u8 has_book = 0;
+        if (!get_u8(has_book)) return false;
+        Opt<AbilityBook> book;
+        if (has_book) {
+            u32 skill_count = 0;
+            if (!get_u32(skill_count) || skill_count > in.remaining() / sizeof(u64)) return false;
+            book.emplace();
+            book->learned_ids.reserve(skill_count);
+            for (u32 j = 0; j < skill_count; ++j) {
+                u64 sid = 0;
+                if (!get_u64(sid)) return false;
+                book->learned_ids.push_back(sid);
+            }
+        }
+
+        u8 has_app = 0;
+        if (!get_u8(has_app)) return false;
+        Opt<Apprenticeship> app;
+        if (has_app) {
+            u32 claimed_count = 0;
+            app.emplace();
+            if (!get_str(app->master_id) || !get_u32(app->levels_gained) || !get_u32(claimed_count) ||
+                claimed_count > in.remaining() / sizeof(u64)) {
+                return false;
+            }
+            app->claimed_skills.reserve(claimed_count);
+            for (u32 j = 0; j < claimed_count; ++j) {
+                u64 sid = 0;
+                if (!get_u64(sid)) return false;
+                app->claimed_skills.push_back(sid);
+            }
+        }
+
+        const entt::entity e = reg.create();
+        reg.emplace<ActorStats>(e, std::move(st));
+        for (const auto& eq : reg.get<ActorStats>(e).equipment) {
+            world.relations().set_exclusive(e, kRelEquippedIn, reg.create(), eq.slot_id);
+        }
+        if (name) reg.emplace<MemberName>(e, std::move(*name));
+        if (prog) reg.emplace<CharacterProgression>(e, *prog);
+        if (book) reg.emplace<AbilityBook>(e, std::move(*book));
+        if (app && !app->master_id.empty()) {
+            reg.emplace<Apprenticeship>(e, std::move(*app));
+            world.relations().set_exclusive(e, kRelApprenticeOf, reg.create());
+        }
+        out_reserve.push_back(e);
+    }
+    return in.remaining() == 0;
+}
+
+} // namespace
+
 u64 compute_save_diary_checksum(const SaveDiary& save) noexcept {
     using foundation::base::fnv1a64_mix_u64;
     u64 h = foundation::base::fnv1a64_offset_basis;
@@ -765,6 +1073,11 @@ SaveDiary capture_save_diary(const SimWorld& world, const FieldArea& area, const
         save.slice.mod_saves.emplace(
             key, Str(bytes.empty() ? "" : reinterpret_cast<const char*>(bytes.data()), bytes.size()));
     }
+    if (!roster.reserve.empty()) {
+        if (Str encoded = serialize_reserve_party(world, roster.reserve); !encoded.empty()) {
+            save.slice.mod_saves.insert_or_assign(Str{kReservePartyModSaveKey}, std::move(encoded));
+        }
+    }
     save.formation = roster.formation;
 
     save.skill_notes.assign(notes.stored_skills.begin(), notes.stored_skills.end());
@@ -789,20 +1102,31 @@ bool restore_save_diary(SimWorld& world, SaveDiary save, FieldArea& out_area, Pa
     if (save.schema_version != kSemanticSaveSchemaVersion) return false;
     if (save.checksum != compute_save_diary_checksum(save)) return false;
 
+    Opt<Str> reserve_payload;
+    if (const auto it = save.slice.mod_saves.find(Str{kReservePartyModSaveKey}); it != save.slice.mod_saves.end()) {
+        reserve_payload = it->second;
+    }
+
     Party flat_party{};
     if (save.slice.ecs_snapshot_json.empty()) {
         world.registry().clear();
         world.mod_saves().clear();
         for (const auto& [key, data] : save.slice.mod_saves) {
+            if (key == kReservePartyModSaveKey) continue;
             world.mod_saves().set(key, std::as_bytes(std::span{data}));
         }
         restore_party_state(world, save.slice, out_area, flat_party, out_inv);
     } else if (!load_slice_state(world, save.slice, out_area, flat_party, out_inv)) {
         return false;
+    } else {
+        world.mod_saves().blobs.erase(Str{kReservePartyModSaveKey});
     }
 
     out_roster.active = std::move(flat_party.members);
     out_roster.reserve.clear();
+    if (reserve_payload && !deserialize_reserve_party(world, *reserve_payload, out_roster.reserve)) {
+        return false;
+    }
     out_roster.formation = save.formation;
 
     out_notes.stored_skills.clear();

@@ -12,6 +12,8 @@ namespace bof3::legacy {
 
 void load_system_messages(const DiscCueReader& disc, GameContent& content);
 void load_scores(const DiscCueReader& disc, GameContent& content);
+void load_boss_overlays(const DiscCueReader& disc, GameContent& content);
+void load_spell_effects(const DiscCueReader& disc, GameContent& content);
 void decode_music_zones(ByteSpan data, usize area, FieldMap& out);
 void decode_field_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index,
                          bof3::FieldMap& area);

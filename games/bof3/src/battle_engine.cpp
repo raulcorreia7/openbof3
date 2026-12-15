@@ -126,8 +126,8 @@ i32 StatusEffectSet::potency_of(StrId status_id) const noexcept {
 void StatusEffectSet::tick_turn_end(i64& hp, i64) {
     for (StatusInstance& s : active) {
         if (s.status_id == "status.poison"_id && hp > 1) {
-            // Battle_SetPoisonDamage: round current HP / 10, without overflowing hp + 5.
-            hp -= battle_poison_damage(hp);
+            // Retail poison tick deals round(hp / 10) and is non-lethal (clamped at 1 HP).
+            hp = std::max<i64>(1, hp - battle_poison_damage(hp));
         }
         if (s.remaining_turns > 0u) --s.remaining_turns;
     }
@@ -304,11 +304,12 @@ std::vector<TurnOrderEntry> BattleSession::compute_turn_order() const {
     // able combatants compute opponent average & max agility; EX Turn fires when
     // agility >= 2 * avg_opponent_agility AND agility >= max_opponent_agility.
     const auto able = [](const BattleUnit& unit) {
-        return unit.alive() && !unit.statuses.has("status.sleep"_id) && !unit.statuses.has("status.paralyzed"_id) &&
+        return unit.alive() && !unit.merged_into_fusion && !unit.statuses.has("status.sleep"_id) &&
+               !unit.statuses.has("status.egg"_id) && !unit.statuses.has("status.paralyzed"_id) &&
                !unit.statuses.has("status.petrified"_id);
     };
     const auto eff_speed = [](const BattleUnit& unit) {
-        const i64 speed = static_cast<i64>(unit.agl) + (unit.statuses.has("status.speed_up"_id) ? unit.agl / 2 : 0);
+        const i64 speed = static_cast<i64>(unit.agl) + (unit.statuses.has("status.speed_up"_id) ? unit.agl / 4 : 0);
         return static_cast<i32>(std::clamp<i64>(speed, 0, std::numeric_limits<i32>::max()));
     };
     i64 party_sum = 0;
@@ -336,7 +337,7 @@ std::vector<TurnOrderEntry> BattleSession::compute_turn_order() const {
     std::vector<TurnOrderEntry> order;
     order.reserve(combatants.size() * 2u);
     for (const BattleUnit& c : combatants) {
-        if (!c.alive()) continue;
+        if (!c.alive() || c.merged_into_fusion) continue;
         const i32 eff_agl = eff_speed(c);
         order.push_back(TurnOrderEntry{c.id, false, eff_agl});
         if (!able(c)) continue;
@@ -360,10 +361,44 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
     BattleUnit* actor = find_combatant(cmd.actor_id);
     if (actor == nullptr || !actor->alive()) return out;
 
+    // Sleep, egg, paralysis, and petrification prevent taking an action until cleared or damaged.
+    if (actor->statuses.has("status.sleep"_id) || actor->statuses.has("status.egg"_id) ||
+        actor->statuses.has("status.paralyzed"_id) || actor->statuses.has("status.petrified"_id)) {
+        return out;
+    }
+
     actor->defending = false;
     out.executed = true;
 
-    switch (cmd.kind) {
+    BattleCommandKind effective_kind = cmd.kind;
+    u32 effective_target_id = cmd.target_id;
+    const bool is_confused = actor->statuses.has("status.confusion"_id) || actor->statuses.has("status.confused"_id);
+    const bool is_berserk = actor->berserk || actor->statuses.has("status.berserk"_id);
+    if (is_confused || is_berserk) {
+        // Confused units strike a random living combatant; berserk units auto-attack an opponent.
+        effective_kind = BattleCommandKind::Attack;
+        std::vector<u32> candidates;
+        candidates.reserve(combatants.size());
+        for (const BattleUnit& candidate : combatants) {
+            if (!candidate.alive()) continue;
+            if (is_confused) {
+                if (candidate.id != actor->id) candidates.push_back(candidate.id);
+            } else if (candidate.is_party != actor->is_party) {
+                candidates.push_back(candidate.id);
+            }
+        }
+        if (candidates.empty() && is_confused) candidates.push_back(actor->id);
+        if (!candidates.empty()) {
+            const BattleUnit* requested = find_combatant(effective_target_id);
+            const bool keep_target =
+                !is_confused && requested != nullptr && requested->alive() && requested->is_party != actor->is_party;
+            if (!keep_target) {
+                effective_target_id = candidates[rng.battle().next_u32() % static_cast<u32>(candidates.size())];
+            }
+        }
+    }
+
+    switch (effective_kind) {
     case BattleCommandKind::Defend:
         actor->defending = true;
         return out;
@@ -410,7 +445,7 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
         out.applied_form_id = actor->form_id;
         return out;
     case BattleCommandKind::Examine: {
-        BattleUnit* target = find_combatant(cmd.target_id);
+        BattleUnit* target = find_combatant(effective_target_id);
         if (target != nullptr && !target->examinable_skills.empty()) {
             const StrId skill = target->examinable_skills.front();
             if (!std::ranges::contains(actor->known_skills, skill)) actor->known_skills.push_back(skill);
@@ -422,20 +457,54 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
         }
         return out;
     }
-    case BattleCommandKind::Item:
-        actor->hp += std::min(actor->max_hp - actor->hp, std::max<i64>(50, cmd.power_bonus));
+    case BattleCommandKind::Item: {
+        BattleUnit* target = effective_target_id != 0u ? find_combatant(effective_target_id) : actor;
+        if (target == nullptr || target->merged_into_fusion) return out;
+        const StrId item_id = cmd.ability_or_item_id;
+        if (target->hp <= 0) {
+            if (item_id == "item.ammonia"_id || item_id == "item.revive"_id) {
+                const i64 restored = cmd.power_bonus > 0 ? cmd.power_bonus : std::max<i64>(1, target->max_hp / 2);
+                target->hp = std::clamp<i64>(restored, 1, std::max<i64>(1, target->max_hp));
+                out.hit = true;
+            }
+            return out;
+        }
+        if (item_id == "item.antidote"_id) {
+            target->statuses.remove("status.poison"_id);
+        } else if (item_id == "item.panacea"_id || item_id == "item.cure_status"_id) {
+            target->statuses.remove("status.poison"_id);
+            target->statuses.remove("status.blind"_id);
+            target->statuses.remove("status.sleep"_id);
+            target->statuses.remove("status.confused"_id);
+            target->statuses.remove("status.confusion"_id);
+            target->statuses.remove("status.egg"_id);
+            target->statuses.remove("status.berserk"_id);
+            target->statuses.remove("status.paralyzed"_id);
+            target->statuses.remove("status.petrified"_id);
+            target->berserk = false;
+        } else if (item_id == "item.wisdom_seed"_id || item_id == "item.wisdom_fruit"_id ||
+                   item_id == "item.ap_restore"_id) {
+            const i64 gain = cmd.power_bonus > 0 ? cmd.power_bonus : 20;
+            target->ap += std::min(target->max_ap - target->ap, gain);
+        } else {
+            const i64 gain = cmd.power_bonus > 0 ? cmd.power_bonus : 50;
+            target->hp += std::min(target->max_hp - target->hp, gain);
+        }
         out.hit = true;
         return out;
-    case BattleCommandKind::Equip:
-        actor->pwr += cmd.power_bonus;
+    }
+    case BattleCommandKind::Equip: {
+        const i64 updated = static_cast<i64>(actor->pwr) + static_cast<i64>(cmd.power_bonus);
+        actor->pwr = static_cast<i32>(std::clamp<i64>(updated, 0, std::numeric_limits<i32>::max()));
         return out;
+    }
     case BattleCommandKind::Attack:
     case BattleCommandKind::Ability:
     case BattleCommandKind::Custom: {
-        BattleUnit* target = find_combatant(cmd.target_id);
+        BattleUnit* target = find_combatant(effective_target_id);
         if (target == nullptr || !target->alive()) return out;
 
-        const bool is_magic = (cmd.kind == BattleCommandKind::Ability);
+        const bool is_magic = (effective_kind == BattleCommandKind::Ability);
         i64 spell_pwr = cmd.power_bonus;
         StrId elem = actor->element_id;
         StrId status_to_apply{};
@@ -457,26 +526,37 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
         i64 dmg = 0;
         if (is_magic) {
             dmg = ability_damage(*this, *actor, *target, cmd, spell_pwr, multiplier);
+            if (dmg > 0) target->statuses.remove("status.egg"_id);
         } else {
             // Battle_CalcDamage handles critical hits and incapacitated targets before accuracy.
             auto& stream = rng.battle();
             const auto power = actor->pwr + spell_pwr;
             out.critical = stream.next_u32() % 100u < 10u;
             dmg = physical_roll(*this, *actor, *target, power, multiplier, false);
-            const bool wakes = target->statuses.has("status.sleep"_id) || target->statuses.has("status.confused"_id);
+            const bool wakes = target->statuses.has("status.sleep"_id) || target->statuses.has("status.confused"_id) ||
+                               target->statuses.has("status.confusion"_id) || target->statuses.has("status.egg"_id);
             if (wakes || target->statuses.has("status.paralyzed"_id)) {
                 target->statuses.remove("status.sleep"_id);
                 target->statuses.remove("status.confused"_id);
+                target->statuses.remove("status.confusion"_id);
+                target->statuses.remove("status.egg"_id);
                 if (!dmg) dmg = 1;
             } else if (!out.critical) {
                 if (actor->statuses.has("status.blind"_id) && (stream.next_u32() & 2u)) return out;
                 if ((actor->is_party || target->is_party) && stream.next_u32() % 100u >= 95u) return out;
             }
+            if (actor->statuses.has("status.might"_id)) dmg += dmg / 4;
+            if (target->statuses.has("status.shield"_id)) dmg -= dmg / 4;
             if (target->defending) {
                 constexpr auto guard = std::to_array<i64>({50, 50, 50, 50, 60, 60, 60, 70});
                 dmg = dmg * guard[stream.next_u32() & 7u] / 100;
             }
-            if (out.critical) dmg = dmg * 2 + physical_roll(*this, *actor, *target, power, multiplier, true) / 4;
+            if (out.critical) {
+                i64 crit_bonus = physical_roll(*this, *actor, *target, power, multiplier, true) / 4;
+                if (actor->statuses.has("status.might"_id)) crit_bonus += crit_bonus / 4;
+                if (target->statuses.has("status.shield"_id)) crit_bonus -= crit_bonus / 4;
+                dmg = dmg * 2 + crit_bonus;
+            }
             if (target->statuses.has("status.poison"_id)) dmg -= dmg / 4;
             if ((wakes || out.critical) && !dmg) dmg = 1;
         }
