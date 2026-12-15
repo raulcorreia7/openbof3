@@ -5,12 +5,6 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#if defined(ENGINE_HAS_OZZ)
-#include <ozz/animation/runtime/blending_job.h>
-#include <ozz/animation/runtime/local_to_model_job.h>
-#include <ozz/animation/runtime/sampling_job.h>
-#endif
-
 namespace engine::anim {
 
 namespace {
@@ -33,11 +27,7 @@ namespace {
 } // namespace
 
 cstr backend_name() noexcept {
-#if defined(ENGINE_HAS_OZZ)
-    return "ozz";
-#else
     return "builtin";
-#endif
 }
 
 void sample_clip(const SkeletonDesc& skeleton, const AnimClip& clip, f32 time_sec, bool looping, PoseBuffer& out_pose) {

@@ -1,5 +1,6 @@
 #include <engine/sim/rewind.hpp>
 
+#include <cstring>
 #include <limits>
 #include <lz4.h>
 #include <utility>
@@ -16,13 +17,20 @@ bool RewindBuffer::push_frame(u64 tick, ByteSpan raw_bytes) {
     const int bound = LZ4_compressBound(src_size);
     if (bound <= 0) return false;
 
-    std::vector<byte> compressed(static_cast<usize>(bound));
+    const auto bound_sz = static_cast<usize>(bound);
+    if (scratch_.size() < bound_sz) {
+        scratch_.resize(bound_sz);
+    }
     const int written = LZ4_compress_default(reinterpret_cast<const char*>(raw_bytes.data()),
-                                             reinterpret_cast<char*>(compressed.data()), src_size, bound);
+                                             reinterpret_cast<char*>(scratch_.data()), src_size, bound);
     if (written <= 0) return false;
 
-    compressed.resize(static_cast<usize>(written));
-    if (compressed.size() > max_bytes_) return false;
+    const auto written_sz = static_cast<usize>(written);
+    if (written_sz > max_bytes_) return false;
+
+    // Allocate an exact-sized buffer so heap capacity matches accounted compressed_bytes_ (no 5-20x cap bypass).
+    std::vector<byte> compressed(written_sz);
+    std::memcpy(compressed.data(), scratch_.data(), written_sz);
 
     evict_to_fit(compressed.size());
     compressed_bytes_ += compressed.size();
@@ -67,8 +75,18 @@ void RewindBuffer::set_max_bytes(usize new_max_bytes) {
 
 void RewindBuffer::clear() noexcept {
     frames_.clear();
+    scratch_.clear();
+    scratch_.shrink_to_fit();
     compressed_bytes_ = 0u;
     raw_bytes_total_ = 0u;
+}
+
+usize RewindBuffer::allocated_bytes() const noexcept {
+    usize total = 0u;
+    for (const FrameEntry& entry : frames_) {
+        total += entry.compressed.capacity();
+    }
+    return total;
 }
 
 f64 RewindBuffer::compression_ratio() const noexcept {

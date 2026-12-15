@@ -196,6 +196,72 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     CHECK((*webm_mv)->height() == 240u);
     CHECK((*webm_mv)->audio_sample_rate() == 48000u);
     CHECK((*webm_mv)->audio_channels() == 2u);
+    CHECK(StrView(engine::media::ktx2_decoder_backend_name()) == "builtin");
+}
+
+namespace {
+
+u32 test_crc32(const u8* data, usize len) noexcept {
+    u32 crc = 0xFFFFFFFFu;
+    for (usize i = 0; i < len; ++i) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; ++bit) {
+            crc = (crc & 1u) != 0u ? ((crc >> 1u) ^ 0xEDB88320u) : (crc >> 1u);
+        }
+    }
+    return ~crc;
+}
+
+std::vector<byte> make_png_header_only(u32 width, u32 height) {
+    std::vector<u8> out = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    auto push_be32 = [&](u32 v) {
+        out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
+        out.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
+        out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+        out.push_back(static_cast<u8>(v & 0xFFu));
+    };
+    // IHDR chunk (13 bytes)
+    push_be32(13u);
+    const usize ihdr_type_off = out.size();
+    out.insert(out.end(), {'I', 'H', 'D', 'R'});
+    push_be32(width);
+    push_be32(height);
+    out.insert(out.end(), {8u, 6u, 0u, 0u, 0u}); // 8-bit RGBA
+    push_be32(test_crc32(out.data() + ihdr_type_off, 17u));
+    // IEND chunk
+    push_be32(0u);
+    const usize iend_type_off = out.size();
+    out.insert(out.end(), {'I', 'E', 'N', 'D'});
+    push_be32(test_crc32(out.data() + iend_type_off, 4u));
+
+    std::vector<byte> bytes(out.size());
+    std::memcpy(bytes.data(), out.data(), out.size());
+    return bytes;
+}
+
+} // namespace
+
+TEST_CASE("format_adapters: rejects_oversized_and_malicious_png_without_stb_fallback") {
+    FormatAdapterRegistry reg;
+    register_standard_format_adapters(reg);
+
+    // Exceeds per-axis dimension cap (> 16384)
+    const auto huge_dim = make_png_header_only(20000u, 20000u);
+    const auto res_dim = reg.decode(kFormatPng, ByteSpan{huge_dim});
+    CHECK(!res_dim.has_value());
+    CHECK(res_dim.error() == AssetError::DecodeFailed);
+
+    // Within per-axis cap (16384x16384) but exceeds total pixel cap (268M > 64M pixels)
+    const auto huge_pixels = make_png_header_only(16384u, 16384u);
+    const auto res_pixels = reg.decode(kFormatPng, ByteSpan{huge_pixels});
+    CHECK(!res_pixels.has_value());
+    CHECK(res_pixels.error() == AssetError::DecodeFailed);
+
+    // Zero dimension header
+    const auto zero_dim = make_png_header_only(0u, 16u);
+    const auto res_zero = reg.decode(kFormatPng, ByteSpan{zero_dim});
+    CHECK(!res_zero.has_value());
+    CHECK(res_zero.error() == AssetError::DecodeFailed);
 }
 
 } // namespace

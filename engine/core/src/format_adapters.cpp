@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <dav1d/dav1d.h>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <opus/opus.h>
@@ -35,6 +36,7 @@
 #ifndef __clang_analyzer__
 #define WUFFS_IMPLEMENTATION
 #endif
+#define WUFFS_CONFIG__STATIC_FUNCTIONS
 #define WUFFS_CONFIG__MODULES
 #define WUFFS_CONFIG__MODULE__BASE
 #define WUFFS_CONFIG__MODULE__ADLER32
@@ -48,10 +50,6 @@
 #if defined(ENGINE_HAS_FASTGLTF)
 #include <fastgltf/core.hpp>
 #include <fastgltf/types.hpp>
-#endif
-
-#if defined(ENGINE_HAS_KTX)
-#include <ktx.h>
 #endif
 
 #ifndef __clang_analyzer__
@@ -474,26 +472,39 @@ private:
     bool video_ended_ = false;
 };
 
+constexpr u32 kMaxPngDimension = 16384u;
+constexpr u64 kMaxPngPixels = u64{64} * 1024u * 1024u; // 64M pixels (256 MiB RGBA8 max)
+
+[[nodiscard]] constexpr bool png_dimensions_allowed(u64 w, u64 h) noexcept {
+    if (w == 0u || h == 0u || w > kMaxPngDimension || h > kMaxPngDimension) return false;
+    return w <= (kMaxPngPixels / h);
+}
+
+[[nodiscard]] bool has_png_signature(ByteSpan raw) noexcept {
+    static constexpr u8 kPngSig[8] = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+    return raw.size() >= sizeof(kPngSig) && std::memcmp(raw.data(), kPngSig, sizeof(kPngSig)) == 0;
+}
+
 #if defined(ENGINE_HAS_WUFFS)
 Expected<std::shared_ptr<DecodedImage>, AssetError> decode_png_wuffs(ByteSpan raw) {
-    wuffs_png__decoder dec{};
-    wuffs_base__status status = wuffs_png__decoder__initialize(&dec, sizeof(dec), WUFFS_VERSION, 0);
+    auto dec = std::make_unique<wuffs_png__decoder>();
+    wuffs_base__status status = wuffs_png__decoder__initialize(dec.get(), sizeof(*dec), WUFFS_VERSION, 0);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     wuffs_base__io_buffer src = wuffs_base__ptr_u8__reader(
         const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(raw.data())), raw.size(), true);
     wuffs_base__image_config imgcfg{};
-    status = wuffs_png__decoder__decode_image_config(&dec, &imgcfg, &src);
+    status = wuffs_png__decoder__decode_image_config(dec.get(), &imgcfg, &src);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     const u32 w = wuffs_base__pixel_config__width(&imgcfg.pixcfg);
     const u32 h = wuffs_base__pixel_config__height(&imgcfg.pixcfg);
-    if (w == 0u || h == 0u || w > 16384u || h > 16384u) return std::unexpected(AssetError::DecodeFailed);
+    if (!png_dimensions_allowed(w, h)) return std::unexpected(AssetError::DecodeFailed);
 
     wuffs_base__pixel_config__set(&imgcfg.pixcfg, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL,
                                   WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, w, h);
 
-    const u64 workbuf_len = wuffs_png__decoder__workbuf_len(&dec).max_incl;
+    const u64 workbuf_len = wuffs_png__decoder__workbuf_len(dec.get()).max_incl;
     if (workbuf_len > u64{64} * 1024 * 1024) return std::unexpected(AssetError::DecodeFailed);
     std::vector<uint8_t> workbuf(static_cast<usize>(workbuf_len));
 
@@ -510,10 +521,10 @@ Expected<std::shared_ptr<DecodedImage>, AssetError> decode_png_wuffs(ByteSpan ra
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     wuffs_base__frame_config frame_cfg{};
-    status = wuffs_png__decoder__decode_frame_config(&dec, &frame_cfg, &src);
+    status = wuffs_png__decoder__decode_frame_config(dec.get(), &frame_cfg, &src);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
-    status = wuffs_png__decoder__decode_frame(&dec, &pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
+    status = wuffs_png__decoder__decode_frame(dec.get(), &pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
                                               wuffs_base__make_slice_u8(workbuf.data(), workbuf.size()), nullptr);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
@@ -531,15 +542,31 @@ Expected<AssetPayload, AssetError> decode_png(ByteSpan raw) {
         out.custom = std::move(*wuffs_img);
         return out;
     }
+    // Never fall through to stb_image when Wuffs rejects an oversized, corrupt, or malicious PNG.
+    if (has_png_signature(raw)) {
+        return std::unexpected(AssetError::DecodeFailed);
+    }
 #endif
 
-    // Automatic fallback to stb_image for any format Wuffs does not handle.
+    // Guarded fallback to stb_image (strictly bounded by INT_MAX and stbi_info_from_memory dimension/pixel cap).
+    if (raw.size() > static_cast<usize>(std::numeric_limits<int>::max())) {
+        return std::unexpected(AssetError::DecodeFailed);
+    }
+    const auto raw_len = static_cast<int>(raw.size());
+    int info_w = 0;
+    int info_h = 0;
+    int info_comp = 0;
+    if (stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(raw.data()), raw_len, &info_w, &info_h, &info_comp) ==
+            0 ||
+        info_w <= 0 || info_h <= 0 || !png_dimensions_allowed(static_cast<u64>(info_w), static_cast<u64>(info_h))) {
+        return std::unexpected(AssetError::DecodeFailed);
+    }
+
     int w = 0;
     int h = 0;
     int comp = 0;
-    stbi_uc* pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(raw.data()), static_cast<int>(raw.size()),
-                                            &w, &h, &comp, 4);
-    if (pixels == nullptr || w <= 0 || h <= 0) {
+    stbi_uc* pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(raw.data()), raw_len, &w, &h, &comp, 4);
+    if (pixels == nullptr || w <= 0 || h <= 0 || !png_dimensions_allowed(static_cast<u64>(w), static_cast<u64>(h))) {
         if (pixels != nullptr) stbi_image_free(pixels);
         return std::unexpected(AssetError::DecodeFailed);
     }
@@ -901,11 +928,7 @@ cstr mesh_decoder_backend_name() noexcept {
 }
 
 cstr ktx2_decoder_backend_name() noexcept {
-#if defined(ENGINE_HAS_KTX)
-    return "ktx";
-#else
     return "builtin";
-#endif
 }
 
 } // namespace engine::media

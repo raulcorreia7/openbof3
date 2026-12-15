@@ -75,10 +75,6 @@ if(ENGINE_RECAST_FOUND AND TARGET RecastNavigation::Recast AND TARGET RecastNavi
 	target_link_libraries(engine_sim PRIVATE RecastNavigation::Recast RecastNavigation::Detour)
 	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_RECAST=1)
 endif()
-if(ENGINE_OZZ_FOUND AND TARGET ozz_animation::ozz_animation)
-	target_link_libraries(engine_sim PRIVATE ozz_animation::ozz_animation)
-	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_OZZ=1)
-endif()
 
 if(BUILD_TESTING)
 	add_executable(engine_sim_tests)

@@ -1,6 +1,7 @@
 #include <engine/core/asset_store.hpp>
 #include <engine/core/vfs.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <atomic>
 #include <cstring>
 #include <doctest/doctest.h>
@@ -352,6 +353,76 @@ TEST_CASE("vfs_assets: test_physfs_union_mount_write_sandbox_and_traversal_block
     CHECK(!fs::exists(tmp / "sandbox/saves/slot1.dat"));
 
     fs::remove_all(tmp, ec);
+}
+
+class StatOnlyTrackingMount final : public foundation::io::mount {
+public:
+    void add_file(Str path, u64 size) { files_[std::move(path)] = size; }
+    void add_dir(Str path) { dirs_.insert(std::move(path)); }
+
+    std::expected<foundation::io::entry_info, foundation::io::vfs_error> stat(std::string_view path) const override {
+        stat_calls.fetch_add(1u, std::memory_order_relaxed);
+        const Str key(path);
+        if (const auto it = files_.find(key); it != files_.end()) {
+            return foundation::io::entry_info{it->second, false};
+        }
+        if (dirs_.contains(key)) {
+            return foundation::io::entry_info{0u, true};
+        }
+        return std::unexpected(foundation::io::vfs_error::not_found);
+    }
+
+    std::expected<std::unique_ptr<foundation::io::byte_source>, foundation::io::vfs_error>
+    open(std::string_view) const override {
+        open_calls.fetch_add(1u, std::memory_order_relaxed);
+        return std::unexpected(foundation::io::vfs_error::io);
+    }
+
+    std::expected<std::vector<foundation::io::dir_entry>, foundation::io::vfs_error>
+    list(std::string_view) const override {
+        return std::vector<foundation::io::dir_entry>{};
+    }
+
+    mutable std::atomic<u32> stat_calls{0u};
+    mutable std::atomic<u32> open_calls{0u};
+
+private:
+    ankerl::unordered_dense::map<Str, u64> files_;
+    ankerl::unordered_dense::set<Str> dirs_;
+};
+
+TEST_CASE("vfs_assets: resolve_provenance_uses_stat_only_never_open") {
+    JobSystem jobs{2};
+    AsyncVfs vfs{jobs};
+
+    auto base = std::make_shared<StatOnlyTrackingMount>();
+    base->add_dir("data");
+    base->add_file("data/shared.dat", 1024u);
+    base->add_file("data/base_only.dat", 512u);
+
+    auto mod = std::make_shared<StatOnlyTrackingMount>();
+    mod->add_dir("data");
+    mod->add_file("data/shared.dat", 2048u);
+
+    vfs.add_mount(base, 10, "pack.base");
+    vfs.add_mount(mod, 50, "pack.mod");
+
+    const auto p_shared = vfs.resolve_provenance("data/shared.dat");
+    REQUIRE(p_shared.has_value());
+    CHECK(*p_shared == "pack.mod");
+
+    const auto p_base = vfs.resolve_provenance("data/base_only.dat");
+    REQUIRE(p_base.has_value());
+    CHECK(*p_base == "pack.base");
+
+    // Directories must not resolve as file provenance hits
+    CHECK_FALSE(vfs.resolve_provenance("data").has_value());
+    CHECK_FALSE(vfs.resolve_provenance("data/missing.dat").has_value());
+
+    CHECK(base->stat_calls.load(std::memory_order_relaxed) > 0u);
+    CHECK(mod->stat_calls.load(std::memory_order_relaxed) > 0u);
+    CHECK(base->open_calls.load(std::memory_order_relaxed) == 0u);
+    CHECK(mod->open_calls.load(std::memory_order_relaxed) == 0u);
 }
 
 } // namespace

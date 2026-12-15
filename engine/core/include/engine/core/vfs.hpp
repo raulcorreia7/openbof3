@@ -134,6 +134,9 @@ enum class VfsError : u8 {
     IoError,
 };
 
+// Single process-wide mutex serializing all global PhysFS operations across engine::core and foundation::host.
+[[nodiscard]] std::mutex& physfs_global_mutex() noexcept;
+
 // Caller-agnostic union Virtual File System.
 // Supports mounting .pk4/.zip archives and loose /mods/ override directories, a confined write sandbox,
 // strict path-traversal rejection, and symlink blocking.
