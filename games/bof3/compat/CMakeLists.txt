@@ -84,12 +84,19 @@ if(BOF3_COMPAT_DECOMP_DIR)
     read_match(ship_cell overlays/scenario/scena12/00/scenario_triggers.c "s8 Scene_Scenario12TestCellTrigger")
     read_match(ship_boost_console overlays/scenario/scena12/00/scenario_triggers.c "s32 Scene_CheckBoostConsole")
     read_match(ship_toggle_switch overlays/scenario/scena12/00/scenario_triggers.c "s32 Scene_ToggleShipSwitch")
+    read_match(dragnier_step overlays/scenario/scena13/00/scenario_triggers.c "s8 Scene_Scenario13TestStepTrigger")
+    read_match(dragnier_arrive overlays/scenario/scena13/00/scenario_triggers.c "s8 Scene_Scenario13TestArriveTrigger")
+    read_match(desert_step overlays/scenario/scena14/00/scenario_triggers.c "s8 Scene_Scenario14TestStepTrigger")
+    read_match(desert_arrive overlays/scenario/scena14/00/scenario_triggers.c "s8 Scene_Scenario14TestArriveTrigger")
+    read_match(myria_step overlays/scenario/scena15/00/scenario_triggers.c "s8 Scene_Scenario15TestStepTrigger")
+    read_match(myria_arrive overlays/scenario/scena15/00/scenario_triggers.c "s8 Scene_Scenario15TestArriveTrigger")
     configure_file(mine.c.in mine.c @ONLY)
     configure_file(woods.c.in woods.c @ONLY)
     configure_file(manor_wyndia.c.in manor_wyndia.c @ONLY)
     configure_file(tower_contest_rhapala.c.in tower_contest_rhapala.c @ONLY)
     configure_file(angel_adult_factory.c.in angel_adult_factory.c @ONLY)
     configure_file(sea_voyage_ship.c.in sea_voyage_ship.c @ONLY)
+    configure_file(dragnier_desert_myria.c.in dragnier_desert_myria.c @ONLY)
     add_library(
         bof3_native_mine STATIC
         "${CMAKE_CURRENT_BINARY_DIR}/mine.c"
@@ -98,6 +105,7 @@ if(BOF3_COMPAT_DECOMP_DIR)
         "${CMAKE_CURRENT_BINARY_DIR}/tower_contest_rhapala.c"
         "${CMAKE_CURRENT_BINARY_DIR}/angel_adult_factory.c"
         "${CMAKE_CURRENT_BINARY_DIR}/sea_voyage_ship.c"
+        "${CMAKE_CURRENT_BINARY_DIR}/dragnier_desert_myria.c"
     )
     target_compile_features(bof3_native_mine PRIVATE c_std_11)
     set_target_properties(bof3_native_mine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
@@ -106,14 +114,14 @@ if(BOF3_COMPAT_DECOMP_DIR)
         bof3_compat INTERFACE
         BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1 BOF3_NATIVE_MANOR_WYNDIA=1
         BOF3_NATIVE_TOWER_CONTEST_RHAPALA=1 BOF3_NATIVE_ANGEL_ADULT_FACTORY=1
-        BOF3_NATIVE_SEA_VOYAGE_SHIP=1
+        BOF3_NATIVE_SEA_VOYAGE_SHIP=1 BOF3_NATIVE_DRAGNIER_DESERT_MYRIA=1
     )
 endif()
 
 if(BUILD_TESTING)
     add_executable(bof3_compat_test mine_test.cpp shop_test.cpp woods_test.cpp manor_wyndia_test.cpp
                                     tower_contest_rhapala_test.cpp angel_adult_factory_test.cpp
-                                    sea_voyage_ship_test.cpp height_test.cpp
+                                    sea_voyage_ship_test.cpp dragnier_desert_myria_test.cpp height_test.cpp
                                     battle_test.cpp dragon_test.cpp progression_test.cpp emi_test.cpp input_test.cpp
                                     render_test.cpp activities_test.cpp)
     if(BOF3_COMPAT_DECOMP_DIR)
@@ -208,6 +216,7 @@ if(BUILD_TESTING)
     add_test(NAME bof3_compat_tower_contest_rhapala COMMAND bof3_compat_test tower_contest_rhapala)
     add_test(NAME bof3_compat_angel_adult_factory COMMAND bof3_compat_test angel_adult_factory)
     add_test(NAME bof3_compat_sea_voyage_ship COMMAND bof3_compat_test sea_voyage_ship)
+    add_test(NAME bof3_compat_dragnier_desert_myria COMMAND bof3_compat_test dragnier_desert_myria)
     add_test(NAME bof3_compat_height COMMAND bof3_compat_test height)
     add_test(NAME bof3_compat_battle COMMAND bof3_compat_test battle)
     add_test(NAME bof3_compat_dragon COMMAND bof3_compat_test dragon)

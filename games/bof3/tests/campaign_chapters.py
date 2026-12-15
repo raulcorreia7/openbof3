@@ -20,6 +20,9 @@ CHAPTER_SPECS = [
     (10, 0, "scena10-sea", True),
     (11, 0, "scena11-voyage", True),
     (12, 0, "scena12-ship", True),
+    (13, 0, "scena13-dragnier", True),
+    (14, 0, "scena14-desert", True),
+    (15, 0, "scena15-myria", True),
 ]
 
 

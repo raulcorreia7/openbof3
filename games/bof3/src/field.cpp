@@ -2,6 +2,7 @@
 
 #include <bof3/compat/angel_adult_factory.hpp>
 #include <bof3/compat/cell.hpp>
+#include <bof3/compat/dragnier_desert_myria.hpp>
 #include <bof3/compat/height.hpp>
 #include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
@@ -400,6 +401,10 @@ bool sea_ship_trigger_active(const compat::SeaShipTrigger& trigger) {
     return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.warp_area != 0;
 }
 
+bool endgame_trigger_active(const compat::EndgameTrigger& trigger) {
+    return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0;
+}
+
 // Retail steps on a half-cell lattice, so exact half-integer guards (such as
 // X == 105.5 in AREA010) must be sampled wherever a continuous step crosses them.
 template <typename Eval>
@@ -437,8 +442,10 @@ auto probe_half_lattice_segment(Vec2 from, Vec2 to, Eval&& eval) -> Opt<std::pai
             if (midgame_trigger_active(trigger)) return std::pair{trigger, sample.point};
         } else if constexpr (std::is_same_v<decltype(trigger), const compat::TimeskipTrigger>) {
             if (timeskip_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else {
+        } else if constexpr (std::is_same_v<decltype(trigger), const compat::SeaShipTrigger>) {
             if (sea_ship_trigger_active(trigger)) return std::pair{trigger, sample.point};
+        } else {
+            if (endgame_trigger_active(trigger)) return std::pair{trigger, sample.point};
         }
     }
     return {};
@@ -503,6 +510,25 @@ Opt<std::pair<compat::SeaShipTrigger, Vec2>> probe_sea_ship_segment(u32 chapter,
     });
 }
 
+Opt<std::pair<compat::EndgameTrigger, Vec2>> probe_endgame_segment(u32 chapter, u32 area, u32 room, u32 leader,
+                                                                   Vec2 from, Vec2 to, u64 flags) {
+    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
+        if (chapter == 13u) {
+            auto hit = compat::dragnier_step(area, room, 0u, leader, true, pt.x, pt.y, flags);
+            if (!endgame_trigger_active(hit)) hit = compat::dragnier_arrive(area, room, pt.x, pt.y, flags);
+            return hit;
+        }
+        if (chapter == 14u) {
+            auto hit = compat::desert_step(area, room, false, pt.x, pt.y, flags);
+            if (!endgame_trigger_active(hit)) hit = compat::desert_arrive(area, room, true, pt.x, pt.y, flags);
+            return hit;
+        }
+        auto hit = compat::myria_step(area, room, false, pt.x, pt.y, flags);
+        if (!endgame_trigger_active(hit)) hit = compat::myria_arrive(area, pt.x, pt.y, flags);
+        return hit;
+    });
+}
+
 bool try_start_ladder(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate) {
     if (!field.data || !in_bounds(field.map, from) || !in_bounds(field.map, candidate)) return false;
     const i32 fx = static_cast<i32>(from.x);
@@ -556,12 +582,15 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
                           (*story.scenario >= 7u && *story.scenario <= 9u);
     const bool sea_ship = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
                           (*story.scenario >= 10u && *story.scenario <= 12u);
+    const bool endgame = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
+                         (*story.scenario >= 13u && *story.scenario <= 15u);
     const u64 woods_flags = woods ? scene_flag_mask(story, 1) : 0;
     const u64 manor_flags = manor ? scene_flag_mask(story, 2) : 0;
     const u64 wyndia_flags = wyndia ? scene_flag_mask(story, 3) : 0;
     const u64 midgame_flags = midgame ? scene_flag_mask(story, *story.scenario) : 0;
     const u64 timeskip_flags = timeskip ? scene_flag_mask(story, *story.scenario) : 0;
     const u64 sea_ship_flags = sea_ship ? scene_flag_mask(story, *story.scenario) : 0;
+    const u64 endgame_flags = endgame ? scene_flag_mask(story, *story.scenario) : 0;
     const u32 leader = story.leader.value_or(0u);
     const u32 party_size = static_cast<u32>(roster.active.size());
     f32 distance = 0;
@@ -633,6 +662,13 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
         }
         if (sea_ship) {
             if (const auto hit = probe_sea_ship_segment(*story.scenario, *area_num, room, from, next, sea_ship_flags)) {
+                field.trigger_pos = hit->second;
+                if (hit->first.blocks_step) break;
+            }
+        }
+        if (endgame) {
+            if (const auto hit =
+                    probe_endgame_segment(*story.scenario, *area_num, room, leader, from, next, endgame_flags)) {
                 field.trigger_pos = hit->second;
                 if (hit->first.blocks_step) break;
             }

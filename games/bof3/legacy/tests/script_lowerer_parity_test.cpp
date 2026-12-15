@@ -345,7 +345,7 @@ TEST_CASE("script_lowerer_parity_test: test_retail_disc_script_bulk_lowering") {
     REQUIRE_MESSAGE(total_valid == total_lowered, "every lowered script must emit valid Luau syntax");
 }
 
-TEST_CASE("SCENA02 through SCENA12 campaign progression, party ops, genes, battles, and chapter advance") {
+TEST_CASE("SCENA02 through SCENA15 campaign progression, party ops, genes, battles, and chapter advance") {
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path) return;
     DiscCueReader disc;
@@ -631,6 +631,43 @@ TEST_CASE("SCENA02 through SCENA12 campaign progression, party ops, genes, battl
     CHECK(story.test(bof3::FieldStory::local_flag(12, 0x3f), 12, 0));
     CHECK(story.chapter == 13u);
     CHECK(story.scenario == 13u);
+
+    // SCENA13: Dragnier Elder boss (Scene 7 step 20 -> flag 0x1a) + Dragnier Exit (Scene 8 step 8 -> SCENA14)!
+    sc.run(content, 100, story, 144, 13, 7, 20);
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x021a, 13, 0));
+    sc.run(content, 100, story, 143, 13, 8, 8);
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.warps, 151u));
+    CHECK(story.test(bof3::FieldStory::local_flag(13, 0x1e), 13, 0));
+    CHECK(t.advanced);
+    CHECK(story.chapter == 14u);
+    CHECK(story.scenario == 14u);
+
+    // SCENA14: Desert Manmo (Scene 2), Ryu Dream Dragon Lord (Scene 7 step 10 -> flag 0x1f, step 30 -> SCENA15)!
+    sc.run(content, 100, story, 191, 14, 2, 0);
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x0204, 14, 0));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area142", Vec2{43.f, 39.f}, 3, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x021f, 14, 0));
+    CHECK(std::ranges::contains(t.warps, 172u));
+    sc.run(content, 100, story, 172, 14, 7, 30);
+    t = drain(sc, story);
+    CHECK(story.test(bof3::FieldStory::local_flag(14, 0x31), 14, 0));
+    CHECK(t.advanced);
+    CHECK(story.chapter == 15u);
+    CHECK(story.scenario == 15u);
+
+    // SCENA15: Final Boss Myria (Scene 6) -> skips alternate intro (16) -> SCENA17 Epilogue / Clear Save!
+    sc.run(content, 100, story, 174, 15, 6, 0);
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.chapter == 17u);
+    CHECK(story.scenario == 17u);
 }
 
 } // namespace

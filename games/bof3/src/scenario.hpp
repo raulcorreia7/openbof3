@@ -81,6 +81,10 @@ private:
     bool enter_sea(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
     bool enter_voyage(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
     bool enter_ship(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
+    bool enter_dragnier(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
+                        u32 room);
+    bool enter_desert(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
+    bool enter_myria(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
     void prime_warp(const GameContent& content, i64 zenny, FieldStory& story, u32 overlay, u32 area, u32 scene,
                     u32 step, ScenarioWarp warp);
     void rock_cage(u32 keys, f32 dt);

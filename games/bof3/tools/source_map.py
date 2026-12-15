@@ -760,6 +760,59 @@ record_ports(
         "Scene_RunAmmonite": "Black Ship Ammonite boss encounter, Kombinat Arrival (126) warp and advance to SCENA13",
     },
 )
+record_ports(
+    "emi/scenario/scena13/00",
+    "compat/include/bof3/compat/dragnier_desert_myria.hpp",
+    "compat/dragnier_desert_myria_test.cpp",
+    {
+        "Scene_Scenario13TestStepTrigger": "Freighter, Portal, Steel Grave, Dragnier Surface, Elder Fight, Colony and Kombinat step guards, verified against native decomp",
+        "Scene_Scenario13TestArriveTrigger": "Dragnier Surface exit and Colony Outside arrive guards, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena13/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunElderFight": "Dragnier Elder scripted battle and flag 0x1a completion",
+        "Scene_RunDragnierExit": "Dragnier exit warp to Kombinat World Map (151), flag 0x1e and advance to SCENA14",
+    },
+)
+record_ports(
+    "emi/scenario/scena14/00",
+    "compat/include/bof3/compat/dragnier_desert_myria.hpp",
+    "compat/dragnier_desert_myria_test.cpp",
+    {
+        "Scene_Scenario14TestStepTrigger": "Caer Xhan Lift and Desert Camp 0xA6 sand-pit step guards, verified against native decomp",
+        "Scene_Scenario14TestArriveTrigger": "Ryu Dream First/Last, Caer Xhan Lift, Eden Teepo and Desert Camp arrive guards, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena14/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunManmoFight": "Desert of Death Manmo scripted battle and flag 4 completion",
+        "Scene_RunTeepoFight": "Ryu Dream Arwan + Dragon Lord bosses, flag 0x1f/0x31 and advance to SCENA15",
+    },
+)
+record_ports(
+    "emi/scenario/scena15/00",
+    "compat/include/bof3/compat/dragnier_desert_myria.hpp",
+    "compat/dragnier_desert_myria_test.cpp",
+    {
+        "Scene_Scenario15TestStepTrigger": "Myria Station After Samples and Myria Room character-swap step guards, verified against native decomp",
+        "Scene_Scenario15TestArriveTrigger": "Myria Room visions and party-reunion Teepo/Myria arrive guards, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena15/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunMyriaBattle": "Final Boss Myria scripted encounter, End Game Save warp and chapter advance skipping 16 -> SCENA17",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

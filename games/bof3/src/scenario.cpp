@@ -1,6 +1,7 @@
 #include "scenario.hpp"
 
 #include <bof3/compat/angel_adult_factory.hpp>
+#include <bof3/compat/dragnier_desert_myria.hpp>
 #include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
 #include <bof3/compat/sea_voyage_ship.hpp>
@@ -456,6 +457,81 @@ bool ScenarioRuntime::enter_ship(const GameContent& content, i64 zenny, FieldSto
     return false;
 }
 
+bool ScenarioRuntime::enter_dragnier(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                     Opt<Vec2> pos, u32 room) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 13);
+        auto trigger =
+            compat::dragnier_step(area_num, room, 0u, story.leader.value_or(0u), true, pos->x, pos->y, flags);
+        if (!trigger.scene && !trigger.blocks_step)
+            trigger = compat::dragnier_arrive(area_num, room, pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 13, trigger.set_flag);
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 13, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA13 Scene_ModeEnterArea (src/overlays/scenario/scena13/00/scene_frame.c).
+    if (area_num == 126 && !story.test(0x0200, 13, 0)) {
+        run(content, zenny, story, 126, 13, 1, 0);
+        return true;
+    }
+    if (area_num == 144 && room == 2 && !story.test(0x0217, 13, 0)) {
+        run(content, zenny, story, 144, 13, 7, 0);
+        return true;
+    }
+    if (area_num == 145 && room == 0 && !story.test(0x0207, 13, 0)) {
+        run(content, zenny, story, 145, 13, 3, 0);
+        return true;
+    }
+    return false;
+}
+
+bool ScenarioRuntime::enter_desert(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                   Opt<Vec2> pos, u32 room) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 14);
+        auto trigger = compat::desert_step(area_num, room, false, pos->x, pos->y, flags);
+        if (!trigger.scene && !trigger.blocks_step)
+            trigger = compat::desert_arrive(area_num, room, true, pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 14, trigger.set_flag);
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 14, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA14 Scene_ModeEnterArea (src/overlays/scenario/scena14/00/scene_frame.c).
+    if (area_num == 142 && room == 3 && !story.test(0x021e, 14, 0)) {
+        set_local_flag(story, 14, 0x1e);
+        run(content, zenny, story, 142, 14, 7, 6);
+        return true;
+    }
+    if (area_num == 191 && room == 1 && story.test(0x0205, 14, 0) && story.test(0x0208, 14, 0)) {
+        set_local_flag(story, 14, 9);
+        run(content, zenny, story, 191, 14, 2, 0x1e);
+        return true;
+    }
+    return false;
+}
+
+bool ScenarioRuntime::enter_myria(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
+                                  u32 room) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 15);
+        auto trigger = compat::myria_step(area_num, room, false, pos->x, pos->y, flags);
+        if (!trigger.scene && !trigger.blocks_step) trigger = compat::myria_arrive(area_num, pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 15, trigger.set_flag);
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 15, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    return false;
+}
+
 bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, FieldStory& story, StrView area,
                                     Opt<Vec2> pos, u32 room, u32 party_size) {
     if (active() || story.scene != 0 || !story.scenario || !story.chapter || story.scenario != story.chapter)
@@ -475,6 +551,9 @@ bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, Field
     if (*story.scenario == 10) return enter_sea(content, zenny, story, *area_num, pos, room);
     if (*story.scenario == 11) return enter_voyage(content, zenny, story, *area_num, pos);
     if (*story.scenario == 12) return enter_ship(content, zenny, story, *area_num, pos, room);
+    if (*story.scenario == 13) return enter_dragnier(content, zenny, story, *area_num, pos, room);
+    if (*story.scenario == 14) return enter_desert(content, zenny, story, *area_num, pos, room);
+    if (*story.scenario == 15) return enter_myria(content, zenny, story, *area_num, pos, room);
     return false;
 }
 
@@ -757,6 +836,14 @@ ScenarioRuntime::CustomStep ScenarioRuntime::handle_custom_step(u32 scene, u32 i
             story_->scene = 0;
             story_->step = 0;
             return CustomStep::Stop;
+        }
+        return CustomStep::None;
+    }
+    if (story_->scenario == 14) {
+        // SCENA14 Scene_RunTeepoFight (scene 7) step 19 waits on timer before step 20 -> Dragon Lord (step 24).
+        if (scene == 7 && index == 19) {
+            story_->step = 20;
+            return CustomStep::Continue;
         }
         return CustomStep::None;
     }
