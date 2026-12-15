@@ -3,7 +3,9 @@
 // SimWorld: single owner of the EnTT registry, meta context, dispatcher, relations,
 // reflection catalog, dynamic POD storage, prefabs, events, rules, scheduler, and mod saves.
 
+#include <engine/core/memory_context.hpp>
 #include <engine/sim/components.hpp>
+#include <engine/sim/event_bus.hpp>
 #include <engine/sim/events.hpp>
 #include <engine/sim/hierarchy.hpp>
 #include <engine/sim/prefab.hpp>
@@ -34,6 +36,20 @@ public:
 
     [[nodiscard]] entt::dispatcher& dispatcher() noexcept { return events_.dispatcher(); }
     [[nodiscard]] const entt::dispatcher& dispatcher() const noexcept { return events_.dispatcher(); }
+
+    [[nodiscard]] EventBus& event_bus() noexcept { return event_bus_; }
+    [[nodiscard]] const EventBus& event_bus() const noexcept { return event_bus_; }
+
+    [[nodiscard]] core::MemoryContext& memory() noexcept { return memory_; }
+    [[nodiscard]] const core::MemoryContext& memory() const noexcept { return memory_; }
+
+    [[nodiscard]] core::FrameArena& frame_arena() noexcept { return memory_.frame_arena(); }
+    [[nodiscard]] core::AreaArena& scene_arena() noexcept { return memory_.scene_arena(); }
+    [[nodiscard]] core::TlsfPool& tlsf_pool() noexcept { return memory_.tlsf_pool(); }
+
+    void begin_frame(f64 dt = 0.0, bool decommit_excess = false);
+    void end_frame();
+    void reset_scene(StrView scene_name = {}, bool decommit_excess = true);
 
     [[nodiscard]] RelationStore& relations() noexcept { return relations_; }
     [[nodiscard]] const RelationStore& relations() const noexcept { return relations_; }
@@ -71,6 +87,8 @@ private:
     DynamicPodStorage dynamic_storage_{};
     PrefabRegistry prefabs_{};
     EventQueue events_{};
+    EventBus event_bus_{events_.dispatcher()};
+    core::MemoryContext memory_{};
     RulePipelineRegistry rules_{};
     PhaseScheduler scheduler_{};
     ModSaveStore mod_saves_{};

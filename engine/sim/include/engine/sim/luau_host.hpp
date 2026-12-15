@@ -112,7 +112,14 @@ public:
     [[nodiscard]] Expected<void, LuauError> run_stage2_control(Span<const ModScriptSet> ordered_mods);
 
     // Live hot-reload (< 5 ms) of a single mod's control script preserving saves.mods[mod_id] and world state.
+    // Transactional: safely rolls back to the previous live environment, hooks, rules, and saves on syntax or runtime
+    // error.
     [[nodiscard]] Expected<void, LuauError> reload_mod(StrView mod_id, StrView new_control_source);
+
+    // Reads a control script from disk and performs transactional hot-reload via reload_mod().
+    [[nodiscard]] Expected<void, LuauError> reload_mod_from_file(StrView mod_id, StrView file_path);
+
+    [[nodiscard]] u64 reload_generation(StrView mod_id) const noexcept;
 
     // A copy keeps menu state independent of registry references across script reload.
     [[nodiscard]] std::vector<LuauOption> options(StrView mod_id) const;

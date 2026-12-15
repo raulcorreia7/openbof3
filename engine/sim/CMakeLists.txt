@@ -30,6 +30,7 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/reflection.hpp
 		include/engine/sim/prefab.hpp
 		include/engine/sim/events.hpp
+		include/engine/sim/event_bus.hpp
 		include/engine/sim/scheduler.hpp
 		include/engine/sim/snapshot.hpp
 		include/engine/sim/game_api_abi.h
@@ -71,6 +72,7 @@ if(BUILD_TESTING)
 	endforeach()
 	add_doctest_source(engine_sim_tests engine_sim_luau_mod tests/luau_mod_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_engine_contract tests/engine_contract_test.cpp)
 
 	if(ENGINE_STATIC_GAME)
 		add_executable(engine_sim_hot_reload_test tests/hot_reload_test.cpp tests/test_game_v1.cpp)
@@ -95,5 +97,31 @@ if(BUILD_TESTING)
 		target_link_libraries(engine_sim_hot_reload_test PRIVATE engine::sim openbof3::test_main openbof3::warnings)
 		add_dependencies(engine_sim_hot_reload_test test_game_v1 test_game_v2)
 		add_test(NAME engine_sim_hot_reload COMMAND engine_sim_hot_reload_test)
+
+		# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core!
+		add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
+		target_include_directories(test_module_v1 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+		target_link_libraries(test_module_v1 PRIVATE EnTT::EnTT openbof3::warnings)
+		add_library(test_module_v2 SHARED tests/test_module_v2.cpp)
+		target_include_directories(test_module_v2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+		target_link_libraries(test_module_v2 PRIVATE EnTT::EnTT openbof3::warnings)
+		add_library(test_module_bad_abi SHARED tests/test_module_bad_abi.cpp)
+		target_include_directories(test_module_bad_abi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+		target_link_libraries(test_module_bad_abi PRIVATE openbof3::warnings)
+		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+			target_compile_options(test_module_v1 PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
+			target_compile_options(test_module_v2 PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
+			target_compile_options(test_module_bad_abi PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
+		endif()
+
+		add_executable(engine_sim_module_hot_reload_test tests/module_hot_reload_test.cpp)
+		target_compile_definitions(engine_sim_module_hot_reload_test PRIVATE
+			TEST_MODULE_V1_PATH="$<TARGET_FILE:test_module_v1>"
+			TEST_MODULE_V2_PATH="$<TARGET_FILE:test_module_v2>"
+			TEST_MODULE_BAD_ABI_PATH="$<TARGET_FILE:test_module_bad_abi>"
+		)
+		target_link_libraries(engine_sim_module_hot_reload_test PRIVATE engine::sim openbof3::test_main openbof3::warnings)
+		add_dependencies(engine_sim_module_hot_reload_test test_module_v1 test_module_v2 test_module_bad_abi)
+		add_test(NAME engine_sim_module_hot_reload COMMAND engine_sim_module_hot_reload_test)
 	endif()
 endif()

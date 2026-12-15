@@ -2,6 +2,7 @@
 
 // Deterministic work-stealing JobSystem, lightweight Log, and TraceZone primitives.
 
+#include <engine/core/log.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -97,22 +98,6 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// Lightweight structured logging hook
-enum class LogLevel : u8 {
-    Trace = 0,
-    Debug,
-    Info,
-    Warn,
-    Error,
-};
-
-using LogSink = void (*)(LogLevel level, ZStrView category, ZStrView message);
-
-void set_log_sink(LogSink sink) noexcept;
-void set_log_level(LogLevel min_level) noexcept;
-[[nodiscard]] LogLevel get_log_level() noexcept;
-void log_message(LogLevel level, ZStrView category, StrView message) noexcept;
-
 // Lightweight RAII trace zone hook
 using TraceBeginHook = void (*)(cstr name);
 using TraceEndHook = void (*)();
@@ -132,17 +117,6 @@ private:
 };
 
 } // namespace engine::core
-
-#define ENGINE_LOG_TRACE(category, message)                                                                            \
-    ::engine::core::log_message(::engine::core::LogLevel::Trace, (category), (message))
-#define ENGINE_LOG_DEBUG(category, message)                                                                            \
-    ::engine::core::log_message(::engine::core::LogLevel::Debug, (category), (message))
-#define ENGINE_LOG_INFO(category, message)                                                                             \
-    ::engine::core::log_message(::engine::core::LogLevel::Info, (category), (message))
-#define ENGINE_LOG_WARN(category, message)                                                                             \
-    ::engine::core::log_message(::engine::core::LogLevel::Warn, (category), (message))
-#define ENGINE_LOG_ERROR(category, message)                                                                            \
-    ::engine::core::log_message(::engine::core::LogLevel::Error, (category), (message))
 
 #define ENGINE_TRACE_CONCAT_IMPL(a, b) a##b
 #define ENGINE_TRACE_CONCAT(a, b) ENGINE_TRACE_CONCAT_IMPL(a, b)

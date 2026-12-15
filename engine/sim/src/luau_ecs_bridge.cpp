@@ -1,3 +1,5 @@
+#include <engine/core/log.hpp>
+
 #include "luau_internal.hpp"
 
 #include <algorithm>
@@ -480,8 +482,11 @@ int events_subscribe(lua_State* L) {
     lua_pushvalue(L, 2);
     const int ref = lua_ref(L, -1);
     lua_pop(L, 1);
-    host->mods[host->current_mod_id].lua_fn_refs.push_back(ref);
-    host->event_handlers[StrId{name}].emplace_back(host->current_mod_id, ref);
+    const StrId event_id{name};
+    auto& rt = host->mods[host->current_mod_id];
+    rt.lua_fn_refs.push_back(ref);
+    rt.registered_events.emplace_back(event_id, ref);
+    host->event_handlers[event_id].emplace_back(host->current_mod_id, ref);
     return 0;
 }
 
@@ -509,31 +514,33 @@ int rules_add(lua_State* L) {
 
     const StrId pipe_id{pipe_name};
     const StrId rule_id{rule_name};
+    const RuleStage stage = parse_rule_stage(stage_str);
     const Str mod_id = host->current_mod_id;
     auto& rt = host->mods[mod_id];
     rt.lua_fn_refs.push_back(fn_ref);
-    rt.registered_rules.emplace_back(pipe_id, rule_id);
 
     auto& pipe = host->world.rules().get_or_create<LuauRuleContext>(pipe_id);
     auto alive = host->alive_token;
-    pipe.add_rule(rule_id, parse_rule_stage(stage_str), priority,
-                  [host, alive, mod_id, fn_ref](LuauRuleContext& ctx, bool& cancelled) {
-                      if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
-                      lua_getref(host->L, fn_ref);
-                      lua_pushnumber(host->L, ctx.value);
-                      lua_pushboolean(host->L, cancelled ? 1 : 0);
-                      if (host->call_lua_ref(mod_id, fn_ref, 2, 2) == 0) {
-                          if (lua_isnumber(host->L, -2)) {
-                              ctx.value = lua_tonumber(host->L, -2);
-                          }
-                          if (lua_isboolean(host->L, -1)) {
-                              cancelled = lua_toboolean(host->L, -1) != 0;
-                          }
-                          lua_pop(host->L, 2);
-                      } else {
-                          lua_pop(host->L, 1);
-                      }
-                  });
+    RulePipeline<LuauRuleContext>::RuleFn rule_fn = [host, alive, mod_id, fn_ref](LuauRuleContext& ctx,
+                                                                                  bool& cancelled) {
+        if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
+        lua_getref(host->L, fn_ref);
+        lua_pushnumber(host->L, ctx.value);
+        lua_pushboolean(host->L, cancelled ? 1 : 0);
+        if (host->call_lua_ref(mod_id, fn_ref, 2, 2) == 0) {
+            if (lua_isnumber(host->L, -2)) {
+                ctx.value = lua_tonumber(host->L, -2);
+            }
+            if (lua_isboolean(host->L, -1)) {
+                cancelled = lua_toboolean(host->L, -1) != 0;
+            }
+            lua_pop(host->L, 2);
+        } else {
+            lua_pop(host->L, 1);
+        }
+    };
+    rt.registered_rules.push_back(LuauHost::Impl::SavedRule{pipe_id, rule_id, stage, priority, rule_fn});
+    pipe.add_rule(rule_id, stage, priority, std::move(rule_fn));
     return 0;
 }
 
@@ -563,19 +570,24 @@ int systems_replace(lua_State* L) {
     lua_pop(L, 1);
 
     const Str mod_id = host->current_mod_id;
-    host->mods[mod_id].lua_fn_refs.push_back(fn_ref);
-    host->mods[mod_id].registered_systems.emplace_back(name);
+    const StrId sys_id{name};
+    auto& rt = host->mods[mod_id];
+    rt.lua_fn_refs.push_back(fn_ref);
 
     auto alive = host->alive_token;
-    const bool ok =
-        host->world.scheduler().replace_system(StrId{name}, [host, alive, mod_id, fn_ref](entt::registry&, f64 dt) {
-            if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
-            lua_getref(host->L, fn_ref);
-            lua_pushnumber(host->L, dt);
-            if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
-                lua_pop(host->L, 1);
-            }
-        });
+    SystemFn sys_fn = [host, alive, mod_id, fn_ref](entt::registry&, f64 dt) {
+        if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
+        lua_getref(host->L, fn_ref);
+        lua_pushnumber(host->L, dt);
+        if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
+            lua_pop(host->L, 1);
+        }
+    };
+    const bool ok = host->world.scheduler().replace_system(sys_id, sys_fn);
+    if (ok) {
+        (void)host->world.scheduler().enable_system(sys_id);
+        rt.registered_systems.push_back(LuauHost::Impl::SavedSystem{SimPhase::Sim, sys_id, 0, std::move(sys_fn), true});
+    }
     lua_pushboolean(L, ok ? 1 : 0);
     return 1;
 }
@@ -593,20 +605,21 @@ int systems_register(lua_State* L) {
 
     const Str mod_id = host->current_mod_id;
     const StrId sys_id{name};
+    const SimPhase phase = parse_phase(phase_str);
     auto& rt = host->mods[mod_id];
     rt.lua_fn_refs.push_back(fn_ref);
-    rt.registered_systems.push_back(sys_id);
 
-    host->world.scheduler().register_system(
-        parse_phase(phase_str), sys_id,
-        [host, mod_id, fn_ref](entt::registry&, f64 dt) {
-            lua_getref(host->L, fn_ref);
-            lua_pushnumber(host->L, dt);
-            if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
-                lua_pop(host->L, 1);
-            }
-        },
-        priority);
+    auto alive = host->alive_token;
+    SystemFn sys_fn = [host, alive, mod_id, fn_ref](entt::registry&, f64 dt) {
+        if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
+        lua_getref(host->L, fn_ref);
+        lua_pushnumber(host->L, dt);
+        if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
+            lua_pop(host->L, 1);
+        }
+    };
+    rt.registered_systems.push_back(LuauHost::Impl::SavedSystem{phase, sys_id, priority, sys_fn, false});
+    host->world.scheduler().register_system(phase, sys_id, std::move(sys_fn), priority);
     return 0;
 }
 
@@ -726,6 +739,13 @@ int saves_get(lua_State* L) {
     return 1;
 }
 
+template <core::LogLevel Level> int mod_log_fn(lua_State* L) {
+    size_t len = 0;
+    const char* msg = luaL_checklstring(L, 1, &len);
+    core::log_emit(core::LogChannel::Mods, Level, StrView{msg, len});
+    return 0;
+}
+
 void push_lib_table(lua_State* L, LuauHost::Impl* host, const char* global_name,
                     std::initializer_list<std::pair<const char*, lua_CFunction>> funcs) {
     lua_newtable(L);
@@ -798,6 +818,15 @@ void register_luau_ecs_bridge(lua_State* L, LuauHost::Impl* host) {
                    {
                        {"set", &saves_set},
                        {"get", &saves_get},
+                   });
+
+    push_lib_table(L, host, "log",
+                   {
+                       {"trace", &mod_log_fn<core::LogLevel::Trace>},
+                       {"debug", &mod_log_fn<core::LogLevel::Debug>},
+                       {"info", &mod_log_fn<core::LogLevel::Info>},
+                       {"warn", &mod_log_fn<core::LogLevel::Warn>},
+                       {"error", &mod_log_fn<core::LogLevel::Error>},
                    });
 }
 

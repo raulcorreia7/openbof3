@@ -249,6 +249,7 @@ int main(int argc, char** argv) {
             g_count_steady_allocs = true;
         }
 #endif
+        world.begin_frame(kDt);
         if (game_host.is_loaded()) {
             game_host.tick(kDt);
         } else {
@@ -265,6 +266,7 @@ int main(int argc, char** argv) {
         rhi_device.cmd_end_pass(cmd);
         (void)rhi_device.submit(cmd);
 
+        world.end_frame();
         engine::core::global_frame_arena().swap(false);
     }
 

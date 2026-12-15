@@ -1,6 +1,17 @@
 #pragma once
 
-/* Pure C ABI contract between libengine_sim and any dynamically or statically linked game module. */
+/* Pure flat C ABI contract between libengine_sim and any dynamically or statically linked game module.
+ *
+ * Design invariant (strict DLL/ABI isolation):
+ *   - EngineServices <-> GameModuleApi is strictly flat C ABI: PODs, versioned structs,
+ *     function pointers, opaque handles, flat POD event envelopes, and versioned binary
+ *     state handover across game.dll/.so/.dylib shadow-copy hot-reload.
+ *   - NEVER cross the EngineServices <-> GameModuleApi DLL boundary with entt::registry,
+ *     entt::dispatcher, entt::meta_ctx, or C++ STL types. Each module owns its own ECS
+ *     and entt::dispatcher internally.
+ *   - Legacy EngineApi / GameApi is retained strictly for backward compatibility with
+ *     existing modules.
+ */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -11,7 +22,118 @@ extern "C" {
 #endif
 
 #define ENGINE_GAME_API_VERSION 1u
+#define ENGINE_CONTRACT_ABI_VERSION 1u
+#define ENGINE_GAME_MODULE_SYMBOL "engine_game_module_get_api"
 
+/* Structured logging channel and level ABI constants (matching engine::core::LogChannel / LogLevel). */
+#define ENGINE_LOG_CHANNEL_ENGINE 0u
+#define ENGINE_LOG_CHANNEL_RHI 1u
+#define ENGINE_LOG_CHANNEL_AUDIO 2u
+#define ENGINE_LOG_CHANNEL_VFS 3u
+#define ENGINE_LOG_CHANNEL_MODS 4u
+#define ENGINE_LOG_CHANNEL_GAME 5u
+#define ENGINE_LOG_CHANNEL_FIELD 6u
+#define ENGINE_LOG_CHANNEL_BATTLE 7u
+#define ENGINE_LOG_CHANNEL_SCENARIO 8u
+#define ENGINE_LOG_CHANNEL_HOTRELOAD 9u
+
+#define ENGINE_LOG_LEVEL_TRACE 0u
+#define ENGINE_LOG_LEVEL_DEBUG 1u
+#define ENGINE_LOG_LEVEL_INFO 2u
+#define ENGINE_LOG_LEVEL_WARN 3u
+#define ENGINE_LOG_LEVEL_ERROR 4u
+#define ENGINE_LOG_LEVEL_OFF 5u
+
+/* EngineServices capability flags. */
+#define ENGINE_SERVICE_CAP_NONE 0u
+#define ENGINE_SERVICE_CAP_LOGGING (1u << 0u)
+#define ENGINE_SERVICE_CAP_ARENA_TLSF (1u << 1u)
+#define ENGINE_SERVICE_CAP_POD_EVENTS (1u << 2u)
+#define ENGINE_SERVICE_CAP_STATE_HANDOVER (1u << 3u)
+
+/* GameModuleApi capability flags. */
+#define ENGINE_GAME_MODULE_FLAG_NONE 0u
+#define ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE (1u << 0u)
+#define ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER (1u << 1u)
+
+/* Pure C POD memory telemetry snapshot for the 5-tier arena + TLSF allocators. */
+typedef struct EngineMemoryTelemetry {
+    uint64_t frame_index;
+    size_t frame_used;
+    size_t frame_committed;
+    size_t frame_high_water;
+    size_t previous_frame_used;
+    uint64_t scene_generation;
+    size_t scene_used;
+    size_t scene_committed;
+    size_t scene_high_water;
+    size_t tlsf_used;
+    size_t tlsf_capacity;
+    size_t tlsf_live_blocks;
+} EngineMemoryTelemetry;
+
+/* Flat C POD event bridge handles & callback (zero EnTT/STL/RTTI across DLL boundary). */
+typedef uint64_t EngineEventSubHandle;
+typedef void (*EnginePodEventFn)(uint64_t event_type_id, const void* payload, size_t payload_size, void* user_data);
+
+/* Versioned opaque state handover across native game module hot-reload. */
+typedef bool (*EngineStateWriteFn)(void* out_ctx, uint32_t schema_version, const void* data, size_t size);
+
+typedef struct EngineStateWriter {
+    void* ctx;
+    EngineStateWriteFn write;
+} EngineStateWriter;
+
+typedef struct EngineStateView {
+    uint32_t schema_version;
+    uint32_t reserved;
+    const void* data;
+    size_t size;
+} EngineStateView;
+
+/* Versioned engine-to-game service table (strictly flat C ABI — opaque host handle + C function pointers). */
+typedef struct EngineServices {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    uint32_t capability_flags;
+    uint32_t reserved;
+    void* host;
+    void* (*heap_alloc)(size_t size, size_t align);
+    void (*heap_free)(void* ptr);
+    void* (*frame_alloc)(void* host, size_t size, size_t align);
+    void* (*scene_alloc)(void* host, size_t size, size_t align);
+    void (*scene_reset)(void* host, const char* scene_name, bool decommit_excess);
+    void* (*tlsf_alloc)(void* host, size_t size, size_t align);
+    void (*tlsf_free)(void* host, void* ptr);
+    bool (*memory_telemetry)(void* host, EngineMemoryTelemetry* out_telemetry);
+    void (*log_write)(uint8_t channel, uint8_t level, const char* file, uint32_t line, const char* message);
+    bool (*log_should_emit)(uint8_t channel, uint8_t level);
+    bool (*emit_event)(void* host, uint64_t event_type_id, const void* payload, size_t payload_size);
+    bool (*trigger_event)(void* host, uint64_t event_type_id, const void* payload, size_t payload_size);
+    EngineEventSubHandle (*subscribe_event)(void* host, uint64_t event_type_id, EnginePodEventFn fn, void* user_data);
+    void (*unsubscribe_event)(void* host, EngineEventSubHandle handle);
+    uint64_t (*frame_index)(void* host);
+    uint64_t (*rng_next_u64)(void* host, uint64_t stream_id);
+} EngineServices;
+
+/* Versioned game-to-engine module contract with explicit state schema versioning and handover. */
+typedef struct GameModuleApi {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    uint32_t state_schema_version;
+    uint32_t flags;
+    const char* game_id;
+    const char* game_version;
+    bool (*on_load)(const EngineServices* services, bool is_reload);
+    void (*on_unload)(const EngineServices* services, bool is_reload);
+    void (*on_tick)(const EngineServices* services, double dt);
+    bool (*serialize_state)(const EngineServices* services, const EngineStateWriter* writer);
+    bool (*deserialize_state)(const EngineServices* services, const EngineStateView* state);
+} GameModuleApi;
+
+typedef const GameModuleApi* (*EngineGameModuleGetApiFn)(void);
+
+/* Legacy compatible engine/game ABI (retained unchanged for existing modules). */
 typedef void (*EngineGameSystemFn)(void* registry, double dt, void* user_data);
 typedef void (*EngineGameSnapshotEmitFn)(void* out_ctx, uint64_t entity_bits, const void* data, size_t size);
 typedef void (*EngineGameSnapshotFn)(void* registry, void* out_ctx, EngineGameSnapshotEmitFn emit);
@@ -47,6 +169,22 @@ typedef struct GameApi {
 } GameApi;
 
 typedef const GameApi* (*EngineGameGetApiFn)(void);
+
+static inline bool engine_validate_services_abi(const EngineServices* services) {
+    return services != NULL && services->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           services->struct_size >= (uint32_t)sizeof(EngineServices) && services->host != NULL;
+}
+
+static inline bool engine_validate_game_module_abi(const GameModuleApi* module_api) {
+    return module_api != NULL && module_api->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           module_api->struct_size >= (uint32_t)sizeof(GameModuleApi) && module_api->game_id != NULL &&
+           module_api->game_id[0] != '\0';
+}
+
+static inline bool engine_validate_legacy_game_abi(const GameApi* api) {
+    return api != NULL && api->abi_version == ENGINE_GAME_API_VERSION &&
+           api->struct_size >= (uint32_t)sizeof(GameApi) && api->game_id != NULL && api->game_id[0] != '\0';
+}
 
 #ifdef __cplusplus
 }
