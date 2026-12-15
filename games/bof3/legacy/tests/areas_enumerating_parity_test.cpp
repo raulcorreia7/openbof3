@@ -1,3 +1,5 @@
+#include <bof3/compat/cell.hpp>
+#include <bof3/compat/height.hpp>
 #include <bof3/content.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -58,6 +60,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         REQUIRE(area.grid.size() == count);
         CHECK(area.codes.size() == count);
         CHECK(area.corners.size() == count);
+        CHECK((area.heights.empty() || area.heights.size() == count));
         CHECK(area.colors.size() == count);
         CHECK(area.atlas.size() == usize{area.atlas_width} * area.atlas_height * 4);
         CHECK(usize{std::ranges::max(area.grid)} < area.atlas.size() / (16 * 16 * 4));
@@ -118,6 +121,19 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(std::ranges::any_of(mine_faces, [](const bof3::MapQuad& face) {
         return face.vertices[0] == Vec3{37, 2.25f, 26} && face.vertices[3] == Vec3{37, 1.75f, 27};
     }));
+    // Verify AREA023 directional 0xB3 ladders and AREA015 0x70 one-way ledges against compat height rules.
+    const auto& mt_glaus = areas.at(23);
+    CHECK(std::ranges::count_if(mt_glaus.codes, [](u8 c) { return (c & 0xf0u) == 0xb0u; }) == 8);
+    CHECK(bof3::compat::ladder_accepts_facing(mt_glaus.codes.at(65u * mt_glaus.width + 27u), 3u));
+    CHECK(bof3::compat::ladder_accepts_climb_up(mt_glaus.codes.at(65u * mt_glaus.width + 27u), 7u));
+    const auto& manor = areas.at(15);
+    CHECK(std::ranges::count_if(manor.codes, [](u8 c) { return (c & 0xf0u) == 0x70u; }) == 12);
+    const auto ledge_step = bof3::compat::sample_area_step_height(
+        manor.width, manor.height, manor.corners, manor.heights, 29 << 16, (16 << 16) | 0x8000, 5, false);
+    CHECK(ledge_step.too_high());
+    CHECK(
+        bof3::compat::sample_area_height(manor.width, manor.height, manor.corners, manor.heights, 29 << 16, 16 << 16) >
+        bof3::compat::sample_area_height(manor.width, manor.height, manor.corners, manor.heights, 29 << 16, 17 << 16));
     CHECK(cells == 26219u);
     CHECK(formations == 544u);
     CHECK(scripted == 55u);

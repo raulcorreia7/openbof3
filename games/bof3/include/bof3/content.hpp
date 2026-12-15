@@ -125,6 +125,7 @@ struct FieldMap {
     u32 decoded_cell_count = 0u;
     std::vector<u8> tiles;
     std::vector<std::array<i8, 4>> corners;
+    std::vector<i8> heights;
     std::vector<u8> codes;
     std::vector<u16> grid;
     std::vector<u32> colors;

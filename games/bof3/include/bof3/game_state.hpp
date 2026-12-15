@@ -72,6 +72,9 @@ struct FieldArea {
     u32 width = 16;
     u32 height = 16;
     Vec3 player_pos{2.0f, 1.0f, 2.0f};
+    Opt<f32> camera_yaw{};
+    Opt<f32> camera_distance{};
+    Vec3 facing{0.0f, 0.0f, 1.0f};
 };
 
 struct BattleCombatant {

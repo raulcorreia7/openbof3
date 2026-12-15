@@ -183,6 +183,10 @@ TEST_CASE("Earlier diaries preserve party identity without a display alias") {
             foundation::base::store_le(old.data() + sizeof(u32), u32{3});
             old.insert(old.begin() + 5 * sizeof(u32), sizeof(u32), byte{});
         }
+        SUBCASE("Version four has alternate field appearances without saved camera state") {
+            foundation::base::store_le(old.data() + sizeof(u32), u32{4});
+            old.insert(old.begin() + 5 * sizeof(u32), sizeof(u32) + sizeof(u8), byte{});
+        }
         ticks = 412;
         append_le(old, u64{0});
         append_le(old, ticks);
@@ -215,7 +219,27 @@ TEST_CASE("Earlier diaries preserve party identity without a display alias") {
     CHECK(member.poisoned);
     const auto current = write_diary(game);
     REQUIRE_FALSE(current.empty());
-    CHECK(foundation::base::load_le<u32>(current.data() + sizeof(u32)) == 4u);
+    CHECK(foundation::base::load_le<u32>(current.data() + sizeof(u32)) == 5u);
+    CHECK_FALSE(game.area.camera_yaw.has_value());
+    CHECK_FALSE(game.area.camera_distance.has_value());
+}
+
+TEST_CASE("SaveDiary v5 preserves field camera orbit, zoom distance, and facing") {
+    Session game;
+    populate(game);
+    game.area.camera_yaw = -0.5f;
+    game.area.camera_distance = 14.25f;
+    game.area.facing = {-1.0f, 0.0f, 0.0f};
+    const auto saved = write_diary(game);
+    REQUIRE_FALSE(saved.empty());
+
+    Session loaded;
+    REQUIRE(read_diary(loaded, saved));
+    REQUIRE(loaded.area.camera_yaw.has_value());
+    REQUIRE(loaded.area.camera_distance.has_value());
+    CHECK(*loaded.area.camera_yaw == doctest::Approx(-0.5f));
+    CHECK(*loaded.area.camera_distance == doctest::Approx(14.25f));
+    CHECK(loaded.area.facing == Vec3{-1.0f, 0.0f, 0.0f});
 }
 
 TEST_CASE("Damaged SaveDiary cannot partially replace a running party") {

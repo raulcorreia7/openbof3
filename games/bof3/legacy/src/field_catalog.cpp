@@ -222,6 +222,7 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
 
     area.tiles.reserve(layout.tiles.size());
     area.corners.reserve(layout.tiles.size());
+    area.heights.reserve(layout.heights.size());
     area.codes.reserve(layout.tiles.size());
     area.grid.reserve(layout.tiles.size());
     area.colors.reserve(layout.tiles.size());
@@ -231,6 +232,9 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
         area.grid.push_back(tile.grid);
         area.corners.push_back(tile.corners);
         area.colors.push_back(colors.at(tile.grid));
+    }
+    for (const auto raw : layout.heights) {
+        area.heights.push_back(static_cast<i8>(std::to_integer<u8>(raw)));
     }
 }
 

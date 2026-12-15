@@ -510,4 +510,103 @@ TEST_CASE("field actions persist collision changes, switch leaders and refresh g
     CHECK(field.destination_position == Vec2(1.5f, 7.5f));
 }
 
+TEST_CASE("field traversal enforces height cliffs, one-way ledges, directional ladders and camera save restore") {
+    SimWorld world;
+    register_field_pipelines(world);
+    PartyRoster roster;
+    const auto ryu = world.registry().create();
+    const auto rei = world.registry().create();
+    world.registry().emplace<MemberName>(ryu, MemberName{"Ryu"});
+    world.registry().emplace<MemberName>(rei, MemberName{"Rei"});
+    party_add_member(world, roster, ryu);
+    party_add_member(world, roster, rei);
+
+    // 10x6 test map:
+    // - Columns 0..3: upper terrace h=48 (y=3.0)
+    // - Column 4: cliff drop to h=24 (y=1.5), except:
+    //   * row 2: 0xB3 directional ladder at (3, 2) linking upper (2, 2) h=48 <-> lower (4, 2) h=24
+    //   * row 4: 0x70 one-way ledge at (3, 4) h=48 -> (4, 4) h=24
+    FieldMap grid;
+    grid.area_id = "test_heights";
+    grid.width = 10;
+    grid.height = 6;
+    const usize count = usize{grid.width} * grid.height;
+    grid.tiles.assign(count, 0u);
+    grid.codes.assign(count, 0x00u);
+    grid.corners.resize(count, {24, 24, 24, 24});
+    grid.heights.assign(count, 0);
+    grid.grid.assign(count, 1u);
+    grid.atlas_width = 16;
+    grid.atlas_height = 16;
+    grid.atlas.assign(16 * 16 * 4, byte{255});
+    for (u32 y = 0; y < grid.height; ++y) {
+        for (u32 x = 0; x < 4; ++x) {
+            grid.corners[y * grid.width + x] = {48, 48, 48, 48};
+        }
+    }
+    // Ladder at (3, 2): 0xB3 (FACING_RIGHT to descend, FACING_LEFT to ascend).
+    grid.codes[2 * grid.width + 3] = 0xb3u;
+    grid.tiles[2 * grid.width + 3] = 1u;
+    // One-way jump-down ledge at (3, 4) h=48 -> (4, 4) h=24.
+    grid.codes[4 * grid.width + 3] = 0x70u;
+    grid.codes[4 * grid.width + 4] = 0x70u;
+
+    FieldArea area;
+    Exploration field;
+    Inventory inventory;
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{4.5f, 1.5f}));
+    CHECK(area.player_pos.y == doctest::Approx(1.5f));
+
+    // Stepping west (-x) into the sheer cliff at row 1 (h=24 -> h=48) is blocked.
+    for (int i = 0; i < 20; ++i) {
+        CHECK(step_field(field, world, area, roster, inventory, {HostInputUp | HostInputLeft, 0}, 0.05f) ==
+              FieldEvent::None);
+    }
+    CHECK(area.player_pos.x >= 4.0f);
+
+    // Stepping west into the 0xB3 ladder at (3, 2) climbs up from h=24 (1.5) to h=48 (3.0) with follower trailing.
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{4.2f, 2.5f}));
+    for (int i = 0; i < 30; ++i) {
+        CHECK(step_field(field, world, area, roster, inventory, {HostInputUp | HostInputLeft, 0}, 0.05f) ==
+              FieldEvent::None);
+    }
+    CHECK(area.player_pos.x < 3.0f);
+    CHECK(area.player_pos.y == doctest::Approx(3.0f));
+    CHECK(world.registry().get<Transform>(rei).position.y > 1.5f);
+
+    // Stepping east back down the same 0xB3 ladder descends cleanly from h=48 (3.0) to h=24 (1.5).
+    for (int i = 0; i < 35; ++i) {
+        CHECK(step_field(field, world, area, roster, inventory, {HostInputDown | HostInputRight, 0}, 0.05f) ==
+              FieldEvent::None);
+    }
+    CHECK(area.player_pos.x >= 4.0f);
+    CHECK(area.player_pos.y == doctest::Approx(1.5f));
+
+    // One-way 0x70 ledge: jumping down east (3, 4) -> (4, 4) succeeds, climbing back west is blocked.
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{3.5f, 4.5f}));
+    CHECK(area.player_pos.y == doctest::Approx(3.0f));
+    for (int i = 0; i < 15; ++i) {
+        CHECK(step_field(field, world, area, roster, inventory, {HostInputDown | HostInputRight, 0}, 0.05f) ==
+              FieldEvent::None);
+    }
+    CHECK(area.player_pos.x >= 4.0f);
+    CHECK(area.player_pos.y == doctest::Approx(1.5f));
+    for (int i = 0; i < 15; ++i) {
+        CHECK(step_field(field, world, area, roster, inventory, {HostInputUp | HostInputLeft, 0}, 0.05f) ==
+              FieldEvent::None);
+    }
+    CHECK(area.player_pos.x >= 4.0f);
+    CHECK(area.player_pos.y == doctest::Approx(1.5f));
+
+    // Camera orbit + position persist across enter_field(..., restore_position = true).
+    const f32 before_yaw = field.camera.yaw_rad;
+    CHECK(step_field(field, world, area, roster, inventory, {0, HostInputNext}, 0.05f) == FieldEvent::None);
+    const f32 orbited_yaw = field.camera.yaw_rad;
+    CHECK(orbited_yaw != doctest::Approx(before_yaw));
+    const Vec3 saved_pos = area.player_pos;
+    REQUIRE(enter_field(field, world, area, roster, grid, true));
+    CHECK(area.player_pos == saved_pos);
+    CHECK(field.camera.yaw_rad == doctest::Approx(orbited_yaw));
+}
+
 } // namespace

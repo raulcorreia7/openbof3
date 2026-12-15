@@ -98,13 +98,16 @@ if(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
 		add_test(NAME bof3_client_mt_glaus_to_scena02 COMMAND ${Python3_EXECUTABLE} -B
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/mt_glaus_to_scena02.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/mt_glaus_to_scena02)
+		add_test(NAME bof3_client_field_traversal COMMAND ${Python3_EXECUTABLE} -B
+			${PROJECT_SOURCE_DIR}/games/bof3/tests/field_traversal.py
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/field_traversal)
 		add_test(NAME bof3_client_gene COMMAND ${Python3_EXECUTABLE} -B
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/gene.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/gene)
 		add_test(NAME bof3_client_disc COMMAND ${Python3_EXECUTABLE} -B
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/disc.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/disc)
-		set_tests_properties(bof3_client_dauna bof3_client_cedar_woods bof3_client_bunyan_raid bof3_client_mt_glaus_to_scena02 bof3_client_gene bof3_client_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+		set_tests_properties(bof3_client_dauna bof3_client_cedar_woods bof3_client_bunyan_raid bof3_client_mt_glaus_to_scena02 bof3_client_field_traversal bof3_client_gene bof3_client_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 		add_test(NAME bof3_client_offline COMMAND ${Python3_EXECUTABLE}
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures --offline)

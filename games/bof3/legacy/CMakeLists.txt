@@ -53,6 +53,7 @@ endif()
 if(BUILD_TESTING)
 	add_executable(games_bof3_legacy_tests)
 	target_link_libraries(games_bof3_legacy_tests PRIVATE
+		bof3::compat
 		bof3::legacy
 		openbof3::sdk_client
 		openbof3::sdk_content_retail

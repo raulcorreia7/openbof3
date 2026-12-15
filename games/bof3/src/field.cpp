@@ -1,6 +1,7 @@
 #include "field.hpp"
 
 #include <bof3/compat/cell.hpp>
+#include <bof3/compat/height.hpp>
 #include <bof3/compat/mine.hpp>
 #include <bof3/compat/woods.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
@@ -73,16 +74,64 @@ bool walkable(const AreaDef& map, Vec2 p) {
     return in_bounds(map, p) && is_cell_walkable(map, static_cast<u32>(p.x), static_cast<u32>(p.y));
 }
 
+u8 step_facing(i32 dx, i32 dy) {
+    if (dx > 0) return 3u;
+    if (dx < 0) return 7u;
+    if (dy > 0) return 5u;
+    return 1u;
+}
+
+bool step_height_blocked(const Exploration& field, i32 fx, i32 fy, i32 tx, i32 ty) {
+    if (!field.data || field.data->corners.empty() || (fx == tx && fy == ty)) return false;
+    const auto w = field.map.width;
+    const auto h = field.map.height;
+    const auto from_idx = static_cast<usize>(fy) * w + static_cast<usize>(fx);
+    const auto to_idx = static_cast<usize>(ty) * w + static_cast<usize>(tx);
+    if (from_idx >= field.data->codes.size() || to_idx >= field.data->codes.size()) return false;
+    const u8 from_code = field.data->codes[from_idx];
+    const u8 to_code = field.data->codes[to_idx];
+    const i32 dx = tx - fx;
+    const i32 dy = ty - fy;
+    const i32 edge_x = (std::min(fx, tx) << 16) | (dx != 0 ? 0x8000 : 0);
+    const i32 edge_y = (std::min(fy, ty) << 16) | (dy != 0 ? 0x8000 : 0);
+    const u8 mode = step_facing(dx, dy);
+    const auto step0 =
+        compat::sample_area_step_height(w, h, field.data->corners, field.data->heights, edge_x, edge_y, mode, false);
+    if (!step0.too_high()) return false;
+    const bool has_offset =
+        !field.data->heights.empty() && (field.data->heights[from_idx] != 0 || field.data->heights[to_idx] != 0);
+    if (has_offset) {
+        const auto step1 =
+            compat::sample_area_step_height(w, h, field.data->corners, field.data->heights, edge_x, edge_y, mode, true);
+        if (!step1.too_high()) return false;
+    }
+    // AREA_CELL_LEDGE (0x70): one-way jump-down ledge when stepping onto a lower 0x70 cell.
+    if ((from_code & 0xf0u) == 0x70u && (to_code & 0xf0u) == 0x70u) {
+        const auto from_h =
+            compat::sample_area_height(w, h, field.data->corners, field.data->heights, fx << 16, fy << 16, false);
+        const auto to_h =
+            compat::sample_area_height(w, h, field.data->corners, field.data->heights, tx << 16, ty << 16, false);
+        if (from_h > to_h) return false;
+    }
+    return true;
+}
+
 bool can_step(const Exploration& field, Vec2 from, Vec2 to) {
-    if (walkable(field.map, to)) return true;
-    if (!in_bounds(field.map, from) || !in_bounds(field.map, to) || !field.data) return false;
-    const usize from_idx = static_cast<usize>(from.y) * field.map.width + static_cast<usize>(from.x);
-    const usize to_idx = static_cast<usize>(to.y) * field.map.width + static_cast<usize>(to.x);
+    if (!in_bounds(field.map, from) || !in_bounds(field.map, to)) return false;
+    const i32 fx = static_cast<i32>(from.x);
+    const i32 fy = static_cast<i32>(from.y);
+    const i32 tx = static_cast<i32>(to.x);
+    const i32 ty = static_cast<i32>(to.y);
+    if (walkable(field.map, to)) return !step_height_blocked(field, fx, fy, tx, ty);
+    if (!field.data) return false;
+    const usize from_idx = static_cast<usize>(fy) * field.map.width + static_cast<usize>(fx);
+    const usize to_idx = static_cast<usize>(ty) * field.map.width + static_cast<usize>(tx);
     if (from_idx >= field.data->codes.size() || to_idx >= field.data->codes.size() ||
         to_idx >= field.data->tiles.size())
         return false;
     if (field.map.walkmesh_cells[to_idx] != field.data->tiles[to_idx]) return false;
-    return compat::player_split_layer_passable(field.data->codes[from_idx], field.data->codes[to_idx]);
+    if (!compat::player_split_layer_passable(field.data->codes[from_idx], field.data->codes[to_idx])) return false;
+    return !step_height_blocked(field, fx, fy, tx, ty);
 }
 
 Vec3 ground(const Exploration& field, Vec2 p) {
@@ -364,6 +413,39 @@ Opt<std::pair<compat::WoodsTrigger, Vec2>> probe_woods_segment(u32 area, Vec2 fr
     return {};
 }
 
+bool try_start_ladder(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate) {
+    if (!field.data || !in_bounds(field.map, from) || !in_bounds(field.map, candidate)) return false;
+    const i32 fx = static_cast<i32>(from.x);
+    const i32 fy = static_cast<i32>(from.y);
+    const i32 tx = static_cast<i32>(candidate.x);
+    const i32 ty = static_cast<i32>(candidate.y);
+    const i32 dx = tx - fx;
+    const i32 dy = ty - fy;
+    if ((dx == 0) == (dy == 0)) return false;
+    const usize to_idx = static_cast<usize>(ty) * field.map.width + static_cast<usize>(tx);
+    if (to_idx >= field.data->codes.size()) return false;
+    const u8 to_code = field.data->codes[to_idx];
+    const u8 facing = step_facing(dx, dy);
+    if (!compat::ladder_accepts_facing(to_code, facing) && !compat::ladder_accepts_climb_up(to_code, facing))
+        return false;
+    i32 lx = tx + dx;
+    i32 ly = ty + dy;
+    while (lx >= 0 && ly >= 0 && static_cast<u32>(lx) < field.map.width && static_cast<u32>(ly) < field.map.height) {
+        const usize idx = static_cast<usize>(ly) * field.map.width + static_cast<usize>(lx);
+        if (idx >= field.data->codes.size()) return false;
+        if ((field.data->codes[idx] & 0xf0u) != 0xb0u) break;
+        lx += dx;
+        ly += dy;
+    }
+    const Vec2 landing{static_cast<f32>(lx) + 0.5f, static_cast<f32>(ly) + 0.5f};
+    if (!walkable(field.map, landing)) return false;
+    const Vec3 dest = ground(field, landing);
+    const f32 span = std::max(0.6f, glm::distance(player, dest));
+    field.ladder = ActiveLadder{player, dest, 0.0f, span / 3.0f, true};
+    field.facing = {static_cast<f32>(dx), 0.0f, static_cast<f32>(dy)};
+    return true;
+}
+
 f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, Vec3& player, Vec2 motion) {
     Vec2 p{player.x, player.z};
     const auto steps = static_cast<u32>(std::ceil(glm::length(motion) / 0.2f));
@@ -419,8 +501,16 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
                 }
             }
         }
-        if (can_step(field, p, {next.x, p.y})) p.x = next.x;
-        if (can_step(field, p, {p.x, next.y})) p.y = next.y;
+        if (can_step(field, p, {next.x, p.y})) {
+            p.x = next.x;
+        } else if (try_start_ladder(field, player, p, {next.x, p.y})) {
+            break;
+        }
+        if (can_step(field, p, {p.x, next.y})) {
+            p.y = next.y;
+        } else if (try_start_ladder(field, player, p, {p.x, next.y})) {
+            break;
+        }
         distance += glm::distance(from, p);
         player = ground(field, p);
         if (glm::distance(player, field.trail.breadcrumbs.front()) > 0.15f) {
@@ -728,8 +818,11 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
     field.preview = entry.largest.empty();
     const Vec2 spawn = select_arrival(field.map, data, entry.largest, destination ? destination : entry.entrance);
     const Vec2 saved{area.player_pos.x, area.player_pos.z};
+    const Opt<f32> saved_yaw = restore_position ? area.camera_yaw : std::nullopt;
+    const Opt<f32> saved_distance = restore_position ? area.camera_distance : std::nullopt;
+    const Vec3 saved_facing = restore_position ? area.facing : Vec3{0.0f, 0.0f, 1.0f};
     const Vec3 player = ground(field, restore_position && walkable(field.map, saved) ? saved : spawn);
-    area = FieldArea{data.area_id, data.width, data.height, player};
+    area = FieldArea{data.area_id, data.width, data.height, player, saved_yaw, saved_distance, saved_facing};
     field.data = &data;
     field.origin = spawn;
     field.return_to_previous = false;
@@ -740,6 +833,8 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
     field.trigger_pos.reset();
     field.trigger_scene.reset();
     field.message.clear();
+    field.ladder = {};
+    field.facing = glm::length(saved_facing) > 0.1f ? glm::normalize(saved_facing) : Vec3{0.0f, 0.0f, 1.0f};
     populate(world, field, player, roster, story, dispatch, true);
     for (const entt::entity e : roster.active) {
         world.registry().emplace_or_replace<Transform>(e, Transform{player});
@@ -756,9 +851,16 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
         if (field.terrain[i].tint == Vec4{0, 0, 0, 1}) continue;
         if (glm::distance(center(field.map, i), Vec2{player.x, player.z}) <= 7.0f) ++visible;
     }
-    field.camera.distance = CameraRig{}.distance;
-    if (visible != 0) field.camera.distance *= std::clamp(std::sqrt(static_cast<f32>(visible) / 80.0f), 0.5f, 1.0f);
-    field.camera.yaw_rad = -std::numbers::pi_v<f32> * 0.75f;
+    if (saved_distance && std::isfinite(*saved_distance)) {
+        field.camera.distance = std::clamp(*saved_distance, 4.0f, 30.0f);
+    } else {
+        field.camera.distance = CameraRig{}.distance;
+        if (visible != 0) field.camera.distance *= std::clamp(std::sqrt(static_cast<f32>(visible) / 80.0f), 0.5f, 1.0f);
+    }
+    field.camera.yaw_rad = saved_yaw && std::isfinite(*saved_yaw) ? *saved_yaw : -std::numbers::pi_v<f32> * 0.75f;
+    area.camera_yaw = field.camera.yaw_rad;
+    area.camera_distance = field.camera.distance;
+    area.facing = field.facing;
     step_camera_rig(field.camera, player, 0, 0, true, 0);
     field.encounters = EncounterZone{StrId{data.area_id}, 1.0f / 28.0f, 0, {}};
     if (!data.formations.empty()) field.encounters.formations.push_back("local"_id);
@@ -794,14 +896,38 @@ FieldEvent step_field(Exploration& field, SimWorld& world, FieldArea& area, Part
         }
     }
     if (input.pressed_mask & engine::sim::HostInputAction) use_action(field, world, roster, area.player_pos);
+    if (field.ladder.active) {
+        field.ladder.progress += dt / std::max(0.05f, field.ladder.duration);
+        const f32 t = std::min(1.0f, field.ladder.progress);
+        const Vec3 prev = area.player_pos;
+        area.player_pos = glm::mix(field.ladder.from, field.ladder.to, t);
+        if (t >= 1.0f) field.ladder.active = false;
+        field.walking = true;
+        field.stride += glm::distance(prev, area.player_pos) * 6.5f;
+        if (!roster.active.empty()) {
+            if (glm::distance(area.player_pos, field.trail.breadcrumbs.front()) > 0.15f)
+                record_leader_breadcrumb(field.trail, area.player_pos);
+            world.registry().emplace_or_replace<Transform>(roster.active.front(), Transform{area.player_pos});
+            field.trail.max_breadcrumbs = field.trail.spacing_steps * roster.active.size();
+            update_follower_chain(world, roster, field.trail);
+        }
+        area.camera_yaw = field.camera.yaw_rad;
+        area.camera_distance = field.camera.distance;
+        area.facing = field.facing;
+        step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
+        return FieldEvent::None;
+    }
     const f32 burst = std::min(field.burst_timer, dt);
     field.burst_timer -= burst;
     const Vec2 motion = burst > 0 ? field.burst * burst : axis * (3.5f * dt);
     const f32 distance = move_player(field, world, roster, area.player_pos, motion);
-    field.walking = distance > 0;
+    field.walking = distance > 0 || field.ladder.active;
     if (field.walking && field.data && !field.data->music_zones.empty())
         populate(world, field, area.player_pos, roster, story, dispatch);
     field.stride += distance * 6.5f;
+    area.camera_yaw = field.camera.yaw_rad;
+    area.camera_distance = field.camera.distance;
+    area.facing = field.facing;
     step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
     if (field.trigger_x || field.trigger_pos || field.trigger_scene) return FieldEvent::Scenario;
     if (confirm) return interact(field, world, area.player_pos, inventory, items, dispatch);
@@ -1206,7 +1332,15 @@ Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area
     if (mode == FieldView::Background) return player;
     draw_objects(field, world, camera, frame);
     if (!field.preview && mode != FieldView::Awakening) draw_party(field, world, roster, camera, frame);
-    if (mode == FieldView::Play) draw_hud(field, world, area, roster, frame, view.aspect);
+    if (mode == FieldView::Play) {
+        draw_hud(field, world, area, roster, frame, view.aspect);
+        const i64 deg = std::llround(field.camera.yaw_rad * (180.0f / std::numbers::pi_v<f32>));
+        const u64 yaw_deg = static_cast<u64>(((deg % 360) + 360) % 360);
+        const u64 elev = static_cast<u64>(std::max<i64>(0, std::llround(area.player_pos.y * 16.0f)));
+        frame.counters.emplace_back("elev", elev);
+        frame.counters.emplace_back("yaw_deg", yaw_deg);
+        if (field.ladder.active) frame.counters.emplace_back("climbing", 1u);
+    }
     return player;
 }
 

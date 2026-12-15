@@ -349,6 +349,33 @@ record_ports(
         "Area_CellIsBlocked": "Static collision for all 256 map cell codes",
     },
 )
+record_ports(
+    EXE,
+    "compat/include/bof3/compat/height.hpp",
+    "compat/height_test.cpp",
+    {
+        "Area_HeightSample": "Four-corner heightfield and per-cell height offset sampling on the half-cell lattice",
+        "Area_HeightGet": "Directional edge and corner step rise calculation across all 8 facings",
+        "Area_HeightRead": "Terrain height sampling with latched per-cell height offset",
+        "Area_HeightReadStep": "Directional step height sampling with latched per-cell height offset",
+    },
+)
+record_ports(
+    GAME,
+    "compat/include/bof3/compat/height.hpp",
+    "compat/height_test.cpp",
+    {
+        "Area_IsStepTooHighAt": "Height step threshold (> 0x40 on step flag), verified against native decomp",
+    },
+)
+record_ports(
+    GAME,
+    "src/field.cpp",
+    "tests/field_traversal.py",
+    {
+        "Party_GetWalkType": "Split-layer walkability, directional 0xB0..0xB8 ladders, 0x70 one-way ledges, and height-step blocking on retail maps",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

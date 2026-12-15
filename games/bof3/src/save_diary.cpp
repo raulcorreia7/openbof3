@@ -21,7 +21,7 @@ using foundation::base::fnv1a64;
 // The on-disk envelope checks the complete payload against accidental corruption.
 // It never loads an EnTT memory image or externally supplied entity identifiers.
 constexpr u32 kDiaryMagic = 0x52414944u; // DIAR
-constexpr u32 kDiaryVersion = 4u;
+constexpr u32 kDiaryVersion = 5u;
 
 class Writer {
 public:
@@ -50,6 +50,7 @@ private:
     bool put(f32 value) { return std::isfinite(value) && put(std::bit_cast<u32>(value)); }
     bool put(f64 value) { return std::isfinite(value) && put(std::bit_cast<u64>(value)); }
     bool put(Opt<u32> value) { return put(value.has_value()) && (!value || put(*value)); }
+    bool put(Opt<f32> value) { return put(value.has_value()) && (!value || put(*value)); }
     bool put(FormationKind value) { return put(static_cast<u8>(value)); }
     bool put(bool value) { return put(static_cast<u8>(value)); }
 
@@ -99,6 +100,13 @@ private:
     }
 
     bool get(Opt<u32>& value) {
+        bool present = false;
+        if (!get(present)) return false;
+        value.reset();
+        return !present || get(value.emplace());
+    }
+
+    bool get(Opt<f32>& value) {
         bool present = false;
         if (!get(present)) return false;
         value.reset();
@@ -182,6 +190,10 @@ bool campaign_fields(auto& io, auto& flags, auto& progress, auto& clock, auto& d
            io.list(dispatch.return_stack, point) && io.list(dispatch.gene_banners_shown, scalar) &&
            io(dispatch.inn_rests, story.chapter, story.scene, story.step, story.scenario) &&
            io.list(story.conditions, scalar);
+}
+
+bool camera_fields(auto& io, Opt<f32>& yaw, Opt<f32>& distance, Vec3& facing) {
+    return io(yaw, distance, facing.x, facing.y, facing.z);
 }
 
 bool valid_session(const SaveDiary& diary, u32 active, const std::vector<SavedMember>& members, const ShopStock& shop) {
@@ -284,6 +296,10 @@ std::vector<byte> write_diary(const Session& game) {
         !session_fields(out, active, members, game.shop, kDiaryVersion))
         return {};
     if (!campaign_fields(out, flags, game.progress, game.clock, game.dispatch, game.story)) return {};
+    Opt<f32> camera_yaw = game.area.camera_yaw;
+    Opt<f32> camera_distance = game.area.camera_distance;
+    Vec3 facing = game.area.facing;
+    if (!camera_fields(out, camera_yaw, camera_distance, facing)) return {};
     out.bytes.append_range(body);
     append_le(out.bytes, fnv1a64(ByteSpan{out.bytes}));
     return std::move(out.bytes);
@@ -321,12 +337,23 @@ bool read_diary(Session& game, ByteSpan bytes, const WorldMapGraph* map) {
         }
     }
 
+    Opt<f32> camera_yaw;
+    Opt<f32> camera_distance;
+    Vec3 facing{0.0f, 0.0f, 1.0f};
+    if (version >= 5) {
+        if (!camera_fields(in, camera_yaw, camera_distance, facing)) return false;
+        if (camera_distance && (*camera_distance < 4.0f || *camera_distance > 30.0f)) return false;
+    }
+
     auto diary = deserialize_save_diary_bytes(payload.last(in.remaining()));
     if (!diary || !valid_session(*diary, active, members, shop)) return false;
     if (map && !map->nodes.contains(diary->slice.area_id)) return false;
     if (!restore_save_diary(game.world, std::move(*diary), game.area, game.roster, game.inventory, game.notes,
                             game.genes))
         return false;
+    game.area.camera_yaw = camera_yaw;
+    game.area.camera_distance = camera_distance;
+    game.area.facing = facing;
     restore_members(game, active, members);
     game.shop = std::move(shop);
     game.flags = std::move(flags);

@@ -18,6 +18,14 @@ struct TerrainTile {
     u16 texture = 0;
 };
 
+struct ActiveLadder {
+    Vec3 from{};
+    Vec3 to{};
+    f32 progress = 0.0f;
+    f32 duration = 0.35f;
+    bool active = false;
+};
+
 struct Exploration {
     AreaDef map;
     const FieldMap* data = nullptr;
@@ -46,6 +54,7 @@ struct Exploration {
     f32 message_timer = 0.0f;
     f32 burst_timer = 0.0f;
     Vec2 burst{};
+    ActiveLadder ladder{};
     bool walking = false;
     bool preview = false;
 };
