@@ -1,6 +1,7 @@
 #include <engine/client/audio.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -151,6 +152,31 @@ TEST_CASE("audio_test: test_wav_decode_and_10s_lock_free_mix") {
     REQUIRE_MESSAGE(engine.rendered_frames() == kTotalFrames, "rendered_frames count mismatch");
     REQUIRE_MESSAGE(engine.xrun_count() == 0u, "audio xruns detected");
     REQUIRE_MESSAGE(energy > 10.0, "mixed audio output was silent");
+}
+
+TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
+    AudioEngine engine{48000, 2, 64, 512};
+    SineSynthState synth_state{};
+    AudioSynthNode synth{};
+    synth.abi_version = ENGINE_AUDIO_SYNTH_ABI_VERSION;
+    synth.struct_size = static_cast<u32>(sizeof(AudioSynthNode));
+    synth.node_id = "sdl_stream_sine";
+    synth.userdata = &synth_state;
+    synth.render_fn = &sine_synth_render;
+    REQUIRE(engine.attach_synth_node(synth));
+
+    REQUIRE_MESSAGE(engine.open_sdl_stream(), "open_sdl_stream failed under SDL_AUDIO_DRIVER=dummy");
+    CHECK(engine.is_sdl_stream_open());
+
+    // Wait briefly for the dummy SDL_AudioStream thread to pull frames through our lock-free callback.
+    for (int i = 0; i < 40 && engine.rendered_frames() == 0u; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    CHECK(engine.rendered_frames() > 0u);
+    CHECK(engine.xrun_count() == 0u);
+    engine.close_sdl_stream();
+    CHECK(!engine.is_sdl_stream_open());
 }
 
 } // namespace

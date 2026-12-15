@@ -109,6 +109,7 @@ public:
     // Optional SDL3 SDL_AudioStream output seam (safe under SDL_AUDIO_DRIVER=dummy).
     [[nodiscard]] bool open_sdl_stream();
     void close_sdl_stream() noexcept;
+    [[nodiscard]] bool is_sdl_stream_open() const noexcept { return sdl_stream_ != nullptr; }
 
     [[nodiscard]] u32 sample_rate() const noexcept { return sample_rate_; }
     [[nodiscard]] u32 channels() const noexcept { return channels_; }
@@ -148,8 +149,10 @@ private:
     std::atomic<u64> xrun_count_{0};
     std::atomic<u64> rendered_frames_{0};
     void* sdl_stream_ = nullptr;
+    bool sdl_audio_inited_ = false;
     std::vector<Voice> voices_;
     std::vector<f32> synth_scratch_;
+    std::vector<f32> sdl_callback_scratch_;
     AudioSynthNode active_synth_{};
     u32 sample_rate_ = 48000;
     u32 channels_ = 2;
