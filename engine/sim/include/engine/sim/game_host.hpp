@@ -1,19 +1,27 @@
 #pragma once
 
 // Zero-UB dynamic hot-reload and static game-module host for libengine_sim.
+// Supports:
+//   1. Strictly flat C ABI EngineServices <-> GameModuleApi (zero EnTT/STL across DLL boundary,
+//      versioned serialized state handover, flat POD event bridge, 5-tier arena/TLSF, structured logging).
+//   2. Backward-compatible EngineApi <-> GameApi for existing modules.
 
 #include <engine/core/arena.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/dynlib.hpp>
 #include <engine/core/jobs.hpp>
+#include <engine/core/log.hpp>
+#include <engine/core/memory_context.hpp>
 #include <engine/core/rng.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/event_bus.hpp>
 #include <engine/sim/game_api_abi.h>
 #include <engine/sim/world.hpp>
 
 #include <cstring>
 #include <entt/locator/locator.hpp>
 #include <entt/meta/factory.hpp>
+#include <filesystem>
 #include <type_traits>
 #include <vector>
 
@@ -28,28 +36,53 @@ public:
     GameHost(const GameHost&) = delete;
     GameHost& operator=(const GameHost&) = delete;
 
-    // Dynamic mode (ENGINE_STATIC_GAME=OFF): shadow-copies `so_path` and loads with RTLD_NOW | RTLD_LOCAL.
-    [[nodiscard]] bool load_dynamic(StrView so_path, cstr entry_symbol = "engine_game_get_api");
+    // Dynamic mode (ENGINE_STATIC_GAME=OFF): resolves cross-platform game.dll/.so/.dylib naming,
+    // shadow-copies into a private 0700 temp directory, and loads with RTLD_NOW | RTLD_LOCAL.
+    // When `entry_symbol` is null, auto-negotiates GameModuleApi first, then legacy GameApi.
+    [[nodiscard]] bool load_dynamic(StrView path_or_stem, cstr entry_symbol = nullptr);
 
-    // Executes the full Pre-Unload Quiesce Protocol, dlclose() + dl_iterate_phdr unmap check,
-    // dlopen() of new shadow copy, on_load(is_reload=true), and bulk or field-by-field schema migration.
-    [[nodiscard]] bool reload_dynamic(StrView new_so_path, cstr entry_symbol = "engine_game_get_api");
+    // Executes the full Pre-Unload Quiesce Protocol, versioned state handover capture,
+    // dlclose() + dl_iterate_phdr unmap check, shadow-copy load, ABI validation, on_load(is_reload=true),
+    // component schema migration / state restore. Rolls back to the previous module on failure.
+    [[nodiscard]] bool reload_dynamic(StrView new_path_or_stem, cstr entry_symbol = nullptr);
+
+    // Polls the loaded source shared library mtime and triggers reload_dynamic() if modified on disk.
+    [[nodiscard]] bool poll_hot_reload();
 
     // Static mode (ENGINE_STATIC_GAME=ON): binds a statically linked entry point with zero source changes in game code.
+    [[nodiscard]] bool load_static(EngineGameModuleGetApiFn get_module_fn);
     [[nodiscard]] bool load_static(EngineGameGetApiFn get_api_fn);
 
     void unload();
     void tick(f64 dt);
 
-    [[nodiscard]] bool is_loaded() const noexcept { return game_api_ != nullptr; }
+    // Engine-side typed helpers for sending/receiving flat C POD boundary events with GameModuleApi modules.
+    template <class PodT>
+        requires std::is_trivially_copyable_v<PodT>
+    bool emit_pod_event(u64 event_type_id, const PodT& value) {
+        return cb_emit_event(this, event_type_id, &value, sizeof(PodT));
+    }
+
+    template <class PodT>
+        requires std::is_trivially_copyable_v<PodT>
+    bool trigger_pod_event(u64 event_type_id, const PodT& value) {
+        return cb_trigger_event(this, event_type_id, &value, sizeof(PodT));
+    }
+
+    [[nodiscard]] bool is_loaded() const noexcept { return game_module_api_ != nullptr || game_api_ != nullptr; }
+    [[nodiscard]] bool is_module_contract() const noexcept { return game_module_api_ != nullptr; }
     [[nodiscard]] bool is_static() const noexcept { return is_static_; }
     [[nodiscard]] u64 reload_generation() const noexcept { return reload_generation_; }
+    [[nodiscard]] StrView active_game_id() const noexcept;
+    [[nodiscard]] const Str& source_path() const noexcept { return source_path_; }
     [[nodiscard]] const Str& shadow_path() const noexcept { return shadow_path_; }
     [[nodiscard]] const Str& shadow_dir() const noexcept { return shadow_dir_; }
+    [[nodiscard]] const EngineServices& engine_services() const noexcept { return services_; }
+    [[nodiscard]] const GameModuleApi* game_module_api() const noexcept { return game_module_api_; }
     [[nodiscard]] const EngineApi& engine_api() const noexcept { return api_; }
     [[nodiscard]] const GameApi* game_api() const noexcept { return game_api_; }
 
-    // Linux dl_iterate_phdr verification that a shared library path is no longer mapped in this process.
+    // Linux dl_iterate_phdr / Win32 GetModuleHandleW verification that a shared library is no longer mapped.
     [[nodiscard]] static bool is_library_mapped(StrView path_substring) noexcept;
 
 private:
@@ -68,32 +101,125 @@ private:
         std::vector<byte> raw_bytes;
     };
 
+    struct HandoverState {
+        u32 schema_version = 0;
+        std::vector<byte> bytes;
+        bool present = false;
+    };
+
+    struct PodEventSub {
+        EngineEventSubHandle handle = 0;
+        u64 type_id = 0;
+        EnginePodEventFn fn = nullptr;
+        void* user_data = nullptr;
+    };
+
+    struct ResolvedModule {
+        core::DynLib lib;
+        Str shadow;
+        Str resolved_source;
+        Str entry_symbol;
+        const GameModuleApi* module_api = nullptr;
+        const GameApi* legacy_api = nullptr;
+    };
+
     static bool cb_register_component(void* host_ptr, u64 type_id_raw, u64 storage_id_raw, const void* schema_ptr,
                                       EngineGameSnapshotFn snapshot_fn, EngineGameRestoreFn restore_fn);
     static bool cb_register_system(void* host, u8 phase, u64 system_id, EngineGameSystemFn fn, void* user_data,
                                    i32 priority);
     static void cb_track_connection(void* host, void* scoped_conn_ptr);
 
-    std::vector<SchemaBuffer> quiesce_and_snapshot(bool is_reload);
+    static void* cb_frame_alloc(void* host_ptr, usize size, usize align);
+    static void* cb_scene_alloc(void* host_ptr, usize size, usize align);
+    static void cb_scene_reset(void* host_ptr, cstr scene_name, bool decommit_excess);
+    static void* cb_tlsf_alloc(void* host_ptr, usize size, usize align);
+    static void cb_tlsf_free(void* host_ptr, void* ptr);
+    static bool cb_memory_telemetry(void* host_ptr, EngineMemoryTelemetry* out_telemetry);
+    static void cb_log_write(u8 channel, u8 level, cstr file, u32 line, cstr message);
+    static bool cb_log_should_emit(u8 channel, u8 level);
+    static bool cb_emit_event(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size);
+    static bool cb_trigger_event(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size);
+    static EngineEventSubHandle cb_subscribe_event(void* host_ptr, u64 event_type_id, EnginePodEventFn fn,
+                                                   void* user_data);
+    static void cb_unsubscribe_event(void* host_ptr, EngineEventSubHandle handle);
+    static u64 cb_frame_index(void* host_ptr);
+    static u64 cb_rng_next_u64(void* host_ptr, u64 stream_id);
+
+    void on_pod_boundary_event(const PodBoundaryEvent& ev);
+
+    [[nodiscard]] bool open_shadow_module(StrView resolved_source, cstr entry_symbol, u64 generation,
+                                          ResolvedModule& out);
+    [[nodiscard]] bool activate_loaded_module(ResolvedModule&& mod, bool is_reload,
+                                              const std::vector<SchemaBuffer>* buffers, const HandoverState* handover);
+
+    std::vector<SchemaBuffer> quiesce_and_snapshot(bool is_reload, HandoverState* out_handover = nullptr);
     bool restore_and_migrate(const std::vector<SchemaBuffer>& buffers);
     void cleanup_shadow_file() noexcept;
 
     SimWorld& world_;
+    core::RngHub* rng_ = nullptr;
     EngineApi api_{};
+    EngineServices services_{};
 
     core::DynLib dynlib_;
     Str shadow_dir_;
     Str shadow_path_;
+    Str source_path_;
+    Str active_entry_symbol_;
+    std::filesystem::file_time_type source_mtime_{};
+    bool has_source_mtime_ = false;
     u64 reload_generation_ = 0;
+    const GameModuleApi* game_module_api_ = nullptr;
     const GameApi* game_api_ = nullptr;
     bool is_static_ = false;
+
+    u64 next_pod_sub_handle_ = 1;
+    std::vector<PodEventSub> pod_event_subs_;
+    ConnectionGroup host_internal_connections_;
 
     std::vector<StrId> registered_systems_;
     ConnectionGroup game_connections_;
     std::vector<RegisteredComponent> registered_components_;
 };
 
-// --- Typed C++23 helpers for game modules ---
+// --- Flat C ABI convenience helpers for GameModuleApi modules (zero EnTT/STL across DLL boundary) ---
+
+inline void service_log(const EngineServices* services, core::LogChannel channel, core::LogLevel level, StrView message,
+                        cstr file = nullptr, u32 line = 0) noexcept {
+    if (services == nullptr || services->log_write == nullptr) return;
+    const u8 ch = static_cast<u8>(channel);
+    const u8 lvl = static_cast<u8>(level);
+    if (services->log_should_emit != nullptr && !services->log_should_emit(ch, lvl)) return;
+    core::SmallStr<512> buf{};
+    if (buf.assign(message)) {
+        services->log_write(ch, lvl, file, line, buf.c_str());
+        return;
+    }
+    try {
+        const Str heap_msg(message);
+        services->log_write(ch, lvl, file, line, heap_msg.c_str());
+    } catch (...) {
+        services->log_write(ch, lvl, file, line, "log allocation failed");
+    }
+}
+
+template <class PodT>
+    requires std::is_trivially_copyable_v<PodT>
+[[nodiscard]] inline bool service_emit_pod(const EngineServices* services, u64 event_type_id,
+                                           const PodT& payload) noexcept {
+    if (services == nullptr || services->emit_event == nullptr) return false;
+    return services->emit_event(services->host, event_type_id, &payload, sizeof(PodT));
+}
+
+template <class PodT>
+    requires std::is_trivially_copyable_v<PodT>
+[[nodiscard]] inline bool service_trigger_pod(const EngineServices* services, u64 event_type_id,
+                                              const PodT& payload) noexcept {
+    if (services == nullptr || services->trigger_event == nullptr) return false;
+    return services->trigger_event(services->host, event_type_id, &payload, sizeof(PodT));
+}
+
+// --- Legacy EngineApi helpers (retained unchanged for existing EngineApi/GameApi modules) ---
 
 void bind_meta_ctx_locator(entt::meta_ctx* ctx) noexcept;
 

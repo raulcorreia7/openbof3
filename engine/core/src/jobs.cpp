@@ -32,26 +32,8 @@ struct PinnedQueue {
     std::deque<PinnedTask*> tasks;
 };
 
-std::atomic<LogSink> g_log_sink{nullptr};
-std::atomic<u8> g_log_level{static_cast<u8>(LogLevel::Info)};
 std::atomic<TraceBeginHook> g_trace_begin{nullptr};
 std::atomic<TraceEndHook> g_trace_end{nullptr};
-
-[[nodiscard]] cstr level_name(LogLevel level) noexcept {
-    switch (level) {
-    case LogLevel::Trace:
-        return "TRACE";
-    case LogLevel::Debug:
-        return "DEBUG";
-    case LogLevel::Info:
-        return "INFO";
-    case LogLevel::Warn:
-        return "WARN";
-    case LogLevel::Error:
-        return "ERROR";
-    }
-    return "INFO";
-}
 
 } // namespace
 
@@ -340,43 +322,7 @@ void JobSystem::wait_for_pinned_task(const PinnedTask* task) {
     }
 }
 
-// --- Logging & TraceZone ---
-
-void set_log_sink(LogSink sink) noexcept {
-    g_log_sink.store(sink, std::memory_order_release);
-}
-
-void set_log_level(LogLevel min_level) noexcept {
-    g_log_level.store(static_cast<u8>(min_level), std::memory_order_release);
-}
-
-LogLevel get_log_level() noexcept {
-    return static_cast<LogLevel>(g_log_level.load(std::memory_order_acquire));
-}
-
-void log_message(LogLevel level, ZStrView category, StrView message) noexcept {
-    if (static_cast<u8>(level) < g_log_level.load(std::memory_order_acquire)) {
-        return;
-    }
-    const LogSink sink = g_log_sink.load(std::memory_order_acquire);
-    if (sink != nullptr) {
-        SmallStr<512> stack_buf{};
-        if (stack_buf.assign(message)) {
-            sink(level, category, stack_buf.zview());
-            return;
-        }
-        try {
-            std::string heap_buf(message);
-            sink(level, category, ZStrView{heap_buf});
-        } catch (...) {
-            // Fallback to stderr on heap allocation failure to honor noexcept contract.
-            std::fputs("[log] heap allocation failed\n", stderr);
-        }
-        return;
-    }
-    std::fprintf(stderr, "[%s] [%.*s] %.*s\n", level_name(level), static_cast<int>(category.size()), category.data(),
-                 static_cast<int>(message.size()), message.data());
-}
+// --- TraceZone ---
 
 void set_trace_hooks(TraceBeginHook on_begin, TraceEndHook on_end) noexcept {
     g_trace_begin.store(on_begin, std::memory_order_release);

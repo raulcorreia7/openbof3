@@ -6,7 +6,9 @@ find_path(GLM_INCLUDE_DIR glm/glm.hpp)
 add_library(engine_core SHARED
 	src/clock.cpp
 	src/strings.cpp
+	src/log.cpp
 	src/arena.cpp
+	src/memory_context.cpp
 	src/tlsf_pool.cpp
 	src/rng.cpp
 	src/jobs.cpp
@@ -14,6 +16,7 @@ add_library(engine_core SHARED
 	src/asset_store.cpp
 	src/format_adapters.cpp
 	src/crash_report.cpp
+	src/dynlib_common.cpp
 )
 add_library(engine::core ALIAS engine_core)
 target_compile_features(engine_core PUBLIC cxx_std_23)
@@ -23,7 +26,9 @@ target_sources(engine_core PUBLIC
 	FILES
 		include/engine/core/types.hpp
 		include/engine/core/strings.hpp
+		include/engine/core/log.hpp
 		include/engine/core/arena.hpp
+		include/engine/core/memory_context.hpp
 		include/engine/core/tlsf_pool.hpp
 		include/engine/core/profile.hpp
 		include/engine/core/clock.hpp
@@ -74,7 +79,7 @@ target_link_libraries(engine_core
 if(BUILD_TESTING)
 	add_executable(engine_core_tests)
 	target_link_libraries(engine_core_tests PRIVATE engine::core zip openbof3::test_main openbof3::warnings)
-	foreach(name IN ITEMS clock types_strings arena rng jobs vfs_assets format_adapters)
+	foreach(name IN ITEMS clock types_strings arena rng jobs vfs_assets format_adapters logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_core_tests engine_core_crash_report tests/crash_report_test.cpp)

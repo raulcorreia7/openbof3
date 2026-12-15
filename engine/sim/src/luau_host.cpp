@@ -1,8 +1,11 @@
+#include <engine/core/log.hpp>
+
 #include "luau_internal.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <sstream>
 
 namespace engine::sim {
@@ -228,20 +231,73 @@ void LuauHost::Impl::persist_single_mod_save(StrView mod_id, const ModRuntime& r
     world.mod_saves().set(mod_id, ByteSpan{reinterpret_cast<const byte*>(encoded.data()), encoded.size()});
 }
 
-void LuauHost::Impl::release_mod_hooks(StrView mod_id, ModRuntime& rt) {
-    for (const StrId sys_id : rt.registered_systems) {
-        (void)world.scheduler().unregister_system(sys_id);
+void LuauHost::Impl::detach_mod_hooks(StrView mod_id, const ModRuntime& rt) {
+    for (const SavedSystem& sys : rt.registered_systems) {
+        if (sys.is_replace) {
+            (void)world.scheduler().disable_system(sys.id);
+            (void)world.scheduler().replace_system(sys.id, [](entt::registry&, f64) {});
+        } else {
+            (void)world.scheduler().unregister_system(sys.id);
+        }
     }
-    rt.registered_systems.clear();
 
-    for (const auto& [pipe_id, rule_id] : rt.registered_rules) {
-        (void)world.rules().get_or_create<LuauRuleContext>(pipe_id).remove_rule(rule_id);
+    for (const SavedRule& rule : rt.registered_rules) {
+        (void)world.rules().get_or_create<LuauRuleContext>(rule.pipe_id).remove_rule(rule.rule_id);
     }
-    rt.registered_rules.clear();
 
     for (auto& [_, handlers] : event_handlers) {
         std::erase_if(handlers, [mod_id](const std::pair<Str, int>& h) { return h.first == mod_id; });
     }
+}
+
+void LuauHost::Impl::reattach_mod_hooks(StrView mod_id, const ModRuntime& rt) {
+    for (const SavedSystem& sys : rt.registered_systems) {
+        if (sys.is_replace) {
+            if (world.scheduler().replace_system(sys.id, sys.fn)) {
+                (void)world.scheduler().enable_system(sys.id);
+            }
+        } else {
+            world.scheduler().register_system(sys.phase, sys.id, sys.fn, sys.priority);
+        }
+    }
+
+    for (const SavedRule& rule : rt.registered_rules) {
+        world.rules()
+            .get_or_create<LuauRuleContext>(rule.pipe_id)
+            .add_rule(rule.rule_id, rule.stage, rule.priority, rule.fn);
+    }
+
+    const Str mod_key(mod_id);
+    for (const auto& [event_id, fn_ref] : rt.registered_events) {
+        event_handlers[event_id].emplace_back(mod_key, fn_ref);
+    }
+}
+
+void LuauHost::Impl::unref_mod_runtime(ModRuntime& rt) {
+    if (L != nullptr) {
+        for (const int ref : rt.lua_fn_refs) {
+            if (ref != LUA_NOREF) {
+                lua_unref(L, ref);
+            }
+        }
+        if (rt.env_ref != LUA_NOREF) {
+            lua_unref(L, rt.env_ref);
+        }
+    }
+    rt.env_ref = LUA_NOREF;
+    rt.lua_fn_refs.clear();
+    rt.registered_systems.clear();
+    rt.registered_rules.clear();
+    rt.registered_events.clear();
+    rt.options.clear();
+    rt.option_callbacks.clear();
+}
+
+void LuauHost::Impl::release_mod_hooks(StrView mod_id, ModRuntime& rt) {
+    detach_mod_hooks(mod_id, rt);
+    rt.registered_systems.clear();
+    rt.registered_rules.clear();
+    rt.registered_events.clear();
 
     for (const int ref : rt.lua_fn_refs) {
         if (ref != LUA_NOREF && L != nullptr) {
@@ -268,7 +324,7 @@ int LuauHost::Impl::get_or_create_mod_env(StrView mod_id) {
     return rt.env_ref;
 }
 
-Expected<void, LuauError> LuauHost::Impl::compile_and_run(StrView mod_id, StrView chunk_name, StrView source) {
+Expected<void, LuauError> LuauHost::Impl::compile_and_load_chunk(StrView chunk_name, StrView source) {
     if (L == nullptr) {
         return std::unexpected(LuauError{"Luau VM not initialized"});
     }
@@ -293,7 +349,10 @@ Expected<void, LuauError> LuauHost::Impl::compile_and_run(StrView mod_id, StrVie
         lua_pop(L, 1);
         return std::unexpected(std::move(out));
     }
+    return {};
+}
 
+Expected<void, LuauError> LuauHost::Impl::run_loaded_chunk(StrView mod_id) {
     const int env_ref = get_or_create_mod_env(mod_id);
     lua_getref(L, env_ref);
     lua_setfenv(L, -2);
@@ -315,6 +374,13 @@ Expected<void, LuauError> LuauHost::Impl::compile_and_run(StrView mod_id, StrVie
         return std::unexpected(std::move(out));
     }
     return {};
+}
+
+Expected<void, LuauError> LuauHost::Impl::compile_and_run(StrView mod_id, StrView chunk_name, StrView source) {
+    if (auto loaded = compile_and_load_chunk(chunk_name, source); !loaded) {
+        return loaded;
+    }
+    return run_loaded_chunk(mod_id);
 }
 
 int LuauHost::Impl::call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults) {
@@ -378,6 +444,7 @@ Expected<void, LuauError> LuauHost::run_stage2_control(Span<const ModScriptSet> 
             if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/control.luau", mod.control_luau); !r) {
                 return r;
             }
+            impl_->mods[mod.mod_id].last_good_source = mod.control_luau;
         }
     }
     persist_mod_saves();
@@ -385,22 +452,92 @@ Expected<void, LuauError> LuauHost::run_stage2_control(Span<const ModScriptSet> 
 }
 
 Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_control_source) {
-    if (auto syntax = validate_luau_syntax(new_control_source); !syntax) return syntax;
     const Str key(mod_id);
+    const u64 current_gen = reload_generation(mod_id);
+
+    // 1. Validate syntax BEFORE touching any live hooks, saves, or EnTT state.
+    if (auto syntax = validate_luau_syntax(new_control_source); !syntax) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::HotReload,
+                           Str("Luau reload syntax error in ") + key + ": " + syntax.error().message);
+        impl_->world.event_bus().trigger<ScriptReloadedEvent>(
+            ScriptReloadedEvent{key, current_gen, false, syntax.error().message});
+        return syntax;
+    }
+
+    // 2. Compile & load bytecode onto the Lua stack BEFORE detaching live hooks.
+    if (auto loaded = impl_->compile_and_load_chunk(key + "/control.luau", new_control_source); !loaded) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::HotReload,
+                           Str("Luau reload compile error in ") + key + ": " + loaded.error().message);
+        impl_->world.event_bus().trigger<ScriptReloadedEvent>(
+            ScriptReloadedEvent{key, current_gen, false, loaded.error().message});
+        return loaded;
+    }
+
+    // 3. Snapshot live ModRuntime + persisted save blob for transactional rollback.
     auto& rt = impl_->mods[key];
     impl_->persist_single_mod_save(mod_id, rt);
-    impl_->release_mod_hooks(mod_id, rt);
 
-    if (rt.env_ref != LUA_NOREF && impl_->L != nullptr) {
-        lua_unref(impl_->L, rt.env_ref);
-        rt.env_ref = LUA_NOREF;
+    bool had_world_save = false;
+    std::vector<byte> prev_world_save;
+    if (auto blob = impl_->world.mod_saves().get(mod_id)) {
+        had_world_save = true;
+        prev_world_save.assign(blob->begin(), blob->end());
     }
 
-    auto res = impl_->compile_and_run(mod_id, key + "/control.luau", new_control_source);
+    Impl::ModRuntime backup = std::move(rt);
+    impl_->detach_mod_hooks(mod_id, backup);
+
+    rt = Impl::ModRuntime{};
+    rt.save_kv = backup.save_kv;
+    rt.reload_generation = backup.reload_generation;
+    rt.last_good_source = backup.last_good_source;
+
+    // 4. Execute pre-loaded replacement chunk in a fresh isolated environment.
+    auto res = impl_->run_loaded_chunk(mod_id);
     if (res) {
+        impl_->unref_mod_runtime(backup);
+        rt.last_good_source = Str(new_control_source);
+        ++rt.reload_generation;
         impl_->persist_single_mod_save(mod_id, rt);
+        ENGINE_LOG_CH_INFO(core::LogChannel::HotReload, Str("reloaded Luau script: ") + key);
+        impl_->world.event_bus().trigger<ScriptReloadedEvent>(ScriptReloadedEvent{key, rt.reload_generation, true, {}});
+        return {};
     }
+
+    // 5. Runtime error / quota exceeded: roll back completely to backup environment, hooks, rules, and saves.
+    impl_->detach_mod_hooks(mod_id, rt);
+    impl_->unref_mod_runtime(rt);
+    rt = std::move(backup);
+
+    if (had_world_save) {
+        impl_->world.mod_saves().set(mod_id, ByteSpan{prev_world_save.data(), prev_world_save.size()});
+    } else {
+        impl_->world.mod_saves().blobs.erase(key);
+    }
+    impl_->reattach_mod_hooks(mod_id, rt);
+
+    ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload,
+                        Str("Luau reload runtime error in ") + key + " (rolled back): " + res.error().message);
+    impl_->world.event_bus().trigger<ScriptReloadedEvent>(
+        ScriptReloadedEvent{key, rt.reload_generation, false, res.error().message});
     return res;
+}
+
+Expected<void, LuauError> LuauHost::reload_mod_from_file(StrView mod_id, StrView file_path) {
+    const Str path_str(file_path);
+    std::ifstream in(path_str, std::ios::binary);
+    if (!in) {
+        return std::unexpected(LuauError{Str("failed to open script file: ") + path_str});
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return reload_mod(mod_id, ss.str());
+}
+
+u64 LuauHost::reload_generation(StrView mod_id) const noexcept {
+    const auto it = impl_->mods.find(Str(mod_id));
+    if (it == impl_->mods.end()) return 0u;
+    return it->second.reload_generation;
 }
 
 std::vector<LuauOption> LuauHost::options(StrView mod_id) const {

@@ -1,7 +1,9 @@
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
+#include <engine/core/arena.hpp>
 #include <engine/core/crash_report.hpp>
 #include <engine/core/dynlib.hpp>
+#include <engine/core/log.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -107,8 +109,9 @@ Options parse_options(int argc, char** argv) {
             opts.log_file = argv[i];
         } else if (arg == "--log-level") {
             const StrView lvl(argv[i]);
-            if (lvl != "error" && lvl != "warn" && lvl != "info" && lvl != "debug" && lvl != "trace")
-                throw std::invalid_argument("invalid --log-level (expected error|warn|info|debug|trace)");
+            if (!engine::core::parse_log_level(lvl) && !lvl.contains('=') && !lvl.contains(',') && !lvl.contains(';'))
+                throw std::invalid_argument(
+                    "invalid --log-level (expected error|warn|info|debug|trace or channel=level)");
             opts.log_level = lvl;
         } else if (arg == "--size") {
             std::istringstream dims{argv[i]};
@@ -257,12 +260,15 @@ public:
                 cmd.input = {};
             }
             bridge.input = media.playing_movie() ? InputSnapshot{} : cmd.input;
+            world.begin_frame(dt);
             if (retro) {
                 retro->tick(bridge);
             } else {
                 host.tick(dt);
                 media.update(bridge.frame, dt, bridge.width, bridge.height);
             }
+            world.end_frame();
+            engine::core::global_frame_arena().swap(false);
             cmd.input.pressed_mask = 0;
             // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
             if (bridge.request_quit) break;
@@ -375,10 +381,13 @@ int main(int argc, char** argv) try {
         }
         return 0;
     }
+    if (!engine::core::apply_log_filter(options.log_level)) {
+        throw std::invalid_argument("invalid --log-level filter specification: " + options.log_level);
+    }
     if (!options.log_file.empty()) {
-        std::ofstream log(options.log_file, std::ios::app);
-        if (log)
-            log << "[info] starting " << prog << " disc=" << options.disc << " level=" << options.log_level << '\n';
+        (void)engine::core::set_log_file(options.log_file);
+        ENGINE_LOG_CH_INFO(engine::core::LogChannel::Engine,
+                           "starting " + prog + " disc=" + options.disc + " level=" + options.log_level);
     }
     Client client(options);
     client.open();
@@ -386,8 +395,10 @@ int main(int argc, char** argv) try {
         client.run();
     } catch (const std::runtime_error& error) {
         client.report(error.what());
+        engine::core::close_log_file();
         throw;
     }
+    engine::core::close_log_file();
     return 0;
 } catch (const std::exception& error) {
     std::cerr << "openbof: " << error.what() << '\n';

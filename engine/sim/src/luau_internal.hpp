@@ -25,12 +25,31 @@ struct LuauHost::Impl {
     // Active mod_id during chunk execution / callbacks
     Str current_mod_id;
 
-    // Per-mod isolated environment registry refs and tracked C++ hooks for clean hot-reload
+    struct SavedSystem {
+        SimPhase phase = SimPhase::Sim;
+        StrId id{};
+        i32 priority = 0;
+        SystemFn fn;
+        bool is_replace = false;
+    };
+
+    struct SavedRule {
+        StrId pipe_id{};
+        StrId rule_id{};
+        RuleStage stage = RuleStage::Resolve;
+        i32 priority = 0;
+        RulePipeline<LuauRuleContext>::RuleFn fn;
+    };
+
+    // Per-mod isolated environment registry refs and tracked C++ hooks for clean transactional hot-reload
     struct ModRuntime {
         int env_ref = LUA_NOREF;
+        u64 reload_generation = 0;
+        Str last_good_source;
         ankerl::unordered_dense::map<Str, Str> save_kv;
-        std::vector<StrId> registered_systems;
-        std::vector<std::pair<StrId, StrId>> registered_rules; // (pipeline_id, rule_id)
+        std::vector<SavedSystem> registered_systems;
+        std::vector<SavedRule> registered_rules;
+        std::vector<std::pair<StrId, int>> registered_events;
         std::vector<int> lua_fn_refs;
         // Validation may longjmp through a Luau C function. Keep owned strings off its stack.
         LuauOption pending_option;
@@ -47,14 +66,19 @@ struct LuauHost::Impl {
     ~Impl();
 
     int get_or_create_mod_env(StrView mod_id);
+    Expected<void, LuauError> compile_and_load_chunk(StrView chunk_name, StrView source);
+    Expected<void, LuauError> run_loaded_chunk(StrView mod_id);
     Expected<void, LuauError> compile_and_run(StrView mod_id, StrView chunk_name, StrView source);
     void load_mod_save_from_world(StrView mod_id, ModRuntime& rt);
     void persist_single_mod_save(StrView mod_id, const ModRuntime& rt);
+    void detach_mod_hooks(StrView mod_id, const ModRuntime& rt);
+    void reattach_mod_hooks(StrView mod_id, const ModRuntime& rt);
+    void unref_mod_runtime(ModRuntime& rt);
     void release_mod_hooks(StrView mod_id, ModRuntime& rt);
     int call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults);
 };
 
-// Registers ecs, data, events, rules, systems, saves libraries on L.
+// Registers ecs, data, events, rules, systems, ui, saves, and log libraries on L.
 void register_luau_ecs_bridge(lua_State* L, LuauHost::Impl* host);
 
 } // namespace engine::sim

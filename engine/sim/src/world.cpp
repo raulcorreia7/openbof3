@@ -24,6 +24,21 @@ void SimWorld::tick(f64 dt) {
     scheduler_.tick(registry_, dt, &events_);
 }
 
+void SimWorld::begin_frame(f64 dt, bool decommit_excess) {
+    memory_.begin_frame(decommit_excess);
+    event_bus_.trigger<FrameBeginEvent>(FrameBeginEvent{memory_.frame_arena().frame_index(), dt});
+}
+
+void SimWorld::end_frame() {
+    event_bus_.trigger<FrameEndEvent>(
+        FrameEndEvent{memory_.frame_arena().frame_index(), memory_.frame_arena().current().used()});
+}
+
+void SimWorld::reset_scene(StrView scene_name, bool decommit_excess) {
+    memory_.reset_scene(decommit_excess);
+    event_bus_.trigger<SceneResetEvent>(SceneResetEvent{Str(scene_name), memory_.scene_generation(), decommit_excess});
+}
+
 void SimWorld::on_entity_destroyed(entt::registry&, entt::entity entity) {
     relations_.on_entity_destroyed(entity);
     dynamic_storage_.on_entity_destroyed(entity);
