@@ -2,8 +2,8 @@
 
 // Deterministic multi-stream PRNG suite:
 //   - SplitMix64          : seeding & stream-derivation mixer
-//   - Xoshiro256PlusPlus  : fast general-purpose 64-bit PRNG with 2^128 jump()
-//   - Pcg64Dxsm           : 128-bit LCG with DXSM output permutation
+//   - Xoshiro256PlusPlus  : Blackman & Vigna 64-bit PRNG with O(1) 2^128 jump(),
+//                           domain-separated split_stream(), and 256-bit state serialization
 //   - Philox4x32_10       : counter-based parallel deterministic PRNG
 //   - ChaCha8             : 8-round ChaCha stream PRNG with save/restore state
 //   - RngHub              : named deterministic stream isolator derived from a master seed
@@ -38,6 +38,8 @@ private:
 class Xoshiro256PlusPlus {
 public:
     using State = std::array<u64, 4>;
+    static constexpr usize kStateBytes = 32;
+    using SerializedState = std::array<byte, kStateBytes>;
 
     explicit Xoshiro256PlusPlus(u64 seed = 0) noexcept;
     explicit Xoshiro256PlusPlus(State state) noexcept;
@@ -48,43 +50,26 @@ public:
     [[nodiscard]] f32 next_f32() noexcept;
     [[nodiscard]] u64 range(u64 min_inclusive, u64 max_inclusive) noexcept;
 
-    // Advances state by 2^128 steps for non-overlapping parallel substreams.
+    // O(1) jump: advances state by 2^128 steps for non-overlapping parallel substreams.
     void jump() noexcept;
-    // Advances state by 2^192 steps.
+    // O(1) long jump: advances state by 2^192 steps.
     void long_jump() noexcept;
 
+    // O(1) domain-separated substream derived from this 256-bit state and `domain_id`
+    // without mutating the parent stream.
+    [[nodiscard]] Xoshiro256PlusPlus split_stream(u64 domain_id) const noexcept;
+    [[nodiscard]] Xoshiro256PlusPlus split_stream(StrId domain_id) const noexcept;
+
     [[nodiscard]] State state() const noexcept { return s_; }
-    void set_state(State state) noexcept { s_ = state; }
+    void set_state(State state) noexcept;
+
+    // Canonical little-endian 256-bit (32-byte) state serialization for snapshots & replays.
+    [[nodiscard]] SerializedState serialize_state() const noexcept;
+    [[nodiscard]] bool deserialize_state(ByteSpan bytes) noexcept;
+    [[nodiscard]] static Opt<Xoshiro256PlusPlus> from_bytes(ByteSpan bytes) noexcept;
 
 private:
     State s_{};
-};
-
-class Pcg64Dxsm {
-public:
-    struct State {
-        u64 state_hi = 0;
-        u64 state_lo = 0;
-        u64 inc_hi = 0;
-        u64 inc_lo = 0;
-
-        constexpr auto operator<=>(const State&) const noexcept = default;
-    };
-
-    explicit Pcg64Dxsm(u64 seed = 0, u64 stream = 0xDA3E39CB94B95BDBULL) noexcept;
-    explicit Pcg64Dxsm(State state) noexcept;
-
-    [[nodiscard]] u64 next_u64() noexcept;
-    [[nodiscard]] u32 next_u32() noexcept;
-    [[nodiscard]] f64 next_f64() noexcept;
-    [[nodiscard]] f32 next_f32() noexcept;
-
-    [[nodiscard]] State state() const noexcept { return state_; }
-    void set_state(State state) noexcept { state_ = state; }
-
-private:
-    void step() noexcept;
-    State state_{};
 };
 
 class Philox4x32_10 {
@@ -169,6 +154,8 @@ public:
     [[nodiscard]] Xoshiro256PlusPlus& fx_cosmetic() { return stream(kStreamFxCosmetic); }
 
     [[nodiscard]] Xoshiro256PlusPlus& stream(StrId id);
+    [[nodiscard]] Xoshiro256PlusPlus split_stream(u64 domain_id) const noexcept;
+    [[nodiscard]] Xoshiro256PlusPlus split_stream(StrId domain_id) const noexcept;
     [[nodiscard]] static u64 derive_stream_seed(u64 master_seed, StrId id) noexcept;
 
 private:

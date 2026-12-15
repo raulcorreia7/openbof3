@@ -26,6 +26,7 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #endif
 
+// NOLINTBEGIN(bugprone-reserved-identifier)
 #ifndef __clang_analyzer__
 #define WUFFS_IMPLEMENTATION
 #endif
@@ -36,8 +37,29 @@
 #define WUFFS_CONFIG__MODULE__CRC32
 #define WUFFS_CONFIG__MODULE__DEFLATE
 #define WUFFS_CONFIG__MODULE__ZLIB
+#define WUFFS_CONFIG__MODULE__LZW
+#define WUFFS_CONFIG__MODULE__VP8
 #define WUFFS_CONFIG__MODULE__PNG
-#include <wuffs-v0.4.c>
+#define WUFFS_CONFIG__MODULE__JPEG
+#define WUFFS_CONFIG__MODULE__BMP
+#define WUFFS_CONFIG__MODULE__GIF
+#define WUFFS_CONFIG__MODULE__TARGA
+#define WUFFS_CONFIG__MODULE__WEBP
+#define WUFFS_CONFIG__MODULE__QOI
+#include <wuffs-v0.4.c> // NOLINT(bugprone-suspicious-include)
+// NOLINTEND(bugprone-reserved-identifier)
+
+#ifndef __clang_analyzer__
+#define STB_IMAGE_IMPLEMENTATION
+#endif
+#define STBI_NO_STDIO
+#define STBI_NO_PNG
+#define STBI_NO_JPEG
+#define STBI_NO_BMP
+#define STBI_NO_GIF
+#define STBI_NO_TGA
+#define STBI_MAX_DIMENSIONS 16384
+#include <stb_image.h>
 
 #ifndef __clang_analyzer__
 #define CGLTF_IMPLEMENTATION
@@ -459,81 +481,236 @@ private:
     bool video_ended_ = false;
 };
 
-constexpr u32 kMaxPngDimension = 16384u;
-constexpr u64 kMaxPngPixels = u64{64} * 1024u * 1024u; // 64M pixels (256 MiB RGBA8 max)
-
-[[nodiscard]] constexpr bool png_dimensions_allowed(u64 w, u64 h) noexcept {
-    if (w == 0u || h == 0u || w > kMaxPngDimension || h > kMaxPngDimension) return false;
-    return w <= (kMaxPngPixels / h);
-}
-
+constexpr u32 kMaxImageDimension = 16384u;
+constexpr u64 kMaxImagePixels = u64{64} * 1024u * 1024u; // 64M pixels (256 MiB RGBA8 max)
+constexpr u64 kMaxWuffsWorkbufBytes = u64{64} * 1024u * 1024u;
 constexpr usize kMaxRetainedWuffsWorkbufBytes = usize{4} * 1024u * 1024u;
 
-Expected<std::shared_ptr<DecodedImage>, AssetError> decode_png_wuffs(ByteSpan raw) {
-    struct ThreadWuffsScratch {
-        std::unique_ptr<wuffs_png__decoder> dec;
-        std::vector<uint8_t> workbuf;
-    };
+[[nodiscard]] constexpr bool image_dimensions_allowed(u64 w, u64 h) noexcept {
+    if (w == 0u || h == 0u || w > kMaxImageDimension || h > kMaxImageDimension) return false;
+    return w <= (kMaxImagePixels / h);
+}
+
+[[nodiscard]] bool has_png_signature(ByteSpan raw) noexcept {
+    static constexpr u8 kPngSig[8] = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+    return raw.size() >= sizeof(kPngSig) && std::memcmp(raw.data(), kPngSig, sizeof(kPngSig)) == 0;
+}
+
+struct WuffsFreeDeleter {
+    void operator()(void* p) const noexcept {
+        // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,hicpp-no-malloc)
+        std::free(p);
+    }
+};
+
+template <class T> using WuffsUniquePtr = std::unique_ptr<T, WuffsFreeDeleter>;
+
+struct ThreadWuffsScratch {
+    WuffsUniquePtr<wuffs_png__decoder> png;
+    WuffsUniquePtr<wuffs_jpeg__decoder> jpeg;
+    WuffsUniquePtr<wuffs_bmp__decoder> bmp;
+    WuffsUniquePtr<wuffs_gif__decoder> gif;
+    WuffsUniquePtr<wuffs_targa__decoder> tga;
+    WuffsUniquePtr<wuffs_webp__decoder> webp;
+    WuffsUniquePtr<wuffs_qoi__decoder> qoi;
+    std::vector<uint8_t> workbuf;
+};
+
+struct WorkbufCapGuard {
+    std::vector<uint8_t>& buf;
+    ~WorkbufCapGuard() {
+        if (buf.capacity() > kMaxRetainedWuffsWorkbufBytes) {
+            std::vector<uint8_t>{}.swap(buf);
+        }
+    }
+};
+
+wuffs_base__image_decoder* init_wuffs_decoder_for_fourcc(ThreadWuffsScratch& tls, i32 fourcc,
+                                                         bool& recognized_by_wuffs) {
+    wuffs_base__status status = wuffs_base__make_status(nullptr);
+    switch (fourcc) {
+    case WUFFS_BASE__FOURCC__PNG:
+        recognized_by_wuffs = true;
+        if (!tls.png) tls.png.reset(wuffs_png__decoder__alloc());
+        if (!tls.png) return nullptr;
+        status = wuffs_png__decoder__initialize(tls.png.get(), sizeof__wuffs_png__decoder(), WUFFS_VERSION, 0);
+        return wuffs_base__status__is_ok(&status)
+                   ? wuffs_png__decoder__upcast_as__wuffs_base__image_decoder(tls.png.get())
+                   : nullptr;
+    case WUFFS_BASE__FOURCC__JPEG:
+        recognized_by_wuffs = true;
+        if (!tls.jpeg) tls.jpeg.reset(wuffs_jpeg__decoder__alloc());
+        if (!tls.jpeg) return nullptr;
+        status = wuffs_jpeg__decoder__initialize(tls.jpeg.get(), sizeof__wuffs_jpeg__decoder(), WUFFS_VERSION, 0);
+        return wuffs_base__status__is_ok(&status)
+                   ? wuffs_jpeg__decoder__upcast_as__wuffs_base__image_decoder(tls.jpeg.get())
+                   : nullptr;
+    case WUFFS_BASE__FOURCC__BMP:
+        recognized_by_wuffs = true;
+        if (!tls.bmp) tls.bmp.reset(wuffs_bmp__decoder__alloc());
+        if (!tls.bmp) return nullptr;
+        status = wuffs_bmp__decoder__initialize(tls.bmp.get(), sizeof__wuffs_bmp__decoder(), WUFFS_VERSION, 0);
+        return wuffs_base__status__is_ok(&status)
+                   ? wuffs_bmp__decoder__upcast_as__wuffs_base__image_decoder(tls.bmp.get())
+                   : nullptr;
+    case WUFFS_BASE__FOURCC__GIF:
+        recognized_by_wuffs = true;
+        if (!tls.gif) tls.gif.reset(wuffs_gif__decoder__alloc());
+        if (!tls.gif) return nullptr;
+        status = wuffs_gif__decoder__initialize(tls.gif.get(), sizeof__wuffs_gif__decoder(), WUFFS_VERSION, 0);
+        return wuffs_base__status__is_ok(&status)
+                   ? wuffs_gif__decoder__upcast_as__wuffs_base__image_decoder(tls.gif.get())
+                   : nullptr;
+    case WUFFS_BASE__FOURCC__TGA:
+        recognized_by_wuffs = true;
+        if (!tls.tga) tls.tga.reset(wuffs_targa__decoder__alloc());
+        if (!tls.tga) return nullptr;
+        status = wuffs_targa__decoder__initialize(tls.tga.get(), sizeof__wuffs_targa__decoder(), WUFFS_VERSION, 0);
+        return wuffs_base__status__is_ok(&status)
+                   ? wuffs_targa__decoder__upcast_as__wuffs_base__image_decoder(tls.tga.get())
+                   : nullptr;
+    case WUFFS_BASE__FOURCC__WEBP:
+        recognized_by_wuffs = true;
+        if (!tls.webp) tls.webp.reset(wuffs_webp__decoder__alloc());
+        if (!tls.webp) return nullptr;
+        status = wuffs_webp__decoder__initialize(tls.webp.get(), sizeof__wuffs_webp__decoder(), WUFFS_VERSION, 0);
+        return wuffs_base__status__is_ok(&status)
+                   ? wuffs_webp__decoder__upcast_as__wuffs_base__image_decoder(tls.webp.get())
+                   : nullptr;
+    case WUFFS_BASE__FOURCC__QOI:
+        recognized_by_wuffs = true;
+        if (!tls.qoi) tls.qoi.reset(wuffs_qoi__decoder__alloc());
+        if (!tls.qoi) return nullptr;
+        status = wuffs_qoi__decoder__initialize(tls.qoi.get(), sizeof__wuffs_qoi__decoder(), WUFFS_VERSION, 0);
+        return wuffs_base__status__is_ok(&status)
+                   ? wuffs_qoi__decoder__upcast_as__wuffs_base__image_decoder(tls.qoi.get())
+                   : nullptr;
+    default:
+        recognized_by_wuffs = false;
+        return nullptr;
+    }
+}
+
+Expected<std::shared_ptr<DecodedImage>, AssetError> decode_image_wuffs(ByteSpan raw, bool& recognized_by_wuffs) {
+    recognized_by_wuffs = false;
+    auto* raw_ptr = const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(raw.data()));
+    const i32 fourcc = wuffs_base__magic_number_guess_fourcc(wuffs_base__make_slice_u8(raw_ptr, raw.size()), true);
+
     thread_local ThreadWuffsScratch tls{};
-    if (!tls.dec) tls.dec = std::make_unique<wuffs_png__decoder>();
+    wuffs_base__image_decoder* dec = init_wuffs_decoder_for_fourcc(tls, fourcc, recognized_by_wuffs);
+    if (dec == nullptr) return std::unexpected(AssetError::DecodeFailed);
 
-    wuffs_base__status status = wuffs_png__decoder__initialize(tls.dec.get(), sizeof(*tls.dec), WUFFS_VERSION, 0);
-    if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
-
-    wuffs_base__io_buffer src = wuffs_base__ptr_u8__reader(
-        const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(raw.data())), raw.size(), true);
+    wuffs_base__io_buffer src = wuffs_base__ptr_u8__reader(raw_ptr, raw.size(), true);
     wuffs_base__image_config imgcfg{};
-    status = wuffs_png__decoder__decode_image_config(tls.dec.get(), &imgcfg, &src);
+    wuffs_base__status status = wuffs_base__image_decoder__decode_image_config(dec, &imgcfg, &src);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     const u32 w = wuffs_base__pixel_config__width(&imgcfg.pixcfg);
     const u32 h = wuffs_base__pixel_config__height(&imgcfg.pixcfg);
-    if (!png_dimensions_allowed(w, h)) return std::unexpected(AssetError::DecodeFailed);
+    if (!image_dimensions_allowed(w, h)) return std::unexpected(AssetError::DecodeFailed);
 
-    wuffs_base__pixel_config__set(&imgcfg.pixcfg, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL,
+    wuffs_base__pixel_config dst_pixcfg{};
+    wuffs_base__pixel_config__set(&dst_pixcfg, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL,
                                   WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, w, h);
 
-    const u64 workbuf_len = wuffs_png__decoder__workbuf_len(tls.dec.get()).max_incl;
-    if (workbuf_len > u64{64} * 1024 * 1024) return std::unexpected(AssetError::DecodeFailed);
-    tls.workbuf.resize(static_cast<usize>(workbuf_len));
+    const wuffs_base__range_ii_u64 wb_range = wuffs_base__image_decoder__workbuf_len(dec);
+    if (wuffs_base__range_ii_u64__is_empty(&wb_range) || wb_range.max_incl > kMaxWuffsWorkbufBytes) {
+        return std::unexpected(AssetError::DecodeFailed);
+    }
+    WorkbufCapGuard cap_guard{tls.workbuf};
+    tls.workbuf.resize(static_cast<usize>(wb_range.max_incl));
 
     auto img = std::make_shared<DecodedImage>();
     img->width = w;
     img->height = h;
     img->channels = 4;
-    img->rgba8.resize(static_cast<usize>(w) * static_cast<usize>(h) * 4u);
+    img->rgba8.assign(static_cast<usize>(w) * static_cast<usize>(h) * 4u, byte{0});
 
     wuffs_base__pixel_buffer pixbuf{};
     status = wuffs_base__pixel_buffer__set_from_slice(
-        &pixbuf, &imgcfg.pixcfg,
+        &pixbuf, &dst_pixcfg,
         wuffs_base__make_slice_u8(reinterpret_cast<uint8_t*>(img->rgba8.data()), img->rgba8.size()));
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     wuffs_base__frame_config frame_cfg{};
-    status = wuffs_png__decoder__decode_frame_config(tls.dec.get(), &frame_cfg, &src);
+    status = wuffs_base__image_decoder__decode_frame_config(dec, &frame_cfg, &src);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
-    status =
-        wuffs_png__decoder__decode_frame(tls.dec.get(), &pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
-                                         wuffs_base__make_slice_u8(tls.workbuf.data(), tls.workbuf.size()), nullptr);
-    if (tls.workbuf.capacity() > kMaxRetainedWuffsWorkbufBytes) {
-        std::vector<uint8_t>{}.swap(tls.workbuf);
-    }
+    status = wuffs_base__image_decoder__decode_frame(dec, &pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
+                                                     wuffs_base__make_slice_u8(tls.workbuf.data(), tls.workbuf.size()),
+                                                     nullptr);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     return img;
 }
 
-Expected<AssetPayload, AssetError> decode_png(ByteSpan raw) {
+Expected<std::shared_ptr<DecodedImage>, AssetError> decode_image_stb_fallback(ByteSpan raw) {
+    // Strictly guarded fallback for exotic formats Wuffs does not handle (e.g., PNM/PPM/PGM, PSD, HDR, PIC):
+    // enforce INT_MAX length and stbi_info_from_memory dimension/pixel caps BEFORE stbi_load_from_memory.
+    if (raw.size() > static_cast<usize>(std::numeric_limits<int>::max())) {
+        return std::unexpected(AssetError::DecodeFailed);
+    }
+    const auto* raw_bytes = reinterpret_cast<const stbi_uc*>(raw.data());
+    const auto raw_len = static_cast<int>(raw.size());
+
+    int info_w = 0;
+    int info_h = 0;
+    int info_comp = 0;
+    if (stbi_info_from_memory(raw_bytes, raw_len, &info_w, &info_h, &info_comp) == 0 || info_w <= 0 || info_h <= 0 ||
+        !image_dimensions_allowed(static_cast<u64>(info_w), static_cast<u64>(info_h))) {
+        return std::unexpected(AssetError::DecodeFailed);
+    }
+
+    int w = 0;
+    int h = 0;
+    int comp = 0;
+    stbi_uc* pixels = stbi_load_from_memory(raw_bytes, raw_len, &w, &h, &comp, 4);
+    if (pixels == nullptr || w <= 0 || h <= 0 || !image_dimensions_allowed(static_cast<u64>(w), static_cast<u64>(h))) {
+        if (pixels != nullptr) stbi_image_free(pixels);
+        return std::unexpected(AssetError::DecodeFailed);
+    }
+
+    auto img = std::make_shared<DecodedImage>();
+    img->width = static_cast<u32>(w);
+    img->height = static_cast<u32>(h);
+    img->channels = 4;
+    const usize byte_count = static_cast<usize>(w) * static_cast<usize>(h) * 4u;
+    img->rgba8.resize(byte_count);
+    std::memcpy(img->rgba8.data(), pixels, byte_count);
+    stbi_image_free(pixels);
+    return img;
+}
+
+Expected<std::shared_ptr<DecodedImage>, AssetError> decode_image_rgba8(ByteSpan raw) {
     if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
-    auto wuffs_img = decode_png_wuffs(raw);
-    if (!wuffs_img.has_value()) {
-        return std::unexpected(wuffs_img.error());
+
+    bool recognized_by_wuffs = false;
+    auto wuffs_img = decode_image_wuffs(raw, recognized_by_wuffs);
+    if (wuffs_img.has_value()) {
+        return wuffs_img;
+    }
+    // Never fall through to stb_image when Wuffs recognized the format (PNG/JPEG/BMP/GIF/TGA/WebP/QOI)
+    // and rejected an oversized, corrupt, or malicious image.
+    if (recognized_by_wuffs || has_png_signature(raw)) {
+        return std::unexpected(AssetError::DecodeFailed);
+    }
+
+    return decode_image_stb_fallback(raw);
+}
+
+Expected<AssetPayload, AssetError> decode_image_payload(StrId fmt, ByteSpan raw) {
+    auto img = decode_image_rgba8(raw);
+    if (!img.has_value()) {
+        return std::unexpected(img.error());
     }
     AssetPayload out{};
-    out.format = kFormatPng;
-    out.custom = std::move(*wuffs_img);
+    out.format = fmt;
+    out.custom = std::move(*img);
     return out;
+}
+
+Expected<AssetPayload, AssetError> decode_png(ByteSpan raw) {
+    return decode_image_payload(kFormatPng, raw);
 }
 
 Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw) {
@@ -703,6 +880,14 @@ Expected<std::unique_ptr<IMovieSource>, AssetError> open_webm_impl(std::vector<b
 
 template <class Target> void register_standard_adapters_impl(Target& target) {
     target.register_adapter(kFormatPng, &decode_png);
+    target.register_adapter(kFormatJpeg, [](ByteSpan raw) { return decode_image_payload(kFormatJpeg, raw); });
+    target.register_adapter(kFormatJpg, [](ByteSpan raw) { return decode_image_payload(kFormatJpg, raw); });
+    target.register_adapter(kFormatBmp, [](ByteSpan raw) { return decode_image_payload(kFormatBmp, raw); });
+    target.register_adapter(kFormatGif, [](ByteSpan raw) { return decode_image_payload(kFormatGif, raw); });
+    target.register_adapter(kFormatTga, [](ByteSpan raw) { return decode_image_payload(kFormatTga, raw); });
+    target.register_adapter(kFormatWebp, [](ByteSpan raw) { return decode_image_payload(kFormatWebp, raw); });
+    target.register_adapter(kFormatQoi, [](ByteSpan raw) { return decode_image_payload(kFormatQoi, raw); });
+    target.register_adapter(kFormatImage, [](ByteSpan raw) { return decode_image_payload(kFormatImage, raw); });
     target.register_adapter(kFormatKtx2, &decode_ktx2);
     target.register_adapter(kFormatGltf, &decode_gltf);
     target.register_adapter(kFormatWebm, &decode_webm_container);

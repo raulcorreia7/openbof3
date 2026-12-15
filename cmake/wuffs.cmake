@@ -1,4 +1,4 @@
-# Google Wuffs v0.4 (Apache-2.0 OR MIT), pinned offline-first for memory-safe PNG decoding.
+# Google Wuffs v0.4 (Apache-2.0 OR MIT), pinned offline-first for memory-safe image decoding (PNG/JPEG/BMP/GIF/TGA/WebP/QOI).
 set(WUFFS_SOURCE_DIR "" CACHE PATH "Offline local override directory for wuffs-v0.4.c")
 
 if(NOT TARGET wuffs::wuffs)
