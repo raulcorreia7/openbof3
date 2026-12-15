@@ -1,3 +1,4 @@
+#include <bof3/compat/cell.hpp>
 #include <bof3/legacy/retail_tables.hpp>
 #include <bof3/legacy/script_lowerer.hpp>
 #include <content/retail/area.hpp>
@@ -225,8 +226,7 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
     area.grid.reserve(layout.tiles.size());
     area.colors.reserve(layout.tiles.size());
     for (const auto& tile : layout.tiles) {
-        // Only ordinary ground is freely traversable. Preserve special movement codes for the game.
-        area.tiles.push_back(tile.code == 0 ? 0u : 1u);
+        area.tiles.push_back(bof3::compat::cell_is_blocked(tile.code) ? 1u : 0u);
         area.codes.push_back(tile.code);
         area.grid.push_back(tile.grid);
         area.corners.push_back(tile.corners);

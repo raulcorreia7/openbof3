@@ -42,6 +42,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     usize cells = 0;
     usize traversable = 0;
     usize ground = 0;
+    usize ordinary = 0;
     usize units = 0;
     usize formations = 0;
     usize scripted = 0;
@@ -91,6 +92,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         }
         const auto open = std::ranges::count(area.tiles, 0);
         if (open > 0) ++traversable;
+        ordinary += static_cast<usize>(std::ranges::count(area.codes, 0));
         ground += static_cast<usize>(open);
     }
 
@@ -119,7 +121,12 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(cells == 26219u);
     CHECK(formations == 544u);
     CHECK(scripted == 55u);
-    CHECK(ground == 275084u);
+    CHECK(ordinary == 275084u);
+    CHECK(ground == 282435u);
+    const auto& hazards = areas.at(103);
+    REQUIRE(hazards.tiles.size() == hazards.codes.size());
+    CHECK(std::ranges::count(hazards.codes, 0x81) == 215);
+    CHECK(std::ranges::count(hazards.tiles, 0) == 2133);
     CHECK(traversable == 191u);
     CHECK(units == 448u);
 

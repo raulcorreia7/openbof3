@@ -37,6 +37,7 @@ target_link_libraries(bof3_legacy
 		engine::core
 		bof3::slice
 	PRIVATE
+		bof3::compat
 		openbof3::sdk_content_retail
 		openbof3::sdk_content_localization
 		openbof3::warnings

@@ -1,3 +1,4 @@
+#include <bof3/compat/cell.hpp>
 #include <bof3/compat/mine.hpp>
 
 #include <array>
@@ -5,7 +6,25 @@
 #include <limits>
 #include <string_view>
 
+#ifdef BOF3_NATIVE_MINE
+extern "C" std::uint8_t Area_CellIsBlocked(std::uint16_t x, std::uint16_t y);
+#endif
+
 namespace {
+
+bool check_cells() {
+    constexpr std::string_view classes = ".XXXXX....XX...X";
+    for (unsigned value = 0; value < 256; ++value) {
+        const auto code = static_cast<std::uint8_t>(value);
+        const auto blocked = bof3::compat::cell_is_blocked(code);
+        if (blocked != (classes[value / 16] == 'X')) return false;
+#ifdef BOF3_NATIVE_MINE
+        if (blocked != (Area_CellIsBlocked(code, 0) != 0)) return false;
+#endif
+    }
+    return true;
+}
+
 using namespace bof3::compat;
 
 constexpr float unit = 1.f / 65536.f;
@@ -40,6 +59,10 @@ bool check_shop_prices();
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "shop") return check_shop_prices() ? 0 : 1;
+    if (!check_cells()) {
+        std::fputs("Area cell class mismatch\n", stderr);
+        return 1;
+    }
     if (!check(2, 0, 43, 1, {7, false, false}) || !check(2, 0, 43, 0, {}) || !check(2, 0, 44, 1, {})) return 1;
     if (!check(24, 0, 20, 1, {6, true, true}) || !check(24, 0, 20, 3, {}) || !check(24, 2, 20, 1, {})) return 1;
     for (float x : {-1.f, 20.f - unit, 21.f, 32768.f, std::numeric_limits<float>::quiet_NaN()}) {

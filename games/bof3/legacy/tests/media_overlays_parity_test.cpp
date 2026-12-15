@@ -42,7 +42,8 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
     const auto path = opening_movie(disc);
     REQUIRE(path == "logo/capcom30.str");
     REQUIRE(disc.find_file(path).value().lba == 186252u);
-    u32 limit = 0, skip = 0;
+    u32 limit = 0;
+    u32 skip = 0;
     engine_opening_policy(&limit, &skip);
     CHECK(limit == 220);
     CHECK(skip == engine::sim::HostInputMenu);

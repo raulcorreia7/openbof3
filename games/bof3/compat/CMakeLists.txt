@@ -50,6 +50,22 @@ endif()
 if(BUILD_TESTING)
     add_executable(bof3_compat_test mine_test.cpp shop_test.cpp)
     if(BOF3_COMPAT_DECOMP_DIR)
+        read_match(cell_blocked engine/area/collision/area_cell_blocked.c "u8 Area_CellIsBlocked")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_COMPAT_DECOMP_DIR}"
+                cat-file blob "${revision}:include/area/area.h"
+            OUTPUT_VARIABLE area_header COMMAND_ERROR_IS_FATAL ANY
+        )
+        string(FIND "${area_header}" "#define AREA_CELL_TYPE_MASK" first)
+        string(FIND "${area_header}" "} AreaCellType;" last)
+        if(first EQUAL -1 OR last LESS first)
+            message(FATAL_ERROR "Missing area cell classes")
+        endif()
+        string(LENGTH "} AreaCellType;" end_length)
+        math(EXPR length "${last} - ${first} + ${end_length}")
+        string(SUBSTRING "${area_header}" ${first} ${length} cell_classes)
+        configure_file(cell.c.in cell.c @ONLY)
+        target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/cell.c")
         read_match(apply_percent overlays/menu/shop/00/shop.c "s32 Shop_ApplyPercent")
         read_match(get_sell_price overlays/menu/shop/00/shop.c "u32 Shop_GetSellPrice")
         configure_file(shop.c.in shop.c @ONLY)

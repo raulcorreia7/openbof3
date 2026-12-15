@@ -79,17 +79,26 @@ Vec3 ground(const Exploration& field, Vec2 p) {
     return {p.x, std::lerp(low, high, fraction.y), p.y};
 }
 
-// Prefer the largest connected region. The visual center of an area is often an inaccessible void.
-std::vector<Vec2> reachable_cells(const AreaDef& map) {
-    std::vector<u8> visited = map.walkmesh_cells;
+struct FieldEntry {
     std::vector<Vec2> largest;
+    Opt<Vec2> entrance;
+};
+
+// Prefer the largest connected region. The visual center of an area is often an inaccessible void.
+FieldEntry reachable_cells(const AreaDef& map, const FieldMap& data) {
+    FieldEntry entry;
+    const auto entrance = std::ranges::find(data.placements, PlacementKind::Entrance, &Placement::kind);
+    if (entrance != data.placements.end()) entry.entrance = entrance->position;
+    std::vector<u8> visited = map.walkmesh_cells;
     std::vector<Vec2> cells;
     for (usize i = 0; i < visited.size(); ++i) {
         if (visited[i] != 0u) continue;
         cells.clear();
+        bool only_thresholds = true;
         const auto enqueue = [&](usize j) {
             if (visited[j] != 0u) return;
             visited[j] = 1u;
+            if (j >= data.codes.size() || (data.codes[j] & 0xf0u) != 0xc0u) only_thresholds = false;
             cells.push_back(center(map, j));
         };
         enqueue(i);
@@ -103,9 +112,16 @@ std::vector<Vec2> reachable_cells(const AreaDef& map) {
             if (j >= map.width) enqueue(j - map.width);
             if (j + map.width < visited.size()) enqueue(j + map.width);
         }
-        if (cells.size() > largest.size()) cells.swap(largest);
+        // The map picker skips disconnected exit pads (AREA137). A small
+        // region with a path off the threshold (AREA103) is a valid entry.
+        if (only_thresholds) {
+            if (entry.entrance && std::ranges::contains(cells, glm::floor(*entry.entrance) + Vec2{.5f}))
+                entry.entrance.reset();
+            continue;
+        }
+        if (cells.size() > entry.largest.size()) cells.swap(entry.largest);
     }
-    return largest;
+    return entry;
 }
 
 Vec2 arrival(const AreaDef& map, Span<const Vec2> cells, Span<const u32> colors) {
@@ -518,10 +534,6 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
 
 Vec2 select_arrival(const AreaDef& map, const FieldMap& data, Span<const Vec2> cells, Opt<Vec2> requested) {
     if (cells.empty()) return center(map, static_cast<usize>(map.height / 2) * map.width + map.width / 2);
-    if (!requested) {
-        const auto entrance = std::ranges::find(data.placements, PlacementKind::Entrance, &Placement::kind);
-        if (entrance != data.placements.end()) requested = entrance->position;
-    }
     if (!requested || !in_bounds(map, *requested)) return arrival(map, cells, data.colors);
     if (walkable(map, *requested)) return *requested;
 
@@ -560,9 +572,9 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
         const u32 color = i < data.colors.size() ? data.colors[i] : fallback;
         tile.tint = Vec4{color & 255u, (color >> 8u) & 255u, (color >> 16u) & 255u, 255u} / 255.0f;
     }
-    const auto cells = reachable_cells(field.map);
-    field.preview = cells.empty();
-    const Vec2 spawn = select_arrival(field.map, data, cells, destination);
+    const auto entry = reachable_cells(field.map, data);
+    field.preview = entry.largest.empty();
+    const Vec2 spawn = select_arrival(field.map, data, entry.largest, destination ? destination : entry.entrance);
     const Vec2 saved{area.player_pos.x, area.player_pos.z};
     const Vec3 player = ground(field, restore_position && walkable(field.map, saved) ? saved : spawn);
     area = FieldArea{data.area_id, data.width, data.height, player};

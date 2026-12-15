@@ -46,8 +46,11 @@ def escape(step):
     step("confirm")
     advance(step, mode="Field", scene=0)
 
-    step("up+right", 34)
-    miner = step("down+right", 260, mode="Dialogue", scene=6)
+    # The room entrance is the passable threshold at (4, 24). Clear its
+    # north wall before turning toward the miners.
+    step("down+right", 26)
+    step("up+right", 43)
+    miner = step("down+right", 280, mode="Dialogue", scene=6)
     # The attempted step into column 20 triggers the fight without moving.
     assert 19.9 < float(miner["x"]) < 20, miner
     breath(step, 6, 25, "miner-engineer")

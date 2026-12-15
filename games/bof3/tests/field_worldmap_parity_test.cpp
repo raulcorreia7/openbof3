@@ -317,6 +317,35 @@ TEST_CASE("field exploration keeps interactions, collision and camera-relative c
     CHECK(step(0, HostInputConfirm, 0) == FieldEvent::Warp);
 }
 
+TEST_CASE("World map entry avoids isolated thresholds and preserves explicit warp and save targets") {
+    SimWorld world;
+    register_field_pipelines(world);
+    FieldArea area;
+    Exploration field;
+    PartyRoster roster;
+    FieldMap grid;
+    grid.area_id = "threshold";
+    grid.width = grid.height = 10;
+    grid.tiles.assign(100, 0);
+    grid.codes.assign(100, 0);
+    for (usize index = 10; index < 20; ++index) grid.tiles[index] = 1;
+    std::fill_n(grid.codes.begin(), 10, 0xc0);
+    grid.placements = {{PlacementKind::Entrance, {3.5f, 0.5f}}};
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(area.player_pos.z >= 2.0f);
+    REQUIRE(enter_field(field, world, area, roster, grid, false, Vec2{3.5f, .5f}));
+    CHECK(area.player_pos == Vec3(3.5f, 0, .5f));
+    REQUIRE(enter_field(field, world, area, roster, grid, true));
+    CHECK(area.player_pos == Vec3(3.5f, 0, .5f));
+    grid.codes[4] = 0;
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(area.player_pos == Vec3(3.5f, 0, .5f));
+    grid.codes[4] = 0xc0;
+    grid.tiles[13] = 0;
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(area.player_pos == Vec3(3.5f, 0, .5f));
+}
+
 TEST_CASE("decoded placements select arrivals, individual chest flags, dialogue and warp destinations") {
     SimWorld world;
     register_field_pipelines(world);

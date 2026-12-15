@@ -484,7 +484,8 @@ def sweep_areas(step, output: Path):
         else:
             previews.add(name)
         if name == "area103":
-            # The chest at (9, 10) grants an item only once, including across diary reloads.
+            # Walk off the threshold. The chest at (9, 10) grants one Life Shard even across reloads.
+            step("down+left", 24, mode="Field", area=name)
             step("down", 23, mode="Field", area=name)
             step("confirm", mode="Field", banner="Found_1_Life_Shard")
             step("save")

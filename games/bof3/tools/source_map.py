@@ -237,6 +237,15 @@ record_ports(
     },
 )
 
+record_ports(
+    GAME,
+    "compat/include/bof3/compat/cell.hpp",
+    "compat/mine_test.cpp",
+    {
+        "Area_CellIsBlocked": "Static collision for all 256 map cell codes",
+    },
+)
+
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);
 CREATE TABLE images(image TEXT PRIMARY KEY, sha1 TEXT);
