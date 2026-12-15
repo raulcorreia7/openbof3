@@ -466,6 +466,31 @@ record_ports(
         "EMI_ReadToc": "EMI archive TOC parsing, 887-file disc inventory, 171 scan-only consumer mapping, and negative error handling",
     },
 )
+record_ports(
+    EXE,
+    "compat/include/bof3/compat/input.hpp",
+    "compat/input_test.cpp",
+    {
+        "INPUT_GetRepeatedButtons": "Edge fire, 12-frame hold delay, 3-frame repeat cadence, chord overlap and release, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/etc/start/08",
+    "src/name_entry.cpp",
+    "tests/boot_title_controls.py",
+    {
+        "Menu_NameEntryPick": "Directional repeat navigation, character editing, cancellation revert, commit and diary persistence",
+    },
+)
+record_ports(
+    "emi/etc/start/08",
+    "src/menu.cpp",
+    "tests/boot_title_controls.py",
+    {
+        "Menu_ConfigChooseHeader": "Settings edit, horizontal repeat adjustment, cancel revert and commit across title screens",
+        "Menu_LoadGameScanCards": "Title Load Diary missing-save rejection and fresh-process diary resume",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

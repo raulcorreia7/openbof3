@@ -589,8 +589,19 @@ void Adventure::tick(f32 dt) {
     game.clock.step(dt);
     message_time -= dt;
     u32 keys = host.input.pressed_mask;
-    if (repeat.step_action(InputAction::Up, (host.input.held_mask & HostInputUp) != 0)) keys |= HostInputUp;
-    if (repeat.step_action(InputAction::Down, (host.input.held_mask & HostInputDown) != 0)) keys |= HostInputDown;
+    if (page == Page::Field) {
+        repeat.held_ticks.clear();
+    } else {
+        const auto repeat_dir = [&](InputAction action, u32 bit) {
+            const bool held = (host.input.held_mask & bit) != 0;
+            if ((host.input.pressed_mask & bit) != 0) repeat.held_ticks[static_cast<u8>(action)] = 0u;
+            if (repeat.step_action(action, held)) keys |= bit;
+        };
+        repeat_dir(InputAction::Up, HostInputUp);
+        repeat_dir(InputAction::Down, HostInputDown);
+        repeat_dir(InputAction::Left, HostInputLeft);
+        repeat_dir(InputAction::Right, HostInputRight);
+    }
     update(keys, dt);
     sound.tick(host, game, combat, page, keys);
     game.world.tick(dt);

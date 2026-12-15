@@ -1,3 +1,4 @@
+#include <bof3/compat/input.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
 #include <engine/client/ui.hpp>
 #include <openbof3/sdk/pack.hpp>
@@ -388,4 +389,31 @@ TEST_CASE("actor handlers enter resolved scene steps without guessing branch out
     scenario.update(HostInputConfirm);
     CHECK_FALSE(scenario.active());
     CHECK(story.step == 1);
+}
+
+TEST_CASE("priority_07: retail input repeat cadence matches INPUT_GetRepeatedButtons oracle") {
+    bof3::InputRepeatState native{};
+    native.initial_delay_ticks = bof3::compat::InputRepeatOracle::kInitialDelay;
+    native.repeat_interval_ticks = bof3::compat::InputRepeatOracle::kRepeatInterval;
+    bof3::compat::InputRepeatOracle oracle{};
+
+    bool prev = false;
+    u32 native_fires = 0u;
+    u32 oracle_fires = 0u;
+    // 30 frames held, 4 frames released, 20 frames held again -> exact tick-by-tick parity.
+    for (int t = 0; t < 54; ++t) {
+        const bool held = (t < 30) || (t >= 34);
+        const bool edge = held && !prev;
+        prev = held;
+        const bool n_fire = native.step_action(bof3::InputAction::Right, held);
+        const bool o_fire =
+            oracle.step(held ? bof3::compat::kPadLright : 0u, edge ? bof3::compat::kPadLright : 0u) != 0u;
+        CHECK(n_fire == o_fire);
+        if (n_fire) ++native_fires;
+        if (o_fire) ++oracle_fires;
+    }
+    // First hold (30 frames): 0, 12, 15, 18, 21, 24, 27 => 7 fires.
+    // Second hold (20 frames): 0, 12, 15, 18 => 4 fires. Total = 11.
+    CHECK(native_fires == 11u);
+    CHECK(oracle_fires == 11u);
 }

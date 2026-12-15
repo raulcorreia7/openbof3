@@ -114,6 +114,7 @@ void Adventure::render() {
         break;
     case Page::Title:
         f.active_mode = "Title";
+        f.counters.emplace_back("cursor", title_cursor);
         if (!content.art.empty()) {
             draw_title_menu(host, title_cursor, locale.get("title.start"));
             break;
@@ -144,6 +145,7 @@ void Adventure::render() {
         break;
     case Page::Menu: {
         f.active_mode = "Menu";
+        f.counters.emplace_back("cursor", menu_cursor);
         panel(host, game.grid == &gym ? "Developer Test Area" : "Party menu", scale);
         label(f, .655f, .12f, .034f * scale, std::format("{} Zenny", game.inventory.zenny), green);
         if (!content.art.empty() && !is_whelp(game)) {
@@ -231,6 +233,7 @@ void Adventure::render() {
         f.active_mode = config ? "Settings" : "Cheats";
         panel(host, f.active_mode, scale);
         const auto& menu = config ? settings : cheats;
+        f.counters.emplace_back("cursor", menu.cursor);
         f.menu_editing = menu.is_editing();
         for (usize i = 0; i < menu.rows.size(); ++i) {
             const auto& row = menu.rows[i];
