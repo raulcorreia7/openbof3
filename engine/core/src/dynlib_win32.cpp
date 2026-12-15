@@ -1,7 +1,7 @@
 #include <engine/core/dynlib.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
-#  define WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
 #endif
 #include <atomic>
 #include <filesystem>

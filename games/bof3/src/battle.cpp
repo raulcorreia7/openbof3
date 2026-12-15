@@ -22,8 +22,6 @@ using engine::sim::BlendMode;
 using engine::sim::RenderFrameOutput;
 using std::to_string;
 
-constexpr auto actions = std::to_array<StrView>(
-    {"Attack", "Ability", "Examine", "Pilfer", "Dragon Genes", "Item", "Defend", "Escape", "Equip"});
 constexpr StrId venom = "bmagic011"_id;
 constexpr u32 kAbilityWeretiger = 64u;
 constexpr u32 kAbilityRevert = 217u;
@@ -1976,10 +1974,7 @@ constexpr Vec4 jade{.43f, .91f, .8f, 1};
 constexpr Vec4 crimson{.94f, .26f, .26f, 1};
 constexpr Vec4 hp_green{.30f, .88f, .46f, 1};
 constexpr Vec4 hp_amber{.96f, .76f, .24f, 1};
-constexpr Vec4 ap_cyan{.34f, .76f, .98f, 1};
 constexpr Vec4 royal_sel{.22f, .44f, .76f, .46f};
-constexpr Vec4 active_card_tint{.20f, .46f, .78f, .32f};
-constexpr Vec4 ally_card_tint{.62f, .52f, .18f, .34f};
 
 f32 fit_battle_text(f32 desired, f32 aspect, f32 width_budget, usize chars) {
     const f32 limit = aspect * width_budget / (0.68f * static_cast<f32>(std::max<usize>(1u, chars)));
@@ -2096,48 +2091,14 @@ usize Combat::draw_side(RenderFrameOutput& frame, Span<const BattleUnit> side, u
             draw_sprite(frame, *sprite, {x, y}, height, aspect, !unit.is_party, 7);
             ++drawn;
         }
-        if (unit.id == focus) {
+        if (!unit.is_party && unit.id == focus) {
             draw_cursor_art(frame, menu_art_, aspect, x - .03f / aspect, y - height - .045f, .034f, 8);
         }
     }
     return drawn;
 }
 
-void Combat::draw_vfx(RenderFrameOutput& frame, f32 aspect) const {
-    for (const auto& vfx : active_vfx_) {
-        const f32 p = std::clamp(vfx.timer / std::max(0.05f, vfx.duration), 0.0f, 1.0f);
-        const f32 fade = (1.0f - p) * vfx.color.a;
-        Vec4 core = vfx.color;
-        core.a = fade;
-        const Vec2 delta = vfx.target_pos - vfx.caster_pos;
-        const f32 len = std::max(0.001f, std::hypot(delta.x, delta.y));
-        const Vec2 perp{-delta.y / len * 0.018f * (1.0f - 0.5f * p), delta.x / len * 0.018f * (1.0f - 0.5f * p)};
-        const Vec2 tip = vfx.caster_pos + delta * std::min(1.0f, p * 2.2f);
-        frame.triangles.push_back(
-            {vfx.caster_pos + perp, vfx.caster_pos - perp, tip, core, 9u, 0u, {}, {}, {}, vfx.blend});
-
-        const Vec2 center = vfx.targets_all ? Vec2{vfx.target_pos.x < 0.5f ? 0.25f : 0.75f, 0.48f} : vfx.target_pos;
-        const f32 spread = vfx.targets_all ? 0.16f : 0.075f;
-        for (u32 ring = 0; ring < vfx.ring_count; ++ring) {
-            const f32 r = spread * (0.28f + p * 0.95f) * (1.0f + 0.22f * static_cast<f32>(ring));
-            const f32 rx = r / std::max(0.5f, aspect);
-            Vec4 ring_col = core;
-            ring_col.a = fade * (0.78f - 0.16f * static_cast<f32>(ring));
-            const Vec2 n{center.x, center.y - r};
-            const Vec2 s{center.x, center.y + r};
-            const Vec2 e{center.x + rx, center.y};
-            const Vec2 w{center.x - rx, center.y};
-            frame.triangles.push_back({n, e, center, ring_col, 9u, 0u, {}, {}, {}, vfx.blend});
-            frame.triangles.push_back({e, s, center, ring_col, 9u, 0u, {}, {}, {}, vfx.blend});
-            frame.triangles.push_back({s, w, center, ring_col, 9u, 0u, {}, {}, {}, vfx.blend});
-            frame.triangles.push_back({w, n, center, ring_col, 9u, 0u, {}, {}, {}, vfx.blend});
-        }
-        Vec4 glow = core;
-        glow.a = fade * 0.35f;
-        frame.quads.push_back({center.x - spread / aspect, center.y - spread * 0.6f, (spread * 2.0f) / aspect,
-                               spread * 1.2f, glow, 0.0f, 9u, vfx.blend});
-    }
-}
+void Combat::draw_vfx([[maybe_unused]] RenderFrameOutput& frame, [[maybe_unused]] f32 aspect) const {}
 
 void Combat::draw_status_badges(RenderFrameOutput& frame, const BattleUnit& unit, f32 x, f32 y, f32 scale) {
     struct Badge {
@@ -2169,105 +2130,138 @@ void Combat::draw_status_badges(RenderFrameOutput& frame, const BattleUnit& unit
 }
 
 void Combat::draw_commands(RenderFrameOutput& frame, const BattleUnit& actor, f32 scale, f32 aspect) const {
-    // Floating top-left target nameplate and HP gauge window.
-    const auto& target = battle_.combatants[target_];
-    draw_window_art(frame, menu_art_, aspect, 0.018f, 0.022f, 0.305f, 0.115f, 10u, false);
-    label(frame, 0.030f, 0.030f, fit_battle_text(0.032f * scale, aspect, 0.280f, target.name.size()), target.name,
-          ivory);
-    label(frame, 0.030f, 0.070f, 0.024f * scale, to_string(target.hp) + " / " + to_string(target.max_hp) + " HP", gold);
-    const f32 target_ratio = target.max_hp > 0
-                                 ? std::clamp(static_cast<f32>(target.hp) / static_cast<f32>(target.max_hp), 0.0f, 1.0f)
-                                 : 0.0f;
-    draw_gauge(frame, 0.030f, 0.106f, 0.280f, 0.015f, target_ratio, battle_hp_color(target_ratio), 14u);
-    draw_status_badges(frame, target, 0.018f, 0.145f, scale);
+    const auto c = make_psx_canvas(aspect);
 
-    // Floating bottom-left two-column battle command window with retail icons and pointing-hand cursor.
-    draw_window_art(frame, menu_art_, aspect, 0.015f, 0.685f, 0.445f, 0.290f, 10u, false);
-    const usize cursor = gene_cursor_.value_or(
-        skill_cursor_.value_or(item_cursor_.value_or(equip_cursor_.value_or(static_cast<usize>(action_)))));
-    usize count = kPrimaryActionCount;
-    if (gene_cursor_) count = available_genes_.size() + 1;
-    if (skill_cursor_) count = actor.known_skills.size();
-    if (item_cursor_) count = battle_items_.size();
-    if (equip_cursor_) count = battle_gear_.size();
-    const usize page = kPrimaryActionCount;
-    const usize first = cursor / page * page;
-    const f32 cur_h = 0.032f * scale;
-    const f32 cursor_adv = (2.0f * cur_h) / aspect + 0.005f;
-    for (usize i = first; i < std::min(first + page, count); ++i) {
-        const f32 col_x = (i - first < 4) ? 0.028f : 0.244f;
-        const f32 col_w = 0.204f;
-        const f32 y = 0.700f + static_cast<f32>(i % 4) * 0.066f;
-        const f32 row_h = 0.056f;
-        if (i == cursor) {
-            rect(frame, col_x, y, col_w, row_h, royal_sel, 12u);
-            draw_cursor_art(frame, menu_art_, aspect, col_x + 0.002f, y + (row_h - cur_h) * 0.5f, cur_h, 16u);
-        }
-        Str title;
-        if (gene_cursor_) {
-            title = i == available_genes_.size() ? "Fuse" : gene_titles_[i];
-            if (std::ranges::contains(selected_genes_, i)) title.insert(0, "+ ");
-        } else if (skill_cursor_) {
-            if (const auto* skill = ability(actor.known_skills[i])) {
-                u32 cost = skill->cost;
-                if (actor.is_party && actor.id >= 1u && actor.id - 1u < party_ap_rings_.size()) {
-                    const auto [spirit, shaman] = party_ap_rings_[actor.id - 1u];
-                    cost = ability_ap_cost(skill->cost, spirit, shaman);
-                }
-                title = skill->name + "  " + to_string(cost) + " AP";
-            }
-        } else if (item_cursor_) {
-            title = battle_item_labels_[i];
-        } else if (equip_cursor_) {
-            title = battle_gear_labels_[i];
-        } else if (i == static_cast<usize>(Action::Ability) && training_) {
-            const auto& spell = ability_for(training_spells_, actor);
-            title = StrId{spell.id} == venom ? "Venom" : "Flare";
-            title += "   " + to_string(spell.ap_cost) + " AP";
-        } else {
-            title = actions[i];
-        }
-        f32 left = col_x + cursor_adv;
-        if (!menu_art_.empty() && !gene_cursor_ && !skill_cursor_ && !item_cursor_ && !equip_cursor_) {
-            constexpr auto icons = std::to_array<u32>({0, 1, 3, 1, 1, 2, 4, 6});
-            const f32 icon_h = 0.038f * scale;
-            draw_command(frame, menu_art_, aspect, icons[i], i == cursor, left, y + (row_h - icon_h) * 0.5f, icon_h);
-            left += 0.044f * scale / aspect;
-        }
-        const f32 text_budget = std::max(0.05f, col_x + col_w - 0.006f - left);
-        const f32 text_h = fit_battle_text(0.027f * scale, aspect, text_budget, title.size());
-        label(frame, left, y + (row_h - text_h) * 0.44f, text_h, title, i == cursor ? gold : ivory);
+    // Top-left stacked enemy nameplates (Battle_DrawEnemyPanel) without leaking raw enemy HP totals.
+    const auto enemies = Span<const BattleUnit>{battle_.combatants}.subspan(party_size_);
+    usize enemy_row = 0u;
+    for (usize i = 0; i < enemies.size(); ++i) {
+        const auto& foe = enemies[i];
+        if (!foe.alive()) continue;
+        const f32 y = 40.0f + static_cast<f32>(enemy_row) * 24.0f;
+        const bool targeted = party_size_ + i == target_;
+        draw_battle_panel(frame, menu_art_, aspect, c.x(22.0f), c.y(y), c.w(74.0f), c.h(18.0f), 10u, targeted);
+        label(frame, c.x(26.0f), c.y(y + 1.0f), fit_battle_text(c.h(8.0f), aspect, c.w(66.0f), foe.name.size()),
+              foe.name, ivory);
+        rect(frame, c.x(28.0f), c.y(y + 11.0f), c.w(50.0f), c.h(5.0f), {0.06f, 0.08f, 0.14f, 0.90f}, 14u);
+        label(frame, c.x(51.0f), c.y(y + 10.0f), c.h(7.0f), "?", ivory);
+        draw_status_badges(frame, foe, c.x(98.0f), c.y(y + 2.0f), scale);
+        ++enemy_row;
     }
 
-    // Bottom-right floating party status cards with retail portraits and HP/AP gauges.
+    // Center 5-icon diamond command wheel (Battle_DrawPanels) or translucent sub-menu picker.
+    const bool sub_open =
+        gene_cursor_.has_value() || skill_cursor_.has_value() || item_cursor_.has_value() || equip_cursor_.has_value();
+    if (!sub_open) {
+        struct WheelSlot {
+            Action action;
+            f32 px;
+            f32 py;
+            u32 icon;
+        };
+        constexpr auto kWheelSlots = std::to_array<WheelSlot>({
+            {Action::Attack, 152.0f, 104.0f, 0u},
+            {Action::Ability, 152.0f, 88.0f, 1u},
+            {Action::Herb, 152.0f, 120.0f, 2u},
+            {Action::Examine, 136.0f, 104.0f, 3u},
+            {Action::Defend, 168.0f, 104.0f, 4u},
+        });
+        if (!menu_art_.empty()) {
+            for (const auto& slot : kWheelSlots) {
+                if (slot.action == action_) continue;
+                draw_command(frame, menu_art_, aspect, slot.icon, false, c.x(slot.px), c.y(slot.py), c.h(16.0f));
+            }
+            bool drawn_selected = false;
+            for (const auto& slot : kWheelSlots) {
+                if (slot.action != action_) continue;
+                draw_command(frame, menu_art_, aspect, slot.icon, true, c.x(slot.px - 4.0f), c.y(slot.py - 4.0f),
+                             c.h(24.0f));
+                drawn_selected = true;
+                break;
+            }
+            if (!drawn_selected) {
+                u32 icon = 1u;
+                f32 px = 168.0f;
+                if (action_ == Action::Pilfer || action_ == Action::Dragon) {
+                    icon = 1u;
+                    px = 136.0f;
+                } else if (action_ == Action::Escape) {
+                    icon = 6u;
+                    px = 168.0f;
+                } else if (action_ == Action::Equip) {
+                    icon = 2u;
+                    px = 168.0f;
+                }
+                draw_command(frame, menu_art_, aspect, icon, true, c.x(px - 4.0f), c.y(88.0f - 4.0f), c.h(24.0f));
+            }
+        }
+        constexpr auto kShortLabels =
+            std::to_array<StrView>({"Atk", "Abi", "Exm", "Plf", "Drg", "Itm", "Def", "Esc", "Eqp"});
+        const usize act_idx = std::min(static_cast<usize>(action_), kShortLabels.size() - 1u);
+        draw_battle_panel(frame, menu_art_, aspect, c.x(114.0f), c.y(124.0f), c.w(40.0f), c.h(16.0f), 10u, false);
+        label(frame, c.x(120.0f), c.y(127.0f), c.h(10.0f), kShortLabels[act_idx], ivory);
+    } else {
+        draw_window_art(frame, menu_art_, aspect, c.x(44.0f), c.y(124.0f), c.w(232.0f), c.h(68.0f), 10u, false);
+        const usize cursor =
+            gene_cursor_.value_or(skill_cursor_.value_or(item_cursor_.value_or(equip_cursor_.value_or(0u))));
+        usize count = 0u;
+        if (gene_cursor_)
+            count = available_genes_.size() + 1u;
+        else if (skill_cursor_)
+            count = actor.known_skills.size();
+        else if (item_cursor_)
+            count = battle_items_.size();
+        else if (equip_cursor_)
+            count = battle_gear_.size();
+        constexpr usize page = kPrimaryActionCount;
+        const usize first = cursor / page * page;
+        for (usize i = first; i < std::min(first + page, count); ++i) {
+            const usize rel = i - first;
+            const f32 col_px = rel < 4u ? 58.0f : 172.0f;
+            const f32 row_py = 130.0f + static_cast<f32>(rel % 4u) * 14.0f;
+            if (i == cursor) {
+                rect(frame, c.x(col_px - 2.0f), c.y(row_py - 1.0f), c.w(104.0f), c.h(13.0f), royal_sel, 12u);
+                draw_cursor_art(frame, menu_art_, aspect, c.x(col_px - 14.0f), c.y(row_py), c.h(11.0f), 16u);
+            }
+            Str title;
+            if (gene_cursor_) {
+                title = i == available_genes_.size() ? "Fuse" : gene_titles_[i];
+                if (std::ranges::contains(selected_genes_, i)) title.insert(0, "+ ");
+            } else if (skill_cursor_) {
+                if (const auto* skill = ability(actor.known_skills[i])) {
+                    u32 cost = skill->cost;
+                    if (actor.is_party && actor.id >= 1u && actor.id - 1u < party_ap_rings_.size()) {
+                        const auto [spirit, shaman] = party_ap_rings_[actor.id - 1u];
+                        cost = ability_ap_cost(skill->cost, spirit, shaman);
+                    }
+                    title = skill->name + "  " + to_string(cost) + " AP";
+                }
+            } else if (item_cursor_) {
+                title = battle_item_labels_[i];
+            } else if (equip_cursor_) {
+                title = battle_gear_labels_[i];
+            }
+            const f32 text_h = fit_battle_text(c.h(10.0f), aspect, c.w(98.0f), title.size());
+            label(frame, c.x(col_px + 2.0f), c.y(row_py + 1.0f), text_h, title, i == cursor ? gold : ivory);
+        }
+    }
+
+    // Bottom-center compact party status panels (Battle_DrawPartyPanel), paginated by 3.
     const usize current = actor.id - 1;
-    const usize begin = current / 4 * 4;
-    const usize shown = party_size_ > begin ? std::min<usize>(party_size_ - begin, 4u) : 0u;
+    const usize begin = current / 3u * 3u;
+    const usize shown = party_size_ > begin ? std::min<usize>(party_size_ - begin, 3u) : 0u;
     if (shown == 0u) return;
-    const f32 gap = shown == 4u ? 0.006f : 0.009f;
-    const f32 card_w = shown == 4u ? (0.510f - 3.0f * gap) * 0.25f : 0.164f;
-    const f32 total_w = static_cast<f32>(shown) * card_w + static_cast<f32>(shown - 1u) * gap;
-    const f32 start_x = 0.985f - total_w;
-    constexpr f32 card_y = 0.765f;
-    constexpr f32 card_h = 0.210f;
+    constexpr f32 slot_w = 94.0f;
+    constexpr f32 slot_h = 26.0f;
+    const f32 start_x = (320.0f - static_cast<f32>(shown) * slot_w) * 0.5f;
+    constexpr f32 py = 200.0f;
     for (usize slot = 0; slot < shown; ++slot) {
         const usize i = begin + slot;
         const auto& member = battle_.combatants[i];
-        const f32 cx = start_x + static_cast<f32>(slot) * (card_w + gap);
+        const f32 sx = start_x + static_cast<f32>(slot) * slot_w;
         const bool is_ally_focus = (item_cursor_ || skill_cursor_ || action_ == Action::Herb) && i == ally_target_;
-        draw_window_art(frame, menu_art_, aspect, cx, card_y, card_w, card_h, 10u, false);
-        if (i == current) {
-            rect(frame, cx + 0.002f, card_y + 0.002f, card_w - 0.004f, card_h - 0.004f, active_card_tint, 11u);
-        } else if (is_ally_focus) {
-            rect(frame, cx + 0.002f, card_y + 0.002f, card_w - 0.004f, card_h - 0.004f, ally_card_tint, 11u);
-        }
-        f32 name_x = cx + 0.008f;
-        const u32 actor_idx = actor_index(member.name, 7u);
-        if (!menu_art_.empty() && actor_idx < 7u) {
-            constexpr f32 portrait_h = 0.072f;
-            draw_portrait_art(frame, menu_art_, aspect, actor_idx, cx + 0.007f, card_y + 0.010f, portrait_h, 15u);
-            name_x = cx + 0.011f + portrait_h * (40.0f / 48.0f) / aspect;
-        }
+        draw_battle_panel(frame, menu_art_, aspect, c.x(sx), c.y(py), c.w(slot_w), c.h(slot_h), 10u,
+                          i == current || is_ally_focus);
         Vec4 ink = ivory;
         if (!member.alive())
             ink = crimson;
@@ -2276,29 +2270,17 @@ void Combat::draw_commands(RenderFrameOutput& frame, const BattleUnit& actor, f3
         else if (is_ally_focus)
             ink = gold;
         const Str display = member.merged_into_fusion ? member.display() + " (Fused)" : member.display();
-        const f32 name_budget = std::max(0.03f, cx + card_w - 0.006f - name_x);
-        label(frame, name_x, card_y + 0.011f, fit_battle_text(0.024f * scale, aspect, name_budget, display.size()),
+        label(frame, c.x(sx + 6.0f), c.y(py + 4.0f), fit_battle_text(c.h(9.0f), aspect, c.w(44.0f), display.size()),
               display, ink);
-        draw_status_badges(frame, member, name_x, card_y + 0.046f, scale);
-
+        label(frame, c.x(sx + 52.0f), c.y(py + 5.0f), c.h(8.0f), "AP " + to_string(member.ap), gold);
+        label(frame, c.x(sx + 4.0f), c.y(py + 14.0f), c.h(8.0f), "HP", gold);
         const f32 hp_ratio = member.max_hp > 0
                                  ? std::clamp(static_cast<f32>(member.hp) / static_cast<f32>(member.max_hp), 0.0f, 1.0f)
                                  : 0.0f;
-        const f32 ap_ratio = member.max_ap > 0
-                                 ? std::clamp(static_cast<f32>(member.ap) / static_cast<f32>(member.max_ap), 0.0f, 1.0f)
-                                 : 0.0f;
-        const Str hp_text =
-            shown == 4u ? "HP " + to_string(member.hp) : "HP " + to_string(member.hp) + "/" + to_string(member.max_hp);
-        const Str ap_text =
-            shown == 4u ? "AP " + to_string(member.ap) : "AP " + to_string(member.ap) + "/" + to_string(member.max_ap);
-        label(frame, cx + 0.008f, card_y + 0.092f,
-              fit_battle_text(0.021f * scale, aspect, card_w - 0.016f, hp_text.size()), hp_text,
-              member.alive() ? ivory : crimson);
-        draw_gauge(frame, cx + 0.008f, card_y + 0.121f, card_w - 0.016f, 0.013f, hp_ratio, battle_hp_color(hp_ratio),
+        draw_gauge(frame, c.x(sx + 20.0f), c.y(py + 16.0f), c.w(46.0f), c.h(4.0f), hp_ratio, battle_hp_color(hp_ratio),
                    14u);
-        label(frame, cx + 0.008f, card_y + 0.143f,
-              fit_battle_text(0.021f * scale, aspect, card_w - 0.016f, ap_text.size()), ap_text, jade);
-        draw_gauge(frame, cx + 0.008f, card_y + 0.172f, card_w - 0.016f, 0.013f, ap_ratio, ap_cyan, 14u);
+        label(frame, c.x(sx + 70.0f), c.y(py + 14.0f), c.h(8.0f), to_string(member.hp),
+              member.alive() ? ivory : crimson);
     }
 }
 
@@ -2321,7 +2303,6 @@ void Combat::draw_results(RenderFrameOutput& frame, f32 scale, f32 aspect) const
     // Floating top victory banner and bottom EXP / Level-Up windows leaving the 3D arena visible.
     draw_window_art(frame, menu_art_, aspect, 0.02f, 0.02f, 0.96f, 0.135f, 10u, true);
     label(frame, 0.042f, 0.030f, 0.046f * scale, "VICTORY", gold, 22u);
-    label(frame, 0.780f, 0.034f, 0.028f * scale, "ROUND   " + to_string(battle_.round_number), jade, 22u);
     label(frame, 0.042f, 0.095f, 0.028f * scale,
           "+" + to_string(rewards_.total_exp) + " EXP    +" + to_string(rewards_.total_zenny) + " Zenny", jade, 22u);
     if (!rewards_.dropped_item_names.empty()) {
@@ -2431,23 +2412,27 @@ void Combat::draw(RenderFrameOutput& frame, f32 aspect) const {
     const auto& actor = units[active - 1];
     frame.counters.emplace_back("actor_id", actor_index(actor.name, 7));
 
-    // Compact top-right round, turn, and live action announcement banner.
-    draw_window_art(frame, menu_art_, aspect, 0.340f, 0.022f, 0.642f, 0.095f, 10u, false);
-    label(frame, 0.356f, 0.030f, 0.027f * scale, "ROUND   " + to_string(battle_.round_number), jade);
-    const Str turn = turns_[turn_].is_ex_turn ? "   EX TURN" : "   TURN";
-    label(frame, 0.560f, 0.029f, 0.029f * scale, actor.display() + turn, gold);
+    // Compact centered top translucent banner showing the active actor or selected skill/log line.
+    const auto c = make_psx_canvas(aspect);
     const auto* skill = skill_cursor_ ? ability(actor.known_skills[*skill_cursor_]) : nullptr;
-    StrView text = log_;
-    if (skill && !skill->description.empty()) text = skill->description;
-    if (gene_cursor_ && *gene_cursor_ < gene_descriptions_.size() && !gene_descriptions_[*gene_cursor_].empty())
-        text = gene_descriptions_[*gene_cursor_];
-    if (item_cursor_ && *item_cursor_ < battle_item_descriptions_.size() &&
-        !battle_item_descriptions_[*item_cursor_].empty())
-        text = battle_item_descriptions_[*item_cursor_];
-    if (equip_cursor_ && *equip_cursor_ < battle_gear_descriptions_.size() &&
-        !battle_gear_descriptions_[*equip_cursor_].empty())
-        text = battle_gear_descriptions_[*equip_cursor_];
-    label(frame, 0.356f, 0.072f, fit_battle_text(0.026f * scale, aspect, 0.610f, text.size()), text, ivory);
+    StrView banner = actor.display();
+    if (skill && !skill->description.empty()) {
+        banner = skill->description;
+    } else if (gene_cursor_ && *gene_cursor_ < gene_descriptions_.size() &&
+               !gene_descriptions_[*gene_cursor_].empty()) {
+        banner = gene_descriptions_[*gene_cursor_];
+    } else if (item_cursor_ && *item_cursor_ < battle_item_descriptions_.size() &&
+               !battle_item_descriptions_[*item_cursor_].empty()) {
+        banner = battle_item_descriptions_[*item_cursor_];
+    } else if (equip_cursor_ && *equip_cursor_ < battle_gear_descriptions_.size() &&
+               !battle_gear_descriptions_[*equip_cursor_].empty()) {
+        banner = battle_gear_descriptions_[*equip_cursor_];
+    } else if (!log_.empty() && log_ != "Choose a command" && !log_.starts_with("Select Ability")) {
+        banner = log_;
+    }
+    draw_battle_panel(frame, menu_art_, aspect, c.x(114.0f), c.y(24.0f), c.w(92.0f), c.h(16.0f), 10u, false);
+    label(frame, c.x(118.0f), c.y(27.0f), fit_battle_text(c.h(10.0f), aspect, c.w(84.0f), banner.size()), banner,
+          ivory);
     draw_commands(frame, actor, scale, aspect);
 }
 

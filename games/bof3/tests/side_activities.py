@@ -17,7 +17,7 @@ def main(executable: Path, output: Path) -> int:
         run = Path(temp)
         profile = run / "profile"
 
-        with client(executable, run, profile) as step:
+        with client(executable, run, profile, "--dev") as step:
             # Enter Developer Test Area from Title (cursor 4).
             for _ in range(4):
                 step("down", 1, mode="Title")
@@ -144,7 +144,7 @@ def main(executable: Path, output: Path) -> int:
             assert expected_catches >= 1 and expected_days >= 4 and expected_rooms >= 1, saved
 
         # 7. Fresh process: reload SaveDiary and verify ALL side activity progress and rewards persisted!
-        with client(executable, run, profile) as step:
+        with client(executable, run, profile, "--dev") as step:
             step("down", 1, mode="Title", cursor=1)
             resumed = step(
                 "confirm",

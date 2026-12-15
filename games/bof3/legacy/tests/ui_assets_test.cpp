@@ -71,6 +71,31 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
         CHECK(pose.x + pose.w == doctest::Approx(.50f));
     }
 
+    // Verify title screen sprites and pointing-hand cursor dimensions and palette fidelity.
+    const auto check_art = [&](UiArt id, u32 width, u32 height) {
+        const auto& img = art[std::to_underlying(id)];
+        CHECK(img.width == width);
+        CHECK(img.height == height);
+        CHECK(std::ranges::any_of(img.rgba, [](byte value) { return value != byte{}; }));
+    };
+    check_art(UiArt::PressStart, 224u, 16u);
+    check_art(UiArt::Trademark, 12u, 10u);
+    check_art(UiArt::Copyright, 160u, 16u);
+    check_art(UiArt::CopyrightLine2, 304u, 16u);
+    check_art(UiArt::Cursor, 24u, 12u);
+    check_art(UiArt::NewGame, 128u, 16u);
+    check_art(UiArt::LoadGame, 144u, 16u);
+
+    const auto& cursor_img = art[std::to_underlying(UiArt::Cursor)];
+    u32 cursor_magenta = 0u;
+    for (usize off = 0; off + 3u < cursor_img.rgba.size(); off += 4u) {
+        const u32 r = std::to_integer<u32>(cursor_img.rgba[off + 0u]);
+        const u32 g = std::to_integer<u32>(cursor_img.rgba[off + 1u]);
+        const u32 b = std::to_integer<u32>(cursor_img.rgba[off + 2u]);
+        if (r > 180u && g < 60u && b > 100u) ++cursor_magenta;
+    }
+    CHECK(cursor_magenta == 0u);
+
     // Verify authentic retail menu chrome: ornate 9-slice frames, full-height tapestry strips,
     // 8x8 UI icons, style bevel colors, and zero-magenta window swatches.
     for (u32 i = 0; i < 4u; ++i) {

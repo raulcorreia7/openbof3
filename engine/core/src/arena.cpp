@@ -8,7 +8,7 @@
 #include <utility>
 
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
-#  include <mimalloc.h>
+  #include <mimalloc.h>
 #endif
 
 namespace engine::core {

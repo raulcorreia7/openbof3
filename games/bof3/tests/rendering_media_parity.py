@@ -83,7 +83,7 @@ def main(executable: Path, output: Path) -> int:
         profile = run / "profile"
 
         # 1. Opening video + paired audio PCM synchronization (CAPCOM30.STR).
-        with client(executable, run, profile, "--movie", "disc") as step:
+        with client(executable, run, profile, "--movie", "disc", "--dev") as step:
             vid = step("none", 120, shot="01-video-frame", playing_movie=1)
             assert int(vid["movie"]) >= 50, vid
             assert int(vid["audio"]) > 0 and int(vid["audible"]) > 0, vid
@@ -91,7 +91,7 @@ def main(executable: Path, output: Path) -> int:
             step("menu", playing_movie=0, mode="Title")
 
         # 2. AREA075 terrain boundary capture + animated palette ticks + paired PCM + Media XA speech & music.
-        with client(executable, run, profile) as step:
+        with client(executable, run, profile, "--dev") as step:
             # Enter Developer Test Area from Title (cursor 4).
             for _ in range(4):
                 step("down", 1, mode="Title")

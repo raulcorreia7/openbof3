@@ -1112,35 +1112,12 @@ void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
         (!wood_chop_.active() || !story_))
         return;
     auto& frame = host.frame;
-    const f32 aspect = static_cast<f32>(host.width) / static_cast<f32>(host.height);
-    const f32 width = std::min(.89f, 1.14f / aspect);
-    const f32 x = (1.f - width) * .5f;
-    const f32 left = x + .088f * width;
-    const f32 size = .041f * scale;
+    const f32 aspect = static_cast<f32>(host.width) / static_cast<f32>(std::max<u32>(host.height, 1u));
+    const auto c = make_psx_canvas(aspect);
     const Vec4 gold{1.f, .84f, .52f, 1.f};
-    frame.active_mode = choice_.active ? "Choice" : "Dialogue";
     frame.reload_safe = false;
-    frame.status_banner = dialogue_.current_page_text();
-    draw_window(host, x, .62f, width, .32f);
-    if (story_ && wood_chop_.active()) {
-        const u32 wood_ticks = wood_chop_.remaining_ticks();
-        const u32 secs = static_cast<u32>(wood_chop_.remaining_sec);
-        const u32 hundredths = static_cast<u32>((wood_chop_.remaining_sec - static_cast<f64>(secs)) * 100.0);
-        frame.active_mode = "WoodChop";
-        frame.status_banner =
-            std::format("Chop firewood: {}/16 logs ({:02}.{:02}s)", wood_chop_.logs, secs, hundredths);
-        frame.counters.emplace_back("wood_logs", wood_chop_.logs);
-        frame.counters.emplace_back("wood_ticks", wood_ticks);
-        frame.counters.emplace_back("wood_ready", wood_chop_.ready ? 1u : 0u);
-        label(frame, left, .676f, size, frame.status_banner, gold);
-        label(frame, left, .742f, size,
-              wood_chop_.ready ? "Log set! Press Action or Confirm to chop" : "Setting log...");
-        const f32 length = width * .824f;
-        const f32 progress = std::min(1.f, static_cast<f32>(wood_chop_.logs) / 16.f);
-        rect(frame, left, .826f, length, .022f, Vec4{.09f, .09f, .17f, 1.f}, 15);
-        rect(frame, left, .826f, length * progress, .022f, gold, 16);
-        return;
-    }
+
+    // Retail cage-rocking sequence renders directly over the mine car with no dialogue box or progress bar.
     if (story_ && cage_.active()) {
         constexpr float base = .55f;
         const float height = .24f * scale;
@@ -1154,37 +1131,57 @@ void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
         }
         draw_cage(host, center, base, height, 7);
         frame.active_mode = "Cage";
-        frame.status_banner = "Tap directions to rock the cage";
+        frame.status_banner = "Rock the cage";
         frame.counters.emplace_back("cage_presses", cage_.presses);
         frame.counters.emplace_back("cage_ticks", cage_.remaining_ticks());
-        label(frame, left, .704f, size, frame.status_banner);
-        const f32 length = width * .824f;
-        rect(frame, left, .806f, length, .02f, Vec4{.09f, .09f, .17f, 1.f}, 15);
-        rect(frame, left, .806f, length * static_cast<f32>(cage_.presses) / 31.f, .02f, gold, 16);
         return;
     }
+
+    frame.active_mode = choice_.active ? "Choice" : "Dialogue";
+    frame.status_banner = dialogue_.current_page_text();
+    draw_window(host, c.x(68.0f), c.y(168.0f), c.w(184.0f), c.h(56.0f), false);
+
+    if (story_ && wood_chop_.active()) {
+        const u32 wood_ticks = wood_chop_.remaining_ticks();
+        const u32 secs = static_cast<u32>(wood_chop_.remaining_sec);
+        const u32 hundredths = static_cast<u32>((wood_chop_.remaining_sec - static_cast<f64>(secs)) * 100.0);
+        frame.active_mode = "WoodChop";
+        frame.status_banner =
+            std::format("Chop firewood: {}/16 logs ({:02}.{:02}s)", wood_chop_.logs, secs, hundredths);
+        frame.counters.emplace_back("wood_logs", wood_chop_.logs);
+        frame.counters.emplace_back("wood_ticks", wood_ticks);
+        frame.counters.emplace_back("wood_ready", wood_chop_.ready ? 1u : 0u);
+        label(frame, c.x(74.0f), c.y(173.0f), c.h(10.0f), frame.status_banner, gold);
+        label(frame, c.x(74.0f), c.y(188.0f), c.h(9.0f),
+              wood_chop_.ready ? "Log set! Press Action or Confirm to chop" : "Setting log...");
+        const f32 progress = std::min(1.f, static_cast<f32>(wood_chop_.logs) / 16.f);
+        rect(frame, c.x(74.0f), c.y(206.0f), c.w(172.0f), c.h(6.0f), Vec4{.09f, .09f, .17f, 1.f}, 15);
+        rect(frame, c.x(74.0f), c.y(206.0f), c.w(172.0f) * progress, c.h(6.0f), gold, 16);
+        return;
+    }
+
     if (choice_.active) {
         const usize end = std::min(choice_.options.size(), choice_.scroll_offset + choice_.visible_rows);
         for (usize i = choice_.scroll_offset; i < end; ++i) {
-            const f32 y = .671f + static_cast<f32>(i - choice_.scroll_offset) * .054f;
-            if (i == choice_.cursor) draw_cursor(host, left - .054f * width, y, size);
-            label(frame, left, y, size, choice_.options[i], i == choice_.cursor ? gold : Vec4{1});
+            const f32 y = c.y(173.0f + static_cast<f32>(i - choice_.scroll_offset) * 11.0f);
+            if (i == choice_.cursor) draw_cursor(host, c.x(70.0f), y + c.h(0.5f), c.h(10.0f));
+            label(frame, c.x(92.0f), y, c.h(10.0f), choice_.options[i], i == choice_.cursor ? gold : Vec4{1});
         }
         if (choice_.options.size() > choice_.visible_rows) {
-            const f32 ind_x = x + width * .925f;
-            const f32 hw = .011f * scale / aspect;
-            const f32 hh = .016f * scale;
+            const f32 ind_x = c.x(242.0f);
+            const f32 hw = c.w(3.0f);
+            const f32 hh = c.h(4.0f);
             const Vec4 shadow_col{0.05f, 0.06f, 0.12f, 0.9f};
             if (choice_.scroll_offset > 0u) {
-                const f32 iy = .658f;
-                triangle(frame, {ind_x, iy - hh + .003f}, {ind_x - hw, iy + .003f}, {ind_x + hw, iy + .003f},
-                         shadow_col, 17);
+                const f32 iy = c.y(175.0f);
+                triangle(frame, {ind_x, iy - hh + c.h(1.0f)}, {ind_x - hw, iy + c.h(1.0f)},
+                         {ind_x + hw, iy + c.h(1.0f)}, shadow_col, 17);
                 triangle(frame, {ind_x, iy - hh}, {ind_x - hw, iy}, {ind_x + hw, iy}, gold, 18);
             }
             if (choice_.scroll_offset + choice_.visible_rows < choice_.options.size()) {
-                const f32 iy = .892f;
-                triangle(frame, {ind_x - hw, iy + .003f}, {ind_x + hw, iy + .003f}, {ind_x, iy + hh + .003f},
-                         shadow_col, 17);
+                const f32 iy = c.y(214.0f);
+                triangle(frame, {ind_x - hw, iy + c.h(1.0f)}, {ind_x + hw, iy + c.h(1.0f)},
+                         {ind_x, iy + hh + c.h(1.0f)}, shadow_col, 17);
                 triangle(frame, {ind_x - hw, iy}, {ind_x + hw, iy}, {ind_x, iy + hh}, gold, 18);
             }
             frame.counters.emplace_back("choice_scroll", choice_.scroll_offset);
@@ -1194,33 +1191,31 @@ void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
         return;
     }
 
-    if (!dialogue_.speaker.empty()) {
-        const f32 name_w = std::clamp((.065f + .020f * static_cast<f32>(dialogue_.speaker.size())) * scale / aspect,
-                                      .15f, width * .5f);
-        draw_window(host, x, .548f, name_w, .062f);
-        label(frame, x + .022f / aspect, .563f, .031f * scale, dialogue_.speaker, gold);
-    }
-
     const Vec4 page_color = dialogue_.current_page_color();
     auto text = dialogue_.current_page_text().substr(0, dialogue_.revealed_chars);
-    f32 y = .664f;
+    f32 y = c.y(173.0f);
+    if (!dialogue_.speaker.empty()) {
+        label(frame, c.x(76.0f), y, c.h(11.0f), dialogue_.speaker, gold);
+        y += c.h(12.0f);
+    }
     while (!text.empty()) {
         const auto end = text.find('\n');
-        label(frame, left, y, size, text.substr(0, end), page_color);
+        label(frame, c.x(74.0f), y, c.h(11.0f), text.substr(0, end), page_color);
         if (end == StrView::npos) break;
         text.remove_prefix(end + 1);
-        y += .05f;
+        y += c.h(12.0f);
     }
     if (dialogue_.waiting_confirm) {
-        const f32 bounce = std::sin(draw_phase_ * 7.5f) * 0.008f;
-        const f32 mx = x + width * .925f;
-        const f32 my = .875f + bounce;
-        const f32 hw = .012f * scale / aspect;
-        const f32 hh = .018f * scale;
+        const f32 bounce = std::sin(draw_phase_ * 7.5f) * c.h(2.0f);
+        const f32 mx = c.x(242.0f);
+        const f32 my = c.y(213.0f) + bounce;
+        const f32 hw = c.w(3.0f);
+        const f32 hh = c.h(4.0f);
         const Vec4 shadow_col{0.05f, 0.06f, 0.12f, 0.9f};
-        triangle(frame, {mx - hw, my + .003f}, {mx + hw, my + .003f}, {mx, my + hh + .003f}, shadow_col, 17);
+        triangle(frame, {mx - hw, my + c.h(1.0f)}, {mx + hw, my + c.h(1.0f)}, {mx, my + hh + c.h(1.0f)}, shadow_col,
+                 17);
         triangle(frame, {mx - hw, my}, {mx + hw, my}, {mx, my + hh}, gold, 18);
-        draw_cursor(host, x + width * .865f, .852f + bounce * 0.5f, .030f * scale);
+        draw_cursor(host, c.x(226.0f), c.y(209.0f) + bounce * 0.5f, c.h(9.0f));
     }
 }
 } // namespace bof3

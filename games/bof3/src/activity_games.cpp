@@ -27,7 +27,6 @@ constexpr Vec4 kAlert{1.0f, 0.34f, 0.24f, 1.0f};
 constexpr Vec4 kWasabi{0.48f, 0.88f, 0.36f, 1.0f};
 constexpr Vec4 kNightSky{0.03f, 0.05f, 0.14f, 0.95f};
 constexpr Vec4 kDawnSky{0.26f, 0.22f, 0.16f, 0.95f};
-constexpr Vec4 kWoodPlate{0.34f, 0.23f, 0.13f, 1.0f};
 
 struct JukeboxTrack {
     u8 bgm_id;
@@ -1002,31 +1001,10 @@ void Activities::draw_game(engine::sim::HostBridge& host, f32 scale) const {
             else if (shisu_.kneads > 0u)
                 grade_col = kAlert;
 
-            // Visual sushi plate with layered toppings and shisu_toppings.c horseradish green tint.
+            // Retail shisu dish artwork paired with topping counters and knead meter.
             rect(frame, .50f, .445f, .410f, .215f, kPanelBg, 16);
             label(frame, .512f, .455f, .021f * scale, std::format("Shisu Plate   {} ({})", grade, pts), grade_col, 20);
-
-            rect(frame, .520f, .534f, .165f, .018f, kWoodPlate, 17);
-            if (seeds > 0u) {
-                const f32 w = std::clamp(static_cast<f32>(seeds) / 16.0f, 0.15f, 1.0f) * .135f;
-                const f32 h = std::max(0.012f, 0.024f - 0.002f * static_cast<f32>(std::min(shisu_.kneads, 4u)));
-                rect(frame, .602f - w * 0.5f, .534f - h, w, h, kPaper, 17);
-            }
-            if (vinegar > 0u) {
-                const f32 w = std::clamp(static_cast<f32>(vinegar) / 6.0f, 0.20f, 1.0f) * .115f;
-                rect(frame, .602f - w * 0.5f, .515f, w, .006f, kGold, 18);
-            }
-            if (fish > 0u) {
-                const f32 w = std::clamp(static_cast<f32>(fish) / 16.0f, 0.35f, 1.0f) * .145f;
-                const f32 green_shift = std::clamp(static_cast<f32>(root) * 0.04f, 0.0f, 0.45f);
-                const Vec4 fish_col{std::max(0.20f, 0.62f - green_shift), std::min(1.0f, 0.72f + green_shift),
-                                    std::max(0.25f, 0.85f - green_shift), 1.0f};
-                rect(frame, .602f - w * 0.5f, .498f, w, .016f, fish_col, 18);
-            }
-            if (root > 0u) {
-                const f32 w = std::clamp(static_cast<f32>(root) / 8.0f, 0.20f, 1.0f) * .045f;
-                rect(frame, .602f - w * 0.5f, .488f, w, .010f, kWasabi, 19);
-            }
+            draw_shisu(host, shisu_.balanced() ? 2u : static_cast<u32>(shisu_.kneads > 0), .56f, .49f, .12f, 17);
 
             // Layered topping counters.
             struct LayerInfo {

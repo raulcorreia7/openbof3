@@ -50,6 +50,7 @@ struct Options {
     bool fluid = false;
     bool vanilla = false;
     bool dev_gym = false;
+    bool dev_mode = false;
     u32 present_hz = 60u;
     bool help = false;
     bool help_all = false;
@@ -122,7 +123,12 @@ Options parse_options(int argc, char** argv) {
         }
         if (arg == "--dev-gym") {
             opts.dev_gym = true;
+            opts.dev_mode = true;
             opts.start_area = DEFAULT_DEV_GYM_AREA;
+            continue;
+        }
+        if (arg == "--dev") {
+            opts.dev_mode = true;
             continue;
         }
         if (arg.starts_with("--disc=")) {
@@ -261,6 +267,7 @@ public:
         bridge.profile_dir = options.profile;
         bridge.mod_path = options.mod;
         bridge.start_area = options.start_area;
+        bridge.dev_mode = options.dev_mode;
         engine::core::RuntimePerfConfig perf_cfg = options.fluid
                                                        ? engine::core::RuntimePerfConfig::fluid(options.present_hz)
                                                        : engine::core::RuntimePerfConfig{};
@@ -556,6 +563,7 @@ int main(int argc, char** argv) try {
                       << "  --profile DIR         Override saves and settings directory\n"
                       << "  --mod DIR             Load a mod pack directory\n"
                       << "  --dev-gym             Load the opt-in dev-gym mod pack and enter its sandbox area\n"
+                      << "  --dev                 Enable developer title shortcuts and debug menu entries\n"
                       << "  --movie FILE          Opening video, 'disc' for bundled movie, or 'none'\n"
                       << "  --font FILE           Override shaping fallback font\n"
                       << "  --game FILE           Override game module shared library\n"

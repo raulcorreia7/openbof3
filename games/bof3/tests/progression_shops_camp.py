@@ -176,11 +176,11 @@ def main(executable, output):
     with tempfile.TemporaryDirectory(dir=output) as temp:
         run = Path(temp)
         profile = run / "profile"
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             expected = exercise_progression_shops_camp(step)
 
         # Fresh-process reload verification: every single progression/shop/camp delta must match!
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             step("down", mode="Title")
             reloaded = step("confirm", mode="DevGym", banner="Diary_restored")
             for key, value in expected.items():

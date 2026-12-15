@@ -117,7 +117,7 @@ struct RenderFrameOutput {
     // A one-based catalog index, zero for silence, or empty for the startup score.
     Opt<u32> background_music{};
     bool stop_media = false;
-    Vec4 clear_color{0.06f, 0.09f, 0.18f, 1.0f};
+    Vec4 clear_color{0.0f, 0.0f, 0.0f, 1.0f};
     std::vector<RenderQuad2D> quads;
     std::vector<RenderTriangle> triangles;
     std::vector<RenderLabel> labels;
@@ -167,6 +167,7 @@ struct HostBridge {
     bool reset_bindings = false;
     std::vector<std::pair<u32, Str>> action_binding_labels;
     Str last_rebind_status;
+    bool dev_mode = false;
 };
 
 } // namespace engine::sim

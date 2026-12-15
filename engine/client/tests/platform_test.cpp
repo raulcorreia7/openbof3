@@ -4,7 +4,7 @@
 #include <doctest/doctest.h>
 
 #if defined(ENGINE_HAS_SDL3)
-#  include <SDL3/SDL.h>
+  #include <SDL3/SDL.h>
 #endif
 
 namespace {

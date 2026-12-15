@@ -40,11 +40,11 @@ thread_local bool g_count_steady_allocs = false;
 std::atomic<std::uint64_t> g_steady_allocs{0};
 } // namespace
 
-#  if defined(__GNUC__) || defined(__clang__)
-#    define SLICE_NOINLINE __attribute__((noinline))
-#  else
-#    define SLICE_NOINLINE
-#  endif
+  #if defined(__GNUC__) || defined(__clang__)
+    #define SLICE_NOINLINE __attribute__((noinline))
+  #else
+    #define SLICE_NOINLINE
+  #endif
 
 SLICE_NOINLINE void* operator new(std::size_t size) {
     if (g_count_steady_allocs) {
@@ -380,6 +380,7 @@ end)
     fixture->items.push_back(bof3::Item{"Herb", 1u, 0u, 12, 0, 0, 0});
     bridge.content = {bof3::GameContent::schema, fixture};
     bridge.profile_dir = tmp.string();
+    bridge.dev_mode = true;
     GameHost host(world, &jobs, &assets, &global_interner(), &rng);
     REQUIRE(host.load_dynamic(GAME_LIB_PATH));
     const auto step = [&](u32 button) {

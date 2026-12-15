@@ -63,6 +63,28 @@ u32 bind_art(RenderFrameOutput& frame, const RenderImage& img) {
     return static_cast<u32>(frame.images.size());
 }
 
+void draw_tinted_art(RenderFrameOutput& frame, Span<const RenderImage> art, UiArt id, f32 x, f32 y, f32 w, f32 h,
+                     Vec4 tint, u32 layer, engine::sim::BlendMode blend = engine::sim::BlendMode::Alpha) {
+    const usize index = std::to_underlying(id);
+    if (index >= art.size() || w <= 0.0f || h <= 0.0f) return;
+    const auto& img = art[index];
+    if (!img.width || !img.height) return;
+    const u32 tex = bind_art(frame, img);
+    quad(frame, tex, {x, y}, {x + w, y + h}, {0.0f, 0.0f}, {static_cast<f32>(img.width), static_cast<f32>(img.height)},
+         tint, layer, blend);
+}
+
+Vec3 style_base_wash(u32 style) {
+    static constexpr std::array<Vec3, 5> washes{{
+        {0.080f, 0.085f, 0.095f},
+        {0.055f, 0.075f, 0.145f},
+        {0.040f, 0.105f, 0.065f},
+        {0.125f, 0.055f, 0.055f},
+        {0.075f, 0.055f, 0.155f},
+    }};
+    return washes[std::min(style, 4u)];
+}
+
 Vec3 style_bevel_color(Span<const RenderImage> art, u32 style) {
     static constexpr std::array<Vec3, 5> fallback{{
         {41.0f / 255.0f, 41.0f / 255.0f, 41.0f / 255.0f},
@@ -95,7 +117,7 @@ bool draw_ornate_frame(RenderFrameOutput& frame, Span<const RenderImage> art, f3
             return false;
     }
 
-    const f32 unit_y = 0.0024f;
+    const f32 unit_y = 1.0f / 240.0f;
     const f32 unit_x = unit_y / safe_ratio;
     const f32 fx0 = x - 3.0f * unit_x;
     const f32 fy0 = y - 4.0f * unit_y;
@@ -237,24 +259,16 @@ void draw_window_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 
     if (width <= 0.0f || height <= 0.0f) return;
     const f32 safe_ratio = std::max(ratio, 0.25f);
     const u32 style = std::min<u32>(frame.window_style, 4u);
-    static constexpr std::array<Vec3, 5> base_wash{{
-        {0.080f, 0.085f, 0.095f},
-        {0.055f, 0.075f, 0.145f},
-        {0.040f, 0.105f, 0.065f},
-        {0.125f, 0.055f, 0.055f},
-        {0.075f, 0.055f, 0.155f},
-    }};
+    const Vec3 base = style_base_wash(style);
     const bool has_swatch = art.size() > std::to_underlying(UiArt::Window) &&
                             art[std::to_underlying(UiArt::Window)].width >= 16u &&
                             art[std::to_underlying(UiArt::Window)].height >= 16u;
-
-    const bool ornate_drawn = ornate && draw_ornate_frame(frame, art, safe_ratio, x, y, width, height, layer);
 
     // Emit the under-wash as untextured triangles before the tiled swatch so it stays strictly behind
     // the stone texture on the same layer.
     const f32 swatch_wash = ornate ? 0.48f : 0.38f;
     const f32 wash_alpha = has_swatch ? swatch_wash : 0.88f;
-    const Vec4 wash{base_wash[style].r, base_wash[style].g, base_wash[style].b, wash_alpha};
+    const Vec4 wash{base.r, base.g, base.b, wash_alpha};
     quad(frame, 0u, {x, y}, {x + width, y + height}, {}, {}, wash, layer);
 
     if (has_swatch) {
@@ -267,9 +281,14 @@ void draw_window_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 
         const f32 tile_w = tile_h / safe_ratio;
         const u32 rows = static_cast<u32>(std::ceil(height / tile_h));
         const u32 cols = static_cast<u32>(std::ceil(width / tile_w));
-        const f32 swatch_alpha = ornate ? 0.92f : 0.86f;
-        const Vec4 swatch_tint =
-            style == 4u ? Vec4{1.15f, 1.05f, 1.85f, swatch_alpha} : Vec4{1.42f, 1.42f, 1.42f, swatch_alpha};
+        const f32 swatch_alpha = ornate ? 0.92f : 0.72f;
+        Vec4 swatch_tint{1.0f, 1.0f, 1.0f, swatch_alpha};
+        if (ornate) {
+            swatch_tint =
+                style == 4u ? Vec4{1.15f, 1.05f, 1.85f, swatch_alpha} : Vec4{1.42f, 1.42f, 1.42f, swatch_alpha};
+        } else if (style == 4u) {
+            swatch_tint = {0.95f, 0.88f, 1.40f, swatch_alpha};
+        }
         for (u32 row = 0u; row < rows; ++row) {
             const f32 ty = static_cast<f32>(row) * tile_h;
             const f32 sh = std::min(tile_h, height - ty);
@@ -301,11 +320,12 @@ void draw_window_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 
     push_quad(frame, right - px, y, px, std::max(0.0f, height - py), bevel_lo, layer,
               engine::sim::BlendMode::Subtractive);
 
-    constexpr Vec4 inner{200.0f / 255.0f, 200.0f / 255.0f, 200.0f / 255.0f, 0.98f};
-    constexpr Vec4 outer{140.0f / 255.0f, 140.0f / 255.0f, 140.0f / 255.0f, 0.95f};
-    constexpr Vec4 drop{0.05f, 0.06f, 0.09f, 0.90f};
     const u32 border = layer + 1u;
+    const bool ornate_drawn = ornate && draw_ornate_frame(frame, art, safe_ratio, x, y, width, height, border);
     if (!ornate_drawn) {
+        constexpr Vec4 inner{200.0f / 255.0f, 200.0f / 255.0f, 200.0f / 255.0f, 0.98f};
+        constexpr Vec4 outer{140.0f / 255.0f, 140.0f / 255.0f, 140.0f / 255.0f, 0.95f};
+        constexpr Vec4 drop{0.05f, 0.06f, 0.09f, 0.90f};
         // Chamfered outer dark hairline.
         rect(frame, x, y - 3.0f * py, width, py, drop, border);
         rect(frame, x, bottom + 2.0f * py, width, py, drop, border);
@@ -316,12 +336,36 @@ void draw_window_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 
         rect(frame, x, bottom + py, width, py, outer, border);
         rect(frame, x - 2.0f * px, y, px, height, outer, border);
         rect(frame, right + px, y, px, height, outer, border);
+        // Crisp inner perimeter (200, 200, 200).
+        rect(frame, x - px, y - py, width + 2.0f * px, py, inner, border);
+        rect(frame, x - px, bottom, width + 2.0f * px, py, inner, border);
+        rect(frame, x - px, y, px, height, inner, border);
+        rect(frame, right, y, px, height, inner, border);
     }
-    // Crisp inner perimeter (200, 200, 200).
-    rect(frame, x - px, y - py, width + 2.0f * px, py, inner, border);
-    rect(frame, x - px, bottom, width + 2.0f * px, py, inner, border);
-    rect(frame, x - px, y, px, height, inner, border);
-    rect(frame, right, y, px, height, inner, border);
+}
+
+// Translucent battle HUD panel with subtle style-tinted 1px additive/subtractive hairlines.
+void draw_battle_panel(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, f32 x, f32 y, f32 width,
+                       f32 height, u32 layer, bool emphasized) {
+    if (width <= 0.0f || height <= 0.0f) return;
+    const f32 safe_ratio = std::max(ratio, 0.25f);
+    const u32 style = std::min<u32>(frame.window_style, 4u);
+    const Vec3 base = style_base_wash(style);
+    const f32 alpha = emphasized ? 0.68f : 0.42f;
+    push_quad(frame, x, y, width, height, {base.r, base.g, base.b, alpha}, layer);
+
+    const f32 py = 1.0f / 240.0f;
+    const f32 px = py / safe_ratio;
+    const Vec3 bevel = style_bevel_color(art, style);
+    const f32 edge_alpha = emphasized ? 0.85f : 0.65f;
+    const Vec4 hi{bevel.r * 1.15f, bevel.g * 1.15f, bevel.b * 1.15f, edge_alpha};
+    const Vec4 lo{bevel.r * 1.10f, bevel.g * 1.10f, bevel.b * 1.10f, edge_alpha};
+    const u32 border = layer + 1u;
+    push_quad(frame, x, y, width, py, hi, border, engine::sim::BlendMode::Additive);
+    push_quad(frame, x, y + py, px, std::max(0.0f, height - py), hi, border, engine::sim::BlendMode::Additive);
+    push_quad(frame, x, y + height - py, width, py, lo, border, engine::sim::BlendMode::Subtractive);
+    push_quad(frame, x + width - px, y, px, std::max(0.0f, height - py), lo, border,
+              engine::sim::BlendMode::Subtractive);
 }
 
 void draw_window(HostBridge& host, f32 x, f32 y, f32 width, f32 height, bool ornate) {
@@ -447,6 +491,67 @@ void draw_title_menu(HostBridge& host, usize cursor, StrView start_label, StrVie
     }
     label(host.frame, x + .05f * dx, y + step * 6 + .075f, .024f * scale, "↑ ↓  Browse    Enter  Select",
           {1, .965f, .86f, 1});
+}
+
+// Retail title sequence phases (0=Mural scroll, 1=Logo+Press Start, 2=New/Load choices, 3=Launcher).
+void draw_title_screen(HostBridge& host, u8 phase, f32 timer_sec, usize cursor, bool has_save, StrView start_label,
+                       StrView continue_label, StrView options_label) {
+    host.frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    const auto& art = game_content(host).art;
+    if (art.empty()) {
+        if (phase == 3u) draw_title_menu(host, cursor, start_label, continue_label, options_label);
+        return;
+    }
+    if (phase == 3u) {
+        draw_title_art(host);
+        draw_title_menu(host, cursor, start_label, continue_label, options_label);
+        return;
+    }
+
+    const auto c = make_psx_canvas(aspect(host));
+    if (phase == 0u) {
+        const f32 scroll = timer_sec * 60.0f;
+        const f32 fade_in = std::clamp(timer_sec / 1.2f, 0.0f, 1.0f);
+        const f32 fade_out = std::clamp((20.0f - timer_sec) / 1.5f, 0.0f, 1.0f);
+        const f32 a = std::min(fade_in, fade_out);
+        draw_tinted_art(host.frame, art, UiArt::Mural, c.x(320.0f - scroll), c.y(24.0f), c.w(1024.0f), c.h(192.0f),
+                        {a, a, a, 1.0f}, 0u);
+        return;
+    }
+    if (phase == 1u) {
+        const f32 a = std::clamp(0.25f + timer_sec * 1.5f, 0.0f, 1.0f);
+        const Vec4 tint{a, a, a, 1.0f};
+        draw_tinted_art(host.frame, art, UiArt::Numeral, c.x(26.0f), c.y(24.0f), c.w(288.0f), c.h(160.0f), tint, 1u);
+        draw_tinted_art(host.frame, art, UiArt::Wordmark, c.x(-6.0f), c.y(28.0f), c.w(320.0f), c.h(128.0f), tint, 2u);
+        draw_tinted_art(host.frame, art, UiArt::Trademark, c.x(262.0f), c.y(130.0f), c.w(12.0f), c.h(10.0f), tint, 3u);
+        draw_tinted_art(host.frame, art, UiArt::Copyright, c.x(12.0f), c.y(200.0f), c.w(160.0f), c.h(16.0f), tint, 3u);
+        draw_tinted_art(host.frame, art, UiArt::CopyrightLine2, c.x(12.0f), c.y(212.0f), c.w(304.0f), c.h(16.0f), tint,
+                        3u);
+        const f32 pulse = 0.28f + 0.72f * (1.0f - std::abs(std::fmod(std::max(timer_sec, 0.0f) * 1.4f, 2.0f) - 1.0f));
+        draw_tinted_art(host.frame, art, UiArt::PressStart, c.x(48.0f), c.y(184.0f), c.w(224.0f), c.h(16.0f),
+                        {pulse * a, pulse * a, pulse * a, 1.0f}, 3u);
+        return;
+    }
+    if (phase == 2u) {
+        constexpr Vec4 dim{0.42f, 0.42f, 0.42f, 1.0f};
+        draw_tinted_art(host.frame, art, UiArt::Numeral, c.x(26.0f), c.y(24.0f), c.w(288.0f), c.h(160.0f), dim, 1u);
+        draw_tinted_art(host.frame, art, UiArt::Wordmark, c.x(-6.0f), c.y(28.0f), c.w(320.0f), c.h(128.0f), dim, 2u);
+        if (has_save) {
+            const f32 ng = cursor == 0u ? 1.0f : 0.45f;
+            const f32 lg = cursor == 1u ? 1.0f : 0.45f;
+            draw_tinted_art(host.frame, art, UiArt::NewGame, c.x(96.0f), c.y(80.0f), c.w(128.0f), c.h(16.0f),
+                            {ng, ng, ng, 1.0f}, 15u);
+            draw_tinted_art(host.frame, art, UiArt::LoadGame, c.x(92.0f), c.y(112.0f), c.w(144.0f), c.h(16.0f),
+                            {lg, lg, lg, 1.0f}, 15u);
+        } else {
+            draw_tinted_art(host.frame, art, UiArt::NewGame, c.x(96.0f), c.y(96.0f), c.w(128.0f), c.h(16.0f),
+                            {1.0f, 1.0f, 1.0f, 1.0f}, 15u);
+        }
+    }
+}
+
+void draw_shisu(HostBridge& host, u32 stage, f32 x, f32 y, f32 height, u32 layer) {
+    image(host, UiArt::Shisu, x, y, height, layer, stage % 3u);
 }
 
 void draw_portrait(HostBridge& host, u32 actor, f32 x, f32 y, f32 height, u32 layer) {

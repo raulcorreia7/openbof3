@@ -11,7 +11,7 @@ void Adventure::browse(usize& cursor, usize size, u32 keys) {
     if (keys & HostInputDown) cursor = (cursor + 1) % size;
 }
 
-Span<const Adventure::Entry> Adventure::choices(Page screen) {
+Span<const Adventure::Entry> Adventure::choices(Page screen, bool dev_mode) {
     static constexpr auto title = std::to_array<Entry>({
         {"New Game", [](Adventure& a) { a.new_game(false); }},
         {"Load Diary",
@@ -25,6 +25,16 @@ Span<const Adventure::Entry> Adventure::choices(Page screen) {
         {"Mods", [](Adventure& a) { a.page = Page::Mods; }},
         {"Developer Test Area", [](Adventure& a) { a.new_game(true); }},
         {"Quit", [](Adventure& a) { a.host.request_quit = true; }},
+    });
+    static constexpr auto retail_menu = std::to_array<Entry>({
+        {"Items", [](Adventure& a) { a.open(Activity::Items); }},
+        {"Equipment", [](Adventure& a) { a.open(Activity::Equipment); }},
+        {"Skills", [](Adventure& a) { a.open(Activity::Skills); }},
+        {"Party", [](Adventure& a) { a.open(Activity::Party); }},
+        {"Settings", [](Adventure& a) { a.page = Page::Settings; }},
+        {"Mods", [](Adventure& a) { a.page = Page::Mods; }},
+        {"Save", [](Adventure& a) { a.open_save_slots(true, Page::Menu); }},
+        {"Title", [](Adventure& a) { a.return_to_title(true); }},
     });
     static constexpr auto menu = std::to_array<Entry>({
         {"Party", [](Adventure& a) { a.open(Activity::Party); }},
@@ -70,12 +80,7 @@ Span<const Adventure::Entry> Adventure::choices(Page screen) {
         {"Boss", [](Adventure& a) { a.page = Page::Boss; }},
         {"Save", [](Adventure& a) { a.open_save_slots(true, Page::Menu); }},
         {"Load", [](Adventure& a) { a.open_save_slots(false, Page::Menu); }},
-        {"Title",
-         [](Adventure& a) {
-             a.page = Page::Title;
-             a.title_cursor = 0;
-             a.title_fade_alpha_ = 0.25f;
-         }},
+        {"Title", [](Adventure& a) { a.return_to_title(true); }},
         {"Name Entry",
          [](Adventure& a) {
              a.names.open(a.game);
@@ -90,7 +95,7 @@ Span<const Adventure::Entry> Adventure::choices(Page screen) {
          }},
     });
     if (screen == Page::Title) return title;
-    return menu;
+    return dev_mode ? Span<const Entry>{menu} : Span<const Entry>{retail_menu};
 }
 
 void Adventure::select(u32 keys) {
@@ -98,8 +103,49 @@ void Adventure::select(u32 keys) {
         page = Page::Field;
         return;
     }
-    const auto entries = choices(page);
+    if (page == Page::Title && !dev_mode_) {
+        switch (title_phase_) {
+        case TitlePhase::Mural:
+            if (keys & (HostInputConfirm | HostInputMenu)) {
+                title_phase_ = TitlePhase::Logo;
+                title_timer_ = 0.0f;
+            }
+            return;
+        case TitlePhase::Logo:
+            if (keys & (HostInputConfirm | HostInputMenu)) {
+                title_has_save_ = has_any_save();
+                title_phase_ = TitlePhase::Choices;
+                title_cursor = 0;
+                title_timer_ = 0.0f;
+            }
+            return;
+        case TitlePhase::Choices: {
+            if (keys & HostInputCancel) {
+                title_phase_ = TitlePhase::Logo;
+                title_timer_ = 0.0f;
+                return;
+            }
+            const usize count = title_has_save_ ? 2u : 1u;
+            if (title_cursor >= count) title_cursor = 0u;
+            browse(title_cursor, count, keys);
+            if (keys & (HostInputConfirm | HostInputMenu)) {
+                back = Page::Title;
+                if (title_cursor == 0u)
+                    new_game(false);
+                else if (has_extra_save_slots())
+                    open_save_slots(false, Page::Title);
+                else
+                    load();
+            }
+            return;
+        }
+        case TitlePhase::System:
+            break;
+        }
+    }
+    const auto entries = choices(page, is_dev_ui());
     auto& cursor = page == Page::Title ? title_cursor : menu_cursor;
+    if (cursor >= entries.size()) cursor = 0u;
     browse(cursor, entries.size(), keys);
     const u32 activate_mask = page == Page::Title ? (HostInputConfirm | HostInputMenu) : HostInputConfirm;
     if (keys & activate_mask) {

@@ -8,41 +8,41 @@
 #include <numbers>
 
 #if defined(__GNUC__) || defined(__clang__)
-#  pragma GCC diagnostic push
-#  pragma GCC diagnostic ignored "-Wconversion"
-#  pragma GCC diagnostic ignored "-Wsign-conversion"
-#  pragma GCC diagnostic ignored "-Wunused-function"
-#  pragma GCC diagnostic ignored "-Wunused-parameter"
-#  pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+  #pragma GCC diagnostic push
+  #pragma GCC diagnostic ignored "-Wconversion"
+  #pragma GCC diagnostic ignored "-Wsign-conversion"
+  #pragma GCC diagnostic ignored "-Wunused-function"
+  #pragma GCC diagnostic ignored "-Wunused-parameter"
+  #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #endif
 
 // Linked against system libminiaudio (pkg-config miniaudio); no inline implementation bloat.
 #include <miniaudio.h>
 
 #if defined(ENGINE_HAS_LIBVORBIS) || defined(ENGINE_HAS_LIBOPUS)
-#  ifndef MA_ZERO_MEMORY
-#    define MA_ZERO_MEMORY(p, sz) std::memset((p), 0, (sz))
-#  endif
-#  ifndef MA_ZERO_OBJECT
-#    define MA_ZERO_OBJECT(p) MA_ZERO_MEMORY((p), sizeof(*(p)))
-#  endif
-#  define MINIAUDIO_IMPLEMENTATION
-#  if defined(ENGINE_HAS_LIBVORBIS)
-#    include <extras/miniaudio_libvorbis.h>
-#  endif
-#  if defined(ENGINE_HAS_LIBOPUS)
-#    include <extras/miniaudio_libopus.h>
-#  endif
-#  undef MINIAUDIO_IMPLEMENTATION
+  #ifndef MA_ZERO_MEMORY
+    #define MA_ZERO_MEMORY(p, sz) std::memset((p), 0, (sz))
+  #endif
+  #ifndef MA_ZERO_OBJECT
+    #define MA_ZERO_OBJECT(p) MA_ZERO_MEMORY((p), sizeof(*(p)))
+  #endif
+  #define MINIAUDIO_IMPLEMENTATION
+  #if defined(ENGINE_HAS_LIBVORBIS)
+    #include <extras/miniaudio_libvorbis.h>
+  #endif
+  #if defined(ENGINE_HAS_LIBOPUS)
+    #include <extras/miniaudio_libopus.h>
+  #endif
+  #undef MINIAUDIO_IMPLEMENTATION
 #endif
 
 #if defined(ENGINE_HAS_SDL3)
-#  include <SDL3/SDL_audio.h>
-#  include <SDL3/SDL_init.h>
+  #include <SDL3/SDL_audio.h>
+  #include <SDL3/SDL_init.h>
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
-#  pragma GCC diagnostic pop
+  #pragma GCC diagnostic pop
 #endif
 
 namespace engine::audio {

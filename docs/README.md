@@ -30,6 +30,7 @@ Source-backed architecture contracts, runtime guides, modding references, and em
 
 ## Project Status, Provenance & Benchmarks
 
+- [`plans/full-transparent-port.md`](plans/full-transparent-port.md) — Extended goal and 7-pass transparent 1:1 retail port roadmap anchored on latest `bof3-decomp` `origin/enhanced` and `bof3-enhanced`.
 - [`REWRITE.md`](REWRITE.md) — Master rewrite parity checklist.
 - [`PROVENANCE.md`](PROVENANCE.md) — Third-party provenance and legacy audit.
 - Empirical benchmarks:

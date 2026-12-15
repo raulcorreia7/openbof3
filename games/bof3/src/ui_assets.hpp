@@ -40,8 +40,31 @@ enum class UiArt : u16 {
     MenuBackdrop = FrameEdges + 4,
     Icons8 = MenuBackdrop + 4,
     StyleColors = Icons8 + 16,
-    Count = StyleColors + 1,
+    PressStart = StyleColors + 1,
+    Trademark = PressStart + 1,
+    CopyrightLine2 = Trademark + 1,
+    Count = CopyrightLine2 + 1,
 };
+
+// Centered 320x240 retail PlayStation UI canvas mapped into normalized [0, 1] viewport space.
+struct PsxCanvas {
+    f32 origin_x = 0.0f;
+    f32 origin_y = 0.0f;
+    f32 width = 1.0f;
+    f32 height = 1.0f;
+
+    [[nodiscard]] constexpr f32 x(f32 px) const noexcept { return origin_x + (px / 320.0f) * width; }
+    [[nodiscard]] constexpr f32 y(f32 py) const noexcept { return origin_y + (py / 240.0f) * height; }
+    [[nodiscard]] constexpr f32 w(f32 pw) const noexcept { return (pw / 320.0f) * width; }
+    [[nodiscard]] constexpr f32 h(f32 ph) const noexcept { return (ph / 240.0f) * height; }
+};
+
+[[nodiscard]] inline PsxCanvas make_psx_canvas(f32 ratio) noexcept {
+    const f32 safe = ratio > 0.25f ? ratio : 0.25f;
+    const f32 width = (4.0f / 3.0f) / safe < 1.0f ? (4.0f / 3.0f) / safe : 1.0f;
+    const f32 height = width * safe * (3.0f / 4.0f);
+    return {(1.0f - width) * 0.5f, (1.0f - height) * 0.5f, width, height};
+}
 
 // Bottom center and height in normalized screen coordinates.
 void draw_chrysm(engine::sim::HostBridge& host, f32 x, f32 y, f32 height, u32 layer);
@@ -52,6 +75,8 @@ void apply_menu_font(engine::sim::HostBridge& host);
 void draw_window(engine::sim::HostBridge& host, f32 x, f32 y, f32 width, f32 height, bool ornate = true);
 void draw_window_art(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio, f32 x,
                      f32 y, f32 width, f32 height, u32 layer = 10, bool ornate = false);
+void draw_battle_panel(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio,
+                       f32 x, f32 y, f32 width, f32 height, u32 layer = 10, bool emphasized = false);
 void draw_menu_backdrop(engine::sim::HostBridge& host, u32 layer = 9);
 void draw_gauge(engine::sim::RenderFrameOutput& frame, f32 x, f32 y, f32 width, f32 height, f32 fill_ratio,
                 Vec4 fill_color, u32 layer = 14);
@@ -62,6 +87,10 @@ void draw_portrait_art(engine::sim::RenderFrameOutput& frame, Span<const engine:
 void draw_title_art(engine::sim::HostBridge& host);
 void draw_title_menu(engine::sim::HostBridge& host, usize cursor, engine::core::StrView start_label,
                      engine::core::StrView continue_label = {}, engine::core::StrView options_label = {});
+void draw_title_screen(engine::sim::HostBridge& host, u8 phase, f32 timer_sec, usize cursor, bool has_save,
+                       engine::core::StrView start_label, engine::core::StrView continue_label = {},
+                       engine::core::StrView options_label = {});
+void draw_shisu(engine::sim::HostBridge& host, u32 stage, f32 x, f32 y, f32 height, u32 layer = 17);
 void draw_portrait(engine::sim::HostBridge& host, u32 actor, f32 x, f32 y, f32 height, u32 layer = 15);
 void draw_cursor(engine::sim::HostBridge& host, f32 x, f32 y, f32 height, u32 layer = 16);
 void draw_cursor_art(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio, f32 x,

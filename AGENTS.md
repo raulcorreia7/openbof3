@@ -1,6 +1,6 @@
 # OpenBOF3 Agent Guide
 
-Authoritative guide for `openbof3/` (the parent workspace guide lives at `/home/rcorreia/projects/bof3/AGENTS.md`). Read-only retail reference lives in `/home/rcorreia/projects/bof3/decomp/{src,include}` and `/home/rcorreia/projects/bof3/wiki/src/content/docs/`.
+Authoritative guide for `openbof3/` (the parent workspace guide lives at `/home/rcorreia/projects/bof3/AGENTS.md`). Read-only retail reference is latest `bof3-decomp` `origin/enhanced` — before each milestone run `git -C /home/rcorreia/projects/bof3/decomp fetch origin main enhanced` and read via `git show origin/enhanced:...` (or `/home/rcorreia/projects/bof3/enhanced/third_party/bof3-decomp`; never modify `/home/rcorreia/projects/bof3/decomp/` working tree) plus `/home/rcorreia/projects/bof3/wiki/src/content/docs/`.
 
 ## Architecture & Layer DAG
 
@@ -34,6 +34,7 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 / `SDL_GPU`, Google Highway (run
 - **5-tier virtual arenas:** Use `acquire_scratch()`, `FrameArena`, `AreaArena`, `PoolArena`, and `TlsfPool`; avoid per-frame heap churn.
 - **Frame pacing:** Use OS-blocking frame pacing (no busy-wait spin loops).
 - **100% permissive license stack:** Wuffs `v0.4` for standard images (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) with strictly guarded `stb_image` fallback for exotic formats; `dav1d` + `libopus` for WebM (AV1+Opus) video; built-in STR/MDEC decoder for disc video; zero FFmpeg and zero GPL/LGPL codecs.
+- **Debug UI:** Use native C++ Dear ImGui (`imgui`, `imgui_impl_sdl3`, `imgui_impl_sdlgpu3`) directly for any debug/inspector overlay; never add `cimgui`.
 
 ## Modding & Assets
 

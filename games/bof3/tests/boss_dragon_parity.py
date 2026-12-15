@@ -163,11 +163,11 @@ def main(executable, output):
     with tempfile.TemporaryDirectory(dir=output) as temp:
         run = Path(temp)
         profile = run / "profile"
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             summary = exercise_boss_spell_dragon_and_revert(step)
 
         # Fresh-process reload verification
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             step("down", mode="Title")
             step("confirm", mode="DevGym", banner="Diary_restored", genes=18)
 
