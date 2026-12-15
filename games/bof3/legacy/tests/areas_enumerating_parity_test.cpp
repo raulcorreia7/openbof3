@@ -103,9 +103,36 @@ TEST_CASE("All USA field archives decode through the client adapter") {
               << " tiles=" << tiles << " traversable=" << traversable << " units=" << units << '\n';
     CHECK(tiles == 1263531u);
     CHECK(faces == 96819u);
-    CHECK(animated_maps == 61u);
-    CHECK(timelines == 3492u);
-    CHECK(keyframes == 28569u);
+    CHECK(animated_maps == 114u);
+    CHECK(timelines == 12744u);
+    CHECK(keyframes == 78237u);
+    // Priority 08: AREA075 animates CLUT palettes (0x80) and its ABR=2 0x8000 semi-transparent
+    // subtractive water-edge cell quads must NEVER bake opaque black (0,0,0,255).
+    const auto& area075 = areas.at(75);
+    CHECK(area075.animations.size() >= 100u);
+    {
+        const u32 cols = area075.atlas_width / 16u;
+        usize checked_boundary_quads = 0;
+        for (const auto& face : area075.geometry) {
+            if (face.vertices[0].z < 47.0f || face.vertices[0].z > 55.0f || face.vertices[0].x > 22.0f) continue;
+            const u32 sx = (face.texture % cols) * 16u;
+            const u32 sy = (face.texture / cols) * 16u;
+            bool any_opaque_black = false;
+            for (u32 py = 0; py < 16u; ++py) {
+                for (u32 px = 0; px < 16u; ++px) {
+                    const usize off = ((sy + py) * area075.atlas_width + (sx + px)) * 4u;
+                    const u8 r = std::to_integer<u8>(area075.atlas[off + 0]);
+                    const u8 g = std::to_integer<u8>(area075.atlas[off + 1]);
+                    const u8 b = std::to_integer<u8>(area075.atlas[off + 2]);
+                    const u8 a = std::to_integer<u8>(area075.atlas[off + 3]);
+                    if (a == 255u && r == 0u && g == 0u && b == 0u) any_opaque_black = true;
+                }
+            }
+            CHECK_FALSE(any_opaque_black);
+            ++checked_boundary_quads;
+        }
+        CHECK(checked_boundary_quads >= 30u);
+    }
     const auto& mine_faces = areas.at(2).geometry;
     // Tile (52,13), grid 3, steps down on both the south and east.
     CHECK(std::ranges::any_of(mine_faces, [](const bof3::MapQuad& face) {

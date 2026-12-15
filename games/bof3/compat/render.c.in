@@ -1,0 +1,55 @@
+#include <stdint.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int32_t s32;
+
+#define BYTE_MASK 0xFF
+#define PSX_COLOR_STP_BIT 0x8000
+#define FAKE_OPAQUE(x) ((void)(x))
+
+typedef struct {
+    u32 record_list_offset;
+} AreaMapBundle;
+
+static AreaMapBundle g_AreaMapBundle;
+static u32 g_RecordArena[256];
+static u16 g_PaletteDestBuf[16 * 256];
+static u16 g_PaletteSrcBuf[12 * 256];
+static u16* g_GraphicsPaletteDest = g_PaletteDestBuf;
+static u32 g_FrameCount;
+static u32 g_GfxPalettePending;
+
+#define AREA_MAP_SECTION(off) (&g_RecordArena[(off)])
+#define MEM_PTR(type, expr) ((type*)(expr))
+#define AREA_PALETTE_UPLOAD_ROW(row) (&g_PaletteDestBuf[(row) * 256])
+#define AREA_PALETTE_ARENA_33E00 (&g_PaletteSrcBuf[0])
+
+#define MATCH static
+
+@area_palette_cycle@
+
+@area_palette_apply_tint@
+
+u32 bof3_native_area_palette_cycle(const u32* records, u32 record_count, u32 frame_count, u16* palette_dest_16x256) {
+    memset(g_RecordArena, 0, sizeof(g_RecordArena));
+    if (record_count > 255u) record_count = 255u;
+    memcpy(g_RecordArena, records, record_count * sizeof(u32));
+    memcpy(g_PaletteDestBuf, palette_dest_16x256, sizeof(g_PaletteDestBuf));
+    g_AreaMapBundle.record_list_offset = 0u;
+    g_FrameCount = frame_count;
+    g_GfxPalettePending = 0u;
+    Area_PaletteCycle();
+    memcpy(palette_dest_16x256, g_PaletteDestBuf, sizeof(g_PaletteDestBuf));
+    return g_GfxPalettePending;
+}
+
+void bof3_native_area_palette_apply_tint(const u16* src_12x256, u16* dst_12x256, s32 col_mask, s32 row_mask, s32 r,
+                                         s32 g, s32 b) {
+    memcpy(g_PaletteSrcBuf, src_12x256, sizeof(g_PaletteSrcBuf));
+    memcpy(&g_PaletteDestBuf[3 * 256], dst_12x256, 12 * 256 * sizeof(u16));
+    Area_PaletteApplyTint(col_mask, row_mask, r, g, b);
+    memcpy(dst_12x256, &g_PaletteDestBuf[3 * 256], 12 * 256 * sizeof(u16));
+}

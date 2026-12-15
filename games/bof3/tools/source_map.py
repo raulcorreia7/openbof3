@@ -491,6 +491,23 @@ record_ports(
         "Menu_LoadGameScanCards": "Title Load Diary missing-save rejection and fresh-process diary resume",
     },
 )
+record_ports(
+    EXE,
+    "compat/include/bof3/compat/render.hpp",
+    "compat/render_test.cpp",
+    {
+        "Area_PaletteCycle": "0x80 animated CLUT palette strip cycling, verified against native decomp",
+        "Area_PaletteApplyTint": "12-plane 5-bit channel palette tint shifting and clamping, verified against native decomp",
+    },
+)
+record_ports(
+    EXE,
+    "legacy/src/field_catalog.cpp",
+    "tests/rendering_media_parity.py",
+    {
+        "Area_ApplyTileToQuad": "UV bank/quad/rect lookup, 0x80 animated palettes across 114 maps, and PS1 semi-transparency ABR/STP decoding",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

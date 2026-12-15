@@ -1,4 +1,5 @@
 #include <bof3/compat/cell.hpp>
+#include <bof3/compat/render.hpp>
 #include <bof3/legacy/retail_tables.hpp>
 #include <bof3/legacy/script_lowerer.hpp>
 #include <content/retail/area.hpp>
@@ -33,13 +34,14 @@ constexpr u32 atlas_columns = 32;
 
 using TextureQuad = std::array<MapUv, 4>;
 
-// The low byte selects a regular 16x16 tile, a variable rectangle or a freeform quad.
+// The low bits select a regular 16x16 tile, a variable rectangle (0x100..0x700) or a freeform quad (0x800, 11-bit
+// index).
 TextureQuad tile_uv(const MapBank& bank, u32 descriptor) {
-    const u32 index = descriptor & 255u;
-    if ((descriptor & 0x800u) != 0) return bank.quads.at(index);
+    if ((descriptor & 0x800u) != 0) return bank.quads.at(descriptor & 0x7ffu);
 
+    const u32 index = descriptor & 255u;
     MapRect rect{static_cast<u8>((index % 16u) * tile_size), static_cast<u8>((index / 16u) * tile_size), 15, 15};
-    if ((descriptor & 0x100u) != 0) rect = bank.rectangles.at(index);
+    if ((descriptor & 0x700u) != 0) rect = bank.rectangles.at(index);
     const auto right = static_cast<u8>(rect.u + rect.du);
     const auto bottom = static_cast<u8>(rect.v + rect.dv);
     return {{{rect.u, rect.v}, {right, rect.v}, {rect.u, bottom}, {right, bottom}}};
@@ -80,9 +82,65 @@ struct TextureCopy {
     }
 };
 
+struct PaletteCopy {
+    u32 dst_row = 0, dst_sub = 0;
+    u32 src_row = 0, src_sub = 0;
+    bool active = false;
+};
+
 struct AtlasSlot {
     u32 descriptor;
     TextureCopy copy{};
+    PaletteCopy pal_copy{};
+};
+
+struct FieldTexture {
+    WordGrid image;
+    std::vector<u16> palette;
+
+    u32 sample_index(u32 bank, MapUv uv, bool indexed4, const TextureCopy& copy) const {
+        const u32 pixels = indexed4 ? 4u : 2u;
+        const u32 colors = indexed4 ? 16u : 256u;
+        u32 x = bank * 128 + uv.u / pixels;
+        u32 y = uv.v;
+        // The disc never copies from a region written by another command.
+        if (x >= copy.x && x < copy.x + copy.width && y >= copy.y && y < copy.y + copy.height) {
+            x = copy.source_x + (x - copy.x);
+            y = copy.source_y + (y - copy.y);
+        }
+        const u32 offset = y * image.width + x;
+        const u32 word = image.words.at(offset);
+        return (word >> ((uv.u % pixels) * (16u / pixels))) & (colors - 1u);
+    }
+
+    u16 sample(u32 bank, u32 clut, MapUv uv, bool indexed4, const TextureCopy& copy,
+               const PaletteCopy& pal_copy) const {
+        // SLUS +0xbf580 and +0xbf78c select 4-bit textures with bit 31.
+        // Their sixteen-color palettes share the first 256-color row.
+        const u32 index = sample_index(bank, uv, indexed4, copy);
+        const u32 row = indexed4 ? 0u : clut;
+        const u32 col = indexed4 ? (clut * 16u + index) : index;
+        if (pal_copy.active && row == pal_copy.dst_row && (col / 16u) == pal_copy.dst_sub) {
+            return palette.at(pal_copy.src_row * 256u + pal_copy.src_sub * 16u + (col % 16u));
+        }
+        return palette.at(row * 256u + col);
+    }
+
+    bool uses_palette_strip(const MapLayout& map, u32 desc, const TextureCopy& copy, u32 dst_row, u32 dst_sub) const {
+        if (!desc) return false;
+        const bool indexed4 = (desc & 0x80000000u) != 0;
+        const u32 clut = (desc >> 24u) & 15u;
+        if (indexed4) return dst_row == 0u && dst_sub == clut;
+        if (dst_row != clut) return false;
+        const u32 bank = (desc >> 28u) & 3u;
+        const auto quad = tile_uv(map.banks[bank], desc);
+        for (u32 y = 0; y < tile_size; ++y) {
+            for (u32 x = 0; x < tile_size; ++x) {
+                if (sample_index(bank, texel(quad, desc >> 16u, x, y), false, copy) / 16u == dst_sub) return true;
+            }
+        }
+        return false;
+    }
 };
 
 TextureCopy texture_copy(const WordGrid& image, u32 target, u32 source) {
@@ -98,79 +156,120 @@ TextureCopy texture_copy(const WordGrid& image, u32 target, u32 source) {
     return copy;
 }
 
-// SLUS +0xc2830..0xc293c chooses the first inclusive cutoff at or after
-// the current phase. Repeated source frames reuse the same atlas slot.
-std::vector<AtlasSlot> animated_slots(const MapLayout& map, const WordGrid& image, const std::vector<u32>& descriptors,
-                                      FieldMap& area) {
+// SLUS +0xc2830..0xc293c (0x82 VRAM texture copies) and Area_PaletteCycle (0x80 CLUT strip cycles)
+// choose the first inclusive cutoff at or after the current phase. Repeated source frames reuse the same atlas slot.
+std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& texture,
+                                      const std::vector<u32>& descriptors, FieldMap& area) {
     std::vector<AtlasSlot> slots;
     slots.reserve(descriptors.size());
     for (const auto desc : descriptors) slots.push_back({desc});
+    const u32 pal_rows = static_cast<u32>(texture.palette.size() / 256u);
     for (const auto& command : map.lists[1]) {
-        if (command.opcode != 0x82) continue;
-        const auto& words = command.operands;
-        const u32 period = (command.head & 255u) + 1;
-        if (words.size() < 3 || words.size() % 2 == 0 || (words[words.size() - 2] >> 24u) + 1 != period)
-            throw std::runtime_error("invalid field animation sequence");
-        const auto gate = static_cast<u16>(words[0]);
-        std::vector<TextureCopy> copies;
-        for (usize i = 1; i < words.size(); i += 2) {
-            if (i > 1 && (words[i] >> 24u) <= (words[i - 2] >> 24u))
-                throw std::runtime_error("unordered field animation cutoffs");
-            copies.push_back(texture_copy(image, words[i], words[i + 1]));
-        }
-        std::unordered_map<u64, u32> sources;
-        for (u32 slot = 0; slot < descriptors.size(); ++slot) {
-            const u32 desc = descriptors[slot];
-            if (!copies.front().touches(map, desc)) continue;
-            bof3::TileAnimation animation{slot, period, {}, gate};
-            animation.frames.reserve(copies.size());
-            for (usize i = 0; i < copies.size(); ++i) {
-                const auto& copy = copies[i];
-                const u64 key = (u64{desc} << 32u) | (copy.source_y * image.width + copy.source_x);
-                const u32 cutoff = words[1 + 2 * i] >> 24u;
-                if (i == 0 && gate == 0x4001) {
-                    slots[slot].copy = copy;
-                    sources.try_emplace(key, slot);
-                    animation.frames.emplace_back(cutoff, slot);
-                    continue;
-                }
-                const auto [it, inserted] = sources.try_emplace(key, static_cast<u32>(slots.size()));
-                if (inserted) {
-                    // Keep the expanded atlas within the grid's 16-bit slot range.
-                    if (slots.size() > std::numeric_limits<u16>::max())
-                        throw std::runtime_error("field animation atlas exceeds grid range");
-                    slots.push_back({desc, copy});
-                }
-                animation.frames.emplace_back(cutoff, it->second);
+        if (command.opcode == 0x82) {
+            const auto& words = command.operands;
+            const u32 period = (command.head & 255u) + 1;
+            if (words.size() < 3 || words.size() % 2 == 0 || (words[words.size() - 2] >> 24u) + 1 != period)
+                throw std::runtime_error("invalid field animation sequence");
+            const auto gate = static_cast<u16>(words[0]);
+            std::vector<TextureCopy> copies;
+            for (usize i = 1; i < words.size(); i += 2) {
+                if (i > 1 && (words[i] >> 24u) <= (words[i - 2] >> 24u))
+                    throw std::runtime_error("unordered field animation cutoffs");
+                copies.push_back(texture_copy(texture.image, words[i], words[i + 1]));
             }
-            area.animations.push_back(std::move(animation));
+            std::unordered_map<u64, u32> sources;
+            for (u32 slot = 0; slot < descriptors.size(); ++slot) {
+                const u32 desc = descriptors[slot];
+                if (!copies.front().touches(map, desc)) continue;
+                bof3::TileAnimation animation{slot, period, {}, gate};
+                animation.frames.reserve(copies.size());
+                for (usize i = 0; i < copies.size(); ++i) {
+                    const auto& copy = copies[i];
+                    const u64 key = (u64{desc} << 32u) | (copy.source_y * texture.image.width + copy.source_x);
+                    const u32 cutoff = words[1 + 2 * i] >> 24u;
+                    if (i == 0 && gate == 0x4001) {
+                        slots[slot].copy = copy;
+                        sources.try_emplace(key, slot);
+                        animation.frames.emplace_back(cutoff, slot);
+                        continue;
+                    }
+                    const auto [it, inserted] = sources.try_emplace(key, static_cast<u32>(slots.size()));
+                    if (inserted) {
+                        // Keep the expanded atlas within the grid's 16-bit slot range.
+                        if (slots.size() > std::numeric_limits<u16>::max())
+                            throw std::runtime_error("field animation atlas exceeds grid range");
+                        slots.push_back({desc, copy});
+                    }
+                    animation.frames.emplace_back(cutoff, it->second);
+                }
+                area.animations.push_back(std::move(animation));
+            }
+        } else if (command.opcode == 0x80) {
+            // Area_PaletteCycle (src/engine/area/map/area_draw_parts.c):
+            // VRAM palette row 3 corresponds to row 0 of field_palette (0x80033e00).
+            const auto& words = command.operands;
+            const u32 period = command.head & 255u;
+            if (!period || words.size() < 2) continue;
+            const auto gate = static_cast<u16>(words[0]);
+            std::vector<std::pair<u32, PaletteCopy>> frames;
+            frames.reserve(words.size() - 1);
+            bool valid = true;
+            for (usize i = 1; i < words.size(); ++i) {
+                const u32 w = words[i];
+                const u32 cutoff = w >> 24u;
+                const u32 raw_sr = (w >> 16u) & 255u;
+                const u32 ss = (w >> 12u) & 15u;
+                const u32 raw_dr = (w >> 4u) & 255u;
+                const u32 ds = w & 15u;
+                if (cutoff == 0 || cutoff > period || raw_sr < 3u || raw_dr < 3u) {
+                    valid = false;
+                    break;
+                }
+                const u32 sr = raw_sr - 3u;
+                const u32 dr = raw_dr - 3u;
+                if (sr >= pal_rows || dr >= pal_rows) {
+                    valid = false;
+                    break;
+                }
+                if (!frames.empty() && cutoff - 1u <= frames.back().first) {
+                    valid = false;
+                    break;
+                }
+                frames.push_back({cutoff - 1u, PaletteCopy{dr, ds, sr, ss, true}});
+            }
+            if (!valid || frames.empty() || frames.back().first + 1u != period) continue;
+            const u32 dst_row = frames.front().second.dst_row;
+            const u32 dst_sub = frames.front().second.dst_sub;
+            std::unordered_map<u64, u32> sources;
+            for (u32 slot = 0; slot < descriptors.size(); ++slot) {
+                const u32 desc = descriptors[slot];
+                if (!texture.uses_palette_strip(map, desc, slots[slot].copy, dst_row, dst_sub)) continue;
+                bof3::TileAnimation animation{slot, period, {}, gate};
+                animation.frames.reserve(frames.size());
+                for (usize i = 0; i < frames.size(); ++i) {
+                    const auto& [last, pal_copy] = frames[i];
+                    const u64 key = (u64{desc} << 32u) | (u64{pal_copy.dst_row} << 20u) |
+                                    (u64{pal_copy.dst_sub} << 16u) | (u64{pal_copy.src_row} << 8u) | pal_copy.src_sub;
+                    if (i == 0 && gate == 0x4001 && !slots[slot].pal_copy.active) {
+                        slots[slot].pal_copy = pal_copy;
+                        sources.try_emplace(key, slot);
+                        animation.frames.emplace_back(last, slot);
+                        continue;
+                    }
+                    const auto [it, inserted] = sources.try_emplace(key, static_cast<u32>(slots.size()));
+                    if (inserted) {
+                        if (slots.size() > std::numeric_limits<u16>::max())
+                            throw std::runtime_error("field animation atlas exceeds grid range");
+                        slots.push_back({desc, slots[slot].copy, pal_copy});
+                    }
+                    animation.frames.emplace_back(last, it->second);
+                }
+                area.animations.push_back(std::move(animation));
+            }
         }
     }
     return slots;
 }
-
-struct FieldTexture {
-    WordGrid image;
-    std::vector<u16> palette;
-
-    u16 sample(u32 bank, u32 clut, MapUv uv, bool indexed4, const TextureCopy& copy) const {
-        // SLUS +0xbf580 and +0xbf78c select 4-bit textures with bit 31.
-        // Their sixteen-color palettes share the first 256-color row.
-        const u32 pixels = indexed4 ? 4u : 2u;
-        const u32 colors = indexed4 ? 16u : 256u;
-        u32 x = bank * 128 + uv.u / pixels;
-        u32 y = uv.v;
-        // The disc never copies from a region written by another command.
-        if (x >= copy.x && x < copy.x + copy.width && y >= copy.y && y < copy.y + copy.height) {
-            x = copy.source_x + (x - copy.x);
-            y = copy.source_y + (y - copy.y);
-        }
-        const u32 offset = y * image.width + x;
-        const u32 word = image.words.at(offset);
-        const u32 index = (word >> ((uv.u % pixels) * (16u / pixels))) & (colors - 1u);
-        return palette.at(clut * colors + index);
-    }
-};
 
 // Bake once at load time. The host needs only RGBA8 and the grid of atlas slots.
 u32 bake_tile(const MapLayout& map, const FieldTexture& texture, FieldMap& area, usize slot, const AtlasSlot& source) {
@@ -180,22 +279,26 @@ u32 bake_tile(const MapLayout& map, const FieldTexture& texture, FieldMap& area,
     const u32 clut = (desc >> 24u) & 15u;
     const bool indexed4 = (desc & 0x80000000u) != 0;
     const u32 light = (desc >> 16u) & 0xf8u;
+    const bool semi = ((desc >> 15u) & 1u) != 0;
+    const u32 abr = (desc >> 12u) & 3u;
     const auto quad = tile_uv(map.banks[bank], desc);
     const usize start = ((slot / atlas_columns) * area.atlas_width + slot % atlas_columns) * tile_size;
     std::array<u32, 3> sum{};
     u32 count = 0;
     for (u32 y = 0; y < tile_size; ++y) {
         for (u32 x = 0; x < tile_size; ++x) {
-            const u16 color = texture.sample(bank, clut, texel(quad, desc >> 16u, x, y), indexed4, source.copy);
-            if (color == 0) continue;
+            const u16 color =
+                texture.sample(bank, clut, texel(quad, desc >> 16u, x, y), indexed4, source.copy, source.pal_copy);
+            const auto px = bof3::compat::decode_ps1_tile_pixel(color, light, semi, abr);
+            if (px.a == 0u) continue;
             const usize pixel = (start + y * area.atlas_width + x) * 4;
-            for (u32 k = 0; k < 3; ++k) {
-                const u32 channel = (u32{color} >> (k * 5)) & 31u;
-                const u32 value = std::min(255u, (channel * 255 * light) / (31u * 128u));
-                area.atlas[pixel + k] = static_cast<byte>(value);
-                sum[k] += value;
-            }
-            area.atlas[pixel + 3] = byte{255};
+            area.atlas[pixel + 0] = static_cast<byte>(px.r);
+            area.atlas[pixel + 1] = static_cast<byte>(px.g);
+            area.atlas[pixel + 2] = static_cast<byte>(px.b);
+            area.atlas[pixel + 3] = static_cast<byte>(px.a);
+            sum[0] += px.r;
+            sum[1] += px.g;
+            sum[2] += px.b;
             ++count;
         }
     }
@@ -213,7 +316,7 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
     area.decoded_cell_count = static_cast<u32>(layout.cells.size());
     auto descriptors = layout.descriptors;
     area.geometry = decode_map_geometry(layout, executable, descriptors);
-    const auto slots = animated_slots(layout, texture.image, descriptors, area);
+    const auto slots = animated_slots(layout, texture, descriptors, area);
     area.atlas_width = atlas_columns * tile_size;
     area.atlas_height = static_cast<u32>((slots.size() + atlas_columns - 1) / atlas_columns) * tile_size;
     area.atlas.resize(usize{area.atlas_width} * area.atlas_height * 4);

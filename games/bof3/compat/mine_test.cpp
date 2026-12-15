@@ -70,7 +70,8 @@ int run_progression_compat_test();
 int run_emi_compat_test();
 namespace bof3::compat {
 int run_input_tests();
-}
+int run_render_tests();
+} // namespace bof3::compat
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "shop") return check_shop_prices() ? 0 : 1;
@@ -81,6 +82,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "progression") return run_progression_compat_test();
     if (argc == 2 && std::string_view{argv[1]} == "emi") return run_emi_compat_test();
     if (argc == 2 && std::string_view{argv[1]} == "input") return bof3::compat::run_input_tests();
+    if (argc == 2 && std::string_view{argv[1]} == "render") return bof3::compat::run_render_tests();
     if (!check_cells()) {
         std::fputs("Area cell class mismatch\n", stderr);
         return 1;
