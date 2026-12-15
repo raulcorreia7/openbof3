@@ -57,14 +57,6 @@ notice = "docs/notices/nanobench.txt"
 path = "third_party/nanobench"
 override_var = "OPENBOF3_NANOBENCH_SOURCE_DIR"
 
-[stb]
-version = "stb_image 2.30, stb_rect_pack 1.02, stb_truetype 1.28"
-tree_sha256 = "b857f90e8405627a1c5ee6de655d6c8aaf5e547370af2496f4f1f38d68ced02d"
-license = "MIT OR Unlicense"
-notice = "docs/notices/stb.txt"
-path = "third_party/stb"
-override_var = "OPENBOF3_STB_SOURCE_DIR"
-
 [cgltf]
 version = "v1.15"
 tag = "v1.15"

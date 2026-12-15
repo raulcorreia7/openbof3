@@ -2,7 +2,7 @@
 set(OPENBOF3_MIMALLOC_SOURCE_DIR "" CACHE PATH "Offline local override for mimalloc")
 set(OPENBOF3_ALLOCATOR "system" CACHE STRING "Process heap allocator behind engine_alloc: system | mimalloc")
 
-if(NOT TARGET mimalloc-static)
+if((OPENBOF3_ALLOCATOR STREQUAL "mimalloc" OR ENABLE_BENCHMARKS) AND NOT TARGET mimalloc-static)
 	if(OPENBOF3_MIMALLOC_SOURCE_DIR)
 		set(_mi_dir "${OPENBOF3_MIMALLOC_SOURCE_DIR}")
 	else()

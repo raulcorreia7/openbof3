@@ -92,7 +92,7 @@ Registered in [`engine/core/include/engine/core/format_adapters.hpp`](../../engi
 
 | Asset Class | Authoring Formats           | Engine Decoder (`engine/core` or `engine/client`) |
 | ----------- | --------------------------- | ------------------------------------------------- |
-| Textures    | PNG, KTX2                   | `stb_image`, KTX2 header + level-0 RGBA8/Zstd     |
+| Textures    | PNG, KTX2                   | `wuffs` PNG, KTX2 header + level-0 RGBA8/Zstd     |
 | Audio       | WAV, FLAC, OGG Vorbis/Opus  | system `miniaudio` + `vorbisfile`/`opusfile`      |
 | 3D Models   | glTF 2.0 (`.glb`, `.gltf`)  | `cgltf`                                           |
 | Video       | WebM (AV1+Opus), retail STR | system `dav1d` + `libopus` (`IMovieSource`), MDEC |

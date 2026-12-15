@@ -229,6 +229,7 @@ public:
         engine::core::RuntimePerfConfig perf_cfg = options.fluid
                                                        ? engine::core::RuntimePerfConfig::fluid(options.present_hz)
                                                        : engine::core::RuntimePerfConfig{};
+        perf_cfg.apply_system_ram_budget(engine::client::query_system_ram_mb());
         perf_cfg.deterministic_mode = options.offscreen;
         perf_cfg.vanilla_mode = options.vanilla;
         bridge.perf = perf_cfg.effective();
@@ -348,6 +349,7 @@ public:
                 ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(effective_perf.present_hz))}
                 : period;
         FixedTimestepClock fixed_clock(FrameSchedule::seconds, FrameSchedule::catch_up_limit);
+        FrameSchedule present_schedule(Clock::now(), present_period);
         auto last_present = Clock::now();
         Str line;
         while (!bridge.request_quit && !window.should_close()) {
@@ -381,7 +383,10 @@ public:
                     } else if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
                         throw std::runtime_error("GPU draw failed");
                     }
-                    std::this_thread::sleep_until(now + present_period);
+                    (void)present_schedule.advance(Clock::now());
+                    if (present_schedule.sleep_duration(Clock::now()).count() > 0) {
+                        std::this_thread::sleep_until(present_schedule.deadline());
+                    }
                     continue;
                 }
                 const auto ticks = schedule.advance(Clock::now());
@@ -390,12 +395,18 @@ public:
                         late_input.latch(effective_perf.late_latch_input, {window.input_mask(), window.pressed_mask()});
                     step({latched, ticks, {}});
                 }
+                if (schedule.sleep_duration(Clock::now()).count() > 0) {
+                    std::this_thread::sleep_until(schedule.deadline());
+                }
             } else {
-                schedule = FrameSchedule(Clock::now() + period, period);
+                // Power-efficient OS-blocking wait while minimized/occluded (zero spin-wait).
+                window.wait_event_timeout_ms(100);
+                const auto after_wait = Clock::now();
+                schedule = FrameSchedule(after_wait + period, period);
+                present_schedule = FrameSchedule(after_wait + present_period, present_period);
                 fixed_clock.reset();
-                last_present = Clock::now();
+                last_present = after_wait;
             }
-            std::this_thread::sleep_until(schedule.deadline());
         }
     }
 

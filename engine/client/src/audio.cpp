@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -130,16 +131,22 @@ Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes, u32 target_
     clip.sample_rate = target_sample_rate;
     clip.channels = target_channels;
 
+    ma_uint64 total_frames = 0;
+    if (ma_decoder_get_length_in_pcm_frames(&decoder, &total_frames) == MA_SUCCESS && total_frames > 0 &&
+        total_frames <= ma_uint64{48000} * 600u) {
+        clip.pcm_interleaved.reserve(static_cast<usize>(total_frames) * target_channels);
+    }
+
+    // Decode directly into clip.pcm_interleaved (zero intermediate chunk double-copy).
     constexpr usize kChunkFrames = 4096;
-    std::vector<f32> chunk(kChunkFrames * target_channels);
+    const usize chunk_samples = kChunkFrames * target_channels;
     for (;;) {
+        const usize prev_size = clip.pcm_interleaved.size();
+        clip.pcm_interleaved.resize(prev_size + chunk_samples);
         ma_uint64 frames_read = 0;
-        const ma_result res = ma_decoder_read_pcm_frames(&decoder, chunk.data(), kChunkFrames, &frames_read);
-        if (frames_read > 0) {
-            const usize samples = static_cast<usize>(frames_read) * target_channels;
-            clip.pcm_interleaved.insert(clip.pcm_interleaved.end(), chunk.begin(),
-                                        chunk.begin() + static_cast<isize>(samples));
-        }
+        const ma_result res =
+            ma_decoder_read_pcm_frames(&decoder, clip.pcm_interleaved.data() + prev_size, kChunkFrames, &frames_read);
+        clip.pcm_interleaved.resize(prev_size + static_cast<usize>(frames_read) * target_channels);
         if (res != MA_SUCCESS || frames_read < kChunkFrames) {
             break;
         }
@@ -262,8 +269,10 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
                 ? std::clamp((rel.x * listener_right_.x + rel.y * listener_right_.y + rel.z * listener_right_.z) / dist,
                              -1.0f, 1.0f)
                 : 0.0f;
-        const f32 gain_l = v.gain * atten * (0.5f * (1.0f - pan));
-        const f32 gain_r = v.gain * atten * (0.5f * (1.0f + pan));
+        // Constant-power stereo pan law (cos/sin, zero -3 dB center dip).
+        const f32 pan_angle = (pan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
+        const f32 gain_l = v.gain * atten * std::cos(pan_angle);
+        const f32 gain_r = v.gain * atten * std::sin(pan_angle);
 
         u32 frames_done = 0;
         while (frames_done < frames) {
@@ -272,6 +281,14 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
             if (channels == 2 && v.clip->channels == 2) {
                 mix_add_stereo_simd(out_interleaved + static_cast<usize>(frames_done) * 2u,
                                     v.clip->pcm_interleaved.data() + v.frame_cursor * 2u, to_mix, gain_l, gain_r);
+            } else if (channels == 2 && v.clip->channels == 1) {
+                const f32* src = v.clip->pcm_interleaved.data() + v.frame_cursor;
+                f32* dst = out_interleaved + static_cast<usize>(frames_done) * 2u;
+                for (usize f = 0; f < to_mix; ++f) {
+                    const f32 s = src[f];
+                    dst[f * 2u] += s * gain_l;
+                    dst[f * 2u + 1u] += s * gain_r;
+                }
             } else {
                 for (usize f = 0; f < to_mix; ++f) {
                     const f32 s = v.clip->pcm_interleaved[(v.frame_cursor + f) * v.clip->channels];

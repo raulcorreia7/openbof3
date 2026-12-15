@@ -30,9 +30,9 @@ All non-vanilla fluidity and background optimizations are gated behind `engine::
   - `engine::client::ArenaUiDrawList` backed by `FrameArena` ([ui.hpp](../../engine/client/include/engine/client/ui.hpp)) — **0 heap allocs/frame**.
   - Transparent `StrView` hashing in `openbof3::sdk::modding::HookRegistry` ([hook_registry.hpp](../../sdk/modding/include/openbof3/modding/hook_registry.hpp)) — **0 heap allocs per hook dispatch**.
   - `EventQueue::reserve<Event>()` ([events.hpp](../../engine/sim/include/engine/sim/events.hpp)) preserves ping-pong capacity across flushes.
-- **Bounded O(1) LRU + Predictive Prefetch + Off-Thread Wuffs/stb_image Decode**:
+- **Bounded O(1) LRU + Predictive Prefetch + Off-Thread Wuffs PNG Decode**:
   - `engine::core::BoundedLruCache<K, V>` ([lru_cache.hpp](../../engine/core/include/engine/core/lru_cache.hpp)) — flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.
-  - `engine::core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/core/include/engine/core/format_adapters.hpp)) — off-thread Wuffs (primary) / `stb_image` (fallback) PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
+  - `engine::core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/core/include/engine/core/format_adapters.hpp)) — off-thread Wuffs PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
   - `bof3::legacy::DiscCueReader` ([retail_adapter.hpp](../../games/bof3/legacy/include/bof3/legacy/retail_adapter.hpp)) — O(1) path index + 16 MiB bounded LRU cache + `prefetch_files()` doorway/area background prefetch (no-op in deterministic mode).
 - **Static Area VB Caching + VRAM/0x80-CLUT Deduplication + Coalesced SDL_GPU Staging**:
   - `engine::rhi::Device::begin_upload_batch()` / `end_upload_batch()` ([rhi.hpp](../../engine/rhi/include/engine/rhi/rhi.hpp), [rhi_sdl_gpu.cpp](../../engine/rhi/src/rhi_sdl_gpu.cpp)) — single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.

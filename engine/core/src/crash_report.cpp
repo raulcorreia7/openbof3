@@ -1,4 +1,6 @@
 #include <engine/core/crash_report.hpp>
+#include <foundation/base/bytes.hpp>
+#include <foundation/base/hash.hpp>
 
 #include <algorithm>
 #include <array>
@@ -8,7 +10,6 @@
 #include <fstream>
 #include <sstream>
 #include <string>
-#include <zlib.h>
 
 namespace engine::core {
 
@@ -108,62 +109,49 @@ struct ZipEntrySpec {
     Str content;
 };
 
-void append_u16_le(std::vector<u8>& out, u16 v) {
-    out.push_back(static_cast<u8>(v & 0xFFu));
-    out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
-}
-
-void append_u32_le(std::vector<u8>& out, u32 v) {
-    out.push_back(static_cast<u8>(v & 0xFFu));
-    out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
-    out.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
-    out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
-}
-
 [[nodiscard]] bool write_store_zip(const std::filesystem::path& path, const std::vector<ZipEntrySpec>& entries) {
     std::vector<u8> out;
     std::vector<u8> central;
     for (const auto& entry : entries) {
         if (entry.name.size() > 0xFFFFu || entry.content.size() > 0xFFFFFFFFu) return false;
         const u32 local_offset = static_cast<u32>(out.size());
-        const u32 crc = static_cast<u32>(
-            ::crc32(0u, reinterpret_cast<const Bytef*>(entry.content.data()), static_cast<uInt>(entry.content.size())));
+        const u32 crc = foundation::base::crc32_str(entry.content);
         const u32 sz = static_cast<u32>(entry.content.size());
         const u16 name_len = static_cast<u16>(entry.name.size());
 
         // Local file header (PK\x03\x04)
-        append_u32_le(out, 0x04034B50u);
-        append_u16_le(out, 20u);     // version needed
-        append_u16_le(out, 0x0800u); // UTF-8 filename flag
-        append_u16_le(out, 0u);      // compression: store
-        append_u16_le(out, 0u);      // mod time
-        append_u16_le(out, 0x0021u); // mod date (1980-01-01)
-        append_u32_le(out, crc);
-        append_u32_le(out, sz);
-        append_u32_le(out, sz);
-        append_u16_le(out, name_len);
-        append_u16_le(out, 0u); // extra len
+        foundation::base::append_le<u32>(out, 0x04034B50u);
+        foundation::base::append_le<u16>(out, 20u);     // version needed
+        foundation::base::append_le<u16>(out, 0x0800u); // UTF-8 filename flag
+        foundation::base::append_le<u16>(out, 0u);      // compression: store
+        foundation::base::append_le<u16>(out, 0u);      // mod time
+        foundation::base::append_le<u16>(out, 0x0021u); // mod date (1980-01-01)
+        foundation::base::append_le<u32>(out, crc);
+        foundation::base::append_le<u32>(out, sz);
+        foundation::base::append_le<u32>(out, sz);
+        foundation::base::append_le<u16>(out, name_len);
+        foundation::base::append_le<u16>(out, 0u); // extra len
         out.insert(out.end(), entry.name.begin(), entry.name.end());
         out.insert(out.end(), entry.content.begin(), entry.content.end());
 
         // Central directory header (PK\x01\x02)
-        append_u32_le(central, 0x02014B50u);
-        append_u16_le(central, 20u); // version made by
-        append_u16_le(central, 20u); // version needed
-        append_u16_le(central, 0x0800u);
-        append_u16_le(central, 0u);
-        append_u16_le(central, 0u);
-        append_u16_le(central, 0x0021u);
-        append_u32_le(central, crc);
-        append_u32_le(central, sz);
-        append_u32_le(central, sz);
-        append_u16_le(central, name_len);
-        append_u16_le(central, 0u); // extra
-        append_u16_le(central, 0u); // comment
-        append_u16_le(central, 0u); // disk start
-        append_u16_le(central, 0u); // internal attr
-        append_u32_le(central, 0u); // external attr
-        append_u32_le(central, local_offset);
+        foundation::base::append_le<u32>(central, 0x02014B50u);
+        foundation::base::append_le<u16>(central, 20u); // version made by
+        foundation::base::append_le<u16>(central, 20u); // version needed
+        foundation::base::append_le<u16>(central, 0x0800u);
+        foundation::base::append_le<u16>(central, 0u);
+        foundation::base::append_le<u16>(central, 0u);
+        foundation::base::append_le<u16>(central, 0x0021u);
+        foundation::base::append_le<u32>(central, crc);
+        foundation::base::append_le<u32>(central, sz);
+        foundation::base::append_le<u32>(central, sz);
+        foundation::base::append_le<u16>(central, name_len);
+        foundation::base::append_le<u16>(central, 0u); // extra
+        foundation::base::append_le<u16>(central, 0u); // comment
+        foundation::base::append_le<u16>(central, 0u); // disk start
+        foundation::base::append_le<u16>(central, 0u); // internal attr
+        foundation::base::append_le<u32>(central, 0u); // external attr
+        foundation::base::append_le<u32>(central, local_offset);
         central.insert(central.end(), entry.name.begin(), entry.name.end());
     }
 
@@ -172,14 +160,14 @@ void append_u32_le(std::vector<u8>& out, u32 v) {
     out.insert(out.end(), central.begin(), central.end());
 
     // End of central directory record (PK\x05\x06)
-    append_u32_le(out, 0x06054B50u);
-    append_u16_le(out, 0u);
-    append_u16_le(out, 0u);
-    append_u16_le(out, static_cast<u16>(entries.size()));
-    append_u16_le(out, static_cast<u16>(entries.size()));
-    append_u32_le(out, cd_size);
-    append_u32_le(out, cd_offset);
-    append_u16_le(out, 0u);
+    foundation::base::append_le<u32>(out, 0x06054B50u);
+    foundation::base::append_le<u16>(out, 0u);
+    foundation::base::append_le<u16>(out, 0u);
+    foundation::base::append_le<u16>(out, static_cast<u16>(entries.size()));
+    foundation::base::append_le<u16>(out, static_cast<u16>(entries.size()));
+    foundation::base::append_le<u32>(out, cd_size);
+    foundation::base::append_le<u32>(out, cd_offset);
+    foundation::base::append_le<u16>(out, 0u);
 
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs) return false;

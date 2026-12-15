@@ -12,14 +12,21 @@
 namespace engine::client {
 
 struct Media::Movie {
+    static constexpr usize kMaxOpusPacketFrames = 5760u;
+
     SpscRingBuffer<Vec2, 32768> samples;
     std::unique_ptr<core::IMovieSource> decoder;
     sim::RenderImage image{};
     u64 frames = 0;
     f64 frame_accum = 0.0;
-    u32 phase = 0;
     u32 output_rate = 48000;
     std::vector<f32> audio_scratch;
+    usize audio_scratch_pos = 0;
+    usize audio_scratch_frames = 0;
+    Vec2 prev_sample{0.0f, 0.0f};
+    Vec2 curr_sample{0.0f, 0.0f};
+    u8 resample_seed_state = 0; // 0 = empty, 1 = prev loaded, 2 = prev+curr loaded
+    f64 resample_pos = 0.0;
 
     static void mix(void* user, float* output, u32 count, u32 channels, u32) {
         if (channels != 2) return;
@@ -31,21 +38,65 @@ struct Media::Movie {
         }
     }
 
+    [[nodiscard]] bool pull_input_frame(u32 ch, Vec2& out) {
+        while (audio_scratch_pos >= audio_scratch_frames) {
+            if (samples.free_space() < kMaxOpusPacketFrames) return false;
+            if (!decoder->decode_next_audio_pcm(audio_scratch)) return false;
+            audio_scratch_pos = 0;
+            audio_scratch_frames = audio_scratch.size() / ch;
+        }
+        const f32 l = audio_scratch[audio_scratch_pos * ch];
+        const f32 r = ch > 1u ? audio_scratch[audio_scratch_pos * ch + 1u] : l;
+        ++audio_scratch_pos;
+        out = Vec2{l, r};
+        return true;
+    }
+
     void pump_audio() {
-        if (!decoder || decoder->audio_sample_rate() == 0u) return;
+        if (!decoder || decoder->audio_sample_rate() == 0u || output_rate == 0u) return;
         const u32 rate = decoder->audio_sample_rate();
         const u32 ch = std::max(1u, decoder->audio_channels());
-        while (decoder->decode_next_audio_pcm(audio_scratch)) {
-            const usize frames_decoded = audio_scratch.size() / ch;
-            for (usize i = 0; i < frames_decoded; ++i) {
-                const f32 l = audio_scratch[i * ch];
-                const f32 r = ch > 1u ? audio_scratch[i * ch + 1u] : l;
-                phase += output_rate;
-                while (phase >= rate) {
-                    phase -= rate;
+
+        // Fast exact 1:1 passthrough when decoded rate matches output device rate (e.g. 48 kHz Opus).
+        if (rate == output_rate) {
+            for (;;) {
+                while (audio_scratch_pos < audio_scratch_frames) {
+                    const f32 l = audio_scratch[audio_scratch_pos * ch];
+                    const f32 r = ch > 1u ? audio_scratch[audio_scratch_pos * ch + 1u] : l;
                     if (!samples.push({l, r})) return;
+                    ++audio_scratch_pos;
                 }
+                if (samples.free_space() < kMaxOpusPacketFrames) return;
+                if (!decoder->decode_next_audio_pcm(audio_scratch)) return;
+                audio_scratch_pos = 0;
+                audio_scratch_frames = audio_scratch.size() / ch;
             }
+        }
+
+        // Linear-interpolation resampling (eliminates ZOH aliasing and never drops packet remainders).
+        const f64 step = static_cast<f64>(rate) / static_cast<f64>(output_rate);
+        if (resample_seed_state == 0u) {
+            if (!pull_input_frame(ch, prev_sample)) return;
+            resample_seed_state = 1u;
+            resample_pos = 0.0;
+        }
+        if (resample_seed_state == 1u) {
+            if (!pull_input_frame(ch, curr_sample)) return;
+            resample_seed_state = 2u;
+        }
+        while (samples.free_space() > 0u) {
+            while (resample_pos >= 1.0) {
+                Vec2 next{};
+                if (!pull_input_frame(ch, next)) return;
+                prev_sample = curr_sample;
+                curr_sample = next;
+                resample_pos -= 1.0;
+            }
+            const f32 t = static_cast<f32>(resample_pos);
+            const Vec2 interp{prev_sample.x + (curr_sample.x - prev_sample.x) * t,
+                              prev_sample.y + (curr_sample.y - prev_sample.y) * t};
+            if (!samples.push(interp)) return;
+            resample_pos += step;
         }
     }
 
@@ -58,10 +109,14 @@ struct Media::Movie {
         in.seekg(0, std::ios::beg);
         if (!in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) return false;
 
-        auto opened = core::open_webm_av1_movie(ByteSpan{raw});
+        auto opened = core::open_webm_av1_movie(std::move(raw));
         if (!opened) return false;
         decoder = std::move(*opened);
         output_rate = engine.sample_rate();
+        audio_scratch_pos = 0;
+        audio_scratch_frames = 0;
+        resample_seed_state = 0u;
+        resample_pos = 0.0;
         pump_audio();
         return engine.attach_synth_node({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "movie", this, mix});
     }

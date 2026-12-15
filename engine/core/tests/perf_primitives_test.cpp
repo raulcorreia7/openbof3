@@ -50,6 +50,24 @@ TEST_CASE("perf_primitives: RuntimePerfConfig clamps non-vanilla toggles in dete
     CHECK_FALSE(eff.predictive_prefetch);
     CHECK_FALSE(eff.mod_live_reload);
     CHECK(eff.present_hz == 60u);
+
+    // Hardware-aware default cache sizing (RPi3 <= 2 GB tight budget vs Steam Deck / desktop generous budget).
+    constexpr usize kMiB = usize{1024} * 1024u;
+    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(0u) == 16u * kMiB);
+    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(1024u) == 4u * kMiB);
+    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(2048u) == 4u * kMiB);
+    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(4096u) == 16u * kMiB);
+    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(8192u) == 32u * kMiB);
+    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(16384u) == 64u * kMiB);
+    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(32768u) == 64u * kMiB);
+
+    const auto rpi3 = RuntimePerfConfig{}.with_system_ram_mb(1024u).effective();
+    CHECK(rpi3.lru_cache_budget_bytes == 4u * kMiB);
+    CHECK(rpi3.texture_cache_budget_bytes == 4u * kMiB);
+
+    const auto deck = RuntimePerfConfig::fluid(90u).with_system_ram_mb(16384u).effective();
+    CHECK(deck.lru_cache_budget_bytes == 64u * kMiB);
+    CHECK(deck.texture_cache_budget_bytes == 64u * kMiB);
 }
 
 TEST_CASE("perf_primitives: BoundedLruCache enforces O(1) MRU and dual entry+byte budgets") {

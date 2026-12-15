@@ -92,6 +92,15 @@ bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
     return false;
 }
 
+u64 query_system_ram_mb() noexcept {
+#if defined(ENGINE_HAS_SDL3)
+    const int ram_mb = SDL_GetSystemRAM();
+    return ram_mb > 0 ? static_cast<u64>(ram_mb) : 0u;
+#else
+    return 0u;
+#endif
+}
+
 bool HeadlessPlatform::initialize(const WindowDesc& desc) {
     size_ = UVec2{desc.width, desc.height};
     closed_ = false;
@@ -153,6 +162,18 @@ bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
 #else
     (void)desc;
     return false;
+#endif
+}
+
+void SdlWindowPlatform::wait_event_timeout_ms(i32 timeout_ms) {
+#if defined(ENGINE_HAS_SDL3)
+    SDL_Event ev{};
+    if (SDL_WaitEventTimeout(&ev, std::max<i32>(0, timeout_ms))) {
+        (void)SDL_PushEvent(&ev);
+    }
+    poll_events();
+#else
+    (void)timeout_ms;
 #endif
 }
 

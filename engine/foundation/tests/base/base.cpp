@@ -149,6 +149,12 @@ void test_hash() {
         reference.add(text);
         CHECK(base_checksum(7, text) == reference.value());
     }
+
+    static_assert(crc32_str("") == 0x00000000u);
+    static_assert(crc32_str("123456789") == 0xCBF43926u);
+    const std::string_view vec("123456789");
+    const auto crc_part = crc32(std::span(vec.substr(0, 4)));
+    CHECK(crc32_update(crc_part, std::span(vec.substr(4))) == 0xCBF43926u);
 }
 
 void test_types() {

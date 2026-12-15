@@ -49,8 +49,8 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     FormatAdapterRegistry reg;
     register_standard_format_adapters(reg);
 
-    // 1. Valid 1x1 red RGBA PNG (69 bytes) — decoded via Wuffs primary + stb_image fallback
-    CHECK(StrView(engine::media::image_decoder_backend_name()) == "wuffs+stb");
+    // 1. Valid 1x1 red RGBA PNG (69 bytes) — decoded via Wuffs memory-safe PNG decoder
+    CHECK(StrView(engine::media::image_decoder_backend_name()) == "wuffs");
     static constexpr u8 kRed1x1Png[] = {
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
         0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
@@ -241,7 +241,7 @@ std::vector<byte> make_png_header_only(u32 width, u32 height) {
 
 } // namespace
 
-TEST_CASE("format_adapters: rejects_oversized_and_malicious_png_without_stb_fallback") {
+TEST_CASE("format_adapters: rejects_oversized_and_malicious_png") {
     FormatAdapterRegistry reg;
     register_standard_format_adapters(reg);
 

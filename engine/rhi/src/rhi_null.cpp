@@ -4,7 +4,7 @@
 #include <engine/rhi/rhi.hpp>
 #include <foundation/base/hash.hpp>
 
-#include <unordered_map>
+#include <ankerl/unordered_dense.h>
 
 namespace engine::rhi {
 
@@ -56,7 +56,7 @@ struct Device::Impl {
     bool ray_queries_supported = false;
 
     std::vector<u64> bindless_table;
-    std::unordered_map<u64, std::vector<byte>> pso_cache;
+    ankerl::unordered_dense::map<u64, std::vector<byte>> pso_cache;
     bool upload_batch_active = false;
     u32 batch_pending_ops = 0;
     UploadStats upload_stats{};
