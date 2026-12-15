@@ -9,12 +9,10 @@ For the original campaign and presentation use [disc playback](docs/architecture
 Use a C++23 toolchain, CMake 3.24 or newer, Ninja, pkg-config, GLM, zlib, Zstd, LZ4, json-c, miniaudio, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. For disc video add libavcodec with MDEC support, libavutil and libswscale 9 or later. The build uses the checked-in [vendor pins](third_party/vendor.toml).
 
 ```sh
-make game JOBS=4
-export BOF3_DISC="/path/to/Breath of Fire III (USA).cue"
-./build/linux-sdl-gpu/bin/openbof
+make run DISC="/path/to/Breath of Fire III (USA).cue"
 ```
 
-The playable executable is **`build/linux-sdl-gpu/bin/openbof`**. Run it with `--help` for options. Keep the build directory intact so it can load the game and adapter from `games/bof3/` inside the same preset. Test captures go to `build/linux-sdl-gpu/captures/`. The debug and sanitizer presets build the headless test targets.
+Pass your own local disc path, extracted folder, or URL via `DISC=...` (or `BOF3_DISC=...`). The playable executable is **`build/linux-sdl-gpu/bin/openbof`** (with shared modules in `build/linux-sdl-gpu/lib/`). Run it with `--help` for options. Test captures go to `build/linux-sdl-gpu/captures/`. The debug and sanitizer presets build the headless test targets.
 
 Press Tab to skip the disc opening. Choose **New Game** for the opening in Dauna Mine. Choose **Developer Test Area** with a disc to unlock all seven characters, equipment, abilities, Masters and genes. Without a disc this area runs in a limited diagnostic mode. Move with WASD, turn with Q and E, interact with Enter and open the menu with Tab. B starts an encounter or opens enemy selection in the gym. F5 saves the field and F9 restores it.
 

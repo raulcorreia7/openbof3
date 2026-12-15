@@ -5,7 +5,6 @@ add_executable(openbof3_client main.cpp renderer.cpp media.cpp retro.cpp)
 target_link_libraries(openbof3_client PRIVATE foundation::host engine::client pl_mpeg::pl_mpeg openbof3::warnings)
 set_target_properties(openbof3_client PROPERTIES
 	OUTPUT_NAME openbof
-	RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
 )
 
 # Preserve the original build-tree launcher paths for existing scripts.

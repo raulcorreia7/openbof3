@@ -10,8 +10,16 @@
       "name": "linux-base",
       "hidden": true,
       "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "cacheVariables": {
         "BUILD_TESTING": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "OPENBOF3_STRICT_WARNINGS": "ON"
       }
     },
@@ -19,7 +27,6 @@
       "name": "linux-debug",
       "displayName": "Linux Debug (Ninja)",
       "inherits": "linux-base",
-      "binaryDir": "${sourceDir}/build/linux-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
@@ -28,7 +35,6 @@
       "name": "linux-release",
       "displayName": "Linux RelWithDebInfo (Ninja)",
       "inherits": "linux-base",
-      "binaryDir": "${sourceDir}/build/linux-release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
@@ -37,7 +43,6 @@
       "name": "linux-asan",
       "displayName": "Linux ASan + UBSan (Ninja)",
       "inherits": "linux-base",
-      "binaryDir": "${sourceDir}/build/linux-asan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
@@ -47,7 +52,6 @@
       "name": "linux-tsan",
       "displayName": "Linux TSan (Ninja)",
       "inherits": "linux-base",
-      "binaryDir": "${sourceDir}/build/linux-tsan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer"
@@ -57,7 +61,6 @@
       "name": "linux-static-game",
       "displayName": "Linux Debug Static Game (Ninja)",
       "inherits": "linux-base",
-      "binaryDir": "${sourceDir}/build/linux-static-game",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ENGINE_STATIC_GAME": "ON"
@@ -67,7 +70,6 @@
       "name": "linux-sdl-gpu",
       "displayName": "Linux Debug SDL_GPU Backend (Ninja)",
       "inherits": "linux-base",
-      "binaryDir": "${sourceDir}/build/linux-sdl-gpu",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "OPENBOF3_RHI_BACKEND": "sdl_gpu"
