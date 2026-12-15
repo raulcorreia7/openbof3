@@ -7,6 +7,7 @@
 #include <engine/core/rng.hpp>
 #include <engine/core/vfs.hpp>
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/physics.hpp>
 #include <engine/sim/world.hpp>
@@ -302,14 +303,34 @@ end)
     std::cout << "[bof3_playable_slice] Luau live hot-reload elapsed = " << luau_reload_ms << " ms\n";
     REQUIRE_MESSAGE(luau_reload_ms < 5.0, "Luau hot reload exceeded 5 ms budget");
 
-    // Verify C++ libbof3_game.so hot-reload (<0.75 s) preserving live FieldTravelState across dlclose!
+    // Verify C++ libbof3_game.so hot-reload (<0.75 s) preserving live field, shop and party state across dlclose!
     AssetStore assets(vfs);
     RngHub rng(0xB0F3ULL);
+    auto& bridge = world.registry().ctx().emplace<HostBridge>();
+    bridge.profile_dir = tmp.string();
     GameHost host(world, &jobs, &assets, &global_interner(), &rng);
-    REQUIRE_MESSAGE(host.load_dynamic(BOF3_GAME_LIB_PATH), "failed to load libbof3_game.so");
-    for (u32 i = 0; i < 30; ++i) {
-        host.tick(1.0 / 60.0);
-    }
+    REQUIRE(host.load_dynamic(BOF3_GAME_LIB_PATH));
+    const auto step = [&](u32 button) {
+        bridge.input = {button, button};
+        host.tick(1.0 / 60);
+    };
+    step(HostInputNone);
+    REQUIRE(bridge.frame.active_mode == "Title");
+    step(HostInputUp);
+    step(HostInputUp);
+    step(HostInputConfirm);
+    REQUIRE(bridge.frame.active_mode == "DevGym");
+    const auto initial = bridge.frame.position;
+    for (u32 i = 0; i < 30; ++i) step(HostInputRight);
+    REQUIRE(bridge.frame.position != initial);
+    step(HostInputShop);
+    const auto before = bridge.frame.currency;
+    step(HostInputConfirm);
+    REQUIRE(bridge.frame.currency < before);
+    step(HostInputCancel);
+    const auto after = bridge.frame.currency;
+    const auto pos = bridge.frame.position;
+    const auto shadow = host.shadow_path();
 
     const auto c0 = Clock::now();
     REQUIRE_MESSAGE(host.reload_dynamic(BOF3_GAME_LIB_PATH), "C++ libbof3_game.so hot reload failed");
@@ -317,16 +338,13 @@ end)
     std::cout << "[bof3_playable_slice] C++ libbof3_game.so hot-reload elapsed = " << cpp_reload_ms << " ms\n";
     REQUIRE_MESSAGE(cpp_reload_ms < 750.0, "C++ hot reload exceeded 750 ms budget");
 
-    host.tick(1.0 / 60.0);
-    auto view = world.registry().view<FieldTravelState>();
-    usize travel_count = 0;
-    for (const entt::entity e : view) {
-        const auto& st = view.get<FieldTravelState>(e);
-        REQUIRE_MESSAGE((st.steps == 31 && st.zenny == 1500 && st.hero_hp == 320 && st.area_hash == 0x00A001u),
-                        "FieldTravelState not preserved across C++ hot reload");
-        ++travel_count;
-    }
-    REQUIRE_MESSAGE(travel_count == 1, "expected 1 FieldTravelState entity after reload");
+    REQUIRE_FALSE(GameHost::is_library_mapped(shadow));
+    step(HostInputNone);
+    CHECK(bridge.frame.active_mode == "DevGym");
+    CHECK(bridge.frame.position == pos);
+    CHECK(bridge.frame.currency == after);
+    CHECK(bridge.frame.party_size == 3);
+    CHECK(bridge.frame.primary_hp == 100);
     host.unload();
 
     std::filesystem::remove_all(tmp);

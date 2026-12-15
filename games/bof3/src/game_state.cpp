@@ -1,6 +1,8 @@
 #include <bof3/game_state.hpp>
 #include <engine/sim/snapshot.hpp>
 
+#include "diary.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -154,7 +156,7 @@ void resolve_battle_round(SimWorld& world, BattleState& battle) {
     }
 }
 
-SaveBlob save_slice_state(const SimWorld& world, const FieldArea& area, const Party& party, const Inventory& inv) {
+SaveBlob capture_party_state(const SimWorld& world, const FieldArea& area, const Party& party, const Inventory& inv) {
     SaveBlob blob{};
     blob.area_id = area.area_id;
     blob.area_width = area.width;
@@ -174,6 +176,11 @@ SaveBlob save_slice_state(const SimWorld& world, const FieldArea& area, const Pa
         }
     }
 
+    return blob;
+}
+
+SaveBlob save_slice_state(const SimWorld& world, const FieldArea& area, const Party& party, const Inventory& inv) {
+    auto blob = capture_party_state(world, area, party, inv);
     blob.ecs_snapshot_json =
         engine::sim::save_world_json(world.registry(), &world.dynamic_storage(), &world.mod_saves());
     return blob;
@@ -186,6 +193,12 @@ bool load_slice_state(SimWorld& world, const SaveBlob& blob, FieldArea& out_area
         return false;
     }
 
+    restore_party_state(world, blob, out_area, out_party, out_inv);
+    return true;
+}
+
+void restore_party_state(SimWorld& world, const SaveBlob& blob, FieldArea& out_area, Party& out_party,
+                         Inventory& out_inv) {
     out_area.area_id = blob.area_id;
     out_area.width = blob.area_width;
     out_area.height = blob.area_height;
@@ -204,7 +217,6 @@ bool load_slice_state(SimWorld& world, const SaveBlob& blob, FieldArea& out_area
         world.registry().emplace<ActorStats>(e, st);
         out_party.members.push_back(e);
     }
-    return true;
 }
 
 } // namespace bof3

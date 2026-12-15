@@ -2,45 +2,9 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <string>
 
 namespace bof3 {
-
-namespace {
-
-template <class T> void append_pod(std::vector<byte>& buf, const T& val) {
-    const usize offset = buf.size();
-    buf.resize(offset + sizeof(T));
-    std::memcpy(buf.data() + offset, &val, sizeof(T));
-}
-
-template <class T> bool read_pod(ByteSpan buf, usize& cursor, T& out) noexcept {
-    if (cursor + sizeof(T) > buf.size()) return false;
-    std::memcpy(&out, buf.data() + cursor, sizeof(T));
-    cursor += sizeof(T);
-    return true;
-}
-
-void append_str(std::vector<byte>& buf, StrView s) {
-    const auto len = static_cast<u32>(s.size());
-    append_pod(buf, len);
-    const usize offset = buf.size();
-    buf.resize(offset + len);
-    if (len > 0u) {
-        std::memcpy(buf.data() + offset, s.data(), len);
-    }
-}
-
-bool read_str(ByteSpan buf, usize& cursor, Str& out) {
-    u32 len = 0;
-    if (!read_pod(buf, cursor, len) || cursor + len > buf.size()) return false;
-    out.assign(reinterpret_cast<const char*>(buf.data() + cursor), len);
-    cursor += len;
-    return true;
-}
-
-} // namespace
 
 // --- QolConfig & EnhancedSettings ---
 
@@ -62,78 +26,6 @@ const OverlayTheme* EnhancedSettings::active_theme() const noexcept {
 }
 
 // --- SaveDiary Serialization & QuickSaveRewindService ---
-
-std::vector<byte> serialize_save_diary_bytes(const SaveDiary& diary) {
-    std::vector<byte> out;
-    out.reserve(512u);
-    append_pod(out, diary.schema_version);
-    append_pod(out, diary.checksum);
-    append_str(out, diary.slice.area_id);
-    append_pod(out, diary.slice.area_width);
-    append_pod(out, diary.slice.area_height);
-    append_pod(out, diary.slice.player_pos.x);
-    append_pod(out, diary.slice.player_pos.y);
-    append_pod(out, diary.slice.player_pos.z);
-    append_pod(out, diary.slice.zenny);
-    append_pod(out, diary.formation);
-
-    const auto inv_count = static_cast<u32>(diary.slice.inventory_items.size());
-    append_pod(out, inv_count);
-    for (const auto& [id, qty] : diary.slice.inventory_items) {
-        append_pod(out, id);
-        append_pod(out, qty);
-    }
-
-    const auto note_count = static_cast<u32>(diary.skill_notes.size());
-    append_pod(out, note_count);
-    for (const u64 s : diary.skill_notes) append_pod(out, s);
-
-    const auto gene_count = static_cast<u32>(diary.dragon_genes.size());
-    append_pod(out, gene_count);
-    for (const Str& g : diary.dragon_genes) append_str(out, g);
-
-    append_str(out, diary.slice.ecs_snapshot_json);
-    return out;
-}
-
-Opt<SaveDiary> deserialize_save_diary_bytes(ByteSpan bytes) {
-    usize cursor = 0;
-    SaveDiary diary;
-    if (!read_pod(bytes, cursor, diary.schema_version) || !read_pod(bytes, cursor, diary.checksum) ||
-        !read_str(bytes, cursor, diary.slice.area_id) || !read_pod(bytes, cursor, diary.slice.area_width) ||
-        !read_pod(bytes, cursor, diary.slice.area_height) || !read_pod(bytes, cursor, diary.slice.player_pos.x) ||
-        !read_pod(bytes, cursor, diary.slice.player_pos.y) || !read_pod(bytes, cursor, diary.slice.player_pos.z) ||
-        !read_pod(bytes, cursor, diary.slice.zenny) || !read_pod(bytes, cursor, diary.formation)) {
-        return std::nullopt;
-    }
-
-    u32 inv_count = 0;
-    if (!read_pod(bytes, cursor, inv_count)) return std::nullopt;
-    diary.slice.inventory_items.resize(inv_count);
-    for (u32 i = 0; i < inv_count; ++i) {
-        if (!read_pod(bytes, cursor, diary.slice.inventory_items[i].first) ||
-            !read_pod(bytes, cursor, diary.slice.inventory_items[i].second)) {
-            return std::nullopt;
-        }
-    }
-
-    u32 note_count = 0;
-    if (!read_pod(bytes, cursor, note_count)) return std::nullopt;
-    diary.skill_notes.resize(note_count);
-    for (u32 i = 0; i < note_count; ++i) {
-        if (!read_pod(bytes, cursor, diary.skill_notes[i])) return std::nullopt;
-    }
-
-    u32 gene_count = 0;
-    if (!read_pod(bytes, cursor, gene_count)) return std::nullopt;
-    diary.dragon_genes.resize(gene_count);
-    for (u32 i = 0; i < gene_count; ++i) {
-        if (!read_str(bytes, cursor, diary.dragon_genes[i])) return std::nullopt;
-    }
-
-    if (!read_str(bytes, cursor, diary.slice.ecs_snapshot_json)) return std::nullopt;
-    return diary;
-}
 
 QuickSaveRewindService::QuickSaveRewindService(usize max_rewind_bytes) noexcept : rewind(max_rewind_bytes) {}
 
@@ -329,40 +221,38 @@ bool EnhancedOverlayController::confirm_and_apply(EnhancedSettings& settings, Mo
     const auto committed = active_menu().confirm();
     if (!committed.has_value()) return false;
 
-    const StrId id = committed->row_id;
-    const i32 val = committed->new_value;
-    if (active_tab == EnhancedOverlayTab::Settings) {
-        if (id == "set.sim_speed"_id) {
-            settings.qol.set_speed(static_cast<f32>(val));
-        } else if (id == "set.display"_id) {
-            settings.display_profile = static_cast<DisplayProfile>(val);
-        } else if (id == "set.glyphs"_id) {
-            settings.glyph_style = static_cast<GlyphStyle>(val);
-        } else if (id == "set.master_vol"_id) {
-            settings.audio.master = static_cast<f32>(val) / 100.0f;
-        } else if (id == "set.rng_mode"_id) {
-            settings.rng_mode = static_cast<RngMode>(val);
-        }
-    } else if (active_tab == EnhancedOverlayTab::PartyCheats) {
-        if (id == "cheat.instant_text"_id) {
-            settings.qol.instant_dialogue = (val != 0);
-        } else if (id == "cheat.turbo"_id) {
-            settings.qol.turbo_advance = (val != 0);
-        } else if (id == "cheat.auto_dash"_id) {
-            settings.qol.auto_dash = (val != 0);
-        } else if (id == "party.leader"_id) {
-            active_party_leader = static_cast<u32>(std::max(val, 0));
-        } else if (id == "party.formation"_id) {
-            formation = static_cast<FormationKind>(val);
-        }
-    } else if (active_tab == EnhancedOverlayTab::ModManager) {
-        for (Rung1PackEntry& pack : mods.packs) {
-            if (StrId{pack.id} == id) {
-                pack.enabled = (val != 0);
-                break;
-            }
-        }
+    if (active_tab == EnhancedOverlayTab::ModManager) {
+        const auto pack =
+            std::ranges::find(mods.packs, committed->row_id, [](const auto& entry) { return StrId{entry.id}; });
+        if (pack == mods.packs.end()) return false;
+        pack->enabled = committed->new_value != 0;
+        return true;
     }
+
+    struct State {
+        EnhancedSettings& options;
+        u32& leader;
+        FormationKind& formation;
+    };
+    struct Binding {
+        StrId id;
+        void (*apply)(State, i32);
+    };
+    static constexpr auto bindings = std::to_array<Binding>({
+        {"set.sim_speed"_id, [](State s, i32 v) { s.options.qol.set_speed(static_cast<f32>(v)); }},
+        {"set.display"_id, [](State s, i32 v) { s.options.display_profile = static_cast<DisplayProfile>(v); }},
+        {"set.glyphs"_id, [](State s, i32 v) { s.options.glyph_style = static_cast<GlyphStyle>(v); }},
+        {"set.master_vol"_id, [](State s, i32 v) { s.options.audio.master = static_cast<f32>(v) / 100.0f; }},
+        {"set.rng_mode"_id, [](State s, i32 v) { s.options.rng_mode = static_cast<RngMode>(v); }},
+        {"cheat.instant_text"_id, [](State s, i32 v) { s.options.qol.instant_dialogue = v != 0; }},
+        {"cheat.turbo"_id, [](State s, i32 v) { s.options.qol.turbo_advance = v != 0; }},
+        {"cheat.auto_dash"_id, [](State s, i32 v) { s.options.qol.auto_dash = v != 0; }},
+        {"party.leader"_id, [](State s, i32 v) { s.leader = static_cast<u32>(std::max(v, 0)); }},
+        {"party.formation"_id, [](State s, i32 v) { s.formation = static_cast<FormationKind>(v); }},
+    });
+    const auto* const binding = std::ranges::find(bindings, committed->row_id, &Binding::id);
+    if (binding == bindings.end()) return false;
+    binding->apply({settings, active_party_leader, formation}, committed->new_value);
     return true;
 }
 

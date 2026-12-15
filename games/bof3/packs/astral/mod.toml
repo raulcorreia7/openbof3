@@ -1,0 +1,8 @@
+[pack]
+id = "bof3.astral"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+
+[dependencies]
+"bof3.base" = "0.1.0"

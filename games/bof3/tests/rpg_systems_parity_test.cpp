@@ -1,6 +1,9 @@
 #include <bof3/rpg_systems.hpp>
 #include <engine/sim/luau_host.hpp>
 
+#include "../src/activities.hpp"
+#include "../src/session.hpp"
+
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
@@ -256,6 +259,127 @@ data.extend({
     REQUIRE_MESSAGE(
         (custom_form.custom_mod_form && custom_form.form_id == "custom_astral_void" && custom_form.pwr_mult == 4.0),
         "Luau custom 19th dragon gene fusion failed");
+}
+
+TEST_CASE("Activity controls commit drafts explicitly and run transactions against the active session") {
+    Session game;
+    register_rpg_pipelines(game.world);
+    auto& registry = game.world.registry();
+    const auto actor = registry.create();
+    auto& stats = registry.emplace<ActorStats>(actor);
+    game.roster.active.push_back(actor);
+    game.inventory.zenny = 100;
+    Activities panel;
+    auto press = [&](u32 key) { REQUIRE_FALSE(panel.update(game, key, 1.0f / 60.0f)); };
+    auto render = [&] {
+        RenderFrameOutput frame;
+        panel.draw(game, frame);
+        REQUIRE_FALSE(frame.labels.empty());
+        return frame;
+    };
+
+    SUBCASE("Cancel restores a draft and locks the cursor during edit") {
+        panel.open(game, Activity::Party);
+        press(HostInputRight);
+        CHECK(game.roster.formation == FormationKind::Default);
+        press(HostInputConfirm);
+        press(HostInputRight);
+        press(HostInputDown);
+        CHECK(render().menu_editing);
+        CHECK(game.roster.formation == FormationKind::Default);
+        press(HostInputCancel);
+        CHECK_FALSE(panel.editing());
+        press(HostInputConfirm);
+        press(HostInputRight);
+        press(HostInputConfirm);
+        CHECK(game.roster.formation == FormationKind::Attack);
+        CHECK(panel.update(game, HostInputCancel, 0));
+    }
+    SUBCASE("Shop, item use and inn affect the same purse and party") {
+        game.shop.entries.push_back({kHerb, 8, 1});
+        panel.open(game, Activity::Shop);
+        press(HostInputConfirm);
+        press(HostInputConfirm);
+        CHECK(game.inventory.zenny == 92);
+        CHECK(game.inventory.items.at(kHerb) == 1);
+        stats.hp = 5;
+        panel.open(game, Activity::Items);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        CHECK(stats.hp == 45);
+        CHECK_FALSE(game.inventory.items.contains(kHerb));
+        panel.open(game, Activity::Inn);
+        press(HostInputConfirm);
+        CHECK(game.inventory.zenny == 80);
+        CHECK(stats.hp == stats.max_hp);
+    }
+    SUBCASE("Changing equipment returns the previous item to inventory") {
+        game.items.add({3, "Sword", ItemCategory::Weapon});
+        game.items.add({4, "Blade", ItemCategory::Weapon});
+        game.inventory.items[3] = 1;
+        panel.open(game, Activity::Equipment);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        game.inventory.items[4] = 1;
+        panel.open(game, Activity::Equipment);
+        press(HostInputUp);
+        press(HostInputConfirm);
+        REQUIRE(stats.equipment.size() == 1);
+        CHECK(stats.equipment.front().item_proto_id == 4);
+        CHECK(game.inventory.items.at(3) == 1);
+        CHECK_FALSE(game.inventory.items.contains(4));
+    }
+    SUBCASE("Master training unlocks an ability that a second member learns through Skill Ink") {
+        game.masters.register_defaults();
+        game.inventory.items[kSkillInk] = 1;
+        panel.open(game, Activity::Master);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        press(HostInputRight);
+        CHECK_FALSE(registry.all_of<Apprenticeship>(actor));
+        press(HostInputConfirm);
+        CHECK(registry.get<Apprenticeship>(actor).master_id == "bunyan");
+        REQUIRE(grant_experience(game.world, actor, xp_required_for_level(3), {}, game.masters) == 2);
+        const auto second = registry.create();
+        registry.emplace<ActorStats>(second);
+        game.roster.active.push_back(second);
+        panel.open(game, Activity::Skills);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        CHECK_FALSE(game.inventory.items.contains(kSkillInk));
+        press(HostInputUp);
+        press(HostInputConfirm);
+        press(HostInputRight);
+        press(HostInputConfirm);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        REQUIRE(registry.all_of<AbilityBook>(second));
+        CHECK(has_ability(registry.get<AbilityBook>(second), 2001));
+    }
+    SUBCASE("Village jobs and progress persist after leaving the menu") {
+        panel.open(game, Activity::FairyVillage);
+        press(HostInputDown);
+        press(HostInputConfirm);
+        press(HostInputRight);
+        press(HostInputConfirm);
+        press(HostInputUp);
+        press(HostInputConfirm);
+        panel.open(game, Activity::FairyVillage);
+        auto frame = render();
+        CHECK(std::ranges::count(frame.labels, "Clearing", &RenderLabel::text) == 3);
+        CHECK(std::ranges::any_of(frame.labels,
+                                  [](const auto& text) { return text.text.starts_with("Day 1    Food 10"); }));
+    }
+    SUBCASE("Timed reeling brings a fish ashore") {
+        panel.open(game, Activity::Fishing);
+        press(HostInputConfirm);
+        for (usize i = 0; i < 10 && game.inventory.zenny == 100; ++i) {
+            press(HostInputConfirm);
+            for (usize tick = 0; tick < 27; ++tick) press(HostInputNone);
+        }
+        CHECK(game.inventory.zenny > 100);
+        CHECK(render().status_banner.contains("points"));
+    }
 }
 
 } // namespace

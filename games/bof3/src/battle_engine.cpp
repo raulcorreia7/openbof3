@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <string>
 
 namespace bof3 {
@@ -232,10 +233,11 @@ std::vector<TurnOrderEntry> BattleSession::compute_turn_order() const {
 
     for (const BattleUnit& c : combatants) {
         if (!c.alive()) continue;
-        const i32 eff_agl = c.agl + (c.statuses.has("status.speed_up"_id) ? c.agl / 2 : 0);
+        const i64 speed = static_cast<i64>(c.agl) + (c.statuses.has("status.speed_up"_id) ? c.agl / 2 : 0);
+        const auto eff_agl = static_cast<i32>(std::clamp<i64>(speed, 0, std::numeric_limits<i32>::max()));
         order.push_back(TurnOrderEntry{c.id, false, eff_agl});
         const i32 opp_agl = c.is_party ? max_enemy_agl : max_party_agl;
-        if (eff_agl >= opp_agl * 2) {
+        if (eff_agl / 2 >= opp_agl) {
             order.push_back(TurnOrderEntry{c.id, true, eff_agl / 2});
         }
     }
@@ -274,7 +276,7 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
         BattleUnit* target = find_combatant(cmd.target_id);
         if (target != nullptr && !target->examinable_skills.empty()) {
             const StrId skill = target->examinable_skills.front();
-            actor->known_skills.push_back(skill);
+            if (!std::ranges::contains(actor->known_skills, skill)) actor->known_skills.push_back(skill);
             if (skill_ink != nullptr) {
                 skill_ink->stored_skills.insert(skill.hash);
             }
@@ -284,7 +286,7 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
         return out;
     }
     case BattleCommandKind::Item:
-        actor->hp = std::min(actor->max_hp, actor->hp + std::max<i64>(50, cmd.power_bonus));
+        actor->hp += std::min(actor->max_hp - actor->hp, std::max<i64>(50, cmd.power_bonus));
         out.hit = true;
         return out;
     case BattleCommandKind::Equip:
@@ -297,7 +299,7 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
         if (target == nullptr || !target->alive()) return out;
 
         const bool is_magic = (cmd.kind == BattleCommandKind::Ability);
-        i32 spell_pwr = cmd.power_bonus;
+        i64 spell_pwr = cmd.power_bonus;
         StrId elem = actor->element_id;
         StrId status_to_apply{};
         if (is_magic && spells != nullptr) {
@@ -321,7 +323,7 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
         out.hit = true;
 
         const i64 atk_stat = is_magic ? (actor->intl + spell_pwr) : (actor->pwr + spell_pwr);
-        const i64 def_stat = target->defending ? (target->def * 2) : target->def;
+        const i64 def_stat = static_cast<i64>(target->def) * (target->defending ? 2 : 1);
         i64 dmg = std::max<i64>(1, atk_stat * 2 - def_stat);
         if (!actor->front_row && !is_magic) dmg = std::max<i64>(1, (dmg * 3) / 4);
         if (elem.hash != 0 && elem == target->weak_element_id) dmg *= 2;

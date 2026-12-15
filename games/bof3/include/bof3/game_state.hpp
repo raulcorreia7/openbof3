@@ -26,21 +26,6 @@ inline constexpr StrId kPipeShopPrice = "bof3.shop_price"_id;
 inline constexpr StrId kPipeShopStock = "bof3.shop_stock"_id;
 inline constexpr StrId kPipeTurnOrder = "bof3.turn_order"_id;
 
-// Hot-reloadable POD component owned by libbof3_game.so across dlclose().
-struct FieldTravelState {
-    f32 x = 0.0f;
-    f32 y = 0.0f;
-    f32 z = 0.0f;
-    f32 vx = 1.5f;
-    f32 vz = 0.75f;
-    u32 steps = 0;
-    u32 area_hash = 0;
-    i64 zenny = 0;
-    i64 hero_hp = 0;
-};
-
-static_assert(std::is_trivially_copyable_v<FieldTravelState>);
-
 struct EquipmentSlot {
     StrId slot_id;
     u64 item_proto_id = 0;

@@ -1,8 +1,12 @@
 #include <bof3/enhanced_services.hpp>
 
+#include "../src/mod_menu.hpp"
+
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <doctest/doctest.h>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -201,6 +205,61 @@ TEST_CASE("enhanced_parity_test: test_select_to_edit_overlays") {
 
     std::cout << "[bof3_enhanced_parity] PASS (select_to_edit: Settings+PartyCheats+ModManager browse=0 mutations, "
                  "cancel=revert, confirm=commit)\n";
+}
+
+TEST_CASE("enhanced_parity_test: mod settings change gameplay after confirm and persist across sessions") {
+    namespace fs = std::filesystem;
+    using namespace engine::sim;
+    const auto pack = fs::path{__FILE__}.parent_path().parent_path() / "packs/astral";
+    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto profile = fs::temp_directory_path() / ("astral-" + std::to_string(nonce));
+    REQUIRE(fs::create_directory(profile));
+    struct Cleanup {
+        fs::path path;
+        ~Cleanup() {
+            std::error_code error;
+            fs::remove_all(path, error);
+        }
+    } cleanup{profile};
+
+    for (const bool restart : {false, true}) {
+        SimWorld world;
+        register_rpg_pipelines(world);
+        ModMenu menu(world);
+        REQUIRE_MESSAGE(menu.load(pack.string(), profile.string()), menu.status());
+        const auto damage = [&] { return evaluate_cap_rule(world, "bof3.luau_damage_mod"_id, 12); };
+        if (restart) {
+            CHECK(damage() == 36);
+            continue;
+        }
+        PartyRoster roster;
+        MasterCatalog masters;
+        DragonGeneBank genes;
+        menu.apply_party(roster, masters, genes);
+        REQUIRE(roster.active.size() == 6);
+        const auto actor = roster.active.front();
+        CHECK(world.registry().get<ActorStats>(actor).level == 500);
+        CHECK(world.registry().get<Apprenticeship>(actor).master_id == "astral");
+        CHECK(has_ability(world.registry().get<AbilityBook>(actor), 9001));
+        REQUIRE(genes.has("aurora"));
+        const std::array<StrView, 1> fusion{"aurora"};
+        CHECK(fuse_dragon_genes(world, &menu.host().prototypes(), fusion).custom_mod_form);
+
+        REQUIRE(menu.input(HostInputDown));
+        REQUIRE(menu.input(HostInputRight));
+        CHECK(damage() == 24);
+        for (const auto finish : {HostInputCancel, HostInputConfirm}) {
+            REQUIRE(menu.input(HostInputConfirm));
+            REQUIRE(menu.editing());
+            REQUIRE(menu.input(HostInputRight));
+            CHECK(damage() == 24);
+            REQUIRE(menu.input(finish));
+            CHECK_FALSE(menu.editing());
+            CHECK(damage() == (finish == HostInputCancel ? 24 : 36));
+        }
+        REQUIRE_MESSAGE(menu.reload(), menu.status());
+        CHECK(damage() == 36);
+    }
 }
 
 } // namespace

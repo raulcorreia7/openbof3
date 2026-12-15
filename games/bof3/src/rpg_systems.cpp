@@ -1,4 +1,7 @@
 #include <bof3/rpg_systems.hpp>
+#include <foundation/base/hash.hpp>
+
+#include "diary.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -12,22 +15,6 @@ using engine::sim::RuleStage;
 using engine::sim::SimWorld;
 
 namespace {
-
-[[nodiscard]] u64 fnv1a_mix(u64 h, u64 v) noexcept {
-    for (u32 i = 0; i < 8u; ++i) {
-        h ^= static_cast<u8>((v >> (i * 8u)) & 0xFFu);
-        h *= 1099511628211ULL;
-    }
-    return h;
-}
-
-[[nodiscard]] u64 fnv1a_str(u64 h, StrView s) noexcept {
-    for (const char ch : s) {
-        h ^= static_cast<u8>(ch);
-        h *= 1099511628211ULL;
-    }
-    return h;
-}
 
 [[nodiscard]] bool contains_gene(Span<const StrView> genes, StrView target) noexcept {
     return std::ranges::any_of(genes, [target](StrView g) { return g == target; });
@@ -154,6 +141,8 @@ bool equip_item(SimWorld& world, entt::entity actor, StrId slot_id, u64 item_pro
         }
     } else {
         inv.items[existing_it->item_proto_id] += 1;
+        // Returning equipment to the dense inventory can move the candidate.
+        inv_it = inv.items.find(item_proto_id);
         existing_it->item_proto_id = item_proto_id;
     }
 
@@ -295,11 +284,8 @@ void MasterCatalog::register_master(MasterDef def) {
 }
 
 void MasterCatalog::sync_from_prototypes(const PrototypeDb& prototypes) {
-    // Any Luau Stage-1 prototype with type = "master" is imported into MasterCatalog.
-    // Known IDs are looked up by caller or registered via register_master; here we scan common custom slots.
-    const auto try_import = [&](StrView id) {
+    for (const auto& id : prototypes.ids("master")) {
         const auto* rec = prototypes.find("master", id);
-        if (!rec) return;
         MasterDef def{};
         def.id = rec->id;
         auto num = [&](StrView k) -> i64 {
@@ -318,8 +304,7 @@ void MasterCatalog::sync_from_prototypes(const PrototypeDb& prototypes) {
             def.milestone_skills.emplace_back(static_cast<u32>(ms_lv), static_cast<u64>(ms_skill));
         }
         register_master(std::move(def));
-    };
-    try_import("custom_chrono_master");
+    }
 }
 
 const MasterDef* MasterCatalog::find(StrView id) const noexcept {
@@ -491,15 +476,16 @@ bool inn_rest(SimWorld& world, PartyRoster& roster, Inventory& inv, i64 price_pe
 // --- RW-35: Versioned Uncapped SaveDiary ---
 
 u64 compute_save_diary_checksum(const SaveDiary& save) noexcept {
-    u64 h = 14695981039346656037ULL;
-    h = fnv1a_mix(h, save.schema_version);
-    h = fnv1a_str(h, save.slice.area_id);
-    h = fnv1a_mix(h, static_cast<u64>(save.slice.zenny));
-    h = fnv1a_mix(h, static_cast<u64>(save.formation));
-    h = fnv1a_mix(h, save.skill_notes.size());
-    for (const u64 sid : save.skill_notes) h = fnv1a_mix(h, sid);
-    h = fnv1a_mix(h, save.dragon_genes.size());
-    for (const Str& g : save.dragon_genes) h = fnv1a_str(h, g);
+    using foundation::base::fnv1a64_mix_u64;
+    u64 h = foundation::base::fnv1a64_offset_basis;
+    h = fnv1a64_mix_u64(h, save.schema_version);
+    h = foundation::base::fnv1a64_update(h, std::span{save.slice.area_id});
+    h = fnv1a64_mix_u64(h, static_cast<u64>(save.slice.zenny));
+    h = fnv1a64_mix_u64(h, static_cast<u64>(save.formation));
+    h = fnv1a64_mix_u64(h, save.skill_notes.size());
+    for (const u64 sid : save.skill_notes) h = fnv1a64_mix_u64(h, sid);
+    h = fnv1a64_mix_u64(h, save.dragon_genes.size());
+    for (const Str& g : save.dragon_genes) h = foundation::base::fnv1a64_update(h, std::span{g});
     return h;
 }
 
@@ -509,7 +495,11 @@ SaveDiary capture_save_diary(const SimWorld& world, const FieldArea& area, const
     flat_party.members = roster.active;
     SaveDiary save{};
     save.schema_version = kSemanticSaveSchemaVersion;
-    save.slice = save_slice_state(world, area, flat_party, inv);
+    save.slice = capture_party_state(world, area, flat_party, inv);
+    for (const auto& [key, bytes] : world.mod_saves().blobs) {
+        save.slice.mod_saves.emplace(
+            key, Str(bytes.empty() ? "" : reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+    }
     save.formation = roster.formation;
 
     save.skill_notes.assign(notes.stored_skills.begin(), notes.stored_skills.end());
@@ -517,9 +507,8 @@ SaveDiary capture_save_diary(const SimWorld& world, const FieldArea& area, const
     save.dragon_genes = genes.unlocked_genes;
 
     for (const entt::entity e : roster.active) {
-        if (const auto* app = world.registry().try_get<Apprenticeship>(e)) {
-            save.apprenticeships.push_back(*app);
-        }
+        const auto* app = world.registry().try_get<Apprenticeship>(e);
+        save.apprenticeships.push_back(app ? *app : Apprenticeship{});
     }
     save.checksum = compute_save_diary_checksum(save);
     return save;
@@ -536,7 +525,16 @@ bool restore_save_diary(SimWorld& world, SaveDiary save, FieldArea& out_area, Pa
     if (save.checksum != compute_save_diary_checksum(save)) return false;
 
     Party flat_party{};
-    if (!load_slice_state(world, save.slice, out_area, flat_party, out_inv)) return false;
+    if (save.slice.ecs_snapshot_json.empty()) {
+        world.registry().clear();
+        world.mod_saves().clear();
+        for (const auto& [key, data] : save.slice.mod_saves) {
+            world.mod_saves().set(key, std::as_bytes(std::span{data}));
+        }
+        restore_party_state(world, save.slice, out_area, flat_party, out_inv);
+    } else if (!load_slice_state(world, save.slice, out_area, flat_party, out_inv)) {
+        return false;
+    }
 
     out_roster.active = std::move(flat_party.members);
     out_roster.reserve.clear();
@@ -548,7 +546,9 @@ bool restore_save_diary(SimWorld& world, SaveDiary save, FieldArea& out_area, Pa
     out_genes.unlocked_genes = std::move(save.dragon_genes);
 
     for (usize i = 0; i < out_roster.active.size() && i < save.apprenticeships.size(); ++i) {
-        world.registry().emplace_or_replace<Apprenticeship>(out_roster.active[i], save.apprenticeships[i]);
+        if (save.apprenticeships[i].master_id.empty()) continue;
+        world.registry().emplace_or_replace<Apprenticeship>(out_roster.active[i], std::move(save.apprenticeships[i]));
+        world.relations().set_exclusive(out_roster.active[i], kRelApprenticeOf, world.registry().create());
     }
     return true;
 }

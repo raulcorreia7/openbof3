@@ -3,6 +3,9 @@
 #include <engine/client/audio.hpp>
 #include <engine/client/frame_graph.hpp>
 
+#include "../src/combat.hpp"
+#include "../src/session.hpp"
+
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
@@ -104,6 +107,79 @@ TEST_CASE("battle_minigames_campaign_parity_test: test_6v12_deterministic_replay
     const auto rewards = run1.evaluate_outcome();
     REQUIRE_MESSAGE((rewards.victory && rewards.total_exp > 0 && rewards.total_zenny > 0),
                     "6v12 victory rewards failed");
+}
+
+TEST_CASE("Battle commands commit one result to the active party") {
+    using namespace engine::sim;
+    Session game;
+    register_rpg_pipelines(game.world);
+    auto& registry = game.world.registry();
+    const auto member = registry.create();
+    auto& stats = registry.emplace<ActorStats>(member);
+    registry.emplace<MemberName>(member, "Ryu");
+    game.roster.active.push_back(member);
+    game.masters.register_defaults();
+    apprentice_to_master(game.world, member, registry.create(), "bunyan");
+    game.genes.unlock("flame");
+
+    AreaGridPayload grid;
+    grid.area_id = game.area.area_id = "encounter";
+    grid.units.push_back({"Ripper", 2, 20, 6, 2, 6, 50, 5});
+    grid.units.push_back({"Goo", 1, 25, 4, 2, 6, 100, 15});
+    grid.formations = {{1}};
+    game.grid = &grid;
+    Combat combat;
+    combat.start(game, 42);
+    const auto press = [&](u32 input) { return combat.update(game, input); };
+    const auto choose = [&](u32 offset) {
+        for (u32 i = 0; i < offset; ++i) REQUIRE_FALSE(press(HostInputDown));
+        REQUIRE_FALSE(press(HostInputConfirm));
+    };
+
+    SUBCASE("Examine, Pilfer, transform and win") {
+        choose(2);
+        CHECK(game.notes.stored_skills.contains("bmagic011"_id.hash));
+        CHECK(has_ability(registry.get<AbilityBook>(member), "bmagic011"_id.hash));
+        choose(3);
+        CHECK(game.inventory.items.at(kHerb) == 1);
+        choose(4);
+        REQUIRE_FALSE(press(HostInputConfirm));
+        REQUIRE_FALSE(press(HostInputUp));
+        REQUIRE_FALSE(press(HostInputConfirm));
+        RenderFrameOutput frame;
+        combat.draw(frame);
+        CHECK(std::ranges::any_of(frame.labels, [](const auto& text) { return text.text == "15 AP"; }));
+        choose(1);
+        for (u32 i = 0; i < 10 && game.inventory.zenny == 0; ++i) REQUIRE_FALSE(press(HostInputConfirm));
+        CHECK(game.inventory.zenny == 15);
+        CHECK(stats.level == 2);
+        CHECK(stats.pwr == 32);
+        CHECK(registry.get<Apprenticeship>(member).levels_gained == 1);
+        CHECK(press(HostInputConfirm));
+        CHECK(game.inventory.zenny == 15);
+        CHECK(game.inventory.items.at(kHerb) == 1);
+    }
+
+    SUBCASE("Escaping does not grant loot or experience") {
+        REQUIRE_FALSE(press(HostInputCancel));
+        REQUIRE_FALSE(press(HostInputConfirm));
+        RenderFrameOutput frame;
+        combat.draw(frame);
+        CHECK(frame.status_banner == "Escaped");
+        CHECK(press(HostInputConfirm));
+        CHECK(game.inventory.zenny == 0);
+        CHECK(stats.level == 1);
+    }
+
+    SUBCASE("A boss can defeat the last living member") {
+        stats.hp = 1;
+        combat.start(game, 42, true);
+        for (u32 turn = 0; turn < 10 && !combat.defeated(); ++turn) choose(6);
+        REQUIRE(combat.defeated());
+        CHECK(stats.hp == 0);
+        CHECK(game.inventory.zenny == 0);
+        CHECK(press(HostInputConfirm));
+    }
 }
 
 TEST_CASE("battle_minigames_campaign_parity_test: test_catalogs_and_luau_custom_boss_spell") {

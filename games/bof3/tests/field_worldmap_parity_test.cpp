@@ -1,6 +1,8 @@
 #include <bof3/field_worldmap.hpp>
 #include <engine/sim/luau_host.hpp>
 
+#include "../src/exploration.hpp"
+
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
@@ -227,6 +229,67 @@ end)
     }
     REQUIRE_MESSAGE((capped_roster.active.size() == 3u && capped_roster.reserve.size() == 2u),
                     "vanilla_caps did not clamp field party to 3");
+}
+
+TEST_CASE("field exploration keeps interactions, collision and camera-relative controls in sync") {
+    SimWorld world;
+    register_field_pipelines(world);
+    FieldArea area;
+    Exploration field;
+    PartyRoster roster;
+    Inventory inventory;
+    party_add_member(world, roster, world.registry().create());
+
+    AreaGridPayload grid;
+    grid.area_id = "courtyard";
+    grid.width = grid.height = 11;
+    grid.tiles.assign(grid.width * grid.height, 0);
+    for (u32 z = 0; z < grid.height; ++z) grid.tiles[z * grid.width + 9] = 1;
+    grid.corners.resize(grid.tiles.size(), {16, 16, 16, 16});
+    grid.grid.resize(grid.tiles.size(), 1);
+    grid.atlas_width = 32;
+    grid.atlas_height = 16;
+    grid.atlas.resize(32 * 16 * 4, byte{255});
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    const auto step = [&](u32 held, u32 pressed, f32 dt) {
+        return step_field(field, world, area, roster, inventory, {held, pressed}, dt);
+    };
+    const Vec3 origin = area.player_pos;
+    REQUIRE(origin.y == 1);
+    REQUIRE(step(HostInputRight, 0, 0.8f) == FieldEvent::None);
+    CHECK(area.player_pos.x > origin.x);
+    CHECK(area.player_pos.z < origin.z);
+    CHECK(world.registry().get<Transform>(roster.active.front()).position == area.player_pos);
+    REQUIRE(step(0, HostInputConfirm, 0) == FieldEvent::None);
+    REQUIRE(inventory.zenny == 150);
+
+    const Vec3 saved = area.player_pos;
+    REQUIRE(enter_field(field, world, area, roster, grid, true));
+    REQUIRE(area.player_pos == saved);
+    REQUIRE(step(0, HostInputConfirm, 0) == FieldEvent::None);
+    CHECK(inventory.zenny == 150);
+    REQUIRE(step(HostInputRight, HostInputNext, 2.0f) == FieldEvent::None);
+    CHECK(area.player_pos.x > saved.x);
+    CHECK(area.player_pos.z > saved.z);
+    CHECK(area.player_pos.x < 9);
+
+    RenderFrameOutput frame;
+    draw_field(field, world, area, roster, frame, {720, 1280});
+    REQUIRE_FALSE(frame.triangles.empty());
+    REQUIRE_FALSE(frame.labels.empty());
+    REQUIRE_FALSE(frame.images.empty());
+    CHECK(frame.images.front().view.data() == grid.atlas.data());
+    CHECK(frame.triangles.front().texture == 1);
+    CHECK(frame.triangles.front().uv_a == Vec2(16, 0));
+    CHECK(frame.triangles.front().uv_b == Vec2(32, 0));
+
+    grid.tiles.assign(grid.tiles.size(), 1);
+    REQUIRE(enter_field(field, world, area, roster, grid));
+    CHECK(field.preview);
+    const Vec3 preview = area.player_pos;
+    CHECK(step(HostInputRight, 0, 1.0f) == FieldEvent::None);
+    CHECK(area.player_pos == preview);
+    CHECK(step(0, HostInputConfirm, 0) == FieldEvent::Warp);
 }
 
 } // namespace

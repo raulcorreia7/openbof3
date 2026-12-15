@@ -11,7 +11,7 @@ set(CMAKE_VERIFY_INTERFACE_HEADER_SETS ON)
 
 option(ENGINE_STATIC_GAME "Statically link game module instead of dynamic game.so" OFF)
 option(OPENBOF3_STRICT_WARNINGS "Treat compiler warnings as errors" ON)
-set(OPENBOF3_RHI_BACKEND "null" CACHE STRING "RHI link-seam backend: null | vulkan | dx12")
+set(OPENBOF3_RHI_BACKEND "null" CACHE STRING "RHI link-seam backend: null | sdl_gpu")
 option(OPENBOF3_ENABLE_SLANG "Enable engine::slang shader compilation and PSO cache seam" ON)
 option(OPENBOF3_TRACY "Enable Tracy profiler instrumentation macros" OFF)
 
@@ -59,4 +59,25 @@ if(BUILD_TESTING)
 		NAME openbof3_layer_hygiene
 		COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckLayerHygiene.cmake
 	)
+endif()
+
+if(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
+	add_subdirectory(engine/hosts/client)
+	add_dependencies(openbof3_client bof3_game bof3_legacy)
+	target_compile_definitions(openbof3_client PRIVATE
+		DEFAULT_GAME_PATH="$<TARGET_FILE:bof3_game>"
+		DEFAULT_ADAPTER_PATH="$<TARGET_FILE:bof3_legacy>"
+		DEFAULT_CONTENT_ENV="BOF3_DISC"
+	)
+	if(BUILD_TESTING)
+		find_package(Python3 REQUIRED COMPONENTS Interpreter)
+		add_test(NAME bof3_client_playthrough COMMAND ${Python3_EXECUTABLE}
+			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures)
+		set_tests_properties(bof3_client_playthrough PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+		add_test(NAME bof3_client_offline COMMAND ${Python3_EXECUTABLE}
+			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures --offline)
+		set_tests_properties(bof3_client_offline PROPERTIES TIMEOUT 60)
+	endif()
 endif()
