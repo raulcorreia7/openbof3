@@ -76,7 +76,7 @@ bool check_dragnier_desert_myria_triggers() {
         if (myria_step(174, 0, false, bad, 35.f, 0) != EndgameTrigger{}) return false;
     }
 
-#ifdef BOF3_NATIVE_DRAGNIER_DESERT_MYRIA
+#ifdef COMPAT_NATIVE_DRAGNIER_DESERT_MYRIA
     constexpr Probe dragnier_probes[] = {
         {86u, 1u, 66.5f, 58.f, 0u},
         {112u, 4u, 55.f, 51.f, 0u},

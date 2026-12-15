@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace bof3 {
 
@@ -12,26 +11,6 @@ using engine::sim::RuleStage;
 using engine::sim::SimWorld;
 using engine::sim::Teleported;
 using engine::sim::Transform;
-
-namespace {
-
-[[nodiscard]] f32 vec3_len(Vec3 v) noexcept {
-    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-}
-
-[[nodiscard]] f32 vec3_dist(Vec3 a, Vec3 b) noexcept {
-    return vec3_len(Vec3{a.x - b.x, a.y - b.y, a.z - b.z});
-}
-
-[[nodiscard]] f32 deg_to_rad(f32 deg) noexcept {
-    return deg * (std::numbers::pi_v<f32> / 180.0f);
-}
-
-[[nodiscard]] f32 rad_to_deg(f32 rad) noexcept {
-    return rad * (180.0f / std::numbers::pi_v<f32>);
-}
-
-} // namespace
 
 void register_field_pipelines(SimWorld& world) {
     register_rpg_pipelines(world);
@@ -249,24 +228,20 @@ CameraFrameResult compute_camera_framing(SimWorld& world, const CameraRig& rig, 
 
     // Responsive Hor+ for widescreen and Vert+ for narrow/portrait viewports so neither axis ever clips!
     const f32 min_half_tan = (min_world_span * 0.5f) / std::max(rig.distance, 1.0f);
-    f32 half_vtan = std::max(std::tan(deg_to_rad(vfov_deg * 0.5f)), min_half_tan);
+    f32 half_vtan = std::max(std::tan(glm::radians(vfov_deg * 0.5f)), min_half_tan);
     f32 half_htan = half_vtan * out.aspect;
     if (half_htan < min_half_tan) {
         half_htan = min_half_tan;
         half_vtan = half_htan / out.aspect;
     }
 
-    out.vfov_deg = rad_to_deg(2.0f * std::atan(half_vtan));
-    out.hfov_deg = rad_to_deg(2.0f * std::atan(half_htan));
+    out.vfov_deg = glm::degrees(2.0f * std::atan(half_vtan));
+    out.hfov_deg = glm::degrees(2.0f * std::atan(half_htan));
     out.visible_world_height = 2.0f * rig.distance * half_vtan;
     out.visible_world_width = 2.0f * rig.distance * half_htan;
 
     const f32 t = rig.teleported ? 1.0f : std::clamp(alpha, 0.0f, 1.0f);
-    out.interpolated_pos = Vec3{
-        rig.prev_position.x + (rig.position.x - rig.prev_position.x) * t,
-        rig.prev_position.y + (rig.position.y - rig.prev_position.y) * t,
-        rig.prev_position.z + (rig.position.z - rig.prev_position.z) * t,
-    };
+    out.interpolated_pos = glm::mix(rig.prev_position, rig.position, t);
     return out;
 }
 
@@ -322,17 +297,15 @@ void step_actor_locomotion(SimWorld& world, f32 dt) {
         if (loc.waypoints.empty()) continue;
         loc.timer += dt;
         const Vec3 target = loc.waypoints[loc.current_waypoint % loc.waypoints.size()];
-        const Vec3 delta{target.x - tf.position.x, target.y - tf.position.y, target.z - tf.position.z};
-        const f32 dist = vec3_len(delta);
+        const Vec3 delta = target - tf.position;
+        const f32 dist = glm::length(delta);
         const f32 step = loc.speed * dt;
         if (dist <= step || dist < 1e-4f) {
             tf.position = target;
             loc.current_waypoint = (loc.current_waypoint + 1u) % loc.waypoints.size();
             if (loc.current_waypoint == 0 && loc.mode == LocomotionMode::Walk) loc.mode = LocomotionMode::Idle;
         } else {
-            tf.position.x += (delta.x / dist) * step;
-            tf.position.y += (delta.y / dist) * step;
-            tf.position.z += (delta.z / dist) * step;
+            tf.position += (delta / dist) * step;
             loc.yaw_rad = std::atan2(delta.x, delta.z);
         }
     }
@@ -340,22 +313,23 @@ void step_actor_locomotion(SimWorld& world, f32 dt) {
 
 entt::entity probe_interactable(const SimWorld& world, Vec3 actor_pos, Vec3 actor_forward, f32 max_distance) {
     entt::entity best = entt::null;
-    f32 best_dist = max_distance;
-    const f32 fwd_len = std::max(vec3_len(actor_forward), 1e-5f);
-    const Vec3 fwd{actor_forward.x / fwd_len, actor_forward.y / fwd_len, actor_forward.z / fwd_len};
+    f32 best_dist_sq = max_distance * max_distance;
+    const f32 fwd_len = std::max(glm::length(actor_forward), 1e-5f);
+    const Vec3 fwd = actor_forward / fwd_len;
 
     auto view = world.registry().view<const Transform, const Interactable>();
     for (const entt::entity e : view) {
         const auto& tf = view.get<const Transform>(e);
         const auto& inter = view.get<const Interactable>(e);
-        const f32 dist = vec3_dist(actor_pos, tf.position);
-        if (dist > std::min(max_distance, inter.radius) || dist >= best_dist) continue;
-        const Vec3 dir{(tf.position.x - actor_pos.x) / std::max(dist, 1e-5f), 0.0f,
-                       (tf.position.z - actor_pos.z) / std::max(dist, 1e-5f)};
-        const f32 dot = fwd.x * dir.x + fwd.z * dir.z;
+        const Vec3 delta = tf.position - actor_pos;
+        const f32 dist_sq = glm::dot(delta, delta);
+        const f32 limit = std::min(max_distance, inter.radius);
+        if (dist_sq > limit * limit || dist_sq >= best_dist_sq) continue;
+        const f32 dist = std::max(std::sqrt(dist_sq), 1e-5f);
+        const f32 dot = (fwd.x * delta.x + fwd.z * delta.z) / dist;
         if (dot >= 0.45f) {
             best = e;
-            best_dist = dist;
+            best_dist_sq = dist_sq;
         }
     }
     return best;

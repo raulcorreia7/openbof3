@@ -33,7 +33,7 @@ static u32 g_GfxPalettePending;
 
 @area_palette_apply_tint@
 
-u32 bof3_native_area_palette_cycle(const u32* records, u32 record_count, u32 frame_count, u16* palette_dest_16x256) {
+u32 compat_native_area_palette_cycle(const u32* records, u32 record_count, u32 frame_count, u16* palette_dest_16x256) {
     memset(g_RecordArena, 0, sizeof(g_RecordArena));
     if (record_count > 255u) record_count = 255u;
     memcpy(g_RecordArena, records, record_count * sizeof(u32));
@@ -46,7 +46,7 @@ u32 bof3_native_area_palette_cycle(const u32* records, u32 record_count, u32 fra
     return g_GfxPalettePending;
 }
 
-void bof3_native_area_palette_apply_tint(const u16* src_12x256, u16* dst_12x256, s32 col_mask, s32 row_mask, s32 r,
+void compat_native_area_palette_apply_tint(const u16* src_12x256, u16* dst_12x256, s32 col_mask, s32 row_mask, s32 r,
                                          s32 g, s32 b) {
     memcpy(g_PaletteSrcBuf, src_12x256, sizeof(g_PaletteSrcBuf));
     memcpy(&g_PaletteDestBuf[3 * 256], dst_12x256, 12 * 256 * sizeof(u16));

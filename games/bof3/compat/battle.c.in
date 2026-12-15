@@ -81,17 +81,17 @@ static u8 Battle_SlotIsBlocked(u32 slot) {
 #define MATCH static
 @poison_damage@
 
-u8 bof3_compat_party_ex_turn(u16 agl, u16 avg_opp, u16 max_opp) {
+u8 compat_party_ex_turn(u16 agl, u16 avg_opp, u16 max_opp) {
     g_Game.members[0].chr.stats.agility = agl;
     return Battle_IsPartyAgilityHigh(0, avg_opp, max_opp);
 }
 
-u8 bof3_compat_enemy_ex_turn(u16 agl, u16 avg_opp, u16 max_opp) {
+u8 compat_enemy_ex_turn(u16 agl, u16 avg_opp, u16 max_opp) {
     g_BattleEnemyBattlers[0].stats.agility = agl;
     return Battle_IsEnemyAgilityHigh(3, avg_opp, max_opp);
 }
 
-u8 bof3_compat_escape_chance(s32 diff, u8 attempt, u8 has_speed) {
+u8 compat_escape_chance(s32 diff, u8 attempt, u8 has_speed) {
     g_Battle.party_count = 3;
     g_Battle.outcome.attempts = attempt;
     for (unsigned i = 0; i < 3; ++i) {
@@ -102,14 +102,14 @@ u8 bof3_compat_escape_chance(s32 diff, u8 attempt, u8 has_speed) {
     return Battle_CalcEscapeChance(diff);
 }
 
-u32 bof3_compat_party_defense(const u16* defs, u8 count, u16 target_def) {
+u32 compat_party_defense(const u16* defs, u8 count, u16 target_def) {
     g_Battle.party_count = count;
     for (unsigned i = 0; i < count && i < 3u; ++i) g_Game.members[i].chr.stats.defense = defs[i];
     g_BattleCalcStats[0].defense = target_def;
     return Battle_CalcPartyDefense();
 }
 
-s32 bof3_compat_poison_damage(u16 hp, u8 is_enemy) {
+s32 compat_poison_damage(u16 hp, u8 is_enemy) {
     if (!is_enemy) {
         g_Game.members[0].chr.hp = hp;
         g_Game.members[0].chr.status = STATUS_POISONED;

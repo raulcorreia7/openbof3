@@ -4,6 +4,7 @@
 #include <openbof3/sdk/host_bridge.hpp>
 
 #include <array>
+#include <cmath>
 
 namespace bof3 {
 
@@ -56,7 +57,8 @@ public:
     void update(u32 keys, f32 dt = 1.f / 60.f);
     void draw(engine::sim::HostBridge& host, f32 scale) const;
     [[nodiscard]] bool active() const noexcept {
-        return dialogue_.active || choice_.active || chapter_ != nullptr || warp_.has_value() || wood_chop_.ticks > 0;
+        return dialogue_.active || choice_.active || chapter_ != nullptr || warp_.has_value() ||
+               wood_chop_.remaining_sec > 0.0;
     }
     [[nodiscard]] Opt<StrView> lift_destination() const noexcept;
     [[nodiscard]] Opt<usize> selection() const noexcept { return choice_.committed_choice; }
@@ -69,40 +71,38 @@ private:
     enum class CustomStep : u8 { None, Continue, Pause, Stop };
     CustomStep handle_custom_step(u32 scene, u32 index);
     void on_step_commit(u32 scene, u32 index);
-    bool enter_manor(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room,
-                     u32 party_size);
-    bool enter_wyndia(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
-    bool enter_tower(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
-    bool enter_contest(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
-    bool enter_rhapala(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
-    bool enter_angel(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
-    bool enter_adult(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
-    bool enter_factory(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
-    bool enter_sea(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
-    bool enter_voyage(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
-    bool enter_ship(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
-    bool enter_dragnier(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
-                        u32 room);
-    bool enter_desert(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
-    bool enter_myria(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
+    bool enter_chapter_entry(const GameContent& content, i64 zenny, FieldStory& story, u32 chapter, u32 area_num,
+                             u32 room);
+    bool dispatch_position_trigger(const GameContent& content, i64 zenny, FieldStory& story, u32 chapter, u32 area_num,
+                                   Vec2 pos, u32 room, u32 party_size);
     void prime_warp(const GameContent& content, i64 zenny, FieldStory& story, u32 overlay, u32 area, u32 scene,
                     u32 step, ScenarioWarp warp);
     void rock_cage(u32 keys, f32 dt);
     void step_wood_chop(u32 keys, f32 dt);
     struct Cage {
-        u32 ticks = 0;
-        u32 idle = 0;
+        f64 remaining_sec = 0.0;
+        f64 idle_sec = 0.0;
+        f64 step_accum_sec = 0.0;
         u32 presses = 0;
-        f32 fraction = 0;
         bool pressed = false;
+
+        [[nodiscard]] bool active() const noexcept { return remaining_sec > 0.0; }
+        [[nodiscard]] u32 remaining_ticks() const noexcept {
+            return static_cast<u32>(std::max<i64>(0, std::llround(remaining_sec * 30.0)));
+        }
     } cage_;
     struct WoodChop {
-        u32 ticks = 0;
+        f64 remaining_sec = 0.0;
+        f64 cooldown_sec = 0.0;
+        f64 step_accum_sec = 0.0;
         u32 logs = 0;
-        u32 cooldown = 0;
-        f32 fraction = 0;
         bool ready = false;
         bool pressed = false;
+
+        [[nodiscard]] bool active() const noexcept { return remaining_sec > 0.0; }
+        [[nodiscard]] u32 remaining_ticks() const noexcept {
+            return static_cast<u32>(std::max<i64>(0, std::llround(remaining_sec * 30.0)));
+        }
     } wood_chop_;
     const GameContent* content_ = nullptr;
     FieldStory* story_ = nullptr;

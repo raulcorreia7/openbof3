@@ -144,7 +144,7 @@ static u8 Battle_HasGene(u8 selection_id);
 
 @calc_heal@
 
-u8 bof3_native_pick_gene_form_row(const u8* genes, u8 count, u8 ally0_char_id, u8 ally1_char_id, u8 living_party_count,
+u8 compat_native_pick_gene_form_row(const u8* genes, u8 count, u8 ally0_char_id, u8 ally1_char_id, u8 living_party_count,
                                   u8* out_palette) {
     g_Battle.gene_count = count;
     for (u8 i = 0; i < 3u; ++i) g_Battle.genes[i] = i < count ? genes[i] : GAME_NONE;
@@ -162,11 +162,11 @@ u8 bof3_native_pick_gene_form_row(const u8* genes, u8 count, u8 ally0_char_id, u
     return row;
 }
 
-s8 bof3_native_get_affinity_bonus(s8 affinity) {
+s8 compat_native_get_affinity_bonus(s8 affinity) {
     return Battle_GetAffinityBonus(affinity);
 }
 
-s16 bof3_native_sum_element_damage(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
+s16 compat_native_sum_element_damage(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
     u8 idx = is_enemy ? 3u : 0u;
     for (u8 i = 0; i < 9u; ++i) {
         if (is_enemy)
@@ -177,7 +177,7 @@ s16 bof3_native_sum_element_damage(u8 is_enemy, const u8 ranks[9], u16 element_m
     return Battle_SumElementDamage(idx, element_mask);
 }
 
-s16 bof3_native_get_element_resistance(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
+s16 compat_native_get_element_resistance(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
     u8 idx = is_enemy ? 3u : 0u;
     for (u8 i = 0; i < 9u; ++i) {
         if (is_enemy)
@@ -188,7 +188,7 @@ s16 bof3_native_get_element_resistance(u8 is_enemy, const u8 ranks[9], u16 eleme
     return Battle_GetElementResistance(idx, element_mask);
 }
 
-s16 bof3_native_get_element_damage(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
+s16 compat_native_get_element_damage(u8 is_enemy, const u8 ranks[9], u16 element_mask) {
     u8 idx = is_enemy ? 3u : 0u;
     for (u8 i = 0; i < 9u; ++i) {
         if (is_enemy)
@@ -199,7 +199,7 @@ s16 bof3_native_get_element_damage(u8 is_enemy, const u8 ranks[9], u16 element_m
     return Battle_GetElementDamage(idx, element_mask);
 }
 
-s16 bof3_native_get_rule_resistance(u8 is_enemy, const u8 ranks[9], u16 rule_mask) {
+s16 compat_native_get_rule_resistance(u8 is_enemy, const u8 ranks[9], u16 rule_mask) {
     u8 idx = is_enemy ? 3u : 0u;
     for (u8 i = 0; i < 9u; ++i) {
         if (is_enemy)
@@ -210,7 +210,7 @@ s16 bof3_native_get_rule_resistance(u8 is_enemy, const u8 ranks[9], u16 rule_mas
     return Battle_GetRuleResistance(idx, rule_mask);
 }
 
-s16 bof3_native_calc_heal(u8 is_enemy, u8 power, u16 caster_intl, u8 holy_rank) {
+s16 compat_native_calc_heal(u8 is_enemy, u8 power, u16 caster_intl, u8 holy_rank) {
     u8 idx = is_enemy ? 3u : 0u;
     g_Battle.action_id = 0u;
     g_Abilities[0].power = power;

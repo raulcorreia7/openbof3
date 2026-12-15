@@ -1,5 +1,6 @@
 #include "mod_menu.hpp"
 
+#include <bof3/events.hpp>
 #include <foundation/host/files.hpp>
 #include <openbof3/sdk/pack.hpp>
 
@@ -129,7 +130,13 @@ bool ModMenu::reload() {
             auto next = foundation::host::read_file(path, LuauQuotas{}.max_memory_bytes);
             const auto result = host_.reload_mod(pack.id, next);
             if (!result || !populate(pack)) {
-                if (!result) status_ = result.error().message;
+                const Str failure = !result ? result.error().message : status_;
+                // Roll back to the previous known-good control script so a failed reload never leaves stale hooks.
+                if (!pack.control.empty()) {
+                    (void)host_.reload_mod(pack.id, pack.control);
+                    (void)populate(pack);
+                }
+                status_ = failure;
                 complete = false;
                 break;
             }
@@ -143,6 +150,7 @@ bool ModMenu::reload() {
     pages_.clear();
     show_page();
     if (complete) status_ = "Reloaded " + packs_.front().id;
+    world_.dispatcher().trigger(ModHotReloadedEvent{complete, status_});
     return complete;
 }
 

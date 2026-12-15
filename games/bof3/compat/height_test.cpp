@@ -5,19 +5,19 @@
 #include <cstdint>
 #include <cstdio>
 
-#ifdef BOF3_NATIVE_HEIGHT
+#ifdef COMPAT_NATIVE_HEIGHT
 struct NativeHeightStep {
     std::int16_t height;
     std::uint8_t is_step;
     std::uint8_t too_high;
 };
 extern "C" {
-std::int16_t bof3_compat_height_sample(unsigned width, unsigned height, const std::int8_t* corners,
-                                       const std::int8_t* heights, std::int32_t x, std::int32_t y, int offset_enabled);
-NativeHeightStep bof3_compat_height_step(unsigned width, unsigned height, const std::int8_t* corners,
-                                         const std::int8_t* heights, std::int32_t x, std::int32_t y, std::uint8_t mode,
-                                         int offset_enabled);
-std::uint8_t bof3_compat_ladder_facing(std::uint8_t code, std::uint8_t facing);
+std::int16_t compat_height_sample(unsigned width, unsigned height, const std::int8_t* corners,
+                                  const std::int8_t* heights, std::int32_t x, std::int32_t y, int offset_enabled);
+NativeHeightStep compat_height_step(unsigned width, unsigned height, const std::int8_t* corners,
+                                    const std::int8_t* heights, std::int32_t x, std::int32_t y, std::uint8_t mode,
+                                    int offset_enabled);
+std::uint8_t compat_ladder_facing(std::uint8_t code, std::uint8_t facing);
 }
 #endif
 
@@ -71,9 +71,9 @@ bool check_height_and_ladders() {
                 std::fprintf(stderr, "Ladder mismatch code=0x%02x dir=%u\n", code, dir);
                 return false;
             }
-#ifdef BOF3_NATIVE_HEIGHT
+#ifdef COMPAT_NATIVE_HEIGHT
             const bool native =
-                bof3_compat_ladder_facing(static_cast<std::uint8_t>(code), static_cast<std::uint8_t>(dir)) != 0;
+                compat_ladder_facing(static_cast<std::uint8_t>(code), static_cast<std::uint8_t>(dir)) != 0;
             if (actual != native) {
                 std::fprintf(stderr, "Native ladder mismatch code=0x%02x dir=%u\n", code, dir);
                 return false;
@@ -82,7 +82,7 @@ bool check_height_and_ladders() {
         }
     }
 
-#ifdef BOF3_NATIVE_HEIGHT
+#ifdef COMPAT_NATIVE_HEIGHT
     const auto* raw_corners = &corners[0][0];
     // Compare every interior, horizontal edge, vertical edge, 4-cell corner, and out-of-bounds
     // coordinate against verbatim Area_HeightSample, Area_HeightGet, and Area_IsStepTooHighAt.
@@ -99,8 +99,7 @@ bool check_height_and_ladders() {
                 const std::int32_t fx = gx * 0x8000;
                 const std::int32_t fy = gy * 0x8000;
                 const auto portable_h = sample_area_height(w, h, corners, heights, fx, fy, offset_enabled != 0);
-                const auto native_h =
-                    bof3_compat_height_sample(w, h, raw_corners, heights.data(), fx, fy, offset_enabled);
+                const auto native_h = compat_height_sample(w, h, raw_corners, heights.data(), fx, fy, offset_enabled);
                 if (portable_h != native_h) {
                     std::fprintf(stderr, "HeightSample mismatch (%d,%d) off=%d: portable=%d native=%d\n", gx, gy,
                                  offset_enabled, portable_h, native_h);
@@ -110,7 +109,7 @@ bool check_height_and_ladders() {
                     const auto portable_s =
                         sample_area_step_height(w, h, corners, heights, fx, fy, mode, offset_enabled != 0);
                     const auto native_s =
-                        bof3_compat_height_step(w, h, raw_corners, heights.data(), fx, fy, mode, offset_enabled);
+                        compat_height_step(w, h, raw_corners, heights.data(), fx, fy, mode, offset_enabled);
                     if (portable_s.height != native_s.height || portable_s.is_step != (native_s.is_step != 0) ||
                         portable_s.too_high() != (native_s.too_high != 0)) {
                         std::fprintf(

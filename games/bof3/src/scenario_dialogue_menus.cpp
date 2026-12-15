@@ -62,6 +62,17 @@ Opt<InputAction> InputRepeatState::resolve_key(u32 key_code) const noexcept {
     return it->second;
 }
 
+void InputRepeatState::reset_action(InputAction action) noexcept {
+    const auto key = static_cast<u8>(action);
+    held_ticks.erase(key);
+    held_remaining_sec.erase(key);
+}
+
+void InputRepeatState::reset_all() noexcept {
+    held_ticks.clear();
+    held_remaining_sec.clear();
+}
+
 bool InputRepeatState::step_action(InputAction action, bool pressed) {
     const auto key = static_cast<u8>(action);
     if (!pressed) {
@@ -73,6 +84,26 @@ bool InputRepeatState::step_action(InputAction action, bool pressed) {
     if (count == 0u) return true;
     if (count < initial_delay_ticks) return false;
     return ((count - initial_delay_ticks) % std::max<u32>(repeat_interval_ticks, 1u)) == 0u;
+}
+
+bool InputRepeatState::step_action_dt(InputAction action, bool pressed, f32 dt) {
+    const auto key = static_cast<u8>(action);
+    if (!pressed) {
+        held_remaining_sec.erase(key);
+        return false;
+    }
+    const auto it = held_remaining_sec.find(key);
+    if (it == held_remaining_sec.end()) {
+        held_remaining_sec.emplace(key, initial_delay_sec);
+        return true;
+    }
+    if (!std::isfinite(dt) || dt <= 0.0f) return false;
+    it->second -= dt;
+    if (it->second <= 1e-4f) {
+        it->second = std::max(0.0f, it->second + std::max(repeat_interval_sec, 1e-3f));
+        return true;
+    }
+    return false;
 }
 
 // --- RW-04 ---
@@ -381,7 +412,7 @@ bool ScenarioScheduler::all_finished() const noexcept {
     return std::ranges::all_of(threads, [](const ScenarioThread& t) { return t.finished; });
 }
 
-void ScenarioRegistry::register_all_25_bof3_scenarios() {
+void ScenarioRegistry::register_default_scenarios() {
     chapters.clear();
     static constexpr std::array<std::pair<StrView, StrView>, 25> kScenarios{{
         {"scena00", "Dauna Mine Intro"},

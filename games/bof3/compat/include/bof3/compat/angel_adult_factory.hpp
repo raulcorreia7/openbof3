@@ -258,7 +258,7 @@ constexpr TimeskipTrigger portable_factory_step(unsigned area, unsigned cell_typ
                                        static_cast<std::int32_t>(y * 65536.f), flags);
 }
 
-#ifdef BOF3_NATIVE_ANGEL_ADULT_FACTORY
+#ifdef COMPAT_NATIVE_ANGEL_ADULT_FACTORY
 struct NativeTimeskipResult {
     unsigned scene;
     unsigned sub_step;
@@ -268,15 +268,16 @@ struct NativeTimeskipResult {
     unsigned script_active;
 };
 
-extern "C" NativeTimeskipResult bof3_angel_step(unsigned area, unsigned facing, unsigned has_garr, std::int32_t x,
-                                                std::int32_t y, std::uint64_t flags);
-extern "C" NativeTimeskipResult bof3_gisshan_arrive(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
-extern "C" NativeTimeskipResult bof3_adult_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
-extern "C" NativeTimeskipResult bof3_adult_arrive(unsigned area, unsigned facing, unsigned current_step, std::int32_t x,
+extern "C" NativeTimeskipResult compat_angel_step(unsigned area, unsigned facing, unsigned has_garr, std::int32_t x,
                                                   std::int32_t y, std::uint64_t flags);
-extern "C" NativeTimeskipResult bof3_factory_step(unsigned area, unsigned cell_type, unsigned facing,
-                                                  unsigned leader_id, std::int32_t x, std::int32_t y,
-                                                  std::uint64_t flags);
+extern "C" NativeTimeskipResult compat_gisshan_arrive(unsigned area, std::int32_t x, std::int32_t y,
+                                                      std::uint64_t flags);
+extern "C" NativeTimeskipResult compat_adult_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
+extern "C" NativeTimeskipResult compat_adult_arrive(unsigned area, unsigned facing, unsigned current_step,
+                                                    std::int32_t x, std::int32_t y, std::uint64_t flags);
+extern "C" NativeTimeskipResult compat_factory_step(unsigned area, unsigned cell_type, unsigned facing,
+                                                    unsigned leader_id, std::int32_t x, std::int32_t y,
+                                                    std::uint64_t flags);
 
 inline TimeskipTrigger unpack_timeskip(const NativeTimeskipResult& r) noexcept {
     return {r.scene, r.sub_step, r.set_flag, r.message_id, r.blocked != 0, r.script_active != 0};
@@ -285,35 +286,36 @@ inline TimeskipTrigger unpack_timeskip(const NativeTimeskipResult& r) noexcept {
 inline TimeskipTrigger angel_step(unsigned area, unsigned facing, bool has_garr, float x, float y,
                                   std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_timeskip(bof3_angel_step(area, facing, has_garr ? 1u : 0u, static_cast<std::int32_t>(x * 65536.f),
-                                           static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_timeskip(compat_angel_step(area, facing, has_garr ? 1u : 0u, static_cast<std::int32_t>(x * 65536.f),
+                                             static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline TimeskipTrigger gisshan_arrive(unsigned area, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_timeskip(bof3_gisshan_arrive(area, static_cast<std::int32_t>(x * 65536.f),
-                                               static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_timeskip(compat_gisshan_arrive(area, static_cast<std::int32_t>(x * 65536.f),
+                                                 static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline TimeskipTrigger adult_step(unsigned area, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
     return unpack_timeskip(
-        bof3_adult_step(area, static_cast<std::int32_t>(x * 65536.f), static_cast<std::int32_t>(y * 65536.f), flags));
+        compat_adult_step(area, static_cast<std::int32_t>(x * 65536.f), static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline TimeskipTrigger adult_arrive(unsigned area, unsigned facing, unsigned current_step, float x, float y,
                                     std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f)
         return {current_step, 0u, 0u, 0xffffu, false, false};
-    return unpack_timeskip(bof3_adult_arrive(area, facing, current_step, static_cast<std::int32_t>(x * 65536.f),
-                                             static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_timeskip(compat_adult_arrive(area, facing, current_step, static_cast<std::int32_t>(x * 65536.f),
+                                               static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline TimeskipTrigger factory_step(unsigned area, unsigned cell_type, unsigned facing, unsigned leader_id, float x,
                                     float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_timeskip(bof3_factory_step(area, cell_type, facing, leader_id, static_cast<std::int32_t>(x * 65536.f),
-                                             static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_timeskip(compat_factory_step(area, cell_type, facing, leader_id,
+                                               static_cast<std::int32_t>(x * 65536.f),
+                                               static_cast<std::int32_t>(y * 65536.f), flags));
 }
 #else
 inline constexpr auto angel_step = portable_angel_step;

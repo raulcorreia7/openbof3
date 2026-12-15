@@ -67,7 +67,7 @@ static void EMI_ArchiveLoadFamily(u8 index, u8 family);
 
 @party_load@
 
-u8 bof3_native_find_party_archive(u8 member_a, u8 member_b, u8 member_c, u8 loaded_index, u8* out_not_found) {
+u8 compat_native_find_party_archive(u8 member_a, u8 member_b, u8 member_c, u8 loaded_index, u8* out_not_found) {
     g_SaveData.emi_loaded_character_index = loaded_index;
     g_NotFoundTriggered = 0u;
     u8 res = EMI_PartyFindArchive(member_a, member_b, member_c);
@@ -75,7 +75,7 @@ u8 bof3_native_find_party_archive(u8 member_a, u8 member_b, u8 member_c, u8 load
     return res;
 }
 
-u8 bof3_native_archive_load_family(u8 index, u8 family, u8 loaded_index, u32* out_slot_id, u8* out_next_loaded) {
+u8 compat_native_archive_load_family(u8 index, u8 family, u8 loaded_index, u32* out_slot_id, u8* out_next_loaded) {
     g_SaveData.emi_loaded_character_index = loaded_index;
     g_LastLoadedEmi = 0u;
     g_LoadTriggered = 0u;

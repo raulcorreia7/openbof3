@@ -34,26 +34,26 @@ bool check_epilogue_state() {
         if (epilogue_trigger(ch, true, 0x100000, 0x200000) != 0) return false;
     }
 
-#ifdef BOF3_NATIVE_EPILOGUE_STATE
+#ifdef COMPAT_NATIVE_EPILOGUE_STATE
     for (unsigned slot = 0; slot < 4u; ++slot) {
         const auto selector = static_cast<std::uint8_t>(slot << 2);
         for (std::uint8_t cur : {std::uint8_t{0}, std::uint8_t{7}, std::uint8_t{255}}) {
             for (std::uint8_t exp : {std::uint8_t{0}, std::uint8_t{7}, std::uint8_t{255}}) {
-                if ((bof3_compat_script_var_eq_slot(slot, cur, exp) != 0) != portable_is_script_var_equal(cur, exp))
+                if ((compat_script_var_eq_slot(slot, cur, exp) != 0) != portable_is_script_var_equal(cur, exp))
                     return false;
-                if (bof3_compat_script_var_is_equal(selector, cur, exp) != portable_script_var_is_equal_op(cur, exp))
+                if (compat_script_var_is_equal(selector, cur, exp) != portable_script_var_is_equal_op(cur, exp))
                     return false;
             }
             unsigned out_slot = 99u;
-            if (bof3_compat_script_var_set(selector, cur, &out_slot) != cur || out_slot != slot) return false;
-            if (bof3_compat_script_var_inc(selector, cur, &out_slot) != static_cast<std::uint8_t>(cur + 1u) ||
+            if (compat_script_var_set(selector, cur, &out_slot) != cur || out_slot != slot) return false;
+            if (compat_script_var_inc(selector, cur, &out_slot) != static_cast<std::uint8_t>(cur + 1u) ||
                 out_slot != slot)
                 return false;
         }
     }
-    if (bof3_compat_test_never() != 0) return false;
+    if (compat_test_never() != 0) return false;
     for (std::uint8_t f : {std::uint8_t{0x00}, std::uint8_t{0x15}, std::uint8_t{0x80}}) {
-        if (bof3_compat_request_chapter_advance(f) != static_cast<std::uint8_t>(f | 0x80u)) return false;
+        if (compat_request_chapter_advance(f) != static_cast<std::uint8_t>(f | 0x80u)) return false;
     }
     for (unsigned area : {10u, 187u}) {
         for (std::uint8_t req : {std::uint8_t{0}, std::uint8_t{0x40}}) {

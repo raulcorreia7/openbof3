@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/content.hpp>
+#include <bof3/events.hpp>
 #include <bof3/rpg_systems.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
@@ -65,6 +66,27 @@ struct Session {
     const engine::sim::PrototypeDb* prototypes = nullptr;
     const bof3::FieldMap* grid = nullptr;
 
+    Session() { bind_registry_context(); }
+
+    // Expose domain resources through entt::registry::ctx() so stateless EnTT systems can
+    // operate directly on entt::registry& without mutable globals or parameter sprawl.
+    void bind_registry_context() {
+        auto& ctx = world.registry().ctx();
+        ctx.insert_or_assign(&area);
+        ctx.insert_or_assign(&roster);
+        ctx.insert_or_assign(&inventory);
+        ctx.insert_or_assign(&genes);
+        ctx.insert_or_assign(&notes);
+        ctx.insert_or_assign(&masters);
+        ctx.insert_or_assign(&items);
+        ctx.insert_or_assign(&shop);
+        ctx.insert_or_assign(&flags);
+        ctx.insert_or_assign(&progress);
+        ctx.insert_or_assign(&clock);
+        ctx.insert_or_assign(&dispatch);
+        ctx.insert_or_assign(&story);
+    }
+
     void reset_campaign() {
         flags = {};
         progress = {};
@@ -74,8 +96,12 @@ struct Session {
     }
 
     void set_chapter(u32 chapter) {
+        const u32 previous = progress.chapter_index;
         progress.chapter_index = chapter;
         story.chapter = chapter;
+        if (previous != chapter) {
+            world.dispatcher().trigger(ChapterChangedEvent{previous, chapter});
+        }
     }
 };
 } // namespace bof3

@@ -124,9 +124,9 @@ struct FieldMap {
     u32 height = 0u;
     u32 decoded_cell_count = 0u;
     std::vector<u8> tiles;
-    std::vector<std::array<i8, 4>> corners;
-    std::vector<i8> heights;
-    std::vector<u8> codes;
+    std::vector<std::array<f32, 4>> corner_heights;
+    std::vector<std::array<f32, 4>> lifted_corner_heights;
+    std::vector<CellFlags> cell_flags;
     std::vector<u16> grid;
     std::vector<u32> colors;
     std::vector<Placement> placements;

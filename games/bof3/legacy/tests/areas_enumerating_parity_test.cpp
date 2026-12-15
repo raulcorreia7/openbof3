@@ -2,14 +2,18 @@
 #include <bof3/compat/height.hpp>
 #include <bof3/content.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
+#include <bof3/legacy/retail_tables.hpp>
+#include <content/retail/area.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "../src/area_sprites.hpp"
+#include "../src/catalog.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <doctest/doctest.h>
+#include <filesystem>
 #include <iostream>
 
 namespace {
@@ -58,9 +62,9 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         REQUIRE(count > 0u);
         CHECK(area.tiles.size() == count);
         REQUIRE(area.grid.size() == count);
-        CHECK(area.codes.size() == count);
-        CHECK(area.corners.size() == count);
-        CHECK((area.heights.empty() || area.heights.size() == count));
+        CHECK(area.cell_flags.size() == count);
+        CHECK(area.corner_heights.size() == count);
+        CHECK((area.lifted_corner_heights.empty() || area.lifted_corner_heights.size() == count));
         CHECK(area.colors.size() == count);
         CHECK(area.atlas.size() == usize{area.atlas_width} * area.atlas_height * 4);
         CHECK(usize{std::ranges::max(area.grid)} < area.atlas.size() / (16 * 16 * 4));
@@ -95,7 +99,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         }
         const auto open = std::ranges::count(area.tiles, 0);
         if (open > 0) ++traversable;
-        ordinary += static_cast<usize>(std::ranges::count(area.codes, 0));
+        ordinary += static_cast<usize>(std::ranges::count_if(area.cell_flags, bof3::is_cell_ordinary));
         ground += static_cast<usize>(open);
     }
 
@@ -148,27 +152,29 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(std::ranges::any_of(mine_faces, [](const bof3::MapQuad& face) {
         return face.vertices[0] == Vec3{37, 2.25f, 26} && face.vertices[3] == Vec3{37, 1.75f, 27};
     }));
-    // Verify AREA023 directional 0xB3 ladders and AREA015 0x70 one-way ledges against compat height rules.
+    // Verify AREA023 directional ladders and AREA015 one-way ledges using native float terrain & CellFlags.
     const auto& mt_glaus = areas.at(23);
-    CHECK(std::ranges::count_if(mt_glaus.codes, [](u8 c) { return (c & 0xf0u) == 0xb0u; }) == 8);
-    CHECK(bof3::compat::ladder_accepts_facing(mt_glaus.codes.at(65u * mt_glaus.width + 27u), 3u));
-    CHECK(bof3::compat::ladder_accepts_climb_up(mt_glaus.codes.at(65u * mt_glaus.width + 27u), 7u));
+    CHECK(std::ranges::count_if(mt_glaus.cell_flags,
+                                [](bof3::CellFlags f) { return bof3::has_flag(f, bof3::CellFlags::Ladder); }) == 8);
+    CHECK(bof3::is_ladder_facing_allowed(mt_glaus.cell_flags.at(65u * mt_glaus.width + 27u), 3u));
+    CHECK(bof3::is_ladder_climb_up_allowed(mt_glaus.cell_flags.at(65u * mt_glaus.width + 27u), 7u));
     const auto& manor = areas.at(15);
-    CHECK(std::ranges::count_if(manor.codes, [](u8 c) { return (c & 0xf0u) == 0x70u; }) == 12);
-    const auto ledge_step = bof3::compat::sample_area_step_height(
-        manor.width, manor.height, manor.corners, manor.heights, 29 << 16, (16 << 16) | 0x8000, 5, false);
+    CHECK(std::ranges::count_if(manor.cell_flags,
+                                [](bof3::CellFlags f) { return bof3::has_flag(f, bof3::CellFlags::Ledge); }) == 12);
+    const auto ledge_step =
+        bof3::sample_terrain_step(manor.width, manor.height, manor.corner_heights, {29.0f, 16.5f}, 5u);
     CHECK(ledge_step.too_high());
-    CHECK(
-        bof3::compat::sample_area_height(manor.width, manor.height, manor.corners, manor.heights, 29 << 16, 16 << 16) >
-        bof3::compat::sample_area_height(manor.width, manor.height, manor.corners, manor.heights, 29 << 16, 17 << 16));
+    CHECK(bof3::sample_terrain_height(manor.width, manor.height, manor.corner_heights, {29.0f, 16.0f}) >
+          bof3::sample_terrain_height(manor.width, manor.height, manor.corner_heights, {29.0f, 17.0f}));
     CHECK(cells == 26219u);
     CHECK(formations == 544u);
     CHECK(scripted == 55u);
     CHECK(ordinary == 275084u);
     CHECK(ground == 282435u);
     const auto& hazards = areas.at(103);
-    REQUIRE(hazards.tiles.size() == hazards.codes.size());
-    CHECK(std::ranges::count(hazards.codes, 0x81) == 215);
+    REQUIRE(hazards.tiles.size() == hazards.cell_flags.size());
+    CHECK(std::ranges::count_if(hazards.cell_flags,
+                                [](bof3::CellFlags f) { return bof3::has_flag(f, bof3::CellFlags::Hazard); }) == 847);
     CHECK(std::ranges::count(hazards.tiles, 0) == 2133);
     CHECK(traversable == 191u);
     CHECK(units == 448u);
@@ -181,8 +187,8 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(first.tiles.at(255) == 0);
     CHECK(first.tiles.at(336) == 1);
     CHECK(first.grid.at(336) == 223);
-    constexpr std::array<i8, 4> slope{10, 8, 8, 8};
-    CHECK(first.corners.at(336) == slope);
+    constexpr std::array<f32, 4> slope{10.0f / 16.0f, 8.0f / 16.0f, 8.0f / 16.0f, 8.0f / 16.0f};
+    CHECK(first.corner_heights.at(336) == slope);
     // Area000, tile 223, bank 1, palette 4, U=16, V=0.
     const usize pixel = ((223 / 32) * first.atlas_width + 223 % 32) * 16 * 4;
     constexpr std::array<byte, 4> sample{byte{90}, byte{139}, byte{41}, byte{255}};
@@ -194,7 +200,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     const auto water = std::ranges::find(animated.animations, 22u, &bof3::TileAnimation::slot);
     REQUIRE(water != animated.animations.end());
     REQUIRE(water->frames.size() == 3u);
-    CHECK(water->gate == 0x4001u);
+    CHECK(water->gate_kind == bof3::TileAnimGate::Always);
     CHECK(water->period == 24u);
     CHECK(water->frames[0].first == 7u);
     CHECK(water->frames[0].second == 22u);
@@ -205,7 +211,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(animated.atlas.at(frame_pixel + 1) == byte{49});
     CHECK(animated.atlas.at(frame_pixel + 2) == byte{82});
     CHECK(std::ranges::any_of(areas.at(38).animations, [](const bof3::TileAnimation& track) {
-        return track.slot == 67 && track.gate == 0xfc01 && track.period == 8;
+        return track.slot == 67 && track.gate_kind == bof3::TileAnimGate::Always && track.period == 8;
     }));
     const auto& enemies = areas.at(3).units;
     REQUIRE(enemies.size() == 6u);
@@ -518,6 +524,106 @@ TEST_CASE("All USA field archives decode through the client adapter") {
             CAPTURE(unit.name);
             CHECK(has_idle(clips.at(unit.sprite_id)));
         }
+
+    // Full 200-area (1,263,531-tile) 0-drift native vs compat oracle verification:
+    // verifies CellFlags walkability/ladders/split-layers and float heightfield & step rise on real disc layouts.
+    auto area_files = disc.list_files(".emi");
+    std::erase_if(area_files, [](const DiscFileEntry& f) {
+        return !std::filesystem::path(f.path).filename().string().starts_with("area");
+    });
+    std::ranges::sort(area_files, {}, &DiscFileEntry::path);
+    REQUIRE(area_files.size() == content.areas.size());
+
+    usize verified_tiles = 0;
+    usize verified_samples = 0;
+    usize cell_mismatches = 0;
+    usize height_mismatches = 0;
+    usize step_mismatches = 0;
+    std::vector<std::array<i8, 4>> raw_corners;
+    std::vector<i8> raw_offsets;
+    for (usize a = 0; a < area_files.size(); ++a) {
+        const auto archive = read_archive(disc, area_files[a].path);
+        const auto parsed = content::retail::parse_area(entry(archive, content::retail::usa_addresses.map));
+        const auto& layout = parsed.layout();
+        const auto& area = content.areas[a];
+        REQUIRE(area.width == layout.width);
+        REQUIRE(area.height == layout.height);
+        REQUIRE(area.cell_flags.size() == layout.tiles.size());
+
+        raw_corners.resize(layout.tiles.size());
+        for (usize i = 0; i < layout.tiles.size(); ++i) {
+            const u8 code = layout.tiles[i].code;
+            const auto flags = area.cell_flags[i];
+            if (bof3::has_flag(flags, bof3::CellFlags::Blocked) != bof3::compat::cell_is_blocked(code)) {
+                ++cell_mismatches;
+            }
+            if (bof3::is_cell_ordinary(flags) != (code == 0u)) {
+                ++cell_mismatches;
+            }
+            if (bof3::has_flag(flags, bof3::CellFlags::Ladder)) {
+                for (u8 facing = 0u; facing < 8u; ++facing) {
+                    if (bof3::is_ladder_facing_allowed(flags, facing) !=
+                            bof3::compat::ladder_accepts_facing(code, facing) ||
+                        bof3::is_ladder_climb_up_allowed(flags, facing) !=
+                            bof3::compat::ladder_accepts_climb_up(code, facing)) {
+                        ++cell_mismatches;
+                    }
+                }
+            }
+            if (i > 0u) {
+                if (bof3::is_split_layer_passable(area.cell_flags[i - 1u], flags) !=
+                    bof3::compat::player_split_layer_passable(layout.tiles[i - 1u].code, code)) {
+                    ++cell_mismatches;
+                }
+            }
+            raw_corners[i] = layout.tiles[i].corners;
+            ++verified_tiles;
+        }
+        raw_offsets.resize(layout.heights.size());
+        for (usize i = 0; i < layout.heights.size(); ++i) {
+            raw_offsets[i] = static_cast<i8>(std::to_integer<u8>(layout.heights[i]));
+        }
+
+        // Sample cell centers, half-cell edges, and corners across every tile (including lift offsets where present).
+        const u32 stride_y = std::max(1u, area.height / 16u);
+        const u32 stride_x = std::max(1u, area.width / 16u);
+        const bool has_lift = !raw_offsets.empty();
+        for (u32 y = 0; y < area.height; y += stride_y) {
+            for (u32 x = 0; x < area.width; x += stride_x) {
+                for (const f32 fx : {0.0f, 0.5f}) {
+                    for (const f32 fy : {0.0f, 0.5f}) {
+                        const Vec2 pos{static_cast<f32>(x) + fx, static_cast<f32>(y) + fy};
+                        const i32 fix_x = static_cast<i32>(pos.x * 65536.0f);
+                        const i32 fix_y = static_cast<i32>(pos.y * 65536.0f);
+                        for (const bool lift : {false, true}) {
+                            if (lift && !has_lift) continue;
+                            const auto& active_corners = lift ? area.lifted_corner_heights : area.corner_heights;
+                            const f32 nat_h = bof3::sample_terrain_height(area.width, area.height, active_corners, pos);
+                            const i16 ora_h = bof3::compat::sample_area_height(area.width, area.height, raw_corners,
+                                                                               raw_offsets, fix_x, fix_y, lift);
+                            if (nat_h != static_cast<f32>(ora_h) / 512.0f) ++height_mismatches;
+                            for (u8 mode = 0u; mode < 8u; mode += 3u) {
+                                const auto nat_s =
+                                    bof3::sample_terrain_step(area.width, area.height, active_corners, pos, mode);
+                                const auto ora_s = bof3::compat::sample_area_step_height(
+                                    area.width, area.height, raw_corners, raw_offsets, fix_x, fix_y, mode, lift);
+                                if (nat_s.is_step != ora_s.is_step || nat_s.too_high() != ora_s.too_high() ||
+                                    nat_s.rise_tiles != static_cast<f32>(ora_s.height) / 512.0f) {
+                                    ++step_mismatches;
+                                }
+                            }
+                            ++verified_samples;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(verified_tiles == 1263531u);
+    CHECK(verified_samples > 100000u);
+    CHECK(cell_mismatches == 0u);
+    CHECK(height_mismatches == 0u);
+    CHECK(step_mismatches == 0u);
 }
 
 } // namespace

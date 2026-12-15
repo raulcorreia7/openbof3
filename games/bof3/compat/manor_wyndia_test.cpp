@@ -120,7 +120,7 @@ bool check_manor_wyndia_triggers() {
         if (wyndia_arrive(71, bad, 73.f, 0) != ManorTrigger{}) return false;
     }
 
-#ifdef BOF3_NATIVE_MANOR_WYNDIA
+#ifdef COMPAT_NATIVE_MANOR_WYNDIA
     // Exhaustive portable vs verbatim native decomp cross-check across boundaries.
     const std::array manor_cases{
         std::array{3u, 0u, 1u, 0u},  std::array{15u, 0u, 3u, 0u}, std::array{26u, 0u, 3u, 0u},

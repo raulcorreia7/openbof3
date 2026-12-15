@@ -156,6 +156,52 @@ TextureCopy texture_copy(const WordGrid& image, u32 target, u32 source) {
     return copy;
 }
 
+bof3::CellFlags decode_cell_flags(u8 code) noexcept {
+    using bof3::CellFlags;
+    CellFlags flags = CellFlags::None;
+    if (bof3::compat::cell_is_blocked(code)) flags |= CellFlags::Blocked;
+    switch (code & 0xf0u) {
+    case 0x20u:
+        flags |= CellFlags::SplitLayer;
+        if ((code & 1u) != 0u) flags |= CellFlags::SplitLayerOdd;
+        break;
+    case 0x70u:
+        flags |= CellFlags::Ledge;
+        break;
+    case 0x80u:
+        flags |= CellFlags::Hazard;
+        break;
+    case 0xb0u:
+        flags |= CellFlags::Ladder;
+        for (u8 facing = 0u; facing < 8u; ++facing) {
+            if (bof3::compat::ladder_accepts_facing(code, facing)) flags |= bof3::ladder_facing_flag(facing);
+        }
+        break;
+    case 0xc0u:
+        flags |= CellFlags::Threshold;
+        break;
+    default:
+        break;
+    }
+    if (code != 0u && flags == CellFlags::None) flags |= CellFlags::Special;
+    return flags;
+}
+
+void apply_anim_gate(bof3::TileAnimation& animation, u16 gate) noexcept {
+    if (gate == 0x4001u || gate == 0xfc01u) {
+        animation.gate_kind = bof3::TileAnimGate::Always;
+        return;
+    }
+    if (gate >= 0x4000u) {
+        animation.gate_kind = bof3::TileAnimGate::Disabled;
+        return;
+    }
+    animation.gate_kind = bof3::TileAnimGate::LocalFlag;
+    animation.gate_bank = ((gate >> 8u) & 31u) + ((gate & 255u) >> 6u);
+    animation.gate_flag = bof3::FieldStory::local_flag(animation.gate_bank, gate & 63u);
+    animation.gate_negated = (gate & 0x2000u) != 0u;
+}
+
 // SLUS +0xc2830..0xc293c (0x82 VRAM texture copies) and Area_PaletteCycle (0x80 CLUT strip cycles)
 // choose the first inclusive cutoff at or after the current phase. Repeated source frames reuse the same atlas slot.
 std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& texture,
@@ -181,7 +227,8 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
             for (u32 slot = 0; slot < descriptors.size(); ++slot) {
                 const u32 desc = descriptors[slot];
                 if (!copies.front().touches(map, desc)) continue;
-                bof3::TileAnimation animation{slot, period, {}, gate};
+                bof3::TileAnimation animation{slot, period, {}};
+                apply_anim_gate(animation, gate);
                 animation.frames.reserve(copies.size());
                 for (usize i = 0; i < copies.size(); ++i) {
                     const auto& copy = copies[i];
@@ -244,7 +291,8 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
             for (u32 slot = 0; slot < descriptors.size(); ++slot) {
                 const u32 desc = descriptors[slot];
                 if (!texture.uses_palette_strip(map, desc, slots[slot].copy, dst_row, dst_sub)) continue;
-                bof3::TileAnimation animation{slot, period, {}, gate};
+                bof3::TileAnimation animation{slot, period, {}};
+                apply_anim_gate(animation, gate);
                 animation.frames.reserve(frames.size());
                 for (usize i = 0; i < frames.size(); ++i) {
                     const auto& [last, pal_copy] = frames[i];
@@ -324,20 +372,30 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
     for (usize i = 0; i < colors.size(); ++i) colors[i] = bake_tile(layout, texture, area, i, slots[i]);
 
     area.tiles.reserve(layout.tiles.size());
-    area.corners.reserve(layout.tiles.size());
-    area.heights.reserve(layout.heights.size());
-    area.codes.reserve(layout.tiles.size());
+    area.corner_heights.reserve(layout.tiles.size());
+    area.cell_flags.reserve(layout.tiles.size());
     area.grid.reserve(layout.tiles.size());
     area.colors.reserve(layout.tiles.size());
     for (const auto& tile : layout.tiles) {
-        area.tiles.push_back(bof3::compat::cell_is_blocked(tile.code) ? 1u : 0u);
-        area.codes.push_back(tile.code);
+        const auto flags = decode_cell_flags(tile.code);
+        area.tiles.push_back(bof3::has_flag(flags, bof3::CellFlags::Blocked) ? 1u : 0u);
+        area.cell_flags.push_back(flags);
         area.grid.push_back(tile.grid);
-        area.corners.push_back(tile.corners);
+        area.corner_heights.push_back(
+            {static_cast<f32>(tile.corners[0]) / 16.0f, static_cast<f32>(tile.corners[1]) / 16.0f,
+             static_cast<f32>(tile.corners[2]) / 16.0f, static_cast<f32>(tile.corners[3]) / 16.0f});
         area.colors.push_back(colors.at(tile.grid));
     }
-    for (const auto raw : layout.heights) {
-        area.heights.push_back(static_cast<i8>(std::to_integer<u8>(raw)));
+    if (!layout.heights.empty()) {
+        area.lifted_corner_heights.reserve(layout.tiles.size());
+        for (usize i = 0; i < layout.tiles.size(); ++i) {
+            const i32 lift = i < layout.heights.size() ? static_cast<i8>(std::to_integer<u8>(layout.heights[i])) : 0;
+            const auto& tc = layout.tiles[i].corners;
+            area.lifted_corner_heights.push_back({static_cast<f32>(static_cast<i8>(tc[0] + lift)) / 16.0f,
+                                                  static_cast<f32>(static_cast<i8>(tc[1] + lift)) / 16.0f,
+                                                  static_cast<f32>(static_cast<i8>(tc[2] + lift)) / 16.0f,
+                                                  static_cast<f32>(static_cast<i8>(tc[3] + lift)) / 16.0f});
+        }
     }
 }
 

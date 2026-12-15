@@ -235,7 +235,7 @@ constexpr MidgameTrigger portable_rhapala_step(unsigned area, float x, float y, 
                                        static_cast<std::int32_t>(y * 65536.f), flags);
 }
 
-#ifdef BOF3_NATIVE_TOWER_CONTEST_RHAPALA
+#ifdef COMPAT_NATIVE_TOWER_CONTEST_RHAPALA
 struct NativeMidgameResult {
     unsigned scene;
     unsigned sub_step;
@@ -246,16 +246,16 @@ struct NativeMidgameResult {
     unsigned script_active;
 };
 
-extern "C" NativeMidgameResult bof3_tower_step(unsigned area, unsigned facing, std::int32_t x, std::int32_t y,
-                                               std::uint64_t flags);
-extern "C" NativeMidgameResult bof3_tower_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing);
-extern "C" NativeMidgameResult bof3_contest_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
-extern "C" NativeMidgameResult bof3_contest_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+extern "C" NativeMidgameResult compat_tower_step(unsigned area, unsigned facing, std::int32_t x, std::int32_t y,
                                                  std::uint64_t flags);
-extern "C" NativeMidgameResult bof3_rhapala_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
-extern "C" NativeMidgameResult bof3_rhapala_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
-                                                 std::uint64_t flags, std::uint64_t event_flags,
-                                                 unsigned has_flame_chrysm);
+extern "C" NativeMidgameResult compat_tower_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing);
+extern "C" NativeMidgameResult compat_contest_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
+extern "C" NativeMidgameResult compat_contest_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+                                                   std::uint64_t flags);
+extern "C" NativeMidgameResult compat_rhapala_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
+extern "C" NativeMidgameResult compat_rhapala_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+                                                   std::uint64_t flags, std::uint64_t event_flags,
+                                                   unsigned has_flame_chrysm);
 
 inline MidgameTrigger unpack_midgame(const NativeMidgameResult& r) noexcept {
     return {r.scene, r.sub_step, r.set_flag, r.event_flag, r.message_id, r.blocked != 0, r.script_active != 0};
@@ -263,35 +263,35 @@ inline MidgameTrigger unpack_midgame(const NativeMidgameResult& r) noexcept {
 
 inline MidgameTrigger tower_step(unsigned area, unsigned facing, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_midgame(bof3_tower_step(area, facing, static_cast<std::int32_t>(x * 65536.f),
-                                          static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_midgame(compat_tower_step(area, facing, static_cast<std::int32_t>(x * 65536.f),
+                                            static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline MidgameTrigger tower_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing) {
-    return unpack_midgame(bof3_tower_cell(area, cell_x, cell_y, facing));
+    return unpack_midgame(compat_tower_cell(area, cell_x, cell_y, facing));
 }
 
 inline MidgameTrigger contest_step(unsigned area, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_midgame(
-        bof3_contest_step(area, static_cast<std::int32_t>(x * 65536.f), static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_midgame(compat_contest_step(area, static_cast<std::int32_t>(x * 65536.f),
+                                              static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline MidgameTrigger contest_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
                                    std::uint64_t flags) {
-    return unpack_midgame(bof3_contest_cell(area, cell_x, cell_y, facing, flags));
+    return unpack_midgame(compat_contest_cell(area, cell_x, cell_y, facing, flags));
 }
 
 inline MidgameTrigger rhapala_step(unsigned area, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_midgame(
-        bof3_rhapala_step(area, static_cast<std::int32_t>(x * 65536.f), static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_midgame(compat_rhapala_step(area, static_cast<std::int32_t>(x * 65536.f),
+                                              static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline MidgameTrigger rhapala_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
                                    std::uint64_t flags, std::uint64_t event_flags, bool has_flame_chrysm) {
     return unpack_midgame(
-        bof3_rhapala_cell(area, cell_x, cell_y, facing, flags, event_flags, has_flame_chrysm ? 1u : 0u));
+        compat_rhapala_cell(area, cell_x, cell_y, facing, flags, event_flags, has_flame_chrysm ? 1u : 0u));
 }
 #else
 inline constexpr auto tower_step = portable_tower_step;

@@ -133,7 +133,7 @@ constexpr WoodsTrigger portable_woods_step(unsigned area, float x, float y, std:
                                      static_cast<std::int32_t>(y * 65536.f), flags);
 }
 
-#ifdef BOF3_NATIVE_WOODS
+#ifdef COMPAT_NATIVE_WOODS
 struct NativeWoodsResult {
     unsigned scene;
     unsigned sub_step;
@@ -146,14 +146,14 @@ struct NativeWoodsResult {
     unsigned script_active;
 };
 
-extern "C" NativeWoodsResult bof3_woods_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
-extern "C" NativeWoodsResult bof3_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
-                                             std::uint64_t flags);
+extern "C" NativeWoodsResult compat_woods_step(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
+extern "C" NativeWoodsResult compat_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+                                               std::uint64_t flags);
 
 inline WoodsTrigger woods_step(unsigned area, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
     const auto r =
-        bof3_woods_step(area, static_cast<std::int32_t>(x * 65536.f), static_cast<std::int32_t>(y * 65536.f), flags);
+        compat_woods_step(area, static_cast<std::int32_t>(x * 65536.f), static_cast<std::int32_t>(y * 65536.f), flags);
     return {r.scene,
             r.sub_step,
             r.warp_area,
@@ -166,7 +166,7 @@ inline WoodsTrigger woods_step(unsigned area, float x, float y, std::uint64_t fl
 }
 
 inline WoodsTrigger woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing, std::uint64_t flags) {
-    const auto r = bof3_woods_cell(area, cell_x, cell_y, facing, flags);
+    const auto r = compat_woods_cell(area, cell_x, cell_y, facing, flags);
     return {r.scene,
             r.sub_step,
             r.warp_area,

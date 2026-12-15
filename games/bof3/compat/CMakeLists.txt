@@ -9,8 +9,8 @@ add_library(bof3::compat ALIAS bof3_compat)
 target_compile_features(bof3_compat INTERFACE cxx_std_23)
 target_include_directories(bof3_compat INTERFACE include)
 
-set(BOF3_COMPAT_DECOMP_DIR "" CACHE PATH "Local Git repository containing the pinned enhanced Decomp source")
-if(BOF3_COMPAT_DECOMP_DIR)
+set(COMPAT_DECOMP_DIR "" CACHE PATH "Local Git repository containing the pinned enhanced Decomp source")
+if(COMPAT_DECOMP_DIR)
     find_package(Git REQUIRED)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/revision.txt")
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/revision.txt" revision LIMIT_COUNT 1)
@@ -18,7 +18,7 @@ if(BOF3_COMPAT_DECOMP_DIR)
     # pulling the SDK into the game. Function bodies remain verbatim.
     function(read_match result path signature)
         execute_process(
-            COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_COMPAT_DECOMP_DIR}"
+            COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
                 cat-file blob "${revision}:src/${path}"
             OUTPUT_VARIABLE source COMMAND_ERROR_IS_FATAL ANY
         )
@@ -119,7 +119,7 @@ if(BOF3_COMPAT_DECOMP_DIR)
     configure_file(dragnier_desert_myria.c.in dragnier_desert_myria.c @ONLY)
     configure_file(epilogue_state.c.in epilogue_state.c @ONLY)
     add_library(
-        bof3_native_mine STATIC
+        compat_native_mine STATIC
         "${CMAKE_CURRENT_BINARY_DIR}/mine.c"
         "${CMAKE_CURRENT_BINARY_DIR}/woods.c"
         "${CMAKE_CURRENT_BINARY_DIR}/manor_wyndia.c"
@@ -129,15 +129,15 @@ if(BOF3_COMPAT_DECOMP_DIR)
         "${CMAKE_CURRENT_BINARY_DIR}/dragnier_desert_myria.c"
         "${CMAKE_CURRENT_BINARY_DIR}/epilogue_state.c"
     )
-    target_compile_features(bof3_native_mine PRIVATE c_std_11)
-    set_target_properties(bof3_native_mine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
-    target_link_libraries(bof3_compat INTERFACE bof3_native_mine)
+    target_compile_features(compat_native_mine PRIVATE c_std_11)
+    set_target_properties(compat_native_mine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    target_link_libraries(bof3_compat INTERFACE compat_native_mine)
     target_compile_definitions(
         bof3_compat INTERFACE
-        BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1 BOF3_NATIVE_MANOR_WYNDIA=1
-        BOF3_NATIVE_TOWER_CONTEST_RHAPALA=1 BOF3_NATIVE_ANGEL_ADULT_FACTORY=1
-        BOF3_NATIVE_SEA_VOYAGE_SHIP=1 BOF3_NATIVE_DRAGNIER_DESERT_MYRIA=1
-        BOF3_NATIVE_EPILOGUE_STATE=1
+        COMPAT_NATIVE_MINE=1 COMPAT_NATIVE_WOODS=1 COMPAT_NATIVE_MANOR_WYNDIA=1
+        COMPAT_NATIVE_TOWER_CONTEST_RHAPALA=1 COMPAT_NATIVE_ANGEL_ADULT_FACTORY=1
+        COMPAT_NATIVE_SEA_VOYAGE_SHIP=1 COMPAT_NATIVE_DRAGNIER_DESERT_MYRIA=1
+        COMPAT_NATIVE_EPILOGUE_STATE=1
     )
 endif()
 
@@ -148,10 +148,10 @@ if(BUILD_TESTING)
                                     epilogue_state_test.cpp height_test.cpp
                                     battle_test.cpp dragon_test.cpp progression_test.cpp emi_test.cpp input_test.cpp
                                     render_test.cpp activities_test.cpp)
-    if(BOF3_COMPAT_DECOMP_DIR)
+    if(COMPAT_DECOMP_DIR)
         read_match(cell_blocked engine/area/collision/area_cell_blocked.c "u8 Area_CellIsBlocked")
         execute_process(
-            COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_COMPAT_DECOMP_DIR}"
+            COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
                 cat-file blob "${revision}:include/area/area.h"
             OUTPUT_VARIABLE area_header COMMAND_ERROR_IS_FATAL ANY
         )
@@ -168,14 +168,14 @@ if(BUILD_TESTING)
         read_match(apply_percent overlays/menu/shop/00/shop.c "s32 Shop_ApplyPercent")
         read_match(get_sell_price overlays/menu/shop/00/shop.c "u32 Shop_GetSellPrice")
         configure_file(shop.c.in shop.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_SHOP=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_SHOP=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shop.c")
         read_match(height_sample engine/area/collision/area_height_sample.c "s16 Area_HeightSample")
         read_match(height_get engine/area/collision/area_height_sample.c "s32 Area_HeightGet")
         read_match(step_too_high engine/area/collision/area_cell_blocked.c "s32 Area_IsStepTooHighAt")
         read_match(ladder_facing engine/party/party/party_field_walk.c "static bool func_801BB6F0")
         configure_file(height.c.in height.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_HEIGHT=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_HEIGHT=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/height.c")
         read_match(party_agl_high overlays/battle/battle/03/battle_turn_order.c "static u8 Battle_IsPartyAgilityHigh")
         read_match(enemy_agl_high overlays/battle/battle/03/battle_turn_order.c "static u8 Battle_IsEnemyAgilityHigh")
@@ -183,7 +183,7 @@ if(BUILD_TESTING)
         read_match(party_defense overlays/battle/battle/03/battle_damage.c "static u32 Battle_CalcPartyDefense")
         read_match(poison_damage overlays/battle/battle/03/battle_damage.c "void Battle_SetPoisonDamage")
         configure_file(battle.c.in battle.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_BATTLE=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_BATTLE=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/battle.c")
         read_match(pick_gene_form_row overlays/battle/battle/15/battle_gene_menu.c "static u8 Battle_PickGeneFormRow")
         read_match(check_gene_slot_free overlays/battle/battle/15/battle_gene_menu.c "static bool Battle_CheckGeneSlotFree")
@@ -197,30 +197,30 @@ if(BUILD_TESTING)
         read_match(get_rule_resistance overlays/battle/battle/15/battle_damage_rules.c "static s16 Battle_GetRuleResistance")
         read_match(calc_heal overlays/battle/battle/15/battle_damage_rules.c "s32 Battle_CalcHeal")
         configure_file(dragon.c.in dragon.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_DRAGON=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_DRAGON=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/dragon.c")
         read_match(get_exp_for_level overlays/menu/shared/Char_GetExpForLevel.inc.c "s32 Char_GetExpForLevel")
         read_match(add_resistance engine/party/character/char_stats_add.c "s32 Char_AddResistance")
         read_match(add_percent engine/party/character/char_stats_add.c "u32 Char_AddPercent")
         read_match(ability_get_cost engine/party/character/char_ability_get_cost.c "s32 Char_AbilityGetCost")
         configure_file(progression.c.in progression.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_PROGRESSION=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_PROGRESSION=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/progression.c")
         read_match(party_find_archive engine/emi/loader/emi_party_load.c "static u8 EMI_PartyFindArchive")
         read_match(archive_load_family engine/emi/loader/emi_party_load.c "void EMI_ArchiveLoadFamily")
         read_match(party_load_code engine/emi/loader/emi_party_load.c "void EMI_PartyLoadCode")
         read_match(party_load engine/emi/loader/emi_party_load.c "void EMI_PartyLoad")
         configure_file(emi.c.in emi.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_EMI=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_EMI=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/emi.c")
         read_match(input_repeated_buttons engine/input/pad/input_repeated_buttons.c "s32 INPUT_GetRepeatedButtons")
         configure_file(input.c.in input.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_INPUT=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_INPUT=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/input.c")
         read_match(area_palette_cycle engine/area/map/area_draw_parts.c "void Area_PaletteCycle")
         read_match(area_palette_apply_tint engine/area/map/area_draw_parts.c "void Area_PaletteApplyTint")
         configure_file(render.c.in render.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_RENDER=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_RENDER=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/render.c")
         read_match(fishing_catch_score overlays/area/area030/04/area030_04.c "static s32 Fishing_CatchScore")
         read_match(fishing_total_score overlays/area/area030/04/area030_04.c "static s32 Fishing_TotalScore")
@@ -228,7 +228,7 @@ if(BUILD_TESTING)
         read_match(shisu_get_topping_size overlays/menu/shisu/00/shisu_screen.c "static s32 Shisu_GetToppingSize")
         read_match(shisu_score_dish overlays/menu/shisu/00/shisu_screen.c "static u8 Shisu_ScoreDish")
         configure_file(activities.c.in activities.c @ONLY)
-        target_compile_definitions(bof3_compat_test PRIVATE BOF3_NATIVE_ACTIVITIES=1)
+        target_compile_definitions(bof3_compat_test PRIVATE COMPAT_NATIVE_ACTIVITIES=1)
         target_sources(bof3_compat_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/activities.c")
         target_compile_features(bof3_compat_test PRIVATE c_std_11)
     endif()

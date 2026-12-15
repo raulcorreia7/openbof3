@@ -1,5 +1,5 @@
-#include <bof3/compat/shop.hpp>
 #include <bof3/game_state.hpp>
+#include <bof3/rpg_formulas.hpp>
 #include <engine/sim/snapshot.hpp>
 
 #include "save_diary.hpp"
@@ -15,7 +15,7 @@ using engine::sim::LuauRuleContext;
 using engine::sim::RuleStage;
 using engine::sim::SimWorld;
 
-void register_bof3_pipelines(SimWorld& world) {
+void register_game_pipelines(SimWorld& world) {
     auto& damage_pipe = world.rules().get_or_create<DamageContext>(kPipeDamageFormula);
     damage_pipe.add_rule("bof3.base_damage"_id, RuleStage::Resolve, 10, [](DamageContext& ctx, bool&) {
         const i64 raw = std::max<i64>(1, (ctx.attacker_pwr * 2) - ctx.defender_def);
@@ -30,9 +30,9 @@ void register_bof3_pipelines(SimWorld& world) {
         // Retail item IDs use category + 1 in the high word. The five original
         // diary shortcuts have no category word and cannot denote antiques.
         const auto category = static_cast<u32>(ctx.proto_id >> 32) - 1u;
-        ctx.final_price = ctx.is_sell ? compat::sell_price(ctx.base_price, category, static_cast<u32>(ctx.proto_id),
-                                                           ctx.rate == ShopRate::Antiques)
-                                      : compat::buy_price(ctx.base_price, percent);
+        ctx.final_price = ctx.is_sell ? shop_sell_price(ctx.base_price, category, static_cast<u32>(ctx.proto_id),
+                                                        ctx.rate == ShopRate::Antiques)
+                                      : shop_buy_price(ctx.base_price, percent);
     });
 
     auto& turn_pipe = world.rules().get_or_create<TurnOrderContext>(kPipeTurnOrder);

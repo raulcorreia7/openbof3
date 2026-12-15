@@ -84,7 +84,7 @@ bool check_sea_voyage_ship_triggers() {
         if (ship_step(134, bad, 37.f, 0.f, 0) != SeaShipTrigger{}) return false;
     }
 
-#ifdef BOF3_NATIVE_SEA_VOYAGE_SHIP
+#ifdef COMPAT_NATIVE_SEA_VOYAGE_SHIP
     constexpr Probe sea_probes[] = {
         {75u, 1u, 4.f, 108.f, 0u},         {82u, 0u, 35.f, 61.f, 0u},           {82u, 0u, 69.5f, 35.f, bit(0x3d)},
         {120u, 0u, 5.5f, 18.f, 0u},        {120u, 5u, 43.5f, 116.f, bit(0x3b)}, {128u, 0u, 25.f, 17.5f, bit(0xb)},

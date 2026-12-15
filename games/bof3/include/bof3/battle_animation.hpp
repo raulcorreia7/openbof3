@@ -3,6 +3,7 @@
 #include <openbof3/sdk/host_bridge.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace bof3 {
@@ -27,6 +28,11 @@ struct BattleClip {
         if (tick >= period) tick = loop_start + (tick - loop_start) % (period - loop_start);
         const auto step = std::ranges::upper_bound(steps, tick, {}, &BattleStep::end_tick);
         return step != steps.end() && step->frame < frames.size() ? &frames[step->frame] : nullptr;
+    }
+
+    [[nodiscard]] const engine::sim::RenderImage* sample_at(f32 seconds, f32 frame_rate_hz = 30.0f) const {
+        if (!std::isfinite(seconds) || seconds < 0.0f) return sample(0u);
+        return sample(static_cast<u32>(seconds * frame_rate_hz));
     }
 };
 

@@ -200,9 +200,9 @@ constexpr SeaShipTrigger portable_ship_cell(unsigned area_id, unsigned leader_id
     return {};
 }
 
-#ifdef BOF3_NATIVE_SEA_VOYAGE_SHIP
+#ifdef COMPAT_NATIVE_SEA_VOYAGE_SHIP
 extern "C" {
-struct bof3_sea_ship_result {
+struct compat_sea_ship_result {
     unsigned scene;
     unsigned sub_step;
     unsigned set_flag;
@@ -216,21 +216,20 @@ struct bof3_sea_ship_result {
     int script_active;
 };
 
-struct bof3_sea_ship_result bof3_compat_sea_step(unsigned area_id, unsigned room, unsigned facing, int has_garr,
-                                                 std::int32_t x, std::int32_t y, std::uint64_t flags);
-struct bof3_sea_ship_result bof3_compat_sea_arrive(unsigned area_id, unsigned room, std::int32_t x, std::int32_t y,
+struct compat_sea_ship_result compat_sea_step(unsigned area_id, unsigned room, unsigned facing, int has_garr,
+                                              std::int32_t x, std::int32_t y, std::uint64_t flags);
+struct compat_sea_ship_result compat_sea_arrive(unsigned area_id, unsigned room, std::int32_t x, std::int32_t y,
+                                                std::uint64_t flags);
+struct compat_sea_ship_result compat_voyage_arrive(unsigned area_id, unsigned facing, std::int32_t x, std::int32_t y,
                                                    std::uint64_t flags);
-struct bof3_sea_ship_result bof3_compat_voyage_arrive(unsigned area_id, unsigned facing, std::int32_t x, std::int32_t y,
-                                                      std::uint64_t flags);
-struct bof3_sea_ship_result bof3_compat_ship_step(unsigned area_id, std::int32_t x, std::int32_t y, std::int32_t z,
-                                                  std::uint64_t flags);
-struct bof3_sea_ship_result bof3_compat_ship_arrive(unsigned area_id, std::int32_t x, std::int32_t y,
-                                                    std::uint64_t flags);
-struct bof3_sea_ship_result bof3_compat_ship_cell(unsigned area_id, unsigned leader_id, unsigned cell_x,
-                                                  unsigned cell_y, std::uint64_t flags);
+struct compat_sea_ship_result compat_ship_step(unsigned area_id, std::int32_t x, std::int32_t y, std::int32_t z,
+                                               std::uint64_t flags);
+struct compat_sea_ship_result compat_ship_arrive(unsigned area_id, std::int32_t x, std::int32_t y, std::uint64_t flags);
+struct compat_sea_ship_result compat_ship_cell(unsigned area_id, unsigned leader_id, unsigned cell_x, unsigned cell_y,
+                                               std::uint64_t flags);
 }
 
-inline SeaShipTrigger to_sea_ship_trigger(const bof3_sea_ship_result& raw) noexcept {
+inline SeaShipTrigger to_sea_ship_trigger(const compat_sea_ship_result& raw) noexcept {
     return {raw.scene,
             raw.sub_step,
             raw.set_flag,
@@ -249,21 +248,21 @@ inline SeaShipTrigger sea_step(unsigned area_id, unsigned room, unsigned facing,
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!sea_to_fixed(x, fx) || !sea_to_fixed(y, fy)) return {};
-    return to_sea_ship_trigger(bof3_compat_sea_step(area_id, room, facing, has_garr ? 1 : 0, fx, fy, flags));
+    return to_sea_ship_trigger(compat_sea_step(area_id, room, facing, has_garr ? 1 : 0, fx, fy, flags));
 }
 
 inline SeaShipTrigger sea_arrive(unsigned area_id, unsigned room, float x, float y, std::uint64_t flags) noexcept {
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!sea_to_fixed(x, fx) || !sea_to_fixed(y, fy)) return {};
-    return to_sea_ship_trigger(bof3_compat_sea_arrive(area_id, room, fx, fy, flags));
+    return to_sea_ship_trigger(compat_sea_arrive(area_id, room, fx, fy, flags));
 }
 
 inline SeaShipTrigger voyage_arrive(unsigned area_id, unsigned facing, float x, float y, std::uint64_t flags) noexcept {
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!sea_to_fixed(x, fx) || !sea_to_fixed(y, fy)) return {};
-    return to_sea_ship_trigger(bof3_compat_voyage_arrive(area_id, facing, fx, fy, flags));
+    return to_sea_ship_trigger(compat_voyage_arrive(area_id, facing, fx, fy, flags));
 }
 
 inline SeaShipTrigger ship_step(unsigned area_id, float x, float y, float z, std::uint64_t flags) noexcept {
@@ -271,19 +270,19 @@ inline SeaShipTrigger ship_step(unsigned area_id, float x, float y, float z, std
     std::int32_t fy = 0;
     std::int32_t fz = 0;
     if (!sea_to_fixed(x, fx) || !sea_to_fixed(y, fy) || !sea_to_fixed(z, fz)) return {};
-    return to_sea_ship_trigger(bof3_compat_ship_step(area_id, fx, fy, fz, flags));
+    return to_sea_ship_trigger(compat_ship_step(area_id, fx, fy, fz, flags));
 }
 
 inline SeaShipTrigger ship_arrive(unsigned area_id, float x, float y, std::uint64_t flags) noexcept {
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!sea_to_fixed(x, fx) || !sea_to_fixed(y, fy)) return {};
-    return to_sea_ship_trigger(bof3_compat_ship_arrive(area_id, fx, fy, flags));
+    return to_sea_ship_trigger(compat_ship_arrive(area_id, fx, fy, flags));
 }
 
 inline SeaShipTrigger ship_cell(unsigned area_id, unsigned leader_id, unsigned cell_x, unsigned cell_y,
                                 std::uint64_t flags) noexcept {
-    return to_sea_ship_trigger(bof3_compat_ship_cell(area_id, leader_id, cell_x, cell_y, flags));
+    return to_sea_ship_trigger(compat_ship_cell(area_id, leader_id, cell_x, cell_y, flags));
 }
 #else
 constexpr SeaShipTrigger sea_step(unsigned area_id, unsigned room, unsigned facing, bool has_garr, float x, float y,

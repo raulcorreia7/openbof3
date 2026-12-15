@@ -68,9 +68,9 @@ constexpr int portable_epilogue_trigger(unsigned chapter, bool is_arrive, std::i
     return 0;
 }
 
-#ifdef BOF3_NATIVE_EPILOGUE_STATE
+#ifdef COMPAT_NATIVE_EPILOGUE_STATE
 extern "C" {
-struct bof3_return_point_result {
+struct compat_return_point_result {
     int triggered;
     unsigned area_id;
     std::int32_t x;
@@ -79,48 +79,47 @@ struct bof3_return_point_result {
     int event119_after;
 };
 
-struct bof3_toggle_lock_result {
+struct compat_toggle_lock_result {
     std::uint8_t timer_after;
     int cleared_actor;
     int flag28_after;
 };
 
-int bof3_compat_is_scenario_at_most(std::uint8_t current_scenario, std::uint8_t limit);
-int bof3_compat_script_var_eq_slot(unsigned slot, std::uint8_t current_value, std::uint8_t expected);
-std::uint8_t bof3_compat_script_var_set(std::uint8_t selector, std::uint8_t value, unsigned* out_slot);
-int bof3_compat_script_var_is_equal(std::uint8_t selector, std::uint8_t current_value, std::uint8_t expected);
-std::uint8_t bof3_compat_script_var_inc(std::uint8_t selector, std::uint8_t current_value, unsigned* out_slot);
-int bof3_compat_test_never(void);
-std::uint8_t bof3_compat_request_chapter_advance(std::uint8_t flags_before);
-struct bof3_return_point_result bof3_compat_test_return_point(unsigned area_id, std::uint8_t request_flags,
-                                                              unsigned room, std::uint8_t cell_code,
-                                                              std::int32_t candidate_x, std::int32_t candidate_y,
-                                                              int event119, unsigned ret_area, std::int32_t ret_x,
-                                                              std::int32_t ret_y, int pending_before);
-struct bof3_toggle_lock_result bof3_compat_step_toggle_lock(std::uint8_t timer, int flag28_before);
-int bof3_compat_epilogue_trigger(unsigned chapter, int is_arrive, std::int32_t x, std::int32_t y);
+int compat_is_scenario_at_most(std::uint8_t current_scenario, std::uint8_t limit);
+int compat_script_var_eq_slot(unsigned slot, std::uint8_t current_value, std::uint8_t expected);
+std::uint8_t compat_script_var_set(std::uint8_t selector, std::uint8_t value, unsigned* out_slot);
+int compat_script_var_is_equal(std::uint8_t selector, std::uint8_t current_value, std::uint8_t expected);
+std::uint8_t compat_script_var_inc(std::uint8_t selector, std::uint8_t current_value, unsigned* out_slot);
+int compat_test_never(void);
+std::uint8_t compat_request_chapter_advance(std::uint8_t flags_before);
+struct compat_return_point_result compat_test_return_point(unsigned area_id, std::uint8_t request_flags, unsigned room,
+                                                           std::uint8_t cell_code, std::int32_t candidate_x,
+                                                           std::int32_t candidate_y, int event119, unsigned ret_area,
+                                                           std::int32_t ret_x, std::int32_t ret_y, int pending_before);
+struct compat_toggle_lock_result compat_step_toggle_lock(std::uint8_t timer, int flag28_before);
+int compat_epilogue_trigger(unsigned chapter, int is_arrive, std::int32_t x, std::int32_t y);
 }
 
 inline bool is_scenario_at_most(std::uint8_t current_scenario, std::uint8_t limit) noexcept {
-    return bof3_compat_is_scenario_at_most(current_scenario, limit) != 0;
+    return compat_is_scenario_at_most(current_scenario, limit) != 0;
 }
 
 inline ReturnPointResult test_return_point(unsigned area_id, std::uint8_t request_flags, unsigned room,
                                            std::uint8_t cell_code, std::int32_t candidate_x, std::int32_t candidate_y,
                                            bool event119, unsigned ret_area, std::int32_t ret_x, std::int32_t ret_y,
                                            bool pending_before) noexcept {
-    const auto r = bof3_compat_test_return_point(area_id, request_flags, room, cell_code, candidate_x, candidate_y,
-                                                 event119 ? 1 : 0, ret_area, ret_x, ret_y, pending_before ? 1 : 0);
+    const auto r = compat_test_return_point(area_id, request_flags, room, cell_code, candidate_x, candidate_y,
+                                            event119 ? 1 : 0, ret_area, ret_x, ret_y, pending_before ? 1 : 0);
     return {r.triggered != 0, r.area_id, r.x, r.y, r.pending_after != 0, r.event119_after != 0};
 }
 
 inline ToggleLockResult step_toggle_lock(std::uint8_t timer, bool flag28_before) noexcept {
-    const auto r = bof3_compat_step_toggle_lock(timer, flag28_before ? 1 : 0);
+    const auto r = compat_step_toggle_lock(timer, flag28_before ? 1 : 0);
     return {r.timer_after, r.cleared_actor != 0, r.flag28_after != 0};
 }
 
 inline int epilogue_trigger(unsigned chapter, bool is_arrive, std::int32_t x, std::int32_t y) noexcept {
-    return bof3_compat_epilogue_trigger(chapter, is_arrive ? 1 : 0, x, y);
+    return compat_epilogue_trigger(chapter, is_arrive ? 1 : 0, x, y);
 }
 #else
 constexpr bool is_scenario_at_most(std::uint8_t current_scenario, std::uint8_t limit) noexcept {

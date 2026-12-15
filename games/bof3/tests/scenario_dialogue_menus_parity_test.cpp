@@ -84,7 +84,7 @@ TEST_CASE("scenario_dialogue_menus_parity_test: test_boot_title_input_flags_scen
 TEST_CASE("scenario_dialogue_menus_parity_test: test_25_scenarios_intro_dialogue_and_choices") {
     // RW-21: All 25 BOF3 scenarios registered
     ScenarioRegistry registry;
-    registry.register_all_25_bof3_scenarios();
+    registry.register_default_scenarios();
     REQUIRE_MESSAGE(registry.chapters.size() == 25u, "expected all 25 BOF3 scenarios");
     REQUIRE_MESSAGE((registry.find("scena00") != nullptr && registry.find("scena01") != nullptr &&
                      registry.find("scena03") != nullptr && registry.find("scena19") != nullptr &&
@@ -252,7 +252,7 @@ TEST_CASE("scenario_dialogue_menus_parity_test: test_all_menus_responsive_and_lu
     REQUIRE_MESSAGE(eval.has_value(), (eval ? "" : eval.error().message.c_str()));
 
     ScenarioRegistry registry;
-    registry.register_all_25_bof3_scenarios();
+    registry.register_default_scenarios();
     registry.register_chapter(ScenarioChapterDef{
         "mod_sidequest_01",
         "Modded Dragon Shrine Quest",

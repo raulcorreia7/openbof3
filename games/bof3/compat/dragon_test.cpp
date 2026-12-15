@@ -5,22 +5,22 @@
 #include <iostream>
 #include <vector>
 
-#ifdef BOF3_NATIVE_DRAGON
+#ifdef COMPAT_NATIVE_DRAGON
 extern "C" {
-std::uint8_t bof3_native_pick_gene_form_row(const std::uint8_t* genes, std::uint8_t count, std::uint8_t ally0_char_id,
-                                            std::uint8_t ally1_char_id, std::uint8_t living_party_count,
-                                            std::uint8_t* out_palette);
-std::int8_t bof3_native_get_affinity_bonus(std::int8_t affinity);
-std::int16_t bof3_native_sum_element_damage(std::uint8_t is_enemy, const std::uint8_t ranks[9],
-                                            std::uint16_t element_mask);
-std::int16_t bof3_native_get_element_resistance(std::uint8_t is_enemy, const std::uint8_t ranks[9],
-                                                std::uint16_t element_mask);
-std::int16_t bof3_native_get_element_damage(std::uint8_t is_enemy, const std::uint8_t ranks[9],
-                                            std::uint16_t element_mask);
-std::int16_t bof3_native_get_rule_resistance(std::uint8_t is_enemy, const std::uint8_t ranks[9],
-                                             std::uint16_t rule_mask);
-std::int16_t bof3_native_calc_heal(std::uint8_t is_enemy, std::uint8_t power, std::uint16_t caster_intl,
-                                   std::uint8_t holy_rank);
+std::uint8_t compat_native_pick_gene_form_row(const std::uint8_t* genes, std::uint8_t count, std::uint8_t ally0_char_id,
+                                              std::uint8_t ally1_char_id, std::uint8_t living_party_count,
+                                              std::uint8_t* out_palette);
+std::int8_t compat_native_get_affinity_bonus(std::int8_t affinity);
+std::int16_t compat_native_sum_element_damage(std::uint8_t is_enemy, const std::uint8_t ranks[9],
+                                              std::uint16_t element_mask);
+std::int16_t compat_native_get_element_resistance(std::uint8_t is_enemy, const std::uint8_t ranks[9],
+                                                  std::uint16_t element_mask);
+std::int16_t compat_native_get_element_damage(std::uint8_t is_enemy, const std::uint8_t ranks[9],
+                                              std::uint16_t element_mask);
+std::int16_t compat_native_get_rule_resistance(std::uint8_t is_enemy, const std::uint8_t ranks[9],
+                                               std::uint16_t rule_mask);
+std::int16_t compat_native_calc_heal(std::uint8_t is_enemy, std::uint8_t power, std::uint16_t caster_intl,
+                                     std::uint8_t holy_rank);
 }
 #endif
 
@@ -72,7 +72,7 @@ int run_dragon_compat_test() {
         if (dragon_sprite_slot("kaiser_controlled", "") != 27u) return fail("kaiser sprite slot mismatch"), 1;
     }
 
-#ifdef BOF3_NATIVE_DRAGON
+#ifdef COMPAT_NATIVE_DRAGON
     // Exhaustive check across all 1-, 2-, and 3-gene combinations (987 sets) and party formations.
     std::vector<std::array<std::uint8_t, 3>> combos;
     std::vector<std::uint8_t> lengths;
@@ -96,7 +96,7 @@ int run_dragon_compat_test() {
         for (std::uint8_t living : {std::uint8_t{1u}, std::uint8_t{2u}}) {
             std::uint8_t native_pal = 0u;
             const std::uint8_t native_row =
-                bof3_native_pick_gene_form_row(set.data(), lengths[idx], 1u, 2u, living, &native_pal);
+                compat_native_pick_gene_form_row(set.data(), lengths[idx], 1u, 2u, living, &native_pal);
             const auto cpp = pick_gene_form_row(set, 1u, 2u, living);
             if (cpp.row != native_row || cpp.palette != native_pal) {
                 std::cerr << "Gene pick mismatch (living=" << int(living) << ") cpp=(" << int(cpp.row) << ","
@@ -112,7 +112,7 @@ int run_dragon_compat_test() {
                 if (!has_fusion && !(a0 == 1u && a1 == 2u)) continue;
                 std::uint8_t native_pal = 0u;
                 const std::uint8_t native_row =
-                    bof3_native_pick_gene_form_row(set.data(), lengths[idx], a0, a1, 3u, &native_pal);
+                    compat_native_pick_gene_form_row(set.data(), lengths[idx], a0, a1, 3u, &native_pal);
                 const auto cpp = pick_gene_form_row(set, a0, a1, 3u);
                 if (cpp.row != native_row || cpp.palette != native_pal) {
                     std::cerr << "Fusion pick mismatch allies=(" << int(a0) << "," << int(a1) << ") cpp=("
@@ -126,7 +126,7 @@ int run_dragon_compat_test() {
 
     for (int aff = -10; aff <= 10; ++aff) {
         const auto s = static_cast<std::int8_t>(aff);
-        if (affinity_bonus(s) != bof3_native_get_affinity_bonus(s)) {
+        if (affinity_bonus(s) != compat_native_get_affinity_bonus(s)) {
             std::cerr << "Affinity bonus mismatch for " << aff << '\n';
             return 1;
         }
@@ -138,7 +138,7 @@ int run_dragon_compat_test() {
             std::array<std::uint8_t, 9> ranks{};
             for (std::size_t i = 0; i < 9u; ++i) ranks[i] = static_cast<std::uint8_t>((rank + i) % 8u);
             for (std::uint16_t mask = 0; mask < 32u; ++mask) {
-                if (sum_element_damage(ranks, mask) != bof3_native_sum_element_damage(is_enemy, ranks.data(), mask)) {
+                if (sum_element_damage(ranks, mask) != compat_native_sum_element_damage(is_enemy, ranks.data(), mask)) {
                     std::cerr << "SumElementDamage mismatch rank=" << int(rank) << " mask=" << mask << '\n';
                     return 1;
                 }
@@ -146,17 +146,18 @@ int run_dragon_compat_test() {
             for (std::uint16_t bits = 0; bits < 8u; ++bits) {
                 const auto mask = static_cast<std::uint16_t>(bits << 6u);
                 if (element_status_hit_rate(ranks, mask) !=
-                    bof3_native_get_element_resistance(is_enemy, ranks.data(), mask)) {
+                    compat_native_get_element_resistance(is_enemy, ranks.data(), mask)) {
                     std::cerr << "GetElementResistance mismatch mask=" << mask << '\n';
                     return 1;
                 }
-                if (element_damage_rate(ranks, mask) != bof3_native_get_element_damage(is_enemy, ranks.data(), mask)) {
+                if (element_damage_rate(ranks, mask) !=
+                    compat_native_get_element_damage(is_enemy, ranks.data(), mask)) {
                     std::cerr << "GetElementDamage mismatch mask=" << mask << '\n';
                     return 1;
                 }
             }
             for (std::uint16_t mask : {std::uint16_t{0u}, kElemHoly}) {
-                if (holy_hit_rate(ranks, mask) != bof3_native_get_rule_resistance(is_enemy, ranks.data(), mask)) {
+                if (holy_hit_rate(ranks, mask) != compat_native_get_rule_resistance(is_enemy, ranks.data(), mask)) {
                     std::cerr << "GetRuleResistance mismatch mask=" << mask << '\n';
                     return 1;
                 }
@@ -164,7 +165,7 @@ int run_dragon_compat_test() {
             for (std::uint8_t power : {std::uint8_t{10u}, std::uint8_t{35u}, std::uint8_t{80u}, std::uint8_t{200u}}) {
                 for (std::uint16_t intl :
                      {std::uint16_t{0u}, std::uint16_t{24u}, std::uint16_t{120u}, std::uint16_t{300u}}) {
-                    if (calc_heal(power, intl, rank) != bof3_native_calc_heal(is_enemy, power, intl, rank)) {
+                    if (calc_heal(power, intl, rank) != compat_native_calc_heal(is_enemy, power, intl, rank)) {
                         std::cerr << "CalcHeal mismatch power=" << int(power) << " intl=" << intl
                                   << " rank=" << int(rank) << '\n';
                         return 1;

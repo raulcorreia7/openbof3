@@ -21,15 +21,15 @@ constexpr MineTrigger portable_mine_step(unsigned area, unsigned room, float x, 
     return {};
 }
 
-#ifdef BOF3_NATIVE_MINE
-extern "C" unsigned bof3_mine_step(unsigned area, unsigned room, std::int32_t x, unsigned flags);
+#ifdef COMPAT_NATIVE_MINE
+extern "C" unsigned compat_mine_step(unsigned area, unsigned room, std::int32_t x, unsigned flags);
 
 inline MineTrigger mine_step(unsigned area, unsigned room, float x, bool met_miner, bool escaped) {
     // Limit only the conversion to retail's signed 16.16 domain.
     if (!std::isfinite(x) || x < 0.f || x >= 32768.f) return {};
     const auto fixed = static_cast<std::int32_t>(x * 65536.f);
     const unsigned flags = (met_miner ? 64u : 0u) | (escaped ? 128u : 0u);
-    const auto result = bof3_mine_step(area, room, fixed, flags);
+    const auto result = compat_mine_step(area, room, fixed, flags);
     return {result & 255u, (result & 256u) != 0, (result & 512u) != 0};
 }
 #else

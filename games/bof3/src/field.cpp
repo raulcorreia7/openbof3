@@ -1,15 +1,8 @@
 #include "field.hpp"
 
-#include <bof3/compat/angel_adult_factory.hpp>
-#include <bof3/compat/cell.hpp>
-#include <bof3/compat/dragnier_desert_myria.hpp>
-#include <bof3/compat/height.hpp>
-#include <bof3/compat/manor_wyndia.hpp>
-#include <bof3/compat/mine.hpp>
-#include <bof3/compat/sea_voyage_ship.hpp>
-#include <bof3/compat/tower_contest_rhapala.hpp>
-#include <bof3/compat/woods.hpp>
+#include <bof3/field_triggers.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
+#include <engine/core/arena.hpp>
 #include <foundation/base/bytes.hpp>
 
 #include "draw.hpp"
@@ -87,35 +80,34 @@ u8 step_facing(i32 dx, i32 dy) {
 }
 
 bool step_height_blocked(const Exploration& field, i32 fx, i32 fy, i32 tx, i32 ty) {
-    if (!field.data || field.data->corners.empty() || (fx == tx && fy == ty)) return false;
+    if (!field.data || field.data->corner_heights.empty() || (fx == tx && fy == ty)) return false;
     const auto w = field.map.width;
     const auto h = field.map.height;
     const auto from_idx = static_cast<usize>(fy) * w + static_cast<usize>(fx);
     const auto to_idx = static_cast<usize>(ty) * w + static_cast<usize>(tx);
-    if (from_idx >= field.data->codes.size() || to_idx >= field.data->codes.size()) return false;
-    const u8 from_code = field.data->codes[from_idx];
-    const u8 to_code = field.data->codes[to_idx];
+    if (from_idx >= field.data->cell_flags.size() || to_idx >= field.data->cell_flags.size()) return false;
+    const CellFlags from_flags = field.data->cell_flags[from_idx];
+    const CellFlags to_flags = field.data->cell_flags[to_idx];
     const i32 dx = tx - fx;
     const i32 dy = ty - fy;
-    const i32 edge_x = (std::min(fx, tx) << 16) | (dx != 0 ? 0x8000 : 0);
-    const i32 edge_y = (std::min(fy, ty) << 16) | (dy != 0 ? 0x8000 : 0);
+    const Vec2 edge{static_cast<f32>(std::min(fx, tx)) + (dx != 0 ? 0.5f : 0.0f),
+                    static_cast<f32>(std::min(fy, ty)) + (dy != 0 ? 0.5f : 0.0f)};
     const u8 mode = step_facing(dx, dy);
-    const auto step0 =
-        compat::sample_area_step_height(w, h, field.data->corners, field.data->heights, edge_x, edge_y, mode, false);
+    const auto step0 = sample_terrain_step(w, h, field.data->corner_heights, edge, mode);
     if (!step0.too_high()) return false;
-    const bool has_offset =
-        !field.data->heights.empty() && (field.data->heights[from_idx] != 0 || field.data->heights[to_idx] != 0);
-    if (has_offset) {
-        const auto step1 =
-            compat::sample_area_step_height(w, h, field.data->corners, field.data->heights, edge_x, edge_y, mode, true);
+    const bool has_lift = !field.data->lifted_corner_heights.empty() &&
+                          (field.data->lifted_corner_heights[from_idx] != field.data->corner_heights[from_idx] ||
+                           field.data->lifted_corner_heights[to_idx] != field.data->corner_heights[to_idx]);
+    if (has_lift) {
+        const auto step1 = sample_terrain_step(w, h, field.data->lifted_corner_heights, edge, mode);
         if (!step1.too_high()) return false;
     }
-    // AREA_CELL_LEDGE (0x70): one-way jump-down ledge when stepping onto a lower 0x70 cell.
-    if ((from_code & 0xf0u) == 0x70u && (to_code & 0xf0u) == 0x70u) {
-        const auto from_h =
-            compat::sample_area_height(w, h, field.data->corners, field.data->heights, fx << 16, fy << 16, false);
-        const auto to_h =
-            compat::sample_area_height(w, h, field.data->corners, field.data->heights, tx << 16, ty << 16, false);
+    // One-way jump-down ledge when stepping onto a lower ledge cell.
+    if (has_flag(from_flags, CellFlags::Ledge) && has_flag(to_flags, CellFlags::Ledge)) {
+        const f32 from_h =
+            sample_terrain_height(w, h, field.data->corner_heights, {static_cast<f32>(fx), static_cast<f32>(fy)});
+        const f32 to_h =
+            sample_terrain_height(w, h, field.data->corner_heights, {static_cast<f32>(tx), static_cast<f32>(ty)});
         if (from_h > to_h) return false;
     }
     return true;
@@ -131,11 +123,11 @@ bool can_step(const Exploration& field, Vec2 from, Vec2 to) {
     if (!field.data) return false;
     const usize from_idx = static_cast<usize>(fy) * field.map.width + static_cast<usize>(fx);
     const usize to_idx = static_cast<usize>(ty) * field.map.width + static_cast<usize>(tx);
-    if (from_idx >= field.data->codes.size() || to_idx >= field.data->codes.size() ||
+    if (from_idx >= field.data->cell_flags.size() || to_idx >= field.data->cell_flags.size() ||
         to_idx >= field.data->tiles.size())
         return false;
     if (field.map.walkmesh_cells[to_idx] != field.data->tiles[to_idx]) return false;
-    if (!compat::player_split_layer_passable(field.data->codes[from_idx], field.data->codes[to_idx])) return false;
+    if (!is_split_layer_passable(field.data->cell_flags[from_idx], field.data->cell_flags[to_idx])) return false;
     return !step_height_blocked(field, fx, fy, tx, ty);
 }
 
@@ -166,7 +158,8 @@ FieldEntry reachable_cells(const AreaDef& map, const FieldMap& data) {
         const auto enqueue = [&](usize j) {
             if (visited[j] != 0u) return;
             visited[j] = 1u;
-            if (j >= data.codes.size() || (data.codes[j] & 0xf0u) != 0xc0u) only_thresholds = false;
+            if (j >= data.cell_flags.size() || !has_flag(data.cell_flags[j], CellFlags::Threshold))
+                only_thresholds = false;
             cells.push_back(center(map, j));
         };
         enqueue(i);
@@ -314,6 +307,12 @@ void populate(SimWorld& world, Exploration& field, Vec3 player, const PartyRoste
     field.has_return = can_return(dispatch);
     field.map.walkmesh_cells = data.tiles;
     for (const entt::entity e : world.registry().view<FieldObject>()) world.registry().destroy(e);
+    if (const auto area_num = parse_area_index(data.area_id); area_num && story.scenario) {
+        spawn_area_triggers(world, *story.scenario, *area_num);
+    } else {
+        auto stale = world.registry().view<FieldTrigger>();
+        world.registry().destroy(stale.begin(), stale.end());
+    }
     for (const Placement& actor : data.placements) {
         if (data.area_id == "dev_gym") break;
         if (actor.kind == PlacementKind::Entrance || !actor.active(story, data)) continue;
@@ -362,171 +361,15 @@ Vec2 move_axis(const InputSnapshot& input, const CameraRig& camera) {
     return (Vec2{down.y, -down.x} * x + down * y) / std::max(1.0f, length);
 }
 
-Opt<u32> parse_area_index(StrView area_id) {
-    if (area_id.size() != 7 || !area_id.starts_with("area")) return {};
-    u32 value = 0;
-    for (usize i = 4; i < 7; ++i) {
-        const char ch = area_id[i];
-        if (ch < '0' || ch > '9') return {};
-        value = value * 10u + static_cast<u32>(ch - '0');
-    }
-    return value;
-}
-
-u64 scene_flag_mask(const FieldStory& story, u32 chapter) {
-    u64 mask = 0;
-    for (u32 bit = 0; bit < 64; ++bit) {
-        if (story.test(static_cast<u16>(0x0200u | bit), chapter, 0)) mask |= u64{1} << bit;
-    }
-    return mask;
-}
-
-bool woods_trigger_active(const compat::WoodsTrigger& trigger) {
-    return trigger.blocks_step || trigger.scene != 0 || trigger.warp_area != 0 || trigger.set_flag != 0;
-}
-
-bool manor_trigger_active(const compat::ManorTrigger& trigger) {
-    return trigger.blocks_step || trigger.scene != 0 || trigger.warp_area != 0 || trigger.set_flag != 0;
-}
-
-bool midgame_trigger_active(const compat::MidgameTrigger& trigger) {
-    return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.event_flag != 0;
-}
-
-bool timeskip_trigger_active(const compat::TimeskipTrigger& trigger) {
-    return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.message_id != 0xffffu;
-}
-
-bool sea_ship_trigger_active(const compat::SeaShipTrigger& trigger) {
-    return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.warp_area != 0;
-}
-
-bool endgame_trigger_active(const compat::EndgameTrigger& trigger) {
-    return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0;
-}
-
-// Retail steps on a half-cell lattice, so exact half-integer guards (such as
-// X == 105.5 in AREA010) must be sampled wherever a continuous step crosses them.
-template <typename Eval>
-auto probe_half_lattice_segment(Vec2 from, Vec2 to, Eval&& eval) -> Opt<std::pair<decltype(eval(from)), Vec2>> {
-    struct Sample {
-        f32 t;
-        Vec2 point;
-    };
-    std::vector<Sample> samples;
-    const auto add_axis = [&](f32 a, f32 b, bool horizontal) {
-        const f32 delta = b - a;
-        if (std::abs(delta) < 1e-6f) return;
-        const i32 lo = static_cast<i32>(std::ceil(std::min(a, b) * 2.0f));
-        const i32 hi = static_cast<i32>(std::floor(std::max(a, b) * 2.0f));
-        for (i32 half = lo; half <= hi; ++half) {
-            const f32 coord = static_cast<f32>(half) * 0.5f;
-            const f32 t = (coord - a) / delta;
-            if (t <= 0.0f || t > 1.0f) continue;
-            const Vec2 point =
-                horizontal ? Vec2{coord, std::lerp(from.y, to.y, t)} : Vec2{std::lerp(from.x, to.x, t), coord};
-            samples.push_back({t, point});
-        }
-    };
-    add_axis(from.x, to.x, true);
-    add_axis(from.y, to.y, false);
-    samples.push_back({1.0f, to});
-    std::ranges::stable_sort(samples, {}, &Sample::t);
-    for (const auto& sample : samples) {
-        const auto trigger = eval(sample.point);
-        if constexpr (std::is_same_v<decltype(trigger), const compat::WoodsTrigger>) {
-            if (woods_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else if constexpr (std::is_same_v<decltype(trigger), const compat::ManorTrigger>) {
-            if (manor_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else if constexpr (std::is_same_v<decltype(trigger), const compat::MidgameTrigger>) {
-            if (midgame_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else if constexpr (std::is_same_v<decltype(trigger), const compat::TimeskipTrigger>) {
-            if (timeskip_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else if constexpr (std::is_same_v<decltype(trigger), const compat::SeaShipTrigger>) {
-            if (sea_ship_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else {
-            if (endgame_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        }
-    }
-    return {};
-}
-
-Opt<std::pair<compat::WoodsTrigger, Vec2>> probe_woods_segment(u32 area, Vec2 from, Vec2 to, u64 flags) {
-    return probe_half_lattice_segment(from, to, [&](Vec2 pt) { return compat::woods_step(area, pt.x, pt.y, flags); });
-}
-
-Opt<std::pair<compat::ManorTrigger, Vec2>> probe_manor_segment(u32 area, u32 room, u32 party_size, Vec2 from, Vec2 to,
-                                                               u64 flags) {
-    return probe_half_lattice_segment(
-        from, to, [&](Vec2 pt) { return compat::manor_step(area, room, party_size, 0u, pt.x, pt.y, flags); });
-}
-
-Opt<std::pair<compat::ManorTrigger, Vec2>> probe_wyndia_segment(u32 area, u32 room, Vec2 from, Vec2 to, u64 flags) {
-    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
-        auto hit = compat::wyndia_step(area, room, pt.x, pt.y, flags);
-        if (!manor_trigger_active(hit)) hit = compat::wyndia_arrive(area, pt.x, pt.y, flags);
-        return hit;
-    });
-}
-
-Opt<std::pair<compat::MidgameTrigger, Vec2>> probe_midgame_segment(u32 chapter, u32 area, Vec2 from, Vec2 to,
-                                                                   u64 flags) {
-    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
-        if (chapter == 4u) return compat::tower_step(area, 1u, pt.x, pt.y, flags);
-        if (chapter == 5u) return compat::contest_step(area, pt.x, pt.y, flags);
-        return compat::rhapala_step(area, pt.x, pt.y, flags);
-    });
-}
-
-Opt<std::pair<compat::TimeskipTrigger, Vec2>> probe_timeskip_segment(u32 chapter, u32 area, u32 room, u32 leader,
-                                                                     Vec2 from, Vec2 to, u64 flags) {
-    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
-        if (chapter == 7u) {
-            auto hit = compat::angel_step(area, 1u, true, pt.x, pt.y, flags);
-            if (!timeskip_trigger_active(hit)) hit = compat::gisshan_arrive(area, pt.x, pt.y, flags);
-            return hit;
-        }
-        if (chapter == 8u) {
-            auto hit = compat::adult_step(area, pt.x, pt.y, flags);
-            if (!timeskip_trigger_active(hit)) hit = compat::adult_arrive(area, 1u, room, pt.x, pt.y, flags);
-            return hit;
-        }
-        return compat::factory_step(area, room, 1u, leader, pt.x, pt.y, flags);
-    });
-}
-
-Opt<std::pair<compat::SeaShipTrigger, Vec2>> probe_sea_ship_segment(u32 chapter, u32 area, u32 room, Vec2 from, Vec2 to,
-                                                                    u64 flags) {
-    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
-        if (chapter == 10u) {
-            auto hit = compat::sea_step(area, room, 1u, true, pt.x, pt.y, flags);
-            if (!sea_ship_trigger_active(hit)) hit = compat::sea_arrive(area, room, pt.x, pt.y, flags);
-            return hit;
-        }
-        if (chapter == 11u) return compat::voyage_arrive(area, 0u, pt.x, pt.y, flags);
-        auto hit = compat::ship_step(area, pt.x, pt.y, 0.f, flags);
-        if (!sea_ship_trigger_active(hit)) hit = compat::ship_arrive(area, pt.x, pt.y, flags);
-        return hit;
-    });
-}
-
-Opt<std::pair<compat::EndgameTrigger, Vec2>> probe_endgame_segment(u32 chapter, u32 area, u32 room, u32 leader,
-                                                                   Vec2 from, Vec2 to, u64 flags) {
-    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
-        if (chapter == 13u) {
-            auto hit = compat::dragnier_step(area, room, 0u, leader, true, pt.x, pt.y, flags);
-            if (!endgame_trigger_active(hit)) hit = compat::dragnier_arrive(area, room, pt.x, pt.y, flags);
-            return hit;
-        }
-        if (chapter == 14u) {
-            auto hit = compat::desert_step(area, room, false, pt.x, pt.y, flags);
-            if (!endgame_trigger_active(hit)) hit = compat::desert_arrive(area, room, true, pt.x, pt.y, flags);
-            return hit;
-        }
-        auto hit = compat::myria_step(area, room, false, pt.x, pt.y, flags);
-        if (!endgame_trigger_active(hit)) hit = compat::myria_arrive(area, pt.x, pt.y, flags);
-        return hit;
-    });
+TriggerContext build_trigger_context(const FieldStory& story, u32 chapter, u32 room, u32 party_size) {
+    TriggerContext ctx{};
+    ctx.room = room;
+    ctx.party_size = party_size;
+    ctx.leader_id = story.leader.value_or(0u);
+    ctx.flags = chapter_flag_mask(story, chapter);
+    ctx.facing = (chapter == 11u || chapter == 13u) ? 0u : 1u;
+    ctx.current_step = room;
+    return ctx;
 }
 
 bool try_start_ladder(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate) {
@@ -539,17 +382,16 @@ bool try_start_ladder(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate
     const i32 dy = ty - fy;
     if ((dx == 0) == (dy == 0)) return false;
     const usize to_idx = static_cast<usize>(ty) * field.map.width + static_cast<usize>(tx);
-    if (to_idx >= field.data->codes.size()) return false;
-    const u8 to_code = field.data->codes[to_idx];
+    if (to_idx >= field.data->cell_flags.size()) return false;
+    const CellFlags to_flags = field.data->cell_flags[to_idx];
     const u8 facing = step_facing(dx, dy);
-    if (!compat::ladder_accepts_facing(to_code, facing) && !compat::ladder_accepts_climb_up(to_code, facing))
-        return false;
+    if (!is_ladder_facing_allowed(to_flags, facing) && !is_ladder_climb_up_allowed(to_flags, facing)) return false;
     i32 lx = tx + dx;
     i32 ly = ty + dy;
     while (lx >= 0 && ly >= 0 && static_cast<u32>(lx) < field.map.width && static_cast<u32>(ly) < field.map.height) {
         const usize idx = static_cast<usize>(ly) * field.map.width + static_cast<usize>(lx);
-        if (idx >= field.data->codes.size()) return false;
-        if ((field.data->codes[idx] & 0xf0u) != 0xb0u) break;
+        if (idx >= field.data->cell_flags.size()) return false;
+        if (!has_flag(field.data->cell_flags[idx], CellFlags::Ladder)) break;
         lx += dx;
         ly += dy;
     }
@@ -569,108 +411,55 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
     field.trigger_pos.reset();
     field.trigger_scene.reset();
     const auto& story = field.story;
-    const auto room = story.room.value_or(0);
-    const bool mine = story.room && story.scenario == 0 && story.chapter == 0 && story.scene == 0 &&
-                      (field.map.area_id == "area024" || field.map.area_id == "area002") && story.test(0x0205, 0, room);
+    const auto room = story.room.value_or(0u);
     const auto area_num = parse_area_index(field.map.area_id);
-    const bool woods = area_num && story.scenario == 1 && story.chapter == 1 && story.scene == 0;
-    const bool manor = area_num && story.scenario == 2 && story.chapter == 2 && story.scene == 0;
-    const bool wyndia = area_num && story.scenario == 3 && story.chapter == 3 && story.scene == 0;
-    const bool midgame = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
-                         (*story.scenario >= 4u && *story.scenario <= 6u);
-    const bool timeskip = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
-                          (*story.scenario >= 7u && *story.scenario <= 9u);
-    const bool sea_ship = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
-                          (*story.scenario >= 10u && *story.scenario <= 12u);
-    const bool endgame = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
-                         (*story.scenario >= 13u && *story.scenario <= 15u);
-    const u64 woods_flags = woods ? scene_flag_mask(story, 1) : 0;
-    const u64 manor_flags = manor ? scene_flag_mask(story, 2) : 0;
-    const u64 wyndia_flags = wyndia ? scene_flag_mask(story, 3) : 0;
-    const u64 midgame_flags = midgame ? scene_flag_mask(story, *story.scenario) : 0;
-    const u64 timeskip_flags = timeskip ? scene_flag_mask(story, *story.scenario) : 0;
-    const u64 sea_ship_flags = sea_ship ? scene_flag_mask(story, *story.scenario) : 0;
-    const u64 endgame_flags = endgame ? scene_flag_mask(story, *story.scenario) : 0;
-    const u32 leader = story.leader.value_or(0u);
-    const u32 party_size = static_cast<u32>(roster.active.size());
+    const bool triggers_active = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0u;
+    const bool mine_armed =
+        triggers_active && *story.scenario == 0u && story.room.has_value() && story.test(0x0205, 0, room);
+    const bool chapter_triggers = triggers_active && (*story.scenario >= 1u && *story.scenario <= 15u);
+    const TriggerContext trigger_ctx =
+        (mine_armed || chapter_triggers)
+            ? build_trigger_context(story, *story.scenario, room, static_cast<u32>(roster.active.size()))
+            : TriggerContext{};
     f32 distance = 0;
     for (u32 i = 0; i < steps; ++i) {
         // Resolve each axis separately so that the party can slide along a blocked ledge.
         const Vec2 from = p;
         const Vec2 next = p + motion / static_cast<f32>(steps);
-        // Actor_WalkStep submits the candidate coordinates before committing
-        // motion. SCENA00 blocks the escape step but lets the capture step land.
-        if (mine) {
-            const auto trigger = compat::mine_step(field.map.area_id == "area024" ? 24u : 2u, room, next.x,
-                                                   story.test(0x0206, 0, room), story.test(0x0207, 0, room));
-            if (trigger.scene) field.trigger_x = next.x;
-            if (trigger.blocks_step) break;
-        }
-        if (woods) {
-            if (const auto hit = probe_woods_segment(*area_num, from, next, woods_flags)) {
-                field.trigger_pos = hit->second;
-                if (hit->first.blocks_step) break;
+        if (mine_armed) {
+            if (const auto hit = probe_field_triggers(world, from, next, trigger_ctx)) {
+                if (hit->effect.scene != 0u) field.trigger_x = next.x;
+                if (hit->effect.blocks_step) break;
             }
-            const int ix = static_cast<int>(std::floor(next.x));
-            const int iy = static_cast<int>(std::floor(next.y));
-            // In-scene position listeners from Scene_RooftopConfrontationRun (AREA023)
-            // and Scene_RunNueHunt (AREA022).
-            if (*area_num == 23 && !story.test(0x0209, 1, 0) && (ix == 27 || ix == 28) && iy < 36) {
-                field.trigger_scene = ScenarioTarget{8, 1};
-                break;
+        } else if (chapter_triggers) {
+            if (const auto hit = probe_field_triggers(world, from, next, trigger_ctx)) {
+                field.trigger_pos = hit->position;
+                if (hit->effect.blocks_step) break;
             }
-            if (*area_num == 22) {
-                if (story.test(0x020b, 1, 0) && !story.test(0x020c, 1, 0) && iy == 13 && ix >= 91 && ix <= 94) {
-                    field.trigger_scene = ScenarioTarget{9, 4};
+            if (*story.scenario == 1u) {
+                const i32 ix = static_cast<i32>(std::floor(next.x));
+                const i32 iy = static_cast<i32>(std::floor(next.y));
+                // In-scene position listeners from Scene_RooftopConfrontationRun (AREA023)
+                // and Scene_RunNueHunt (AREA022).
+                if (*area_num == 23u && !story.test(0x0209, 1, 0) && (ix == 27 || ix == 28) && iy < 36) {
+                    field.trigger_scene = ScenarioTarget{8, 1};
                     break;
                 }
-                if (story.test(0x0210, 1, 0) && !story.test(0x0212, 1, 0) && iy < 43 && ix >= 61 && ix <= 63) {
-                    field.trigger_scene = ScenarioTarget{9, 30};
-                    break;
+                if (*area_num == 22u) {
+                    if (story.test(0x020b, 1, 0) && !story.test(0x020c, 1, 0) && iy == 13 && ix >= 91 && ix <= 94) {
+                        field.trigger_scene = ScenarioTarget{9, 4};
+                        break;
+                    }
+                    if (story.test(0x0210, 1, 0) && !story.test(0x0212, 1, 0) && iy < 43 && ix >= 61 && ix <= 63) {
+                        field.trigger_scene = ScenarioTarget{9, 30};
+                        break;
+                    }
+                    if (story.test(0x0210, 1, 0) && next.x >= 62.f && next.x <= 63.5f && next.y >= 72.f &&
+                        next.y <= 72.75f) {
+                        field.trigger_scene = ScenarioTarget{10, 0};
+                        break;
+                    }
                 }
-                if (story.test(0x0210, 1, 0) && next.x >= 62.f && next.x <= 63.5f && next.y >= 72.f &&
-                    next.y <= 72.75f) {
-                    field.trigger_scene = ScenarioTarget{10, 0};
-                    break;
-                }
-            }
-        }
-        if (manor) {
-            if (const auto hit = probe_manor_segment(*area_num, room, party_size, from, next, manor_flags)) {
-                field.trigger_pos = hit->second;
-                if (hit->first.blocks_step) break;
-            }
-        }
-        if (wyndia) {
-            if (const auto hit = probe_wyndia_segment(*area_num, room, from, next, wyndia_flags)) {
-                field.trigger_pos = hit->second;
-                if (hit->first.blocks_step) break;
-            }
-        }
-        if (midgame) {
-            if (const auto hit = probe_midgame_segment(*story.scenario, *area_num, from, next, midgame_flags)) {
-                field.trigger_pos = hit->second;
-                if (hit->first.blocks_step) break;
-            }
-        }
-        if (timeskip) {
-            if (const auto hit =
-                    probe_timeskip_segment(*story.scenario, *area_num, room, leader, from, next, timeskip_flags)) {
-                field.trigger_pos = hit->second;
-                if (hit->first.blocks_step) break;
-            }
-        }
-        if (sea_ship) {
-            if (const auto hit = probe_sea_ship_segment(*story.scenario, *area_num, room, from, next, sea_ship_flags)) {
-                field.trigger_pos = hit->second;
-                if (hit->first.blocks_step) break;
-            }
-        }
-        if (endgame) {
-            if (const auto hit =
-                    probe_endgame_segment(*story.scenario, *area_num, room, leader, from, next, endgame_flags)) {
-                field.trigger_pos = hit->second;
-                if (hit->first.blocks_step) break;
             }
         }
         if (can_step(field, p, {next.x, p.y})) {
@@ -835,31 +624,33 @@ u64 reward_id(const FieldObject& object) {
 
 FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory& inventory, const ItemCatalog* items,
                     const SceneDispatch* dispatch) {
-    // SCENA03..06 cell interact triggers (Boumore burst, Tower rocket, Dump levers, Lighthouse generator/beacon).
+    // SCENA03..06 cell interact triggers via native EnTT FieldTrigger components.
     if (field.story.scenario && field.story.chapter == field.story.scenario && field.story.scene == 0) {
         const u32 cx = static_cast<u32>(std::max(0.f, std::floor(player.x)));
         const u32 cy = static_cast<u32>(std::max(0.f, std::floor(player.z)));
         const auto area_id = parse_area_index(field.map.area_id);
-        if (area_id && *field.story.scenario == 3 && *area_id == 99u && !field.story.test(0x021d, 3, 0)) {
-            const u32 facing = field.facing.z < -0.5f ? 1u : 0u;
-            const auto cell = compat::wyndia_cell(99u, cx, cy, facing);
-            if (cell.scene) {
-                field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
-                return FieldEvent::Scenario;
-            }
-        } else if (area_id && *field.story.scenario == 4 && *area_id == 48u) {
-            const u32 facing = field.facing.z > 0.5f ? 5u : 0u;
-            const auto cell = compat::tower_cell(48u, cx, cy, facing);
-            if (cell.scene) {
-                field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
-                return FieldEvent::Scenario;
-            }
-        } else if (area_id && *field.story.scenario == 6 && *area_id == 77u) {
-            const u32 facing = field.facing.z < -0.5f ? 1u : 0u;
-            const auto cell = compat::rhapala_cell(77u, cx, cy, facing, scene_flag_mask(field.story, 6), 0u, false);
-            if (cell.scene) {
-                field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
-                return FieldEvent::Scenario;
+        if (area_id) {
+            TriggerContext ctx{};
+            ctx.flags = chapter_flag_mask(field.story, *field.story.scenario);
+            ctx.leader_id = field.story.leader.value_or(0u);
+            if (*field.story.scenario == 3u && *area_id == 99u && !field.story.test(0x021d, 3, 0)) {
+                ctx.facing = field.facing.z < -0.5f ? 1u : 0u;
+                if (const auto cell = probe_cell_triggers(world, cx, cy, ctx); cell && cell->scene != 0u) {
+                    field.trigger_scene = ScenarioTarget{cell->scene, cell->sub_step};
+                    return FieldEvent::Scenario;
+                }
+            } else if (*field.story.scenario == 4u && *area_id == 48u) {
+                ctx.facing = field.facing.z > 0.5f ? 5u : 0u;
+                if (const auto cell = probe_cell_triggers(world, cx, cy, ctx); cell && cell->scene != 0u) {
+                    field.trigger_scene = ScenarioTarget{cell->scene, cell->sub_step};
+                    return FieldEvent::Scenario;
+                }
+            } else if (*field.story.scenario == 6u && *area_id == 77u) {
+                ctx.facing = field.facing.z < -0.5f ? 1u : 0u;
+                if (const auto cell = probe_cell_triggers(world, cx, cy, ctx); cell && cell->scene != 0u) {
+                    field.trigger_scene = ScenarioTarget{cell->scene, cell->sub_step};
+                    return FieldEvent::Scenario;
+                }
             }
         }
     }
@@ -903,9 +694,11 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
                 // via Scene_CheckWoodsCell -> Scene_BunyanPlateBegin -> Scene_BunyanPlateRun.
                 if (*area_num == 8 && !field.story.test(0x0204, 1, 0) &&
                     glm::distance(object.placement->position, Vec2{50.5f, 22.0f}) < 0.25f) {
-                    const auto cell = compat::woods_cell(8, 50, 22, 7, scene_flag_mask(field.story, 1));
-                    if (cell.scene) {
-                        field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
+                    TriggerContext cell_ctx{};
+                    cell_ctx.facing = 7u;
+                    cell_ctx.flags = chapter_flag_mask(field.story, 1u);
+                    if (const auto cell = probe_cell_triggers(world, 50u, 22u, cell_ctx); cell && cell->scene != 0u) {
+                        field.trigger_scene = ScenarioTarget{cell->scene, cell->sub_step};
                         return FieldEvent::Scenario;
                     }
                     field.message = "...locked!";
@@ -929,11 +722,12 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
                     center_from.y = from.y;
                     center_across.y = across.y;
                 }
-                const auto flags = scene_flag_mask(field.story, 1);
-                auto hit = probe_woods_segment(*area_num, from, across, flags);
-                if (!hit) hit = probe_woods_segment(*area_num, center_from, center_across, flags);
-                if (hit && hit->first.blocks_step) {
-                    field.trigger_pos = hit->second;
+                TriggerContext warp_ctx{};
+                warp_ctx.flags = chapter_flag_mask(field.story, 1u);
+                auto hit = probe_field_triggers(world, from, across, warp_ctx);
+                if (!hit) hit = probe_field_triggers(world, center_from, center_across, warp_ctx);
+                if (hit && hit->effect.blocks_step) {
+                    field.trigger_pos = hit->position;
                     return FieldEvent::Scenario;
                 }
             }
@@ -1005,10 +799,7 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
     field.terrain.resize(count);
     for (usize i = 0; i < count; ++i) {
         auto& tile = field.terrain[i];
-        tile.corners.fill(0);
-        if (i < data.corners.size()) {
-            std::ranges::transform(data.corners[i], tile.corners.begin(), [](i8 raw) { return raw / 16.0f; });
-        }
+        tile.corners = i < data.corner_heights.size() ? data.corner_heights[i] : std::array<f32, 4>{};
         tile.texture = i < data.grid.size() ? data.grid[i] : 0u;
         const u32 color = i < data.colors.size() ? data.colors[i] : 0xffffffu;
         tile.tint = Vec4{color & 255u, (color >> 8u) & 255u, (color >> 16u) & 255u, 255u} / 255.0f;
@@ -1217,15 +1008,9 @@ void frame_floor(const Exploration& field, Projection& camera, bool background) 
     if (background) frame_battle(field, camera);
 }
 
-struct Surface {
-    std::array<Vec2, 4> corners;
-    Vec4 tint;
-    f32 depth;
-    u32 texture;
-};
-
 // Depth along the viewing axis keeps cliffs, roofs and floors together on camera turns.
-void project_face(std::vector<Surface>& visible, const Projection& camera, const MapQuad& face, Vec4 tint) {
+void project_face(engine::core::ArenaVec<FieldSurface>& visible, const Projection& camera, const MapQuad& face,
+                  Vec4 tint) {
     std::array<Vec2, 4> points;
     Vec3 center_point{};
     Vec2 lo{1};
@@ -1243,24 +1028,30 @@ void project_face(std::vector<Surface>& visible, const Projection& camera, const
     visible.push_back({points, tint, depth, face.texture});
 }
 
-bool animation_enabled(const FieldStory& story, u16 gate) {
-    if (gate == 0x4001) return true;
-    // The only FC01 animation in AREA038 starts enabled. FE gates require
-    // scene registers which the field session does not yet expose.
-    if (gate >= 0x4000) return gate == 0xfc01;
-    const u32 bank = ((gate >> 8u) & 31u) + ((gate & 255u) >> 6u);
-    return story.test(FieldStory::local_flag(bank, gate & 63u), bank, 0) != ((gate & 0x2000u) != 0);
+bool animation_enabled(const FieldStory& story, const TileAnimation& clip) noexcept {
+    switch (clip.gate_kind) {
+    case TileAnimGate::Always:
+        return true;
+    case TileAnimGate::Disabled:
+        return false;
+    case TileAnimGate::LocalFlag:
+        return story.test(clip.gate_flag, clip.gate_bank, 0) != clip.gate_negated;
+    }
+    return false;
 }
 
-void animate_tiles(const Exploration& field, std::vector<Surface>& visible, u32 capacity, u64 ticks,
-                   RenderFrameOutput& frame) {
+void animate_tiles(const Exploration& field, engine::core::ArenaVec<FieldSurface>& visible,
+                   engine::core::VirtualArena& scratch, u32 capacity, f64 elapsed_seconds, RenderFrameOutput& frame) {
     if (!field.data || field.data->animations.empty()) return;
-    std::vector<u32> slots(capacity);
+    auto slots = scratch.alloc_span<u32>(capacity);
+    if (slots.empty()) return;
+    std::ranges::fill(slots, 0u);
     u32 active = 0;
+    const f64 clamped_sec = std::max(0.0, elapsed_seconds);
     for (const auto& clip : field.data->animations) {
-        if (!clip.period || clip.slot >= capacity || !animation_enabled(field.story, clip.gate)) continue;
-        // The NTSC field loop advances every two vertical blanks.
-        const u64 phase = (ticks / 2) % clip.period;
+        if (!clip.period || clip.slot >= capacity || !animation_enabled(field.story, clip)) continue;
+        const u64 step = static_cast<u64>(std::floor(clamped_sec * static_cast<f64>(clip.frame_rate_hz) + 1e-6));
+        const u64 phase = step % clip.period;
         for (const auto& [last, slot] : clip.frames) {
             if (phase > last) continue;
             if (slot < capacity) slots[clip.slot] = slot;
@@ -1274,7 +1065,7 @@ void animate_tiles(const Exploration& field, std::vector<Surface>& visible, u32 
     frame.counters.emplace_back("animations", active);
 }
 
-void draw_terrain(const Exploration& field, const Projection& camera, RenderFrameOutput& frame, u64 ticks) {
+void draw_terrain(const Exploration& field, const Projection& camera, RenderFrameOutput& frame, f64 elapsed_seconds) {
     frame.clear_color = {0.049f, 0.098f, 0.187f, 1.0f};
     const u32 columns = field.atlas.width / 16u;
     const auto capacity = columns * (field.atlas.height / 16u);
@@ -1283,8 +1074,10 @@ void draw_terrain(const Exploration& field, const Projection& camera, RenderFram
         frame.images.push_back(field.atlas);
         atlas = static_cast<u32>(frame.images.size());
     }
-    std::vector<Surface> visible;
-    visible.reserve(field.terrain.size());
+    auto scratch = engine::core::acquire_scratch();
+    engine::core::ArenaMemoryResource mr(scratch.arena());
+    engine::core::ArenaVec<FieldSurface> visible(&mr);
+    visible.reserve(field.terrain.size() + (field.data ? field.data->geometry.size() : 0u));
     for (u32 z = 0; z < field.map.height; ++z) {
         for (u32 x = 0; x < field.map.width; ++x) {
             const usize index = static_cast<usize>(z) * field.map.width + x;
@@ -1303,9 +1096,10 @@ void draw_terrain(const Exploration& field, const Projection& camera, RenderFram
         }
     }
     frame.counters.emplace_back("geometry", visible.size() - floors);
-    if (atlas) animate_tiles(field, visible, capacity, ticks, frame);
-    std::ranges::stable_sort(visible, {}, &Surface::depth);
+    if (atlas) animate_tiles(field, visible, scratch.arena(), capacity, elapsed_seconds, frame);
+    std::ranges::stable_sort(visible, {}, &FieldSurface::depth);
     if (!atlas) return;
+    frame.triangles.reserve(frame.triangles.size() + visible.size() * 2u);
     for (const auto& surface : visible) {
         const auto& [a, b, c, d] = surface.corners;
         const Vec2 uv{16 * (surface.texture % columns), 16 * (surface.texture / columns)};
@@ -1360,7 +1154,7 @@ void draw_objects(const Exploration& field, const SimWorld& world, const Project
                             (target && target->activated && art->opened.width);
         const auto& route = registry.get<ActorLocomotion>(e);
         const bool moving = route.mode == LocomotionMode::Route || route.mode == LocomotionMode::Walk;
-        const auto* pose = moving && !opened ? art->motion.sample(static_cast<u32>(route.timer * 30.0f)) : nullptr;
+        const auto* pose = moving && !opened ? art->motion.sample_at(route.timer) : nullptr;
         const auto& still = opened ? art->opened : art->image;
         const auto& sprite = pose ? *pose : still;
         if (sprite.width == 0 || sprite.height == 0) {
@@ -1496,7 +1290,7 @@ void draw_hud(const Exploration& field, const SimWorld& world, const FieldArea& 
 } // namespace
 
 Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area, const PartyRoster& roster,
-                RenderFrameOutput& frame, ViewportRect viewport, FieldView mode, u64 ticks) {
+                RenderFrameOutput& frame, ViewportRect viewport, FieldView mode, f64 elapsed_seconds) {
     const auto view = compute_camera_framing(world, field.camera, viewport, 1);
     const Vec2 down = down_axis(field.camera);
     Projection camera{area.player_pos,
@@ -1516,7 +1310,7 @@ Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area
     } else {
         frame_floor(field, camera, mode == FieldView::Background);
     }
-    draw_terrain(field, camera, frame, ticks);
+    draw_terrain(field, camera, frame, elapsed_seconds);
     // START.EMI places the crystal on a trigger cell. The nearest walkable
     // spawn used after the cutscene is offset from the authored position.
     const auto player =

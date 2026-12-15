@@ -68,7 +68,7 @@ bool check_tower_contest_rhapala_triggers() {
         if (rhapala_step(77, bad, 5.f, bit(39)) != MidgameTrigger{}) return false;
     }
 
-#ifdef BOF3_NATIVE_TOWER_CONTEST_RHAPALA
+#ifdef COMPAT_NATIVE_TOWER_CONTEST_RHAPALA
     for (unsigned facing = 0; facing < 8; ++facing) {
         for (const auto& [x, y] :
              std::array{std::pair{88.f, 20.f}, std::pair{88.f, 12.f}, std::pair{77.5f, 24.f}, std::pair{32.f, 36.5f}}) {

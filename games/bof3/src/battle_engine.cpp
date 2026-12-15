@@ -1,5 +1,5 @@
 #include <bof3/battle_engine.hpp>
-#include <bof3/compat/battle.hpp>
+#include <bof3/rpg_formulas.hpp>
 
 #include <algorithm>
 #include <array>
@@ -17,15 +17,16 @@ namespace {
     return h;
 }
 
-// Matched Battle_RollBaseDamage, Battle_CalcPartyDefense and Battle_ScaleDamage
-// (battle/03/battle_damage.c). Keep the eight fractional bits through resistance.
 i64 party_defense(const BattleSession& battle, const BattleUnit& target) {
-    std::vector<i64> defs;
-    defs.reserve(battle.combatants.size());
+    i64 total_def = 0;
+    usize party_count = 0;
     for (const auto& member : battle.combatants) {
-        if (member.is_party) defs.push_back(member.def);
+        if (member.is_party) {
+            total_def += member.def;
+            ++party_count;
+        }
     }
-    return compat::calc_party_defense(defs, target.def);
+    return battle_party_defense(total_def, party_count, target.def);
 }
 
 i64 physical_roll(BattleSession& battle, const BattleUnit& actor, const BattleUnit& target, i64 power, f64 multiplier,
@@ -38,10 +39,9 @@ i64 physical_roll(BattleSession& battle, const BattleUnit& actor, const BattleUn
     if (incoming) base += static_cast<i64>(actor.level) * (2 + (rng.next_u32() & 1u)) / 10;
     base += rng.next_u32() & 1u;
     constexpr auto spread = std::to_array<i64>({218, 230, 243, 256, 269, 282, 294, 307});
-    // The fixed-point scale expression always reaches its 205 minimum for nonnegative base damage.
-    const auto fixed = base * 205 * spread[rng.next_u32() & 7u] / 256;
-    const auto scaled = static_cast<i64>(static_cast<f64>(fixed) * multiplier);
-    return (scaled + 128) >> 8;
+    const auto scaled_unit = base * 205 * spread[rng.next_u32() & 7u] / 256;
+    const auto scaled = static_cast<i64>(static_cast<f64>(scaled_unit) * multiplier);
+    return static_cast<i64>(std::floor(static_cast<f64>(scaled + 128) / 256.0));
 }
 
 // g_BattleAbilityEffectIds in battle/15/battle_escape.c dispatches to these
@@ -127,7 +127,7 @@ void StatusEffectSet::tick_turn_end(i64& hp, i64) {
     for (StatusInstance& s : active) {
         if (s.status_id == "status.poison"_id && hp > 1) {
             // Battle_SetPoisonDamage: round current HP / 10, without overflowing hp + 5.
-            hp -= compat::poison_damage(hp);
+            hp -= battle_poison_damage(hp);
         }
         if (s.remaining_turns > 0u) --s.remaining_turns;
     }
@@ -136,7 +136,7 @@ void StatusEffectSet::tick_turn_end(i64& hp, i64) {
 
 // --- RW-41: BossCatalog (All 35 BOF3 Bosses) ---
 
-void BossCatalog::register_all_35_bof3_bosses() {
+void BossCatalog::register_default_bosses() {
     bosses.clear();
     static constexpr std::array<std::pair<StrView, StrView>, 35> kBosses{{
         {"boss001", "Nue"},
@@ -331,6 +331,7 @@ std::vector<TurnOrderEntry> BattleSession::compute_turn_order() const {
     const i32 avg_enemy_agl = enemy_count > 0 ? static_cast<i32>(enemy_sum / enemy_count) : 0;
 
     std::vector<TurnOrderEntry> order;
+    order.reserve(combatants.size() * 2u);
     for (const BattleUnit& c : combatants) {
         if (!c.alive()) continue;
         const i32 eff_agl = eff_speed(c);
@@ -339,7 +340,7 @@ std::vector<TurnOrderEntry> BattleSession::compute_turn_order() const {
         const i32 opp_avg = c.is_party ? avg_enemy_agl : avg_party_agl;
         const i32 opp_max = c.is_party ? max_enemy_agl : max_party_agl;
         const bool has_opp = c.is_party ? (enemy_count > 0) : (party_count > 0);
-        if (has_opp && compat::is_agility_high_for_ex_turn(eff_agl, opp_avg, opp_max)) {
+        if (has_opp && is_agility_high_for_ex_turn(eff_agl, opp_avg, opp_max)) {
             order.push_back(TurnOrderEntry{c.id, true, eff_agl / 2});
         }
     }
@@ -387,7 +388,7 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
             }
             const i32 party_avg = party_count > 0 ? static_cast<i32>(party_sum / party_count) : 0;
             const i32 enemy_avg = enemy_count > 0 ? static_cast<i32>(enemy_sum / enemy_count) : 0;
-            const u8 chance = compat::escape_chance(party_avg - enemy_avg, static_cast<u8>(escape_attempts), has_speed);
+            const u8 chance = battle_escape_chance(party_avg - enemy_avg, static_cast<u8>(escape_attempts), has_speed);
             succeeded = chance >= (rng.battle().next_u32() & 0x3fu);
         }
         if (succeeded) {
@@ -471,7 +472,7 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
                 dmg = dmg * guard[stream.next_u32() & 7u] / 100;
             }
             if (out.critical) dmg = dmg * 2 + physical_roll(*this, *actor, *target, power, multiplier, true) / 4;
-            if (target->statuses.has("status.poison"_id)) dmg -= dmg >> 2;
+            if (target->statuses.has("status.poison"_id)) dmg -= dmg / 4;
             if ((wakes || out.critical) && !dmg) dmg = 1;
         }
         out.hit = true;

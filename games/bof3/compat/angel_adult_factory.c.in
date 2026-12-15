@@ -164,29 +164,29 @@ static struct NativeTimeskipResult pack_aaf(s8 hit) {
     return out;
 }
 
-struct NativeTimeskipResult bof3_angel_step(unsigned area, unsigned facing, unsigned has_garr, s32 x, s32 y,
+struct NativeTimeskipResult compat_angel_step(unsigned area, unsigned facing, unsigned has_garr, s32 x, s32 y,
                                             uint64_t flags) {
     reset_aaf(area, 0u, facing, 0u, has_garr, 0u, flags);
     return pack_aaf(Scene_CheckAngelStep(x, y));
 }
 
-struct NativeTimeskipResult bof3_gisshan_arrive(unsigned area, s32 x, s32 y, uint64_t flags) {
+struct NativeTimeskipResult compat_gisshan_arrive(unsigned area, s32 x, s32 y, uint64_t flags) {
     reset_aaf(area, 0u, 0u, 0u, 0u, 0u, flags);
     return pack_aaf(Scene_BeginGisshanFight(x, y));
 }
 
-struct NativeTimeskipResult bof3_adult_step(unsigned area, s32 x, s32 y, uint64_t flags) {
+struct NativeTimeskipResult compat_adult_step(unsigned area, s32 x, s32 y, uint64_t flags) {
     reset_aaf(area, 0u, 0u, 0u, 0u, 0u, flags);
     return pack_aaf(Scene_CheckAdultStep(x, y));
 }
 
-struct NativeTimeskipResult bof3_adult_arrive(unsigned area, unsigned facing, unsigned current_step, s32 x, s32 y,
+struct NativeTimeskipResult compat_adult_arrive(unsigned area, unsigned facing, unsigned current_step, s32 x, s32 y,
                                               uint64_t flags) {
     reset_aaf(area, 0u, facing, 0u, 0u, current_step, flags);
     return pack_aaf(Scene_CheckAdultArrive(x, y));
 }
 
-struct NativeTimeskipResult bof3_factory_step(unsigned area, unsigned cell_type, unsigned facing, unsigned leader_id,
+struct NativeTimeskipResult compat_factory_step(unsigned area, unsigned cell_type, unsigned facing, unsigned leader_id,
                                               s32 x, s32 y, uint64_t flags) {
     reset_aaf(area, cell_type, facing, leader_id, 0u, 0u, flags);
     return pack_aaf(Scene_Scenario9TestStepTrigger(x, y));

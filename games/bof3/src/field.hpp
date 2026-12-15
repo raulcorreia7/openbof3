@@ -26,6 +26,13 @@ struct ActiveLadder {
     bool active = false;
 };
 
+struct FieldSurface {
+    std::array<Vec2, 4> corners{};
+    Vec4 tint{};
+    f32 depth = 0.0f;
+    u32 texture = 0;
+};
+
 struct Exploration {
     AreaDef map;
     const FieldMap* data = nullptr;
@@ -72,6 +79,6 @@ enum class FieldView : u8 { Play, Dialogue, Awakening, Background };
 // Return the projected scene anchor so scene actors and overlays share one camera.
 Vec2 draw_field(const Exploration& field, engine::sim::SimWorld& world, const FieldArea& area,
                 const PartyRoster& roster, engine::sim::RenderFrameOutput& frame, ViewportRect viewport,
-                FieldView mode = FieldView::Play, u64 ticks = 0);
+                FieldView mode = FieldView::Play, f64 elapsed_seconds = 0.0);
 
 } // namespace bof3

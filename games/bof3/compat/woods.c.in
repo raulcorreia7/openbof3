@@ -106,7 +106,7 @@ struct NativeWoodsResult {
     unsigned script_active;
 };
 
-struct NativeWoodsResult bof3_woods_step(unsigned area, s32 x, s32 y, uint64_t flags) {
+struct NativeWoodsResult compat_woods_step(unsigned area, s32 x, s32 y, uint64_t flags) {
     g_GameArea.area_id = area;
     g_GameArea.cell_type = 0;
     g_GameAreaId = area;
@@ -142,7 +142,7 @@ struct NativeWoodsResult bof3_woods_step(unsigned area, s32 x, s32 y, uint64_t f
     return out;
 }
 
-struct NativeWoodsResult bof3_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+struct NativeWoodsResult compat_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
                                          uint64_t flags) {
     g_GameArea.area_id = area;
     g_GameArea.cell_type = 0;

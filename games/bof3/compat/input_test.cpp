@@ -4,11 +4,11 @@
 #include <cstdint>
 #include <iostream>
 
-#ifdef BOF3_NATIVE_INPUT
+#ifdef COMPAT_NATIVE_INPUT
 extern "C" {
-void bof3_native_input_reset(std::uint16_t delay, std::uint16_t repeat_buttons);
-std::uint16_t bof3_native_input_repeat_step(std::uint16_t held, std::uint16_t pressed_masked, std::uint16_t* out_delay,
-                                            std::uint16_t* out_repeat_buttons);
+void compat_native_input_reset(std::uint16_t delay, std::uint16_t repeat_buttons);
+std::uint16_t compat_native_input_repeat_step(std::uint16_t held, std::uint16_t pressed_masked,
+                                              std::uint16_t* out_delay, std::uint16_t* out_repeat_buttons);
 }
 #endif
 
@@ -28,8 +28,8 @@ int run_input_tests() {
     // 1. Edge press -> 11 silent hold frames -> frame 12 first repeat -> 3-frame repeat cadence -> release.
     {
         InputRepeatOracle oracle{};
-#ifdef BOF3_NATIVE_INPUT
-        bof3_native_input_reset(0u, 0u);
+#ifdef COMPAT_NATIVE_INPUT
+        compat_native_input_reset(0u, 0u);
 #endif
         std::uint16_t prev_held = 0u;
         const auto check_tick = [&](std::uint16_t held, std::uint16_t filter_mask, std::uint16_t expected_out,
@@ -43,11 +43,11 @@ int run_input_tests() {
                           << " expected=" << expected_out << '\n';
                 return false;
             }
-#ifdef BOF3_NATIVE_INPUT
+#ifdef COMPAT_NATIVE_INPUT
             std::uint16_t native_delay = 0u;
             std::uint16_t native_buttons = 0u;
             const std::uint16_t native_got =
-                bof3_native_input_repeat_step(held, masked, &native_delay, &native_buttons);
+                compat_native_input_repeat_step(held, masked, &native_delay, &native_buttons);
             if (native_got != got || native_delay != oracle.repeat_delay || native_buttons != oracle.repeat_buttons) {
                 std::cerr << "INPUT_GetRepeatedButtons native mismatch at tick " << tick_id << ": native=" << native_got
                           << " oracle=" << got << " delay=(" << native_delay << "," << oracle.repeat_delay
@@ -98,8 +98,8 @@ int run_input_tests() {
     // 2. Deterministic pseudo-random fuzzing across 2048 frames comparing C++ oracle vs verbatim C.
     {
         InputRepeatOracle oracle{};
-#ifdef BOF3_NATIVE_INPUT
-        bof3_native_input_reset(0u, 0u);
+#ifdef COMPAT_NATIVE_INPUT
+        compat_native_input_reset(0u, 0u);
 #endif
         constexpr std::array<InputFrame, 8> patterns{{
             {0u, kPadDirectional},
@@ -123,10 +123,10 @@ int run_input_tests() {
             prev = held;
             const std::uint16_t masked = static_cast<std::uint16_t>(pressed & pat.mask);
             const std::uint16_t got = oracle.step(held, masked);
-#ifdef BOF3_NATIVE_INPUT
+#ifdef COMPAT_NATIVE_INPUT
             std::uint16_t nd = 0u;
             std::uint16_t nb = 0u;
-            const std::uint16_t ng = bof3_native_input_repeat_step(held, masked, &nd, &nb);
+            const std::uint16_t ng = compat_native_input_repeat_step(held, masked, &nd, &nb);
             if (ng != got || nd != oracle.repeat_delay || nb != oracle.repeat_buttons) {
                 std::cerr << "INPUT_GetRepeatedButtons fuzz mismatch at step " << step << '\n';
                 return 1;

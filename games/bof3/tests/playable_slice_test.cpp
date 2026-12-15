@@ -1,4 +1,5 @@
 #include <bof3/content.hpp>
+#include <bof3/events.hpp>
 #include <bof3/game_state.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/core/arena.hpp>
@@ -15,6 +16,8 @@
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/host/zip_mount.hpp>
 #include <openbof3/sdk/pack.hpp>
+
+#include "../src/mod_menu.hpp"
 
 #include <array>
 #include <atomic>
@@ -93,20 +96,20 @@ TEST_CASE("game rejects a mismatched content schema before reading adapter data"
     auto& bridge = world.registry().ctx().emplace<HostBridge>();
     bridge.content = {1, std::make_shared<const int>(0)};
     GameHost host(world);
-    CHECK_FALSE(host.load_dynamic(BOF3_GAME_LIB_PATH));
+    CHECK_FALSE(host.load_dynamic(GAME_LIB_PATH));
     CHECK(bridge.frame.status_banner == "Incompatible content package");
 }
 
 // AC #1: Area -> 120+ fps Interpolation + 3D Physics -> Shop -> Battle -> Synthetic Save/Reload + ZeroFrameAllocations
 TEST_CASE("playable_slice_test: test_playable_slice_and_vanilla_caps") {
     SimWorld world;
-    register_bof3_pipelines(world);
+    register_game_pipelines(world);
 
     // Load opt-in vanilla_caps pack
     LuauHost luau(world);
     ModScriptSet caps_mod{};
     caps_mod.mod_id = "bof3.vanilla_caps";
-    caps_mod.control_luau = read_file_str(BOF3_VANILLA_CAPS_LUAU);
+    caps_mod.control_luau = read_file_str(VANILLA_CAPS_LUAU);
     const std::array<ModScriptSet, 1> mods{caps_mod};
     REQUIRE_MESSAGE(luau.run_stage2_control(mods).has_value(), "vanilla_caps control.luau failed");
 
@@ -287,7 +290,7 @@ end)
 
     // Stage 1 (>256th item #300) + Stage 2 damage RulePipeline + saves.mods[mod_id] + <5ms Luau hot reload
     SimWorld world;
-    register_bof3_pipelines(world);
+    register_game_pipelines(world);
     LuauHost luau(world);
     ModScriptSet mod{"mod.hyper_slice", pk4_data_luau, {}, {}, pk4_control_v1};
     const std::array<ModScriptSet, 1> ordered_mods{mod};
@@ -322,7 +325,7 @@ end)
     bridge.content = {bof3::GameContent::schema, fixture};
     bridge.profile_dir = tmp.string();
     GameHost host(world, &jobs, &assets, &global_interner(), &rng);
-    REQUIRE(host.load_dynamic(BOF3_GAME_LIB_PATH));
+    REQUIRE(host.load_dynamic(GAME_LIB_PATH));
     const auto step = [&](u32 button) {
         bridge.input = {button, button};
         host.tick(1.0 / 60);
@@ -346,7 +349,7 @@ end)
     const auto shadow = host.shadow_path();
 
     const auto c0 = Clock::now();
-    REQUIRE_MESSAGE(host.reload_dynamic(BOF3_GAME_LIB_PATH), "C++ libbof3_game.so hot reload failed");
+    REQUIRE_MESSAGE(host.reload_dynamic(GAME_LIB_PATH), "C++ libbof3_game.so hot reload failed");
     const auto cpp_reload_ms = std::chrono::duration<f64, std::milli>(Clock::now() - c0).count();
     std::cout << "[bof3_playable_slice] C++ libbof3_game.so hot-reload elapsed = " << cpp_reload_ms << " ms\n";
     REQUIRE_MESSAGE(cpp_reload_ms < 750.0, "C++ hot reload exceeded 750 ms budget");
@@ -367,7 +370,7 @@ end)
 TEST_CASE("playable_slice_test: test_limits_removed_and_vanilla_caps_toggle") {
     // 1. Uncapped default (NO vanilla_caps): 6 party, 25,000 HP, 4,500 PWR, Lv 250, 10 gear slots, 500 stack, 50M zenny
     SimWorld uncapped_world;
-    register_bof3_pipelines(uncapped_world);
+    register_game_pipelines(uncapped_world);
 
     Party big_party;
     for (u32 i = 0; i < 6; ++i) {
@@ -402,7 +405,7 @@ TEST_CASE("playable_slice_test: test_limits_removed_and_vanilla_caps_toggle") {
 
     // 2. Enable vanilla_caps.luau -> all classic console caps enforced cleanly!
     LuauHost luau(uncapped_world);
-    ModScriptSet caps_mod{"bof3.vanilla_caps", {}, {}, {}, read_file_str(BOF3_VANILLA_CAPS_LUAU)};
+    ModScriptSet caps_mod{"bof3.vanilla_caps", {}, {}, {}, read_file_str(VANILLA_CAPS_LUAU)};
     const std::array<ModScriptSet, 1> mods{caps_mod};
     REQUIRE_MESSAGE(luau.run_stage2_control(mods).has_value(), "vanilla_caps failed");
 
@@ -459,7 +462,7 @@ load_after = ["dlc.extra_dungeon"]
 
     // Additive Stage-1 prototypes across both independent DLCs
     SimWorld world;
-    register_bof3_pipelines(world);
+    register_game_pipelines(world);
     LuauHost luau(world);
     const std::array<ModScriptSet, 2> dlc_scripts{{
         {"dlc.extra_dungeon", R"(data.extend({{ type = "area", id = "abyss_floor_1" }}))", {}, {}, {}},
@@ -485,6 +488,134 @@ load_after = ["dlc.extra_dungeon"]
                     "base-only load failed after removing DLC packs");
     REQUIRE_MESSAGE((out_area.area_id == "cedar_woods" && out_inv.zenny == 2500),
                     "base save corrupted after DLC removal");
+}
+
+// AC #4: Dynamic multi-category prototype registration, Luau hot-reload error rollback, and EnTT dispatcher events.
+TEST_CASE("playable_slice_test: dynamic_prototypes_hot_reload_rollback_and_entt_events") {
+    const auto tmp = std::filesystem::temp_directory_path() / "openbof3_dynamic_reload_test";
+    std::filesystem::remove_all(tmp);
+    std::filesystem::create_directories(tmp / "scripts");
+
+    const auto write_text = [](const std::filesystem::path& path, StrView text) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.good());
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    };
+
+    write_text(tmp / "mod.toml", R"(
+[pack]
+id = "mod.dynamic_test"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+)");
+
+    // Register dynamic prototypes across all RPG categories with zero PS1 fixed-array caps.
+    write_text(tmp / "scripts/data.luau", R"luau(
+local batch = {}
+for i = 1, 20 do
+    table.insert(batch, { type = "item", id = "mod_item_" .. tostring(i), price = 100 + i })
+    table.insert(batch, { type = "skill", id = "mod_skill_" .. tostring(i), ap_cost = i })
+    table.insert(batch, { type = "enemy", id = "mod_enemy_" .. tostring(i), hp = 500 * i })
+    table.insert(batch, { type = "formation", id = "mod_form_" .. tostring(i), weight = i })
+    table.insert(batch, { type = "area", id = "mod_area_" .. tostring(i), width = 32 })
+    table.insert(batch, { type = "quest", id = "mod_quest_" .. tostring(i), reward = 250 * i })
+end
+data.extend(batch)
+)luau");
+    write_text(tmp / "scripts/control.luau", R"luau(
+saves.set("version", "v1")
+rules.add("bof3.luau_damage_mod", "mod_bonus", "after", 10, function(val, cancelled)
+    return val + 42, cancelled
+end)
+)luau");
+
+    SimWorld world;
+    register_game_pipelines(world);
+
+    struct Observer {
+        u32 area_hits = 0u;
+        u32 chapter_hits = 0u;
+        u32 battle_hits = 0u;
+        u32 reload_ok = 0u;
+        u32 reload_fail = 0u;
+        u32 last_chapter = 0u;
+
+        void on_area(const AreaEnteredEvent&) { ++area_hits; }
+        void on_chapter(const ChapterChangedEvent& ev) {
+            ++chapter_hits;
+            last_chapter = ev.next_chapter;
+        }
+        void on_battle(const BattleEndedEvent& ev) {
+            if (ev.victory) ++battle_hits;
+        }
+        void on_reload(const ModHotReloadedEvent& ev) {
+            if (ev.success)
+                ++reload_ok;
+            else
+                ++reload_fail;
+        }
+    } obs;
+
+    auto& disp = world.dispatcher();
+    disp.sink<AreaEnteredEvent>().connect<&Observer::on_area>(obs);
+    disp.sink<ChapterChangedEvent>().connect<&Observer::on_chapter>(obs);
+    disp.sink<BattleEndedEvent>().connect<&Observer::on_battle>(obs);
+    disp.sink<ModHotReloadedEvent>().connect<&Observer::on_reload>(obs);
+
+    ModMenu mods(world);
+    REQUIRE_MESSAGE(mods.load(tmp.string(), tmp.string()), mods.status().c_str());
+    CHECK(mods.host().prototypes().count("item") == 20u);
+    CHECK(mods.host().prototypes().count("skill") == 20u);
+    CHECK(mods.host().prototypes().count("enemy") == 20u);
+    CHECK(mods.host().prototypes().count("formation") == 20u);
+    CHECK(mods.host().prototypes().count("area") == 20u);
+    CHECK(mods.host().prototypes().count("quest") == 20u);
+
+    auto eval_damage = [&]() {
+        LuauRuleContext ctx{};
+        ctx.value = 100.0;
+        (void)world.rules().get_or_create<LuauRuleContext>("bof3.luau_damage_mod"_id).execute(ctx);
+        return ctx.value;
+    };
+    CHECK(eval_damage() == doctest::Approx(142.0));
+
+    // Hot-reload with broken syntax -> fails and preserves prior active rule cleanly!
+    write_text(tmp / "scripts/control.luau", "function broken( !!!");
+    CHECK_FALSE(mods.reload());
+    CHECK(eval_damage() == doctest::Approx(142.0));
+    CHECK(obs.reload_fail == 1u);
+
+    // Hot-reload with runtime error -> fails and rolls back to previous known-good control script!
+    write_text(tmp / "scripts/control.luau", R"luau(
+saves.set("version", "corrupted")
+error("simulated runtime failure during reload")
+)luau");
+    CHECK_FALSE(mods.reload());
+    CHECK(eval_damage() == doctest::Approx(142.0));
+    CHECK(obs.reload_fail == 2u);
+
+    // Subsequent valid reload succeeds and applies new damage rule cleanly.
+    write_text(tmp / "scripts/control.luau", R"luau(
+rules.add("bof3.luau_damage_mod", "mod_bonus", "after", 10, function(val, cancelled)
+    return val + 99, cancelled
+end)
+)luau");
+    REQUIRE_MESSAGE(mods.reload(), mods.status().c_str());
+    CHECK(eval_damage() == doctest::Approx(199.0));
+    CHECK(obs.reload_ok == 1u);
+
+    // EnTT dispatcher typed gameplay events fire deterministically without globals.
+    disp.trigger(AreaEnteredEvent{"area004", 4u, 0u, {59.0f, 5.0f}, false});
+    disp.trigger(ChapterChangedEvent{0u, 1u});
+    disp.trigger(BattleEndedEvent{true, false, false, true});
+
+    CHECK(obs.area_hits == 1u);
+    CHECK(obs.chapter_hits == 1u);
+    CHECK(obs.last_chapter == 1u);
+    CHECK(obs.battle_hits == 1u);
+
+    std::filesystem::remove_all(tmp);
 }
 
 } // namespace

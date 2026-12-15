@@ -478,7 +478,7 @@ TEST_CASE("Decoded battles in the mine require Whelp Breath to release the two s
 
 TEST_CASE("battle_minigames_campaign_parity_test: test_catalogs_and_luau_custom_boss_spell") {
     BossCatalog bosses;
-    bosses.register_all_35_bof3_bosses();
+    bosses.register_default_bosses();
     REQUIRE_MESSAGE(bosses.bosses.size() == 35u, "expected 35 BOF3 bosses");
     usize bosses_ok = 0;
     for (const BossDef& b : bosses.bosses) {
@@ -621,7 +621,7 @@ TEST_CASE("battle_minigames_campaign_parity_test: test_minigames_and_presentatio
 
 TEST_CASE("battle_minigames_campaign_parity_test: test_start_to_credits_campaign") {
     ScenarioRegistry registry;
-    registry.register_all_25_bof3_scenarios();
+    registry.register_default_scenarios();
     ScenarioProgress progress;
     progress.active_scenario_id = "scena00";
 

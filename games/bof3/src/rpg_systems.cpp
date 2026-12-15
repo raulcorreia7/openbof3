@@ -1,4 +1,4 @@
-#include <bof3/compat/dragon.hpp>
+#include <bof3/rpg_formulas.hpp>
 #include <bof3/rpg_systems.hpp>
 #include <foundation/base/hash.hpp>
 
@@ -35,7 +35,7 @@ f64 field(const PrototypeRecord& rec, StrView name, f64 fallback) {
 } // namespace
 
 void register_rpg_pipelines(SimWorld& world) {
-    register_bof3_pipelines(world);
+    register_game_pipelines(world);
 
     auto& form_pipe = world.rules().get_or_create<FormationContext>(kPipeFormationBonus);
     form_pipe.add_rule("bof3.base_formation"_id, RuleStage::Resolve, 10, [](FormationContext& ctx, bool&) {
@@ -592,7 +592,7 @@ void apply_affinities(DragonFormResult& result, const Affinities& values) {
     const auto rank = [&](usize i) { return static_cast<usize>(std::clamp(values[i], -2, 2) + 2); };
     const std::array stats{&result.hp_mult, &result.pwr_mult, &result.def_mult, &result.agl_mult, &result.intel_mult};
     for (usize i = 0; i < stats.size(); ++i) {
-        const auto bonus = compat::affinity_bonus(static_cast<i8>(std::clamp(values[i + 5], -127, 127)));
+        const auto bonus = dragon_affinity_bonus(static_cast<i8>(std::clamp(values[i + 5], -127, 127)));
         const f64 percent = *stats[i] * 10.0 + static_cast<f64>(bonus);
         if (i == 0)
             *stats[i] = percent > 0.0 ? percent / 10.0 : 0.01;

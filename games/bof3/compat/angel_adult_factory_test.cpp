@@ -70,7 +70,7 @@ bool check_angel_adult_factory_triggers() {
         if (factory_step(82, 0, 1, 2, bad, 61.f, 0) != TimeskipTrigger{}) return false;
     }
 
-#ifdef BOF3_NATIVE_ANGEL_ADULT_FACTORY
+#ifdef COMPAT_NATIVE_ANGEL_ADULT_FACTORY
     constexpr Probe angel_probes[] = {
         {74u, 52.5f, 20.f, bit(4)}, {82u, 35.f, 61.f, bit(4)},  {85u, 37.f, 28.5f, 0u},
         {105u, 10.f, 30.f, 0u},     {175u, 30.f, 33.f, bit(0)},

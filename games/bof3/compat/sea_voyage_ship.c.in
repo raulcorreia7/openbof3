@@ -155,7 +155,7 @@ static s8 (*g_SceneTriggerHandlers[4])(void) = {
 @ship_boost_console@
 @ship_toggle_switch@
 
-struct bof3_sea_ship_result {
+struct compat_sea_ship_result {
     unsigned scene;
     unsigned sub_step;
     unsigned set_flag;
@@ -191,7 +191,7 @@ static void reset_state(unsigned area_id, unsigned room, unsigned facing, unsign
     for (unsigned i = 0; i < 8; ++i) g_SceneFlags[i] = (u8)((flags >> (i * 8)) & 0xffu);
 }
 
-static struct bof3_sea_ship_result collect_result(uint64_t initial_flags, int ret) {
+static struct compat_sea_ship_result collect_result(uint64_t initial_flags, int ret) {
     uint64_t after = 0;
     for (unsigned i = 0; i < 8; ++i) after |= ((uint64_t)g_SceneFlags[i]) << (i * 8);
     uint64_t added = after & ~initial_flags;
@@ -208,7 +208,7 @@ static struct bof3_sea_ship_result collect_result(uint64_t initial_flags, int re
     for (unsigned bit = 0; bit < 256; ++bit) {
         if (SYS_TestFlag(g_SaveData.scene_event_flags, bit)) { ev_bit = bit; break; }
     }
-    struct bof3_sea_ship_result out = {
+    struct compat_sea_ship_result out = {
         g_ScenarioState.step,
         g_ScenarioState.sub_step,
         set_bit,
@@ -224,42 +224,42 @@ static struct bof3_sea_ship_result collect_result(uint64_t initial_flags, int re
     return out;
 }
 
-__attribute__((visibility("default"))) struct bof3_sea_ship_result bof3_compat_sea_step(
+__attribute__((visibility("default"))) struct compat_sea_ship_result compat_sea_step(
     unsigned area_id, unsigned room, unsigned facing, int has_garr, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, room, facing, 0u, has_garr, 0, flags);
     s8 ret = Scene_Scenario10TestStepTrigger(x, y);
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_sea_ship_result bof3_compat_sea_arrive(
+__attribute__((visibility("default"))) struct compat_sea_ship_result compat_sea_arrive(
     unsigned area_id, unsigned room, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, room, 0u, 0u, 1, 0, flags);
     s8 ret = Scene_Scenario10TestArriveTrigger(x, y);
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_sea_ship_result bof3_compat_voyage_arrive(
+__attribute__((visibility("default"))) struct compat_sea_ship_result compat_voyage_arrive(
     unsigned area_id, unsigned facing, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, 0u, facing, 0u, 1, 0, flags);
     s8 ret = Scene_Scenario11TestArriveTrigger(x, y);
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_sea_ship_result bof3_compat_ship_step(
+__attribute__((visibility("default"))) struct compat_sea_ship_result compat_ship_step(
     unsigned area_id, s32 x, s32 y, s32 z, uint64_t flags) {
     reset_state(area_id, 0u, 0u, 0u, 1, z, flags);
     s8 ret = Scene_Scenario12TestStepTrigger(x, y);
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_sea_ship_result bof3_compat_ship_arrive(
+__attribute__((visibility("default"))) struct compat_sea_ship_result compat_ship_arrive(
     unsigned area_id, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, 0u, 0u, 0u, 1, 0, flags);
     s8 ret = Scene_Scenario12TestArriveTrigger(x, y);
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_sea_ship_result bof3_compat_ship_cell(
+__attribute__((visibility("default"))) struct compat_sea_ship_result compat_ship_cell(
     unsigned area_id, unsigned leader_id, unsigned cell_x, unsigned cell_y, uint64_t flags) {
     reset_state(area_id, 0u, 0u, leader_id, 1, 0, flags);
     g_self_actor.pos.x.fixed = TO_COORD(cell_x);

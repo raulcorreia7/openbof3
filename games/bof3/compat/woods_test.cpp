@@ -117,7 +117,7 @@ bool check_woods_triggers() {
     if (woods_cell(8, 50, 21, 7, bit(3)) != WoodsTrigger{}) return false;
     if (woods_cell(10, 50, 22, 7, bit(3)) != WoodsTrigger{}) return false;
 
-#ifdef BOF3_NATIVE_WOODS
+#ifdef COMPAT_NATIVE_WOODS
     constexpr std::array xs{0.5f,  1.f,   1.5f,  2.5f,  21.f,          22.f,   22.5f,        26.f,
                             28.5f, 39.f,  39.5f, 48.f,  61.f,          72.f,   73.5f,        81.f,
                             82.f,  84.5f, 85.5f, 86.5f, 105.5f - unit, 105.5f, 105.5f + unit};

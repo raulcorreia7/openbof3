@@ -4,13 +4,13 @@
 #include <cstdint>
 #include <iostream>
 
-#ifdef BOF3_NATIVE_PROGRESSION
+#ifdef COMPAT_NATIVE_PROGRESSION
 extern "C" {
-std::int32_t bof3_native_exp_for_level(const std::uint16_t* intervals, std::uint8_t count, std::uint8_t level);
-std::int32_t bof3_native_add_resistance(std::uint8_t* counter, std::int32_t delta);
-std::uint32_t bof3_native_add_percent(std::uint8_t* value, std::uint8_t delta);
-std::int32_t bof3_native_ability_get_cost(std::uint8_t base_cost, std::uint8_t acc0, std::uint8_t acc1,
-                                          std::uint8_t mode);
+std::int32_t compat_native_exp_for_level(const std::uint16_t* intervals, std::uint8_t count, std::uint8_t level);
+std::int32_t compat_native_add_resistance(std::uint8_t* counter, std::int32_t delta);
+std::uint32_t compat_native_add_percent(std::uint8_t* value, std::uint8_t delta);
+std::int32_t compat_native_ability_get_cost(std::uint8_t base_cost, std::uint8_t acc0, std::uint8_t acc1,
+                                            std::uint8_t mode);
 }
 #endif
 
@@ -37,7 +37,7 @@ int run_progression_compat_test() {
         if (ability_ap_cost(5u, true, true) != 3u) return fail("Spirit Ring priority mismatch"), 1;
     }
 
-#ifdef BOF3_NATIVE_PROGRESSION
+#ifdef COMPAT_NATIVE_PROGRESSION
     // 1. Char_GetExpForLevel across all levels 0..110.
     std::array<std::uint16_t, 99> intervals{};
     for (std::size_t i = 0; i < intervals.size(); ++i) {
@@ -46,7 +46,7 @@ int run_progression_compat_test() {
     for (int lv = 0; lv <= 110; ++lv) {
         const auto level = static_cast<std::uint8_t>(lv);
         const std::int32_t cpp = exp_for_level(intervals, level);
-        const std::int32_t native = bof3_native_exp_for_level(intervals.data(), 99u, level);
+        const std::int32_t native = compat_native_exp_for_level(intervals.data(), 99u, level);
         if (cpp != native) {
             std::cerr << "Char_GetExpForLevel mismatch at level=" << lv << " cpp=" << cpp << " native=" << native
                       << '\n';
@@ -60,7 +60,7 @@ int run_progression_compat_test() {
             std::uint8_t cpp_rank = start;
             std::uint8_t native_rank = start;
             const std::int32_t cpp_ret = add_resistance(cpp_rank, static_cast<std::int8_t>(d));
-            const std::int32_t native_ret = bof3_native_add_resistance(&native_rank, d);
+            const std::int32_t native_ret = compat_native_add_resistance(&native_rank, d);
             if (cpp_ret != native_ret || cpp_rank != native_rank) {
                 std::cerr << "Char_AddResistance mismatch start=" << int(start) << " delta=" << d << " cpp=(" << cpp_ret
                           << "," << int(cpp_rank) << ") native=(" << native_ret << "," << int(native_rank) << ")\n";
@@ -76,7 +76,7 @@ int run_progression_compat_test() {
             std::uint8_t native_val = start;
             const auto delta_byte = static_cast<std::uint8_t>(static_cast<std::int8_t>(d));
             const std::uint32_t cpp_ret = add_percent(cpp_val, delta_byte);
-            const std::uint32_t native_ret = bof3_native_add_percent(&native_val, delta_byte);
+            const std::uint32_t native_ret = compat_native_add_percent(&native_val, delta_byte);
             if (cpp_ret != native_ret || cpp_val != native_val) {
                 std::cerr << "Char_AddPercent mismatch start=" << int(start) << " delta=" << d << " cpp=(" << cpp_ret
                           << "," << int(cpp_val) << ") native=(" << native_ret << "," << int(native_val) << ")\n";
@@ -95,7 +95,7 @@ int run_progression_compat_test() {
                 for (unsigned cost = 0; cost <= 255u; ++cost) {
                     const std::uint32_t cpp = ability_ap_cost(cost, spirit, shaman);
                     const std::int32_t native =
-                        bof3_native_ability_get_cost(static_cast<std::uint8_t>(cost), acc0, acc1, mode);
+                        compat_native_ability_get_cost(static_cast<std::uint8_t>(cost), acc0, acc1, mode);
                     if (static_cast<std::int32_t>(cpp) != native) {
                         std::cerr << "Char_AbilityGetCost mismatch cost=" << cost << " acc=(" << int(acc0) << ","
                                   << int(acc1) << ") mode=" << int(mode) << " cpp=" << cpp << " native=" << native

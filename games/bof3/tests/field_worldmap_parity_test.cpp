@@ -224,7 +224,7 @@ end)
     // 4. Verify vanilla_caps clamps field follower party to 3
     LuauHost caps_luau(world);
     const std::array<ModScriptSet, 1> caps_mods{
-        ModScriptSet{"bof3.vanilla_caps", {}, {}, {}, read_file_str(BOF3_VANILLA_CAPS_LUAU)}};
+        ModScriptSet{"bof3.vanilla_caps", {}, {}, {}, read_file_str(VANILLA_CAPS_LUAU)}};
     REQUIRE_MESSAGE(caps_luau.run_stage2_control(caps_mods).has_value(), "vanilla_caps failed");
     PartyRoster capped_roster;
     for (u32 i = 0; i < 5u; ++i) {
@@ -248,7 +248,7 @@ TEST_CASE("field exploration keeps interactions, collision and camera-relative c
     grid.width = grid.height = 11;
     grid.tiles.assign(grid.width * grid.height, 0);
     for (u32 z = 0; z < grid.height; ++z) grid.tiles[z * grid.width + 9] = 1;
-    grid.corners.resize(grid.tiles.size(), {16, 16, 16, 16});
+    grid.corner_heights.resize(grid.tiles.size(), {1.0f, 1.0f, 1.0f, 1.0f});
     grid.grid.resize(grid.tiles.size(), 1);
     grid.atlas_width = 48;
     grid.atlas_height = 16;
@@ -291,14 +291,17 @@ TEST_CASE("field exploration keeps interactions, collision and camera-relative c
     CHECK(frame.triangles.front().uv_b == Vec2(32, 0));
     const auto sample = [&](u64 ticks) {
         RenderFrameOutput animated;
-        draw_field(field, world, area, roster, animated, {720, 1280}, FieldView::Play, ticks);
+        draw_field(field, world, area, roster, animated, {720, 1280}, FieldView::Play, static_cast<f64>(ticks) / 60.0);
         REQUIRE_FALSE(animated.triangles.empty());
         return animated.triangles.front().uv_a;
     };
     CHECK(sample(3) == Vec2(16, 0));
     CHECK(sample(4) == Vec2(32, 0));
     CHECK(sample(8) == Vec2(16, 0));
-    grid.animations.front().gate = 0x0001;
+    grid.animations.front().gate_kind = TileAnimGate::LocalFlag;
+    grid.animations.front().gate_bank = 0u;
+    grid.animations.front().gate_flag = FieldStory::local_flag(0u, 1u);
+    grid.animations.front().gate_negated = false;
     CHECK(sample(4) == Vec2(16, 0));
     field.story.conditions.push_back(FieldStory::local_flag(0, 1));
     CHECK(sample(4) == Vec2(32, 0));
@@ -327,9 +330,9 @@ TEST_CASE("World map entry avoids isolated thresholds and preserves explicit war
     grid.area_id = "threshold";
     grid.width = grid.height = 10;
     grid.tiles.assign(100, 0);
-    grid.codes.assign(100, 0);
+    grid.cell_flags.assign(100, CellFlags::None);
     for (usize index = 10; index < 20; ++index) grid.tiles[index] = 1;
-    std::fill_n(grid.codes.begin(), 10, 0xc0);
+    std::fill_n(grid.cell_flags.begin(), 10, CellFlags::Threshold);
     grid.placements = {{PlacementKind::Entrance, {3.5f, 0.5f}}};
     REQUIRE(enter_field(field, world, area, roster, grid));
     CHECK(area.player_pos.z >= 2.0f);
@@ -337,10 +340,10 @@ TEST_CASE("World map entry avoids isolated thresholds and preserves explicit war
     CHECK(area.player_pos == Vec3(3.5f, 0, .5f));
     REQUIRE(enter_field(field, world, area, roster, grid, true));
     CHECK(area.player_pos == Vec3(3.5f, 0, .5f));
-    grid.codes[4] = 0;
+    grid.cell_flags[4] = CellFlags::None;
     REQUIRE(enter_field(field, world, area, roster, grid));
     CHECK(area.player_pos == Vec3(3.5f, 0, .5f));
-    grid.codes[4] = 0xc0;
+    grid.cell_flags[4] = CellFlags::Threshold;
     grid.tiles[13] = 0;
     REQUIRE(enter_field(field, world, area, roster, grid));
     CHECK(area.player_pos == Vec3(3.5f, 0, .5f));
@@ -532,24 +535,23 @@ TEST_CASE("field traversal enforces height cliffs, one-way ledges, directional l
     grid.height = 6;
     const usize count = usize{grid.width} * grid.height;
     grid.tiles.assign(count, 0u);
-    grid.codes.assign(count, 0x00u);
-    grid.corners.resize(count, {24, 24, 24, 24});
-    grid.heights.assign(count, 0);
+    grid.cell_flags.assign(count, CellFlags::None);
+    grid.corner_heights.resize(count, {1.5f, 1.5f, 1.5f, 1.5f});
     grid.grid.assign(count, 1u);
     grid.atlas_width = 16;
     grid.atlas_height = 16;
     grid.atlas.assign(16 * 16 * 4, byte{255});
     for (u32 y = 0; y < grid.height; ++y) {
         for (u32 x = 0; x < 4; ++x) {
-            grid.corners[y * grid.width + x] = {48, 48, 48, 48};
+            grid.corner_heights[y * grid.width + x] = {3.0f, 3.0f, 3.0f, 3.0f};
         }
     }
-    // Ladder at (3, 2): 0xB3 (FACING_RIGHT to descend, FACING_LEFT to ascend).
-    grid.codes[2 * grid.width + 3] = 0xb3u;
+    // Ladder at (3, 2): facing 3 (east) to descend, opposite facing 7 (west) to ascend.
+    grid.cell_flags[2 * grid.width + 3] = CellFlags::Blocked | CellFlags::Ladder | ladder_facing_flag(3u);
     grid.tiles[2 * grid.width + 3] = 1u;
-    // One-way jump-down ledge at (3, 4) h=48 -> (4, 4) h=24.
-    grid.codes[4 * grid.width + 3] = 0x70u;
-    grid.codes[4 * grid.width + 4] = 0x70u;
+    // One-way jump-down ledge at (3, 4) y=3.0 -> (4, 4) y=1.5.
+    grid.cell_flags[4 * grid.width + 3] = CellFlags::Ledge;
+    grid.cell_flags[4 * grid.width + 4] = CellFlags::Ledge;
 
     FieldArea area;
     Exploration field;

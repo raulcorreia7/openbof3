@@ -64,22 +64,22 @@ static GameState g_Game;
 
 @ability_get_cost@
 
-s32 bof3_native_exp_for_level(const u16* intervals, u8 count, u8 level) {
+s32 compat_native_exp_for_level(const u16* intervals, u8 count, u8 level) {
     for (u8 i = 0; i < 99u; ++i) {
         g_LevelGrowth[0][i].exp = i < count ? intervals[i] : 0u;
     }
     return Char_GetExpForLevel(0, level);
 }
 
-s32 bof3_native_add_resistance(u8* counter, s32 delta) {
+s32 compat_native_add_resistance(u8* counter, s32 delta) {
     return Char_AddResistance(counter, delta);
 }
 
-u32 bof3_native_add_percent(u8* value, u8 delta) {
+u32 compat_native_add_percent(u8* value, u8 delta) {
     return Char_AddPercent(value, delta);
 }
 
-s32 bof3_native_ability_get_cost(u8 base_cost, u8 acc0, u8 acc1, u8 mode) {
+s32 compat_native_ability_get_cost(u8 base_cost, u8 acc0, u8 acc1, u8 mode) {
     g_Abilities[1].cost = base_cost;
     g_SaveData.characters[0].equip.accessories[0] = acc0;
     g_SaveData.characters[0].equip.accessories[1] = acc1;

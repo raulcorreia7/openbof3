@@ -195,23 +195,23 @@ static struct NativeManorResult pack_mw_result(s8 hit) {
     return out;
 }
 
-struct NativeManorResult bof3_manor_step(unsigned area, unsigned cell_type, unsigned party_size, unsigned script_var1,
+struct NativeManorResult compat_manor_step(unsigned area, unsigned cell_type, unsigned party_size, unsigned script_var1,
                                          s32 x, s32 y, uint64_t flags) {
     reset_mw_state(area, cell_type, party_size, script_var1, 0u, flags);
     return pack_mw_result(Scene_CheckManorStep(x, y));
 }
 
-struct NativeManorResult bof3_wyndia_step(unsigned area, unsigned cell_type, s32 x, s32 y, uint64_t flags) {
+struct NativeManorResult compat_wyndia_step(unsigned area, unsigned cell_type, s32 x, s32 y, uint64_t flags) {
     reset_mw_state(area, cell_type, 3u, 0u, 0u, flags);
     return pack_mw_result(Scene_CheckWyndiaStep(x, y));
 }
 
-struct NativeManorResult bof3_wyndia_arrive(unsigned area, s32 x, s32 y, uint64_t flags) {
+struct NativeManorResult compat_wyndia_arrive(unsigned area, s32 x, s32 y, uint64_t flags) {
     reset_mw_state(area, 0u, 3u, 0u, 0u, flags);
     return pack_mw_result(Scene_CheckWyndiaArrive(x, y));
 }
 
-struct NativeManorResult bof3_wyndia_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing) {
+struct NativeManorResult compat_wyndia_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing) {
     reset_mw_state(area, 0u, 3u, 0u, facing, 0u);
     return pack_mw_result(Scene_CheckWyndiaCell((s32)cell_x, (s32)cell_y));
 }

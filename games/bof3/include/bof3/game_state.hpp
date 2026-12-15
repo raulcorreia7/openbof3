@@ -133,8 +133,8 @@ struct SaveBlob {
     ankerl::unordered_dense::map<Str, Str> mod_saves;
 };
 
-// Registers baseline BOF3 RulePipelines into SimWorld::rules().
-void register_bof3_pipelines(engine::sim::SimWorld& world);
+// Registers baseline game RulePipelines into SimWorld::rules().
+void register_game_pipelines(engine::sim::SimWorld& world);
 
 // Evaluates opt-in Luau cap rules (identity pass-through when vanilla_caps is not loaded).
 [[nodiscard]] i64 evaluate_cap_rule(engine::sim::SimWorld& world, StrId rule_id, i64 value);

@@ -6,7 +6,7 @@
 #include <limits>
 #include <string_view>
 
-#ifdef BOF3_NATIVE_MINE
+#ifdef COMPAT_NATIVE_MINE
 extern "C" std::uint8_t Area_CellIsBlocked(std::uint16_t x, std::uint16_t y);
 #endif
 
@@ -18,7 +18,7 @@ bool check_cells() {
         const auto code = static_cast<std::uint8_t>(value);
         const auto blocked = bof3::compat::cell_is_blocked(code);
         if (blocked != (classes[value / 16] == 'X')) return false;
-#ifdef BOF3_NATIVE_MINE
+#ifdef COMPAT_NATIVE_MINE
         if (blocked != (Area_CellIsBlocked(code, 0) != 0)) return false;
 #endif
     }
@@ -44,7 +44,7 @@ bool check(unsigned area, unsigned room, float x, unsigned flags, MineTrigger ex
     return false;
 }
 
-#ifdef BOF3_NATIVE_MINE
+#ifdef COMPAT_NATIVE_MINE
 bool compare_area(unsigned area) {
     // Probe the last fixed-point unit before and inside each triggering column.
     constexpr std::array positions{0.f, 20.f - unit, 20.f, 21.f - unit, 21.f, 43.f - unit, 43.f, 44.f - unit, 44.f};
@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
     for (float x : {-1.f, 20.f - unit, 21.f, 32768.f, std::numeric_limits<float>::quiet_NaN()}) {
         if (!check(24, 0, x, 1, {})) return 1;
     }
-#ifdef BOF3_NATIVE_MINE
+#ifdef COMPAT_NATIVE_MINE
     for (unsigned area = 0; area < 200; ++area) {
         if (!compare_area(area)) return 1;
     }

@@ -5,13 +5,13 @@
 #include <iostream>
 #include <vector>
 
-#ifdef BOF3_NATIVE_RENDER
+#ifdef COMPAT_NATIVE_RENDER
 extern "C" {
-std::uint32_t bof3_native_area_palette_cycle(const std::uint32_t* records, std::uint32_t record_count,
-                                             std::uint32_t frame_count, std::uint16_t* palette_dest_16x256);
-void bof3_native_area_palette_apply_tint(const std::uint16_t* src_12x256, std::uint16_t* dst_12x256,
-                                         std::int32_t col_mask, std::int32_t row_mask, std::int32_t r, std::int32_t g,
-                                         std::int32_t b);
+std::uint32_t compat_native_area_palette_cycle(const std::uint32_t* records, std::uint32_t record_count,
+                                               std::uint32_t frame_count, std::uint16_t* palette_dest_16x256);
+void compat_native_area_palette_apply_tint(const std::uint16_t* src_12x256, std::uint16_t* dst_12x256,
+                                           std::int32_t col_mask, std::int32_t row_mask, std::int32_t r, std::int32_t g,
+                                           std::int32_t b);
 }
 #endif
 
@@ -85,9 +85,9 @@ int run_render_tests() {
                 std::cerr << "area_palette_cycle returned false at frame " << frame << '\n';
                 return 1;
             }
-#ifdef BOF3_NATIVE_RENDER
+#ifdef COMPAT_NATIVE_RENDER
             auto native_pal = base_pal;
-            const std::uint32_t native_pending = bof3_native_area_palette_cycle(
+            const std::uint32_t native_pending = compat_native_area_palette_cycle(
                 records.data(), static_cast<std::uint32_t>(records.size()), frame, native_pal.data());
             if ((native_pending != 0u) != cpp_pending || native_pal != cpp_pal) {
                 std::cerr << "Area_PaletteCycle native mismatch at frame " << frame << '\n';
@@ -114,10 +114,10 @@ int run_render_tests() {
             std::array<std::uint16_t, 12u * 256u> cpp_dst{};
             cpp_dst.fill(0x1234u);
             area_palette_apply_tint(src, cpp_dst, c[0], c[1], c[2], c[3], c[4]);
-#ifdef BOF3_NATIVE_RENDER
+#ifdef COMPAT_NATIVE_RENDER
             std::array<std::uint16_t, 12u * 256u> native_dst{};
             native_dst.fill(0x1234u);
-            bof3_native_area_palette_apply_tint(src.data(), native_dst.data(), c[0], c[1], c[2], c[3], c[4]);
+            compat_native_area_palette_apply_tint(src.data(), native_dst.data(), c[0], c[1], c[2], c[3], c[4]);
             if (native_dst != cpp_dst) {
                 std::cerr << "Area_PaletteApplyTint native mismatch\n";
                 return 1;

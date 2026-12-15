@@ -242,33 +242,33 @@ static struct NativeMidgameResult pack_tcr(s8 hit) {
     return out;
 }
 
-struct NativeMidgameResult bof3_tower_step(unsigned area, unsigned facing, s32 x, s32 y, uint64_t flags) {
+struct NativeMidgameResult compat_tower_step(unsigned area, unsigned facing, s32 x, s32 y, uint64_t flags) {
     reset_tcr(area, facing, flags, 0u, 0u);
     return pack_tcr(Scene_CheckTowerStep(x, y));
 }
 
-struct NativeMidgameResult bof3_tower_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing) {
+struct NativeMidgameResult compat_tower_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing) {
     reset_tcr(area, facing, 0u, 0u, 0u);
     return pack_tcr(Scene_DispatchByPosition((s32)cell_x, (s32)cell_y));
 }
 
-struct NativeMidgameResult bof3_contest_step(unsigned area, s32 x, s32 y, uint64_t flags) {
+struct NativeMidgameResult compat_contest_step(unsigned area, s32 x, s32 y, uint64_t flags) {
     reset_tcr(area, 0u, flags, 0u, 0u);
     return pack_tcr(Scene_CheckContestStep(x, y));
 }
 
-struct NativeMidgameResult bof3_contest_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+struct NativeMidgameResult compat_contest_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
                                              uint64_t flags) {
     reset_tcr(area, facing, flags, 0u, 0u);
     return pack_tcr(Scene_CheckContestCell((s32)cell_x, (s32)cell_y));
 }
 
-struct NativeMidgameResult bof3_rhapala_step(unsigned area, s32 x, s32 y, uint64_t flags) {
+struct NativeMidgameResult compat_rhapala_step(unsigned area, s32 x, s32 y, uint64_t flags) {
     reset_tcr(area, 0u, flags, 0u, 0u);
     return pack_tcr(Scene_CheckRhapalaStep(x, y));
 }
 
-struct NativeMidgameResult bof3_rhapala_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+struct NativeMidgameResult compat_rhapala_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
                                              uint64_t flags, uint64_t event_flags, unsigned has_flame_chrysm) {
     reset_tcr(area, facing, flags, event_flags, has_flame_chrysm);
     return pack_tcr(Scene_CheckRhapalaCell((s32)cell_x, (s32)cell_y));

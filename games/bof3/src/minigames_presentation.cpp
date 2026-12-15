@@ -196,11 +196,9 @@ void BattleFxBatch::step(f32 dt) {
 // --- RW-49: Proximity SE ---
 
 f32 compute_proximity_gain(Vec3 listener_pos, const ProximitySeEmitter& emitter) noexcept {
-    const f32 dx = emitter.position.x - listener_pos.x;
-    const f32 dy = emitter.position.y - listener_pos.y;
-    const f32 dz = emitter.position.z - listener_pos.z;
-    const f32 dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (dist >= emitter.max_distance || emitter.max_distance <= 0.0f) return 0.0f;
+    if (emitter.max_distance <= 0.0f) return 0.0f;
+    const f32 dist = glm::distance(emitter.position, listener_pos);
+    if (dist >= emitter.max_distance) return 0.0f;
     return std::clamp(emitter.base_gain * (1.0f - dist / emitter.max_distance), 0.0f, 1.0f);
 }
 

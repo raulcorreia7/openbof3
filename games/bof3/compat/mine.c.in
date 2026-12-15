@@ -32,7 +32,7 @@ static _Thread_local u32 g_GameFlags;
 
 @test_step@
 
-unsigned bof3_mine_step(unsigned area, unsigned room, s32 x, unsigned flags) {
+unsigned compat_mine_step(unsigned area, unsigned room, s32 x, unsigned flags) {
     g_GameArea.area_id = area;
     g_GameArea.cell_type = room;
     g_SceneFlags[0] = (u8)flags;

@@ -68,7 +68,7 @@ static void load_grid(unsigned width, unsigned height, const s8* corners, const 
     g_ScratchPad.cells.bytes[0] = 0;
 }
 
-s16 bof3_compat_height_sample(unsigned width, unsigned height, const s8* corners, const s8* heights, s32 x, s32 y,
+s16 compat_height_sample(unsigned width, unsigned height, const s8* corners, const s8* heights, s32 x, s32 y,
                               int offset_enabled) {
     load_grid(width, height, corners, heights, offset_enabled);
     return Area_HeightSample(x, y);
@@ -80,7 +80,7 @@ struct NativeHeightStep {
     u8 too_high;
 };
 
-struct NativeHeightStep bof3_compat_height_step(unsigned width, unsigned height, const s8* corners, const s8* heights,
+struct NativeHeightStep compat_height_step(unsigned width, unsigned height, const s8* corners, const s8* heights,
                                                 s32 x, s32 y, u8 mode, int offset_enabled) {
     load_grid(width, height, corners, heights, offset_enabled);
     s_actor.direction = mode;
@@ -91,7 +91,7 @@ struct NativeHeightStep bof3_compat_height_step(unsigned width, unsigned height,
     return out;
 }
 
-u8 bof3_compat_ladder_facing(u8 code, u8 facing) {
+u8 compat_ladder_facing(u8 code, u8 facing) {
     s_actor.direction = facing;
     return func_801BB6F0((s32)code) ? 1u : 0u;
 }

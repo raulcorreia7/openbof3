@@ -20,7 +20,7 @@ static u16 g_InputRepeatButtons;
 
 @input_repeated_buttons@
 
-void bof3_native_input_reset(u16 delay, u16 repeat_buttons) {
+void compat_native_input_reset(u16 delay, u16 repeat_buttons) {
     g_PadStates[0].held = 0;
     g_PadStates[0].previous = 0;
     g_PadStates[0].pressed = 0;
@@ -28,7 +28,7 @@ void bof3_native_input_reset(u16 delay, u16 repeat_buttons) {
     g_InputRepeatButtons = repeat_buttons;
 }
 
-u16 bof3_native_input_repeat_step(u16 held, u16 pressed_masked, u16* out_delay, u16* out_repeat_buttons) {
+u16 compat_native_input_repeat_step(u16 held, u16 pressed_masked, u16* out_delay, u16* out_repeat_buttons) {
     g_PadStates[0].held = held;
     s32 result = INPUT_GetRepeatedButtons((s32)pressed_masked);
     if (out_delay) *out_delay = g_InputRepeatDelay;

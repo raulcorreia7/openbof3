@@ -130,7 +130,7 @@ TEST_CASE("rpg_systems_parity_test: test_vanilla_caps_rpg_parity") {
     register_rpg_pipelines(world);
 
     LuauHost luau(world);
-    ModScriptSet caps{"bof3.vanilla_caps", {}, {}, {}, read_file_str(BOF3_VANILLA_CAPS_LUAU)};
+    ModScriptSet caps{"bof3.vanilla_caps", {}, {}, {}, read_file_str(VANILLA_CAPS_LUAU)};
     const std::array<ModScriptSet, 1> mods{caps};
     REQUIRE_MESSAGE(luau.run_stage2_control(mods).has_value(), "vanilla_caps control.luau failed");
 

@@ -235,9 +235,9 @@ constexpr EndgameTrigger portable_myria_arrive(unsigned area_id, float x, float 
     return {};
 }
 
-#ifdef BOF3_NATIVE_DRAGNIER_DESERT_MYRIA
+#ifdef COMPAT_NATIVE_DRAGNIER_DESERT_MYRIA
 extern "C" {
-struct bof3_endgame_result {
+struct compat_endgame_result {
     unsigned scene;
     unsigned sub_step;
     unsigned set_flag;
@@ -247,22 +247,21 @@ struct bof3_endgame_result {
     int script_active;
 };
 
-struct bof3_endgame_result bof3_compat_dragnier_step(unsigned area_id, unsigned room, unsigned facing,
-                                                     unsigned leader_id, int colony_event_45, std::int32_t x,
-                                                     std::int32_t y, std::uint64_t flags);
-struct bof3_endgame_result bof3_compat_dragnier_arrive(unsigned area_id, unsigned room, std::int32_t x, std::int32_t y,
-                                                       std::uint64_t flags);
-struct bof3_endgame_result bof3_compat_desert_step(unsigned area_id, unsigned room, int on_oasis_sand_cell,
-                                                   std::int32_t x, std::int32_t y, std::uint64_t flags);
-struct bof3_endgame_result bof3_compat_desert_arrive(unsigned area_id, unsigned room, int dream_event_7a,
-                                                     std::int32_t x, std::int32_t y, std::uint64_t flags);
-struct bof3_endgame_result bof3_compat_myria_step(unsigned area_id, unsigned room, int station_event_81, std::int32_t x,
-                                                  std::int32_t y, std::uint64_t flags);
-struct bof3_endgame_result bof3_compat_myria_arrive(unsigned area_id, std::int32_t x, std::int32_t y,
+struct compat_endgame_result compat_dragnier_step(unsigned area_id, unsigned room, unsigned facing, unsigned leader_id,
+                                                  int colony_event_45, std::int32_t x, std::int32_t y,
+                                                  std::uint64_t flags);
+struct compat_endgame_result compat_dragnier_arrive(unsigned area_id, unsigned room, std::int32_t x, std::int32_t y,
                                                     std::uint64_t flags);
+struct compat_endgame_result compat_desert_step(unsigned area_id, unsigned room, int on_oasis_sand_cell, std::int32_t x,
+                                                std::int32_t y, std::uint64_t flags);
+struct compat_endgame_result compat_desert_arrive(unsigned area_id, unsigned room, int dream_event_7a, std::int32_t x,
+                                                  std::int32_t y, std::uint64_t flags);
+struct compat_endgame_result compat_myria_step(unsigned area_id, unsigned room, int station_event_81, std::int32_t x,
+                                               std::int32_t y, std::uint64_t flags);
+struct compat_endgame_result compat_myria_arrive(unsigned area_id, std::int32_t x, std::int32_t y, std::uint64_t flags);
 }
 
-inline EndgameTrigger to_endgame_trigger(const bof3_endgame_result& raw) noexcept {
+inline EndgameTrigger to_endgame_trigger(const compat_endgame_result& raw) noexcept {
     return {raw.scene,       raw.sub_step,         raw.set_flag,          raw.setup_party,
             raw.script_var0, raw.blocks_step != 0, raw.script_active != 0};
 }
@@ -273,14 +272,14 @@ inline EndgameTrigger dragnier_step(unsigned area_id, unsigned room, unsigned fa
     std::int32_t fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
     return to_endgame_trigger(
-        bof3_compat_dragnier_step(area_id, room, facing, leader_id, colony_event_45 ? 1 : 0, fx, fy, flags));
+        compat_dragnier_step(area_id, room, facing, leader_id, colony_event_45 ? 1 : 0, fx, fy, flags));
 }
 
 inline EndgameTrigger dragnier_arrive(unsigned area_id, unsigned room, float x, float y, std::uint64_t flags) noexcept {
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    return to_endgame_trigger(bof3_compat_dragnier_arrive(area_id, room, fx, fy, flags));
+    return to_endgame_trigger(compat_dragnier_arrive(area_id, room, fx, fy, flags));
 }
 
 inline EndgameTrigger desert_step(unsigned area_id, unsigned room, bool on_oasis_sand_cell, float x, float y,
@@ -288,7 +287,7 @@ inline EndgameTrigger desert_step(unsigned area_id, unsigned room, bool on_oasis
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    return to_endgame_trigger(bof3_compat_desert_step(area_id, room, on_oasis_sand_cell ? 1 : 0, fx, fy, flags));
+    return to_endgame_trigger(compat_desert_step(area_id, room, on_oasis_sand_cell ? 1 : 0, fx, fy, flags));
 }
 
 inline EndgameTrigger desert_arrive(unsigned area_id, unsigned room, bool dream_event_7a, float x, float y,
@@ -296,7 +295,7 @@ inline EndgameTrigger desert_arrive(unsigned area_id, unsigned room, bool dream_
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    return to_endgame_trigger(bof3_compat_desert_arrive(area_id, room, dream_event_7a ? 1 : 0, fx, fy, flags));
+    return to_endgame_trigger(compat_desert_arrive(area_id, room, dream_event_7a ? 1 : 0, fx, fy, flags));
 }
 
 inline EndgameTrigger myria_step(unsigned area_id, unsigned room, bool station_event_81, float x, float y,
@@ -304,14 +303,14 @@ inline EndgameTrigger myria_step(unsigned area_id, unsigned room, bool station_e
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    return to_endgame_trigger(bof3_compat_myria_step(area_id, room, station_event_81 ? 1 : 0, fx, fy, flags));
+    return to_endgame_trigger(compat_myria_step(area_id, room, station_event_81 ? 1 : 0, fx, fy, flags));
 }
 
 inline EndgameTrigger myria_arrive(unsigned area_id, float x, float y, std::uint64_t flags) noexcept {
     std::int32_t fx = 0;
     std::int32_t fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    return to_endgame_trigger(bof3_compat_myria_arrive(area_id, fx, fy, flags));
+    return to_endgame_trigger(compat_myria_arrive(area_id, fx, fy, flags));
 }
 #else
 constexpr EndgameTrigger dragnier_step(unsigned area_id, unsigned room, unsigned facing, unsigned leader_id,

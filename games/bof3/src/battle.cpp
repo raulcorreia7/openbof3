@@ -1,7 +1,6 @@
 #include "battle.hpp"
 
-#include <bof3/compat/dragon.hpp>
-#include <bof3/compat/progression.hpp>
+#include <bof3/rpg_formulas.hpp>
 
 #include "draw.hpp"
 #include "party_catalog.hpp"
@@ -146,7 +145,7 @@ usize cycle(usize index, usize count, bool previous) {
 
 void Combat::use_training_catalog() {
     if (!training_spells_.spells.empty()) return;
-    bosses.register_all_35_bof3_bosses();
+    bosses.register_default_bosses();
     training_spells_.register_all_124_bmagic_effects();
 }
 
@@ -279,10 +278,10 @@ void Combat::start(Session& game, u64 seed, bool boss, const Enemy* opponent, co
     for (usize i = 0; i < party_size_; ++i) {
         game.world.registry().remove<DragonTemplate>(game.roster.active[i]);
         if (const auto* st = game.world.registry().try_get<ActorStats>(game.roster.active[i])) {
-            const bool spirit = std::ranges::contains(st->equipment, item_id(3, compat::kAccessorySpiritRing),
-                                                      &EquipmentSlot::item_proto_id);
-            const bool shaman = std::ranges::contains(st->equipment, item_id(3, compat::kAccessoryShamansRing),
-                                                      &EquipmentSlot::item_proto_id);
+            const bool spirit =
+                std::ranges::contains(st->equipment, item_id(3, kAccessorySpiritRing), &EquipmentSlot::item_proto_id);
+            const bool shaman =
+                std::ranges::contains(st->equipment, item_id(3, kAccessoryShamansRing), &EquipmentSlot::item_proto_id);
             party_ap_rings_[i] = {spirit, shaman};
         }
         auto unit = party_unit(game, i);
@@ -442,7 +441,7 @@ void Combat::hit(Session& game, BattleCommand cmd) {
     }
     auto damage = result.damage;
     if (damage > 0) {
-        if (target.is_party && game.roster.formation == FormationKind::Defense) damage -= damage >> 2;
+        if (target.is_party && game.roster.formation == FormationKind::Defense) damage -= damage / 4;
         damage = std::max<i64>(0, evaluate_cap_rule(game.world, "bof3.luau_damage_mod"_id, damage));
         target.hp = std::max<i64>(0, before - damage);
     }
@@ -488,7 +487,7 @@ f64 resistance(Span<const u8> ranks, u32 elements, bool physical) {
     constexpr auto holy = std::to_array<f64>({3, 2, 2, 1.5, 1.25, 1, .5, 0});
     const auto norm = normalized_ranks(ranks);
     f64 factor =
-        (elements & 31u) ? static_cast<f64>(compat::sum_element_damage(norm, static_cast<u16>(elements))) / 100.0 : 1.0;
+        (elements & 31u) ? static_cast<f64>(element_damage_percent(norm, static_cast<u16>(elements))) / 100.0 : 1.0;
     if (physical && (elements & 32u)) factor *= holy[norm[5]];
     return factor;
 }
@@ -496,7 +495,7 @@ f64 resistance(Span<const u8> ranks, u32 elements, bool physical) {
 bool status_hit(BattleSession& battle, const BattleUnit& actor, const BattleUnit& target, Span<const u8> ranks,
                 const Ability& skill) {
     const auto mask = static_cast<u16>(skill.elements | ((skill.ability_flags & 1u) << 8u));
-    const auto rate = compat::element_status_hit_rate(normalized_ranks(ranks), mask);
+    const auto rate = element_status_hit_percent(normalized_ranks(ranks), mask);
     if (rate < 0) return true;
     const auto threshold = std::min(100, 50 + actor.intl / 5) * rate * std::max(50, 125 - target.intl / 5) / 10000;
     return std::cmp_less(battle.rng.battle().next_u32() % 100u, threshold);
@@ -509,7 +508,7 @@ bool support_spell(const BattleUnit& actor, BattleUnit& target, const Ability& s
         const auto norm = normalized_ranks(ranks);
         const auto power = static_cast<u8>(std::clamp<u32>(spell.power, 0u, std::numeric_limits<u8>::max()));
         const auto intl = static_cast<u16>(std::clamp<i32>(actor.intl, 0, std::numeric_limits<u16>::max()));
-        const i64 amount = -static_cast<i64>(compat::calc_heal(power, intl, norm[5]));
+        const i64 amount = -static_cast<i64>(calculate_heal_amount(power, intl, norm[5]));
         target.hp += std::clamp(amount, -target.hp, target.max_hp - target.hp);
     } else if (name == "Cure" || name == "Rest" || name == "Snooze") {
         target.hp += std::min<i64>(target.max_hp - target.hp, spell.power);
@@ -581,7 +580,7 @@ bool Combat::cast(Session& game, BattleCommand cmd, const Ability& skill) {
     u32 ap_cost = skill.cost;
     if (actor.is_party && actor.id >= 1u && actor.id - 1u < party_ap_rings_.size()) {
         const auto [spirit, shaman] = party_ap_rings_[actor.id - 1u];
-        ap_cost = compat::ability_ap_cost(skill.cost, spirit, shaman);
+        ap_cost = ability_ap_cost(skill.cost, spirit, shaman);
     }
     if (std::cmp_less(actor.ap, ap_cost) || ((skill.ability_flags & 4u) && actor.statuses.has("status.silence"_id))) {
         if (actor.is_party) log_ = actor.statuses.has("status.silence"_id) ? "Silenced" : "Not enough AP";
@@ -1131,7 +1130,7 @@ usize party_pose(const BattleUnit& unit, StrView splice_id) {
         return std::numeric_limits<usize>::max();
     }
     if (!splice_id.empty()) {
-        const auto slot = compat::dragon_sprite_slot(splice_id, splice_id);
+        const auto slot = dragon_sprite_slot(splice_id, splice_id);
         if (slot != std::numeric_limits<usize>::max()) return slot;
     }
     if (unit.form_id == "whelp"_id || unit.form_id == "flame_whelp"_id || unit.form_id == "frost_whelp"_id ||
@@ -1156,7 +1155,7 @@ const RenderImage* battle_pose(Span<const RenderImage> images, Span<const Battle
         const auto& clips = animations[index];
         const auto tick = static_cast<u32>(std::max(0.0f, time - attack_start) * 60);
         if (attack_start >= 0 && tick < clips.attack.duration()) return clips.attack.sample(tick);
-        if (const auto* idle = clips.idle.sample(static_cast<u32>(time * 60))) return idle;
+        if (const auto* idle = clips.idle.sample_at(time, 60.0f)) return idle;
     }
     if (index >= images.size()) return nullptr;
     const auto& image = images[index];
@@ -1222,7 +1221,7 @@ void Combat::draw_commands(RenderFrameOutput& frame, const BattleUnit& actor, f3
                 u32 cost = skill->cost;
                 if (actor.is_party && actor.id >= 1u && actor.id - 1u < party_ap_rings_.size()) {
                     const auto [spirit, shaman] = party_ap_rings_[actor.id - 1u];
-                    cost = compat::ability_ap_cost(skill->cost, spirit, shaman);
+                    cost = ability_ap_cost(skill->cost, spirit, shaman);
                 }
                 title = skill->name + "  " + to_string(cost) + " AP";
             }

@@ -4,19 +4,19 @@
 #include <cstdint>
 #include <iostream>
 
-#ifdef BOF3_NATIVE_ACTIVITIES
+#ifdef COMPAT_NATIVE_ACTIVITIES
 extern "C" {
-std::int32_t bof3_native_fishing_catch_score(std::uint8_t row, std::uint16_t catch_limit, std::uint16_t base_points,
-                                             std::uint16_t value);
-std::int32_t bof3_native_fishing_total_score(const std::uint16_t* catch_limits, const std::uint16_t* base_points,
-                                             const std::uint8_t* best_catches);
-std::uint8_t bof3_native_fairy_update_food_stock(std::uint32_t save_battles, std::uint32_t* io_last_battles,
-                                                 std::uint8_t current_food, std::int32_t active_count,
-                                                 const std::uint8_t* active, const std::uint8_t* types,
-                                                 const std::uint8_t* hunt_stats);
-std::int32_t bof3_native_shisu_get_topping_size(std::uint8_t mackerel_length);
-std::uint8_t bof3_native_shisu_score_dish(std::int32_t topping_size, std::int32_t seeds, std::int32_t vinegar,
-                                          std::int32_t horseradish, std::int32_t rounds);
+std::int32_t compat_native_fishing_catch_score(std::uint8_t row, std::uint16_t catch_limit, std::uint16_t base_points,
+                                               std::uint16_t value);
+std::int32_t compat_native_fishing_total_score(const std::uint16_t* catch_limits, const std::uint16_t* base_points,
+                                               const std::uint8_t* best_catches);
+std::uint8_t compat_native_fairy_update_food_stock(std::uint32_t save_battles, std::uint32_t* io_last_battles,
+                                                   std::uint8_t current_food, std::int32_t active_count,
+                                                   const std::uint8_t* active, const std::uint8_t* types,
+                                                   const std::uint8_t* hunt_stats);
+std::int32_t compat_native_shisu_get_topping_size(std::uint8_t mackerel_length);
+std::uint8_t compat_native_shisu_score_dish(std::int32_t topping_size, std::int32_t seeds, std::int32_t vinegar,
+                                            std::int32_t horseradish, std::int32_t rounds);
 }
 #endif
 
@@ -29,8 +29,8 @@ int run_activities_tests() {
             for (std::uint16_t pts : std::array<std::uint16_t, 4>{100u, 350u, 1000u, 2500u}) {
                 for (std::uint16_t len = 0u; len <= limit + 20u; len += 3u) {
                     const auto cpp = fishing_catch_score(limit, pts, len);
-#ifdef BOF3_NATIVE_ACTIVITIES
-                    const auto nat = bof3_native_fishing_catch_score(7u, limit, pts, len);
+#ifdef COMPAT_NATIVE_ACTIVITIES
+                    const auto nat = compat_native_fishing_catch_score(7u, limit, pts, len);
                     if (cpp != nat) {
                         std::cerr << "Fishing_CatchScore mismatch: limit=" << limit << " pts=" << pts << " len=" << len
                                   << " cpp=" << cpp << " nat=" << nat << '\n';
@@ -51,8 +51,8 @@ int run_activities_tests() {
             catches[i] = (i % 3u == 0u) ? 0u : static_cast<std::uint8_t>(25u + i * 4u);
         }
         const auto cpp_total = fishing_total_score(limits, pts, catches);
-#ifdef BOF3_NATIVE_ACTIVITIES
-        const auto nat_total = bof3_native_fishing_total_score(limits.data(), pts.data(), catches.data());
+#ifdef COMPAT_NATIVE_ACTIVITIES
+        const auto nat_total = compat_native_fishing_total_score(limits.data(), pts.data(), catches.data());
         if (cpp_total != nat_total) {
             std::cerr << "Fishing_TotalScore mismatch: cpp=" << cpp_total << " nat=" << nat_total << '\n';
             return 1;
@@ -78,9 +78,9 @@ int run_activities_tests() {
                     }
                     std::uint32_t cpp_last = 100u;
                     const auto cpp_food = fairy_update_food_stock(100u + delta, cpp_last, food, 8, jobs);
-#ifdef BOF3_NATIVE_ACTIVITIES
+#ifdef COMPAT_NATIVE_ACTIVITIES
                     std::uint32_t nat_last = 100u;
-                    const auto nat_food = bof3_native_fairy_update_food_stock(
+                    const auto nat_food = compat_native_fairy_update_food_stock(
                         100u + delta, &nat_last, food, 8, active.data(), types.data(), stats.data());
                     if (cpp_food != nat_food || cpp_last != nat_last) {
                         std::cerr << "Fairy_UpdateFoodStock mismatch: delta=" << delta << " hunters=" << hunters
@@ -101,8 +101,8 @@ int run_activities_tests() {
         for (int len = 0; len <= 255; ++len) {
             const auto cpp = shisu_get_topping_size(static_cast<std::uint8_t>(len));
             if (cpp < 9 || cpp > 16) return 1;
-#ifdef BOF3_NATIVE_ACTIVITIES
-            const auto nat = bof3_native_shisu_get_topping_size(static_cast<std::uint8_t>(len));
+#ifdef COMPAT_NATIVE_ACTIVITIES
+            const auto nat = compat_native_shisu_get_topping_size(static_cast<std::uint8_t>(len));
             if (cpp != nat) {
                 std::cerr << "Shisu_GetToppingSize mismatch at len=" << len << " cpp=" << cpp << " nat=" << nat << '\n';
                 return 1;
@@ -119,8 +119,8 @@ int run_activities_tests() {
                     for (int root : {0, 2, 4, 8}) {
                         for (int rounds : {0, 1, 2, 4, 8}) {
                             const auto cpp = shisu_score_dish(top, seeds, vin, root, rounds);
-#ifdef BOF3_NATIVE_ACTIVITIES
-                            const auto nat = bof3_native_shisu_score_dish(top, seeds, vin, root, rounds);
+#ifdef COMPAT_NATIVE_ACTIVITIES
+                            const auto nat = compat_native_shisu_score_dish(top, seeds, vin, root, rounds);
                             if (cpp != nat) {
                                 std::cerr << "Shisu_ScoreDish mismatch: top=" << top << " seeds=" << seeds
                                           << " vin=" << vin << " root=" << root << " rounds=" << rounds

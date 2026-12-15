@@ -98,7 +98,7 @@ void Adventure::render() {
         else if (scenario.active())
             mode = FieldView::Dialogue;
         const Vec2 player = draw_field(field, game.world, game.area, game.roster, f, {host.width, host.height}, mode,
-                                       game.clock.total_ticks);
+                                       game.clock.total_seconds);
         if (awakening) {
             const float size = .35f * scale;
             const auto base = player.y + size * .47f;
@@ -170,7 +170,7 @@ void Adventure::render() {
         f.active_mode = "Battle";
         if (!content.areas.empty())
             draw_field(field, game.world, game.area, game.roster, f, {host.width, host.height}, FieldView::Background,
-                       game.clock.total_ticks);
+                       game.clock.total_seconds);
         combat.draw(f, aspect);
         break;
     case Page::WorldMap:

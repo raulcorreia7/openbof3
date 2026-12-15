@@ -288,7 +288,7 @@ constexpr ManorTrigger portable_wyndia_arrive(unsigned area, float x, float y, s
                                         static_cast<std::int32_t>(y * 65536.f), flags);
 }
 
-#ifdef BOF3_NATIVE_MANOR_WYNDIA
+#ifdef COMPAT_NATIVE_MANOR_WYNDIA
 struct NativeManorResult {
     unsigned scene;
     unsigned sub_step;
@@ -302,12 +302,13 @@ struct NativeManorResult {
     unsigned script_active;
 };
 
-extern "C" NativeManorResult bof3_manor_step(unsigned area, unsigned cell_type, unsigned party_size,
-                                             unsigned script_var1, std::int32_t x, std::int32_t y, std::uint64_t flags);
-extern "C" NativeManorResult bof3_wyndia_step(unsigned area, unsigned cell_type, std::int32_t x, std::int32_t y,
-                                              std::uint64_t flags);
-extern "C" NativeManorResult bof3_wyndia_arrive(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
-extern "C" NativeManorResult bof3_wyndia_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing);
+extern "C" NativeManorResult compat_manor_step(unsigned area, unsigned cell_type, unsigned party_size,
+                                               unsigned script_var1, std::int32_t x, std::int32_t y,
+                                               std::uint64_t flags);
+extern "C" NativeManorResult compat_wyndia_step(unsigned area, unsigned cell_type, std::int32_t x, std::int32_t y,
+                                                std::uint64_t flags);
+extern "C" NativeManorResult compat_wyndia_arrive(unsigned area, std::int32_t x, std::int32_t y, std::uint64_t flags);
+extern "C" NativeManorResult compat_wyndia_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing);
 
 inline ManorTrigger unpack_manor_result(const NativeManorResult& r) noexcept {
     return {r.scene,
@@ -325,25 +326,25 @@ inline ManorTrigger unpack_manor_result(const NativeManorResult& r) noexcept {
 inline ManorTrigger manor_step(unsigned area, unsigned cell_type, unsigned party_size, unsigned script_var1, float x,
                                float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_manor_result(bof3_manor_step(area, cell_type, party_size, script_var1,
-                                               static_cast<std::int32_t>(x * 65536.f),
-                                               static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_manor_result(compat_manor_step(area, cell_type, party_size, script_var1,
+                                                 static_cast<std::int32_t>(x * 65536.f),
+                                                 static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline ManorTrigger wyndia_step(unsigned area, unsigned cell_type, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_manor_result(bof3_wyndia_step(area, cell_type, static_cast<std::int32_t>(x * 65536.f),
-                                                static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_manor_result(compat_wyndia_step(area, cell_type, static_cast<std::int32_t>(x * 65536.f),
+                                                  static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline ManorTrigger wyndia_arrive(unsigned area, float x, float y, std::uint64_t flags) {
     if (!std::isfinite(x) || !std::isfinite(y) || x < 0.f || y < 0.f || x >= 32768.f || y >= 32768.f) return {};
-    return unpack_manor_result(bof3_wyndia_arrive(area, static_cast<std::int32_t>(x * 65536.f),
-                                                  static_cast<std::int32_t>(y * 65536.f), flags));
+    return unpack_manor_result(compat_wyndia_arrive(area, static_cast<std::int32_t>(x * 65536.f),
+                                                    static_cast<std::int32_t>(y * 65536.f), flags));
 }
 
 inline ManorTrigger wyndia_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing) {
-    return unpack_manor_result(bof3_wyndia_cell(area, cell_x, cell_y, facing));
+    return unpack_manor_result(compat_wyndia_cell(area, cell_x, cell_y, facing));
 }
 #else
 inline constexpr auto manor_step = portable_manor_step;

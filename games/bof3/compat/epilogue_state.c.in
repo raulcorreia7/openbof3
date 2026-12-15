@@ -100,7 +100,7 @@ static void Actor_Clear(void) { g_actor_cleared = 1; }
 @scena19_step@
 @scena19_arrive@
 
-struct bof3_return_point_result {
+struct compat_return_point_result {
     int triggered;
     unsigned area_id;
     s32 x;
@@ -109,20 +109,20 @@ struct bof3_return_point_result {
     int event119_after;
 };
 
-struct bof3_toggle_lock_result {
+struct compat_toggle_lock_result {
     u8 timer_after;
     int cleared_actor;
     int flag28_after;
 };
 
-__attribute__((visibility("default"))) int bof3_compat_is_scenario_at_most(u8 current_scenario, u8 limit) {
+__attribute__((visibility("default"))) int compat_is_scenario_at_most(u8 current_scenario, u8 limit) {
     g_SceneRecord.ubyte = current_scenario;
     u8 buf = limit;
     u8* cur = &buf;
     return Game_IsScenarioAtMost(&cur);
 }
 
-__attribute__((visibility("default"))) int bof3_compat_script_var_eq_slot(unsigned slot, u8 current_value,
+__attribute__((visibility("default"))) int compat_script_var_eq_slot(unsigned slot, u8 current_value,
                                                                           u8 expected) {
     memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
     g_ScriptVars[slot & 3u] = current_value;
@@ -136,7 +136,7 @@ __attribute__((visibility("default"))) int bof3_compat_script_var_eq_slot(unsign
     }
 }
 
-__attribute__((visibility("default"))) u8 bof3_compat_script_var_set(u8 selector, u8 value, unsigned* out_slot) {
+__attribute__((visibility("default"))) u8 compat_script_var_set(u8 selector, u8 value, unsigned* out_slot) {
     memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
     u8 op[2] = {selector, value};
     (void)Game_ScriptVarSet(op);
@@ -145,7 +145,7 @@ __attribute__((visibility("default"))) u8 bof3_compat_script_var_set(u8 selector
     return g_ScriptVars[idx];
 }
 
-__attribute__((visibility("default"))) int bof3_compat_script_var_is_equal(u8 selector, u8 current_value,
+__attribute__((visibility("default"))) int compat_script_var_is_equal(u8 selector, u8 current_value,
                                                                            u8 expected) {
     memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
     unsigned idx = (selector & SCRIPT_VAR_MASK) >> SCRIPT_VAR_SHIFT;
@@ -154,7 +154,7 @@ __attribute__((visibility("default"))) int bof3_compat_script_var_is_equal(u8 se
     return Game_ScriptVarIsEqual(op);
 }
 
-__attribute__((visibility("default"))) u8 bof3_compat_script_var_inc(u8 selector, u8 current_value,
+__attribute__((visibility("default"))) u8 compat_script_var_inc(u8 selector, u8 current_value,
                                                                      unsigned* out_slot) {
     memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
     unsigned idx = (selector & SCRIPT_VAR_MASK) >> SCRIPT_VAR_SHIFT;
@@ -165,18 +165,18 @@ __attribute__((visibility("default"))) u8 bof3_compat_script_var_inc(u8 selector
     return g_ScriptVars[idx];
 }
 
-__attribute__((visibility("default"))) int bof3_compat_test_never(void) {
+__attribute__((visibility("default"))) int compat_test_never(void) {
     u8 op[2] = {0, 0};
     return Game_TestNever(op);
 }
 
-__attribute__((visibility("default"))) u8 bof3_compat_request_chapter_advance(u8 flags_before) {
+__attribute__((visibility("default"))) u8 compat_request_chapter_advance(u8 flags_before) {
     g_ScenarioState.flags_01 = flags_before;
     Scene_RequestChapterAdvance();
     return g_ScenarioState.flags_01;
 }
 
-__attribute__((visibility("default"))) struct bof3_return_point_result bof3_compat_test_return_point(
+__attribute__((visibility("default"))) struct compat_return_point_result compat_test_return_point(
     unsigned area_id, u8 request_flags, unsigned room, u8 cell_code, s32 candidate_x, s32 candidate_y, int event119,
     unsigned ret_area, s32 ret_x, s32 ret_y, int pending_before) {
     memset(&g_SaveData, 0, sizeof(g_SaveData));
@@ -193,7 +193,7 @@ __attribute__((visibility("default"))) struct bof3_return_point_result bof3_comp
     g_req_x = 0;
     g_req_y = 0;
     bool hit = Scene_TestReturnPoint(candidate_x, candidate_y);
-    struct bof3_return_point_result out = {
+    struct compat_return_point_result out = {
         hit ? 1 : 0,
         g_req_area,
         g_req_x,
@@ -204,14 +204,14 @@ __attribute__((visibility("default"))) struct bof3_return_point_result bof3_comp
     return out;
 }
 
-__attribute__((visibility("default"))) struct bof3_toggle_lock_result bof3_compat_step_toggle_lock(u8 timer,
+__attribute__((visibility("default"))) struct compat_toggle_lock_result compat_step_toggle_lock(u8 timer,
                                                                                                    int flag28_before) {
     memset(&g_SaveData, 0, sizeof(g_SaveData));
     if (flag28_before) SYS_SetFlag(g_SaveData.scene_event_flags, 28u);
     g_self_actor.timer = timer;
     g_actor_cleared = 0;
     Scene_StepToggleLock();
-    struct bof3_toggle_lock_result out = {
+    struct compat_toggle_lock_result out = {
         g_self_actor.timer,
         g_actor_cleared,
         SYS_TestFlag(g_SaveData.scene_event_flags, 28u) ? 1 : 0,
@@ -219,7 +219,7 @@ __attribute__((visibility("default"))) struct bof3_toggle_lock_result bof3_compa
     return out;
 }
 
-__attribute__((visibility("default"))) int bof3_compat_epilogue_trigger(unsigned chapter, int is_arrive, s32 x, s32 y) {
+__attribute__((visibility("default"))) int compat_epilogue_trigger(unsigned chapter, int is_arrive, s32 x, s32 y) {
     switch (chapter) {
         case 16: return is_arrive ? Scene_TestArriveNone(x, y) : Scene_TestStepNone(x, y);
         case 17: return is_arrive ? Scene_Scenario17TestArriveTrigger(x, y) : Scene_Scenario17TestStepTrigger(x, y);

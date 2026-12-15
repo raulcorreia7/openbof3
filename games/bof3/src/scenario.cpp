@@ -1,24 +1,21 @@
 #include "scenario.hpp"
 
-#include <bof3/compat/angel_adult_factory.hpp>
-#include <bof3/compat/dragnier_desert_myria.hpp>
-#include <bof3/compat/manor_wyndia.hpp>
-#include <bof3/compat/mine.hpp>
-#include <bof3/compat/sea_voyage_ship.hpp>
-#include <bof3/compat/tower_contest_rhapala.hpp>
-#include <bof3/compat/woods.hpp>
+#include <bof3/field_triggers.hpp>
 
 #include "draw.hpp"
 #include "sprite.hpp"
 #include "ui_assets.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <utility>
 
 namespace bof3 {
 namespace {
 using engine::sim::HostBridge;
+
+constexpr f64 kSceneCadenceStepSec = 1.0 / 30.0;
 
 void append_message(ScenarioScript& script, const FieldMap& area, usize index) {
     if (index >= area.messages.size()) return;
@@ -29,25 +26,6 @@ void append_message(ScenarioScript& script, const FieldMap& area, usize index) {
     if (index < area.message_choices.size() && !area.message_choices[index].empty()) {
         script.ops.push_back({ScenarioOpKind::ShowChoice, {}, 0, 0, {}, {}, area.message_choices[index]});
     }
-}
-
-Opt<u32> parse_area_index(StrView area) {
-    if (area.size() != 7 || !area.starts_with("area")) return {};
-    u32 value = 0;
-    for (usize i = 4; i < 7; ++i) {
-        const char ch = area[i];
-        if (ch < '0' || ch > '9') return {};
-        value = value * 10u + static_cast<u32>(ch - '0');
-    }
-    return value;
-}
-
-u64 scene_flag_mask(const FieldStory& story, u32 chapter) {
-    u64 mask = 0;
-    for (u32 bit = 0; bit < 64; ++bit) {
-        if (story.test(static_cast<u16>(0x0200u | bit), chapter, 0)) mask |= u64{1} << bit;
-    }
-    return mask;
 }
 
 void set_local_flag(FieldStory& story, u32 chapter, u32 bit) {
@@ -116,10 +94,13 @@ bool ScenarioRuntime::enter_mine(const GameContent& content, i64 zenny, FieldSto
     // compares the integer part of the player's 16.16 X coordinate.
     if (area != "area024" && area != "area002") return false;
     const bool met_miner = story.test(0x0206, 0, room);
-    const auto trigger =
-        x ? compat::mine_step(area == "area002" ? 2u : 24u, room, *x, met_miner, story.test(0x0207, 0, room))
-          : compat::MineTrigger{};
-    if (trigger.scene == 7) {
+    TriggerContext ctx{};
+    ctx.room = room;
+    ctx.flags = chapter_flag_mask(story, 0u);
+    const TriggerEffect trigger =
+        x ? evaluate_trigger_point(0u, area == "area002" ? 2u : 24u, TriggerPhase::Step, {*x, 0.0f}, ctx)
+          : TriggerEffect{};
+    if (trigger.scene == 7u) {
         run(content, zenny, story, 2, 0, 7);
     } else if (area == "area024" && room == 0 && !met_miner) {
         run(content, zenny, story, 24, 0, 8);
@@ -151,410 +132,214 @@ void ScenarioRuntime::prime_warp(const GameContent& content, i64 zenny, FieldSto
     warp_ = warp;
 }
 
-bool ScenarioRuntime::enter_manor(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
-                                  u32 room, u32 party_size) {
-    if (pos) {
-        const auto trigger =
-            compat::manor_step(area_num, room, party_size, 0u, pos->x, pos->y, scene_flag_mask(story, 2));
-        if (trigger.set_flag) set_local_flag(story, 2, trigger.set_flag);
-        if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
-            const ScenarioWarp dest{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, trigger.warp_facing};
-            prime_warp(content, zenny, story, 2, area_num, trigger.scene, trigger.sub_step, dest);
-        } else if (trigger.scene) {
-            run(content, zenny, story, area_num, 2, trigger.scene, trigger.sub_step);
-            return true;
-        }
-        return active();
-    }
-    // SCENA02 Scene_ModeEnterArea (src/overlays/scenario/scena02/00/scene_frame.c).
-    if (area_num == 0 && story.test(0x0219, 2, 0)) set_local_flag(story, 2, 3);
-    if (area_num == 15 && !story.test(0x0200, 2, 0)) {
-        set_local_flag(story, 2, 0);
-        run(content, zenny, story, 15, 2, 2, 0);
-    } else if (area_num == 11 && !story.test(0x021d, 2, 0)) {
-        run(content, zenny, story, 11, 2, 19, 10);
-    } else if (area_num == 3 && story.test(0x021d, 2, 0) && !story.test(0x021f, 2, 0)) {
-        party_changes_.push_back(std::to_underlying(StoryPartyOp::RemoveReiTeepo));
-        run(content, zenny, story, 3, 2, 21, 0);
-        return true;
-    } else if (area_num == 13 && room == 1 && story.test(0x021a, 2, 0) && !story.test(0x021b, 2, 0)) {
-        run(content, zenny, story, 13, 2, 18, 5);
-    }
-    return active();
-}
+bool ScenarioRuntime::dispatch_position_trigger(const GameContent& content, i64 zenny, FieldStory& story, u32 chapter,
+                                                u32 area_num, Vec2 pos, u32 room, u32 party_size) {
+    TriggerContext ctx{};
+    ctx.room = room;
+    ctx.party_size = party_size;
+    ctx.leader_id = story.leader.value_or(0u);
+    ctx.flags = chapter_flag_mask(story, chapter);
+    ctx.facing = (chapter == 11u || chapter == 13u) ? 0u : 1u;
+    ctx.current_step = room;
 
-bool ScenarioRuntime::enter_wyndia(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                   Opt<Vec2> pos, u32 room) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 3);
-        auto trigger = compat::wyndia_step(area_num, room, pos->x, pos->y, flags);
-        if (!trigger.scene && !trigger.blocks_step) trigger = compat::wyndia_arrive(area_num, pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 3, trigger.set_flag);
-        if (trigger.message_id != 0xffffu && area_num < content.areas.size()) {
-            start(content.areas[area_num], trigger.message_id, zenny);
-            return active();
-        }
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 3, trigger.scene, trigger.sub_step);
-            return true;
-        }
+    TriggerEffect trigger = evaluate_trigger_point(chapter, area_num, TriggerPhase::Step, pos, ctx);
+    if (trigger.scene == 0u && !trigger.blocks_step) {
+        const TriggerEffect arrive = evaluate_trigger_point(chapter, area_num, TriggerPhase::Arrive, pos, ctx);
+        if (arrive.active()) trigger = arrive;
+    }
+    if (trigger.set_flag != 0u) set_local_flag(story, chapter, trigger.set_flag);
+    if (trigger.message_id != kNoMessage && area_num < content.areas.size()) {
+        start(content.areas[area_num], trigger.message_id, zenny);
         return active();
     }
-    // SCENA03 Scene_ModeEnterArea (src/overlays/scenario/scena03/00/scene_frame.c).
-    if (area_num == 39 && story.test(0x0202, 3, 0) && !story.test(0x0203, 3, 0)) {
-        run(content, zenny, story, 39, 3, 3, 0);
-    } else if (area_num == 41 && !story.test(0x0203, 3, 0)) {
-        run(content, zenny, story, 41, 3, 3, 4);
-    } else if (area_num == 45 && story.test(0x0201, 3, 0) && !story.test(0x0202, 3, 0)) {
-        party_changes_.push_back(std::to_underlying(StoryPartyOp::ResetToRyu));
-    } else if (area_num == 69) {
-        if (room == 0 && !story.test(0x0216, 3, 0)) {
-            set_local_flag(story, 3, 0x16);
-        } else if (room == 1 && !story.test(0x0217, 3, 0)) {
-            party_changes_.push_back(std::to_underlying(StoryPartyOp::RemoveNina));
-            set_local_flag(story, 3, 0x17);
-        } else if (room == 0 && story.test(0x0217, 3, 0) && !story.test(0x0218, 3, 0)) {
-            set_local_flag(story, 3, 0x18);
-            run(content, zenny, story, 69, 3, 5, 2);
-            return true;
+    if (trigger.warp_area != 0u && trigger.warp_area < content.areas.size()) {
+        const u32 warp_facing = trigger.warp_facing != 0u ? trigger.warp_facing : 0x80u;
+        const ScenarioWarp dest{trigger.warp_area, trigger.warp_pos, warp_facing};
+        if (chapter == 2u || trigger.scene != 0u) {
+            prime_warp(content, zenny, story, chapter, area_num, trigger.scene, trigger.sub_step, dest);
+            return chapter == 2u ? active() : true;
         }
-    } else if (area_num == 99 && room == 3 && !story.test(0x021b, 3, 0)) {
-        set_local_flag(story, 3, 0x1b);
-        run(content, zenny, story, 99, 3, 6, 6);
+        warp_ = dest;
+        return true;
+    }
+    if (trigger.scene != 0u) {
+        run(content, zenny, story, area_num, chapter, trigger.scene, trigger.sub_step);
         return true;
     }
     return active();
 }
 
-bool ScenarioRuntime::enter_tower(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                  Opt<Vec2> pos) {
-    if (pos) {
-        const auto trigger = compat::tower_step(area_num, 1u, pos->x, pos->y, scene_flag_mask(story, 4));
-        if (trigger.set_flag) set_local_flag(story, 4, trigger.set_flag);
-        if (trigger.message_id != 0xffffu && area_num < content.areas.size()) {
-            start(content.areas[area_num], trigger.message_id, zenny);
-            return active();
-        }
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 4, trigger.scene, trigger.sub_step);
+bool ScenarioRuntime::enter_chapter_entry(const GameContent& content, i64 zenny, FieldStory& story, u32 chapter,
+                                          u32 area_num, u32 room) {
+    switch (chapter) {
+    case 2u:
+        if (area_num == 0 && story.test(0x0219, 2, 0)) set_local_flag(story, 2, 3);
+        if (area_num == 15 && !story.test(0x0200, 2, 0)) {
+            set_local_flag(story, 2, 0);
+            run(content, zenny, story, 15, 2, 2, 0);
+        } else if (area_num == 11 && !story.test(0x021d, 2, 0)) {
+            run(content, zenny, story, 11, 2, 19, 10);
+        } else if (area_num == 3 && story.test(0x021d, 2, 0) && !story.test(0x021f, 2, 0)) {
+            party_changes_.push_back(std::to_underlying(StoryPartyOp::RemoveReiTeepo));
+            run(content, zenny, story, 3, 2, 21, 0);
             return true;
+        } else if (area_num == 13 && room == 1 && story.test(0x021a, 2, 0) && !story.test(0x021b, 2, 0)) {
+            run(content, zenny, story, 13, 2, 18, 5);
         }
         return active();
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_contest(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                    Opt<Vec2> pos) {
-    if (pos) {
-        const auto trigger = compat::contest_step(area_num, pos->x, pos->y, scene_flag_mask(story, 5));
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 5, trigger.scene, trigger.sub_step);
-            return true;
-        }
-        return active();
-    }
-    // SCENA05 Scene_ModeEnterArea: Wyndia World Map (45) advances chapter once flag 0x32 is set.
-    if (area_num == 45 && story.test(0x0232, 5, 0) && !story.test(0x023e, 5, 0)) {
-        set_local_flag(story, 5, 0x3e);
-        chapter_advance_pending_ = true;
-        return true;
-    }
-    if (area_num == 49 && story.test(0x0209, 5, 0) && !story.test(0x020a, 5, 0)) {
-        run(content, zenny, story, 49, 5, 6, 0);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_rhapala(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                    Opt<Vec2> pos) {
-    if (pos) {
-        const auto trigger = compat::rhapala_step(area_num, pos->x, pos->y, scene_flag_mask(story, 6));
-        if (trigger.set_flag) set_local_flag(story, 6, trigger.set_flag);
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 6, trigger.scene, trigger.sub_step);
-            return true;
-        }
-        return active();
-    }
-    // SCENA06 Scene_ModeEnterArea: Lighthouse Outside (76) advances chapter once beacon flag 0x2c is set.
-    if (area_num == 76 && story.test(0x022c, 6, 0) && !story.test(0x023f, 6, 0)) {
-        set_local_flag(story, 6, 0x3f);
-        chapter_advance_pending_ = true;
-        return true;
-    }
-    if (area_num == 46 && story.test(0x020b, 6, 0) && !story.test(0x023c, 6, 0)) {
-        set_local_flag(story, 6, 0x3c);
-        run(content, zenny, story, 46, 6, 17, 0);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_angel(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                  Opt<Vec2> pos) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 7);
-        auto trigger = compat::angel_step(area_num, 1u, true, pos->x, pos->y, flags);
-        if (!trigger.scene && !trigger.blocks_step) trigger = compat::gisshan_arrive(area_num, pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 7, trigger.set_flag);
-        if (trigger.message_id != 0xffffu && area_num < content.areas.size()) {
-            start(content.areas[area_num], trigger.message_id, zenny);
-            return active();
-        }
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 7, trigger.scene, trigger.sub_step);
-            return true;
-        }
-        return active();
-    }
-    // SCENA07 Scene_ModeEnterArea (src/overlays/scenario/scena07/00/scene_frame.c).
-    if (area_num == 85 && !story.test(0x0208, 7, 0)) {
-        run(content, zenny, story, 85, 7, 6, 0);
-        return true;
-    }
-    if (area_num == 105) {
-        if (!story.test(0x0200, 7, 0)) {
-            run(content, zenny, story, 105, 7, 1, 0);
-            return true;
-        }
-        if (story.test(0x0201, 7, 0) && !story.test(0x0202, 7, 0)) {
-            run(content, zenny, story, 105, 7, 3, 0);
-            return true;
-        }
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_adult(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
-                                  u32 room) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 8);
-        auto trigger = compat::adult_step(area_num, pos->x, pos->y, flags);
-        if (!trigger.scene && !trigger.blocks_step)
-            trigger = compat::adult_arrive(area_num, 1u, room, pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 8, trigger.set_flag);
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 8, trigger.scene, trigger.sub_step);
-            return true;
-        }
-        return active();
-    }
-    // SCENA08 Scene_ModeEnterArea (src/overlays/scenario/scena08/00/scene_frame.c).
-    if (area_num == 32 && !story.test(0x0200, 8, 0)) {
-        run(content, zenny, story, 32, 8, 1, 0);
-        return true;
-    }
-    if (area_num == 12 && story.test(0x020b, 8, 0) && !story.test(0x020c, 8, 0)) {
-        run(content, zenny, story, 12, 8, 8, 0);
-        return true;
-    }
-    if (area_num == 13 && story.test(0x020e, 8, 0) && !story.test(0x020f, 8, 0)) {
-        run(content, zenny, story, 13, 8, 9, 0);
-        return true;
-    }
-    if (area_num == 154 && story.test(0x0213, 8, 0) && !story.test(0x0214, 8, 0)) {
-        set_local_flag(story, 8, 0x14);
-        run(content, zenny, story, 154, 8, 10, 10);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_factory(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                    Opt<Vec2> pos, u32 room) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 9);
-        const auto trigger = compat::factory_step(area_num, room, 1u, story.leader.value_or(0u), pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 9, trigger.set_flag);
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 9, trigger.scene, trigger.sub_step);
-            return true;
-        }
-        return active();
-    }
-    // SCENA09 Scene_ModeEnterArea (src/overlays/scenario/scena09/00/scene_frame.c).
-    if (area_num == 69 && !story.test(0x0200, 9, 0)) {
-        run(content, zenny, story, 69, 9, 1, 0);
-        return true;
-    }
-    if (area_num == 119 && room == 2 && story.test(0x023d, 9, 0) && !story.test(0x0216, 9, 0)) {
-        set_local_flag(story, 9, 0x16);
-        run(content, zenny, story, 119, 9, 8, 0x1e);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_sea(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
-                                u32 room) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 10);
-        auto trigger = compat::sea_step(area_num, room, 1u, true, pos->x, pos->y, flags);
-        if (!trigger.scene && !trigger.blocks_step) trigger = compat::sea_arrive(area_num, room, pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 10, trigger.set_flag);
-        if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
-            const ScenarioWarp dest{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, 0x80u};
-            if (trigger.scene) {
-                prime_warp(content, zenny, story, 10, area_num, trigger.scene, trigger.sub_step, dest);
+    case 3u:
+        if (area_num == 39 && story.test(0x0202, 3, 0) && !story.test(0x0203, 3, 0)) {
+            run(content, zenny, story, 39, 3, 3, 0);
+        } else if (area_num == 41 && !story.test(0x0203, 3, 0)) {
+            run(content, zenny, story, 41, 3, 3, 4);
+        } else if (area_num == 45 && story.test(0x0201, 3, 0) && !story.test(0x0202, 3, 0)) {
+            party_changes_.push_back(std::to_underlying(StoryPartyOp::ResetToRyu));
+        } else if (area_num == 69) {
+            if (room == 0 && !story.test(0x0216, 3, 0)) {
+                set_local_flag(story, 3, 0x16);
+            } else if (room == 1 && !story.test(0x0217, 3, 0)) {
+                party_changes_.push_back(std::to_underlying(StoryPartyOp::RemoveNina));
+                set_local_flag(story, 3, 0x17);
+            } else if (room == 0 && story.test(0x0217, 3, 0) && !story.test(0x0218, 3, 0)) {
+                set_local_flag(story, 3, 0x18);
+                run(content, zenny, story, 69, 3, 5, 2);
                 return true;
             }
-            warp_ = dest;
-            return true;
-        }
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 10, trigger.scene, trigger.sub_step);
-            return true;
-        }
-        return active();
-    }
-    // SCENA10 Scene_ModeEnterArea (src/overlays/scenario/scena10/00/scena10_00.c).
-    if (area_num == 82 && room == 1 && story.test(0x023d, 10, 0) && !story.test(0x0204, 10, 0)) {
-        run(content, zenny, story, 82, 10, 1, 0);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_voyage(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                   Opt<Vec2> pos) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 11);
-        const auto trigger = compat::voyage_arrive(area_num, 0u, pos->x, pos->y, flags);
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 11, trigger.scene, trigger.sub_step);
+        } else if (area_num == 99 && room == 3 && !story.test(0x021b, 3, 0)) {
+            set_local_flag(story, 3, 0x1b);
+            run(content, zenny, story, 99, 3, 6, 6);
             return true;
         }
         return active();
-    }
-    // SCENA11 Scene_ModeEnterArea (src/overlays/scenario/scena11/00/scene_frame.c).
-    if (area_num == 101 && story.test(0x020c, 11, 0) && !story.test(0x020e, 11, 0)) {
-        run(content, zenny, story, 101, 11, 8, 0);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_ship(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
-                                 u32 room) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 12);
-        auto trigger = compat::ship_step(area_num, pos->x, pos->y, 0.f, flags);
-        if (!trigger.scene && !trigger.blocks_step) trigger = compat::ship_arrive(area_num, pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 12, trigger.set_flag);
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 12, trigger.scene, trigger.sub_step);
+    case 5u:
+        if (area_num == 45 && story.test(0x0232, 5, 0) && !story.test(0x023e, 5, 0)) {
+            set_local_flag(story, 5, 0x3e);
+            chapter_advance_pending_ = true;
             return true;
         }
-        return active();
-    }
-    // SCENA12 Scene_ModeEnterArea (src/overlays/scenario/scena12/00/scene_frame.c).
-    if (area_num == 133 && room == 2 && story.test(0x0224, 12, 0) && !story.test(0x0226, 12, 0)) {
-        run(content, zenny, story, 133, 12, 5, 0x19);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_dragnier(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                     Opt<Vec2> pos, u32 room) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 13);
-        auto trigger =
-            compat::dragnier_step(area_num, room, 0u, story.leader.value_or(0u), true, pos->x, pos->y, flags);
-        if (!trigger.scene && !trigger.blocks_step)
-            trigger = compat::dragnier_arrive(area_num, room, pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 13, trigger.set_flag);
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 13, trigger.scene, trigger.sub_step);
+        if (area_num == 49 && story.test(0x0209, 5, 0) && !story.test(0x020a, 5, 0)) {
+            run(content, zenny, story, 49, 5, 6, 0);
             return true;
         }
-        return active();
-    }
-    // SCENA13 Scene_ModeEnterArea (src/overlays/scenario/scena13/00/scene_frame.c).
-    if (area_num == 126 && !story.test(0x0200, 13, 0)) {
-        run(content, zenny, story, 126, 13, 1, 0);
-        return true;
-    }
-    if (area_num == 144 && room == 2 && !story.test(0x0217, 13, 0)) {
-        run(content, zenny, story, 144, 13, 7, 0);
-        return true;
-    }
-    if (area_num == 145 && room == 0 && !story.test(0x0207, 13, 0)) {
-        run(content, zenny, story, 145, 13, 3, 0);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_desert(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
-                                   Opt<Vec2> pos, u32 room) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 14);
-        auto trigger = compat::desert_step(area_num, room, false, pos->x, pos->y, flags);
-        if (!trigger.scene && !trigger.blocks_step)
-            trigger = compat::desert_arrive(area_num, room, true, pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 14, trigger.set_flag);
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 14, trigger.scene, trigger.sub_step);
+        return false;
+    case 6u:
+        if (area_num == 76 && story.test(0x022c, 6, 0) && !story.test(0x023f, 6, 0)) {
+            set_local_flag(story, 6, 0x3f);
+            chapter_advance_pending_ = true;
             return true;
         }
-        return active();
-    }
-    // SCENA14 Scene_ModeEnterArea (src/overlays/scenario/scena14/00/scene_frame.c).
-    if (area_num == 142 && room == 3 && !story.test(0x021e, 14, 0)) {
-        set_local_flag(story, 14, 0x1e);
-        run(content, zenny, story, 142, 14, 7, 6);
-        return true;
-    }
-    if (area_num == 191 && room == 1 && story.test(0x0205, 14, 0) && story.test(0x0208, 14, 0)) {
-        set_local_flag(story, 14, 9);
-        run(content, zenny, story, 191, 14, 2, 0x1e);
-        return true;
-    }
-    return false;
-}
-
-bool ScenarioRuntime::enter_myria(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
-                                  u32 room) {
-    if (pos) {
-        const auto flags = scene_flag_mask(story, 15);
-        auto trigger = compat::myria_step(area_num, room, false, pos->x, pos->y, flags);
-        if (!trigger.scene && !trigger.blocks_step) trigger = compat::myria_arrive(area_num, pos->x, pos->y, flags);
-        if (trigger.set_flag) set_local_flag(story, 15, trigger.set_flag);
-        if (trigger.scene) {
-            run(content, zenny, story, area_num, 15, trigger.scene, trigger.sub_step);
+        if (area_num == 46 && story.test(0x020b, 6, 0) && !story.test(0x023c, 6, 0)) {
+            set_local_flag(story, 6, 0x3c);
+            run(content, zenny, story, 46, 6, 17, 0);
             return true;
         }
-        return active();
+        return false;
+    case 7u:
+        if (area_num == 85 && !story.test(0x0208, 7, 0)) {
+            run(content, zenny, story, 85, 7, 6, 0);
+            return true;
+        }
+        if (area_num == 105) {
+            if (!story.test(0x0200, 7, 0)) {
+                run(content, zenny, story, 105, 7, 1, 0);
+                return true;
+            }
+            if (story.test(0x0201, 7, 0) && !story.test(0x0202, 7, 0)) {
+                run(content, zenny, story, 105, 7, 3, 0);
+                return true;
+            }
+        }
+        return false;
+    case 8u:
+        if (area_num == 32 && !story.test(0x0200, 8, 0)) {
+            run(content, zenny, story, 32, 8, 1, 0);
+            return true;
+        }
+        if (area_num == 12 && story.test(0x020b, 8, 0) && !story.test(0x020c, 8, 0)) {
+            run(content, zenny, story, 12, 8, 8, 0);
+            return true;
+        }
+        if (area_num == 13 && story.test(0x020e, 8, 0) && !story.test(0x020f, 8, 0)) {
+            run(content, zenny, story, 13, 8, 9, 0);
+            return true;
+        }
+        if (area_num == 154 && story.test(0x0213, 8, 0) && !story.test(0x0214, 8, 0)) {
+            set_local_flag(story, 8, 0x14);
+            run(content, zenny, story, 154, 8, 10, 10);
+            return true;
+        }
+        return false;
+    case 9u:
+        if (area_num == 69 && !story.test(0x0200, 9, 0)) {
+            run(content, zenny, story, 69, 9, 1, 0);
+            return true;
+        }
+        if (area_num == 119 && room == 2 && story.test(0x023d, 9, 0) && !story.test(0x0216, 9, 0)) {
+            set_local_flag(story, 9, 0x16);
+            run(content, zenny, story, 119, 9, 8, 0x1e);
+            return true;
+        }
+        return false;
+    case 10u:
+        if (area_num == 82 && room == 1 && story.test(0x023d, 10, 0) && !story.test(0x0204, 10, 0)) {
+            run(content, zenny, story, 82, 10, 1, 0);
+            return true;
+        }
+        return false;
+    case 11u:
+        if (area_num == 101 && story.test(0x020c, 11, 0) && !story.test(0x020e, 11, 0)) {
+            run(content, zenny, story, 101, 11, 8, 0);
+            return true;
+        }
+        return false;
+    case 12u:
+        if (area_num == 133 && room == 2 && story.test(0x0224, 12, 0) && !story.test(0x0226, 12, 0)) {
+            run(content, zenny, story, 133, 12, 5, 0x19);
+            return true;
+        }
+        return false;
+    case 13u:
+        if (area_num == 126 && !story.test(0x0200, 13, 0)) {
+            run(content, zenny, story, 126, 13, 1, 0);
+            return true;
+        }
+        if (area_num == 144 && room == 2 && !story.test(0x0217, 13, 0)) {
+            run(content, zenny, story, 144, 13, 7, 0);
+            return true;
+        }
+        if (area_num == 145 && room == 0 && !story.test(0x0207, 13, 0)) {
+            run(content, zenny, story, 145, 13, 3, 0);
+            return true;
+        }
+        return false;
+    case 14u:
+        if (area_num == 142 && room == 3 && !story.test(0x021e, 14, 0)) {
+            set_local_flag(story, 14, 0x1e);
+            run(content, zenny, story, 142, 14, 7, 6);
+            return true;
+        }
+        if (area_num == 191 && room == 1 && story.test(0x0205, 14, 0) && story.test(0x0208, 14, 0)) {
+            set_local_flag(story, 14, 9);
+            run(content, zenny, story, 191, 14, 2, 0x1e);
+            return true;
+        }
+        return false;
+    default:
+        return false;
     }
-    return false;
 }
 
 bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, FieldStory& story, StrView area,
                                     Opt<Vec2> pos, u32 room, u32 party_size) {
     if (active() || story.scene != 0 || !story.scenario || !story.chapter || story.scenario != story.chapter)
         return false;
-    if (*story.scenario == 0) return enter_mine(content, zenny, story, area, room, pos ? Opt<f32>{pos->x} : Opt<f32>{});
-    if (*story.scenario == 1) return enter_woods(content, zenny, story, area, pos, room);
+    const u32 chapter = *story.scenario;
+    if (chapter == 0u) return enter_mine(content, zenny, story, area, room, pos ? Opt<f32>{pos->x} : Opt<f32>{});
+    if (chapter == 1u) return enter_woods(content, zenny, story, area, pos, room);
     const auto area_num = parse_area_index(area);
-    if (!area_num) return false;
-    if (*story.scenario == 2) return enter_manor(content, zenny, story, *area_num, pos, room, party_size);
-    if (*story.scenario == 3) return enter_wyndia(content, zenny, story, *area_num, pos, room);
-    if (*story.scenario == 4) return enter_tower(content, zenny, story, *area_num, pos);
-    if (*story.scenario == 5) return enter_contest(content, zenny, story, *area_num, pos);
-    if (*story.scenario == 6) return enter_rhapala(content, zenny, story, *area_num, pos);
-    if (*story.scenario == 7) return enter_angel(content, zenny, story, *area_num, pos);
-    if (*story.scenario == 8) return enter_adult(content, zenny, story, *area_num, pos, room);
-    if (*story.scenario == 9) return enter_factory(content, zenny, story, *area_num, pos, room);
-    if (*story.scenario == 10) return enter_sea(content, zenny, story, *area_num, pos, room);
-    if (*story.scenario == 11) return enter_voyage(content, zenny, story, *area_num, pos);
-    if (*story.scenario == 12) return enter_ship(content, zenny, story, *area_num, pos, room);
-    if (*story.scenario == 13) return enter_dragnier(content, zenny, story, *area_num, pos, room);
-    if (*story.scenario == 14) return enter_desert(content, zenny, story, *area_num, pos, room);
-    if (*story.scenario == 15) return enter_myria(content, zenny, story, *area_num, pos, room);
-    return false;
+    if (!area_num || chapter > 15u) return false;
+    if (pos) return dispatch_position_trigger(content, zenny, story, chapter, *area_num, *pos, room, party_size);
+    return enter_chapter_entry(content, zenny, story, chapter, *area_num, room);
 }
 
 bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldStory& story, StrView area, Opt<Vec2> pos,
@@ -563,12 +348,14 @@ bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldSt
     const auto area_num = parse_area_index(area);
     if (!area_num) return false;
     if (pos) {
-        const auto trigger = compat::woods_step(*area_num, pos->x, pos->y, scene_flag_mask(story, 1));
+        TriggerContext ctx{};
+        ctx.flags = chapter_flag_mask(story, 1u);
+        const auto trigger = evaluate_trigger_point(1u, *area_num, TriggerPhase::Step, *pos, ctx);
         if (trigger.set_flag) set_local_flag(story, 1, trigger.set_flag);
         if (trigger.scene) {
             run(content, zenny, story, *area_num, 1, trigger.scene, trigger.sub_step);
         } else if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
-            const ScenarioWarp dest{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, trigger.warp_facing};
+            const ScenarioWarp dest{trigger.warp_area, trigger.warp_pos, trigger.warp_facing};
             if (*area_num == 8 && trigger.warp_area == 8 && story.test(0x0206, 1, 0) && !story.test(0x0205, 1, 0)) {
                 prime_warp(content, zenny, story, 1, 8, 6, 10, dest);
             } else if (*area_num == 23 && trigger.warp_area == 23 && !story.test(0x020a, 1, 0)) {
@@ -647,7 +434,7 @@ bool ScenarioRuntime::interact(const GameContent& content, i64 zenny, FieldStory
 ScenarioRuntime::CustomStep ScenarioRuntime::handle_custom_step(u32 scene, u32 index) {
     // Scene_RunCageEscape pauses on the train until the player rocks the cage or timers elapse.
     if (story_->scenario == 0 && scene == 11 && (index == 3 || index == 4 || index == 5)) {
-        cage_.ticks = index == 3 ? 60 : 900;
+        cage_.remaining_sec = index == 3 ? 2.0 : 30.0;
         return CustomStep::Pause;
     }
     if (story_->scenario == 2) {
@@ -874,7 +661,7 @@ ScenarioRuntime::CustomStep ScenarioRuntime::handle_custom_step(u32 scene, u32 i
         return CustomStep::Stop;
     }
     if (scene == 6 && index == 18) {
-        wood_chop_ = {900, 0, 0, 0.f, true, false};
+        wood_chop_ = {30.0, 0.0, 0.0, 0u, true, false};
         return CustomStep::Pause;
     }
     // Scene_RooftopConfrontationRun (0x801fa24c): step 15 falls through to 16; step 19 releases control inside cabin.
@@ -1190,35 +977,39 @@ void ScenarioRuntime::resume() {
 
 void ScenarioRuntime::rock_cage(u32 keys, f32 dt) {
     using namespace engine::sim;
-    // Keep an edge that lands between the original 30 Hz field updates.
+    // Keep directional edges across variable host frame intervals with exact 1/30 s cadence.
     cage_.pressed |= (keys & (HostInputLeft | HostInputRight | HostInputUp | HostInputDown)) != 0;
-    cage_.fraction += std::clamp(dt, 0.f, 60.f) * 30.f;
-    while (cage_.fraction >= 1.f) {
-        cage_.fraction -= 1.f;
+    cage_.step_accum_sec += std::clamp<f64>(dt, 0.0, 60.0);
+    while (cage_.step_accum_sec + 1e-9 >= kSceneCadenceStepSec) {
+        cage_.step_accum_sec = std::max(0.0, cage_.step_accum_sec - kSceneCadenceStepSec);
         const bool pressed = std::exchange(cage_.pressed, false);
-        --cage_.ticks;
+        cage_.remaining_sec = std::max(0.0, cage_.remaining_sec - kSceneCadenceStepSec);
+        const bool expired = cage_.remaining_sec <= 1e-6;
         if (story_->step == 3) {
-            if (!cage_.ticks) {
+            if (expired) {
                 story_->step = 4;
-                cage_.ticks = 900;
+                cage_.remaining_sec = 30.0;
             }
             continue;
         }
         if (story_->step == 4) {
-            if (pressed || !cage_.ticks) {
+            if (pressed || expired) {
                 story_->step = 5;
-                cage_.ticks = 900;
+                cage_.remaining_sec = 30.0;
             }
             continue;
         }
         if (pressed) {
             ++cage_.presses;
-            cage_.idle = 0;
-        } else if (++cage_.idle >= 21) {
-            cage_.presses = 0;
-            cage_.idle = 0;
+            cage_.idle_sec = 0.0;
+        } else {
+            cage_.idle_sec += kSceneCadenceStepSec;
+            if (cage_.idle_sec + 1e-6 >= 21.0 * kSceneCadenceStepSec) {
+                cage_.presses = 0;
+                cage_.idle_sec = 0.0;
+            }
         }
-        if (cage_.presses >= 31 || !cage_.ticks) {
+        if (cage_.presses >= 31u || expired) {
             cage_ = {};
             story_->step = 6;
             advance();
@@ -1230,21 +1021,21 @@ void ScenarioRuntime::rock_cage(u32 keys, f32 dt) {
 void ScenarioRuntime::step_wood_chop(u32 keys, f32 dt) {
     using namespace engine::sim;
     wood_chop_.pressed |= (keys & (HostInputAction | HostInputConfirm)) != 0;
-    wood_chop_.fraction += std::clamp(dt, 0.f, 60.f) * 30.f;
-    while (wood_chop_.fraction >= 1.f && wood_chop_.ticks > 0) {
-        wood_chop_.fraction -= 1.f;
+    wood_chop_.step_accum_sec += std::clamp<f64>(dt, 0.0, 60.0);
+    while (wood_chop_.step_accum_sec + 1e-9 >= kSceneCadenceStepSec && wood_chop_.active()) {
+        wood_chop_.step_accum_sec = std::max(0.0, wood_chop_.step_accum_sec - kSceneCadenceStepSec);
         const bool pressed = std::exchange(wood_chop_.pressed, false);
         if (pressed && wood_chop_.ready) {
             ++wood_chop_.logs;
             wood_chop_.ready = false;
-            wood_chop_.cooldown = 10;
+            wood_chop_.cooldown_sec = 10.0 * kSceneCadenceStepSec;
         } else if (!wood_chop_.ready) {
-            if (wood_chop_.cooldown > 0) --wood_chop_.cooldown;
-            if (wood_chop_.cooldown == 0) wood_chop_.ready = true;
+            wood_chop_.cooldown_sec = std::max(0.0, wood_chop_.cooldown_sec - kSceneCadenceStepSec);
+            if (wood_chop_.cooldown_sec <= 1e-6) wood_chop_.ready = true;
         }
-        --wood_chop_.ticks;
-        if (wood_chop_.ticks == 0) {
-            const bool passed = wood_chop_.logs >= 16;
+        wood_chop_.remaining_sec = std::max(0.0, wood_chop_.remaining_sec - kSceneCadenceStepSec);
+        if (wood_chop_.remaining_sec <= 1e-6) {
+            const bool passed = wood_chop_.logs >= 16u;
             wood_chop_ = {};
             if (passed) {
                 story_->step = 25;
@@ -1264,16 +1055,16 @@ void ScenarioRuntime::update(u32 keys, f32 dt) {
     // Mine events can consume their one-shot flags before the dialogue.
     // Keep that continuation alive while allowing checkpoint previews to close.
     const bool escaping = story_ && story_->scenario == 0 && story_->scene >= 6 && story_->test(0x0205, 0, 0);
-    const bool wood_trial = wood_chop_.ticks && story_ && story_->test(0x0205, 1, 0);
+    const bool wood_trial = wood_chop_.active() && story_ && story_->test(0x0205, 1, 0);
     if ((keys & HostInputCancel) && !escaping && !wood_trial) {
         stop();
         return;
     }
-    if (story_ && cage_.ticks) {
+    if (story_ && cage_.active()) {
         rock_cage(keys, dt);
         return;
     }
-    if (story_ && wood_chop_.ticks) {
+    if (story_ && wood_chop_.active()) {
         step_wood_chop(keys, dt);
         return;
     }
@@ -1305,8 +1096,8 @@ void ScenarioRuntime::update(u32 keys, f32 dt) {
 }
 
 void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
-    if (!dialogue_.active && !choice_.active && (!cage_.ticks || !story_ || story_->step == 3) &&
-        (!wood_chop_.ticks || !story_))
+    if (!dialogue_.active && !choice_.active && (!cage_.active() || !story_ || story_->step == 3) &&
+        (!wood_chop_.active() || !story_))
         return;
     auto& frame = host.frame;
     const f32 aspect = static_cast<f32>(host.width) / static_cast<f32>(host.height);
@@ -1319,14 +1110,15 @@ void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
     frame.reload_safe = false;
     frame.status_banner = dialogue_.current_page_text();
     draw_window(host, x, .62f, width, .32f);
-    if (story_ && wood_chop_.ticks) {
-        const u32 secs = wood_chop_.ticks / 30u;
-        const u32 hundredths = ((wood_chop_.ticks % 30u) * 100u) / 30u;
+    if (story_ && wood_chop_.active()) {
+        const u32 wood_ticks = wood_chop_.remaining_ticks();
+        const u32 secs = static_cast<u32>(wood_chop_.remaining_sec);
+        const u32 hundredths = static_cast<u32>((wood_chop_.remaining_sec - static_cast<f64>(secs)) * 100.0);
         frame.active_mode = "WoodChop";
         frame.status_banner =
             std::format("Chop firewood: {}/16 logs ({:02}.{:02}s)", wood_chop_.logs, secs, hundredths);
         frame.counters.emplace_back("wood_logs", wood_chop_.logs);
-        frame.counters.emplace_back("wood_ticks", wood_chop_.ticks);
+        frame.counters.emplace_back("wood_ticks", wood_ticks);
         frame.counters.emplace_back("wood_ready", wood_chop_.ready ? 1u : 0u);
         label(frame, left, .676f, size, frame.status_banner, gold);
         label(frame, left, .742f, size,
@@ -1337,7 +1129,7 @@ void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
         rect(frame, left, .826f, length * progress, .022f, gold, 16);
         return;
     }
-    if (story_ && cage_.ticks) {
+    if (story_ && cage_.active()) {
         constexpr float base = .55f;
         const float height = .24f * scale;
         draw_car(host, .5f, base + height * .25f, height * 1.03f, 5);
@@ -1352,7 +1144,7 @@ void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
         frame.active_mode = "Cage";
         frame.status_banner = "Tap directions to rock the cage";
         frame.counters.emplace_back("cage_presses", cage_.presses);
-        frame.counters.emplace_back("cage_ticks", cage_.ticks);
+        frame.counters.emplace_back("cage_ticks", cage_.remaining_ticks());
         label(frame, left, .704f, size, frame.status_banner);
         const f32 length = width * .824f;
         rect(frame, left, .806f, length, .02f, Vec4{.09f, .09f, .17f, 1.f}, 15);

@@ -146,7 +146,7 @@ struct BossDef {
 struct BossCatalog {
     std::vector<BossDef> bosses;
 
-    void register_all_35_bof3_bosses();
+    void register_default_bosses();
     void register_custom_boss(BossDef boss);
     [[nodiscard]] const BossDef* find(StrView id) const noexcept;
 };

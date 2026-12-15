@@ -12,6 +12,7 @@ add_library(bof3_slice STATIC
 	src/save_diary.cpp
 	src/name_entry.cpp
 	src/field.cpp
+	src/field_triggers.cpp
 	src/mod_menu.cpp
 	src/rpg_systems.cpp
 	src/field_worldmap.cpp
@@ -28,11 +29,14 @@ target_sources(bof3_slice PUBLIC
 	FILES
 		include/bof3/battle_animation.hpp
 		include/bof3/content.hpp
+		include/bof3/events.hpp
 		include/bof3/world_map_content.hpp
 		include/bof3/field_story.hpp
+		include/bof3/field_triggers.hpp
 		include/bof3/map_geometry.hpp
 		include/bof3/scenario_content.hpp
 		include/bof3/game_state.hpp
+		include/bof3/rpg_formulas.hpp
 		include/bof3/rpg_systems.hpp
 		include/bof3/field_worldmap.hpp
 		include/bof3/scenario_dialogue_menus.hpp
@@ -45,7 +49,6 @@ target_link_libraries(bof3_slice
 		openbof3::sdk_api
 		openbof3::sdk_pack
 	PRIVATE
-		bof3::compat
 		foundation::host
 		tomlplusplus::tomlplusplus
 		openbof3::warnings
@@ -79,8 +82,8 @@ if(BUILD_TESTING)
 			openbof3::warnings
 	)
 	target_compile_definitions(bof3_playable_slice_test PRIVATE
-		BOF3_GAME_LIB_PATH="$<TARGET_FILE:bof3_game>"
-		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
+		GAME_LIB_PATH="$<TARGET_FILE:bof3_game>"
+		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
 	add_dependencies(bof3_playable_slice_test bof3_game)
 	add_test(NAME bof3_playable_slice COMMAND bof3_playable_slice_test)
@@ -89,11 +92,11 @@ if(BUILD_TESTING)
 	target_link_libraries(bof3_parity_tests PRIVATE bof3::slice bof3::compat openbof3::sdk_client openbof3::test_main
 	                                                openbof3::warnings)
 	target_compile_definitions(bof3_parity_tests PRIVATE
-		BOF3_VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
+		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
 	add_doctest_source(bof3_parity_tests bof3_name_entry tests/name_entry_test.cpp)
 	add_doctest_source(bof3_parity_tests bof3_diary tests/diary_test.cpp)
-	foreach(name IN ITEMS rpg_systems field_worldmap scenario_dialogue_menus battle_minigames_campaign enhanced)
+	foreach(name IN ITEMS rpg_systems field_worldmap scenario_dialogue_menus battle_minigames_campaign enhanced native_oracle)
 		add_doctest_source(bof3_parity_tests bof3_${name}_parity tests/${name}_parity_test.cpp)
 	endforeach()
 endif()

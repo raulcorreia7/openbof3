@@ -4,13 +4,13 @@
 #include <cstdint>
 #include <cstdio>
 
-#ifdef BOF3_NATIVE_BATTLE
+#ifdef COMPAT_NATIVE_BATTLE
 extern "C" {
-std::uint8_t bof3_compat_party_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
-std::uint8_t bof3_compat_enemy_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
-std::uint8_t bof3_compat_escape_chance(std::int32_t diff, std::uint8_t attempt, std::uint8_t has_speed);
-std::uint32_t bof3_compat_party_defense(const std::uint16_t* defs, std::uint8_t count, std::uint16_t target_def);
-std::int32_t bof3_compat_poison_damage(std::uint16_t hp, std::uint8_t is_enemy);
+std::uint8_t compat_party_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
+std::uint8_t compat_enemy_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
+std::uint8_t compat_escape_chance(std::int32_t diff, std::uint8_t attempt, std::uint8_t has_speed);
+std::uint32_t compat_party_defense(const std::uint16_t* defs, std::uint8_t count, std::uint16_t target_def);
+std::int32_t compat_poison_damage(std::uint16_t hp, std::uint8_t is_enemy);
 }
 #endif
 
@@ -35,13 +35,13 @@ bool check_battle_formulas() {
     if (calc_party_defense(defs, 10) != 15) return false;
     if (poison_damage(15) != 2 || poison_damage(14) != 1 || poison_damage(9999) != 1000) return false;
 
-#ifdef BOF3_NATIVE_BATTLE
+#ifdef COMPAT_NATIVE_BATTLE
     for (std::uint16_t avg = 0; avg <= 40; avg += 5) {
         for (std::uint16_t mx = avg; mx <= 60; mx += 7) {
             for (std::uint16_t agl = 0; agl <= 90; agl += 3) {
                 const bool expected = is_agility_high_for_ex_turn(agl, avg, mx);
-                if (expected != (bof3_compat_party_ex_turn(agl, avg, mx) != 0) ||
-                    expected != (bof3_compat_enemy_ex_turn(agl, avg, mx) != 0)) {
+                if (expected != (compat_party_ex_turn(agl, avg, mx) != 0) ||
+                    expected != (compat_enemy_ex_turn(agl, avg, mx) != 0)) {
                     std::fprintf(stderr, "EX turn mismatch agl=%u avg=%u max=%u\n", agl, avg, mx);
                     return false;
                 }
@@ -52,7 +52,7 @@ bool check_battle_formulas() {
         for (std::uint8_t attempt = 1; attempt <= 3; ++attempt) {
             for (std::uint8_t speed = 0; speed <= 1; ++speed) {
                 const auto portable = escape_chance(diff, attempt, speed != 0);
-                const auto native = bof3_compat_escape_chance(diff, attempt, speed);
+                const auto native = compat_escape_chance(diff, attempt, speed);
                 if (portable != native) {
                     std::fprintf(stderr, "Escape chance mismatch diff=%d attempt=%u speed=%u: %u vs %u\n", diff,
                                  attempt, speed, portable, native);
@@ -68,7 +68,7 @@ bool check_battle_formulas() {
                 const std::array<std::int64_t, 3> i64_defs{d0, d1, d2};
                 for (std::uint8_t count = 1; count <= 3; ++count) {
                     const auto portable = calc_party_defense(std::span{i64_defs}.first(count), d0);
-                    const auto native = bof3_compat_party_defense(u16_defs.data(), count, d0);
+                    const auto native = compat_party_defense(u16_defs.data(), count, d0);
                     if (portable != static_cast<std::int64_t>(native)) {
                         std::fprintf(stderr, "Party defense mismatch count=%u (%u,%u,%u)\n", count, d0, d1, d2);
                         return false;
@@ -79,7 +79,7 @@ bool check_battle_formulas() {
     }
     for (std::uint16_t hp = 0; hp <= 9999; hp += 13) {
         const auto portable = poison_damage(hp);
-        if (portable != bof3_compat_poison_damage(hp, 0) || portable != bof3_compat_poison_damage(hp, 1)) {
+        if (portable != compat_poison_damage(hp, 0) || portable != compat_poison_damage(hp, 1)) {
             std::fprintf(stderr, "Poison damage mismatch hp=%u\n", hp);
             return false;
         }

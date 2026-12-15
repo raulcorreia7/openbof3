@@ -83,7 +83,7 @@ static void SND_BGMRequest(u8 bgm) { (void)bgm; }
 @myria_step@
 @myria_arrive@
 
-struct bof3_endgame_result {
+struct compat_endgame_result {
     unsigned scene;
     unsigned sub_step;
     unsigned set_flag;
@@ -109,7 +109,7 @@ static void reset_state(unsigned area_id, unsigned room, unsigned facing, unsign
     for (unsigned i = 0; i < 8; ++i) g_SceneFlags[i] = (u8)((flags >> (i * 8)) & 0xffu);
 }
 
-static struct bof3_endgame_result collect_result(uint64_t initial_flags, s8 ret) {
+static struct compat_endgame_result collect_result(uint64_t initial_flags, s8 ret) {
     uint64_t after = 0;
     for (unsigned i = 0; i < 8; ++i) after |= ((uint64_t)g_SceneFlags[i]) << (i * 8);
     uint64_t added = after & ~initial_flags;
@@ -117,7 +117,7 @@ static struct bof3_endgame_result collect_result(uint64_t initial_flags, s8 ret)
     for (unsigned bit = 0; bit < 64; ++bit) {
         if ((added >> bit) & 1u) { set_bit = bit; break; }
     }
-    struct bof3_endgame_result out = {
+    struct compat_endgame_result out = {
         g_ScenarioState.step,
         g_ScenarioState.sub_step,
         set_bit,
@@ -129,7 +129,7 @@ static struct bof3_endgame_result collect_result(uint64_t initial_flags, s8 ret)
     return out;
 }
 
-__attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_dragnier_step(
+__attribute__((visibility("default"))) struct compat_endgame_result compat_dragnier_step(
     unsigned area_id, unsigned room, unsigned facing, unsigned leader_id, int colony_event_45, s32 x, s32 y,
     uint64_t flags) {
     reset_state(area_id, room, facing, leader_id, flags);
@@ -138,14 +138,14 @@ __attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_dr
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_dragnier_arrive(
+__attribute__((visibility("default"))) struct compat_endgame_result compat_dragnier_arrive(
     unsigned area_id, unsigned room, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, room, 0u, 0u, flags);
     s8 ret = Scene_Scenario13TestArriveTrigger(x, y);
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_desert_step(
+__attribute__((visibility("default"))) struct compat_endgame_result compat_desert_step(
     unsigned area_id, unsigned room, int on_oasis_sand_cell, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, room, 0u, 0u, flags);
     g_stub_cell_code = on_oasis_sand_cell ? 0xA6 : 0;
@@ -153,7 +153,7 @@ __attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_de
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_desert_arrive(
+__attribute__((visibility("default"))) struct compat_endgame_result compat_desert_arrive(
     unsigned area_id, unsigned room, int dream_event_7a, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, room, 0u, 0u, flags);
     if (dream_event_7a) SYS_SetFlag(g_SaveData.scene_event_flags, 0x7A);
@@ -161,7 +161,7 @@ __attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_de
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_myria_step(
+__attribute__((visibility("default"))) struct compat_endgame_result compat_myria_step(
     unsigned area_id, unsigned room, int station_event_81, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, room, 0u, 0u, flags);
     if (station_event_81) SYS_SetFlag(g_SaveData.scene_event_flags, 0x81);
@@ -169,7 +169,7 @@ __attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_my
     return collect_result(flags, ret);
 }
 
-__attribute__((visibility("default"))) struct bof3_endgame_result bof3_compat_myria_arrive(
+__attribute__((visibility("default"))) struct compat_endgame_result compat_myria_arrive(
     unsigned area_id, s32 x, s32 y, uint64_t flags) {
     reset_state(area_id, 0u, 0u, 0u, flags);
     s8 ret = Scene_Scenario15TestArriveTrigger(x, y);

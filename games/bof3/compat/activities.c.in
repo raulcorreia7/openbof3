@@ -66,14 +66,14 @@ static s32 g_ShisuDishScore;
 
 @shisu_score_dish@
 
-s32 bof3_native_fishing_catch_score(u8 row, u16 catch_limit, u16 base_points, u16 value) {
+s32 compat_native_fishing_catch_score(u8 row, u16 catch_limit, u16 base_points, u16 value) {
     memset(g_FishingTable, 0, sizeof(g_FishingTable));
     FISHING_ENTRY(row)->catch_limit = catch_limit;
     *(u16*)(D_801E2ADA + row * 0x24) = base_points;
     return Fishing_CatchScore(row, value);
 }
 
-s32 bof3_native_fishing_total_score(const u16* catch_limits, const u16* base_points, const u8* best_catches) {
+s32 compat_native_fishing_total_score(const u16* catch_limits, const u16* base_points, const u8* best_catches) {
     memset(g_FishingTable, 0, sizeof(g_FishingTable));
     for (int i = 0; i < 32; ++i) {
         FISHING_ENTRY(i)->catch_limit = catch_limits[i];
@@ -83,7 +83,7 @@ s32 bof3_native_fishing_total_score(const u16* catch_limits, const u16* base_poi
     return Fishing_TotalScore();
 }
 
-u8 bof3_native_fairy_update_food_stock(u32 save_battles, u32* io_last_battles, u8 current_food, s32 active_count,
+u8 compat_native_fairy_update_food_stock(u32 save_battles, u32* io_last_battles, u8 current_food, s32 active_count,
                                        const u8* active, const u8* types, const u8* hunt_stats) {
     memset(g_FairiesBuf, 0, sizeof(g_FairiesBuf));
     for (int i = 0; i < 20; ++i) {
@@ -99,12 +99,12 @@ u8 bof3_native_fairy_update_food_stock(u32 save_battles, u32* io_last_battles, u
     return D_801455C2;
 }
 
-s32 bof3_native_shisu_get_topping_size(u8 mackerel_length) {
+s32 compat_native_shisu_get_topping_size(u8 mackerel_length) {
     D_80144FF9 = mackerel_length;
     return Shisu_GetToppingSize();
 }
 
-u8 bof3_native_shisu_score_dish(s32 topping_size, s32 seeds, s32 vinegar, s32 horseradish, s32 rounds) {
+u8 compat_native_shisu_score_dish(s32 topping_size, s32 seeds, s32 vinegar, s32 horseradish, s32 rounds) {
     g_ShisuIngredients.topping_size = topping_size;
     g_ShisuIngredients.used[0] = 1;
     g_ShisuIngredients.used[1] = seeds;

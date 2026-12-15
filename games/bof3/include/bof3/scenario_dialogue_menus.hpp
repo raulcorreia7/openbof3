@@ -54,13 +54,19 @@ enum class InputAction : u8 {
 struct InputRepeatState {
     u32 initial_delay_ticks = 18u;
     u32 repeat_interval_ticks = 4u;
+    f32 initial_delay_sec = 18.0f / 60.0f;
+    f32 repeat_interval_sec = 4.0f / 60.0f;
     ankerl::unordered_dense::map<u32, InputAction> key_bindings;
     ankerl::unordered_dense::map<u8, u32> held_ticks;
+    ankerl::unordered_dense::map<u8, f32> held_remaining_sec;
 
     void register_default_bindings();
     void bind_key(u32 key_code, InputAction action);
     [[nodiscard]] Opt<InputAction> resolve_key(u32 key_code) const noexcept;
+    void reset_action(InputAction action) noexcept;
+    void reset_all() noexcept;
     [[nodiscard]] bool step_action(InputAction action, bool pressed);
+    [[nodiscard]] bool step_action_dt(InputAction action, bool pressed, f32 dt);
 };
 
 // --- RW-04: Global Flags & Scenario Progress ---
@@ -235,7 +241,7 @@ struct ScenarioChapterDef {
 struct ScenarioRegistry {
     std::vector<ScenarioChapterDef> chapters;
 
-    void register_all_25_bof3_scenarios();
+    void register_default_scenarios();
     void register_chapter(ScenarioChapterDef def);
     [[nodiscard]] const ScenarioChapterDef* find(StrView id) const noexcept;
 };
