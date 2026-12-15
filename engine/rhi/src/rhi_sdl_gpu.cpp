@@ -7,6 +7,7 @@
 #include <SDL3/SDL_gpu.h>
 #include <ankerl/unordered_dense.h>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -79,6 +80,9 @@ struct BufferRecord {
     BufferDesc desc;
     SDL_GPUBuffer* gpu_buf = nullptr;
     usize live_idx = 0;
+    u64 content_hash = 0;
+    usize content_size = 0;
+    bool has_content = false;
 };
 
 struct TextureRecord {
@@ -87,6 +91,20 @@ struct TextureRecord {
     SDL_GPUTexture* gpu_tex = nullptr;
     bool owns_gpu_tex = true;
     usize live_idx = 0;
+    u64 content_hash = 0;
+    usize content_size = 0;
+    bool has_content = false;
+};
+
+struct PendingUpload {
+    bool is_texture = false;
+    BufferHandle buffer{};
+    TextureHandle texture{};
+    u32 staging_offset = 0;
+    u32 byte_size = 0;
+    u32 width = 0;
+    u32 height = 0;
+    bool cycle_dst = false;
 };
 
 struct PipelineRecord {
@@ -134,6 +152,108 @@ struct Device::Impl {
 
     std::vector<u64> bindless_table;
     ankerl::unordered_dense::map<u64, std::vector<byte>> pso_cache;
+
+    // Persistent reusable staging buffer + coalesced batch upload queue.
+    SDL_GPUTransferBuffer* staging_buf = nullptr;
+    u32 staging_cap = 0;
+    bool upload_batch_active = false;
+    std::vector<byte> staging_cpu;
+    std::vector<PendingUpload> pending_uploads;
+    UploadStats upload_stats{};
+
+    bool ensure_staging_capacity(u32 needed) {
+        if (needed == 0u) return true;
+        if (staging_buf != nullptr && staging_cap >= needed) return true;
+        if (staging_buf != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(gpu, staging_buf);
+            staging_buf = nullptr;
+            staging_cap = 0;
+        }
+        const u32 alloc_size = std::max<u32>(65536u, static_cast<u32>(std::bit_ceil(needed)));
+        SDL_GPUTransferBufferCreateInfo tb_info{};
+        tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tb_info.size = alloc_size;
+        staging_buf = SDL_CreateGPUTransferBuffer(gpu, &tb_info);
+        if (staging_buf == nullptr) return false;
+        staging_cap = alloc_size;
+        return true;
+    }
+
+    u32 append_staging_bytes(ByteSpan data) {
+        const usize aligned_off = (staging_cpu.size() + 15u) & ~usize{15u};
+        staging_cpu.resize(aligned_off + data.size());
+        std::memcpy(staging_cpu.data() + aligned_off, data.data(), data.size());
+        return static_cast<u32>(aligned_off);
+    }
+
+    bool flush_uploads() {
+        if (pending_uploads.empty()) {
+            staging_cpu.clear();
+            return true;
+        }
+        if (gpu == nullptr || staging_cpu.size() > std::numeric_limits<Uint32>::max()) {
+            pending_uploads.clear();
+            staging_cpu.clear();
+            return false;
+        }
+        const u32 total_bytes = static_cast<u32>(staging_cpu.size());
+        if (!ensure_staging_capacity(total_bytes)) {
+            pending_uploads.clear();
+            staging_cpu.clear();
+            return false;
+        }
+        void* mapped = SDL_MapGPUTransferBuffer(gpu, staging_buf, true);
+        if (mapped == nullptr) {
+            pending_uploads.clear();
+            staging_cpu.clear();
+            return false;
+        }
+        std::memcpy(mapped, staging_cpu.data(), total_bytes);
+        SDL_UnmapGPUTransferBuffer(gpu, staging_buf);
+
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(gpu);
+        if (cmd == nullptr) {
+            pending_uploads.clear();
+            staging_cpu.clear();
+            return false;
+        }
+        SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
+        for (const PendingUpload& op : pending_uploads) {
+            if (!op.is_texture) {
+                auto* rec =
+                    buffers.get(core::PoolArena<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation});
+                if (rec == nullptr || rec->gpu_buf == nullptr) continue;
+                SDL_GPUTransferBufferLocation src{staging_buf, op.staging_offset};
+                SDL_GPUBufferRegion dst{rec->gpu_buf, 0u, op.byte_size};
+                SDL_UploadToGPUBuffer(copy_pass, &src, &dst, op.cycle_dst);
+                ++upload_stats.buffer_uploads;
+                upload_stats.bytes_uploaded += op.byte_size;
+            } else {
+                auto* rec =
+                    textures.get(core::PoolArena<TextureRecord>::HandleType{op.texture.index, op.texture.generation});
+                if (rec == nullptr || rec->gpu_tex == nullptr) continue;
+                SDL_GPUTextureTransferInfo src{};
+                src.transfer_buffer = staging_buf;
+                src.offset = op.staging_offset;
+                src.pixels_per_row = op.width;
+                src.rows_per_layer = op.height;
+                SDL_GPUTextureRegion dst{};
+                dst.texture = rec->gpu_tex;
+                dst.w = op.width;
+                dst.h = op.height;
+                dst.d = 1u;
+                SDL_UploadToGPUTexture(copy_pass, &src, &dst, op.cycle_dst);
+                ++upload_stats.texture_uploads;
+                upload_stats.bytes_uploaded += op.byte_size;
+            }
+        }
+        SDL_EndGPUCopyPass(copy_pass);
+        const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
+        if (submitted) ++upload_stats.staging_submits;
+        pending_uploads.clear();
+        staging_cpu.clear();
+        return submitted;
+    }
 };
 
 Device::Device() : impl_(std::make_unique<Impl>()) {
@@ -150,6 +270,11 @@ Device::Device() : impl_(std::make_unique<Impl>()) {
 Device::~Device() {
     if (impl_ == nullptr) return;
     if (impl_->gpu != nullptr) {
+        if (impl_->staging_buf != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(impl_->gpu, impl_->staging_buf);
+            impl_->staging_buf = nullptr;
+            impl_->staging_cap = 0;
+        }
         while (!impl_->live_pipelines.empty()) destroy_pipeline(impl_->live_pipelines.back());
         while (!impl_->live_samplers.empty()) destroy_sampler(impl_->live_samplers.back());
         while (!impl_->live_textures.empty()) destroy_texture(impl_->live_textures.back());
@@ -231,35 +356,38 @@ bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
     auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_buf == nullptr || data.size() > rec->desc.size) return false;
 
-    SDL_GPUTransferBufferCreateInfo tb_info{};
-    tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    tb_info.size = static_cast<Uint32>(data.size());
-    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(impl_->gpu, &tb_info);
-    if (transfer == nullptr) return false;
-
-    void* mapped = SDL_MapGPUTransferBuffer(impl_->gpu, transfer, false);
-    if (mapped == nullptr) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-        return false;
+    const u64 hash = foundation::base::fnv1a64(data);
+    if (rec->has_content && rec->content_size == data.size() && rec->content_hash == hash) {
+        ++impl_->upload_stats.uploads_skipped_dedup;
+        return true;
     }
-    std::memcpy(mapped, data.data(), data.size());
-    SDL_UnmapGPUTransferBuffer(impl_->gpu, transfer);
 
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(impl_->gpu);
-    if (cmd == nullptr) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-        return false;
-    }
-    SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTransferBufferLocation src{transfer, 0u};
-    SDL_GPUBufferRegion dst{rec->gpu_buf, 0u, static_cast<Uint32>(data.size())};
-    SDL_UploadToGPUBuffer(copy_pass, &src, &dst, data.size() == rec->desc.size);
-    SDL_EndGPUCopyPass(copy_pass);
+    rec->content_hash = hash;
+    rec->content_size = data.size();
+    rec->has_content = true;
 
-    // Submissions are ordered. SDL retires the transfer buffer once the GPU is done.
-    const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
-    SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-    return submitted;
+    const u32 off = impl_->append_staging_bytes(data);
+    impl_->pending_uploads.push_back(
+        PendingUpload{false, h, {}, off, static_cast<u32>(data.size()), 0u, 0u, data.size() == rec->desc.size});
+    if (impl_->upload_batch_active) return true;
+    return impl_->flush_uploads();
+}
+
+void Device::begin_upload_batch() {
+    impl_->upload_batch_active = true;
+}
+
+bool Device::end_upload_batch() {
+    impl_->upload_batch_active = false;
+    return impl_->flush_uploads();
+}
+
+UploadStats Device::upload_stats() const noexcept {
+    return impl_->upload_stats;
+}
+
+void Device::reset_upload_stats() noexcept {
+    impl_->upload_stats = {};
 }
 
 TextureHandle Device::create_texture(const TextureDesc& desc) {
@@ -331,43 +459,21 @@ bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
     const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
     if (rgba_bytes.size() != expected || expected == 0u || expected > std::numeric_limits<Uint32>::max()) return false;
 
-    SDL_GPUTransferBufferCreateInfo tb_info{};
-    tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    tb_info.size = static_cast<Uint32>(expected);
-    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(impl_->gpu, &tb_info);
-    if (transfer == nullptr) return false;
-
-    void* mapped = SDL_MapGPUTransferBuffer(impl_->gpu, transfer, false);
-    if (mapped == nullptr) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-        return false;
+    const u64 hash = foundation::base::fnv1a64(rgba_bytes);
+    if (rec->has_content && rec->content_size == expected && rec->content_hash == hash) {
+        ++impl_->upload_stats.uploads_skipped_dedup;
+        return true;
     }
-    std::memcpy(mapped, rgba_bytes.data(), expected);
-    SDL_UnmapGPUTransferBuffer(impl_->gpu, transfer);
 
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(impl_->gpu);
-    if (cmd == nullptr) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-        return false;
-    }
-    SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTextureTransferInfo src{};
-    src.transfer_buffer = transfer;
-    src.offset = 0u;
-    src.pixels_per_row = rec->desc.width;
-    src.rows_per_layer = rec->desc.height;
-    SDL_GPUTextureRegion dst{};
-    dst.texture = rec->gpu_tex;
-    dst.w = rec->desc.width;
-    dst.h = rec->desc.height;
-    dst.d = 1u;
-    SDL_UploadToGPUTexture(copy_pass, &src, &dst, rec->desc.mip_levels == 1);
-    SDL_EndGPUCopyPass(copy_pass);
+    rec->content_hash = hash;
+    rec->content_size = expected;
+    rec->has_content = true;
 
-    // Submissions are ordered. SDL retires the transfer buffer once the GPU is done.
-    const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
-    SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-    return submitted;
+    const u32 off = impl_->append_staging_bytes(rgba_bytes);
+    impl_->pending_uploads.push_back(PendingUpload{
+        true, {}, h, off, static_cast<u32>(expected), rec->desc.width, rec->desc.height, rec->desc.mip_levels == 1u});
+    if (impl_->upload_batch_active) return true;
+    return impl_->flush_uploads();
 }
 
 bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba) {

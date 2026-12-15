@@ -1,13 +1,18 @@
 #include <engine/core/format_adapters.hpp>
+#include <engine/core/lru_cache.hpp>
 #include <engine/core/vfs.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <dav1d/dav1d.h>
 #include <memory>
+#include <mutex>
 #include <opus/opus.h>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -773,6 +778,102 @@ void register_standard_format_adapters(AssetStore& store) {
     store.register_adapter(kFormatToml, [](ByteSpan raw) { return decode_text_passthrough(kFormatToml, raw); });
     store.register_adapter(kFormatJson, [](ByteSpan raw) { return decode_text_passthrough(kFormatJson, raw); });
     store.register_adapter(kFormatCsv, &decode_csv);
+}
+
+struct AsyncTextureDecoder::Impl {
+    JobSystem& jobs;
+    mutable std::mutex mtx;
+    mutable std::condition_variable cv;
+    BoundedLruCache<StrId, std::shared_ptr<const DecodedImage>> cache;
+    ankerl::unordered_dense::set<StrId> in_flight;
+    u64 active_jobs = 0u;
+    std::atomic<u64> completed_decodes{0u};
+
+    Impl(JobSystem& js, usize max_entries, usize max_bytes) : jobs(js), cache(max_entries, max_bytes) {}
+};
+
+AsyncTextureDecoder::AsyncTextureDecoder(JobSystem& jobs, usize max_entries, usize max_bytes)
+    : impl_(std::make_unique<Impl>(jobs, max_entries, max_bytes)) {}
+
+AsyncTextureDecoder::~AsyncTextureDecoder() {
+    wait_all();
+}
+
+bool AsyncTextureDecoder::prefetch_png(StrId asset_id, std::vector<byte> encoded_png) {
+    if (encoded_png.empty()) return false;
+    {
+        std::scoped_lock lock(impl_->mtx);
+        if (impl_->cache.contains(asset_id) || impl_->in_flight.contains(asset_id)) {
+            return false;
+        }
+        impl_->in_flight.insert(asset_id);
+        ++impl_->active_jobs;
+    }
+
+    auto shared_bytes = std::make_shared<std::vector<byte>>(std::move(encoded_png));
+    Impl* impl = impl_.get();
+    impl->jobs.submit_async([impl, asset_id, shared_bytes = std::move(shared_bytes)](u32) {
+        std::shared_ptr<const DecodedImage> decoded_img;
+        auto decoded = decode_png(ByteSpan{shared_bytes->data(), shared_bytes->size()});
+        if (decoded && decoded->custom) {
+            decoded_img = std::static_pointer_cast<const DecodedImage>(decoded->custom);
+        }
+
+        {
+            std::scoped_lock lock(impl->mtx);
+            impl->in_flight.erase(asset_id);
+            if (decoded_img) {
+                const usize cost = decoded_img->rgba8.size() + sizeof(DecodedImage);
+                (void)impl->cache.put(asset_id, std::move(decoded_img), cost);
+                impl->completed_decodes.fetch_add(1u, std::memory_order_relaxed);
+            }
+            --impl->active_jobs;
+            impl->cv.notify_all();
+        }
+    });
+    return true;
+}
+
+std::shared_ptr<const DecodedImage> AsyncTextureDecoder::try_get(StrId asset_id) {
+    std::scoped_lock lock(impl_->mtx);
+    auto* found = impl_->cache.find(asset_id);
+    return found != nullptr ? *found : nullptr;
+}
+
+std::shared_ptr<const DecodedImage> AsyncTextureDecoder::wait_for(StrId asset_id) {
+    std::unique_lock lock(impl_->mtx);
+    impl_->cv.wait(lock, [this, asset_id] { return !impl_->in_flight.contains(asset_id); });
+    auto* found = impl_->cache.find(asset_id);
+    return found != nullptr ? *found : nullptr;
+}
+
+bool AsyncTextureDecoder::invalidate(StrId asset_id) {
+    std::scoped_lock lock(impl_->mtx);
+    return impl_->cache.erase(asset_id);
+}
+
+void AsyncTextureDecoder::clear() {
+    wait_all();
+    std::scoped_lock lock(impl_->mtx);
+    impl_->cache.clear();
+}
+
+void AsyncTextureDecoder::wait_all() {
+    if (!impl_) return;
+    std::unique_lock lock(impl_->mtx);
+    impl_->cv.wait(lock, [this] { return impl_->active_jobs == 0u; });
+}
+
+AsyncTextureCacheStats AsyncTextureDecoder::stats() const {
+    std::scoped_lock lock(impl_->mtx);
+    const LruCacheStats s = impl_->cache.stats();
+    return AsyncTextureCacheStats{s.entries,
+                                  s.bytes_used,
+                                  s.max_bytes,
+                                  s.hits,
+                                  s.misses,
+                                  s.evictions,
+                                  impl_->completed_decodes.load(std::memory_order_relaxed)};
 }
 
 } // namespace engine::core

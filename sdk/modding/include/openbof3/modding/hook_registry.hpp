@@ -130,7 +130,7 @@ public:
     }
 
     template <class Ctx> [[nodiscard]] Expected<DispatchReport, Str> dispatch(StrView hook_name, Ctx& ctx) {
-        const auto it = channels_.find(Str(hook_name));
+        const auto it = channels_.find(hook_name);
         if (it == channels_.end()) {
             return DispatchReport{};
         }
@@ -277,22 +277,32 @@ private:
         }
     };
 
+    struct TransparentStrHash {
+        using is_transparent = void;
+        using is_avalanching = void;
+        [[nodiscard]] u64 operator()(StrView sv) const noexcept { return ankerl::unordered_dense::hash<StrView>{}(sv); }
+    };
+    struct TransparentStrEqual {
+        using is_transparent = void;
+        [[nodiscard]] bool operator()(StrView a, StrView b) const noexcept { return a == b; }
+    };
+
     template <class Ctx> Expected<TypedChannel<Ctx>*, Str> get_or_create_channel(StrView hook_name) {
-        const Str key(hook_name);
-        const auto it = channels_.find(key);
+        const auto it = channels_.find(hook_name);
         if (it == channels_.end()) {
             auto ch = std::make_unique<TypedChannel<Ctx>>();
             auto* raw = ch.get();
-            channels_.emplace(key, std::move(ch));
+            channels_.emplace(Str(hook_name), std::move(ch));
             return raw;
         }
         if (it->second->type() != std::type_index(typeid(Ctx))) {
-            return std::unexpected(Str{"hook '"} + key + "' already registered with a different context type");
+            return std::unexpected(Str{"hook '"} + Str(hook_name) +
+                                   "' already registered with a different context type");
         }
         return static_cast<TypedChannel<Ctx>*>(it->second.get());
     }
 
-    ankerl::unordered_dense::map<Str, std::unique_ptr<IChannel>> channels_;
+    ankerl::unordered_dense::map<Str, std::unique_ptr<IChannel>, TransparentStrHash, TransparentStrEqual> channels_;
     ErrorSink error_sink_;
     u64 next_seq_ = 0;
     u32 fault_limit_ = 0;

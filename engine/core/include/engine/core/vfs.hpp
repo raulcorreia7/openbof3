@@ -41,10 +41,22 @@ enum class ZstdError : u8 {
 
 // OS-agnostic file watcher interface (implemented by host/client providers without leaking OS headers into
 // engine::core).
+enum class WatchAssetKind : u8 {
+    Other = 0,
+    Script,
+    Texture,
+    Locale,
+    Data,
+};
+
 struct FileChangeEvent {
     Str path;
     u64 timestamp_ns = 0;
+    WatchAssetKind kind = WatchAssetKind::Other;
+    bool removed = false;
 };
+
+[[nodiscard]] WatchAssetKind classify_watched_path(StrView path) noexcept;
 
 class IFileWatcher {
 public:
@@ -53,6 +65,9 @@ public:
     [[nodiscard]] virtual std::vector<FileChangeEvent> poll_changes() = 0;
     virtual void stop() = 0;
 };
+
+// Portable recursive directory polling watcher for live hot-reload of scripts, textures, and locales.
+[[nodiscard]] std::unique_ptr<IFileWatcher> make_polling_file_watcher(u64 debounce_ms = 50u);
 
 // Executes all foundation::io::vfs byte_source reads strictly on JobSystem worker threads.
 class AsyncVfs {

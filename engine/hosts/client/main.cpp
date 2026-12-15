@@ -4,7 +4,9 @@
 #include <engine/core/crash_report.hpp>
 #include <engine/core/dynlib.hpp>
 #include <engine/core/log.hpp>
+#include <engine/core/perf_config.hpp>
 #include <engine/core/profile.hpp>
+#include <engine/core/vfs.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -41,6 +43,9 @@ struct Options {
     bool verbose = false;
     bool quiet = false;
     bool offscreen = false;
+    bool fluid = false;
+    bool vanilla = false;
+    u32 present_hz = 60u;
     bool help = false;
     bool help_all = false;
     bool version = false;
@@ -100,8 +105,23 @@ Options parse_options(int argc, char** argv) {
             opts.offscreen = true;
             continue;
         }
+        if (arg == "--fluid") {
+            opts.fluid = true;
+            if (opts.present_hz == 60u) opts.present_hz = 120u;
+            continue;
+        }
+        if (arg == "--vanilla" || arg == "--deterministic") {
+            opts.vanilla = true;
+            opts.fluid = false;
+            continue;
+        }
         if (++i == argc) throw std::invalid_argument("missing value for " + Str(arg));
-        if (arg == "--disc" || arg == "--source") {
+        if (arg == "--present-hz") {
+            const long hz = std::strtol(argv[i], nullptr, 10);
+            if (hz < 30 || hz > 1000) throw std::invalid_argument("expected --present-hz in [30, 1000]");
+            opts.present_hz = static_cast<u32>(hz);
+            opts.fluid = opts.present_hz > 60u;
+        } else if (arg == "--disc" || arg == "--source") {
             opts.disc = argv[i];
         } else if (arg == "--config") {
             opts.config = argv[i];
@@ -206,6 +226,16 @@ public:
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
         bridge.mod_path = options.mod;
+        engine::core::RuntimePerfConfig perf_cfg = options.fluid
+                                                       ? engine::core::RuntimePerfConfig::fluid(options.present_hz)
+                                                       : engine::core::RuntimePerfConfig{};
+        perf_cfg.deterministic_mode = options.offscreen;
+        perf_cfg.vanilla_mode = options.vanilla;
+        bridge.perf = perf_cfg.effective();
+        if (bridge.perf.mod_live_reload && !options.mod.empty()) {
+            mod_watcher = engine::vfs::make_polling_file_watcher(100u);
+            if (!mod_watcher->watch_directory(options.mod)) mod_watcher.reset();
+        }
         if (options.core.empty()) open_game();
         if (!window.initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false, options.fullscreen}))
             throw std::runtime_error("window creation failed");
@@ -310,6 +340,15 @@ public:
             period = std::chrono::nanoseconds{std::llround(1e9 / rate)};
         }
         FrameSchedule schedule(Clock::now(), period);
+        const auto effective_perf = bridge.perf.effective();
+        const bool decoupled_present =
+            !options.offscreen && !retro && effective_perf.high_hz_interpolation && effective_perf.present_hz > 60u;
+        const auto present_period =
+            decoupled_present
+                ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(effective_perf.present_hz))}
+                : period;
+        FixedTimestepClock fixed_clock(FrameSchedule::seconds, FrameSchedule::catch_up_limit);
+        auto last_present = Clock::now();
         Str line;
         while (!bridge.request_quit && !window.should_close()) {
             window.poll_events();
@@ -319,14 +358,42 @@ public:
                 print_frame();
                 continue;
             }
+            late_input.publish(window.input_mask(), window.pressed_mask());
+            if (mod_watcher && effective_perf.mod_live_reload) {
+                if (!mod_watcher->poll_changes().empty()) {
+                    late_input.publish(window.input_mask(), window.pressed_mask() | InputKeyReload);
+                }
+            }
             const auto size = window.framebuffer_size();
             if (size.x && size.y) {
                 bridge.width = size.x;
                 bridge.height = size.y;
+                if (decoupled_present) {
+                    const auto now = Clock::now();
+                    const f64 elapsed = std::chrono::duration<f64>(now - last_present).count();
+                    last_present = now;
+                    const auto res = fixed_clock.advance(elapsed);
+                    bridge.present_alpha = res.alpha;
+                    if (res.sim_ticks > 0u) {
+                        const auto latched = late_input.latch(effective_perf.late_latch_input,
+                                                              {window.input_mask(), window.pressed_mask()});
+                        step({latched, res.sim_ticks, {}});
+                    } else if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
+                        throw std::runtime_error("GPU draw failed");
+                    }
+                    std::this_thread::sleep_until(now + present_period);
+                    continue;
+                }
                 const auto ticks = schedule.advance(Clock::now());
-                if (ticks) step({{window.input_mask(), window.pressed_mask()}, ticks, {}});
+                if (ticks) {
+                    const auto latched =
+                        late_input.latch(effective_perf.late_latch_input, {window.input_mask(), window.pressed_mask()});
+                    step({latched, ticks, {}});
+                }
             } else {
                 schedule = FrameSchedule(Clock::now() + period, period);
+                fixed_clock.reset();
+                last_present = Clock::now();
             }
             std::this_thread::sleep_until(schedule.deadline());
         }
@@ -344,6 +411,8 @@ private:
     SdlWindowPlatform window;
     Renderer renderer;
     Opt<Retro> retro;
+    LateLatchInput late_input;
+    std::unique_ptr<engine::vfs::IFileWatcher> mod_watcher;
     u64 shares = 0;
 };
 } // namespace
@@ -380,6 +449,9 @@ int main(int argc, char** argv) try {
                       << "  --game FILE           Override game module shared library\n"
                       << "  --adapter FILE        Override content adapter shared library\n"
                       << "  --core FILE           Play disc through an external software core\n"
+                      << "  --fluid               Enable high-Hz interpolation, late-latch input, and live mod reload\n"
+                      << "  --present-hz N        Target presentation refresh rate in fluid mode (30..1000)\n"
+                      << "  --vanilla             Force strict vanilla/deterministic mode (all fluidity toggles off)\n"
                       << "  --offscreen           Read frame commands from standard input\n";
         }
         return 0;

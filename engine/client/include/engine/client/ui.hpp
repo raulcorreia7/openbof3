@@ -4,6 +4,7 @@
 // 13-language HarfBuzz + FreeType2 complex shaping + MSDF/SDF glyph metrics + bitmap PNG font support,
 // SDL_Gamepad input seam, and DebugHudRegistry.
 
+#include <engine/core/arena.hpp>
 #include <engine/core/menu_edit.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -166,5 +167,52 @@ using UiEditMode = engine::core::MenuEditMode;
 using UiOptionRow = engine::core::MenuOptionRow;
 using UiCommitEvent = engine::core::MenuCommitEvent;
 using UiSelectToEditController = engine::core::SelectToEditController;
+
+// --- Zero-Heap Per-Frame Arena UI Draw List ---
+
+struct UiDrawQuad {
+    UiRect rect{};
+    Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
+    u32 layer = 0u;
+    u32 texture_slot = 0u;
+};
+
+class ArenaUiDrawList {
+public:
+    explicit ArenaUiDrawList(engine::core::VirtualArena& arena, usize max_quads = 4096u) noexcept
+        : arena_(&arena), max_quads_(max_quads) {}
+
+    void reset() noexcept {
+        data_ = nullptr;
+        count_ = 0u;
+        capacity_ = 0u;
+    }
+
+    bool push_quad(const UiDrawQuad& quad) noexcept {
+        if (count_ >= max_quads_) return false;
+        if (count_ == capacity_) {
+            const usize next_cap =
+                capacity_ == 0u ? std::min<usize>(256u, max_quads_) : std::min<usize>(capacity_ * 2u, max_quads_);
+            UiDrawQuad* next_buf = arena_->alloc<UiDrawQuad>(next_cap);
+            if (next_buf == nullptr) return false;
+            if (count_ > 0u) std::memcpy(next_buf, data_, count_ * sizeof(UiDrawQuad));
+            data_ = next_buf;
+            capacity_ = next_cap;
+        }
+        data_[count_++] = quad;
+        return true;
+    }
+
+    [[nodiscard]] Span<const UiDrawQuad> quads() const noexcept { return Span<const UiDrawQuad>{data_, count_}; }
+    [[nodiscard]] usize count() const noexcept { return count_; }
+    [[nodiscard]] bool empty() const noexcept { return count_ == 0u; }
+
+private:
+    engine::core::VirtualArena* arena_ = nullptr;
+    UiDrawQuad* data_ = nullptr;
+    usize count_ = 0u;
+    usize capacity_ = 0u;
+    usize max_quads_ = 4096u;
+};
 
 } // namespace engine::client

@@ -5,7 +5,9 @@
 
 #include <engine/core/types.hpp>
 #include <engine/sim/components.hpp>
+#include <engine/sim/host_bridge.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <entt/entity/registry.hpp>
 #include <utility>
@@ -62,5 +64,54 @@ void capture_prev_transforms(entt::registry& registry);
 void present_interpolated(entt::registry& registry, f64 alpha,
                           std::vector<std::pair<entt::entity, InterpolatedTransform>>& out,
                           bool clear_teleported = true);
+
+// Camera pose for decoupled high-Hz presentation interpolation.
+struct CameraState {
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    f32 yaw_rad = 0.0f;
+    f32 pitch_rad = 0.0f;
+    f32 distance = 1.0f;
+};
+
+// Shortest-arc angular + linear camera interpolation; snaps immediately when teleported.
+[[nodiscard]] CameraState interpolate_camera(const CameraState& prev, const CameraState& curr, bool teleported,
+                                             f32 alpha) noexcept;
+
+// Decoupled fixed-timestep simulation accumulator with normalized presentation alpha in [0, 1].
+struct StepResult {
+    u32 sim_ticks = 0u;
+    f64 alpha = 0.0;
+};
+
+class FixedTimestepClock {
+public:
+    explicit FixedTimestepClock(f64 sim_dt_seconds = FrameSchedule::seconds,
+                                u32 max_catchup = FrameSchedule::catch_up_limit) noexcept
+        : sim_dt_(sim_dt_seconds > 0.0 ? sim_dt_seconds : FrameSchedule::seconds),
+          max_catchup_(max_catchup > 0u ? max_catchup : 1u) {}
+
+    [[nodiscard]] StepResult advance(f64 elapsed_seconds) noexcept;
+    void reset() noexcept { accumulator_ = 0.0; }
+    [[nodiscard]] f64 sim_dt() const noexcept { return sim_dt_; }
+    [[nodiscard]] f64 alpha() const noexcept { return accumulator_ / sim_dt_; }
+
+private:
+    f64 sim_dt_;
+    u32 max_catchup_;
+    f64 accumulator_ = 0.0;
+};
+
+// Lock-free late-latch input buffer: captures freshest platform input right before tick/present
+// when enabled; cleanly bypassed in deterministic/vanilla modes.
+class LateLatchInput {
+public:
+    void publish(u32 held_mask, u32 pressed_mask) noexcept;
+    [[nodiscard]] sim::InputSnapshot latch(bool enabled, sim::InputSnapshot deterministic_fallback) noexcept;
+    void clear() noexcept;
+
+private:
+    std::atomic<u32> held_{0u};
+    std::atomic<u32> pressed_accum_{0u};
+};
 
 } // namespace engine::client

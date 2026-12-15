@@ -10,10 +10,12 @@
 #include <content/retail/xa.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cctype>
 #include <cstring>
 #include <fstream>
 #include <future>
+#include <mutex>
 #include <sstream>
 #include <utility>
 
@@ -109,6 +111,18 @@ void spu_synth_render(void* userdata, float* out_interleaved, uint32_t frames, u
 
 } // namespace
 
+struct DiscCueReader::CacheImpl {
+    mutable std::mutex mtx;
+    ankerl::unordered_dense::map<Str, usize> path_index;
+    engine::core::BoundedLruCache<Str, std::shared_ptr<const std::vector<byte>>> file_lru{128u,
+                                                                                          usize{16} * 1024 * 1024};
+};
+
+DiscCueReader::DiscCueReader() : cache_(std::make_unique<CacheImpl>()) {}
+DiscCueReader::~DiscCueReader() = default;
+DiscCueReader::DiscCueReader(DiscCueReader&&) noexcept = default;
+DiscCueReader& DiscCueReader::operator=(DiscCueReader&&) noexcept = default;
+
 Expected<void, Str> DiscCueReader::open(StrView cue_path) {
     const std::filesystem::path cue(cue_path);
     std::ifstream cue_in(cue);
@@ -154,6 +168,16 @@ Expected<void, Str> DiscCueReader::open(StrView cue_path) {
 
     bin_path_ = bin;
     entries_ = std::move(found);
+    if (!cache_) cache_ = std::make_unique<CacheImpl>();
+    {
+        std::scoped_lock lock(cache_->mtx);
+        cache_->path_index.clear();
+        cache_->path_index.reserve(entries_.size());
+        for (usize i = 0; i < entries_.size(); ++i) {
+            cache_->path_index.emplace(entries_[i].path, i);
+        }
+        cache_->file_lru.clear();
+    }
     return {};
 }
 
@@ -171,6 +195,13 @@ std::vector<DiscFileEntry> DiscCueReader::list_files(StrView suffix_filter) cons
 
 Opt<DiscFileEntry> DiscCueReader::find_file(StrView normalized_path) const {
     const Str key = to_lower(normalized_path);
+    if (cache_) {
+        std::scoped_lock lock(cache_->mtx);
+        if (const auto it = cache_->path_index.find(key); it != cache_->path_index.end()) {
+            return entries_[it->second];
+        }
+        return std::nullopt;
+    }
     for (const auto& e : entries_) {
         if (e.path == key) return e;
     }
@@ -179,7 +210,15 @@ Opt<DiscFileEntry> DiscCueReader::find_file(StrView normalized_path) const {
 
 Expected<std::vector<byte>, Str> DiscCueReader::read_file(StrView normalized_path) const {
     if (!is_open()) return std::unexpected(Str("disc reader is not open"));
-    const auto entry = find_file(normalized_path);
+    const Str key = to_lower(normalized_path);
+    if (cache_) {
+        std::scoped_lock lock(cache_->mtx);
+        if (auto* hit = cache_->file_lru.find(key); hit != nullptr && *hit != nullptr) {
+            return **hit;
+        }
+    }
+
+    const auto entry = find_file(key);
     if (!entry) return std::unexpected(Str("disc file not found: ") + Str(normalized_path));
 
     std::ifstream in(bin_path_, std::ios::binary);
@@ -200,6 +239,13 @@ Expected<std::vector<byte>, Str> DiscCueReader::read_file(StrView normalized_pat
         remaining -= chunk;
         ++sector;
     }
+
+    if (cache_) {
+        auto shared = std::make_shared<const std::vector<byte>>(data);
+        const usize cost = shared->size();
+        std::scoped_lock lock(cache_->mtx);
+        (void)cache_->file_lru.put(key, std::move(shared), cost);
+    }
     return data;
 }
 
@@ -208,6 +254,38 @@ void DiscCueReader::read_file_async(StrView normalized_path, engine::core::JobSy
     Str path_copy(normalized_path);
     jobs.submit_async(
         [this, path_copy = std::move(path_copy), cb = std::move(on_done)](u32) { cb(read_file(path_copy)); });
+}
+
+void DiscCueReader::prefetch_files(Span<const StrView> normalized_paths, engine::core::JobSystem& jobs,
+                                   bool enabled) const {
+    if (!enabled || !is_open() || normalized_paths.empty()) return;
+    for (const StrView p : normalized_paths) {
+        if (p.empty()) continue;
+        Str key = to_lower(p);
+        if (cache_) {
+            std::scoped_lock lock(cache_->mtx);
+            if (cache_->file_lru.contains(key)) continue;
+        }
+        jobs.submit_async([this, key = std::move(key)](u32) { (void)read_file(key); });
+    }
+}
+
+void DiscCueReader::set_cache_budget(usize max_entries, usize max_bytes) const {
+    if (!cache_) return;
+    std::scoped_lock lock(cache_->mtx);
+    cache_->file_lru.set_budget(max_entries, max_bytes);
+}
+
+engine::core::LruCacheStats DiscCueReader::cache_stats() const {
+    if (!cache_) return {};
+    std::scoped_lock lock(cache_->mtx);
+    return cache_->file_lru.stats();
+}
+
+void DiscCueReader::clear_cache() const {
+    if (!cache_) return;
+    std::scoped_lock lock(cache_->mtx);
+    cache_->file_lru.clear();
 }
 
 void register_retail_format_adapters(engine::core::FormatAdapterRegistry& registry) {
