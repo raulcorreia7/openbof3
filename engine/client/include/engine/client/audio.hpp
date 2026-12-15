@@ -110,6 +110,8 @@ public:
     [[nodiscard]] bool set_listener(Vec3 position, Vec3 right_axis) noexcept;
     [[nodiscard]] bool attach_synth_node(const AudioSynthNode& node) noexcept;
     [[nodiscard]] bool detach_synth_node() noexcept;
+    // Lock-free atomic master/SFX bus gains and mono downmix toggle (safe to call from game thread).
+    void set_bus_mix(f32 master_gain, f32 sfx_gain, bool mono) noexcept;
 
     // Real-time audio callback: ZERO heap allocations, ZERO mutexes, ZERO syscalls.
     void render_audio_frames(f32* out_interleaved, u32 frames, u32 channels) noexcept;
@@ -158,6 +160,9 @@ private:
     std::atomic<u64> xrun_count_{0};
     std::atomic<u64> rendered_frames_{0};
     std::atomic<u64> audible_frames_{0};
+    std::atomic<f32> master_gain_{1.0f};
+    std::atomic<f32> sfx_gain_{1.0f};
+    std::atomic<bool> mono_{false};
     void* sdl_stream_ = nullptr;
     bool sdl_audio_inited_ = false;
     std::vector<Voice> voices_;

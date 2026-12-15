@@ -324,18 +324,18 @@ bool apply_log_filter(StrView spec) noexcept {
             if (eq == StrView::npos) {
                 const auto lvl = parse_log_level(token);
                 if (!lvl) return false;
-                next_global = *lvl;
+                next_global = lvl;
             } else {
                 const StrView lhs = trim_ascii(token.substr(0, eq));
                 const StrView rhs = trim_ascii(token.substr(eq + 1));
                 const auto lvl = parse_log_level(rhs);
                 if (!lvl) return false;
                 if (lhs == "*" || ascii_iequals(lhs, "all") || ascii_iequals(lhs, "default")) {
-                    next_global = *lvl;
+                    next_global = lvl;
                 } else {
                     const auto ch = parse_log_channel(lhs);
                     if (!ch) return false;
-                    next_channels[static_cast<usize>(*ch)] = *lvl;
+                    next_channels[static_cast<usize>(*ch)] = lvl;
                 }
             }
         }

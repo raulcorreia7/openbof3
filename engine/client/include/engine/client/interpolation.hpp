@@ -109,13 +109,15 @@ private:
 // when enabled; cleanly bypassed in deterministic/vanilla modes.
 class LateLatchInput {
 public:
-    void publish(u32 held_mask, u32 pressed_mask) noexcept;
+    void publish(u32 held_mask, u32 pressed_mask, f32 move_x = 0.0f, f32 move_y = 0.0f) noexcept;
     [[nodiscard]] sim::InputSnapshot latch(bool enabled, sim::InputSnapshot deterministic_fallback) noexcept;
     void clear() noexcept;
 
 private:
     std::atomic<u32> held_{0u};
     std::atomic<u32> pressed_accum_{0u};
+    std::atomic<f32> move_x_{0.0f};
+    std::atomic<f32> move_y_{0.0f};
 };
 
 } // namespace engine::client

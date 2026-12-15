@@ -363,12 +363,17 @@ void Activities::refresh(Session& game) {
         break;
     case Activity::Inn:
         row(Command::Rest, std::format("Stay the night    {} Z", inn_price(game, service_)));
+        row(Command::SaveDiary, "Save diary");
+        row(Command::OpenParty, "Party swap");
         break;
     case Activity::Camp:
         row(Command::Rest, "Rest by the fire");
         for (const auto actor : game.roster.active) {
             row(Command::Talk, "Talk to " + member_name(game, actor), entt::to_integral(actor));
         }
+        row(Command::SaveDiary, "Save diary");
+        row(Command::OpenParty, "Party swap");
+        row(Command::OpenSkills, "Skill notes");
         break;
     case Activity::FairyVillage:
     case Activity::Minigame:
@@ -678,6 +683,7 @@ void Activities::apply(Session& game, const Entry& entry, usize value) {
             return;
         } else {
             ++game.dispatch.inn_rests;
+            inn_rested_ = true;
         }
         message_ = "Everyone is rested. HP and AP restored.";
         break;
@@ -716,6 +722,15 @@ void Activities::apply(Session& game, const Entry& entry, usize value) {
         break;
     case Command::Swap:
         (void)party_swap_members(roster, 0, id);
+        break;
+    case Command::SaveDiary:
+        pending_action_ = ActivityAction::SaveDiary;
+        break;
+    case Command::OpenParty:
+        pending_action_ = ActivityAction::OpenParty;
+        break;
+    case Command::OpenSkills:
+        pending_action_ = ActivityAction::OpenSkills;
         break;
     default:
         use_item(game, entry);

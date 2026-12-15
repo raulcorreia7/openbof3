@@ -83,7 +83,7 @@ StepResult FixedTimestepClock::advance(f64 elapsed_seconds) noexcept {
     }
     accumulator_ += elapsed_seconds;
     const f64 max_accum = sim_dt_ * static_cast<f64>(max_catchup_);
-    if (accumulator_ > max_accum) accumulator_ = max_accum;
+    accumulator_ = std::min(accumulator_, max_accum);
 
     u32 ticks = 0u;
     while (accumulator_ >= sim_dt_ && ticks < max_catchup_) {
@@ -93,8 +93,10 @@ StepResult FixedTimestepClock::advance(f64 elapsed_seconds) noexcept {
     return StepResult{ticks, std::clamp(accumulator_ / sim_dt_, 0.0, 1.0)};
 }
 
-void LateLatchInput::publish(u32 held_mask, u32 pressed_mask) noexcept {
+void LateLatchInput::publish(u32 held_mask, u32 pressed_mask, f32 move_x, f32 move_y) noexcept {
     held_.store(held_mask, std::memory_order_release);
+    move_x_.store(move_x, std::memory_order_release);
+    move_y_.store(move_y, std::memory_order_release);
     if (pressed_mask != 0u) {
         pressed_accum_.fetch_or(pressed_mask, std::memory_order_acq_rel);
     }
@@ -105,12 +107,16 @@ sim::InputSnapshot LateLatchInput::latch(bool enabled, sim::InputSnapshot determ
     sim::InputSnapshot snap{};
     snap.held_mask = held_.load(std::memory_order_acquire);
     snap.pressed_mask = pressed_accum_.exchange(0u, std::memory_order_acq_rel);
+    snap.move_x = move_x_.load(std::memory_order_acquire);
+    snap.move_y = move_y_.load(std::memory_order_acquire);
     return snap;
 }
 
 void LateLatchInput::clear() noexcept {
     held_.store(0u, std::memory_order_release);
     pressed_accum_.store(0u, std::memory_order_release);
+    move_x_.store(0.0f, std::memory_order_release);
+    move_y_.store(0.0f, std::memory_order_release);
 }
 
 } // namespace engine::client

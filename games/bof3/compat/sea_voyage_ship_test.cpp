@@ -1,5 +1,7 @@
 #include <bof3/compat/sea_voyage_ship.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
@@ -78,13 +80,15 @@ bool check_sea_voyage_ship_triggers() {
     if (ship_cell(188, 0, 15, 59, 0) != SeaShipTrigger{7, 0, 0, 0, 0, 0, 0, 0.f, 0.f, true, true}) return false;
     if (ship_cell(188, 0, 15, 59, bit(42)) != SeaShipTrigger{}) return false;
 
-    for (float bad : {-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()}) {
-        if (sea_step(75, 1, 0, true, bad, 108.f, 0) != SeaShipTrigger{}) return false;
-        if (voyage_arrive(121, 0, bad, 10.f, 0) != SeaShipTrigger{}) return false;
-        if (ship_step(134, bad, 37.f, 0.f, 0) != SeaShipTrigger{}) return false;
-    }
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+        return sea_step(75, 1, 0, true, bad, 108.f, 0) == SeaShipTrigger{} &&
+               voyage_arrive(121, 0, bad, 10.f, 0) == SeaShipTrigger{} &&
+               ship_step(134, bad, 37.f, 0.f, 0) == SeaShipTrigger{};
+    });
 
 #ifdef COMPAT_NATIVE_SEA_VOYAGE_SHIP
+    if (!rejected_bad) return false;
     constexpr Probe sea_probes[] = {
         {75u, 1u, 4.f, 108.f, 0u},         {82u, 0u, 35.f, 61.f, 0u},           {82u, 0u, 69.5f, 35.f, bit(0x3d)},
         {120u, 0u, 5.5f, 18.f, 0u},        {120u, 5u, 43.5f, 116.f, bit(0x3b)}, {128u, 0u, 25.f, 17.5f, bit(0xb)},
@@ -138,6 +142,8 @@ bool check_sea_voyage_ship_triggers() {
         }
     }
     std::puts("Matched native SCENA10/SCENA11/SCENA12 step, arrive and cell triggers across all boundaries");
-#endif
     return true;
+#else
+    return rejected_bad;
+#endif
 }

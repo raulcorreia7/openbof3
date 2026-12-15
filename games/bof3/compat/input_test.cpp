@@ -34,9 +34,9 @@ int run_input_tests() {
         std::uint16_t prev_held = 0u;
         const auto check_tick = [&](std::uint16_t held, std::uint16_t filter_mask, std::uint16_t expected_out,
                                     int tick_id) -> bool {
-            const std::uint16_t pressed = static_cast<std::uint16_t>(held & static_cast<std::uint16_t>(~prev_held));
+            const auto pressed = static_cast<std::uint16_t>(held & static_cast<std::uint16_t>(~prev_held));
             prev_held = held;
-            const std::uint16_t masked = static_cast<std::uint16_t>(pressed & filter_mask);
+            const auto masked = static_cast<std::uint16_t>(pressed & filter_mask);
             const std::uint16_t got = oracle.step(held, masked);
             if (got != expected_out) {
                 std::cerr << "InputRepeatOracle mismatch at tick " << tick_id << ": got=" << got
@@ -79,15 +79,15 @@ int run_input_tests() {
 
         // Chord press (Left + L1) with directional+shoulder filter: repeats both until disjoint release.
         for (int t = 0; t < 15; ++t) {
-            const std::uint16_t chord = static_cast<std::uint16_t>(kPadLleft | kPadL1);
-            const std::uint16_t mask = static_cast<std::uint16_t>(kPadDirectional | kPadL1);
+            const auto chord = static_cast<std::uint16_t>(kPadLleft | kPadL1);
+            const auto mask = static_cast<std::uint16_t>(kPadDirectional | kPadL1);
             const bool should_fire = (t == 0) || (t == 12);
             if (!check_tick(chord, mask, should_fire ? chord : 0u, 300 + t)) return 1;
         }
         // Drop L1 while still holding Left: repeat_buttons still overlaps held, so next repeat at +15 fires Left only!
         if (!check_tick(kPadLleft, static_cast<std::uint16_t>(kPadDirectional | kPadL1), kPadLleft, 315)) return 1;
         // Mid-hold press of Up resets delay to 12 and immediately returns held chord (Left|Up).
-        const std::uint16_t chord2 = static_cast<std::uint16_t>(kPadLleft | kPadLup);
+        const auto chord2 = static_cast<std::uint16_t>(kPadLleft | kPadLup);
         if (!check_tick(chord2, kPadDirectional, chord2, 316)) return 1;
         for (int t = 1; t < 12; ++t) {
             if (!check_tick(chord2, kPadDirectional, 0u, 316 + t)) return 1;
@@ -119,9 +119,9 @@ int run_input_tests() {
             const auto& pat =
                 ((rng & 7u) == 0u) ? patterns[(rng >> 8u) % patterns.size()] : patterns[(rng >> 16u) & 3u];
             const std::uint16_t held = ((step % 19) < 16) ? pat.held : 0u;
-            const std::uint16_t pressed = static_cast<std::uint16_t>(held & static_cast<std::uint16_t>(~prev));
+            const auto pressed = static_cast<std::uint16_t>(held & static_cast<std::uint16_t>(~prev));
             prev = held;
-            const std::uint16_t masked = static_cast<std::uint16_t>(pressed & pat.mask);
+            const auto masked = static_cast<std::uint16_t>(pressed & pat.mask);
             const std::uint16_t got = oracle.step(held, masked);
 #ifdef COMPAT_NATIVE_INPUT
             std::uint16_t nd = 0u;

@@ -1,19 +1,40 @@
 --!strict
--- OpenBOF SDK Luau 0.750 type definitions (baseline; also emitted dynamically via LuauHost::emit_dts)
+-- OpenBOF SDK Luau 0.750 strict ambient type definitions for luau-lsp and mods.
+-- Keep in sync with engine/sim/src/luau_dts_emitter.cpp and engine/sim/src/luau_ecs_bridge.cpp.
 
 export type Entity = number
 export type StrId = number
 export type SimPhase = "PreSim" | "Input" | "Sim" | "Rules" | "Physics" | "PostSim" | "RenderPrep"
 export type RuleStage = "before" | "resolve" | "after"
+export type RampDirection = "none" | "north" | "south" | "east" | "west"
 
-export type Prototype = {
-    type: string,
-    id: string,
-    [string]: any,
+export type Quat = {
+    w: number,
+    x: number,
+    y: number,
+    z: number,
 }
 
-export type CustomAreaPrototype = Prototype & {
+export type PrototypeValue = number | string | boolean
+export type ComponentValue = number | string | boolean | vector | buffer
+export type FieldSchemaMap = { [string]: string }
+export type ComponentValues = { [string]: ComponentValue }
+export type PrototypePatch = { [string]: PrototypeValue }
+export type EntityList = { Entity }
+export type StringList = { string }
+
+export type Prototype = {
+    read type: string,
+    read id: string,
+}
+
+export type PrototypeList = {
+    read [number]: Prototype,
+}
+
+export type CustomAreaPrototype = {
     type: "custom_area",
+    id: string,
     name: string?,
     atlas_source: string?,
     width: number,
@@ -27,10 +48,15 @@ export type CustomAreaPrototype = Prototype & {
     unlock_sandbox_kit: boolean?,
     bgm_area: string?,
     bgm_track: number?,
+    floor_tile_x: number?,
+    floor_tile_y: number?,
+    floor_alt_tile_x: number?,
+    floor_alt_tile_y: number?,
 }
 
-export type CustomAreaRegionPrototype = Prototype & {
+export type CustomAreaRegionPrototype = {
     type: "custom_area_region",
+    id: string,
     area: string,
     order: number?,
     x: number,
@@ -39,19 +65,25 @@ export type CustomAreaRegionPrototype = Prototype & {
     h: number?,
     cell_code: number?,
     height: number?,
-    ramp_dir: ("none" | "north" | "south" | "east" | "west")?,
+    ramp_dir: RampDirection?,
     height_start: number?,
     height_end: number?,
+    tile_x: number?,
+    tile_y: number?,
 }
 
-export type CustomAreaEntityPrototype = Prototype & {
+export type CustomAreaEntityPrototype = {
     type: "custom_area_entity",
+    id: string,
     area: string,
     kind: string,
     x: number,
     y: number,
     label: string?,
     dialogue: string?,
+    value: number?,
+    pace: boolean?,
+    target_kind: string?,
     sprite_area: string?,
     sprite_kind: string?,
     character_sprite: number?,
@@ -65,8 +97,9 @@ export type CustomAreaEntityPrototype = Prototype & {
     control_payload: number?,
 }
 
-export type CustomAreaTriggerPrototype = Prototype & {
+export type CustomAreaTriggerPrototype = {
     type: "custom_area_trigger",
+    id: string,
     area: string,
     x: number,
     y: number,
@@ -81,42 +114,50 @@ export type CustomAreaTriggerPrototype = Prototype & {
     warp_y: number?,
 }
 
+export type EventHandler = (payload: number) -> ()
+export type RuleCallback = (value: number, cancelled: boolean) -> (number, boolean)
+export type SystemCallback = (dt: number) -> ()
+export type BoolChangeHandler = (value: boolean) -> ()
+export type NumberChangeHandler = (value: number) -> ()
+export type ActionPressHandler = () -> string?
+export type VisibilityValue = number | boolean
+
 export type EcsApi = {
     create: () -> Entity,
     destroy: (entity: Entity) -> (),
     valid: (entity: Entity) -> boolean,
     set_transform: (entity: Entity, pos: vector) -> (),
     get_transform: (entity: Entity) -> vector?,
-    define_component: (name: string, fields: { [string]: string }) -> boolean,
-    set_component: (entity: Entity, name: string, values: { [string]: any }) -> boolean,
-    get_component: (entity: Entity, name: string) -> { [string]: any }?,
+    define_component: (name: string, fields: FieldSchemaMap) -> boolean,
+    set_component: (entity: Entity, name: string, values: ComponentValues) -> boolean,
+    get_component: (entity: Entity, name: string) -> ComponentValues?,
     set_relation: (src: Entity, rel: string, tgt: Entity, slot: string?) -> (),
     get_relation: (src: Entity, rel: string, slot: string?) -> Entity?,
     add_multi_relation: (src: Entity, rel: string, tgt: Entity) -> (),
-    query_relations: (src: Entity, rel: string) -> { Entity },
+    query_relations: (src: Entity, rel: string) -> EntityList,
 }
 
 export type DataApi = {
-    extend: (prototypes: { Prototype }) -> (),
-    patch: (category: string, id: string, delta: { [string]: any }) -> boolean,
+    extend: (prototypes: PrototypeList) -> (),
+    patch: (category: string, id: string, delta: PrototypePatch) -> boolean,
     remove: (category: string, id: string) -> boolean,
     count: (category: string?) -> number,
 }
 
 export type EventsApi = {
-    subscribe: (name: string, fn: (payload: number) -> ()) -> (),
+    subscribe: (name: string, fn: EventHandler) -> (),
     emit: (name: string, payload: number?) -> (),
 }
 
 export type RulesApi = {
-    add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: (value: number, cancelled: boolean) -> (number, boolean)) -> (),
+    add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: RuleCallback) -> (),
 }
 
 export type SystemsApi = {
     disable: (name: string) -> boolean,
     enable: (name: string) -> boolean,
-    replace: (name: string, fn: (dt: number) -> ()) -> boolean,
-    register: (phase: SimPhase, name: string, fn: (dt: number) -> (), priority: number?) -> (),
+    replace: (name: string, fn: SystemCallback) -> boolean,
+    register: (phase: SimPhase, name: string, fn: SystemCallback, priority: number?) -> (),
 }
 
 export type SavesApi = {
@@ -124,12 +165,25 @@ export type SavesApi = {
     get: (key: string) -> string?,
 }
 
+export type LogApi = {
+    trace: (message: string) -> (),
+    debug: (message: string) -> (),
+    info: (message: string) -> (),
+    warn: (message: string) -> (),
+    error: (message: string) -> (),
+}
+
 export type MenuRow = {
     id: string,
     label: string,
     parent: string?,
     visible_when: string?,
-    equals: (number | boolean)?,
+    equals: VisibilityValue?,
+}
+
+export type ToggleRow = MenuRow & {
+    default: boolean?,
+    on_change: BoolChangeHandler?,
 }
 
 export type NumericRow = MenuRow & {
@@ -137,17 +191,34 @@ export type NumericRow = MenuRow & {
     max: number?,
     step: number?,
     default: number?,
-    on_change: ((number) -> ())?,
+    on_change: NumberChangeHandler?,
+}
+
+export type ChoiceRow = MenuRow & {
+    choices: StringList,
+    default: number?,
+    on_change: NumberChangeHandler?,
+}
+
+export type ActionRow = MenuRow & {
+    on_press: ActionPressHandler,
 }
 
 export type UiApi = {
-    toggle: (MenuRow & { default: boolean?, on_change: ((boolean) -> ())? }) -> (),
-    int: (NumericRow) -> (),
-    slider: (NumericRow) -> (),
-    choice: (MenuRow & { choices: {string}, default: number?, on_change: ((number) -> ())? }) -> (),
-    action: (MenuRow & { on_press: () -> string? }) -> (),
-    section: (MenuRow) -> (),
-    submenu: (MenuRow) -> (),
+    toggle: (row: ToggleRow) -> (),
+    int: (row: NumericRow) -> (),
+    slider: (row: NumericRow) -> (),
+    choice: (row: ChoiceRow) -> (),
+    action: (row: ActionRow) -> (),
+    section: (row: MenuRow) -> (),
+    submenu: (row: MenuRow) -> (),
 }
 
-return {}
+declare ecs: EcsApi
+declare data: DataApi
+declare events: EventsApi
+declare rules: RulesApi
+declare systems: SystemsApi
+declare saves: SavesApi
+declare ui: UiApi
+declare log: LogApi

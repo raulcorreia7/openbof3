@@ -55,6 +55,8 @@ public:
 
     void unload();
     void tick(f64 dt);
+    // Invokes interpolated render extraction (alpha in [0, 1]) for decoupled presentation.
+    void render_extract(f64 alpha);
 
     // Engine-side typed helpers for sending/receiving flat C POD boundary events with GameModuleApi modules.
     template <class PodT>

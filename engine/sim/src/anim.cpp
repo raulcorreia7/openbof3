@@ -4,6 +4,7 @@
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <utility>
 
 namespace engine::anim {
 
@@ -60,8 +61,8 @@ void sample_clip(const SkeletonDesc& skeleton, const AnimClip& clip, f32 time_se
             out_pose.local_transforms[track.joint_index] = track.values.back();
             continue;
         }
-        auto it = std::upper_bound(track.times.begin(), track.times.end(), t);
-        const usize i1 = static_cast<usize>(std::distance(track.times.begin(), it));
+        auto it = std::ranges::upper_bound(track.times, t);
+        const auto i1 = static_cast<usize>(std::distance(track.times.begin(), it));
         const usize i0 = i1 - 1u;
         const f32 span = track.times[i1] - track.times[i0];
         const f32 alpha = span > 1e-6f ? std::clamp((t - track.times[i0]) / span, 0.0f, 1.0f) : 0.0f;
@@ -85,7 +86,7 @@ void compute_model_matrices(const SkeletonDesc& skeleton, const PoseBuffer& loca
     for (usize i = 0; i < n; ++i) {
         const Mat4 local = trs_matrix(local_pose.local_transforms[i]);
         const i32 parent = skeleton.parent_indices[i];
-        if (parent >= 0 && static_cast<usize>(parent) < i) {
+        if (parent >= 0 && std::cmp_less(parent, i)) {
             out_model_matrices[i] = out_model_matrices[static_cast<usize>(parent)] * local;
         } else {
             out_model_matrices[i] = local;

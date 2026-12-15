@@ -55,7 +55,7 @@ A save replaces `SaveDiary.dat` in the profile. The [diary codec](../../games/bo
 
 ## Reproduce the evidence
 
-Set `BOF3_DISC` before testing. Disc playthrough tests skip without it, while `openbof_requires_disc` verifies that `openbof` refuses to boot without an explicit `[DISC]` or `--disc PATH`. Install FFmpeg to include the generated MPEG-1 codec fixture. The separate disc movie test uses the supplied STR data.
+Set `BOF3_DISC` before testing. Disc playthrough tests skip without it, while `openbof_requires_disc` verifies that `openbof` refuses to boot without an explicit `[DISC]` or `--disc PATH`. An optional CLI encoder with AV1 and Opus support enables generating a WebM (AV1+Opus) fixture. The separate disc movie test uses the supplied STR data.
 
 ```sh
 unset DISPLAY WAYLAND_DISPLAY

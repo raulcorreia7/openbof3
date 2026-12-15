@@ -9,7 +9,7 @@
 //   - Enemy AI + 35-boss catalog (boss001..boss055) + live Luau custom boss support
 //   - 124-spell bmagic SpellEffectGraph + 19-form plchar PlayableFormCatalog + live Luau custom spell support
 //   - BattleRewardPipeline (EXP, Zenny, steal/drop rolls, level-up, Game Over)
-// Zero legacy deps (ZERO sdk_content_retail, ZERO libbof3_legacy.so, ZERO SDL3).
+// Zero legacy deps (ZERO sdk_content_retail, ZERO game_legacy.{dll,so,dylib}, ZERO SDL3).
 
 #include <bof3/scenario_dialogue_menus.hpp>
 #include <engine/core/rng.hpp>

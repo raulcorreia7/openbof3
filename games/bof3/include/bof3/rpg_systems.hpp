@@ -1,7 +1,7 @@
 #pragma once
 
 // Complete Slice 1 Refactored BOF3 RPG Core (RW-25..31, RW-33, RW-35).
-// Zero legacy deps (ZERO sdk_content_retail, ZERO libbof3_legacy.so, ZERO SDL3).
+// Zero legacy deps (ZERO sdk_content_retail, ZERO game_legacy.{dll,so,dylib}, ZERO SDL3).
 // Zero console/retail caps in code (all caps live in opt-in vanilla_caps.luau).
 
 #include <bof3/game_state.hpp>

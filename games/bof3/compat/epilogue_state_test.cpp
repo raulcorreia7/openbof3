@@ -1,5 +1,7 @@
 #include <bof3/compat/epilogue_state.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
@@ -29,12 +31,14 @@ bool check_epilogue_state() {
     if (step_toggle_lock(0, true) != ToggleLockResult{0, true, false}) return false;
     if (step_toggle_lock(5, true) != ToggleLockResult{4, false, true}) return false;
 
-    for (unsigned ch : {16u, 17u, 18u, 19u}) {
-        if (epilogue_trigger(ch, false, 0x100000, 0x200000) != 0) return false;
-        if (epilogue_trigger(ch, true, 0x100000, 0x200000) != 0) return false;
-    }
+    constexpr std::array chapters{16u, 17u, 18u, 19u};
+    const bool triggers_clear = std::ranges::all_of(chapters, [](unsigned ch) {
+        return epilogue_trigger(ch, false, 0x100000, 0x200000) == 0 &&
+               epilogue_trigger(ch, true, 0x100000, 0x200000) == 0;
+    });
 
 #ifdef COMPAT_NATIVE_EPILOGUE_STATE
+    if (!triggers_clear) return false;
     for (unsigned slot = 0; slot < 4u; ++slot) {
         const auto selector = static_cast<std::uint8_t>(slot << 2);
         for (std::uint8_t cur : {std::uint8_t{0}, std::uint8_t{7}, std::uint8_t{255}}) {
@@ -78,6 +82,8 @@ bool check_epilogue_state() {
         }
     }
     std::puts("Matched native SCENA16-19 triggers and RW-04/RW-06 progress/return/lock primitives");
-#endif
     return true;
+#else
+    return triggers_clear;
+#endif
 }

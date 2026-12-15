@@ -378,6 +378,22 @@ TEST_CASE("rng: test_rng_hub_isolation") {
     hub1.reseed(77777ULL);
     RngHub fresh{77777ULL};
     REQUIRE_MESSAGE(hub1.battle().next_u64() == fresh.battle().next_u64(), "RngHub reseed failed");
+
+    // Canonical deterministic serialize_streams / deserialize_streams round-trip (independent of creation order).
+    RngHub ordered_a{998877ULL};
+    (void)ordered_a.stream("alpha"_id).next_u64();
+    (void)ordered_a.stream("beta"_id).next_u64();
+    RngHub ordered_b{998877ULL};
+    (void)ordered_b.stream("beta"_id).next_u64();
+    (void)ordered_b.stream("alpha"_id).next_u64();
+    const auto bytes_a = ordered_a.serialize_streams();
+    const auto bytes_b = ordered_b.serialize_streams();
+    REQUIRE(bytes_a == bytes_b);
+    RngHub restored{123ULL};
+    REQUIRE(restored.deserialize_streams(998877ULL, bytes_a));
+    CHECK(restored.master_seed() == 998877ULL);
+    CHECK(restored.stream("alpha"_id).next_u64() == ordered_a.stream("alpha"_id).next_u64());
+    CHECK(restored.stream("beta"_id).next_u64() == ordered_a.stream("beta"_id).next_u64());
 }
 
 } // namespace

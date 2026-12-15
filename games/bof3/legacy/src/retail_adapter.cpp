@@ -266,7 +266,10 @@ void DiscCueReader::prefetch_files(Span<const StrView> normalized_paths, engine:
             std::scoped_lock lock(cache_->mtx);
             if (cache_->file_lru.contains(key)) continue;
         }
-        jobs.submit_async([this, key = std::move(key)](u32) { (void)read_file(key); });
+        jobs.submit_async([this, key = std::move(key)](u32) {
+            if (const auto prefetched = read_file(key); !prefetched) {
+            }
+        });
     }
 }
 

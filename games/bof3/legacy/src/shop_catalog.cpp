@@ -164,6 +164,10 @@ void lower_fishing_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& 
     }
 }
 
+std::vector<Shop> load_stores(const DiscCueReader& disc) {
+    return stores(disc);
+}
+
 extern "C" bool engine_load_stores(const char* source, std::vector<Shop>* out, Str* error) {
     return load_catalog(source, out, error, stores);
 }

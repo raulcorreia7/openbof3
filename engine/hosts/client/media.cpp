@@ -247,10 +247,10 @@ struct Media::Playlist {
             return tracks[slot];
         }
 
-        usize render(const Track& track, float* output, usize count) {
+        usize render(const Track& track, float* output, usize count, f32 music_scale) {
             const auto& samples = (track.startup ? *track.startup : track.clip).pcm_interleaved;
             if (samples.empty()) return 0;
-            const f32 gain = track.loop ? 0.275f : 0.55f;
+            const f32 gain = (track.loop ? 0.275f : 0.55f) * music_scale;
             for (usize i = 0; i < count; ++i) {
                 if (cursor == samples.size()) {
                     if (!track.loop) return i;
@@ -264,6 +264,7 @@ struct Media::Playlist {
 
     // Pause the game score during previews so cancelling resumes at the same sample.
     Stream score, preview;
+    std::atomic<f32> music_gain{1.0f};
 
     void update(const sim::RenderFrameOutput& frame) {
         if (frame.background_music != score.requested) score.request(frame.background_music);
@@ -282,10 +283,11 @@ struct Media::Playlist {
         const auto& background = self.score.acquire();
         const auto& selection = self.preview.acquire();
         const auto samples = usize{count} * channels;
+        const f32 music_scale = self.music_gain.load(std::memory_order_relaxed);
         // A one-shot can end partway through the device buffer. Resume the
         // paused score at its next sample without a block of silence.
-        const auto played = self.preview.render(selection, output, samples);
-        if (played < samples) self.score.render(background, output + played, samples - played);
+        const auto played = self.preview.render(selection, output, samples, music_scale);
+        if (played < samples) self.score.render(background, output + played, samples - played, music_scale);
         self.active.store(played ? selection.id : background.id, std::memory_order_relaxed);
     }
 
@@ -389,6 +391,9 @@ void present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 
 void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
     const auto elapsed = std::clamp(dt, 0.0, 0.25);
+    audio_.set_bus_mix(frame.audio_mix.master, frame.audio_mix.sfx, frame.audio_mix.mono);
+    playlist_->music_gain.store(std::clamp(frame.audio_mix.music, 0.0f, 2.0f), std::memory_order_relaxed);
+    (void)audio_.set_listener(frame.audio_mix.listener_pos, frame.audio_mix.listener_right);
     if (movie_ && movie_->decoder) {
         const bool active = movie_->step(elapsed);
         movie_frames_ = movie_->frames;
@@ -412,7 +417,8 @@ void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height)
     }
     for (const auto& trigger : frame.audio_triggers) {
         const usize index = static_cast<usize>(trigger.sound_id) + 1;
-        if (index < clips_.size()) (void)audio_.play_clip(&clips_[index], Vec3{0}, trigger.gain);
+        const Vec3 pos = trigger.spatial ? trigger.world_pos : frame.audio_mix.listener_pos;
+        if (index < clips_.size()) (void)audio_.play_clip(&clips_[index], pos, trigger.gain);
     }
 }
 

@@ -91,7 +91,13 @@ TEST_CASE("native_oracle: float terrain heightfield & step rise exact parity") {
             raw_corners[idx] = {base, static_cast<i8>(base + static_cast<i8>((x + y) % 5)),
                                 static_cast<i8>(base - static_cast<i8>(y % 3)),
                                 static_cast<i8>(base + static_cast<i8>(x % 4))};
-            raw_offsets[idx] = static_cast<i8>(((x + y) % 3 == 0) ? 4 : ((x == 5 && y == 5) ? -128 : 0));
+            if ((x + y) % 3 == 0) {
+                raw_offsets[idx] = 4;
+            } else if (x == 5 && y == 5) {
+                raw_offsets[idx] = -128;
+            } else {
+                raw_offsets[idx] = 0;
+            }
             for (usize c = 0; c < 4u; ++c) {
                 float_corners[idx][c] = static_cast<f32>(raw_corners[idx][c]) / 16.0f;
                 float_lifted[idx][c] =

@@ -1,5 +1,6 @@
 #include <bof3/compat/manor_wyndia.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -114,13 +115,14 @@ bool check_manor_wyndia_triggers() {
     if (wyndia_cell(99, 36, 79, 1) != ManorTrigger{}) return false;
 
     // Out-of-domain coordinates.
-    for (float bad : {-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()}) {
-        if (!check_manor(15, 0, 3, 0, bad, 82.f, 0, {})) return false;
-        if (!check_wyndia(37, 0, bad, 65.5f, 0, {})) return false;
-        if (wyndia_arrive(71, bad, 73.f, 0) != ManorTrigger{}) return false;
-    }
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+        return check_manor(15, 0, 3, 0, bad, 82.f, 0, {}) && check_wyndia(37, 0, bad, 65.5f, 0, {}) &&
+               wyndia_arrive(71, bad, 73.f, 0) == ManorTrigger{};
+    });
 
 #ifdef COMPAT_NATIVE_MANOR_WYNDIA
+    if (!rejected_bad) return false;
     // Exhaustive portable vs verbatim native decomp cross-check across boundaries.
     const std::array manor_cases{
         std::array{3u, 0u, 1u, 0u},  std::array{15u, 0u, 3u, 0u}, std::array{26u, 0u, 3u, 0u},
@@ -183,6 +185,8 @@ bool check_manor_wyndia_triggers() {
         }
     }
     std::puts("Matched native SCENA02/SCENA03 step, arrive, and cell triggers across all boundaries");
-#endif
     return true;
+#else
+    return rejected_bad;
+#endif
 }

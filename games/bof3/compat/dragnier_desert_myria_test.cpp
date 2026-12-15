@@ -1,5 +1,7 @@
 #include <bof3/compat/dragnier_desert_myria.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
@@ -70,13 +72,15 @@ bool check_dragnier_desert_myria_triggers() {
     const auto all_friends = base15 | bit(12) | bit(13) | bit(14) | bit(15) | bit(16);
     if (myria_arrive(174, 49.f, 39.f, all_friends) != EndgameTrigger{5, 5, 0, 0xff, 0, false, true}) return false;
 
-    for (float bad : {-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()}) {
-        if (dragnier_step(86, 1, 0, 0, false, bad, 58.f, 0) != EndgameTrigger{}) return false;
-        if (desert_step(148, 4, false, bad, 54.f, 0) != EndgameTrigger{}) return false;
-        if (myria_step(174, 0, false, bad, 35.f, 0) != EndgameTrigger{}) return false;
-    }
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+        return dragnier_step(86, 1, 0, 0, false, bad, 58.f, 0) == EndgameTrigger{} &&
+               desert_step(148, 4, false, bad, 54.f, 0) == EndgameTrigger{} &&
+               myria_step(174, 0, false, bad, 35.f, 0) == EndgameTrigger{};
+    });
 
 #ifdef COMPAT_NATIVE_DRAGNIER_DESERT_MYRIA
+    if (!rejected_bad) return false;
     constexpr Probe dragnier_probes[] = {
         {86u, 1u, 66.5f, 58.f, 0u},
         {112u, 4u, 55.f, 51.f, 0u},
@@ -152,6 +156,8 @@ bool check_dragnier_desert_myria_triggers() {
         }
     }
     std::puts("Matched native SCENA13/SCENA14/SCENA15 step and arrive triggers across all boundaries");
-#endif
     return true;
+#else
+    return rejected_bad;
+#endif
 }

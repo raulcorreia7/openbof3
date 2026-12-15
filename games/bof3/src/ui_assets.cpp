@@ -125,34 +125,74 @@ void apply_menu_font(HostBridge& host) {
     });
 }
 
-// Preserve the corners and bevels at native proportions as the menu changes size.
+// Authentic UI_WindowDrawPanelBox chrome: translucent backdrop, tiled 16x16 retail swatch for the active
+// window style (0..4), and crisp chamfered two-tone borders (outer 140, inner 200).
 void draw_window_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, f32 x, f32 y, f32 width,
                      f32 height, u32 layer) {
-    rect(frame, x, y, width, height, {0.045f, 0.036f, 0.05f, 0.91f}, layer);
-    if (art.size() <= std::to_underlying(UiArt::Window)) return;
-    const auto& win = art[std::to_underlying(UiArt::Window)];
-    if (!win.width || !win.height) return;
-    frame.images.push_back({0, 0, 0, 0, win.width, win.height, {}, 0, win.rgba});
-    const auto texture = static_cast<u32>(frame.images.size());
-    const f32 scale = std::min({width * ratio / 45 * .28f, height / 21 * .28f, .004f});
-    const auto pos = [&](u32 i, u32 j) {
-        const f32 right = x + width;
-        const f32 bottom = y + height;
-        const std::array xs{x, x + 5 * scale / ratio, right - 5 * scale / ratio, right};
-        const std::array ys{y, y + 5 * scale, bottom - 5 * scale, bottom};
-        return Vec2{xs[i], ys[j]};
-    };
-    const auto uv = [](u32 i, u32 j) {
-        constexpr std::array xs{0, 5, 40, 45};
-        constexpr std::array ys{0, 5, 16, 21};
-        return Vec2{xs[i], ys[j]};
-    };
-    for (u32 j = 0; j < 3; ++j) {
-        for (u32 i = 0; i < 3; ++i) {
-            if (i == 1 && j == 1) continue;
-            quad(frame, texture, pos(i, j), pos(i + 1, j + 1), uv(i, j), uv(i + 1, j + 1), Vec4{1}, layer + 1);
+    if (width <= 0.0f || height <= 0.0f) return;
+    const f32 safe_ratio = std::max(ratio, 0.25f);
+    const u32 style = std::min<u32>(frame.window_style, 4u);
+    static constexpr std::array<Vec4, 5> fallback_tint{{
+        {0.045f, 0.068f, 0.145f, 0.88f},
+        {0.065f, 0.078f, 0.098f, 0.88f},
+        {0.040f, 0.095f, 0.072f, 0.88f},
+        {0.115f, 0.042f, 0.058f, 0.88f},
+        {0.078f, 0.048f, 0.132f, 0.88f},
+    }};
+    const bool has_swatch = art.size() > std::to_underlying(UiArt::Window) &&
+                            art[std::to_underlying(UiArt::Window)].width >= 16u &&
+                            art[std::to_underlying(UiArt::Window)].height >= 16u;
+    rect(frame, x, y, width, height, has_swatch ? Vec4{0.0f, 0.0f, 0.0f, 0.62f} : fallback_tint[style], layer);
+    if (has_swatch) {
+        const auto& win = art[std::to_underlying(UiArt::Window)];
+        const u32 active_style = (style + 1u) * 16u <= win.width ? style : 0u;
+        const f32 u0 = static_cast<f32>(active_style * 16u);
+        frame.images.push_back({0, 0, 0, 0, win.width, win.height, {}, 0, win.rgba});
+        const auto texture = static_cast<u32>(frame.images.size());
+        // Native 16x16 swatch on a 240-line screen spans 1/15 of viewport height.
+        const f32 tile_h = 16.0f / 240.0f;
+        const f32 tile_w = tile_h / safe_ratio;
+        const u32 rows = static_cast<u32>(std::ceil(height / tile_h));
+        const u32 cols = static_cast<u32>(std::ceil(width / tile_w));
+        constexpr Vec4 swatch_tint{0.82f, 0.82f, 0.82f, 0.72f};
+        for (u32 row = 0u; row < rows; ++row) {
+            const f32 ty = static_cast<f32>(row) * tile_h;
+            const f32 sh = std::min(tile_h, height - ty);
+            if (sh <= 0.0f) break;
+            const f32 dv = 15.98f * (sh / tile_h);
+            for (u32 col = 0u; col < cols; ++col) {
+                const f32 tx = static_cast<f32>(col) * tile_w;
+                const f32 sw = std::min(tile_w, width - tx);
+                if (sw <= 0.0f) break;
+                const f32 du = 15.98f * (sw / tile_w);
+                quad(frame, texture, {x + tx, y + ty}, {x + tx + sw, y + ty + sh}, {u0 + 0.01f, 0.01f},
+                     {u0 + 0.01f + du, 0.01f + dv}, swatch_tint, layer);
+            }
         }
     }
+    const f32 py = 0.0026f;
+    const f32 px = py / safe_ratio;
+    constexpr Vec4 inner{200.0f / 255.0f, 200.0f / 255.0f, 200.0f / 255.0f, 0.98f};
+    constexpr Vec4 outer{140.0f / 255.0f, 140.0f / 255.0f, 140.0f / 255.0f, 0.95f};
+    constexpr Vec4 drop{0.05f, 0.06f, 0.09f, 0.90f};
+    const f32 right = x + width;
+    const f32 bottom = y + height;
+    const u32 border = layer + 1u;
+    // Chamfered outer dark hairline.
+    rect(frame, x, y - 3.0f * py, width, py, drop, border);
+    rect(frame, x, bottom + 2.0f * py, width, py, drop, border);
+    rect(frame, x - 3.0f * px, y, px, height, drop, border);
+    rect(frame, right + 2.0f * px, y, px, height, drop, border);
+    // Chamfered outer bevel (140, 140, 140).
+    rect(frame, x, y - 2.0f * py, width, py, outer, border);
+    rect(frame, x, bottom + py, width, py, outer, border);
+    rect(frame, x - 2.0f * px, y, px, height, outer, border);
+    rect(frame, right + px, y, px, height, outer, border);
+    // Crisp inner perimeter (200, 200, 200).
+    rect(frame, x - px, y - py, width + 2.0f * px, py, inner, border);
+    rect(frame, x - px, bottom, width + 2.0f * px, py, inner, border);
+    rect(frame, x - px, y, px, height, inner, border);
+    rect(frame, right, y, px, height, inner, border);
 }
 
 void draw_window(HostBridge& host, f32 x, f32 y, f32 width, f32 height) {

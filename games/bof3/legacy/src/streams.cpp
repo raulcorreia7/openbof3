@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 #include <stdexcept>
 
 namespace bof3::legacy {
@@ -92,9 +93,9 @@ private:
 class MdecDecoder {
 public:
     MdecDecoder(u16 width, u16 height) : width_(width), height_(height) {
-        constexpr f64 kPi = 3.14159265358979323846;
+        constexpr f64 kPi = std::numbers::pi;
         for (usize u = 0; u < 8; ++u) {
-            const f64 alpha = (u == 0) ? (1.0 / std::sqrt(2.0)) : 1.0;
+            const f64 alpha = (u == 0) ? (1.0 / std::numbers::sqrt2) : 1.0;
             for (usize x = 0; x < 8; ++x) {
                 cos_table_[u][x] = static_cast<f32>(
                     0.5 * alpha * std::cos(((2.0 * static_cast<f64>(x) + 1.0) * static_cast<f64>(u) * kPi) / 16.0));
@@ -306,8 +307,8 @@ private:
         return true;
     }
 
-    void write_macroblock(RenderImage& image, u32 bx, u32 by, const std::array<i16, 64>& cr,
-                          const std::array<i16, 64>& cb, const std::array<std::array<i16, 64>, 4>& y_blk) const {
+    static void write_macroblock(RenderImage& image, u32 bx, u32 by, const std::array<i16, 64>& cr,
+                                 const std::array<i16, 64>& cb, const std::array<std::array<i16, 64>, 4>& y_blk) {
         for (u32 ly = 0; ly < 16u; ++ly) {
             const u32 py = by + ly;
             if (py >= image.height) continue;

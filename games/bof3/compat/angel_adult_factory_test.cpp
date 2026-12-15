@@ -1,5 +1,7 @@
 #include <bof3/compat/angel_adult_factory.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
@@ -64,13 +66,15 @@ bool check_angel_adult_factory_triggers() {
     if (factory_step(82, 0, 1, 2, 35.f, 65.f, bit(0x20)) != TimeskipTrigger{0xb, 0x1e, 0x21, 0xffff, true, true})
         return false;
 
-    for (float bad : {-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()}) {
-        if (angel_step(74, 1, true, bad, 20.f, bit(4)) != TimeskipTrigger{}) return false;
-        if (adult_step(1, bad, 39.f, 0) != TimeskipTrigger{}) return false;
-        if (factory_step(82, 0, 1, 2, bad, 61.f, 0) != TimeskipTrigger{}) return false;
-    }
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+        return angel_step(74, 1, true, bad, 20.f, bit(4)) == TimeskipTrigger{} &&
+               adult_step(1, bad, 39.f, 0) == TimeskipTrigger{} &&
+               factory_step(82, 0, 1, 2, bad, 61.f, 0) == TimeskipTrigger{};
+    });
 
 #ifdef COMPAT_NATIVE_ANGEL_ADULT_FACTORY
+    if (!rejected_bad) return false;
     constexpr Probe angel_probes[] = {
         {74u, 52.5f, 20.f, bit(4)}, {82u, 35.f, 61.f, bit(4)},  {85u, 37.f, 28.5f, 0u},
         {105u, 10.f, 30.f, 0u},     {175u, 30.f, 33.f, bit(0)},
@@ -122,6 +126,8 @@ bool check_angel_adult_factory_triggers() {
         }
     }
     std::puts("Matched native SCENA07/SCENA08/SCENA09 step and arrive triggers across all boundaries");
-#endif
     return true;
+#else
+    return rejected_bad;
+#endif
 }

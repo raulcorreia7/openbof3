@@ -19,12 +19,24 @@ bool on_load(const EngineApi* api, bool reload) {
         bridge->frame.status_banner = "Incompatible content package";
         return false;
     }
-    return ctx.emplace<bof3::Adventure>(*bridge).start(reload);
+    auto& adv = ctx.emplace<bof3::Adventure>(*bridge);
+    if (!adv.start(reload)) {
+        ctx.erase<bof3::Adventure>();
+        return false;
+    }
+    if (auto* world = static_cast<SimWorld*>(api->world)) {
+        auto conn = world->event_bus().connect<RenderExtractEvent, &bof3::Adventure::on_render_extract>(adv);
+        track_game_connection(api, entt::scoped_connection{conn});
+    }
+    return true;
 }
 
 void on_unload(const EngineApi* api, bool reload) {
     auto& ctx = context(api);
     if (auto* game = ctx.find<bof3::Adventure>()) {
+        if (auto* world = static_cast<SimWorld*>(api->world)) {
+            world->event_bus().disconnect<RenderExtractEvent, &bof3::Adventure::on_render_extract>(*game);
+        }
         if (reload) game->suspend();
         ctx.erase<bof3::Adventure>();
     }

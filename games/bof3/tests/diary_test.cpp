@@ -219,7 +219,7 @@ TEST_CASE("Earlier diaries preserve party identity without a display alias") {
     CHECK(member.poisoned);
     const auto current = write_diary(game);
     REQUIRE_FALSE(current.empty());
-    CHECK(foundation::base::load_le<u32>(current.data() + sizeof(u32)) == 5u);
+    CHECK(foundation::base::load_le<u32>(current.data() + sizeof(u32)) == 6u);
     CHECK_FALSE(game.area.camera_yaw.has_value());
     CHECK_FALSE(game.area.camera_distance.has_value());
 }
@@ -240,6 +240,45 @@ TEST_CASE("SaveDiary v5 preserves field camera orbit, zoom distance, and facing"
     CHECK(*loaded.area.camera_yaw == doctest::Approx(-0.5f));
     CHECK(*loaded.area.camera_distance == doctest::Approx(14.25f));
     CHECK(loaded.area.facing == Vec3{-1.0f, 0.0f, 0.0f});
+}
+
+TEST_CASE("SaveDiary v6 preserves script vars, RngHub streams, and diary summary metadata") {
+    Session game;
+    populate(game);
+    game.world.registry().get<MemberName>(game.roster.active.front()).alias = "Kuro";
+    game.set_chapter(4);
+    game.clock.step(125.0);
+    game.story.set_script_var(0u, 7);
+    game.story.set_script_var(1u, -3);
+    game.story.inc_script_var(2u, 42);
+    CHECK(game.story.test(0x0307, 4, 0));
+    CHECK_FALSE(game.story.test(0x0300, 4, 0));
+    game.rng.reseed(0x1234'5678'9ABC'DEF0ULL);
+    for (int i = 0; i < 11; ++i) (void)game.rng.battle().next_u64();
+    for (int i = 0; i < 5; ++i) (void)game.rng.stream("weather"_id).next_u64();
+    const auto saved = write_diary(game);
+    REQUIRE_FALSE(saved.empty());
+    const u64 expected_battle = game.rng.battle().next_u64();
+    const u64 expected_weather = game.rng.stream("weather"_id).next_u64();
+
+    const auto summary = peek_diary_summary(saved);
+    REQUIRE(summary.has_value());
+    CHECK(summary->leader_name == "Kuro");
+    CHECK(summary->leader_level == 500u);
+    CHECK(summary->chapter == 4u);
+    CHECK(summary->area_id == "cedar_woods");
+    CHECK(summary->zenny == 8'000'000'000);
+    CHECK(summary->play_seconds == doctest::Approx(125.0));
+    CHECK(summary->party_count == 7u);
+    CHECK_FALSE(peek_diary_summary(ByteSpan{saved}.first(12)).has_value());
+
+    Session loaded;
+    REQUIRE(read_diary(loaded, saved));
+    CHECK(loaded.story.script_vars == std::array<i32, 4>{7, -3, 42, 0});
+    CHECK(loaded.rng.master_seed() == 0x1234'5678'9ABC'DEF0ULL);
+    CHECK(loaded.rng.battle().next_u64() == expected_battle);
+    CHECK(loaded.rng.stream("weather"_id).next_u64() == expected_weather);
+    CHECK(write_diary(loaded) == write_diary(game));
 }
 
 TEST_CASE("Damaged SaveDiary cannot partially replace a running party") {

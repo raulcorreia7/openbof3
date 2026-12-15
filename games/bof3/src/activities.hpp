@@ -9,6 +9,7 @@ namespace bof3 {
 struct Session;
 
 enum class Activity : u8 { Fishing, FairyVillage, Minigame, Shop, Inn, Master, Equipment, Skills, Party, Items, Camp };
+enum class ActivityAction : u8 { None, SaveDiary, OpenParty, OpenSkills };
 
 class Activities {
 public:
@@ -18,6 +19,8 @@ public:
     void draw(Session& game, engine::sim::RenderFrameOutput& frame, f32 aspect = 16.0f / 9.0f,
               engine::sim::HostBridge* host = nullptr) const;
     [[nodiscard]] bool editing() const { return menu_.is_editing(); }
+    [[nodiscard]] ActivityAction take_action() noexcept { return std::exchange(pending_action_, ActivityAction::None); }
+    [[nodiscard]] bool take_inn_rested() noexcept { return std::exchange(inn_rested_, false); }
 
 private:
     enum class Command : u8 {
@@ -52,7 +55,10 @@ private:
         Formation,
         Leader,
         Swap,
-        Use
+        Use,
+        SaveDiary,
+        OpenParty,
+        OpenSkills
     };
     struct Entry {
         Command command;
@@ -135,6 +141,8 @@ private:
     u32 caught_ = 0;
     bool village_art_ = false;
     bool keep_lures_ = false;
+    ActivityAction pending_action_ = ActivityAction::None;
+    bool inn_rested_ = false;
     ShisuRecipe shisu_;
     VillageCasino casino_;
     DesertNavigation desert_;

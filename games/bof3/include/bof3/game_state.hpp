@@ -1,7 +1,7 @@
 #pragma once
 
 // Zero-limits Breath of Fire III playable slice components, RulePipelines, and free functions.
-// Links ZERO sdk_content_retail and ZERO libbof3_legacy.so.
+// Links ZERO sdk_content_retail and ZERO game_legacy.{dll,so,dylib}.
 // Classic console caps (3 party, 999 stats, Lv 99, 6 gear slots, 99 stack, 9,999,999 zenny)
 // live exclusively in opt-in games/bof3/packs/vanilla_caps/.
 

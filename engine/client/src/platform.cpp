@@ -1,9 +1,12 @@
 #include <engine/client/platform.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <limits>
+#include <sstream>
 
 #if defined(ENGINE_HAS_SDL3)
 #  include <SDL3/SDL.h>
@@ -13,21 +16,48 @@ namespace engine::client {
 
 namespace {
 
-#if defined(ENGINE_HAS_SDL3)
-constexpr std::pair<SDL_Scancode, InputKeyBits> keys[] = {
-    {SDL_SCANCODE_UP, InputKeyUp},         {SDL_SCANCODE_W, InputKeyUp},      {SDL_SCANCODE_DOWN, InputKeyDown},
-    {SDL_SCANCODE_S, InputKeyDown},        {SDL_SCANCODE_LEFT, InputKeyLeft}, {SDL_SCANCODE_A, InputKeyLeft},
-    {SDL_SCANCODE_RIGHT, InputKeyRight},   {SDL_SCANCODE_D, InputKeyRight},   {SDL_SCANCODE_RETURN, InputKeyConfirm},
-    {SDL_SCANCODE_SPACE, InputKeyConfirm}, {SDL_SCANCODE_Z, InputKeyConfirm}, {SDL_SCANCODE_BACKSPACE, InputKeyCancel},
-    {SDL_SCANCODE_X, InputKeyCancel},      {SDL_SCANCODE_TAB, InputKeyMenu},  {SDL_SCANCODE_M, InputKeyMenu},
-    {SDL_SCANCODE_ESCAPE, InputKeyEscape}, {SDL_SCANCODE_H, InputKeyAuxWest}, {SDL_SCANCODE_B, InputKeyAuxNorth},
-    {SDL_SCANCODE_F5, InputKeySave},       {SDL_SCANCODE_F9, InputKeyLoad},   {SDL_SCANCODE_R, InputKeyRewind},
-    {SDL_SCANCODE_F6, InputKeyReload},     {SDL_SCANCODE_E, InputKeyNext},    {SDL_SCANCODE_Q, InputKeyPrevious},
-    {SDL_SCANCODE_F, InputKeyAction},      {SDL_SCANCODE_L, InputKeyLeader},  {SDL_SCANCODE_F7, InputKeyReloadGame},
-    {SDL_SCANCODE_F8, InputKeyShare},
+constexpr std::pair<u32, StrView> kActionNames[] = {
+    {InputKeyUp, "up"},
+    {InputKeyDown, "down"},
+    {InputKeyLeft, "left"},
+    {InputKeyRight, "right"},
+    {InputKeyConfirm, "confirm"},
+    {InputKeyCancel, "cancel"},
+    {InputKeyMenu, "menu"},
+    {InputKeyAction, "action"},
+    {InputKeyLeader, "leader"},
+    {InputKeyPrevious, "rotate_left"},
+    {InputKeyNext, "rotate_right"},
+    {InputKeyAuxNorth, "aux_north"},
+    {InputKeyAuxWest, "aux_west"},
+    {InputKeySave, "quick_save"},
+    {InputKeyLoad, "quick_load"},
+    {InputKeyRewind, "rewind"},
+    {InputKeyReload, "reload_mods"},
+    {InputKeyReloadGame, "reload_module"},
+    {InputKeyShare, "diagnostic"},
+    {InputKeyEscape, "escape"},
 };
 
-constexpr std::pair<SDL_GamepadButton, InputKeyBits> buttons[] = {
+constexpr std::pair<u32, u32> kDefaultKeyBindings[] = {
+    // USB HID / SDL3 scancode constants (identical even when ENGINE_HAS_SDL3 is off).
+    {82u, InputKeyUp},      {26u, InputKeyUp},      {81u, InputKeyDown},       {22u, InputKeyDown},
+    {80u, InputKeyLeft},    {4u, InputKeyLeft},     {79u, InputKeyRight},      {7u, InputKeyRight},
+    {40u, InputKeyConfirm}, {44u, InputKeyConfirm}, {29u, InputKeyConfirm},    {42u, InputKeyCancel},
+    {27u, InputKeyCancel},  {43u, InputKeyMenu},    {16u, InputKeyMenu},       {41u, InputKeyEscape},
+    {11u, InputKeyAuxWest}, {5u, InputKeyAuxNorth}, {62u, InputKeySave},       {66u, InputKeyLoad},
+    {21u, InputKeyRewind},  {63u, InputKeyReload},  {8u, InputKeyNext},        {20u, InputKeyPrevious},
+    {9u, InputKeyAction},   {15u, InputKeyLeader},  {64u, InputKeyReloadGame}, {65u, InputKeyShare},
+};
+
+StrView trim_ascii(StrView s) noexcept {
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
+    return s;
+}
+
+#if defined(ENGINE_HAS_SDL3)
+constexpr std::pair<SDL_GamepadButton, InputKeyBits> kDefaultGamepadButtons[] = {
     {SDL_GAMEPAD_BUTTON_DPAD_UP, InputKeyUp},
     {SDL_GAMEPAD_BUTTON_DPAD_DOWN, InputKeyDown},
     {SDL_GAMEPAD_BUTTON_DPAD_LEFT, InputKeyLeft},
@@ -50,16 +80,24 @@ void open_gamepad(std::vector<void*>& pads, SDL_JoystickID id) {
     if (auto* pad = SDL_OpenGamepad(id)) pads.push_back(pad);
 }
 
-u32 gamepad_mask(SDL_Gamepad* pad) {
+u32 gamepad_mask(SDL_Gamepad* pad, const InputActionMap& map, Vec2& analog_out) {
     u32 mask = InputKeyNone;
-    for (const auto& [button, bit] : buttons) {
-        if (SDL_GetGamepadButton(pad, button)) mask |= bit;
+    for (const auto& [button, bit] : map.gamepad_bindings()) {
+        if (SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(button))) mask |= bit;
     }
     constexpr i32 deadzone = 12000;
+    constexpr f32 inv_span = 1.0f / static_cast<f32>(32767 - deadzone);
     const auto x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
     const auto y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
     if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > deadzone) mask |= InputKeyLeftTrigger;
     if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > deadzone) mask |= InputKeyRightTrigger;
+    const auto normalize_axis = [&](i16 raw) noexcept -> f32 {
+        if (raw > deadzone) return std::clamp(static_cast<f32>(raw - deadzone) * inv_span, 0.0f, 1.0f);
+        if (raw < -deadzone) return std::clamp(static_cast<f32>(raw + deadzone) * inv_span, -1.0f, 0.0f);
+        return 0.0f;
+    };
+    const Vec2 stick{normalize_axis(x), normalize_axis(y)};
+    if (std::hypot(stick.x, stick.y) > std::hypot(analog_out.x, analog_out.y)) analog_out = stick;
     if (x < -deadzone) mask |= InputKeyLeft;
     if (x > deadzone) mask |= InputKeyRight;
     if (y < -deadzone) mask |= InputKeyUp;
@@ -69,6 +107,167 @@ u32 gamepad_mask(SDL_Gamepad* pad) {
 #endif
 
 } // namespace
+
+void InputActionMap::reset_defaults() {
+    key_bindings_.assign(std::begin(kDefaultKeyBindings), std::end(kDefaultKeyBindings));
+    gamepad_bindings_.clear();
+#if defined(ENGINE_HAS_SDL3)
+    for (const auto& [button, bit] : kDefaultGamepadButtons) {
+        gamepad_bindings_.emplace_back(static_cast<u32>(button), static_cast<u32>(bit));
+    }
+#endif
+}
+
+void InputActionMap::rebind_primary_key(u32 action_bit, u32 scancode) {
+    if (action_bit == 0u || scancode == 0u) return;
+    // Remove colliding binding for this scancode on other actions so one key maps cleanly.
+    std::erase_if(key_bindings_, [&](const auto& pair) { return pair.first == scancode || pair.second == action_bit; });
+    key_bindings_.emplace_back(scancode, action_bit);
+}
+
+void InputActionMap::clear_key_bindings(u32 action_bit) {
+    std::erase_if(key_bindings_, [&](const auto& pair) { return pair.second == action_bit; });
+}
+
+void InputActionMap::add_key_binding(u32 scancode, u32 action_bit) {
+    if (scancode == 0u || action_bit == 0u) return;
+    for (const auto& pair : key_bindings_) {
+        if (pair.first == scancode && pair.second == action_bit) return;
+    }
+    key_bindings_.emplace_back(scancode, action_bit);
+}
+
+u32 InputActionMap::action_mask_for_key(u32 scancode) const noexcept {
+    u32 mask = InputKeyNone;
+    for (const auto& [sc, bit] : key_bindings_) {
+        if (sc == scancode) mask |= bit;
+    }
+    return mask;
+}
+
+u32 InputActionMap::action_mask_for_gamepad_button(u32 button) const noexcept {
+    u32 mask = InputKeyNone;
+    for (const auto& [btn, bit] : gamepad_bindings_) {
+        if (btn == button) mask |= bit;
+    }
+    return mask;
+}
+
+StrView InputActionMap::action_name(u32 action_bit) noexcept {
+    for (const auto& [bit, name] : kActionNames) {
+        if (bit == action_bit) return name;
+    }
+    return {};
+}
+
+u32 InputActionMap::action_bit_from_name(StrView name) noexcept {
+    for (const auto& [bit, label] : kActionNames) {
+        if (label == name) return bit;
+    }
+    return 0u;
+}
+
+Str InputActionMap::scancode_name(u32 scancode) {
+#if defined(ENGINE_HAS_SDL3)
+    if (const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode)); name && *name) {
+        return Str{name};
+    }
+#endif
+    return "Key#" + std::to_string(scancode);
+}
+
+u32 InputActionMap::scancode_from_name(StrView name) {
+    if (name.empty()) return 0u;
+    if (name.starts_with("Key#")) {
+        u32 value = 0u;
+        for (char c : name.substr(4u)) {
+            if (!std::isdigit(static_cast<unsigned char>(c))) return 0u;
+            value = value * 10u + static_cast<u32>(c - '0');
+        }
+        return value;
+    }
+#if defined(ENGINE_HAS_SDL3)
+    const Str owned{name};
+    const SDL_Scancode sc = SDL_GetScancodeFromName(owned.c_str());
+    if (sc != SDL_SCANCODE_UNKNOWN) return static_cast<u32>(sc);
+#endif
+    return 0u;
+}
+
+Str InputActionMap::format_action_keys(u32 action_bit) const {
+    Str out;
+    for (const auto& [sc, bit] : key_bindings_) {
+        if (bit != action_bit) continue;
+        if (!out.empty()) out += ", ";
+        out += scancode_name(sc);
+    }
+    return out.empty() ? Str{"Unbound"} : out;
+}
+
+std::vector<std::pair<u32, Str>> InputActionMap::summary_labels() const {
+    std::vector<std::pair<u32, Str>> out;
+    out.reserve(std::size(kActionNames));
+    for (const auto& [bit, name] : kActionNames) {
+        (void)name;
+        if (bit == InputKeyEscape || bit == InputKeyReloadGame || bit == InputKeyShare) continue;
+        out.emplace_back(bit, format_action_keys(bit));
+    }
+    return out;
+}
+
+Str InputActionMap::serialize_toml() const {
+    std::ostringstream out;
+    out << "[keyboard]\n";
+    for (const auto& [bit, name] : kActionNames) {
+        out << name << " = [";
+        bool first = true;
+        for (const auto& [sc, b] : key_bindings_) {
+            if (b != bit) continue;
+            if (!first) out << ", ";
+            first = false;
+            out << '"' << scancode_name(sc) << '"';
+        }
+        out << "]\n";
+    }
+    return out.str();
+}
+
+bool InputActionMap::load_toml(StrView content) {
+    bool in_keyboard = false;
+    bool loaded_any = false;
+    std::istringstream in{Str{content}};
+    Str raw_line;
+    while (std::getline(in, raw_line)) {
+        StrView line = trim_ascii(raw_line);
+        if (const auto hash = line.find('#'); hash != StrView::npos) line = trim_ascii(line.substr(0, hash));
+        if (line.empty()) continue;
+        if (line.front() == '[' && line.back() == ']') {
+            in_keyboard = trim_ascii(line.substr(1, line.size() - 2)) == "keyboard";
+            continue;
+        }
+        if (!in_keyboard) continue;
+        const auto eq = line.find('=');
+        if (eq == StrView::npos) continue;
+        const StrView key = trim_ascii(line.substr(0, eq));
+        const StrView val = trim_ascii(line.substr(eq + 1));
+        const u32 bit = action_bit_from_name(key);
+        if (bit == 0u || val.size() < 2u || val.front() != '[' || val.back() != ']') continue;
+        clear_key_bindings(bit);
+        StrView body = val.substr(1, val.size() - 2);
+        while (!body.empty()) {
+            const auto q0 = body.find('"');
+            if (q0 == StrView::npos) break;
+            body.remove_prefix(q0 + 1);
+            const auto q1 = body.find('"');
+            if (q1 == StrView::npos) break;
+            const u32 sc = scancode_from_name(body.substr(0, q1));
+            if (sc != 0u) add_key_binding(sc, bit);
+            body.remove_prefix(q1 + 1);
+        }
+        loaded_any = true;
+    }
+    return loaded_any;
+}
 
 bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
 #if defined(ENGINE_HAS_SDL3)
@@ -180,6 +379,7 @@ void SdlWindowPlatform::wait_event_timeout_ms(i32 timeout_ms) {
 void SdlWindowPlatform::poll_events() {
 #if defined(ENGINE_HAS_SDL3)
     pressed_mask_ = InputKeyNone;
+    last_pressed_scancode_ = 0u;
     SDL_Event ev{};
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
@@ -195,6 +395,7 @@ void SdlWindowPlatform::poll_events() {
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             key_down_.fill(0u);
             mouse_mask_ = pressed_mask_ = InputKeyNone;
+            analog_move_ = Vec2{0.0f, 0.0f};
             break;
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
@@ -202,9 +403,8 @@ void SdlWindowPlatform::poll_events() {
             if (sc >= key_down_.size() || ev.key.repeat) break;
             key_down_[sc] = ev.key.down ? 1u : 0u;
             if (!ev.key.down) break;
-            for (const auto& [key, bit] : keys) {
-                if (key == ev.key.scancode) pressed_mask_ |= bit;
-            }
+            last_pressed_scancode_ = static_cast<u32>(sc);
+            pressed_mask_ |= action_map_.action_mask_for_key(last_pressed_scancode_);
             break;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -237,9 +437,7 @@ void SdlWindowPlatform::poll_events() {
             });
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-            for (const auto& [button, bit] : buttons) {
-                if (button == ev.gbutton.button) pressed_mask_ |= bit;
-            }
+            pressed_mask_ |= action_map_.action_mask_for_gamepad_button(static_cast<u32>(ev.gbutton.button));
             break;
         default:
             break;
@@ -248,12 +446,28 @@ void SdlWindowPlatform::poll_events() {
 
     // Merge devices after processing releases. Two controls can hold the same action.
     u32 held = mouse_mask_;
-    for (const auto& [key, bit] : keys) {
-        if (key_down_[key] != 0u) held |= bit;
+    for (const auto& [key, bit] : action_map_.key_bindings()) {
+        if (key < key_down_.size() && key_down_[key] != 0u) held |= bit;
     }
-    for (auto* pad : gamepads_) held |= gamepad_mask(static_cast<SDL_Gamepad*>(pad));
+    analog_move_ = Vec2{0.0f, 0.0f};
+    for (auto* pad : gamepads_) held |= gamepad_mask(static_cast<SDL_Gamepad*>(pad), action_map_, analog_move_);
     pressed_mask_ |= held & ~input_mask_;
     input_mask_ = held;
+#endif
+}
+
+void SdlWindowPlatform::rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
+#if defined(ENGINE_HAS_SDL3)
+    if (duration_ms == 0u || gamepads_.empty()) return;
+    const auto low = static_cast<u16>(std::clamp(low_frequency, 0.0f, 1.0f) * 65535.0f);
+    const auto high = static_cast<u16>(std::clamp(high_frequency, 0.0f, 1.0f) * 65535.0f);
+    for (auto* pad : gamepads_) {
+        (void)SDL_RumbleGamepad(static_cast<SDL_Gamepad*>(pad), low, high, duration_ms);
+    }
+#else
+    (void)low_frequency;
+    (void)high_frequency;
+    (void)duration_ms;
 #endif
 }
 
@@ -275,7 +489,8 @@ void SdlWindowPlatform::shutdown() {
     }
 #endif
     should_close_ = true;
-    mouse_mask_ = pressed_mask_ = input_mask_ = InputKeyNone;
+    mouse_mask_ = pressed_mask_ = input_mask_ = last_pressed_scancode_ = InputKeyNone;
+    analog_move_ = Vec2{0.0f, 0.0f};
     key_down_.fill(0u);
 }
 

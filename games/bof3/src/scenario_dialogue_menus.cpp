@@ -62,7 +62,7 @@ Opt<InputAction> InputRepeatState::resolve_key(u32 key_code) const noexcept {
     return it->second;
 }
 
-void InputRepeatState::reset_action(InputAction action) noexcept {
+void InputRepeatState::reset_action(InputAction action) {
     const auto key = static_cast<u8>(action);
     held_ticks.erase(key);
     held_remaining_sec.erase(key);

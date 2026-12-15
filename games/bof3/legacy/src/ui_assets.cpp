@@ -273,9 +273,13 @@ std::vector<RenderImage> load_art(const DiscCueReader& disc) {
         art[std::to_underlying(UiArt::Commands) + i] =
             region({commands, text_colors, 4}, 8 + i / 7, i % 7 * 24, 0, 24, 24);
 
-    const auto window = texture(start, 0x1a080200);
+    // UI_WindowDrawPanelBox tiles the 16x16 swatch at (0, 240) of FONT_TPAGE across the 5 window styles
+    // using 4-bit CLUTs (style * 2 + 1) in the second palette row (0x80033a00). Pack all 5 side-by-side (80x16).
     const auto frame_colors = palette(first, 0x80033a00);
-    art[std::to_underlying(UiArt::Window)] = region({window, frame_colors, 4}, 8, 40, 168, 45, 21);
+    art[std::to_underlying(UiArt::Window)] = decode(80, 16, [&](u32 x, u32 y) {
+        const u32 style = x / 16u;
+        return Sheet{font, frame_colors, 4}.sample(x % 16u, 240u + y, style * 2u + 1u);
+    });
 
     const auto faces = texture(first, 0x1c080200);
     const auto face_colors = palette(first, 0x80033c00);
@@ -302,6 +306,12 @@ std::vector<RenderImage> load_art(const DiscCueReader& disc) {
 }
 
 } // namespace
+
+namespace bof3::legacy {
+std::vector<engine::sim::RenderImage> load_art_catalog(const DiscCueReader& disc) {
+    return load_art(disc);
+}
+} // namespace bof3::legacy
 
 extern "C" bool engine_load_art(const char* source, std::vector<engine::sim::RenderImage>* out,
                                 engine::core::Str* error) {

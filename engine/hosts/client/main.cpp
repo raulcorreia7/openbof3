@@ -1,14 +1,18 @@
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/core/arena.hpp>
+#include <engine/core/asset_store.hpp>
 #include <engine/core/crash_report.hpp>
 #include <engine/core/dynlib.hpp>
+#include <engine/core/jobs.hpp>
 #include <engine/core/log.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/profile.hpp>
+#include <engine/core/rng.hpp>
 #include <engine/core/vfs.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
+#include <foundation/host/files.hpp>
 
 #include "media.hpp"
 #include "renderer.hpp"
@@ -233,10 +237,12 @@ Command parse_command(const Str& line) {
 class Client {
 public:
     explicit Client(const Options& opts)
-        : options(opts), bridge(world.registry().ctx().emplace<HostBridge>()), host(world) {}
+        : options(opts), bridge(world.registry().ctx().emplace<HostBridge>()),
+          host(world, &jobs, &assets, nullptr, &rng) {}
 
     void open() {
         fs::create_directories(options.profile);
+        load_input_bindings();
         bridge.width = options.size.x;
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
@@ -271,7 +277,9 @@ public:
 
     void open_game() {
         if (options.disc.empty()) throw std::runtime_error("game disc is required");
-        if (!adapter.open(options.adapter)) throw std::runtime_error("cannot open content adapter " + options.adapter);
+        Str resolved_adapter = engine::core::resolve_module_path(options.adapter);
+        if (resolved_adapter.empty()) resolved_adapter = options.adapter;
+        if (!adapter.open(resolved_adapter)) throw std::runtime_error("cannot open content adapter " + options.adapter);
         const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
         Str error;
         if (!load || !load(options.disc.c_str(), &bridge.content, &error))
@@ -315,6 +323,11 @@ public:
             } else {
                 host.tick(dt);
                 media.update(bridge.frame, dt, bridge.width, bridge.height);
+                if (bridge.frame.rumble.duration_ms > 0u) {
+                    window.rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
+                                  bridge.frame.rumble.duration_ms);
+                    bridge.frame.rumble = {};
+                }
             }
             world.end_frame();
             engine::core::global_frame_arena().swap(false);
@@ -373,13 +386,41 @@ public:
             if (options.offscreen) {
                 if (!std::getline(std::cin, line)) break;
                 step(parse_command(line));
+                if (bridge.reset_bindings) {
+                    bridge.reset_bindings = false;
+                    window.action_map().reset_defaults();
+                    save_input_bindings();
+                    bridge.last_rebind_status = "Controls reset to defaults";
+                }
                 print_frame();
                 continue;
             }
-            late_input.publish(window.input_mask(), window.pressed_mask());
+            if (bridge.reset_bindings) {
+                bridge.reset_bindings = false;
+                window.action_map().reset_defaults();
+                save_input_bindings();
+                bridge.last_rebind_status = "Controls reset to defaults";
+            }
+            if (bridge.rebind_action_bit != 0u) {
+                if (const u32 sc = window.last_pressed_scancode(); sc != 0u) {
+                    constexpr u32 kEscapeScancode = 41u;
+                    if (sc == kEscapeScancode) {
+                        bridge.last_rebind_status = "Rebind cancelled";
+                    } else {
+                        window.action_map().rebind_primary_key(bridge.rebind_action_bit, sc);
+                        save_input_bindings();
+                        bridge.last_rebind_status = "Bound to " + InputActionMap::scancode_name(sc);
+                    }
+                    bridge.rebind_action_bit = 0u;
+                }
+            }
+            const Vec2 stick = window.analog_move();
+            const u32 live_held = bridge.rebind_action_bit != 0u ? InputKeyNone : window.input_mask();
+            const u32 live_pressed = bridge.rebind_action_bit != 0u ? InputKeyNone : window.pressed_mask();
+            late_input.publish(live_held, live_pressed, stick.x, stick.y);
             if (mod_watcher && effective_perf.mod_live_reload) {
                 if (!mod_watcher->poll_changes().empty()) {
-                    late_input.publish(window.input_mask(), window.pressed_mask() | InputKeyReload);
+                    late_input.publish(live_held, live_pressed | InputKeyReload, stick.x, stick.y);
                 }
             }
             const auto size = window.framebuffer_size();
@@ -394,10 +435,13 @@ public:
                     bridge.present_alpha = res.alpha;
                     if (res.sim_ticks > 0u) {
                         const auto latched = late_input.latch(effective_perf.late_latch_input,
-                                                              {window.input_mask(), window.pressed_mask()});
+                                                              {live_held, live_pressed, stick.x, stick.y});
                         step({latched, res.sim_ticks, {}});
-                    } else if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
-                        throw std::runtime_error("GPU draw failed");
+                    } else {
+                        host.render_extract(bridge.present_alpha);
+                        if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
+                            throw std::runtime_error("GPU draw failed");
+                        }
                     }
                     (void)present_schedule.advance(Clock::now());
                     if (present_schedule.sleep_duration(Clock::now()).count() > 0) {
@@ -408,7 +452,7 @@ public:
                 const auto ticks = schedule.advance(Clock::now());
                 if (ticks) {
                     const auto latched =
-                        late_input.latch(effective_perf.late_latch_input, {window.input_mask(), window.pressed_mask()});
+                        late_input.latch(effective_perf.late_latch_input, {live_held, live_pressed, stick.x, stick.y});
                     step({latched, ticks, {}});
                 }
                 if (schedule.sleep_duration(Clock::now()).count() > 0) {
@@ -427,9 +471,36 @@ public:
     }
 
 private:
+    void load_input_bindings() {
+        const auto path = fs::path(options.profile) / "input.toml";
+        try {
+            if (fs::exists(path)) {
+                const auto text = foundation::host::read_file(path, 64u * 1024u);
+                (void)window.action_map().load_toml(text);
+            }
+        } catch (const std::exception& e) {
+            ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine, Str("failed reading input.toml: ") + e.what());
+        }
+        bridge.action_binding_labels = window.action_map().summary_labels();
+    }
+
+    void save_input_bindings() {
+        const auto path = fs::path(options.profile) / "input.toml";
+        try {
+            foundation::host::replace_file(path, window.action_map().serialize_toml());
+        } catch (const std::exception& e) {
+            ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine, Str("failed writing input.toml: ") + e.what());
+        }
+        bridge.action_binding_labels = window.action_map().summary_labels();
+    }
+
     // The adapter outlives decoded content and media. The game host releases
     // its callbacks before the world and its registry are destroyed.
     DynLib adapter;
+    engine::core::JobSystem jobs{2u};
+    engine::vfs::AsyncVfs vfs{jobs};
+    engine::core::AssetStore assets{vfs};
+    engine::core::RngHub rng{0xB0F3'0001ULL};
     SimWorld world;
     Media media;
     const Options& options;

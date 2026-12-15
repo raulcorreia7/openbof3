@@ -2,7 +2,7 @@
 
 // Complete Slice 3 Boot/Title/Input/Flags/Scene, Native ScenarioIr & Luau Coroutines,
 // Dialogue/Choices, 13-Language Localisation & All Menus (RW-01..06, RW-20..24, RW-32).
-// Zero legacy deps (ZERO sdk_content_retail, ZERO libbof3_legacy.so, ZERO SDL3, ZERO PS1 opcodes).
+// Zero legacy deps (ZERO sdk_content_retail, ZERO game_legacy.{dll,so,dylib}, ZERO SDL3, ZERO PS1 opcodes).
 
 #include <bof3/field_worldmap.hpp>
 
@@ -48,6 +48,8 @@ enum class InputAction : u8 {
     Right,
     FieldAction,
     Dash,
+    NextPage,
+    PrevPage,
     Custom,
 };
 
@@ -63,7 +65,7 @@ struct InputRepeatState {
     void register_default_bindings();
     void bind_key(u32 key_code, InputAction action);
     [[nodiscard]] Opt<InputAction> resolve_key(u32 key_code) const noexcept;
-    void reset_action(InputAction action) noexcept;
+    void reset_action(InputAction action);
     void reset_all() noexcept;
     [[nodiscard]] bool step_action(InputAction action, bool pressed);
     [[nodiscard]] bool step_action_dt(InputAction action, bool pressed, f32 dt);

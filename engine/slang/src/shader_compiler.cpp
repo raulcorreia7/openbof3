@@ -27,7 +27,7 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
         buf[15u - i] = kHex[h & 0xFu];
         h >>= 4u;
     }
-    return Str(buf.data(), buf.size());
+    return {buf.data(), buf.size()};
 }
 
 [[nodiscard]] shaderc_shader_kind to_shaderc_kind(ShaderStage stage) noexcept {

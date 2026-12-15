@@ -186,7 +186,7 @@ void PhysicsWorld::set_heightfield(Heightfield hf) {
     }
     if (!heightfield_.valid()) return;
 
-    auto [min_it, max_it] = std::minmax_element(heightfield_.heights.begin(), heightfield_.heights.end());
+    auto [min_it, max_it] = std::ranges::minmax_element(heightfield_.heights);
     f32 min_h = *min_it;
     f32 max_h = *max_it;
     if (max_h <= min_h) max_h = min_h + 1.0f;
@@ -243,9 +243,13 @@ u32 PhysicsWorld::create_rigid_body(const RigidBodyDesc& desc) {
 #if defined(ENGINE_HAS_BOX3D)
     if (impl_ && b3World_IsValid(impl_->world)) {
         b3BodyDef bdef = b3DefaultBodyDef();
-        bdef.type = desc.kind == BodyKind::Static      ? b3_staticBody
-                    : desc.kind == BodyKind::Kinematic ? b3_kinematicBody
-                                                       : b3_dynamicBody;
+        if (desc.kind == BodyKind::Static) {
+            bdef.type = b3_staticBody;
+        } else if (desc.kind == BodyKind::Kinematic) {
+            bdef.type = b3_kinematicBody;
+        } else {
+            bdef.type = b3_dynamicBody;
+        }
         bdef.position = {desc.position.x, desc.position.y, desc.position.z};
         bdef.userData = reinterpret_cast<void*>(static_cast<std::uintptr_t>(id));
         const b3BodyId bid = b3CreateBody(impl_->world, &bdef);

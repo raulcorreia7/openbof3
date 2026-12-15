@@ -60,7 +60,7 @@ my_mod.pk4 (or loose folder my_mod/)
 ├── assets/
 │   ├── textures/     # PNG, QOI, KTX2
 │   ├── audio/        # WAV, FLAC, OGG Vorbis
-│   ├── video/        # MPEG-1 (.mpg)
+│   ├── video/        # WebM (AV1+Opus, .webm)
 │   ├── models/       # glTF 2.0 (.glb / .gltf)
 │   ├── fonts/        # TTF / OTF / bitmap PNG
 │   └── shaders/

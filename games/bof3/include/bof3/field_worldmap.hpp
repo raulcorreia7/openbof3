@@ -1,7 +1,7 @@
 #pragma once
 
 // Complete Slice 2 Field, Camera, Actors, Camp & World Map Systems (RW-11..19, RW-34, RW-44).
-// Zero legacy deps (ZERO sdk_content_retail, ZERO libbof3_legacy.so, ZERO SDL3).
+// Zero legacy deps (ZERO sdk_content_retail, ZERO game_legacy.{dll,so,dylib}, ZERO SDL3).
 // Zero console/retail limits in code (unlimited areas, followers, actors, world map nodes/DLC islands).
 
 #include <bof3/rpg_systems.hpp>

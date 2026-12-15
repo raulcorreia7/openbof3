@@ -14,7 +14,13 @@ void Adventure::browse(usize& cursor, usize size, u32 keys) {
 Span<const Adventure::Entry> Adventure::choices(Page screen) {
     static constexpr auto title = std::to_array<Entry>({
         {"New Game", [](Adventure& a) { a.new_game(false); }},
-        {"Load Diary", [](Adventure& a) { a.load(); }},
+        {"Load Diary",
+         [](Adventure& a) {
+             if (a.has_extra_save_slots())
+                 a.open_save_slots(false, Page::Title);
+             else
+                 a.load();
+         }},
         {"Settings", [](Adventure& a) { a.page = Page::Settings; }},
         {"Mods", [](Adventure& a) { a.page = Page::Mods; }},
         {"Developer Test Area", [](Adventure& a) { a.new_game(true); }},
@@ -62,12 +68,13 @@ Span<const Adventure::Entry> Adventure::choices(Page screen) {
          }},
         {"Battle", [](Adventure& a) { a.encounter(false); }},
         {"Boss", [](Adventure& a) { a.page = Page::Boss; }},
-        {"Save", [](Adventure& a) { a.save(); }},
-        {"Load", [](Adventure& a) { a.load(); }},
+        {"Save", [](Adventure& a) { a.open_save_slots(true, Page::Menu); }},
+        {"Load", [](Adventure& a) { a.open_save_slots(false, Page::Menu); }},
         {"Title",
          [](Adventure& a) {
              a.page = Page::Title;
              a.title_cursor = 0;
+             a.title_fade_alpha_ = 0.25f;
          }},
         {"Name Entry",
          [](Adventure& a) {
@@ -94,7 +101,8 @@ void Adventure::select(u32 keys) {
     const auto entries = choices(page);
     auto& cursor = page == Page::Title ? title_cursor : menu_cursor;
     browse(cursor, entries.size(), keys);
-    if (keys & HostInputConfirm) {
+    const u32 activate_mask = page == Page::Title ? (HostInputConfirm | HostInputMenu) : HostInputConfirm;
+    if (keys & activate_mask) {
         back = page;
         entries[cursor].activate(*this);
     }
@@ -108,8 +116,16 @@ void Adventure::edit(u32 keys) {
     if (keys & HostInputRight) menu.adjust_horizontal(1);
     if ((keys & HostInputCancel) && !menu.cancel()) page = back;
     if (!(keys & HostInputConfirm)) return;
+    if (page == Page::Settings && menu.cursor < menu.rows.size() && menu.rows[menu.cursor].id == "controls"_id) {
+        controls_cursor_ = 0u;
+        page = Page::Controls;
+        return;
+    }
     const auto commit = menu.confirm();
-    if (commit) apply_option(commit->row_id, commit->new_value);
+    if (commit) {
+        apply_option(commit->row_id, commit->new_value);
+        if (page == Page::Settings) save_settings();
+    }
 }
 
 void Adventure::unlock() {
@@ -137,6 +153,33 @@ void Adventure::apply_option(StrId id, i32 value) {
         {"speed"_id, [](Adventure& a, i32 v) { a.travel_speed = static_cast<f32>(v); }},
         {"language"_id, [](Adventure& a, i32 v) { a.locale.set_locale(languages[static_cast<usize>(v)]); }},
         {"font"_id, [](Adventure& a, i32 v) { a.disc_font = v != 0; }},
+        {"master_vol"_id,
+         [](Adventure& a, i32 v) {
+             a.master_vol_ = static_cast<f32>(std::clamp(v, 0, 100)) * 0.01f;
+             a.sync_audio_mix();
+         }},
+        {"music_vol"_id,
+         [](Adventure& a, i32 v) {
+             a.music_vol_ = static_cast<f32>(std::clamp(v, 0, 100)) * 0.01f;
+             a.sync_audio_mix();
+         }},
+        {"sfx_vol"_id,
+         [](Adventure& a, i32 v) {
+             a.sfx_vol_ = static_cast<f32>(std::clamp(v, 0, 100)) * 0.01f;
+             a.sync_audio_mix();
+         }},
+        {"mono"_id,
+         [](Adventure& a, i32 v) {
+             a.audio_mono_ = v != 0;
+             a.sync_audio_mix();
+         }},
+        {"text_speed"_id,
+         [](Adventure& a, i32 v) {
+             a.text_speed_ = static_cast<usize>(std::clamp(v, 1, 4));
+             a.scenario.set_text_speed(a.text_speed_);
+         }},
+        {"win_style"_id, [](Adventure& a, i32 v) { a.window_style_ = static_cast<u8>(std::clamp(v, 0, 4)); }},
+        {"rumble"_id, [](Adventure& a, i32 v) { a.rumble_enabled_ = v != 0; }},
         {"safe"_id, [](Adventure& a, i32 v) { a.skip_encounters = v != 0; }},
         {"lures"_id, [](Adventure& a, i32 v) { a.activities.set_keep_lures(v != 0); }},
         {"skills"_id, [](Adventure& a, i32 v) { set_all_skills(a.game, v != 0); }},
@@ -180,5 +223,99 @@ void Adventure::chapter_step(u32 keys) {
     scenario.set_hero_name(hero_name(game));
     scenario.run(content, game.inventory.zenny, game.story, area, static_cast<u32>(chapter_index), target.scene,
                  target.step);
+}
+
+void Adventure::save_slots_step(u32 keys) {
+    const bool saving = page == Page::Save;
+    if (keys & HostInputCancel) {
+        if (save_confirm_overwrite_ || save_confirm_delete_) {
+            save_confirm_overwrite_ = false;
+            save_confirm_delete_ = false;
+            notice("Cancelled");
+            return;
+        }
+        page = back;
+        return;
+    }
+    if (keys & (HostInputLeft | HostInputRight | HostInputPrevious | HostInputNext)) {
+        save_port_ ^= 1u;
+        save_confirm_overwrite_ = false;
+        save_confirm_delete_ = false;
+        refresh_save_slots();
+        return;
+    }
+    const usize prev_slot = save_slot_;
+    browse(save_slot_, kSlotsPerCard, keys);
+    if (save_slot_ != prev_slot) {
+        save_confirm_overwrite_ = false;
+        save_confirm_delete_ = false;
+    }
+    const auto& view = slot_views_[save_slot_];
+    if (keys & HostInputAuxNorth) {
+        save_confirm_overwrite_ = false;
+        if (!view.occupied) {
+            notice("Slot is empty");
+            return;
+        }
+        if (!save_confirm_delete_) {
+            save_confirm_delete_ = true;
+            notice("Press Delete again to erase slot");
+            return;
+        }
+        async_saver.wait_all();
+        std::error_code ec;
+        (void)std::filesystem::remove(slot_path(save_port_, static_cast<u32>(save_slot_)), ec);
+        save_confirm_delete_ = false;
+        refresh_save_slots();
+        notice(ec ? "Delete failed" : "Slot deleted");
+        return;
+    }
+    if (!(keys & HostInputConfirm)) return;
+    save_confirm_delete_ = false;
+    const auto dest = slot_path(save_port_, static_cast<u32>(save_slot_));
+    if (saving) {
+        if (view.occupied && !save_confirm_overwrite_) {
+            save_confirm_overwrite_ = true;
+            notice("Press Confirm again to overwrite");
+            return;
+        }
+        save_confirm_overwrite_ = false;
+        save_to_path(dest, true);
+        return;
+    }
+    if (!view.occupied) {
+        notice("Slot is empty");
+        return;
+    }
+    if (view.corrupt) {
+        notice("Invalid diary");
+        return;
+    }
+    (void)load_from_path(dest, dest.filename().string());
+}
+
+void Adventure::controls_step(u32 keys) {
+    const usize row_count = host.action_binding_labels.size() + 1u;
+    if (controls_cursor_ >= row_count) controls_cursor_ = 0u;
+    if (host.rebind_action_bit != 0u) {
+        if (keys & HostInputCancel) {
+            host.rebind_action_bit = 0u;
+            notice("Rebind cancelled");
+        }
+        return;
+    }
+    if (keys & HostInputCancel) {
+        page = Page::Settings;
+        return;
+    }
+    browse(controls_cursor_, row_count, keys);
+    if (!(keys & HostInputConfirm)) return;
+    if (controls_cursor_ < host.action_binding_labels.size()) {
+        host.rebind_action_bit = host.action_binding_labels[controls_cursor_].first;
+        notice("Press a key... (Esc cancels)");
+    } else {
+        host.reset_bindings = true;
+        notice("Controls reset to defaults");
+    }
 }
 } // namespace bof3

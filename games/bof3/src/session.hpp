@@ -4,6 +4,7 @@
 #include <bof3/events.hpp>
 #include <bof3/rpg_systems.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
+#include <engine/core/rng.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
 #include <algorithm>
@@ -58,8 +59,11 @@ struct Session {
     FlagStore flags;
     ScenarioProgress progress;
     PlayClock clock;
+    FadeState fade;
     SceneDispatch dispatch;
     FieldStory story;
+    engine::core::RngHub rng{0xB0F3'0002ULL};
+    u32 scene_lock_ticks = 0u;
     Span<const bof3::Ability> abilities{};
     Span<const bof3::Shop> stores{};
     Span<const bof3::Item> catalog{};
@@ -83,16 +87,21 @@ struct Session {
         ctx.insert_or_assign(&flags);
         ctx.insert_or_assign(&progress);
         ctx.insert_or_assign(&clock);
+        ctx.insert_or_assign(&fade);
         ctx.insert_or_assign(&dispatch);
         ctx.insert_or_assign(&story);
+        ctx.insert_or_assign(&rng);
     }
 
     void reset_campaign() {
         flags = {};
         progress = {};
         clock = {};
+        fade = {};
         dispatch = {};
         story = {};
+        rng.reseed(0xB0F3'0002ULL);
+        scene_lock_ticks = 0u;
     }
 
     void set_chapter(u32 chapter) {

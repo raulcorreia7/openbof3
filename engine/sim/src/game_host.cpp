@@ -312,6 +312,11 @@ std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reloa
     world_.event_bus().trigger<GameModuleUnloadingEvent>(
         GameModuleUnloadingEvent{unloading_id, reload_generation_, is_reload});
 
+    // -1. Notify module to quiesce async workers / audio / transient handles before state capture or unload.
+    if (game_module_api_ != nullptr && game_module_api_->on_quiesce != nullptr) {
+        game_module_api_->on_quiesce(&services_, is_reload);
+    }
+
     // 0. Capture versioned module state handover BEFORE on_unload when reloading a GameModuleApi module.
     if (is_reload && out_handover != nullptr && game_module_api_ != nullptr &&
         game_module_api_->serialize_state != nullptr) {
@@ -778,6 +783,15 @@ void GameHost::tick(f64 dt) {
         }
     } else if (game_api_ != nullptr && game_api_->on_tick != nullptr) {
         game_api_->on_tick(&api_, dt);
+    }
+}
+
+void GameHost::render_extract(f64 alpha) {
+    const f64 clamped = std::clamp(alpha, 0.0, 1.0);
+    if (game_module_api_ != nullptr && game_module_api_->on_render_extract != nullptr) {
+        game_module_api_->on_render_extract(&services_, clamped);
+    } else if (game_api_ != nullptr) {
+        world_.event_bus().trigger<RenderExtractEvent>(RenderExtractEvent{clamped});
     }
 }
 

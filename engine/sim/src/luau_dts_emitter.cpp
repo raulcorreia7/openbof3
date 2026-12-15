@@ -26,11 +26,11 @@ namespace {
     case FieldKind::Vec3:
         return "vector";
     case FieldKind::Quat:
-        return "{ w: number, x: number, y: number, z: number }";
+        return "Quat";
     case FieldKind::Bytes:
         return "buffer";
     }
-    return "any";
+    return "unknown";
 }
 
 } // namespace
@@ -43,7 +43,13 @@ Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
     out << "export type StrId = number\n";
     out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
            "\"RenderPrep\"\n";
-    out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n\n";
+    out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n";
+    out << "export type Quat = {\n"
+        << "    w: number,\n"
+        << "    x: number,\n"
+        << "    y: number,\n"
+        << "    z: number,\n"
+        << "}\n\n";
 
     // Emit reflected component schemas from ReflectionCatalog in deterministic name order.
     auto schemas = world.reflection().all_schemas();
@@ -58,62 +64,93 @@ Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
         out << "}\n\n";
     }
 
-    out << "export type Prototype = {\n"
-        << "    type: string,\n"
-        << "    id: string,\n"
-        << "    [string]: any,\n"
-        << "}\n\n";
+    out << R"luau(export type PrototypeValue = number | string | boolean
+export type ComponentValue = number | string | boolean | vector | buffer
+export type FieldSchemaMap = { [string]: string }
+export type ComponentValues = { [string]: ComponentValue }
+export type PrototypePatch = { [string]: PrototypeValue }
+export type EntityList = { Entity }
+export type StringList = { string }
 
-    out << "export type EcsApi = {\n"
-        << "    create: () -> Entity,\n"
-        << "    destroy: (entity: Entity) -> (),\n"
-        << "    valid: (entity: Entity) -> boolean,\n"
-        << "    set_transform: (entity: Entity, pos: vector) -> (),\n"
-        << "    get_transform: (entity: Entity) -> vector?,\n"
-        << "    define_component: (name: string, fields: { [string]: string }) -> boolean,\n"
-        << "    set_component: (entity: Entity, name: string, values: { [string]: any }) -> boolean,\n"
-        << "    get_component: (entity: Entity, name: string) -> { [string]: any }?,\n"
-        << "    set_relation: (src: Entity, rel: string, tgt: Entity, slot: string?) -> (),\n"
-        << "    get_relation: (src: Entity, rel: string, slot: string?) -> Entity?,\n"
-        << "    add_multi_relation: (src: Entity, rel: string, tgt: Entity) -> (),\n"
-        << "    query_relations: (src: Entity, rel: string) -> { Entity },\n"
-        << "}\n\n";
+export type Prototype = {
+    read type: string,
+    read id: string,
+}
 
-    out << "export type DataApi = {\n"
-        << "    extend: (prototypes: { Prototype }) -> (),\n"
-        << "    patch: (category: string, id: string, delta: { [string]: any }) -> boolean,\n"
-        << "    remove: (category: string, id: string) -> boolean,\n"
-        << "    count: (category: string?) -> number,\n"
-        << "}\n\n";
+export type PrototypeList = {
+    read [number]: Prototype,
+}
 
-    out << "export type EventsApi = {\n"
-        << "    subscribe: (name: string, fn: (payload: number) -> ()) -> (),\n"
-        << "    emit: (name: string, payload: number?) -> (),\n"
-        << "}\n\n";
+export type EventHandler = (payload: number) -> ()
+export type RuleCallback = (value: number, cancelled: boolean) -> (number, boolean)
+export type SystemCallback = (dt: number) -> ()
+export type BoolChangeHandler = (value: boolean) -> ()
+export type NumberChangeHandler = (value: number) -> ()
+export type ActionPressHandler = () -> string?
+export type VisibilityValue = number | boolean
 
-    out << "export type RulesApi = {\n"
-        << "    add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: (value: number, "
-           "cancelled: boolean) -> (number, boolean)) -> (),\n"
-        << "}\n\n";
+export type EcsApi = {
+    create: () -> Entity,
+    destroy: (entity: Entity) -> (),
+    valid: (entity: Entity) -> boolean,
+    set_transform: (entity: Entity, pos: vector) -> (),
+    get_transform: (entity: Entity) -> vector?,
+    define_component: (name: string, fields: FieldSchemaMap) -> boolean,
+    set_component: (entity: Entity, name: string, values: ComponentValues) -> boolean,
+    get_component: (entity: Entity, name: string) -> ComponentValues?,
+    set_relation: (src: Entity, rel: string, tgt: Entity, slot: string?) -> (),
+    get_relation: (src: Entity, rel: string, slot: string?) -> Entity?,
+    add_multi_relation: (src: Entity, rel: string, tgt: Entity) -> (),
+    query_relations: (src: Entity, rel: string) -> EntityList,
+}
 
-    out << "export type SystemsApi = {\n"
-        << "    disable: (name: string) -> boolean,\n"
-        << "    enable: (name: string) -> boolean,\n"
-        << "    replace: (name: string, fn: (dt: number) -> ()) -> boolean,\n"
-        << "    register: (phase: SimPhase, name: string, fn: (dt: number) -> (), priority: number?) -> (),\n"
-        << "}\n\n";
+export type DataApi = {
+    extend: (prototypes: PrototypeList) -> (),
+    patch: (category: string, id: string, delta: PrototypePatch) -> boolean,
+    remove: (category: string, id: string) -> boolean,
+    count: (category: string?) -> number,
+}
 
-    out << "export type SavesApi = {\n"
-        << "    set: (key: string, value: string) -> (),\n"
-        << "    get: (key: string) -> string?,\n"
-        << "}\n\n";
+export type EventsApi = {
+    subscribe: (name: string, fn: EventHandler) -> (),
+    emit: (name: string, payload: number?) -> (),
+}
 
-    out << R"luau(export type MenuRow = {
+export type RulesApi = {
+    add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: RuleCallback) -> (),
+}
+
+export type SystemsApi = {
+    disable: (name: string) -> boolean,
+    enable: (name: string) -> boolean,
+    replace: (name: string, fn: SystemCallback) -> boolean,
+    register: (phase: SimPhase, name: string, fn: SystemCallback, priority: number?) -> (),
+}
+
+export type SavesApi = {
+    set: (key: string, value: string) -> (),
+    get: (key: string) -> string?,
+}
+
+export type LogApi = {
+    trace: (message: string) -> (),
+    debug: (message: string) -> (),
+    info: (message: string) -> (),
+    warn: (message: string) -> (),
+    error: (message: string) -> (),
+}
+
+export type MenuRow = {
     id: string,
     label: string,
     parent: string?,
     visible_when: string?,
-    equals: (number | boolean)?,
+    equals: VisibilityValue?,
+}
+
+export type ToggleRow = MenuRow & {
+    default: boolean?,
+    on_change: BoolChangeHandler?,
 }
 
 export type NumericRow = MenuRow & {
@@ -121,17 +158,27 @@ export type NumericRow = MenuRow & {
     max: number?,
     step: number?,
     default: number?,
-    on_change: ((number) -> ())?,
+    on_change: NumberChangeHandler?,
+}
+
+export type ChoiceRow = MenuRow & {
+    choices: StringList,
+    default: number?,
+    on_change: NumberChangeHandler?,
+}
+
+export type ActionRow = MenuRow & {
+    on_press: ActionPressHandler,
 }
 
 export type UiApi = {
-    toggle: (MenuRow & { default: boolean?, on_change: ((boolean) -> ())? }) -> (),
-    int: (NumericRow) -> (),
-    slider: (NumericRow) -> (),
-    choice: (MenuRow & { choices: {string}, default: number?, on_change: ((number) -> ())? }) -> (),
-    action: (MenuRow & { on_press: () -> string? }) -> (),
-    section: (MenuRow) -> (),
-    submenu: (MenuRow) -> (),
+    toggle: (row: ToggleRow) -> (),
+    int: (row: NumericRow) -> (),
+    slider: (row: NumericRow) -> (),
+    choice: (row: ChoiceRow) -> (),
+    action: (row: ActionRow) -> (),
+    section: (row: MenuRow) -> (),
+    submenu: (row: MenuRow) -> (),
 }
 
 )luau";

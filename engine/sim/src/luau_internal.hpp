@@ -66,14 +66,14 @@ struct LuauHost::Impl {
     ~Impl();
 
     int get_or_create_mod_env(StrView mod_id);
-    Expected<void, LuauError> compile_and_load_chunk(StrView chunk_name, StrView source);
+    Expected<void, LuauError> compile_and_load_chunk(StrView chunk_name, StrView source) const;
     Expected<void, LuauError> run_loaded_chunk(StrView mod_id);
     Expected<void, LuauError> compile_and_run(StrView mod_id, StrView chunk_name, StrView source);
     void load_mod_save_from_world(StrView mod_id, ModRuntime& rt);
     void persist_single_mod_save(StrView mod_id, const ModRuntime& rt);
     void detach_mod_hooks(StrView mod_id, const ModRuntime& rt);
     void reattach_mod_hooks(StrView mod_id, const ModRuntime& rt);
-    void unref_mod_runtime(ModRuntime& rt);
+    void unref_mod_runtime(ModRuntime& rt) const;
     void release_mod_hooks(StrView mod_id, ModRuntime& rt);
     int call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults);
 };

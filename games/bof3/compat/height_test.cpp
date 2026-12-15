@@ -26,7 +26,8 @@ bool check_height_and_ladders() {
 
     // 4x4 grid mixing flat floor, smooth ramp, cliff step (h=48 -> h=24 like AREA015),
     // and split-layer bridge with non-zero per-cell height offsets.
-    constexpr unsigned w = 4, h = 4;
+    constexpr unsigned w = 4;
+    constexpr unsigned h = 4;
     constexpr std::array<std::array<std::int8_t, 4>, w * h> corners{{
         {{0, 0, 0, 0}},
         {{0, 2, 0, 2}},

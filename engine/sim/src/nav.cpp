@@ -283,7 +283,7 @@ NavPath NavMesh::find_path(Vec3 start, Vec3 end, Vec3 half_extents) const {
     out.found = true;
     out.waypoints.reserve(static_cast<usize>(straight_count));
     for (int i = 0; i < straight_count; ++i) {
-        out.waypoints.push_back(Vec3{straight[i * 3 + 0], straight[i * 3 + 1], straight[i * 3 + 2]});
+        out.waypoints.emplace_back(straight[i * 3 + 0], straight[i * 3 + 1], straight[i * 3 + 2]);
     }
     return out;
 #else

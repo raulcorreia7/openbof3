@@ -273,7 +273,7 @@ void LuauHost::Impl::reattach_mod_hooks(StrView mod_id, const ModRuntime& rt) {
     }
 }
 
-void LuauHost::Impl::unref_mod_runtime(ModRuntime& rt) {
+void LuauHost::Impl::unref_mod_runtime(ModRuntime& rt) const {
     if (L != nullptr) {
         for (const int ref : rt.lua_fn_refs) {
             if (ref != LUA_NOREF) {
@@ -324,7 +324,7 @@ int LuauHost::Impl::get_or_create_mod_env(StrView mod_id) {
     return rt.env_ref;
 }
 
-Expected<void, LuauError> LuauHost::Impl::compile_and_load_chunk(StrView chunk_name, StrView source) {
+Expected<void, LuauError> LuauHost::Impl::compile_and_load_chunk(StrView chunk_name, StrView source) const {
     if (L == nullptr) {
         return std::unexpected(LuauError{"Luau VM not initialized"});
     }

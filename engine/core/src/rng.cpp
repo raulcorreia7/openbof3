@@ -1,6 +1,7 @@
 #include <engine/core/rng.hpp>
 #include <foundation/base/bytes.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <utility>
 
@@ -381,6 +382,28 @@ Xoshiro256PlusPlus RngHub::split_stream(u64 domain_id) const noexcept {
 
 Xoshiro256PlusPlus RngHub::split_stream(StrId domain_id) const noexcept {
     return split_stream(domain_id.hash);
+}
+
+std::vector<RngHub::StreamEntry> RngHub::serialize_streams() const {
+    std::vector<StreamEntry> out;
+    out.reserve(streams_.size());
+    for (const auto& [id, rng] : streams_) {
+        out.emplace_back(id, rng.serialize_state());
+    }
+    std::ranges::sort(out, [](const StreamEntry& a, const StreamEntry& b) { return a.first.hash < b.first.hash; });
+    return out;
+}
+
+bool RngHub::deserialize_streams(u64 master_seed, Span<const StreamEntry> entries) {
+    ankerl::unordered_dense::segmented_map<StrId, Xoshiro256PlusPlus> next;
+    for (const auto& [id, state_bytes] : entries) {
+        const auto parsed = Xoshiro256PlusPlus::from_bytes(ByteSpan{state_bytes.data(), state_bytes.size()});
+        if (!parsed) return false;
+        next.insert_or_assign(id, *parsed);
+    }
+    master_seed_ = master_seed;
+    streams_ = std::move(next);
+    return true;
 }
 
 } // namespace engine::core
