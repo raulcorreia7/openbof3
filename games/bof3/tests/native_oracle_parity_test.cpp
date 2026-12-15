@@ -16,7 +16,6 @@
 #include <bof3/field_triggers.hpp>
 #include <bof3/map_geometry.hpp>
 #include <bof3/rpg_formulas.hpp>
-#include <bof3/scenario_dialogue_menus.hpp>
 
 #include <array>
 #include <cmath>
@@ -603,41 +602,6 @@ TEST_CASE("native_oracle: RPG, battle, dragon, progression & shop formulas 0-dri
          {"whelp", "dragon", "pygmy", "hybrid_0", "hybrid_6", "tiamat", "behemoth", "warrior", "kaiser", "unknown"}) {
         CHECK(dragon_sprite_slot(key, key) == compat::dragon_sprite_slot(key, key));
     }
-}
-
-TEST_CASE("native_oracle: tick and time-based input repeat match 60 Hz INPUT_GetRepeatedButtons oracle") {
-    InputRepeatState native_ticks{};
-    native_ticks.initial_delay_ticks = compat::InputRepeatOracle::kInitialDelay;
-    native_ticks.repeat_interval_ticks = compat::InputRepeatOracle::kRepeatInterval;
-
-    InputRepeatState native_dt{};
-    native_dt.initial_delay_sec = static_cast<f32>(compat::InputRepeatOracle::kInitialDelay) / 60.0f;
-    native_dt.repeat_interval_sec = static_cast<f32>(compat::InputRepeatOracle::kRepeatInterval) / 60.0f;
-
-    compat::InputRepeatOracle oracle{};
-
-    bool prev = false;
-    u32 tick_fires = 0u;
-    u32 dt_fires = 0u;
-    u32 oracle_fires = 0u;
-    constexpr f32 kDt60Hz = 1.0f / 60.0f;
-    // Retail repeat cadence over a 30-frame hold, 4-frame release, and 20-frame re-hold (7 + 4 = 11 fires).
-    for (int t = 0; t < 54; ++t) {
-        const bool held = (t < 30) || (t >= 34);
-        const bool edge = held && !prev;
-        prev = held;
-        const bool t_fire = native_ticks.step_action(InputAction::Right, held);
-        const bool d_fire = native_dt.step_action_dt(InputAction::Right, held, kDt60Hz);
-        const bool o_fire = oracle.step(held ? compat::kPadLright : 0u, edge ? compat::kPadLright : 0u) != 0u;
-        CHECK(t_fire == o_fire);
-        CHECK(d_fire == o_fire);
-        if (t_fire) ++tick_fires;
-        if (d_fire) ++dt_fires;
-        if (o_fire) ++oracle_fires;
-    }
-    CHECK(tick_fires == 11u);
-    CHECK(dt_fires == 11u);
-    CHECK(oracle_fires == 11u);
 }
 
 } // namespace

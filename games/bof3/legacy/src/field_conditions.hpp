@@ -86,6 +86,4 @@ struct SpawnState {
     }
 };
 
-std::vector<FieldLine> field_lines(ByteSpan overlay, usize script_table_offset, u16 ref);
-
 } // namespace bof3::legacy

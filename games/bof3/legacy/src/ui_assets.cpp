@@ -1,5 +1,4 @@
-#include "../../src/ui_assets.hpp"
-
+#include <bof3/ui_art.hpp>
 #include <content/retail/texture.hpp>
 #include <foundation/base/bytes.hpp>
 
@@ -178,84 +177,6 @@ void well(std::vector<RenderImage>& art, const DiscCueReader& disc) {
     art[first + 4] = actors.render(708, 12);
 }
 
-// The field overlay stores each panel as a CLUT, four XYZ triples, a normal
-// and four UV pairs. Bake its isometric view once for the fixed opening shots.
-struct Corner {
-    f32 x, y, depth, u, v;
-};
-
-RenderImage model(const EmiArchive& area, usize offset, usize count, bool front_only) {
-    const auto data = entry(area, 0x801f2c00);
-    if (data.size() < offset + 40 * count) throw std::runtime_error("truncated area model");
-    const auto grid = texture(area, 0x0a081000);
-    const auto colors = palette(area, 0x80033e00);
-    const Sheet page{grid, colors, 4};
-    struct Face {
-        u32 clut;
-        std::array<Corner, 4> corners;
-    };
-    std::vector<Face> faces;
-    f32 left = 0;
-    f32 right = 0;
-    f32 top = 0;
-    f32 bottom = 0;
-    for (usize i = 0; i < count; ++i) {
-        const auto* panel = data.data() + offset + 40 * i;
-        const auto coord = [&](usize at) {
-            return static_cast<f32>(static_cast<i16>(foundation::base::load_le<u16>(panel + at)));
-        };
-        // Leave the cage open behind the whelp so it shows through the bars.
-        if (front_only && (-coord(26) - coord(28) <= coord(30) ||
-                           (coord(6) == 0 && coord(12) == 0 && coord(18) == 0 && coord(24) == 0)))
-            continue;
-        auto& face = faces.emplace_back();
-        face.clut = foundation::base::load_le<u16>(panel);
-        for (usize j = 0; j < 4; ++j) {
-            const auto x = coord(2 + 6 * j);
-            const auto y = coord(4 + 6 * j);
-            const auto z = coord(6 + 6 * j);
-            auto& point = face.corners[j];
-            point = {(y - x) * .5f, (2 * z - x - y) * .25f, -x - y - z,
-                     static_cast<f32>(std::to_integer<u8>(panel[32 + 2 * j])),
-                     static_cast<f32>(std::to_integer<u8>(panel[33 + 2 * j]))};
-            left = std::min(left, point.x);
-            right = std::max(right, point.x);
-            top = std::min(top, point.y);
-            bottom = std::max(bottom, point.y);
-        }
-    }
-    if (right <= left || bottom <= top || right - left > 512 || bottom - top > 512)
-        throw std::runtime_error("invalid area model bounds");
-    return decode(static_cast<u32>(right - left), static_cast<u32>(bottom - top), [&](u32 x, u32 y) {
-        const auto px = left + static_cast<f32>(x) + .5f;
-        const auto py = top + static_cast<f32>(y) + .5f;
-        f32 nearest = -100000;
-        u16 color = 0;
-        for (const auto& face : faces) {
-            for (usize i = 0; i < 2; ++i) {
-                const auto& a = face.corners[i];
-                const auto& b = face.corners[i + 1];
-                const auto& c = face.corners[i + 2];
-                const auto det = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-                if (det == 0) continue;
-                const auto s = ((px - a.x) * (c.y - a.y) - (py - a.y) * (c.x - a.x)) / det;
-                const auto t = ((py - a.y) * (b.x - a.x) - (px - a.x) * (b.y - a.y)) / det;
-                if (s < 0 || t < 0 || s + t > 1) continue;
-                const auto depth = a.depth + s * (b.depth - a.depth) + t * (c.depth - a.depth);
-                if (depth <= nearest) continue;
-                const auto u = static_cast<u32>(std::lround(a.u + s * (b.u - a.u) + t * (c.u - a.u)));
-                const auto v = static_cast<u32>(std::lround(a.v + s * (b.v - a.v) + t * (c.v - a.v)));
-                // VRAM (704,256) lies 384 words into the stage upload.
-                const auto sample = page.sample(1536 + u, v, face.clut);
-                if (!sample) continue;
-                nearest = depth;
-                color = sample;
-            }
-        }
-        return color;
-    });
-}
-
 void menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const WordGrid& font, Span<u16> text_colors,
                  Span<u16> frame_colors, Span<u16> face_colors) {
     // UI_WindowDraw tiles the 16x16 stone swatch at (0, 240) of FONT_TPAGE using opaque 4-bit CLUTs
@@ -393,11 +314,6 @@ std::vector<RenderImage> load_art(const DiscCueReader& disc) {
     village_menu(art, disc);
     desert(art, disc);
     well(art, disc);
-    const auto mine = read_archive(disc, "bin/world00/area024.emi");
-    const auto train = read_archive(disc, "bin/world00/area025.emi");
-    art[std::to_underlying(UiArt::Chrysm)] = model(mine, 0x21bc, 27, false);
-    art[std::to_underlying(UiArt::Cage)] = model(train, 0xc4c, 6, true);
-    art[std::to_underlying(UiArt::Car)] = model(train, 0x33c, 28, false);
     return art;
 }
 

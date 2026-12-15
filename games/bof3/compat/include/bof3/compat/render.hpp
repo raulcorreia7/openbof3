@@ -35,15 +35,11 @@ struct DecodedPixel {
     switch (abr & 3u) {
     case 0u: // 0.5 * B + 0.5 * F
         return {r, g, b, 128u};
-    case 1u: // B + F (additive): 0x8000 adds zero -> transparent
+    case 1u: // B + F (additive): 0x8000 adds zero -> transparent; hardware ADD uses full RGB with alpha=255
+    case 2u: // B - F (subtractive): 0x8000 subtracts zero -> transparent; hardware REVERSE_SUBTRACT uses full RGB
+    case 3u: // B + 0.25 * F (quarter additive): 0x8000 adds zero -> transparent; renderer scales alpha by 0.25
         if (peak == 0u) return {};
-        return {r, g, b, peak};
-    case 2u: // B - F (subtractive): 0x8000 subtracts zero -> transparent; nonzero F darkens background
-        if (peak == 0u) return {};
-        return {0u, 0u, 0u, peak};
-    case 3u: // B + 0.25 * F (quarter additive): 0x8000 adds zero -> transparent
-        if (peak == 0u) return {};
-        return {r, g, b, static_cast<std::uint8_t>(peak / 4u)};
+        return {r, g, b, 255u};
     default:
         return {r, g, b, 255u};
     }

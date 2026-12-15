@@ -709,6 +709,13 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
     pipe_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
     pipe_info.target_info.color_target_descriptions = &color_target;
     pipe_info.target_info.num_color_targets = 1u;
+    pipe_info.target_info.has_depth_stencil_target = desc.has_depth_target;
+    if (desc.has_depth_target) {
+        pipe_info.target_info.depth_stencil_format = to_sdl_texture_format(desc.depth_format);
+    }
+    pipe_info.depth_stencil_state.enable_depth_test = desc.enable_depth_test;
+    pipe_info.depth_stencil_state.enable_depth_write = desc.enable_depth_write;
+    pipe_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
 
     SDL_GPUGraphicsPipeline* gpu_pipe = SDL_CreateGPUGraphicsPipeline(impl_->gpu, &pipe_info);
     SDL_ReleaseGPUShader(impl_->gpu, fs);
@@ -718,7 +725,10 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
     PipelineDesc pd{};
     pd.shader_id = core::StrId{desc.debug_name.empty() ? "graphics" : desc.debug_name};
     pd.shader_hash = foundation::base::fnv1a64(desc.vertex_spirv);
+    fnv_mix_u64(pd.shader_hash, foundation::base::fnv1a64(desc.fragment_spirv));
     fnv_mix_u64(pd.shader_hash, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
+    fnv_mix_u64(pd.shader_hash, (desc.has_depth_target ? 1u : 0u) | (desc.enable_depth_test ? 2u : 0u) |
+                                    (desc.enable_depth_write ? 4u : 0u) | (static_cast<u64>(desc.depth_format) << 3u));
     pd.debug_name = desc.debug_name;
     const u64 key = compute_pso_key(pd, backend());
 
@@ -919,7 +929,22 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
             cl->cmd_buf = SDL_AcquireGPUCommandBuffer(impl_->gpu);
         }
         if (cl->cmd_buf != nullptr) {
-            cl->render_pass = SDL_BeginGPURenderPass(cl->cmd_buf, color_infos.data(), color_count, nullptr);
+            SDL_GPUDepthStencilTargetInfo depth_info{};
+            const SDL_GPUDepthStencilTargetInfo* depth_ptr = nullptr;
+            if (desc.depth_target) {
+                auto* drec = impl_->textures.get(
+                    core::PoolArena<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
+                if (drec != nullptr && drec->gpu_tex != nullptr) {
+                    depth_info.texture = drec->gpu_tex;
+                    depth_info.clear_depth = desc.clear_depth_value;
+                    depth_info.load_op = desc.clear_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+                    depth_info.store_op = SDL_GPU_STOREOP_DONT_CARE;
+                    depth_info.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+                    depth_info.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+                    depth_ptr = &depth_info;
+                }
+            }
+            cl->render_pass = SDL_BeginGPURenderPass(cl->cmd_buf, color_infos.data(), color_count, depth_ptr);
         }
     }
 }

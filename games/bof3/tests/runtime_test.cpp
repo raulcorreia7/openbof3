@@ -1,0 +1,260 @@
+#include <bof3/compat/input.hpp>
+#include <bof3/content.hpp>
+#include <openbof3/sdk/game_api.hpp>
+
+#include "camera/camera.hpp"
+#include "menu/config_window.hpp"
+#include "menu/name_entry.hpp"
+#include "sys/fade.hpp"
+#include "sys/flags.hpp"
+#include "sys/input.hpp"
+
+#include <cmath>
+#include <doctest/doctest.h>
+#include <memory>
+
+namespace {
+
+using namespace bof3;
+using namespace engine::sim;
+using namespace engine::types;
+
+TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->Field, and survives hot-reload") {
+    SimWorld world;
+    GameHost host(world);
+
+    // Missing HostBridge must be rejected cleanly.
+    CHECK_FALSE(host.load_dynamic(GAME_LIB_PATH));
+
+    auto& bridge = world.registry().ctx().emplace<HostBridge>();
+    bridge.width = 1280u;
+    bridge.height = 720u;
+
+    // Mismatched content schema must be rejected cleanly.
+    bridge.content.schema = 0xDEADBEEFULL;
+    bridge.content.data = std::make_shared<int>(42);
+    CHECK_FALSE(host.load_dynamic(GAME_LIB_PATH));
+    CHECK(bridge.frame.status_banner == "Incompatible content package");
+
+    // Valid empty content loads and renders initial Title frame.
+    bridge.content = {};
+    REQUIRE(host.load_dynamic(GAME_LIB_PATH));
+    CHECK(bridge.frame.active_mode == "Title");
+    CHECK(bridge.frame.reload_count == 0u);
+
+    auto step_keys = [&](u32 pressed, u32 held = 0u, u32 frames = 1u) {
+        for (u32 i = 0u; i < frames; ++i) {
+            bridge.input.held_mask = held | (i == 0u ? pressed : 0u);
+            bridge.input.pressed_mask = (i == 0u ? pressed : 0u);
+            host.tick(1.0 / 60.0);
+        }
+        bridge.input = {};
+    };
+
+    // Title -> WaitStart -> FadeOut -> StartMenu.
+    step_keys(HostInputMenu);
+    CHECK(bridge.frame.active_mode == "Title");
+    step_keys(HostInputMenu);
+    step_keys(HostInputNone, HostInputNone, 24u);
+    CHECK(bridge.frame.active_mode == "StartMenu");
+
+    // StartMenu -> NameEntry -> Config (change style & backdrop) -> Field (scene 5, step 0).
+    step_keys(HostInputConfirm);
+    CHECK(bridge.frame.active_mode == "NameEntry");
+    step_keys(HostInputMenu);
+    CHECK(bridge.frame.active_mode == "Config");
+
+    // Move to Window Clr (row 1), increment style to 1; move to Background (row 2), increment clut to 2.
+    step_keys(HostInputDown);
+    step_keys(HostInputRight);
+    step_keys(HostInputDown);
+    step_keys(HostInputRight);
+    step_keys(HostInputRight);
+    CHECK(bridge.frame.counter("win_style") == 1u);
+    CHECK(bridge.frame.counter("win_clut") == 2u);
+
+    // Confirm Config -> Field (scene=5, step=0), rotate camera 90 degrees.
+    step_keys(HostInputMenu);
+    CHECK(bridge.frame.active_mode == "Field");
+    CHECK(bridge.frame.counter("scene") == 5u);
+    CHECK(bridge.frame.counter("step") == 0u);
+
+    const auto yaw_before = bridge.frame.counter("camera_yaw").value_or(0u);
+    step_keys(HostInputNext);
+    const auto yaw_after = bridge.frame.counter("camera_yaw").value_or(0u);
+    CHECK(yaw_after == (yaw_before + 1024u) % 4096u);
+
+    const auto ticks_before = bridge.frame.counter("ticks").value_or(0u);
+
+    // Hot-reload preserves mode, options, camera yaw, scene, step, and ticks.
+    REQUIRE(host.reload_dynamic(GAME_LIB_PATH));
+    CHECK(bridge.frame.active_mode == "Field");
+    CHECK(bridge.frame.reload_count == 1u);
+    CHECK(bridge.frame.counter("scene") == 5u);
+    CHECK(bridge.frame.counter("step") == 0u);
+    CHECK(bridge.frame.counter("win_style") == 1u);
+    CHECK(bridge.frame.counter("win_clut") == 2u);
+    CHECK(bridge.frame.counter("camera_yaw") == yaw_after);
+    CHECK(bridge.frame.counter("ticks") == ticks_before);
+
+    // Render extract callback stays connected after hot-reload.
+    host.render_extract(0.5);
+    CHECK(bridge.frame.active_mode == "Field");
+
+    host.unload();
+}
+
+TEST_CASE("InputRepeat matches retail compat::InputRepeatOracle with zero drift") {
+    InputRepeat native{};
+    compat::InputRepeatOracle oracle{};
+
+    const auto check_step = [&](u16 held, u16 pressed) {
+        const u32 got = native.step(held, pressed);
+        const u16 want = oracle.step(held, pressed);
+        CHECK(got == want);
+    };
+
+    // Initial edge fires immediately, then waits 12 frames, then repeats every 3 frames.
+    check_step(compat::kPadLright, compat::kPadLright);
+    for (u32 f = 0u; f < 30u; ++f) {
+        check_step(compat::kPadLright, 0u);
+    }
+    // Chord addition triggers immediate repeat reset.
+    check_step(compat::kPadLright | compat::kPadLdown, compat::kPadLdown);
+    for (u32 f = 0u; f < 20u; ++f) {
+        check_step(compat::kPadLright | compat::kPadLdown, 0u);
+    }
+    // Release clears output cleanly.
+    check_step(0u, 0u);
+    check_step(0u, 0u);
+}
+
+TEST_CASE("FlagStore handles arbitrary bit indices and script variables without caps") {
+    FlagStore flags;
+    CHECK_FALSE(flags.test(0u));
+    CHECK_FALSE(flags.test(512u));
+
+    flags.set(512u);
+    CHECK(flags.test(512u));
+    CHECK_FALSE(flags.test(511u));
+
+    flags.clear(512u);
+    CHECK_FALSE(flags.test(512u));
+
+    flags.set_value(1337u, true);
+    CHECK(flags.test(1337u));
+    flags.set_value(1337u, false);
+    CHECK_FALSE(flags.test(1337u));
+
+    CHECK(flags.var(10u) == 0);
+    flags.set_var(10u, -42);
+    CHECK(flags.var(10u) == -42);
+}
+
+TEST_CASE("FadeState steps BlackIn, BlackOut, WhiteIn, and preserves WhiteOut color after completion") {
+    FadeState fade;
+    CHECK(fade.idle());
+    CHECK(fade.overlay_color().w == 0.0f);
+
+    fade.start(FadeKind::BlackIn, 4u);
+    CHECK_FALSE(fade.idle());
+    CHECK(fade.overlay_color().w == doctest::Approx(1.0f));
+    for (u32 i = 0u; i < 4u; ++i) fade.step();
+    CHECK(fade.idle());
+    CHECK(fade.overlay_color().w == doctest::Approx(0.0f));
+
+    fade.start(FadeKind::WhiteOut, 4u);
+    for (u32 i = 0u; i < 4u; ++i) fade.step();
+    CHECK(fade.idle());
+    const Vec4 white_done = fade.overlay_color();
+    CHECK(white_done.x == doctest::Approx(1.0f));
+    CHECK(white_done.y == doctest::Approx(1.0f));
+    CHECK(white_done.z == doctest::Approx(1.0f));
+    CHECK(white_done.w == doctest::Approx(1.0f));
+}
+
+TEST_CASE("FieldCamera projects target to canvas center and wraps 90-degree yaw turns") {
+    FieldCamera cam;
+    cam.target = {99.5f, 1.0f, 13.0f};
+    cam.rebuild_basis();
+
+    const PsxCanvas canvas = make_psx_canvas(4.0f / 3.0f);
+    const ProjectedPoint center = cam.project(cam.target, canvas);
+    CHECK(center.visible);
+    CHECK(center.screen.x == doctest::Approx(0.5f));
+    CHECK(center.screen.y == doctest::Approx(0.5f));
+    CHECK(center.depth > 0.0f);
+    CHECK(center.depth < 1.0f);
+
+    cam.turn_yaw(1024.0f);
+    CHECK(cam.angle_psx.z == doctest::Approx(1536.0f));
+    cam.turn_yaw(-2048.0f);
+    CHECK(cam.angle_psx.z == doctest::Approx(3584.0f));
+}
+
+TEST_CASE("NameEntry retail 7x12 layout types, deletes, cancels, and confirms") {
+    NameEntry entry;
+    Str hero = "Ryu";
+    entry.reset(hero);
+
+    // Typing 'A' replaces initial default draft.
+    CHECK(entry.tick(0u, HostInputConfirm, hero) == NameEntryResult::Active);
+    CHECK(entry.draft() == "A");
+
+    // Move right to 'B' and confirm.
+    CHECK(entry.tick(HostInputRight, HostInputConfirm, hero) == NameEntryResult::Active);
+    CHECK(entry.draft() == "AB");
+
+    // Cancel deletes last character.
+    CHECK(entry.tick(0u, HostInputCancel, hero) == NameEntryResult::Active);
+    CHECK(entry.draft() == "A");
+
+    // HostInputMenu confirms immediately.
+    CHECK(entry.tick(0u, HostInputMenu, hero) == NameEntryResult::Confirmed);
+    CHECK(hero == "A");
+
+    // Cancelling an empty draft returns Cancelled.
+    entry.reset("X");
+    CHECK(entry.tick(0u, HostInputCancel, hero) == NameEntryResult::Active);
+    CHECK(entry.draft().empty());
+    CHECK(entry.tick(0u, HostInputCancel, hero) == NameEntryResult::Cancelled);
+}
+
+TEST_CASE("ConfigWindow wraps retail option ranges and confirms on Start") {
+    ConfigWindow cfg;
+    GameOptions opts{};
+    cfg.reset();
+
+    // Row 0: message_speed 0..2.
+    CHECK(cfg.tick(HostInputRight, 0u, opts) == ConfigResult::Active);
+    CHECK(opts.message_speed == 2u);
+    CHECK(cfg.tick(HostInputRight, 0u, opts) == ConfigResult::Active);
+    CHECK(opts.message_speed == 0u);
+
+    // Row 1: window_style 0..3.
+    CHECK(cfg.tick(HostInputDown, 0u, opts) == ConfigResult::Active);
+    CHECK(cfg.tick(HostInputLeft, 0u, opts) == ConfigResult::Active);
+    CHECK(opts.window_style == 3u);
+
+    // Row 2: window_clut 0..3.
+    CHECK(cfg.tick(HostInputDown, 0u, opts) == ConfigResult::Active);
+    CHECK(cfg.tick(HostInputLeft, 0u, opts) == ConfigResult::Active);
+    CHECK(opts.window_clut == 3u);
+
+    // Row 3: mono_sound toggle.
+    CHECK(cfg.tick(HostInputDown, 0u, opts) == ConfigResult::Active);
+    CHECK(cfg.tick(HostInputRight, 0u, opts) == ConfigResult::Active);
+    CHECK(opts.mono_sound);
+
+    // Row 4: autorun toggle.
+    CHECK(cfg.tick(HostInputDown, 0u, opts) == ConfigResult::Active);
+    CHECK(cfg.tick(HostInputRight, 0u, opts) == ConfigResult::Active);
+    CHECK(opts.autorun);
+
+    // Confirm on non-Start row jumps to Start; second Confirm commits.
+    CHECK(cfg.tick(0u, HostInputConfirm, opts) == ConfigResult::Active);
+    CHECK(cfg.selected_row() == ConfigWindow::kRowCount - 1u);
+    CHECK(cfg.tick(0u, HostInputConfirm, opts) == ConfigResult::Confirmed);
+}
+
+} // namespace

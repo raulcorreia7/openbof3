@@ -40,7 +40,7 @@ using Clock = std::chrono::steady_clock;
 struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str disc, profile, config, log_file, log_level = "info", mod, movie, font, core, start_area;
+    Str disc, profile, config, log_file, log_level = "info", mod, movie, font, core;
     UVec2 size{1280, 720};
     bool fullscreen = false;
     bool mute_audio = false;
@@ -49,8 +49,6 @@ struct Options {
     bool offscreen = false;
     bool fluid = false;
     bool vanilla = false;
-    bool dev_gym = false;
-    bool dev_mode = false;
     u32 present_hz = 60u;
     bool help = false;
     bool help_all = false;
@@ -121,16 +119,6 @@ Options parse_options(int argc, char** argv) {
             opts.fluid = false;
             continue;
         }
-        if (arg == "--dev-gym") {
-            opts.dev_gym = true;
-            opts.dev_mode = true;
-            opts.start_area = DEFAULT_DEV_GYM_AREA;
-            continue;
-        }
-        if (arg == "--dev") {
-            opts.dev_mode = true;
-            continue;
-        }
         if (arg.starts_with("--disc=")) {
             const StrView value = arg.substr(7u);
             if (value.empty()) throw std::invalid_argument("missing value for --disc");
@@ -187,15 +175,6 @@ Options parse_options(int argc, char** argv) {
             throw std::invalid_argument("unknown option " + Str(arg));
         }
     }
-    if (opts.dev_gym && opts.mod.empty()) {
-        if (fs::exists(fs::path{DEFAULT_DEV_GYM_MOD} / "mod.toml")) {
-            opts.mod = DEFAULT_DEV_GYM_MOD;
-        } else if (fs::exists(fs::path{DEFAULT_DEV_GYM_MOD_FALLBACK} / "mod.toml")) {
-            opts.mod = DEFAULT_DEV_GYM_MOD_FALLBACK;
-        } else {
-            opts.mod = DEFAULT_DEV_GYM_MOD;
-        }
-    }
     if (opts.disc.empty())
         throw std::invalid_argument(
             "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
@@ -229,10 +208,10 @@ Command parse_command(const Str& line) {
                                                        {"reload", InputKeyReload},
                                                        {"module", InputKeyReloadGame},
                                                        {"rewind", InputKeyRewind},
-                                                       {DEFAULT_AUX_NORTH, InputKeyAuxNorth},
+                                                       {"aux_north", InputKeyAuxNorth},
                                                        {"action", InputKeyAction},
                                                        {"leader", InputKeyLeader},
-                                                       {DEFAULT_AUX_WEST, InputKeyAuxWest},
+                                                       {"aux_west", InputKeyAuxWest},
                                                        {"share", InputKeyShare},
                                                        {"previous", InputKeyPrevious},
                                                        {"next", InputKeyNext}};
@@ -266,8 +245,6 @@ public:
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
         bridge.mod_path = options.mod;
-        bridge.start_area = options.start_area;
-        bridge.dev_mode = options.dev_mode;
         engine::core::RuntimePerfConfig perf_cfg = options.fluid
                                                        ? engine::core::RuntimePerfConfig::fluid(options.present_hz)
                                                        : engine::core::RuntimePerfConfig{};
@@ -562,8 +539,6 @@ int main(int argc, char** argv) try {
                       << "  --size WIDTHxHEIGHT   Initial window size (default 1280x720)\n"
                       << "  --profile DIR         Override saves and settings directory\n"
                       << "  --mod DIR             Load a mod pack directory\n"
-                      << "  --dev-gym             Load the opt-in dev-gym mod pack and enter its sandbox area\n"
-                      << "  --dev                 Enable developer title shortcuts and debug menu entries\n"
                       << "  --movie FILE          Opening video, 'disc' for bundled movie, or 'none'\n"
                       << "  --font FILE           Override shaping fallback font\n"
                       << "  --game FILE           Override game module shared library\n"

@@ -19,7 +19,7 @@ typedef uint32_t u32;
 #define PARTY_LEADER_FACING_LIVE() (s_leader_facing)
 #define SCENE_PROBE_POSITION(table, count, handlers)   \
     do {                                               \
-        s8 index = func_801A7AD8((table), (count), (u16)x, (u16)y); \
+        s8 index = Game_FindAreaTrigger((table), (count), (u16)x, (u16)y); \
         if (index < 0) {                               \
             return -1;                                 \
         }                                              \

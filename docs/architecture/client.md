@@ -8,7 +8,7 @@ Follow the [Linux build instructions](../../README.md). Keep your USA CUE file a
 
 Choose **New Game**. Confirm reveals the rest of a line, then advances the scene. The opening traverses the mine with the Whelp. In the first battle against Gary and Mogu, choose **Ability** and **Whelp Breath**. Confirm the result to return to the field. Cancel during dialogue leaves the current scene. Whelp starts with 0 Zenny and no items. The shortcut out of the mine supplies practice equipment and 1,500 Zenny.
 
-The [mine route](../../games/bof3/tests/dauna.py) walks past the trench, takes the eastern passage, answers the miner, crosses two more encounter triggers and boards the train. Tap directions repeatedly to rock the cage. A pause of 21 scene frames resets the count. The escape replaces the Whelp with child Ryu and preserves the chosen name. The test stops at the cabin in Cedar Woods. Ryu wears his pajamas from PL349.EMI. SaveDiary version 4 keeps the field appearance separately from the character record and accepts versions 1 to 3.
+The [retail boot & Dauna Mine E2E test](../../games/bof3/tests/retail_boot_and_dauna.py) verifies the Pass 2A clean-slate foundation (Capcom STR, Title, StartMenu, NameEntry, Config, and 3D Dauna Mine `area024` opening camera & Chrysm model); full `scena00`–`scena19` campaign routes are being re-ported 1:1 in Passes 2B–6 ([full-transparent-port.md](../plans/full-transparent-port.md)).
 
 From the field, choose **Menu → Cheats → Unlock party, gear and genes**. Press Confirm, Right, Confirm to add each missing item and unlock all skills and genes. Repeating the action preserves existing quantities. The Whelp remains alone until the train escape. Repeat the action afterward to recruit the other characters.
 
@@ -43,7 +43,7 @@ The mouse wheel browses. Left and right clicks confirm and cancel the current se
 
 The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/legacy/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/src/game_host.cpp) calls the [game module](../../games/bof3/src/game.cpp) at 60 simulation ticks per second. A delayed window catches up by at most six ticks and presents the latest frame. Native offscreen commands draw every requested tick. The game session owns its EnTT pools. The [menu registry](../../games/bof3/src/menu.cpp) maps controls to focused functions. [Presentation](../../games/bof3/src/presentation.cpp) submits draw lists. The renderer compiles GLSL to SPIR-V and submits textures and triangles through SDL GPU. Eligible text uses disc lettering. HarfBuzz and FreeType handle fallback runs. Use `--font` for another font file and `--size 960x720` for a different initial viewport.
+[GameHost](../../engine/sim/src/game_host.cpp) calls the [game module](../../games/bof3/src/game.cpp) at 60 simulation ticks per second. A delayed window catches up by at most six ticks and presents the latest frame. Native offscreen commands draw every requested tick. The [runtime](../../games/bof3/src/runtime.cpp) owns all live BOF3 state in `registry.ctx()`, delegating to focused modules (`title/title_screen.cpp`, `menu/`, `camera/camera.cpp`, `area/area_renderer.cpp`, and [`ui/canvas.cpp`](../../games/bof3/src/ui/canvas.cpp)). The renderer compiles GLSL to SPIR-V and submits textures and triangles through SDL GPU with a hardware `D32Float` depth buffer. Eligible text uses disc lettering. HarfBuzz and FreeType handle fallback runs. Use `--font` for another font file and `--size 960x720` for a different initial viewport.
 
 | Key | Operation                                                                                                                                                                          |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -51,7 +51,7 @@ The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, rende
 | F7  | Reload the game module at the title or in the field outside dialogue. The old module releases its session before unloading. The new one restores field data and committed options. |
 | F8  | Write a local diagnostic `.share.zip` under the profile's `reports` directory. The host also attempts this for runtime errors in its loop. It sends nothing.                       |
 
-A save replaces `SaveDiary.dat` in the profile. The [diary codec](../../games/bof3/src/save_diary.cpp) keeps field position, party progression, aliases, inventory, equipment, apprenticeships, shop and mod state, story flags, chapter, clock and return points. Versions one and two still load. The bounded LZ4 history samples the field every ten ticks. Neither feature resumes a battle, restores an exact random stream or reads PlayStation memory cards.
+Save/load (`menu/start/08/` memory-card & native save slots) is scheduled for Pass 3 of [`full-transparent-port.md`](../plans/full-transparent-port.md).
 
 ## Reproduce the evidence
 
@@ -68,7 +68,7 @@ python3 games/bof3/tests/client_playthrough.py "$client" "$gpu/captures/areas" -
 python3 games/bof3/tests/client_playthrough.py "$client" "$gpu/captures" --chapters
 ```
 
-The [playthrough](../../games/bof3/tests/client_playthrough.py) drives the same module and GPU renderer through `--offscreen`. Each stdin line gives an input, a tick count and an optional PNG path. The client emits a `FRAME` record. The test checks the records and the decoded PNG scanlines. It exercises hot reload, the [Astral pack](../../games/bof3/packs/astral/mod.toml), deterministic diary replay and the contents of the diagnostic archive. Offscreen Vulkan readback and SDL dummy audio cannot verify physical display presentation, speakers or controller hardware.
+The [retail boot E2E test](../../games/bof3/tests/retail_boot_and_dauna.py) drives the same module and GPU renderer through `--offscreen`. Each stdin line gives an input, a tick count and an optional PNG path. The client emits a `FRAME` record. The test checks the records and the decoded PNG scanlines. Offscreen Vulkan readback and SDL dummy audio cannot verify physical display presentation, speakers or controller hardware.
 
 ## Limits of the port
 

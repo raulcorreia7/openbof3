@@ -44,7 +44,7 @@ With the two environment variables set, run the focused integration test.
 ctest --preset linux-sdl-gpu -R '^bof3_client_disc$' --output-on-failure
 ```
 
-The [test](../../games/bof3/tests/disc.py) uses a temporary profile. It boots to the mine, checks audio and memory card size, and compares GPU captures before and after restoring a state in two processes. The input sequence depends on the specified core revision and firmware configuration. Test screenshots land in `build/linux-sdl-gpu/captures/disc/`. The test skips if either input is absent. It does not establish a complete playthrough.
+The libretro disc smoke test (`disc.py`, removed during the Pass 2A clean-slate reset) used a temporary profile to compare GPU captures before and after restoring a state. For current native-vs-`bof3-enhanced` parity verification, use [`tools/verify_parity.py`](../../tools/verify_parity.py).
 
 The [frontend](../../engine/hosts/client/retro.cpp) loads the [libretro ABI](https://github.com/libretro/libretro-common/blob/master/include/libretro.h) at runtime and accepts software video. The desktop loop follows the core's reported frame rate. In accelerated offscreen runs only the last frame of each input command is presented. A bounded audio queue can discard excess samples during these runs. The client reports this as `dropped_pcm`. The core's license and notices remain in its checkout.
 

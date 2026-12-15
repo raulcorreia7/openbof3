@@ -4,6 +4,7 @@
 #include <content/localization/text.hpp>
 #include <content/retail/emi.hpp>
 #include <content/retail/messages.hpp>
+#include <content/retail/texture.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <stdexcept>
@@ -11,17 +12,17 @@
 namespace bof3::legacy {
 
 void load_system_messages(const DiscCueReader& disc, GameContent& content);
+std::vector<Str> decode_field_messages(const content::retail::EmiArchive& archive,
+                                       std::vector<std::vector<Str>>* choices = nullptr);
 void load_scores(const DiscCueReader& disc, GameContent& content);
-void load_boss_overlays(const DiscCueReader& disc, GameContent& content);
-void load_spell_effects(const DiscCueReader& disc, GameContent& content);
 void decode_music_zones(ByteSpan data, usize area, FieldMap& out);
 void decode_field_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index,
+                         const content::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
                          bof3::FieldMap& area);
 void connect_field_entrances(std::vector<bof3::FieldMap>& areas);
 
 void lower_fishing_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
 void lower_minigames_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
-void load_campaign(const DiscCueReader& disc, ScenarioCampaign& campaign);
 void load_world_map(const DiscCueReader& disc, WorldMapContent& map);
 void lower_party_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
 std::vector<bof3::FieldMap> load_areas(const DiscCueReader& disc);

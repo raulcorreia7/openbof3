@@ -12,7 +12,10 @@ typedef int32_t s32;
 #define ACCESSORY_SHAMANS_RING 0x19u
 #define ACCESSORY_SPIRIT_RING 0x1Au
 #define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define LEVEL_GROWTH_LEVEL_COUNT 99u
 #define HOOK_VALUE(id, val, ...) (val)
+#define HOOK_CAP(id, val) (val)
+#define HOOK_FUNC(id, ret, ...) ((void)0)
 #define AVOID_UB 1
 
 typedef struct {

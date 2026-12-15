@@ -1,4 +1,3 @@
-#include "../../src/world_map.hpp"
 #include "../src/catalog.hpp"
 
 #include <algorithm>
@@ -53,26 +52,6 @@ TEST_CASE("Regional overlays connect world map captions, guides and destinations
     CHECK(cedar.caption.width == 72);
     REQUIRE_FALSE(cedar.guide.empty());
     CHECK(cedar.guide.front() == 5);
-    const auto step = [&](usize dest, u32 key) {
-        usize region = 0;
-        usize spot = 0;
-        return world_map_step(content, dest, key, region, spot);
-    };
-    usize region = 0;
-    usize spot = 0;
-    CHECK(world_map_step(content, 61, HostInputRight, region, spot) == 30);
-    CHECK(spot == 1);
-    CHECK(world_map_step(content, 30, HostInputRight, region, spot) == 30);
-    CHECK(spot == 2);
-    CHECK(world_map_step(content, 31, HostInputDown, region, spot) == 31);
-    CHECK(spot == 0);
-    CHECK(step(3, HostInputDown) == 3);
-    CHECK(step(3, HostInputLeft) == 23);
-    CHECK(step(3, HostInputRight) == 0);
-    CHECK(step(3, HostInputNext) == 33);
-    CHECK(step(16, HostInputPrevious) == 152);
-    CHECK(step(152, HostInputNext) == 16);
-    CHECK(step(200, HostInputRight) == 16);
 }
 } // namespace
 } // namespace bof3

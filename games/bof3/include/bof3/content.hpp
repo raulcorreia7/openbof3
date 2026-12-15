@@ -3,13 +3,13 @@
 #include <bof3/battle_animation.hpp>
 #include <bof3/field_story.hpp>
 #include <bof3/map_geometry.hpp>
-#include <bof3/scenario_content.hpp>
 #include <bof3/world_map_content.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
 #include <array>
-#include <ranges>
+#include <utility>
+#include <vector>
 
 namespace bof3 {
 using namespace engine::types;
@@ -65,7 +65,6 @@ struct Enemy {
     std::vector<Tactics> reactions{};
 };
 
-enum class TargetKind : u8;
 struct FieldMap;
 
 enum class PlacementKind : u8 {
@@ -75,59 +74,35 @@ enum class PlacementKind : u8 {
     Shop,
     Inn,
     Entrance,
-    Camp,
     Decoration,
     Gene,
-    Master,
-    Skills,
-    PartyStation,
-    BattleSpawner,
-    BossSpawner,
-    ActivityPortal,
-    ChapterPortal
 };
 
 struct Placement {
     PlacementKind kind{};
     Vec2 position{};
     u32 id = 0, sprite = 0, value = 0;
-    Str label{};
     bool facing_left = true;
     RenderImage image{};
     u64 item_proto_id = 0;
     Vec2 destination{};
     Opt<usize> message_index{};
+    u16 talk_ref = 0xffffu;
     Vec2 half_extent{};
     RenderImage opened{};
-    Opt<TargetKind> target{};
     std::vector<Vec2> waypoints{};
     f32 speed = 0;
     bool route_loops = false;
     BattleClip motion{};
     bool return_to_previous = false;
     FieldGuard guard{};
-    std::vector<FieldLine> dialogue{};
-    Str target_area{};
-    Str target_activity{};
-    Opt<u32> target_chapter{};
-    u32 target_sequence = 0;
-    Str spawner_mode{};
-    Str control_event{};
-    f64 control_payload = 0.0;
     bool blocks_walk = false;
     bool paces = false;
     f32 pause_seconds = 0.0f;
+    Opt<u32> model_index{};
+    u8 direction = 0u;
 
     [[nodiscard]] bool active(const FieldStory& story, const FieldMap& data) const;
-    [[nodiscard]] const FieldLine* line(const FieldStory& story, const FieldMap& data, bool action) const;
-    [[nodiscard]] Opt<usize> message(const FieldStory& story, const FieldMap& data) const {
-        const auto* match = line(story, data, false);
-        return match ? match->message_index : message_index;
-    }
-    [[nodiscard]] Opt<u32> action(const FieldStory& story, const FieldMap& data) const {
-        const auto* match = line(story, data, true);
-        return match ? match->action_index : std::nullopt;
-    }
 };
 
 inline Str score_name(const Str& package, u32 slot) {
@@ -148,19 +123,7 @@ struct MusicZone {
     }
 };
 
-struct AreaTrigger {
-    Str id;
-    Vec2 min{};
-    Vec2 max{};
-    bool once = false;
-    Str banner;
-    Str event_name;
-    f64 payload = 0.0;
-    Str warp_area;
-    Opt<Vec2> warp_pos;
-};
-
-// Field terrain, actors and encounters share the same area coordinates.
+// Field terrain, actors, 3D models, and encounters share the same area coordinates.
 struct FieldMap {
     Str area_id;
     Str display_name;
@@ -182,19 +145,16 @@ struct FieldMap {
     std::vector<u32> scripted_slots;
     std::vector<byte> atlas;
     u32 atlas_width = 0, atlas_height = 0;
-    Vec4 clear_color{0.049f, 0.098f, 0.187f, 1.0f};
+    Vec4 clear_color{0.0f, 0.0f, 0.0f, 1.0f};
     u32 initial_chapter = 1;
     u32 last_room = 0;
     std::vector<MusicZone> music_zones;
     std::vector<MapQuad> geometry;
     std::vector<CellPatch> cell_patches;
     std::vector<TileAnimation> animations;
-    std::vector<AreaTrigger> mod_triggers;
-    bool is_mod_area = false;
-    bool safe_zone = false;
-    bool all_items_shop = false;
-    bool guaranteed_escape = false;
-    bool unlock_sandbox_kit = false;
+    std::vector<u8> tile_blend;
+    std::vector<AreaModel> models;
+    std::vector<RenderImage> model_textures;
 
     // Retail room bounds are inclusive tile indices. The adapter converts to half-open world coordinates.
     [[nodiscard]] const MusicZone* zone(Vec2 position) const {
@@ -209,50 +169,16 @@ struct FieldMap {
 
 inline bool Placement::active(const FieldStory& story, const FieldMap& data) const {
     if (story.room) return guard.matches(story, data.initial_chapter, *story.room);
-    // Catalog previews show all rooms on a shared terrain grid.
     for (u32 room = 0; room <= data.last_room; ++room)
         if (guard.matches(story, data.initial_chapter, room)) return true;
     return false;
 }
 
-inline const FieldLine* Placement::line(const FieldStory& story, const FieldMap& data, bool action) const {
-    if (dialogue.empty()) return nullptr;
-    for (u64 room = story.room.value_or(0); room <= story.room.value_or(data.last_room); ++room) {
-        const auto index = static_cast<u32>(room);
-        if (!guard.matches(story, data.initial_chapter, index)) continue;
-        for (const auto& candidate : std::views::reverse(dialogue)) {
-            if ((candidate.action_index || candidate.scene_object) != action) continue;
-            if (candidate.guard.matches(story, data.initial_chapter, index)) return &candidate;
-        }
-    }
-    return nullptr;
-}
-
-struct BossOverlayRecord {
-    u32 id = 0;
-    Str file;
-    u32 entry_count = 0;
-    u32 special_id = 0;
-    u32 hp_phase_pct = 50;
-};
-
-struct SpellEffectRecord {
-    u32 id = 0;
-    Str file;
-    u32 entry_count = 0;
-    u8 element = 0;
-    u8 blend_mode = 1;
-    Vec4 color{1.0f, 0.85f, 0.35f, 0.85f};
-    f32 duration = 0.45f;
-    bool targets_all = false;
-};
-
-// Shared by the game and its optional import adapter. The engine only owns its lifetime.
+// Shared by the game module and its optional retail adapter. The engine only owns its lifetime.
 struct GameContent {
-    static constexpr u64 schema = 0x424f463300000005ULL;
+    static constexpr u64 schema = 0x424f463300000007ULL;
     std::vector<Str> system_messages;
     engine::sim::PrototypeDb catalog;
-    ScenarioCampaign campaign;
     WorldMapContent world_map;
     std::vector<RenderImage> sprites, enemies, art;
     std::vector<BattleAnimation> party_animations, enemy_animations;
@@ -263,8 +189,6 @@ struct GameContent {
     std::vector<Str> scores;
     // Empty entries keep the current field score through the encounter.
     std::vector<Str> battle_packages;
-    std::vector<BossOverlayRecord> boss_overlays;
-    std::vector<SpellEffectRecord> spell_effects;
 };
 
 inline const GameContent& game_content(const engine::sim::HostBridge& host) {

@@ -1,0 +1,218 @@
+"""Real-disc interactive E2E test: Capcom STR -> Title -> StartMenu -> NameEntry -> Config -> Dauna Mine."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import struct
+import subprocess
+import tempfile
+import zlib
+from pathlib import Path
+
+
+def headless_env() -> dict[str, str]:
+    """Isolated headless environment matching the repo's offscreen test discipline."""
+    env = dict(os.environ)
+    env.pop("DISPLAY", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    env.update(
+        SDL_VIDEODRIVER="offscreen",
+        SDL_VIDEO_DRIVER="offscreen",
+        SDL_AUDIO_DRIVER="dummy",
+        SDL_AUDIODRIVER="dummy",
+        PULSE_SERVER="/dev/null",
+        PIPEWIRE_REMOTE="/dev/null",
+    )
+    return env
+
+
+def inspect_png(path: Path) -> tuple[int, int, bytes, int]:
+    """Decode PNG dimensions, raw compressed payload hash source, and count non-black pixels."""
+    data = path.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n"), f"not a PNG: {path}"
+    width, height, depth, color_type = struct.unpack_from(">IIBB", data, 16)
+    assert depth == 8 and color_type in (2, 6), (width, height, depth, color_type)
+    bpp = 4 if color_type == 6 else 3
+    compressed = bytearray()
+    pos = 8
+    while pos < len(data):
+        size, chunk = struct.unpack_from(">I4s", data, pos)
+        if chunk == b"IDAT":
+            compressed.extend(data[pos + 8 : pos + 8 + size])
+        pos += size + 12
+    raw = zlib.decompress(compressed)
+    stride = width * bpp
+    assert len(raw) == height * (1 + stride), (path, len(raw), width, height, bpp)
+
+    # Check non-zero luminance pixels across unfiltered/filtered scanlines (fast full decode).
+    prev = bytearray(stride)
+    non_black = 0
+    for y in range(height):
+        start = y * (1 + stride)
+        flt = raw[start]
+        cur = bytearray(raw[start + 1 : start + 1 + stride])
+        if flt == 1:
+            for i in range(bpp, stride):
+                cur[i] = (cur[i] + cur[i - bpp]) & 0xFF
+        elif flt == 2:
+            for i in range(stride):
+                cur[i] = (cur[i] + prev[i]) & 0xFF
+        elif flt == 3:
+            for i in range(stride):
+                left = cur[i - bpp] if i >= bpp else 0
+                cur[i] = (cur[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif flt == 4:
+            for i in range(stride):
+                left = cur[i - bpp] if i >= bpp else 0
+                up = prev[i]
+                up_left = prev[i - bpp] if i >= bpp else 0
+                p = left + up - up_left
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - up_left)
+                pred = left if (pa <= pb and pa <= pc) else (up if pb <= pc else up_left)
+                cur[i] = (cur[i] + pred) & 0xFF
+        prev = cur
+        for x in range(0, stride, bpp):
+            if cur[x] > 8 or cur[x + 1] > 8 or cur[x + 2] > 8:
+                non_black += 1
+    return width, height, bytes(compressed), non_black
+
+
+def run_session(
+    executable: Path,
+    disc: str,
+    profile: Path,
+    size: str,
+    movie: str,
+    commands: list[str],
+) -> list[dict[str, str]]:
+    """Run openbof offscreen with stdin commands and return parsed FRAME dicts."""
+    args = [
+        str(executable),
+        "--vanilla",
+        "--offscreen",
+        "--mute-audio",
+        "--movie",
+        movie,
+        "--size",
+        size,
+        "--profile",
+        str(profile),
+        "--disc",
+        disc,
+    ]
+    proc = subprocess.run(
+        args,
+        input="\n".join(commands) + "\n",
+        env=headless_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (proc.returncode, proc.stdout[-1000:], proc.stderr[-1000:])
+    frames = [
+        dict(pair.split("=", 1) for pair in line.split()[1:] if "=" in pair)
+        for line in proc.stdout.splitlines()
+        if line.startswith("FRAME ")
+    ]
+    assert len(frames) == len(commands), (len(frames), len(commands), proc.stdout[-500:])
+    return frames
+
+
+def main(executable: Path, output: Path) -> int:
+    if not __debug__:
+        raise RuntimeError("This test requires Python assertions")
+    disc = os.getenv("BOF3_DISC", "")
+    if not disc:
+        print("Set BOF3_DISC to exercise the retail boot & Dauna Mine E2E test.")
+        return 77
+
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        run_dir = Path(temp)
+        profile = run_dir / "profile"
+
+        # Session 1: 1280x720 widescreen with real disc Capcom STR intro.
+        s1_cmds = [
+            "none 2",
+            "menu 1",
+            f"none 24 {run_dir / '01-title-mural.png'}",
+            f"menu 1 {run_dir / '02-title-logo.png'}",
+            "menu 1",
+            f"none 24 {run_dir / '03-start-menu.png'}",
+            f"confirm 1 {run_dir / '04-name-entry.png'}",
+            f"menu 1 {run_dir / '05-config.png'}",
+            "menu 1",
+            f"none 20 {run_dir / '06-dauna-widescreen.png'}",
+            f"next 1 {run_dir / '08-dauna-rot90.png'}",
+            f"left 60 {run_dir / '09-dauna-pan.png'}",
+        ]
+        s1 = run_session(executable, disc, profile, "1280x720", "disc", s1_cmds)
+
+        assert s1[0]["playing_movie"] == "1", s1[0]
+        assert s1[2]["mode"] == "Title", s1[2]
+        assert s1[3]["mode"] == "Title", s1[3]
+        assert s1[5]["mode"] == "StartMenu", s1[5]
+        assert s1[6]["mode"] == "NameEntry", s1[6]
+        assert s1[7]["mode"] == "Config", s1[7]
+        assert s1[9]["mode"] == "Field", s1[9]
+        assert s1[9]["area"] == "area024", s1[9]
+        assert s1[9]["scene"] == "5" and s1[9]["step"] == "0", s1[9]
+        assert int(s1[9]["geometry"]) > 100, s1[9]
+        assert int(s1[9]["models"]) >= 1, s1[9]
+
+        yaw_before = int(s1[9]["camera_yaw"])
+        yaw_after = int(s1[10]["camera_yaw"])
+        assert yaw_after == (yaw_before + 1024) % 4096, (yaw_before, yaw_after)
+
+        x_before, z_before = float(s1[10]["x"]), float(s1[10]["z"])
+        x_after, z_after = float(s1[11]["x"]), float(s1[11]["z"])
+        assert abs(x_after - x_before) + abs(z_after - z_before) > 1.0, (x_before, z_before, x_after, z_after)
+
+        # Session 2: 640x480 4:3 capture of Dauna Mine opening frame for differential parity vs bof3-enhanced.
+        s2_cmds = [
+            "menu 1",
+            "menu 1",
+            "none 24",
+            "confirm 1",
+            "menu 1",
+            "menu 1",
+            f"none 20 {run_dir / '07-dauna-4x3.png'}",
+        ]
+        s2 = run_session(executable, disc, profile, "640x480", "none", s2_cmds)
+        assert s2[-1]["mode"] == "Field" and s2[-1]["area"] == "area024", s2[-1]
+
+        expected_names = [
+            "01-title-mural.png",
+            "02-title-logo.png",
+            "03-start-menu.png",
+            "04-name-entry.png",
+            "05-config.png",
+            "06-dauna-widescreen.png",
+            "07-dauna-4x3.png",
+            "08-dauna-rot90.png",
+            "09-dauna-pan.png",
+        ]
+        payloads: set[bytes] = set()
+        for name in expected_names:
+            path = run_dir / name
+            assert path.is_file(), f"missing capture: {name}"
+            w, h, payload, non_black = inspect_png(path)
+            if name == "07-dauna-4x3.png":
+                assert (w, h) == (640, 480), (name, w, h)
+            else:
+                assert (w, h) == (1280, 720), (name, w, h)
+            assert non_black > 500, f"capture appears blank/black: {name} (non_black={non_black})"
+            payloads.add(payload)
+            path.replace(output / name)
+        assert len(payloads) == len(expected_names), "expected all 9 captures to be visually distinct"
+
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("output", type=Path)
+    parsed = parser.parse_args()
+    raise SystemExit(main(parsed.executable.resolve(), parsed.output.resolve()))

@@ -108,8 +108,9 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(tiles == 1263531u);
     CHECK(faces == 99535u);
     CHECK(animated_maps == 117u);
-    CHECK(timelines == 14197u);
-    CHECK(keyframes == 84054u);
+    // Multi-strip 0x80 CLUT rules touching the same tile are combined into one LCM timeline per slot.
+    CHECK(timelines == 12754u);
+    CHECK(keyframes == 85921u);
     usize patched_maps = 0;
     usize rated_zones = 0;
     for (const auto& area : areas) {
@@ -147,6 +148,44 @@ TEST_CASE("All USA field archives decode through the client adapter") {
             ++checked_boundary_quads;
         }
         CHECK(checked_boundary_quads >= 30u);
+    }
+    // Universal 3D AreaDefRow models: area024 (overlay-resident Chrysm meshes) and area067 (0x80117000 panel block),
+    // plus multi-strip 0x80 CLUT animation frame-0 non-black verification on area024 wall lanterns & pit.
+    {
+        const auto& area024 = areas.at(24);
+        CHECK(area024.models.size() >= 3u);
+        CHECK(area024.models.front().quads.size() == 27u);
+        CHECK_FALSE(area024.model_textures.empty());
+        CHECK(area024.tile_blend.size() > 1000u);
+        CHECK(area024.tile_blend.size() <= area024.atlas.size() / (16u * 16u * 4u));
+        CHECK_FALSE(area024.animations.empty());
+        const u32 cols24 = area024.atlas_width / 16u;
+        usize non_black_anim_slots = 0u;
+        for (const auto& track : area024.animations) {
+            const u32 slot = track.frames.front().second;
+            const u32 sx = (slot % cols24) * 16u;
+            const u32 sy = (slot / cols24) * 16u;
+            bool has_lit_pixel = false;
+            for (u32 py = 0u; py < 16u && !has_lit_pixel; ++py) {
+                for (u32 px = 0u; px < 16u; ++px) {
+                    const usize off = ((sy + py) * area024.atlas_width + (sx + px)) * 4u;
+                    const u8 r = std::to_integer<u8>(area024.atlas[off + 0u]);
+                    const u8 g = std::to_integer<u8>(area024.atlas[off + 1u]);
+                    const u8 b = std::to_integer<u8>(area024.atlas[off + 2u]);
+                    const u8 a = std::to_integer<u8>(area024.atlas[off + 3u]);
+                    if (a > 0u && (r > 0u || g > 0u || b > 0u)) {
+                        has_lit_pixel = true;
+                        break;
+                    }
+                }
+            }
+            if (has_lit_pixel) ++non_black_anim_slots;
+        }
+        CHECK(non_black_anim_slots == area024.animations.size());
+        const auto& area067 = areas.at(67);
+        CHECK(area067.models.size() >= 4u);
+        CHECK_FALSE(area067.models.front().quads.empty());
+        CHECK_FALSE(area067.model_textures.empty());
     }
     const auto& mine_faces = areas.at(2).geometry;
     // Tile (52,13), grid 3, steps down on both the south and east.
@@ -253,33 +292,6 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(count_placements(PlacementKind::Warp) == 1551u);
     CHECK(count_placements(PlacementKind::Entrance) == 156u);
     CHECK(count_placements(PlacementKind::Chest) == 302u);
-    CHECK(count_placements(PlacementKind::Shop) == 97u);
-    CHECK(count_placements(PlacementKind::Inn) == 58u);
-    CHECK(count_placements(PlacementKind::Gene) == 13u);
-    const auto& mountain = areas.at(123);
-    const auto crystal = std::ranges::find(mountain.placements, PlacementKind::Gene, &bof3::Placement::kind);
-    REQUIRE(crystal != mountain.placements.end());
-    CHECK(crystal->value == 14u);
-    CHECK(crystal->sprite == 633u);
-    CHECK(crystal->position == Vec2(16, 17));
-    bof3::FieldStory discovery;
-    CHECK(crystal->active(discovery, mountain));
-    for (const u32 leader : {0u, 1u, 4u, 7u, 9u, 10u}) {
-        discovery.leader = leader;
-        const auto* line = crystal->line(discovery, mountain, false);
-        REQUIRE(line);
-        const auto* callback = crystal->line(discovery, mountain, true);
-        if (leader == 0 || leader == 7) {
-            CHECK(line->system_message == 0xf9u);
-            REQUIRE(callback);
-            CHECK(callback->scene_object == 0x26u);
-        } else {
-            CHECK(line->system_message == 0xf8u);
-            CHECK_FALSE(callback);
-        }
-    }
-    discovery.conditions.push_back(0x100e);
-    CHECK_FALSE(crystal->active(discovery, mountain));
     // Area003 has three destinations on the same doorway, selected in flag priority order.
     bof3::FieldStory route;
     const auto doorway = [&] {
@@ -312,63 +324,6 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         REQUIRE(found != rows.end());
         return *found;
     };
-    const auto& shop = placement(0, PlacementKind::Shop);
-    CHECK(shop.position == Vec2(30, 71));
-    CHECK(shop.sprite == 511u);
-    CHECK(shop.message({}, first) == 8u);
-    CHECK_FALSE(shop.image.rgba.empty());
-    const auto& inn = placement(0, PlacementKind::Inn);
-    CHECK(inn.value == 3u);
-    bof3::FieldStory story;
-    story.chapter = 1;
-    story.room = 4;
-    CHECK_FALSE(shop.active(story, first));
-    CHECK(inn.active(story, first));
-    CHECK(inn.message(story, first) == 7u);
-    story.conditions = {0x0901};
-    CHECK(inn.message(story, first) == 5u);
-
-    // In chapter two, setting local bit 54 replaces the shopkeeper's service with conversation.
-    story.chapter = 2;
-    story.room = 2;
-    story.conditions.clear();
-    const auto shopkeeper = [&] -> const Placement& {
-        const auto found = std::ranges::find_if(first.placements, [&](const Placement& actor) {
-            return actor.sprite == 511u && actor.position == shop.position && actor.active(story, first);
-        });
-        REQUIRE(found != first.placements.end());
-        return *found;
-    };
-    CHECK_FALSE(shop.active(story, first));
-    CHECK(shopkeeper().kind == PlacementKind::Shop);
-    story.conditions.push_back(bof3::FieldStory::local_flag(1, 54));
-    CHECK(shopkeeper().kind == PlacementKind::Shop);
-    story.conditions.push_back(bof3::FieldStory::local_flag(2, 54));
-    CHECK(shopkeeper().kind == PlacementKind::Actor);
-    CHECK(shopkeeper().message(story, first) == 20u);
-    story.chapter = 4;
-    CHECK(shopkeeper().kind == PlacementKind::Shop);
-    CHECK(shopkeeper().message(story, first) == 64u);
-    // Action-only placements alternate at one position. Other actors preserve text and action together.
-    story.chapter = 1;
-    story.room = 0;
-    story.conditions = {bof3::FieldStory::local_flag(1, 58)};
-    const auto action = [&] {
-        for (const auto& actor : first.placements)
-            if (actor.position == Vec2(26, 22) && actor.active(story, first)) return actor.action(story, first);
-        return Opt<u32>{};
-    };
-    CHECK(action() == 6u);
-    story.conditions.push_back(bof3::FieldStory::local_flag(1, 61));
-    CHECK(action() == 8u);
-    story.chapter = 8;
-    const auto quest = std::ranges::find(first.placements, 2202u, &Placement::id);
-    REQUIRE(quest != first.placements.end());
-    CHECK(quest->message(story, first) == 84u);
-    CHECK(quest->action(story, first) == 1u);
-    story.conditions.push_back(bof3::FieldStory::local_flag(8, 11));
-    CHECK_FALSE(quest->active(story, first));
-
     const auto& zenny = placement(1, PlacementKind::Chest);
     CHECK(zenny.item_proto_id == 0u);
     CHECK(zenny.value == 200u);
@@ -389,37 +344,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(placement(2, PlacementKind::Entrance).position == Vec2(38, 27));
     const auto& lift = placement(2, PlacementKind::Actor);
     CHECK(lift.position == Vec2(51.5f, 65.5f));
-    CHECK(lift.message_index == 32u);
-
-    // Verify all 13 field-acquired dragon genes exist at their exact retail area with the exact gene index.
-    // Together with the 5 scenario-granted genes (0=Flame & 6=Defender in SCENA03, 3=Shadow & 16=Fusion in SCENA08,
-    // 17=Infinity in SCENA13), all 18 genes (mask 0x3FFFF) are accounted for.
-    constexpr std::array<std::pair<usize, u32>, 13> kFieldGeneRoutes{{
-        {54u, 10u},  // Thorn (AREA054)
-        {67u, 1u},   // Frost (AREA067)
-        {75u, 12u},  // Mutant (AREA075)
-        {77u, 7u},   // Eldritch (AREA077)
-        {93u, 11u},  // Reverse (AREA093)
-        {100u, 2u},  // Thunder (AREA100)
-        {103u, 8u},  // Miracle (AREA103)
-        {105u, 9u},  // Gross (AREA105)
-        {114u, 13u}, // Question (AREA114)
-        {117u, 5u},  // Force (AREA117)
-        {123u, 14u}, // Trance (AREA123)
-        {145u, 15u}, // Failure (AREA145)
-        {146u, 4u},  // Radiance (AREA146)
-    }};
-    u32 covered_gene_mask = (1u << 0u) | (1u << 3u) | (1u << 6u) | (1u << 16u) | (1u << 17u);
-    for (const auto& [area_idx, expected_gene] : kFieldGeneRoutes) {
-        CAPTURE(area_idx);
-        CAPTURE(expected_gene);
-        const auto& spots = areas.at(area_idx).placements;
-        const auto found = std::ranges::find_if(
-            spots, [&](const Placement& p) { return p.kind == PlacementKind::Gene && p.value == expected_gene; });
-        CHECK_MESSAGE(found != spots.end(), "missing expected field dragon gene placement");
-        if (found != spots.end()) covered_gene_mask |= (1u << expected_gene);
-    }
-    CHECK(covered_gene_mask == 0x3FFFFu);
+    CHECK(lift.talk_ref == 32u);
 
     std::vector<engine::sim::RenderImage> monsters;
     REQUIRE_MESSAGE(engine_load_enemies(source, &monsters, &error), error.c_str());

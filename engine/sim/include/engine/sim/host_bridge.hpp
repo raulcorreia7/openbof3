@@ -72,6 +72,15 @@ struct RenderTriangle {
     u32 texture = 0;
     Vec2 uv_a{}, uv_b{}, uv_c{};
     BlendMode blend = BlendMode::Alpha;
+    f32 z_a = 0.0f;
+    f32 z_b = 0.0f;
+    f32 z_c = 0.0f;
+    bool has_vertex_colors = false;
+    bool depth_test = false;
+    bool depth_write = false;
+    bool solid_flash = false;
+    Vec4 rgba_b{};
+    Vec4 rgba_c{};
 };
 
 struct RenderLabel {
@@ -153,7 +162,7 @@ using LoadContent = bool (*)(const char*, ContentPackage*, Str*);
 struct HostBridge {
     ContentPackage content;
     std::vector<Str> media_names;
-    Str mod_path, profile_dir, start_area;
+    Str mod_path, profile_dir;
     InputSnapshot input;
     u32 width = 1280, height = 720;
     RenderFrameOutput frame;
@@ -167,7 +176,6 @@ struct HostBridge {
     bool reset_bindings = false;
     std::vector<std::pair<u32, Str>> action_binding_labels;
     Str last_rebind_status;
-    bool dev_mode = false;
 };
 
 } // namespace engine::sim

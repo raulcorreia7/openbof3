@@ -1,10 +1,83 @@
 #include <content/retail/addresses.hpp>
+#include <content/retail/messages.hpp>
 #include <content/retail/resources.hpp>
 
 #include "catalog.hpp"
 
+#include <array>
+#include <variant>
+
 namespace bof3::legacy {
 namespace {
+
+struct DecodedFieldMessage {
+    Str text;
+    std::vector<Str> choices;
+};
+
+void append_field_control(Str& text, const content::localization::TextControl& op) {
+    using content::localization::TextCode;
+    // Character indices in the seven USA STATUS records.
+    static constexpr auto names =
+        std::to_array<StrView>({"{hero_name}", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco"});
+    switch (op.code) {
+    case TextCode::newline:
+        text += '\n';
+        break;
+    case TextCode::page:
+        text += '\f';
+        break;
+    case TextCode::insert: {
+        const auto id = std::to_integer<usize>(op.operand.value());
+        if (id < names.size()) text += names[id];
+        break;
+    }
+    case TextCode::variable:
+        text += "…";
+        break;
+    default:
+        break;
+    }
+}
+
+DecodedFieldMessage decode_field_message(ByteSpan bytes) {
+    using namespace content::localization;
+    const auto decoded = decode_text(TextEncoding::message, bytes);
+    DecodedFieldMessage result;
+    bool selecting = false;
+    usize remaining = 0;
+    Str current;
+    for (const auto& token : decoded.tokens) {
+        if (const auto* ch = std::get_if<char32_t>(&token)) {
+            if (*ch == U'：')
+                current += ':';
+            else if (*ch == U'，')
+                current += ',';
+            else if (*ch < 128)
+                current += static_cast<char>(*ch);
+            continue;
+        }
+        const auto* op = std::get_if<TextControl>(&token);
+        if (!op) continue;
+        if (op->code == TextCode::choice) {
+            result.text = std::move(current);
+            current.clear();
+            selecting = true;
+        } else if (selecting && op->code == TextCode::box) {
+            remaining = std::to_integer<usize>(op->operand.value()) & 0xfu;
+        } else if (op->code == TextCode::end || op->code == TextCode::box_end) {
+            if (!selecting) break;
+            if (!current.empty()) result.choices.push_back(std::move(current));
+            current.clear();
+            if (remaining <= 1) break;
+            --remaining;
+        } else {
+            append_field_control(current, *op);
+        }
+    }
+    if (!selecting) result.text = std::move(current);
+    return result;
+}
 
 // Keep unsupported inserts and interactive prompts unavailable as plain dialogue.
 Str system_message(usize slot, ByteSpan bytes) {
@@ -60,6 +133,23 @@ void load_system_messages(const DiscCueReader& disc, GameContent& content) {
         if (table.slots[i]) messages[i] = system_message(i, table.messages.at(*table.slots[i]));
     }
     content.system_messages = std::move(messages);
+}
+
+std::vector<Str> decode_field_messages(const content::retail::EmiArchive& archive,
+                                       std::vector<std::vector<Str>>* choices) {
+    const auto table = content::retail::parse_messages(entry(archive, content::retail::usa_addresses.messages));
+    std::vector<DecodedFieldMessage> decoded;
+    decoded.reserve(table.messages.size());
+    for (const auto& bytes : table.messages) decoded.push_back(decode_field_message(bytes));
+    std::vector<Str> messages(table.slots.size());
+    if (choices) choices->assign(table.slots.size(), {});
+    for (usize i = 0; i < table.slots.size(); ++i) {
+        if (!table.slots[i]) continue;
+        const auto& value = decoded.at(*table.slots[i]);
+        messages[i] = value.text;
+        if (choices) (*choices)[i] = value.choices;
+    }
+    return messages;
 }
 
 } // namespace bof3::legacy

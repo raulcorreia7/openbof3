@@ -112,7 +112,7 @@ constexpr WoodsTrigger portable_woods_step_fixed(unsigned area, std::int32_t x, 
     return {};
 }
 
-// Exact port of SCENA01 Scene_CheckWoodsCell (0x801fe03c) + func_801A7AD8 +
+// Exact port of SCENA01 Scene_CheckWoodsCell (0x801fe03c) + Game_FindAreaTrigger +
 // Scene_BunyanPlateBegin (0x801fe0a4). Evaluates cell-interact triggers (such
 // as Bunyan's locked cabin door at AREA008 (50..51, 22) facing left).
 constexpr WoodsTrigger portable_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
