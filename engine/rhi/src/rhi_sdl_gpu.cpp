@@ -1,0 +1,867 @@
+// Real SDL3 SDL_GPU backend (Vulkan / SPIR-V hardware GPU execution & offscreen readback).
+#include <engine/core/arena.hpp>
+#include <engine/rhi/rhi.hpp>
+#include <foundation/base/hash.hpp>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_gpu.h>
+#include <ankerl/unordered_dense.h>
+#include <array>
+#include <cstring>
+#include <vector>
+
+namespace engine::rhi {
+
+namespace {
+
+constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
+    h = foundation::base::fnv1a64_mix_u64(h, v);
+}
+
+[[nodiscard]] SDL_GPUTextureFormat to_sdl_texture_format(TextureFormat fmt) noexcept {
+    switch (fmt) {
+    case TextureFormat::RGBA8Unorm:
+        return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    case TextureFormat::RGBA16Float:
+        return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+    case TextureFormat::D32Float:
+        return SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    case TextureFormat::R32Uint:
+        return SDL_GPU_TEXTUREFORMAT_R32_UINT;
+    case TextureFormat::BGRA8Unorm:
+        return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+    }
+    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+}
+
+[[nodiscard]] TextureFormat from_sdl_texture_format(SDL_GPUTextureFormat fmt) noexcept {
+    switch (fmt) {
+    case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB:
+        return TextureFormat::BGRA8Unorm;
+    case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT:
+        return TextureFormat::RGBA16Float;
+    case SDL_GPU_TEXTUREFORMAT_D32_FLOAT:
+        return TextureFormat::D32Float;
+    case SDL_GPU_TEXTUREFORMAT_R32_UINT:
+        return TextureFormat::R32Uint;
+    default:
+        return TextureFormat::RGBA8Unorm;
+    }
+}
+
+[[nodiscard]] SDL_GPUBufferUsageFlags to_sdl_buffer_usage(BufferUsage usage) noexcept {
+    switch (usage) {
+    case BufferUsage::Vertex:
+        return SDL_GPU_BUFFERUSAGE_VERTEX;
+    case BufferUsage::Index:
+        return SDL_GPU_BUFFERUSAGE_INDEX;
+    case BufferUsage::Uniform:
+        return SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+    }
+    return SDL_GPU_BUFFERUSAGE_VERTEX;
+}
+
+[[nodiscard]] SDL_GPUVertexElementFormat to_sdl_vertex_format(VertexFormat fmt) noexcept {
+    switch (fmt) {
+    case VertexFormat::Float2:
+        return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+    case VertexFormat::Float3:
+        return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
+    case VertexFormat::Float4:
+        return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+    }
+    return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+}
+
+struct BufferRecord {
+    BufferDesc desc;
+    SDL_GPUBuffer* gpu_buf = nullptr;
+    usize live_idx = 0;
+};
+
+struct TextureRecord {
+    TextureDesc desc;
+    ResourceState state = ResourceState::Undefined;
+    SDL_GPUTexture* gpu_tex = nullptr;
+    bool owns_gpu_tex = true;
+    usize live_idx = 0;
+};
+
+struct PipelineRecord {
+    PipelineDesc desc;
+    u64 cache_key = 0;
+    std::vector<byte> cache_blob;
+    SDL_GPUGraphicsPipeline* gpu_pipeline = nullptr;
+    usize live_idx = 0;
+};
+
+struct SamplerRecord {
+    SamplerDesc desc;
+    SDL_GPUSampler* gpu_sampler = nullptr;
+    usize live_idx = 0;
+};
+
+struct CommandListRecord {
+    bool in_pass = false;
+    bool has_gpu_pipeline_bound = false;
+    PipelineHandle bound_pipeline{};
+    FrameStats stats{};
+    SDL_GPUCommandBuffer* cmd_buf = nullptr;
+    SDL_GPURenderPass* render_pass = nullptr;
+    std::vector<TextureHandle> transient_swapchain_handles;
+};
+
+} // namespace
+
+struct Device::Impl {
+    SDL_GPUDevice* gpu = nullptr;
+    Str driver;
+    bool video_inited = false;
+    bool ray_queries_supported = false;
+
+    core::PoolArena<BufferRecord> buffers;
+    core::PoolArena<TextureRecord> textures;
+    core::PoolArena<PipelineRecord> pipelines;
+    core::PoolArena<SamplerRecord> samplers;
+    core::PoolArena<CommandListRecord> cmd_lists;
+
+    std::vector<BufferHandle> live_buffers;
+    std::vector<TextureHandle> live_textures;
+    std::vector<PipelineHandle> live_pipelines;
+    std::vector<SamplerHandle> live_samplers;
+
+    std::vector<u64> bindless_table;
+    ankerl::unordered_dense::map<u64, std::vector<byte>> pso_cache;
+};
+
+Device::Device() : impl_(std::make_unique<Impl>()) {
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) {
+        if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+            impl_->video_inited = true;
+        }
+    }
+    impl_->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
+    if (impl_->gpu != nullptr) {
+        const char* drv = SDL_GetGPUDeviceDriver(impl_->gpu);
+        impl_->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
+    } else {
+        impl_->driver = Str("unavailable");
+    }
+}
+
+Device::~Device() {
+    if (impl_ == nullptr) return;
+    if (impl_->gpu != nullptr) {
+        for (const PipelineHandle h : impl_->live_pipelines) {
+            if (auto* rec = impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{h.index, h.generation})) {
+                if (rec->gpu_pipeline != nullptr) {
+                    SDL_ReleaseGPUGraphicsPipeline(impl_->gpu, rec->gpu_pipeline);
+                    rec->gpu_pipeline = nullptr;
+                }
+            }
+        }
+        for (const SamplerHandle h : impl_->live_samplers) {
+            if (auto* rec = impl_->samplers.get(core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation})) {
+                if (rec->gpu_sampler != nullptr) {
+                    SDL_ReleaseGPUSampler(impl_->gpu, rec->gpu_sampler);
+                    rec->gpu_sampler = nullptr;
+                }
+            }
+        }
+        for (const TextureHandle h : impl_->live_textures) {
+            if (auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation})) {
+                if (rec->owns_gpu_tex && rec->gpu_tex != nullptr) {
+                    SDL_ReleaseGPUTexture(impl_->gpu, rec->gpu_tex);
+                    rec->gpu_tex = nullptr;
+                }
+            }
+        }
+        for (const BufferHandle h : impl_->live_buffers) {
+            if (auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation})) {
+                if (rec->gpu_buf != nullptr) {
+                    SDL_ReleaseGPUBuffer(impl_->gpu, rec->gpu_buf);
+                    rec->gpu_buf = nullptr;
+                }
+            }
+        }
+        SDL_DestroyGPUDevice(impl_->gpu);
+        impl_->gpu = nullptr;
+    }
+    if (impl_->video_inited) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        impl_->video_inited = false;
+    }
+}
+
+RhiBackendKind Device::backend() noexcept {
+    return RhiBackendKind::SdlGpu;
+}
+
+StrView Device::driver_name() const noexcept {
+    return impl_->driver;
+}
+
+bool Device::is_ready() const noexcept {
+    return impl_->gpu != nullptr;
+}
+
+bool Device::supports_ray_queries() const noexcept {
+    return impl_->ray_queries_supported;
+}
+
+void Device::set_ray_query_support(bool supported) noexcept {
+    impl_->ray_queries_supported = supported;
+}
+
+BufferHandle Device::create_buffer(const BufferDesc& desc) {
+    SDL_GPUBuffer* gpu_buf = nullptr;
+    if (impl_->gpu != nullptr && desc.size > 0u) {
+        SDL_GPUBufferCreateInfo info{};
+        info.usage = to_sdl_buffer_usage(desc.usage);
+        info.size = static_cast<Uint32>(desc.size);
+        gpu_buf = SDL_CreateGPUBuffer(impl_->gpu, &info);
+    }
+    const usize idx = impl_->live_buffers.size();
+    const auto raw = impl_->buffers.create(BufferRecord{desc, gpu_buf, idx});
+    const BufferHandle h{raw.index, raw.generation};
+    impl_->live_buffers.push_back(h);
+    return h;
+}
+
+void Device::destroy_buffer(BufferHandle h) {
+    const auto raw = core::PoolArena<BufferRecord>::HandleType{h.index, h.generation};
+    if (auto* rec = impl_->buffers.get(raw)) {
+        if (impl_->gpu != nullptr && rec->gpu_buf != nullptr) {
+            SDL_ReleaseGPUBuffer(impl_->gpu, rec->gpu_buf);
+            rec->gpu_buf = nullptr;
+        }
+        const usize idx = rec->live_idx;
+        if (idx < impl_->live_buffers.size()) {
+            const BufferHandle last = impl_->live_buffers.back();
+            impl_->live_buffers[idx] = last;
+            impl_->live_buffers.pop_back();
+            if (idx < impl_->live_buffers.size()) {
+                if (auto* moved =
+                        impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{last.index, last.generation})) {
+                    moved->live_idx = idx;
+                }
+            }
+        }
+    }
+    (void)impl_->buffers.destroy(raw);
+}
+
+bool Device::valid(BufferHandle h) const noexcept {
+    return impl_->buffers.alive(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
+}
+
+bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
+    if (impl_->gpu == nullptr || data.empty()) return false;
+    auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr || rec->gpu_buf == nullptr || data.size() > rec->desc.size) return false;
+
+    SDL_GPUTransferBufferCreateInfo tb_info{};
+    tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    tb_info.size = static_cast<Uint32>(data.size());
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(impl_->gpu, &tb_info);
+    if (transfer == nullptr) return false;
+
+    void* mapped = SDL_MapGPUTransferBuffer(impl_->gpu, transfer, false);
+    if (mapped == nullptr) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+        return false;
+    }
+    std::memcpy(mapped, data.data(), data.size());
+    SDL_UnmapGPUTransferBuffer(impl_->gpu, transfer);
+
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(impl_->gpu);
+    if (cmd == nullptr) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+        return false;
+    }
+    SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTransferBufferLocation src{transfer, 0u};
+    SDL_GPUBufferRegion dst{rec->gpu_buf, 0u, static_cast<Uint32>(data.size())};
+    SDL_UploadToGPUBuffer(copy_pass, &src, &dst, false);
+    SDL_EndGPUCopyPass(copy_pass);
+
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    if (fence != nullptr) {
+        SDL_WaitForGPUFences(impl_->gpu, true, &fence, 1u);
+        SDL_ReleaseGPUFence(impl_->gpu, fence);
+    }
+    SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+    return true;
+}
+
+TextureHandle Device::create_texture(const TextureDesc& desc) {
+    SDL_GPUTexture* gpu_tex = nullptr;
+    if (impl_->gpu != nullptr && desc.width > 0u && desc.height > 0u) {
+        SDL_GPUTextureCreateInfo info{};
+        info.type = SDL_GPU_TEXTURETYPE_2D;
+        info.format = to_sdl_texture_format(desc.format);
+        info.width = desc.width;
+        info.height = desc.height;
+        info.layer_count_or_depth = 1u;
+        info.num_levels = desc.mip_levels > 0u ? desc.mip_levels : 1u;
+        info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        if (desc.format == TextureFormat::D32Float) {
+            info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+        } else {
+            SDL_GPUTextureUsageFlags usage = 0u;
+            if (desc.render_target) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+            if (desc.sampled) usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            if (usage == 0u) usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            info.usage = usage;
+        }
+        gpu_tex = SDL_CreateGPUTexture(impl_->gpu, &info);
+    }
+    const usize idx = impl_->live_textures.size();
+    const auto raw = impl_->textures.create(TextureRecord{desc, ResourceState::Undefined, gpu_tex, true, idx});
+    const TextureHandle h{raw.index, raw.generation};
+    impl_->live_textures.push_back(h);
+    return h;
+}
+
+void Device::destroy_texture(TextureHandle h) {
+    const auto raw = core::PoolArena<TextureRecord>::HandleType{h.index, h.generation};
+    if (auto* rec = impl_->textures.get(raw)) {
+        if (impl_->gpu != nullptr && rec->owns_gpu_tex && rec->gpu_tex != nullptr) {
+            SDL_ReleaseGPUTexture(impl_->gpu, rec->gpu_tex);
+            rec->gpu_tex = nullptr;
+        }
+        if (rec->owns_gpu_tex && rec->live_idx < impl_->live_textures.size()) {
+            const usize idx = rec->live_idx;
+            const TextureHandle last = impl_->live_textures.back();
+            impl_->live_textures[idx] = last;
+            impl_->live_textures.pop_back();
+            if (idx < impl_->live_textures.size()) {
+                if (auto* moved =
+                        impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{last.index, last.generation})) {
+                    moved->live_idx = idx;
+                }
+            }
+        }
+    }
+    (void)impl_->textures.destroy(raw);
+}
+
+bool Device::valid(TextureHandle h) const noexcept {
+    return impl_->textures.alive(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+}
+
+ResourceState Device::texture_state(TextureHandle h) const noexcept {
+    const auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    return rec != nullptr ? rec->state : ResourceState::Undefined;
+}
+
+bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
+    if (impl_->gpu == nullptr) return false;
+    auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr || rec->gpu_tex == nullptr) return false;
+    const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
+    if (rgba_bytes.size() != expected || expected == 0u) return false;
+
+    SDL_GPUTransferBufferCreateInfo tb_info{};
+    tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    tb_info.size = static_cast<Uint32>(expected);
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(impl_->gpu, &tb_info);
+    if (transfer == nullptr) return false;
+
+    void* mapped = SDL_MapGPUTransferBuffer(impl_->gpu, transfer, false);
+    if (mapped == nullptr) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+        return false;
+    }
+    std::memcpy(mapped, rgba_bytes.data(), expected);
+    SDL_UnmapGPUTransferBuffer(impl_->gpu, transfer);
+
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(impl_->gpu);
+    if (cmd == nullptr) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+        return false;
+    }
+    SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo src{};
+    src.transfer_buffer = transfer;
+    src.offset = 0u;
+    src.pixels_per_row = rec->desc.width;
+    src.rows_per_layer = rec->desc.height;
+    SDL_GPUTextureRegion dst{};
+    dst.texture = rec->gpu_tex;
+    dst.w = rec->desc.width;
+    dst.h = rec->desc.height;
+    dst.d = 1u;
+    SDL_UploadToGPUTexture(copy_pass, &src, &dst, false);
+    SDL_EndGPUCopyPass(copy_pass);
+
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    if (fence != nullptr) {
+        SDL_WaitForGPUFences(impl_->gpu, true, &fence, 1u);
+        SDL_ReleaseGPUFence(impl_->gpu, fence);
+    }
+    SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+    return true;
+}
+
+bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba) {
+    if (impl_->gpu == nullptr) return false;
+    auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr || rec->gpu_tex == nullptr) return false;
+    const usize byte_size = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
+    if (byte_size == 0u) return false;
+
+    SDL_GPUTransferBufferCreateInfo tb_info{};
+    tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    tb_info.size = static_cast<Uint32>(byte_size);
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(impl_->gpu, &tb_info);
+    if (transfer == nullptr) return false;
+
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(impl_->gpu);
+    if (cmd == nullptr) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+        return false;
+    }
+    SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureRegion src{};
+    src.texture = rec->gpu_tex;
+    src.w = rec->desc.width;
+    src.h = rec->desc.height;
+    src.d = 1u;
+    SDL_GPUTextureTransferInfo dst{};
+    dst.transfer_buffer = transfer;
+    dst.offset = 0u;
+    dst.pixels_per_row = rec->desc.width;
+    dst.rows_per_layer = rec->desc.height;
+    SDL_DownloadFromGPUTexture(copy_pass, &src, &dst);
+    SDL_EndGPUCopyPass(copy_pass);
+
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    if (fence == nullptr) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+        return false;
+    }
+    const bool waited = SDL_WaitForGPUFences(impl_->gpu, true, &fence, 1u);
+    SDL_ReleaseGPUFence(impl_->gpu, fence);
+    if (!waited) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+        return false;
+    }
+
+    const void* mapped = SDL_MapGPUTransferBuffer(impl_->gpu, transfer, false);
+    if (mapped == nullptr) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+        return false;
+    }
+    out_rgba.resize(byte_size);
+    std::memcpy(out_rgba.data(), mapped, byte_size);
+    SDL_UnmapGPUTransferBuffer(impl_->gpu, transfer);
+    SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+    return true;
+}
+
+u64 Device::compute_pso_key(const PipelineDesc& desc, RhiBackendKind backend_kind) noexcept {
+    u64 h = foundation::base::fnv1a64_offset_basis;
+    fnv_mix_u64(h, desc.shader_id.hash);
+    fnv_mix_u64(h, desc.shader_hash);
+    fnv_mix_u64(h, static_cast<u64>(backend_kind));
+    return h;
+}
+
+PipelineHandle Device::create_pipeline(const PipelineDesc& desc) {
+    const u64 key = compute_pso_key(desc, backend());
+    std::vector<byte> blob;
+    if (const auto it = impl_->pso_cache.find(key); it != impl_->pso_cache.end()) {
+        blob = it->second;
+    } else {
+        blob.resize(sizeof(u64));
+        for (usize i = 0; i < sizeof(u64); ++i) {
+            blob[i] = static_cast<byte>((key >> (i * 8u)) & 0xFFu);
+        }
+        impl_->pso_cache.emplace(key, blob);
+    }
+
+    const usize idx = impl_->live_pipelines.size();
+    const auto raw = impl_->pipelines.create(PipelineRecord{desc, key, std::move(blob), nullptr, idx});
+    const PipelineHandle h{raw.index, raw.generation};
+    impl_->live_pipelines.push_back(h);
+    return h;
+}
+
+PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
+    if (impl_->gpu == nullptr || desc.vertex_spirv.empty() || desc.fragment_spirv.empty()) {
+        return PipelineHandle{};
+    }
+
+    SDL_GPUShaderCreateInfo vs_info{};
+    vs_info.code_size = desc.vertex_spirv.size();
+    vs_info.code = reinterpret_cast<const Uint8*>(desc.vertex_spirv.data());
+    vs_info.entrypoint = desc.vertex_entry.empty() ? "main" : desc.vertex_entry.c_str();
+    vs_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    vs_info.stage = SDL_GPU_SHADERSTAGE_VERTEX;
+    vs_info.num_uniform_buffers = desc.num_vertex_uniform_buffers;
+    SDL_GPUShader* vs = SDL_CreateGPUShader(impl_->gpu, &vs_info);
+    if (vs == nullptr) return PipelineHandle{};
+
+    SDL_GPUShaderCreateInfo fs_info{};
+    fs_info.code_size = desc.fragment_spirv.size();
+    fs_info.code = reinterpret_cast<const Uint8*>(desc.fragment_spirv.data());
+    fs_info.entrypoint = desc.fragment_entry.empty() ? "main" : desc.fragment_entry.c_str();
+    fs_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    fs_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+    fs_info.num_samplers = desc.num_fragment_samplers;
+    fs_info.num_uniform_buffers = desc.num_fragment_uniform_buffers;
+    SDL_GPUShader* fs = SDL_CreateGPUShader(impl_->gpu, &fs_info);
+    if (fs == nullptr) {
+        SDL_ReleaseGPUShader(impl_->gpu, vs);
+        return PipelineHandle{};
+    }
+
+    SDL_GPUVertexBufferDescription vb_desc{};
+    vb_desc.slot = 0u;
+    vb_desc.pitch = desc.vertex_stride;
+    vb_desc.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+    vb_desc.instance_step_rate = 0u;
+
+    std::vector<SDL_GPUVertexAttribute> attrs;
+    attrs.reserve(desc.vertex_attributes.size());
+    for (const auto& a : desc.vertex_attributes) {
+        SDL_GPUVertexAttribute sa{};
+        sa.location = a.location;
+        sa.buffer_slot = a.buffer_slot;
+        sa.format = to_sdl_vertex_format(a.format);
+        sa.offset = a.offset;
+        attrs.push_back(sa);
+    }
+
+    SDL_GPUColorTargetDescription color_target{};
+    color_target.format = to_sdl_texture_format(desc.color_format);
+    if (desc.enable_blend) {
+        color_target.blend_state.enable_blend = true;
+        color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+        color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        color_target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+        color_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        color_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        color_target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    }
+
+    SDL_GPUGraphicsPipelineCreateInfo pipe_info{};
+    pipe_info.vertex_shader = vs;
+    pipe_info.fragment_shader = fs;
+    if (desc.vertex_stride > 0u && !attrs.empty()) {
+        pipe_info.vertex_input_state.vertex_buffer_descriptions = &vb_desc;
+        pipe_info.vertex_input_state.num_vertex_buffers = 1u;
+        pipe_info.vertex_input_state.vertex_attributes = attrs.data();
+        pipe_info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attrs.size());
+    }
+    pipe_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pipe_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pipe_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pipe_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    pipe_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    pipe_info.target_info.color_target_descriptions = &color_target;
+    pipe_info.target_info.num_color_targets = 1u;
+
+    SDL_GPUGraphicsPipeline* gpu_pipe = SDL_CreateGPUGraphicsPipeline(impl_->gpu, &pipe_info);
+    SDL_ReleaseGPUShader(impl_->gpu, fs);
+    SDL_ReleaseGPUShader(impl_->gpu, vs);
+    if (gpu_pipe == nullptr) return PipelineHandle{};
+
+    PipelineDesc pd{};
+    pd.shader_id = core::StrId{desc.debug_name.empty() ? "graphics" : desc.debug_name};
+    pd.shader_hash = foundation::base::fnv1a64(desc.vertex_spirv);
+    pd.debug_name = desc.debug_name;
+    const u64 key = compute_pso_key(pd, backend());
+
+    const usize idx = impl_->live_pipelines.size();
+    const auto raw = impl_->pipelines.create(PipelineRecord{pd, key, {}, gpu_pipe, idx});
+    const PipelineHandle h{raw.index, raw.generation};
+    impl_->live_pipelines.push_back(h);
+    return h;
+}
+
+void Device::destroy_pipeline(PipelineHandle h) {
+    const auto raw = core::PoolArena<PipelineRecord>::HandleType{h.index, h.generation};
+    if (auto* rec = impl_->pipelines.get(raw)) {
+        if (impl_->gpu != nullptr && rec->gpu_pipeline != nullptr) {
+            SDL_ReleaseGPUGraphicsPipeline(impl_->gpu, rec->gpu_pipeline);
+            rec->gpu_pipeline = nullptr;
+        }
+        const usize idx = rec->live_idx;
+        if (idx < impl_->live_pipelines.size()) {
+            const PipelineHandle last = impl_->live_pipelines.back();
+            impl_->live_pipelines[idx] = last;
+            impl_->live_pipelines.pop_back();
+            if (idx < impl_->live_pipelines.size()) {
+                if (auto* moved = impl_->pipelines.get(
+                        core::PoolArena<PipelineRecord>::HandleType{last.index, last.generation})) {
+                    moved->live_idx = idx;
+                }
+            }
+        }
+    }
+    (void)impl_->pipelines.destroy(raw);
+}
+
+bool Device::valid(PipelineHandle h) const noexcept {
+    return impl_->pipelines.alive(core::PoolArena<PipelineRecord>::HandleType{h.index, h.generation});
+}
+
+SamplerHandle Device::create_sampler(const SamplerDesc& desc) {
+    SDL_GPUSampler* gpu_sampler = nullptr;
+    if (impl_->gpu != nullptr) {
+        SDL_GPUSamplerCreateInfo info{};
+        info.min_filter = desc.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+        info.mag_filter = desc.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+        info.mipmap_mode = desc.linear ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        const auto addr = desc.repeat ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        info.address_mode_u = addr;
+        info.address_mode_v = addr;
+        info.address_mode_w = addr;
+        gpu_sampler = SDL_CreateGPUSampler(impl_->gpu, &info);
+    }
+    const usize idx = impl_->live_samplers.size();
+    const auto raw = impl_->samplers.create(SamplerRecord{desc, gpu_sampler, idx});
+    const SamplerHandle h{raw.index, raw.generation};
+    impl_->live_samplers.push_back(h);
+    return h;
+}
+
+void Device::destroy_sampler(SamplerHandle h) {
+    const auto raw = core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation};
+    if (auto* rec = impl_->samplers.get(raw)) {
+        if (impl_->gpu != nullptr && rec->gpu_sampler != nullptr) {
+            SDL_ReleaseGPUSampler(impl_->gpu, rec->gpu_sampler);
+            rec->gpu_sampler = nullptr;
+        }
+        const usize idx = rec->live_idx;
+        if (idx < impl_->live_samplers.size()) {
+            const SamplerHandle last = impl_->live_samplers.back();
+            impl_->live_samplers[idx] = last;
+            impl_->live_samplers.pop_back();
+            if (idx < impl_->live_samplers.size()) {
+                if (auto* moved =
+                        impl_->samplers.get(core::PoolArena<SamplerRecord>::HandleType{last.index, last.generation})) {
+                    moved->live_idx = idx;
+                }
+            }
+        }
+    }
+    (void)impl_->samplers.destroy(raw);
+}
+
+bool Device::valid(SamplerHandle h) const noexcept {
+    return impl_->samplers.alive(core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation});
+}
+
+u32 Device::bind_texture_bindless(TextureHandle h) {
+    const u32 slot = static_cast<u32>(impl_->bindless_table.size());
+    impl_->bindless_table.push_back(h.packed());
+    return slot;
+}
+
+u32 Device::bind_buffer_bindless(BufferHandle h) {
+    const u32 slot = static_cast<u32>(impl_->bindless_table.size());
+    impl_->bindless_table.push_back(h.packed());
+    return slot;
+}
+
+usize Device::bindless_slot_count() const noexcept {
+    return impl_->bindless_table.size();
+}
+
+bool Device::claim_window(void* sdl_window) {
+    if (impl_->gpu == nullptr || sdl_window == nullptr) return false;
+    return SDL_ClaimWindowForGPUDevice(impl_->gpu, static_cast<SDL_Window*>(sdl_window));
+}
+
+void Device::release_window(void* sdl_window) {
+    if (impl_->gpu == nullptr || sdl_window == nullptr) return;
+    SDL_ReleaseWindowFromGPUDevice(impl_->gpu, static_cast<SDL_Window*>(sdl_window));
+}
+
+TextureFormat Device::swapchain_format(void* sdl_window) const noexcept {
+    if (impl_->gpu == nullptr || sdl_window == nullptr) return TextureFormat::RGBA8Unorm;
+    return from_sdl_texture_format(SDL_GetGPUSwapchainTextureFormat(impl_->gpu, static_cast<SDL_Window*>(sdl_window)));
+}
+
+bool Device::acquire_swapchain_texture(CommandListHandle cmd, void* sdl_window, TextureHandle& out_tex, u32& out_w,
+                                       u32& out_h) {
+    out_tex = TextureHandle{};
+    out_w = 0;
+    out_h = 0;
+    if (impl_->gpu == nullptr || sdl_window == nullptr) return false;
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr) return false;
+    if (cl->cmd_buf == nullptr) {
+        cl->cmd_buf = SDL_AcquireGPUCommandBuffer(impl_->gpu);
+        if (cl->cmd_buf == nullptr) return false;
+    }
+
+    SDL_GPUTexture* swap_tex = nullptr;
+    Uint32 w = 0;
+    Uint32 h = 0;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cl->cmd_buf, static_cast<SDL_Window*>(sdl_window), &swap_tex, &w, &h)) {
+        return false;
+    }
+    if (swap_tex == nullptr || w == 0u || h == 0u) return false;
+
+    TextureDesc desc{};
+    desc.width = w;
+    desc.height = h;
+    desc.format = swapchain_format(sdl_window);
+    desc.debug_name = "swapchain";
+    const auto raw = impl_->textures.create(TextureRecord{desc, ResourceState::RenderTarget, swap_tex, false, 0u});
+    out_tex = TextureHandle{raw.index, raw.generation};
+    out_w = w;
+    out_h = h;
+    cl->transient_swapchain_handles.push_back(out_tex);
+    return true;
+}
+
+CommandListHandle Device::begin_command_list() {
+    CommandListRecord rec{};
+    rec.stats.frame_hash = foundation::base::fnv1a64_offset_basis;
+    const auto raw = impl_->cmd_lists.create(std::move(rec));
+    return CommandListHandle{raw.index, raw.generation};
+}
+
+void Device::cmd_barrier(CommandListHandle cmd, const Barrier& barrier) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr) return;
+    if (auto* tex = impl_->textures.get(
+            core::PoolArena<TextureRecord>::HandleType{barrier.texture.index, barrier.texture.generation})) {
+        tex->state = barrier.after;
+    }
+    ++cl->stats.barrier_count;
+    fnv_mix_u64(cl->stats.frame_hash, 0xB1u);
+    fnv_mix_u64(cl->stats.frame_hash, static_cast<u64>(barrier.before));
+    fnv_mix_u64(cl->stats.frame_hash, static_cast<u64>(barrier.after));
+}
+
+void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr) return;
+    cl->in_pass = true;
+    cl->has_gpu_pipeline_bound = false;
+    ++cl->stats.pass_count;
+    fnv_mix_u64(cl->stats.frame_hash, core::hash_str64(desc.debug_name));
+
+    if (impl_->gpu == nullptr || desc.color_targets.empty()) return;
+
+    std::array<SDL_GPUColorTargetInfo, 8> color_infos{};
+    u32 color_count = 0u;
+    for (const TextureHandle th : desc.color_targets) {
+        if (color_count >= color_infos.size()) break;
+        auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation});
+        if (rec == nullptr || rec->gpu_tex == nullptr) continue;
+        SDL_GPUColorTargetInfo ci{};
+        ci.texture = rec->gpu_tex;
+        ci.clear_color = SDL_FColor{desc.clear_value.x, desc.clear_value.y, desc.clear_value.z, desc.clear_value.w};
+        ci.load_op = desc.clear_color ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+        ci.store_op = SDL_GPU_STOREOP_STORE;
+        color_infos[color_count++] = ci;
+    }
+    if (color_count > 0u) {
+        if (cl->cmd_buf == nullptr) {
+            cl->cmd_buf = SDL_AcquireGPUCommandBuffer(impl_->gpu);
+        }
+        if (cl->cmd_buf != nullptr) {
+            cl->render_pass = SDL_BeginGPURenderPass(cl->cmd_buf, color_infos.data(), color_count, nullptr);
+        }
+    }
+}
+
+void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr) return;
+    cl->bound_pipeline = pso;
+    cl->has_gpu_pipeline_bound = false;
+    if (const auto* rec =
+            impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation})) {
+        fnv_mix_u64(cl->stats.frame_hash, rec->cache_key);
+        if (cl->render_pass != nullptr && rec->gpu_pipeline != nullptr) {
+            SDL_BindGPUGraphicsPipeline(cl->render_pass, rec->gpu_pipeline);
+            cl->has_gpu_pipeline_bound = true;
+        }
+    }
+}
+
+void Device::cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot, u32 offset) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass) return;
+    fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
+    if (cl->render_pass == nullptr) return;
+    if (const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation})) {
+        if (rec->gpu_buf != nullptr) {
+            SDL_GPUBufferBinding binding{rec->gpu_buf, offset};
+            SDL_BindGPUVertexBuffers(cl->render_pass, slot, &binding, 1u);
+        }
+    }
+}
+
+void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass) return;
+    ++cl->stats.draw_calls;
+    fnv_mix_u64(cl->stats.frame_hash, (u64{vertex_count} << 32u) | u64{instance_count});
+    if (cl->render_pass != nullptr && cl->has_gpu_pipeline_bound) {
+        SDL_DrawGPUPrimitives(cl->render_pass, vertex_count, instance_count, 0u, 0u);
+    }
+}
+
+void Device::cmd_dispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr) return;
+    ++cl->stats.dispatch_calls;
+    fnv_mix_u64(cl->stats.frame_hash, u64{group_x} ^ (u64{group_y} << 21u) ^ (u64{group_z} << 42u));
+}
+
+void Device::cmd_end_pass(CommandListHandle cmd) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr) return;
+    if (cl->render_pass != nullptr) {
+        SDL_EndGPURenderPass(cl->render_pass);
+        cl->render_pass = nullptr;
+    }
+    cl->has_gpu_pipeline_bound = false;
+    cl->in_pass = false;
+}
+
+FrameStats Device::submit(CommandListHandle cmd) {
+    const auto h = core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation};
+    FrameStats out{};
+    if (auto* cl = impl_->cmd_lists.get(h)) {
+        if (cl->render_pass != nullptr) {
+            SDL_EndGPURenderPass(cl->render_pass);
+            cl->render_pass = nullptr;
+        }
+        if (cl->cmd_buf != nullptr) {
+            (void)SDL_SubmitGPUCommandBuffer(cl->cmd_buf);
+            cl->cmd_buf = nullptr;
+        }
+        for (const TextureHandle th : cl->transient_swapchain_handles) {
+            (void)impl_->textures.destroy(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation});
+        }
+        cl->transient_swapchain_handles.clear();
+        out = cl->stats;
+    }
+    (void)impl_->cmd_lists.destroy(h);
+    return out;
+}
+
+bool Device::load_pso_cache(const PsoCacheEntry& entry) {
+    if (entry.key_hash == 0u || entry.blob.empty()) return false;
+    impl_->pso_cache[entry.key_hash] = entry.blob;
+    return true;
+}
+
+Opt<PsoCacheEntry> Device::export_pso_cache(PipelineHandle pso) const {
+    const auto* rec = impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation});
+    if (rec == nullptr) return std::nullopt;
+    return PsoCacheEntry{rec->cache_key, rec->cache_blob};
+}
+
+} // namespace engine::rhi

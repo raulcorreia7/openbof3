@@ -62,6 +62,16 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "ENGINE_STATIC_GAME": "ON"
       }
+    },
+    {
+      "name": "linux-sdl-gpu",
+      "displayName": "Linux Debug SDL_GPU Backend (Ninja)",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build/linux-sdl-gpu",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "OPENBOF3_RHI_BACKEND": "sdl_gpu"
+      }
     }
   ],
   "buildPresets": [
@@ -84,6 +94,10 @@
     {
       "name": "linux-static-game",
       "configurePreset": "linux-static-game"
+    },
+    {
+      "name": "linux-sdl-gpu",
+      "configurePreset": "linux-sdl-gpu"
     }
   ],
   "testPresets": [
@@ -133,6 +147,14 @@
       "name": "linux-static-game",
       "inherits": "linux-test-base",
       "configurePreset": "linux-static-game"
+    },
+    {
+      "name": "linux-sdl-gpu",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-sdl-gpu",
+      "environment": {
+        "SDL_VIDEODRIVER": "offscreen"
+      }
     }
   ],
   "workflowPresets": [
@@ -174,6 +196,14 @@
         { "type": "configure", "name": "linux-static-game" },
         { "type": "build", "name": "linux-static-game" },
         { "type": "test", "name": "linux-static-game" }
+      ]
+    },
+    {
+      "name": "linux-sdl-gpu",
+      "steps": [
+        { "type": "configure", "name": "linux-sdl-gpu" },
+        { "type": "build", "name": "linux-sdl-gpu" },
+        { "type": "test", "name": "linux-sdl-gpu" }
       ]
     }
   ]

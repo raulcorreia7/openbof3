@@ -1,7 +1,7 @@
 #pragma once
 
 // Non-virtual link-seam Render Hardware Interface (RHI).
-// Backend is selected at link time (null | vulkan | dx12).
+// Backend is selected at link time (null | sdl_gpu).
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -14,6 +14,7 @@ namespace engine::rhi {
 using namespace engine::types;
 using engine::core::Str;
 using engine::core::StrId;
+using engine::core::StrView;
 
 struct BufferTag {};
 struct TextureTag {};
@@ -29,6 +30,7 @@ using CommandListHandle = Handle<CommandListTag>;
 
 enum class RhiBackendKind : u8 {
     Null = 0,
+    SdlGpu,
     Vulkan,
     Dx12,
 };
@@ -50,12 +52,20 @@ enum class TextureFormat : u8 {
     RGBA16Float,
     D32Float,
     R32Uint,
+    BGRA8Unorm,
+};
+
+enum class BufferUsage : u8 {
+    Vertex = 0,
+    Index,
+    Uniform,
 };
 
 struct BufferDesc {
     u64 size = 0;
     u32 stride = 0;
     Str debug_name;
+    BufferUsage usage = BufferUsage::Vertex;
 };
 
 struct TextureDesc {
@@ -64,11 +74,41 @@ struct TextureDesc {
     u32 mip_levels = 1;
     TextureFormat format = TextureFormat::RGBA8Unorm;
     Str debug_name;
+    bool render_target = true;
+    bool sampled = true;
 };
 
 struct PipelineDesc {
     StrId shader_id{};
     u64 shader_hash = 0;
+    Str debug_name;
+};
+
+enum class VertexFormat : u8 {
+    Float2 = 0,
+    Float3,
+    Float4,
+};
+
+struct VertexAttributeDesc {
+    u32 location = 0;
+    u32 buffer_slot = 0;
+    VertexFormat format = VertexFormat::Float2;
+    u32 offset = 0;
+};
+
+struct GraphicsPipelineDesc {
+    ByteSpan vertex_spirv{};
+    ByteSpan fragment_spirv{};
+    Str vertex_entry = "main";
+    Str fragment_entry = "main";
+    u32 vertex_stride = 0;
+    Span<const VertexAttributeDesc> vertex_attributes{};
+    TextureFormat color_format = TextureFormat::RGBA8Unorm;
+    bool enable_blend = false;
+    u32 num_fragment_samplers = 0;
+    u32 num_vertex_uniform_buffers = 0;
+    u32 num_fragment_uniform_buffers = 0;
     Str debug_name;
 };
 
@@ -105,7 +145,8 @@ struct PsoCacheEntry {
 };
 
 // Non-virtual link-seam GPU device (uncapped dynamic resource pools & bindless descriptor table).
-// NOTE: RhiBackendKind::Null is a deterministic headless CI test seam ONLY (never Vulkan/DX12/RTX hardware).
+// - RhiBackendKind::SdlGpu executes real GPU work via SDL3 SDL_GPU (Vulkan/SPIR-V).
+// - RhiBackendKind::Null is a deterministic headless CI test seam ONLY.
 class Device {
 public:
     Device();
@@ -115,19 +156,25 @@ public:
     Device& operator=(const Device&) = delete;
 
     [[nodiscard]] static RhiBackendKind backend() noexcept;
+    [[nodiscard]] StrView driver_name() const noexcept;
+    [[nodiscard]] bool is_ready() const noexcept;
     [[nodiscard]] bool supports_ray_queries() const noexcept;
     void set_ray_query_support(bool supported) noexcept;
 
     [[nodiscard]] BufferHandle create_buffer(const BufferDesc& desc);
     void destroy_buffer(BufferHandle h);
     [[nodiscard]] bool valid(BufferHandle h) const noexcept;
+    [[nodiscard]] bool upload_buffer(BufferHandle h, ByteSpan data);
 
     [[nodiscard]] TextureHandle create_texture(const TextureDesc& desc);
     void destroy_texture(TextureHandle h);
     [[nodiscard]] bool valid(TextureHandle h) const noexcept;
     [[nodiscard]] ResourceState texture_state(TextureHandle h) const noexcept;
+    [[nodiscard]] bool upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes);
+    [[nodiscard]] bool download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba);
 
     [[nodiscard]] PipelineHandle create_pipeline(const PipelineDesc& desc);
+    [[nodiscard]] PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& desc);
     void destroy_pipeline(PipelineHandle h);
     [[nodiscard]] bool valid(PipelineHandle h) const noexcept;
 
@@ -140,11 +187,19 @@ public:
     [[nodiscard]] u32 bind_buffer_bindless(BufferHandle h);
     [[nodiscard]] usize bindless_slot_count() const noexcept;
 
+    // Window swapchain seam (opaque SDL_Window* passed as void* so rhi.hpp stays SDL-free)
+    [[nodiscard]] bool claim_window(void* sdl_window);
+    void release_window(void* sdl_window);
+    [[nodiscard]] TextureFormat swapchain_format(void* sdl_window) const noexcept;
+    [[nodiscard]] bool acquire_swapchain_texture(CommandListHandle cmd, void* sdl_window, TextureHandle& out_tex,
+                                                 u32& out_w, u32& out_h);
+
     // Command list recording & submission
     [[nodiscard]] CommandListHandle begin_command_list();
     void cmd_barrier(CommandListHandle cmd, const Barrier& barrier);
     void cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc);
     void cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso);
+    void cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot = 0, u32 offset = 0);
     void cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count = 1);
     void cmd_dispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z);
     void cmd_end_pass(CommandListHandle cmd);

@@ -16,11 +16,13 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
 
 struct BufferRecord {
     BufferDesc desc;
+    std::vector<byte> data;
 };
 
 struct TextureRecord {
     TextureDesc desc;
     ResourceState state = ResourceState::Undefined;
+    std::vector<byte> rgba_pixels;
 };
 
 struct PipelineRecord {
@@ -61,6 +63,14 @@ RhiBackendKind Device::backend() noexcept {
     return RhiBackendKind::Null;
 }
 
+StrView Device::driver_name() const noexcept {
+    return impl_ != nullptr ? "null" : "unavailable";
+}
+
+bool Device::is_ready() const noexcept {
+    return impl_ != nullptr;
+}
+
 bool Device::supports_ray_queries() const noexcept {
     return impl_->ray_queries_supported;
 }
@@ -70,7 +80,7 @@ void Device::set_ray_query_support(bool supported) noexcept {
 }
 
 BufferHandle Device::create_buffer(const BufferDesc& desc) {
-    const auto raw = impl_->buffers.create(BufferRecord{desc});
+    const auto raw = impl_->buffers.create(BufferRecord{desc, {}});
     return BufferHandle{raw.index, raw.generation};
 }
 
@@ -82,8 +92,15 @@ bool Device::valid(BufferHandle h) const noexcept {
     return impl_->buffers.alive(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
 }
 
+bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
+    auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr || data.size() > rec->desc.size) return false;
+    rec->data.assign(data.begin(), data.end());
+    return true;
+}
+
 TextureHandle Device::create_texture(const TextureDesc& desc) {
-    const auto raw = impl_->textures.create(TextureRecord{desc, ResourceState::Undefined});
+    const auto raw = impl_->textures.create(TextureRecord{desc, ResourceState::Undefined, {}});
     return TextureHandle{raw.index, raw.generation};
 }
 
@@ -98,6 +115,27 @@ bool Device::valid(TextureHandle h) const noexcept {
 ResourceState Device::texture_state(TextureHandle h) const noexcept {
     const auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
     return rec != nullptr ? rec->state : ResourceState::Undefined;
+}
+
+bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
+    auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr) return false;
+    const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
+    if (rgba_bytes.size() != expected) return false;
+    rec->rgba_pixels.assign(rgba_bytes.begin(), rgba_bytes.end());
+    return true;
+}
+
+bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba) {
+    const auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr) return false;
+    const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
+    if (rec->rgba_pixels.size() == expected) {
+        out_rgba = rec->rgba_pixels;
+    } else {
+        out_rgba.assign(expected, byte{0});
+    }
+    return true;
 }
 
 u64 Device::compute_pso_key(const PipelineDesc& desc, RhiBackendKind backend_kind) noexcept {
@@ -123,6 +161,14 @@ PipelineHandle Device::create_pipeline(const PipelineDesc& desc) {
 
     const auto raw = impl_->pipelines.create(PipelineRecord{desc, key, std::move(blob)});
     return PipelineHandle{raw.index, raw.generation};
+}
+
+PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
+    PipelineDesc pd{};
+    pd.shader_id = core::StrId{desc.debug_name.empty() ? "graphics" : desc.debug_name};
+    pd.shader_hash = foundation::base::fnv1a64(desc.vertex_spirv);
+    pd.debug_name = desc.debug_name;
+    return create_pipeline(pd);
 }
 
 void Device::destroy_pipeline(PipelineHandle h) {
@@ -162,6 +208,28 @@ usize Device::bindless_slot_count() const noexcept {
     return impl_->bindless_table.size();
 }
 
+bool Device::claim_window(void* /*sdl_window*/) {
+    return impl_ != nullptr;
+}
+
+void Device::release_window(void* /*sdl_window*/) {
+    (void)impl_;
+}
+
+TextureFormat Device::swapchain_format(void* /*sdl_window*/) const noexcept {
+    (void)impl_;
+    return TextureFormat::RGBA8Unorm;
+}
+
+bool Device::acquire_swapchain_texture(CommandListHandle /*cmd*/, void* /*sdl_window*/, TextureHandle& out_tex,
+                                       u32& out_w, u32& out_h) {
+    (void)impl_;
+    out_tex = TextureHandle{};
+    out_w = 0;
+    out_h = 0;
+    return false;
+}
+
 CommandListHandle Device::begin_command_list() {
     CommandListRecord rec{};
     rec.stats.frame_hash = foundation::base::fnv1a64_offset_basis;
@@ -198,6 +266,12 @@ void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
             impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation})) {
         fnv_mix_u64(cl->stats.frame_hash, rec->cache_key);
     }
+}
+
+void Device::cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot, u32 offset) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass) return;
+    fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
 }
 
 void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {
