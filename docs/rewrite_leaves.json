@@ -3,7 +3,7 @@
   "families": 50,
   "total_leaves": 974,
   "unit_done_leaves": 974,
-  "interactive_done_leaves": 296,
+  "interactive_done_leaves": 443,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -12,8 +12,8 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_action_requests.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boot_title_controls + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-01.002",
@@ -22,7 +22,7 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_area_change.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -32,7 +32,7 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_frame.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -42,8 +42,8 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_requests.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boot_title_controls + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-01.005",
@@ -52,7 +52,7 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_update.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -62,7 +62,7 @@
       "decomp_ref": "decomp/src/engine/sys/boot/boot.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -72,7 +72,7 @@
       "decomp_ref": "decomp/src/engine/sys/boot/sys_copy_bytes.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -82,7 +82,7 @@
       "decomp_ref": "decomp/src/engine/sys/boot/sys_copy_string.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -92,7 +92,7 @@
       "decomp_ref": "decomp/src/engine/sys/boot/sys_frontend.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -102,7 +102,7 @@
       "decomp_ref": "decomp/src/engine/sys/boot/sys_load_exe.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -112,8 +112,8 @@
       "decomp_ref": "decomp/src/engine/sys/boot/sys_scratchpad.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boot_title_controls + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-01.012",
@@ -122,7 +122,7 @@
       "decomp_ref": "decomp/src/engine/sys/boot/sys_show_file_not_found.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -132,7 +132,7 @@
       "decomp_ref": "decomp/src/engine/sys/math/math_swap_vectors.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -142,7 +142,7 @@
       "decomp_ref": "decomp/src/engine/sys/math/math_vector.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -152,7 +152,7 @@
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_name_entry.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -162,7 +162,7 @@
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_name_entry_screen.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -172,7 +172,7 @@
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_new_game.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -182,7 +182,7 @@
       "decomp_ref": "decomp/src/overlays/menu/start/08/new_game_characters.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -192,7 +192,7 @@
       "decomp_ref": "decomp/src/overlays/title/game/01/frontend.c",
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -202,7 +202,7 @@
       "decomp_ref": "decomp/src/overlays/title/game/01/title_data.c",
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -212,7 +212,7 @@
       "decomp_ref": "decomp/src/overlays/title/game/01/title_draw.c",
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -222,7 +222,7 @@
       "decomp_ref": "decomp/src/overlays/title/game/01/title_selection.c",
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -232,7 +232,7 @@
       "decomp_ref": "decomp/src/overlays/title/game/01/title_update_start_button.c",
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -242,7 +242,7 @@
       "decomp_ref": "decomp/src/overlays/title/game/01/title_wait_fade.c",
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -272,7 +272,7 @@
       "decomp_ref": "decomp/src/engine/state/progress/game_is_scenario_at_most.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -282,7 +282,7 @@
       "decomp_ref": "decomp/src/engine/state/progress/game_placement_test.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -292,7 +292,7 @@
       "decomp_ref": "decomp/src/engine/state/progress/game_scenario_tests.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -302,7 +302,7 @@
       "decomp_ref": "decomp/src/engine/state/progress/game_script_vars.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -312,7 +312,7 @@
       "decomp_ref": "decomp/src/engine/sys/flags/flags.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -322,7 +322,7 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_clock.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -332,7 +332,7 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_fade.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -342,7 +342,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_event.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Not Yet Wired"
     },
     {
@@ -352,7 +352,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_object.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Not Yet Wired"
     },
     {
@@ -362,7 +362,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_request_chapter_advance.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -372,7 +372,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_return_point.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Not Yet Wired"
     },
     {
@@ -382,7 +382,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_run_gene_found.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -392,7 +392,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_run_inn.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -402,7 +402,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_run_mine_entry.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Not Yet Wired"
     },
     {
@@ -412,7 +412,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_run_scenario.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Not Yet Wired"
     },
     {
@@ -422,7 +422,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_setup_party.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Not Yet Wired"
     },
     {
@@ -432,7 +432,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_start.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Not Yet Wired"
     },
     {
@@ -442,7 +442,7 @@
       "decomp_ref": "decomp/src/engine/state/scene/scene_toggle_lock.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene",
+      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene",
       "interactive_status": "Not Yet Wired"
     },
     {
@@ -752,8 +752,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_draw_parts.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "games_bof3_legacy + games_bof3_areas_enumerating_parity",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_areas_enumerating_parity + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-08.013",
@@ -762,8 +762,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_run_cell_hook.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "games_bof3_legacy + games_bof3_areas_enumerating_parity",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_areas_enumerating_parity + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-08.014",
@@ -992,8 +992,8 @@
       "decomp_ref": "decomp/src/engine/actor/script/",
       "note": "Retail script bytecode -> ScenarioIR / Luau lowerer",
       "status": "Unit/Decoder Tested",
-      "parity_test": "games_bof3_script_lowerer_parity",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.001",
@@ -3012,8 +3012,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_grab_ladder.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.203",
@@ -3022,8 +3022,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_idle_actor.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.204",
@@ -3032,8 +3032,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_idle_actor_update.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.205",
@@ -3052,8 +3052,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_is_step_too_high.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.207",
@@ -3062,8 +3062,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_link_request.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.208",
@@ -3072,8 +3072,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_move_route.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.209",
@@ -3092,8 +3092,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_run_setup_branch.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.211",
@@ -3102,8 +3102,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_run_setup_chain_body.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.212",
@@ -3112,8 +3112,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_run_setup_record.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.213",
@@ -3122,8 +3122,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_scene_dispatch.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.214",
@@ -3132,8 +3132,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_scene_record.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.215",
@@ -3142,8 +3142,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_scene_reset.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.216",
@@ -3152,8 +3152,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_scroll_advance.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.217",
@@ -3162,8 +3162,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_scroll_route.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.218",
@@ -3172,8 +3172,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_scroll_start.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.219",
@@ -3182,8 +3182,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_set_x_fixed.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.220",
@@ -3192,8 +3192,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_setup_record.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.221",
@@ -3202,8 +3202,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_setup_script.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.222",
@@ -3212,8 +3212,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_setup_skip_branch.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.223",
@@ -3222,8 +3222,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_setup_skip_chain.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.224",
@@ -3232,8 +3232,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_skip_setup_branch.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.225",
@@ -3242,8 +3242,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_skip_setup_chain_body.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.226",
@@ -3252,8 +3252,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_skip_setup_if_chain.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.227",
@@ -3262,8 +3262,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_wait_window_effect.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.228",
@@ -3282,8 +3282,8 @@
       "decomp_ref": "decomp/src/engine/area/map/area_walk_turn.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.230",
@@ -3342,8 +3342,8 @@
       "decomp_ref": "decomp/src/engine/area/collision/area_climb.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.005",
@@ -3352,8 +3352,8 @@
       "decomp_ref": "decomp/src/engine/area/collision/area_climb_follower.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.006",
@@ -3362,8 +3362,8 @@
       "decomp_ref": "decomp/src/engine/area/collision/area_climb_ladder.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.007",
@@ -3372,8 +3372,8 @@
       "decomp_ref": "decomp/src/engine/area/collision/area_climb_start.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.008",
@@ -3392,8 +3392,8 @@
       "decomp_ref": "decomp/src/engine/area/collision/area_height_set.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.010",
@@ -3402,8 +3402,8 @@
       "decomp_ref": "decomp/src/engine/area/collision/area_height_sync_scroll.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.011",
@@ -3492,8 +3492,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_jump.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.006",
@@ -3502,8 +3502,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_ladder.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.007",
@@ -3522,8 +3522,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_script_walk.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.009",
@@ -3542,8 +3542,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_walk_probe.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.011",
@@ -3552,8 +3552,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_walk_start.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.012",
@@ -3562,8 +3562,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_walk_transit.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.013",
@@ -3582,8 +3582,8 @@
       "decomp_ref": "decomp/src/engine/area/action/AreaAction_Roll.inc.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.002",
@@ -3592,8 +3592,8 @@
       "decomp_ref": "decomp/src/engine/area/action/area_action_fade.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.003",
@@ -3612,8 +3612,8 @@
       "decomp_ref": "decomp/src/engine/area/action/area_action_roll_alt_step.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.005",
@@ -3622,8 +3622,8 @@
       "decomp_ref": "decomp/src/engine/area/action/area_action_roll_fade.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.006",
@@ -3632,8 +3632,8 @@
       "decomp_ref": "decomp/src/engine/area/action/area_action_roll_step.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.007",
@@ -3652,8 +3652,8 @@
       "decomp_ref": "decomp/src/engine/area/action/area_action_run_fade.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.009",
@@ -3662,8 +3662,8 @@
       "decomp_ref": "decomp/src/engine/game/00/area_action_roll_alt_step_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.010",
@@ -3692,8 +3692,8 @@
       "decomp_ref": "decomp/src/engine/camera/camera_apply_matrix.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.002",
@@ -3702,8 +3702,8 @@
       "decomp_ref": "decomp/src/engine/camera/camera_matrix.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.003",
@@ -3712,8 +3712,8 @@
       "decomp_ref": "decomp/src/engine/camera/camera_pan_angle.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.004",
@@ -3722,8 +3722,8 @@
       "decomp_ref": "decomp/src/engine/camera/camera_pan_zoom.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.005",
@@ -3732,8 +3732,8 @@
       "decomp_ref": "decomp/src/engine/camera/camera_set_encounter.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.006",
@@ -3762,8 +3762,8 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_camera_look.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.009",
@@ -3782,8 +3782,8 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_scene_camera.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-16.001",
@@ -3802,8 +3802,8 @@
       "decomp_ref": "decomp/src/engine/area/encounter/area_encounter_check.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_encounter_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-16.003",
@@ -3812,8 +3812,8 @@
       "decomp_ref": "decomp/src/engine/area/encounter/area_encounter_zone.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_encounter_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-17.001",
@@ -3862,8 +3862,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawn_scene.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_spawn_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-17.006",
@@ -3882,8 +3882,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_spawned.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_spawn_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.001",
@@ -3902,8 +3902,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_cell_staging.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.003",
@@ -3912,8 +3912,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_facing_pick.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.004",
@@ -3922,8 +3922,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_in_range.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.005",
@@ -3962,8 +3962,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_pace.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.009",
@@ -3972,8 +3972,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_reset_motion.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.010",
@@ -3992,8 +3992,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_route_wait.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.012",
@@ -4002,8 +4002,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_snap_facing.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.013",
@@ -4012,8 +4012,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_turn.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.014",
@@ -4032,8 +4032,8 @@
       "decomp_ref": "decomp/src/engine/actor/motion/actor_wander.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.016",
@@ -4042,8 +4042,8 @@
       "decomp_ref": "decomp/src/engine/game/00/actor_walk_step_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_field_worldmap_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.001",
@@ -4052,8 +4052,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_block.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.002",
@@ -4062,8 +4062,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_build_transform_matrix.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.003",
@@ -4072,8 +4072,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_dispatch_all.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.004",
@@ -4092,8 +4092,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_facing_script.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.006",
@@ -4102,8 +4102,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_owner_run.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.007",
@@ -4112,8 +4112,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_play_cue_by_distance.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.008",
@@ -4132,8 +4132,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_project_visible.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.010",
@@ -4142,8 +4142,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_read_value.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.011",
@@ -4152,8 +4152,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_rock.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.012",
@@ -4182,8 +4182,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_scroll.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.015",
@@ -4202,8 +4202,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_set_semi_transparent.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.017",
@@ -4212,8 +4212,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_shatter.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.018",
@@ -4222,8 +4222,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_toss.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.019",
@@ -4232,8 +4232,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_turn_ramp_clear.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.020",
@@ -4242,8 +4242,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_turn_ramp_step.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.021",
@@ -4252,8 +4252,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_turn_random.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.022",
@@ -4262,8 +4262,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_turn_step.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.023",
@@ -4272,8 +4272,8 @@
       "decomp_ref": "decomp/src/engine/actor/task/actor_value_popup.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.024",
@@ -4282,8 +4282,8 @@
       "decomp_ref": "decomp/src/engine/slus/actor_owner_run_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.025",
@@ -4292,8 +4292,8 @@
       "decomp_ref": "decomp/src/engine/slus/actor_owner_run_data_2.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.026",
@@ -4302,8 +4302,8 @@
       "decomp_ref": "decomp/src/engine/slus/actor_owner_run_data_3.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.027",
@@ -4312,8 +4312,8 @@
       "decomp_ref": "decomp/src/engine/slus/actor_owner_run_data_4.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_areas_enumerating_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.001",
@@ -4322,8 +4322,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_appearance.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.002",
@@ -4332,8 +4332,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_control.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.003",
@@ -4342,8 +4342,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_face.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.004",
@@ -4352,8 +4352,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_flow.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.005",
@@ -4362,8 +4362,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_motion.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.006",
@@ -4372,8 +4372,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_sound.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.007",
@@ -4382,8 +4382,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_spawn.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.008",
@@ -4392,8 +4392,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_stage.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.009",
@@ -4402,8 +4402,8 @@
       "decomp_ref": "decomp/src/engine/actor/ops/script_ops_wait.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.010",
@@ -4412,8 +4412,8 @@
       "decomp_ref": "decomp/src/engine/actor/script/actor_script.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.011",
@@ -4422,8 +4422,8 @@
       "decomp_ref": "decomp/src/engine/actor/script/script_dispatch_selector.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.012",
@@ -4432,8 +4432,8 @@
       "decomp_ref": "decomp/src/engine/actor/script/script_find_slot.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.013",
@@ -4442,8 +4442,8 @@
       "decomp_ref": "decomp/src/engine/actor/script/script_labels.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.014",
@@ -4452,8 +4452,8 @@
       "decomp_ref": "decomp/src/engine/actor/script/script_read_value.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.015",
@@ -4462,8 +4462,8 @@
       "decomp_ref": "decomp/src/engine/actor/script/script_run.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.016",
@@ -4472,8 +4472,8 @@
       "decomp_ref": "decomp/src/engine/actor/script/script_tint.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.017",
@@ -4482,8 +4482,8 @@
       "decomp_ref": "decomp/src/engine/game/00/script_ops_control_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.018",
@@ -4492,8 +4492,8 @@
       "decomp_ref": "decomp/src/engine/game/00/script_ops_sound_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.019",
@@ -4502,8 +4502,8 @@
       "decomp_ref": "decomp/src/engine/game/00/script_ops_spawn_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.020",
@@ -4512,8 +4512,8 @@
       "decomp_ref": "decomp/src/engine/game/00/script_ops_stage_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.021",
@@ -4522,8 +4522,8 @@
       "decomp_ref": "decomp/src/engine/slus/Script_ReadValue_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.022",
@@ -4822,8 +4822,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_draw_wait_marker.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.006",
@@ -4882,8 +4882,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_restart_request.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.012",
@@ -4922,8 +4922,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_box_end.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.016",
@@ -4942,8 +4942,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_set_variable.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.018",
@@ -4972,8 +4972,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_tick_box_end.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.021",
@@ -4992,8 +4992,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_choice_anim.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.002",
@@ -5092,8 +5092,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_scroll_choice.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.012",
@@ -5102,8 +5102,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_run_step_close_choice.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.013",
@@ -5112,8 +5112,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_scroll_choice.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.014",
@@ -5122,8 +5122,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_tick_choice_timer.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.015",
@@ -5132,8 +5132,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_toggle_choice_window.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.016",
@@ -5162,8 +5162,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_wait_choice_closed.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.019",
@@ -5172,8 +5172,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_wait_choice_open.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.020",
@@ -5182,8 +5182,8 @@
       "decomp_ref": "decomp/src/engine/ui/message/ui_message_wait_choice_ready.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.021",
@@ -5222,8 +5222,8 @@
       "decomp_ref": "decomp/src/engine/ui/text/ui_mode.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "engine_client_ui + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.004",
@@ -5242,8 +5242,8 @@
       "decomp_ref": "decomp/src/engine/ui/text/ui_text_clear_format_buffer.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "engine_client_ui + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.006",
@@ -5292,8 +5292,8 @@
       "decomp_ref": "decomp/src/engine/ui/text/ui_window_line.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "engine_client_ui + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.011",
@@ -5302,8 +5302,8 @@
       "decomp_ref": "table:locales_13lang (sdk/content/src/localization/)",
       "note": "Bulk-enumerate 13-language shaping & UTF-8 message decoding",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "engine_client_ui + bof3_scenario_dialogue_menus_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.001",
@@ -6452,7 +6452,7 @@
       "decomp_ref": "decomp/src/overlays/menu/shared/SAVE_DrawPortTabs.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6462,7 +6462,7 @@
       "decomp_ref": "decomp/src/overlays/menu/shared/SAVE_DrawSlot.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6472,7 +6472,7 @@
       "decomp_ref": "decomp/src/overlays/menu/shared/SAVE_DrawSlots.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6482,7 +6482,7 @@
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_save_slots.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6492,7 +6492,7 @@
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_save_slots_data_2.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6502,7 +6502,7 @@
       "decomp_ref": "decomp/src/overlays/menu/shop/00/save_slot_level_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6512,7 +6512,7 @@
       "decomp_ref": "decomp/src/overlays/menu/start/08/menu_load_game.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6522,7 +6522,7 @@
       "decomp_ref": "decomp/src/overlays/menu/start/08/save_slot_level_format.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6532,7 +6532,7 @@
       "decomp_ref": "decomp/src/overlays/menu/start/09/overlay_data.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -6542,7 +6542,7 @@
       "decomp_ref": "decomp/src/overlays/menu/start/09/save_card.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a",
+      "parity_test": "bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls",
       "interactive_status": "Interactive Playable"
     },
     {
@@ -8912,8 +8912,8 @@
       "decomp_ref": "decomp/src/engine/worldmap/world_map_run_fairy_entry.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_worldmap_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_field_traversal + games_bof3_world_map_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-44.003",
@@ -9402,8 +9402,8 @@
       "decomp_ref": "decomp/src/engine/game/00/area_action_fade_step_handlers.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.010",
@@ -9412,8 +9412,8 @@
       "decomp_ref": "decomp/src/engine/game/00/gfx_palette_cells_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.011",
@@ -9422,8 +9422,8 @@
       "decomp_ref": "decomp/src/engine/game/00/gfx_palette_fade_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.012",
@@ -9432,8 +9432,8 @@
       "decomp_ref": "decomp/src/engine/gfx/fade/fade.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.013",
@@ -9442,8 +9442,8 @@
       "decomp_ref": "decomp/src/engine/gfx/palette/gfx_palette_cells.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.014",
@@ -9452,8 +9452,8 @@
       "decomp_ref": "decomp/src/engine/gfx/palette/gfx_palette_fade.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.015",
@@ -9462,8 +9462,8 @@
       "decomp_ref": "decomp/src/engine/gfx/palette/gfx_palette_load.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.016",
@@ -9472,8 +9472,8 @@
       "decomp_ref": "decomp/src/engine/gfx/palette/gfx_palette_upload.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.017",
@@ -9482,8 +9482,8 @@
       "decomp_ref": "decomp/src/engine/gfx/prim/gfx_draw_line.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.018",
@@ -9492,8 +9492,8 @@
       "decomp_ref": "decomp/src/engine/gfx/prim/gfx_prim_add.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.019",
@@ -9502,8 +9502,8 @@
       "decomp_ref": "decomp/src/engine/gfx/prim/gfx_transfer_decode.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.020",
@@ -9512,8 +9512,8 @@
       "decomp_ref": "decomp/src/engine/slus/area_sprite_draw_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.021",
@@ -9522,8 +9522,8 @@
       "decomp_ref": "decomp/src/engine/slus/ui_window_line_data.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.022",
@@ -9532,8 +9532,8 @@
       "decomp_ref": "decomp/src/engine/slus/ui_window_line_data_2.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_rendering_media_parity + bof3_client_field_traversal",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-49.001",

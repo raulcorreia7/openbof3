@@ -84,6 +84,7 @@ struct ShapedGlyph {
     f32 y_offset = 0.0f;
     f32 sdf_width = 0.0f;
     f32 sdf_height = 0.0f;
+    u32 font_index = 0;
 };
 
 struct ShapedRun {
@@ -117,7 +118,8 @@ public:
     TextShaper& operator=(const TextShaper&) = delete;
 
     [[nodiscard]] bool load_font_file(StrView ttf_path, u32 pixel_size = 24);
-    [[nodiscard]] Opt<GlyphBitmap> rasterize_glyph(u32 glyph_id) const;
+    [[nodiscard]] bool add_fallback_font(StrView ttf_path);
+    [[nodiscard]] Opt<GlyphBitmap> rasterize_glyph(u32 glyph_id, u32 font_index = 0) const;
     [[nodiscard]] ShapedRun shape_utf8(StrView utf8_text, bool rtl = false) const;
 
 private:

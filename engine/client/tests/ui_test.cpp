@@ -107,13 +107,26 @@ TEST_CASE("ui_test: test_13_language_harfbuzz_freetype_shaping") {
 
     TextShaper shaper;
     REQUIRE_MESSAGE(shaper.load_font_file(font_path, 24), "TextShaper::load_font_file failed");
+    const std::array<const char*, 6> fallbacks{
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf",  "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansThai-Regular.ttf",    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+    };
+    for (const char* fb : fallbacks) {
+        if (std::filesystem::exists(fb)) (void)shaper.add_fallback_font(fb);
+    }
 
     const auto letter = shaper.shape_utf8("A");
     REQUIRE(letter.glyphs.size() == 1);
-    const auto raster = shaper.rasterize_glyph(letter.glyphs.front().glyph_id);
+    const auto raster = shaper.rasterize_glyph(letter.glyphs.front().glyph_id, letter.glyphs.front().font_index);
     REQUIRE(raster.has_value());
     CHECK(raster->coverage.size() == static_cast<usize>(raster->width) * raster->height);
     CHECK(std::ranges::any_of(raster->coverage, [](u8 value) { return value > 0; }));
+
+    // Arabic auto-detects RTL even when caller passes rtl=false.
+    const auto ar_auto = shaper.shape_utf8("\xD9\x84\xD8\xB9\xD8\xA8\xD8\xA9", false);
+    CHECK(ar_auto.rtl);
+    CHECK(!ar_auto.glyphs.empty());
 
     struct Sample {
         const char* lang;
@@ -166,6 +179,57 @@ TEST_CASE("ui_test: test_debug_hud_and_gamepads") {
 
     const auto pads = poll_gamepads();
     (void)pads;
+}
+
+TEST_CASE("ui_test: test_browse_never_mutates_and_select_to_edit_lifecycle") {
+    UiSelectToEditController ctrl;
+    ctrl.rows.push_back(UiOptionRow{"opt.volume"_id, "Master Volume", 80, 0, 100, 10, 80, false, true, false});
+    ctrl.rows.push_back(UiOptionRow{"opt.mode"_id, "Display Mode", 0, 0, 3, 1, 0, true, true, false});
+    ctrl.rows.push_back(UiOptionRow{"opt.readonly"_id, "Build Version", 1, 0, 1, 1, 1, false, false, false});
+
+    // Horizontal input in Browse mode must never mutate option values.
+    REQUIRE_MESSAGE(!ctrl.is_editing(), "controller must start in Browse mode");
+    REQUIRE_MESSAGE(!ctrl.adjust_horizontal(1), "Right while browsing must return false");
+    REQUIRE_MESSAGE(!ctrl.adjust_horizontal(-1), "Left while browsing must return false");
+    REQUIRE_MESSAGE((ctrl.rows[0].value == 80 && ctrl.rows[0].draft_value == 80), "Browse mutated row 0!");
+    REQUIRE_MESSAGE(!ctrl.cancel(), "Cancel in Browse must return false (allow caller to pop overlay)");
+
+    REQUIRE_MESSAGE(!ctrl.confirm().has_value(), "Confirm in Browse should enter Editing without committing");
+    REQUIRE_MESSAGE((ctrl.is_editing() && ctrl.is_editing_row(0u)), "row 0 must be active editing row");
+    REQUIRE_MESSAGE((ctrl.rows[0].active_edit_indicator && ctrl.rows[0].format_value_display() == "[EDIT] < 80 >"),
+                    "active edit indicator missing");
+
+    // Vertical navigation is locked while editing an active row.
+    REQUIRE_MESSAGE((!ctrl.move_vertical(1) && ctrl.cursor == 0u), "vertical movement must be locked while Editing");
+
+    REQUIRE_MESSAGE(ctrl.adjust_horizontal(-2), "Left in Editing must adjust draft");
+    REQUIRE_MESSAGE((ctrl.rows[0].draft_value == 60 && ctrl.rows[0].value == 80),
+                    "draft edited without mutating live value");
+    REQUIRE_MESSAGE(ctrl.rows[0].format_value_display() == "[EDIT] < 60 >", "draft indicator did not update");
+
+    REQUIRE_MESSAGE(ctrl.cancel(), "Cancel in Editing must return true");
+    REQUIRE_MESSAGE((!ctrl.is_editing() && !ctrl.rows[0].active_edit_indicator), "Cancel did not exit Editing");
+    REQUIRE_MESSAGE((ctrl.rows[0].value == 80 && ctrl.rows[0].draft_value == 80), "Cancel did not revert draft");
+
+    (void)ctrl.confirm();
+    REQUIRE_MESSAGE(ctrl.adjust_horizontal(1), "Right in Editing failed");
+    const auto committed = ctrl.confirm();
+    REQUIRE_MESSAGE((committed.has_value() && committed->row_id == "opt.volume"_id && committed->old_value == 80 &&
+                     committed->new_value == 90),
+                    "Confirm in Editing did not commit new value");
+    REQUIRE_MESSAGE((!ctrl.is_editing() && ctrl.rows[0].value == 90 && !ctrl.rows[0].active_edit_indicator),
+                    "post-commit state invalid");
+
+    // Wrapping enum row wraps around past bounds; read-only rows cannot enter Editing.
+    REQUIRE_MESSAGE((ctrl.move_vertical(1) && ctrl.cursor == 1u), "move_vertical to row 1 failed");
+    (void)ctrl.confirm();
+    REQUIRE_MESSAGE((ctrl.adjust_horizontal(-1) && ctrl.rows[1].draft_value == 3), "wrap-around Left failed");
+    const auto committed_mode = ctrl.confirm();
+    REQUIRE_MESSAGE((committed_mode.has_value() && committed_mode->new_value == 3 && ctrl.rows[1].value == 3),
+                    "wrap-around commit failed");
+
+    REQUIRE_MESSAGE((ctrl.move_vertical(1) && ctrl.cursor == 2u), "move_vertical to read-only row failed");
+    REQUIRE_MESSAGE((!ctrl.confirm().has_value() && !ctrl.is_editing()), "read-only row must not enter Editing");
 }
 
 } // namespace

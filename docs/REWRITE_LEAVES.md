@@ -1,27 +1,27 @@
 # OpenBOF Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 296 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 443 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
-**Boot sequence & frontend state machine** — Unit/Decoder: `14 / 14` · Interactive Playable: `11 / 14` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
+**Boot sequence & frontend state machine** — Unit/Decoder: `14 / 14` · Interactive Playable: `14 / 14` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-01.001` | `engine_module` | `decomp/src/engine/state/mode/game_action_requests.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.002` | `engine_module` | `decomp/src/engine/state/mode/game_area_change.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.003` | `engine_module` | `decomp/src/engine/state/mode/game_frame.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.004` | `engine_module` | `decomp/src/engine/state/mode/game_requests.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.005` | `engine_module` | `decomp/src/engine/state/mode/game_update.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.006` | `engine_module` | `decomp/src/engine/sys/boot/boot.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.007` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_bytes.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.008` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_string.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.009` | `engine_module` | `decomp/src/engine/sys/boot/sys_frontend.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.010` | `engine_module` | `decomp/src/engine/sys/boot/sys_load_exe.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.011` | `engine_module` | `decomp/src/engine/sys/boot/sys_scratchpad.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.012` | `engine_module` | `decomp/src/engine/sys/boot/sys_show_file_not_found.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.013` | `engine_module` | `decomp/src/engine/sys/math/math_swap_vectors.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-01.014` | `engine_module` | `decomp/src/engine/sys/math/math_vector.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
+| `RW-01.001` | `engine_module` | `decomp/src/engine/state/mode/game_action_requests.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boot_title_controls + bof3_client_field_traversal` |
+| `RW-01.002` | `engine_module` | `decomp/src/engine/state/mode/game_area_change.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.003` | `engine_module` | `decomp/src/engine/state/mode/game_frame.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.004` | `engine_module` | `decomp/src/engine/state/mode/game_requests.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boot_title_controls + bof3_client_field_traversal` |
+| `RW-01.005` | `engine_module` | `decomp/src/engine/state/mode/game_update.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.006` | `engine_module` | `decomp/src/engine/sys/boot/boot.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.007` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_bytes.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.008` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_string.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.009` | `engine_module` | `decomp/src/engine/sys/boot/sys_frontend.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.010` | `engine_module` | `decomp/src/engine/sys/boot/sys_load_exe.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.011` | `engine_module` | `decomp/src/engine/sys/boot/sys_scratchpad.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_boot_title_controls + bof3_client_field_traversal` |
+| `RW-01.012` | `engine_module` | `decomp/src/engine/sys/boot/sys_show_file_not_found.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.013` | `engine_module` | `decomp/src/engine/sys/math/math_swap_vectors.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.014` | `engine_module` | `decomp/src/engine/sys/math/math_vector.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
 
 ## RW-02
 
@@ -29,16 +29,16 @@
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-02.001` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.002` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry_screen.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.003` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_new_game.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.004` | `menu_module` | `decomp/src/overlays/menu/start/08/new_game_characters.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.005` | `title_module` | `decomp/src/overlays/title/game/01/frontend.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.006` | `title_module` | `decomp/src/overlays/title/game/01/title_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.007` | `title_module` | `decomp/src/overlays/title/game/01/title_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.008` | `title_module` | `decomp/src/overlays/title/game/01/title_selection.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
-| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_core_milestone_a` |
+| `RW-02.001` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.002` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry_screen.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.003` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_new_game.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.004` | `menu_module` | `decomp/src/overlays/menu/start/08/new_game_characters.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.005` | `title_module` | `decomp/src/overlays/title/game/01/frontend.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.006` | `title_module` | `decomp/src/overlays/title/game/01/title_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.007` | `title_module` | `decomp/src/overlays/title/game/01/title_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.008` | `title_module` | `decomp/src/overlays/title/game/01/title_selection.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
 
 ## RW-03
 
@@ -55,11 +55,11 @@
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-04.001` | `engine_module` | `decomp/src/engine/state/progress/game_is_scenario_at_most.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-04.002` | `engine_module` | `decomp/src/engine/state/progress/game_placement_test.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-04.003` | `engine_module` | `decomp/src/engine/state/progress/game_scenario_tests.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-04.004` | `engine_module` | `decomp/src/engine/state/progress/game_script_vars.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-04.005` | `engine_module` | `decomp/src/engine/sys/flags/flags.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_core_milestone_a` |
+| `RW-04.001` | `engine_module` | `decomp/src/engine/state/progress/game_is_scenario_at_most.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-04.002` | `engine_module` | `decomp/src/engine/state/progress/game_placement_test.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-04.003` | `engine_module` | `decomp/src/engine/state/progress/game_scenario_tests.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-04.004` | `engine_module` | `decomp/src/engine/state/progress/game_script_vars.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-04.005` | `engine_module` | `decomp/src/engine/sys/flags/flags.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
 
 ## RW-05
 
@@ -67,8 +67,8 @@
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-05.001` | `engine_module` | `decomp/src/engine/state/mode/game_clock.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a` |
-| `RW-05.002` | `engine_module` | `decomp/src/engine/state/mode/game_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a` |
+| `RW-05.001` | `engine_module` | `decomp/src/engine/state/mode/game_clock.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls` |
+| `RW-05.002` | `engine_module` | `decomp/src/engine/state/mode/game_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls` |
 
 ## RW-06
 
@@ -76,17 +76,17 @@
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-06.001` | `engine_module` | `decomp/src/engine/state/scene/scene_event.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.002` | `engine_module` | `decomp/src/engine/state/scene/scene_object.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.003` | `engine_module` | `decomp/src/engine/state/scene/scene_request_chapter_advance.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.004` | `engine_module` | `decomp/src/engine/state/scene/scene_return_point.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.005` | `engine_module` | `decomp/src/engine/state/scene/scene_run_gene_found.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.006` | `engine_module` | `decomp/src/engine/state/scene/scene_run_inn.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.007` | `engine_module` | `decomp/src/engine/state/scene/scene_run_mine_entry.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.008` | `engine_module` | `decomp/src/engine/state/scene/scene_run_scenario.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.009` | `engine_module` | `decomp/src/engine/state/scene/scene_setup_party.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.010` | `engine_module` | `decomp/src/engine/state/scene/scene_start.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
-| `RW-06.011` | `engine_module` | `decomp/src/engine/state/scene/scene_toggle_lock.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_core_milestone_a + bof3_client_gene` |
+| `RW-06.001` | `engine_module` | `decomp/src/engine/state/scene/scene_event.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.002` | `engine_module` | `decomp/src/engine/state/scene/scene_object.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.003` | `engine_module` | `decomp/src/engine/state/scene/scene_request_chapter_advance.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.004` | `engine_module` | `decomp/src/engine/state/scene/scene_return_point.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.005` | `engine_module` | `decomp/src/engine/state/scene/scene_run_gene_found.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.006` | `engine_module` | `decomp/src/engine/state/scene/scene_run_inn.c` | Unit/Decoder Tested | Interactive Playable | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.007` | `engine_module` | `decomp/src/engine/state/scene/scene_run_mine_entry.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.008` | `engine_module` | `decomp/src/engine/state/scene/scene_run_scenario.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.009` | `engine_module` | `decomp/src/engine/state/scene/scene_setup_party.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.010` | `engine_module` | `decomp/src/engine/state/scene/scene_start.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.011` | `engine_module` | `decomp/src/engine/state/scene/scene_toggle_lock.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
 
 ## RW-07
 
@@ -116,7 +116,7 @@
 
 ## RW-08
 
-**Area maps, cell meshes, textures & palettes adapter** — Unit/Decoder: `15 / 15` · Interactive Playable: `13 / 15` · Closure: `Bulk Enumerating` · Parity test: `games_bof3_legacy_test`
+**Area maps, cell meshes, textures & palettes adapter** — Unit/Decoder: `15 / 15` · Interactive Playable: `15 / 15` · Closure: `Bulk Enumerating` · Parity test: `games_bof3_legacy_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -131,8 +131,8 @@
 | `RW-08.009` | `engine_module` | `decomp/src/engine/area/map/area_cell_sort_packets.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
 | `RW-08.010` | `engine_module` | `decomp/src/engine/area/map/area_cell_tiles.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
 | `RW-08.011` | `engine_module` | `decomp/src/engine/area/map/area_cell_upload.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.012` | `engine_module` | `decomp/src/engine/area/map/area_draw_parts.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.013` | `engine_module` | `decomp/src/engine/area/map/area_run_cell_hook.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
+| `RW-08.012` | `engine_module` | `decomp/src/engine/area/map/area_draw_parts.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_areas_enumerating_parity + bof3_client_rendering_media_parity` |
+| `RW-08.013` | `engine_module` | `decomp/src/engine/area/map/area_run_cell_hook.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_areas_enumerating_parity + bof3_client_rendering_media_parity` |
 | `RW-08.014` | `engine_module` | `decomp/src/engine/area/map/area_scene_draw.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
 | `RW-08.015` | `engine_module` | `decomp/src/engine/area/map/area_sprite_draw.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
 
@@ -165,15 +165,15 @@
 
 ## RW-10
 
-**Retail script bytecode -> ScenarioIR / Luau lowerer** — Unit/Decoder: `1 / 1` · Interactive Playable: `0 / 1` · Closure: `Bulk Enumerating` · Parity test: `bof3_script_lowerer_parity_test`
+**Retail script bytecode -> ScenarioIR / Luau lowerer** — Unit/Decoder: `1 / 1` · Interactive Playable: `1 / 1` · Closure: `Bulk Enumerating` · Parity test: `bof3_script_lowerer_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-10.001` | `adapter` | `decomp/src/engine/actor/script/` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_script_lowerer_parity` |
+| `RW-10.001` | `adapter` | `decomp/src/engine/actor/script/` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
 
 ## RW-11
 
-**Area loading, cell ring streaming & 201 area transitions** — Unit/Decoder: `231 / 231` · Interactive Playable: `17 / 231` · Closure: `Bulk Enumerating` · Parity test: `bof3_areas_enumerating_parity_test`
+**Area loading, cell ring streaming & 201 area transitions** — Unit/Decoder: `231 / 231` · Interactive Playable: `42 / 231` · Closure: `Bulk Enumerating` · Parity test: `bof3_areas_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -378,53 +378,53 @@
 | `RW-11.199` | `area_overlay` | `decomp/src/overlays/area/worlds/` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
 | `RW-11.200` | `engine_module` | `decomp/src/engine/area/map/area_actor_facing_step_x.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
 | `RW-11.201` | `engine_module` | `decomp/src/engine/area/map/area_frame.c` | Unit/Decoder Tested | Interactive Playable | `bof3_areas_enumerating_parity_test` |
-| `RW-11.202` | `engine_module` | `decomp/src/engine/area/map/area_grab_ladder.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.203` | `engine_module` | `decomp/src/engine/area/map/area_idle_actor.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.204` | `engine_module` | `decomp/src/engine/area/map/area_idle_actor_update.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
+| `RW-11.202` | `engine_module` | `decomp/src/engine/area/map/area_grab_ladder.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.203` | `engine_module` | `decomp/src/engine/area/map/area_idle_actor.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.204` | `engine_module` | `decomp/src/engine/area/map/area_idle_actor_update.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-11.205` | `engine_module` | `decomp/src/engine/area/map/area_init_map_renderer.c` | Unit/Decoder Tested | Interactive Playable | `bof3_areas_enumerating_parity_test` |
-| `RW-11.206` | `engine_module` | `decomp/src/engine/area/map/area_is_step_too_high.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.207` | `engine_module` | `decomp/src/engine/area/map/area_link_request.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.208` | `engine_module` | `decomp/src/engine/area/map/area_move_route.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
+| `RW-11.206` | `engine_module` | `decomp/src/engine/area/map/area_is_step_too_high.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.207` | `engine_module` | `decomp/src/engine/area/map/area_link_request.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.208` | `engine_module` | `decomp/src/engine/area/map/area_move_route.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-11.209` | `engine_module` | `decomp/src/engine/area/map/area_party_update.c` | Unit/Decoder Tested | Interactive Playable | `bof3_areas_enumerating_parity_test` |
-| `RW-11.210` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_branch.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.211` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_chain_body.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.212` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_record.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.213` | `engine_module` | `decomp/src/engine/area/map/area_scene_dispatch.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.214` | `engine_module` | `decomp/src/engine/area/map/area_scene_record.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.215` | `engine_module` | `decomp/src/engine/area/map/area_scene_reset.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.216` | `engine_module` | `decomp/src/engine/area/map/area_scroll_advance.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.217` | `engine_module` | `decomp/src/engine/area/map/area_scroll_route.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.218` | `engine_module` | `decomp/src/engine/area/map/area_scroll_start.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.219` | `engine_module` | `decomp/src/engine/area/map/area_set_x_fixed.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.220` | `engine_module` | `decomp/src/engine/area/map/area_setup_record.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.221` | `engine_module` | `decomp/src/engine/area/map/area_setup_script.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.222` | `engine_module` | `decomp/src/engine/area/map/area_setup_skip_branch.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.223` | `engine_module` | `decomp/src/engine/area/map/area_setup_skip_chain.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.224` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_branch.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.225` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_chain_body.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.226` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_if_chain.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
-| `RW-11.227` | `engine_module` | `decomp/src/engine/area/map/area_wait_window_effect.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
+| `RW-11.210` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_branch.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.211` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_chain_body.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.212` | `engine_module` | `decomp/src/engine/area/map/area_run_setup_record.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.213` | `engine_module` | `decomp/src/engine/area/map/area_scene_dispatch.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.214` | `engine_module` | `decomp/src/engine/area/map/area_scene_record.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.215` | `engine_module` | `decomp/src/engine/area/map/area_scene_reset.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.216` | `engine_module` | `decomp/src/engine/area/map/area_scroll_advance.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.217` | `engine_module` | `decomp/src/engine/area/map/area_scroll_route.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.218` | `engine_module` | `decomp/src/engine/area/map/area_scroll_start.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.219` | `engine_module` | `decomp/src/engine/area/map/area_set_x_fixed.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.220` | `engine_module` | `decomp/src/engine/area/map/area_setup_record.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.221` | `engine_module` | `decomp/src/engine/area/map/area_setup_script.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.222` | `engine_module` | `decomp/src/engine/area/map/area_setup_skip_branch.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.223` | `engine_module` | `decomp/src/engine/area/map/area_setup_skip_chain.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.224` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_branch.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.225` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_chain_body.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.226` | `engine_module` | `decomp/src/engine/area/map/area_skip_setup_if_chain.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-11.227` | `engine_module` | `decomp/src/engine/area/map/area_wait_window_effect.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-11.228` | `engine_module` | `decomp/src/engine/area/map/area_walk.c` | Unit/Decoder Tested | Interactive Playable | `bof3_areas_enumerating_parity_test` |
-| `RW-11.229` | `engine_module` | `decomp/src/engine/area/map/area_walk_turn.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_areas_enumerating_parity_test` |
+| `RW-11.229` | `engine_module` | `decomp/src/engine/area/map/area_walk_turn.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-11.230` | `engine_module` | `decomp/src/engine/area/map/area_width.c` | Unit/Decoder Tested | Interactive Playable | `bof3_areas_enumerating_parity_test` |
 | `RW-11.231` | `engine_module` | `decomp/src/engine/state/mode/game_call_area.c` | Unit/Decoder Tested | Interactive Playable | `bof3_areas_enumerating_parity_test` |
 
 ## RW-12
 
-**Field movement, walkability, heightfield, ladders & climbing** — Unit/Decoder: `14 / 14` · Interactive Playable: `8 / 14` · Closure: `Individual` · Parity test: `bof3_field_collision_parity_test`
+**Field movement, walkability, heightfield, ladders & climbing** — Unit/Decoder: `14 / 14` · Interactive Playable: `14 / 14` · Closure: `Individual` · Parity test: `bof3_field_collision_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-12.001` | `engine_module` | `decomp/src/engine/area/collision/area_can_step_between.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_collision_parity_test` |
 | `RW-12.002` | `engine_module` | `decomp/src/engine/area/collision/area_can_walk_between.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_collision_parity_test` |
 | `RW-12.003` | `engine_module` | `decomp/src/engine/area/collision/area_cell_blocked.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_collision_parity_test` |
-| `RW-12.004` | `engine_module` | `decomp/src/engine/area/collision/area_climb.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_collision_parity_test` |
-| `RW-12.005` | `engine_module` | `decomp/src/engine/area/collision/area_climb_follower.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_collision_parity_test` |
-| `RW-12.006` | `engine_module` | `decomp/src/engine/area/collision/area_climb_ladder.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_collision_parity_test` |
-| `RW-12.007` | `engine_module` | `decomp/src/engine/area/collision/area_climb_start.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_collision_parity_test` |
+| `RW-12.004` | `engine_module` | `decomp/src/engine/area/collision/area_climb.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-12.005` | `engine_module` | `decomp/src/engine/area/collision/area_climb_follower.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-12.006` | `engine_module` | `decomp/src/engine/area/collision/area_climb_ladder.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-12.007` | `engine_module` | `decomp/src/engine/area/collision/area_climb_start.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-12.008` | `engine_module` | `decomp/src/engine/area/collision/area_height_sample.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_collision_parity_test` |
-| `RW-12.009` | `engine_module` | `decomp/src/engine/area/collision/area_height_set.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_collision_parity_test` |
-| `RW-12.010` | `engine_module` | `decomp/src/engine/area/collision/area_height_sync_scroll.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_collision_parity_test` |
+| `RW-12.009` | `engine_module` | `decomp/src/engine/area/collision/area_height_set.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-12.010` | `engine_module` | `decomp/src/engine/area/collision/area_height_sync_scroll.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-12.011` | `engine_module` | `decomp/src/engine/area/collision/area_is_within_reach.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_collision_parity_test` |
 | `RW-12.012` | `engine_module` | `decomp/src/engine/area/collision/area_project_position.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_collision_parity_test` |
 | `RW-12.013` | `engine_module` | `decomp/src/engine/area/collision/area_reach_check.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_collision_parity_test` |
@@ -432,7 +432,7 @@
 
 ## RW-13
 
-**Party leader & follower chain traversal + leader switching** — Unit/Decoder: `13 / 13` · Interactive Playable: `7 / 13` · Closure: `Individual` · Parity test: `bof3_party_field_parity_test`
+**Party leader & follower chain traversal + leader switching** — Unit/Decoder: `13 / 13` · Interactive Playable: `13 / 13` · Closure: `Individual` · Parity test: `bof3_party_field_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -440,64 +440,64 @@
 | `RW-13.002` | `engine_module` | `decomp/src/engine/party/party/party_cell_walk.c` | Unit/Decoder Tested | Interactive Playable | `bof3_party_field_parity_test` |
 | `RW-13.003` | `engine_module` | `decomp/src/engine/party/party/party_field_walk.c` | Unit/Decoder Tested | Interactive Playable | `bof3_party_field_parity_test` |
 | `RW-13.004` | `engine_module` | `decomp/src/engine/party/party/party_follower.c` | Unit/Decoder Tested | Interactive Playable | `bof3_party_field_parity_test` |
-| `RW-13.005` | `engine_module` | `decomp/src/engine/party/party/party_jump.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_field_parity_test` |
-| `RW-13.006` | `engine_module` | `decomp/src/engine/party/party/party_ladder.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_field_parity_test` |
+| `RW-13.005` | `engine_module` | `decomp/src/engine/party/party/party_jump.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_client_rendering_media_parity` |
+| `RW-13.006` | `engine_module` | `decomp/src/engine/party/party/party_ladder.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_client_rendering_media_parity` |
 | `RW-13.007` | `engine_module` | `decomp/src/engine/party/party/party_leader.c` | Unit/Decoder Tested | Interactive Playable | `bof3_party_field_parity_test` |
-| `RW-13.008` | `engine_module` | `decomp/src/engine/party/party/party_script_walk.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_field_parity_test` |
+| `RW-13.008` | `engine_module` | `decomp/src/engine/party/party/party_script_walk.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_client_rendering_media_parity` |
 | `RW-13.009` | `engine_module` | `decomp/src/engine/party/party/party_sprites.c` | Unit/Decoder Tested | Interactive Playable | `bof3_party_field_parity_test` |
-| `RW-13.010` | `engine_module` | `decomp/src/engine/party/party/party_walk_probe.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_field_parity_test` |
-| `RW-13.011` | `engine_module` | `decomp/src/engine/party/party/party_walk_start.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_field_parity_test` |
-| `RW-13.012` | `engine_module` | `decomp/src/engine/party/party/party_walk_transit.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_party_field_parity_test` |
+| `RW-13.010` | `engine_module` | `decomp/src/engine/party/party/party_walk_probe.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_client_rendering_media_parity` |
+| `RW-13.011` | `engine_module` | `decomp/src/engine/party/party/party_walk_start.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_client_rendering_media_parity` |
+| `RW-13.012` | `engine_module` | `decomp/src/engine/party/party/party_walk_transit.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_client_rendering_media_parity` |
 | `RW-13.013` | `engine_module` | `decomp/src/engine/state/mode/game_leader_switch.c` | Unit/Decoder Tested | Interactive Playable | `bof3_party_field_parity_test` |
 
 ## RW-14
 
-**Field personal actions (slash, bash, push, picklock, cannon, roll, dash)** — Unit/Decoder: `11 / 11` · Interactive Playable: `4 / 11` · Closure: `Individual` · Parity test: `bof3_field_actions_parity_test`
+**Field personal actions (slash, bash, push, picklock, cannon, roll, dash)** — Unit/Decoder: `11 / 11` · Interactive Playable: `11 / 11` · Closure: `Individual` · Parity test: `bof3_field_actions_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-14.001` | `engine_module` | `decomp/src/engine/area/action/AreaAction_Roll.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_actions_parity_test` |
-| `RW-14.002` | `engine_module` | `decomp/src/engine/area/action/area_action_fade.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_actions_parity_test` |
+| `RW-14.001` | `engine_module` | `decomp/src/engine/area/action/AreaAction_Roll.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-14.002` | `engine_module` | `decomp/src/engine/area/action/area_action_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-14.003` | `engine_module` | `decomp/src/engine/area/action/area_action_react.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_actions_parity_test` |
-| `RW-14.004` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_alt_step.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_actions_parity_test` |
-| `RW-14.005` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_fade.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_actions_parity_test` |
-| `RW-14.006` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_step.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_actions_parity_test` |
+| `RW-14.004` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_alt_step.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-14.005` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-14.006` | `engine_module` | `decomp/src/engine/area/action/area_action_roll_step.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-14.007` | `engine_module` | `decomp/src/engine/area/action/area_action_run.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_actions_parity_test` |
-| `RW-14.008` | `engine_module` | `decomp/src/engine/area/action/area_action_run_fade.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_actions_parity_test` |
-| `RW-14.009` | `engine_module` | `decomp/src/engine/game/00/area_action_roll_alt_step_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_field_actions_parity_test` |
+| `RW-14.008` | `engine_module` | `decomp/src/engine/area/action/area_action_run_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-14.009` | `engine_module` | `decomp/src/engine/game/00/area_action_roll_alt_step_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-14.010` | `engine_module` | `decomp/src/engine/game/00/area_action_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_actions_parity_test` |
 | `RW-14.011` | `engine_module` | `decomp/src/engine/state/mode/game_personal_requests.c` | Unit/Decoder Tested | Interactive Playable | `bof3_field_actions_parity_test` |
 
 ## RW-15
 
-**Field & battle camera (pan, zoom, orbit, encounter, cut snap)** — Unit/Decoder: `10 / 10` · Interactive Playable: `3 / 10` · Closure: `Individual` · Parity test: `bof3_camera_parity_test`
+**Field & battle camera (pan, zoom, orbit, encounter, cut snap)** — Unit/Decoder: `10 / 10` · Interactive Playable: `10 / 10` · Closure: `Individual` · Parity test: `bof3_camera_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-15.001` | `engine_module` | `decomp/src/engine/camera/camera_apply_matrix.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_camera_parity_test` |
-| `RW-15.002` | `engine_module` | `decomp/src/engine/camera/camera_matrix.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_camera_parity_test` |
-| `RW-15.003` | `engine_module` | `decomp/src/engine/camera/camera_pan_angle.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_camera_parity_test` |
-| `RW-15.004` | `engine_module` | `decomp/src/engine/camera/camera_pan_zoom.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_camera_parity_test` |
-| `RW-15.005` | `engine_module` | `decomp/src/engine/camera/camera_set_encounter.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_camera_parity_test` |
+| `RW-15.001` | `engine_module` | `decomp/src/engine/camera/camera_apply_matrix.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-15.002` | `engine_module` | `decomp/src/engine/camera/camera_matrix.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-15.003` | `engine_module` | `decomp/src/engine/camera/camera_pan_angle.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-15.004` | `engine_module` | `decomp/src/engine/camera/camera_pan_zoom.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-15.005` | `engine_module` | `decomp/src/engine/camera/camera_set_encounter.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-15.006` | `engine_module` | `decomp/src/engine/camera/camera_turn.c` | Unit/Decoder Tested | Interactive Playable | `bof3_camera_parity_test` |
 | `RW-15.007` | `engine_module` | `decomp/src/engine/camera/camera_update.c` | Unit/Decoder Tested | Interactive Playable | `bof3_camera_parity_test` |
-| `RW-15.008` | `engine_module` | `decomp/src/engine/state/mode/game_camera_look.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_camera_parity_test` |
+| `RW-15.008` | `engine_module` | `decomp/src/engine/state/mode/game_camera_look.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-15.009` | `engine_module` | `decomp/src/engine/state/mode/game_project_world_point.c` | Unit/Decoder Tested | Interactive Playable | `bof3_camera_parity_test` |
-| `RW-15.010` | `engine_module` | `decomp/src/engine/state/mode/game_scene_camera.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_camera_parity_test` |
+| `RW-15.010` | `engine_module` | `decomp/src/engine/state/mode/game_scene_camera.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 
 ## RW-16
 
-**Random encounter zones, step danger & formation builder** — Unit/Decoder: `3 / 3` · Interactive Playable: `1 / 3` · Closure: `Bulk Enumerating` · Parity test: `bof3_encounter_parity_test`
+**Random encounter zones, step danger & formation builder** — Unit/Decoder: `3 / 3` · Interactive Playable: `3 / 3` · Closure: `Bulk Enumerating` · Parity test: `bof3_encounter_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-16.001` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_build.c` | Unit/Decoder Tested | Interactive Playable | `bof3_encounter_parity_test` |
-| `RW-16.002` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_check.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_encounter_parity_test` |
-| `RW-16.003` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_zone.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_encounter_parity_test` |
+| `RW-16.002` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_check.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_client_unrestricted_battle` |
+| `RW-16.003` | `engine_module` | `decomp/src/engine/area/encounter/area_encounter_zone.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_client_unrestricted_battle` |
 
 ## RW-17
 
-**Actor entity spawning (field, party, scene, search spots, def rows)** — Unit/Decoder: `7 / 7` · Interactive Playable: `5 / 7` · Closure: `Individual` · Parity test: `bof3_actor_spawn_parity_test`
+**Actor entity spawning (field, party, scene, search spots, def rows)** — Unit/Decoder: `7 / 7` · Interactive Playable: `7 / 7` · Closure: `Individual` · Parity test: `bof3_actor_spawn_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -505,94 +505,94 @@
 | `RW-17.002` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_from_def_row.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_spawn_parity_test` |
 | `RW-17.003` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_party.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_spawn_parity_test` |
 | `RW-17.004` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_record.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_spawn_parity_test` |
-| `RW-17.005` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_scene.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_spawn_parity_test` |
+| `RW-17.005` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_scene.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-17.006` | `engine_module` | `decomp/src/engine/actor/task/actor_spawn_search_spot.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_spawn_parity_test` |
-| `RW-17.007` | `engine_module` | `decomp/src/engine/actor/task/actor_spawned.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_spawn_parity_test` |
+| `RW-17.007` | `engine_module` | `decomp/src/engine/actor/task/actor_spawned.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 
 ## RW-18
 
-**Actor locomotion (velocity, walk step, wander, pace, route, turn)** — Unit/Decoder: `16 / 16` · Interactive Playable: `6 / 16` · Closure: `Individual` · Parity test: `bof3_actor_motion_parity_test`
+**Actor locomotion (velocity, walk step, wander, pace, route, turn)** — Unit/Decoder: `16 / 16` · Interactive Playable: `16 / 16` · Closure: `Individual` · Parity test: `bof3_actor_motion_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-18.001` | `engine_module` | `decomp/src/engine/actor/motion/actor_apply_velocity.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_motion_parity_test` |
-| `RW-18.002` | `engine_module` | `decomp/src/engine/actor/motion/actor_cell_staging.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
-| `RW-18.003` | `engine_module` | `decomp/src/engine/actor/motion/actor_facing_pick.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
-| `RW-18.004` | `engine_module` | `decomp/src/engine/actor/motion/actor_in_range.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
+| `RW-18.002` | `engine_module` | `decomp/src/engine/actor/motion/actor_cell_staging.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-18.003` | `engine_module` | `decomp/src/engine/actor/motion/actor_facing_pick.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-18.004` | `engine_module` | `decomp/src/engine/actor/motion/actor_in_range.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-18.005` | `engine_module` | `decomp/src/engine/actor/motion/actor_move.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_motion_parity_test` |
 | `RW-18.006` | `engine_module` | `decomp/src/engine/actor/motion/actor_movement.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_motion_parity_test` |
 | `RW-18.007` | `engine_module` | `decomp/src/engine/actor/motion/actor_movement_step.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_motion_parity_test` |
-| `RW-18.008` | `engine_module` | `decomp/src/engine/actor/motion/actor_pace.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
-| `RW-18.009` | `engine_module` | `decomp/src/engine/actor/motion/actor_reset_motion.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
+| `RW-18.008` | `engine_module` | `decomp/src/engine/actor/motion/actor_pace.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-18.009` | `engine_module` | `decomp/src/engine/actor/motion/actor_reset_motion.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-18.010` | `engine_module` | `decomp/src/engine/actor/motion/actor_route_request.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_motion_parity_test` |
-| `RW-18.011` | `engine_module` | `decomp/src/engine/actor/motion/actor_route_wait.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
-| `RW-18.012` | `engine_module` | `decomp/src/engine/actor/motion/actor_snap_facing.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
-| `RW-18.013` | `engine_module` | `decomp/src/engine/actor/motion/actor_turn.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
+| `RW-18.011` | `engine_module` | `decomp/src/engine/actor/motion/actor_route_wait.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-18.012` | `engine_module` | `decomp/src/engine/actor/motion/actor_snap_facing.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-18.013` | `engine_module` | `decomp/src/engine/actor/motion/actor_turn.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 | `RW-18.014` | `engine_module` | `decomp/src/engine/actor/motion/actor_walk_step.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_motion_parity_test` |
-| `RW-18.015` | `engine_module` | `decomp/src/engine/actor/motion/actor_wander.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
-| `RW-18.016` | `engine_module` | `decomp/src/engine/game/00/actor_walk_step_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_motion_parity_test` |
+| `RW-18.015` | `engine_module` | `decomp/src/engine/actor/motion/actor_wander.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
+| `RW-18.016` | `engine_module` | `decomp/src/engine/game/00/actor_walk_step_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_field_worldmap_parity` |
 
 ## RW-19
 
-**Actor interactions, facing probes, toss/shatter/popups & proximity SE** — Unit/Decoder: `27 / 27` · Interactive Playable: `5 / 27` · Closure: `Individual` · Parity test: `bof3_actor_interaction_parity_test`
+**Actor interactions, facing probes, toss/shatter/popups & proximity SE** — Unit/Decoder: `27 / 27` · Interactive Playable: `27 / 27` · Closure: `Individual` · Parity test: `bof3_actor_interaction_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-19.001` | `engine_module` | `decomp/src/engine/actor/task/actor_block.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.002` | `engine_module` | `decomp/src/engine/actor/task/actor_build_transform_matrix.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.003` | `engine_module` | `decomp/src/engine/actor/task/actor_dispatch_all.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
+| `RW-19.001` | `engine_module` | `decomp/src/engine/actor/task/actor_block.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.002` | `engine_module` | `decomp/src/engine/actor/task/actor_build_transform_matrix.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.003` | `engine_module` | `decomp/src/engine/actor/task/actor_dispatch_all.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-19.004` | `engine_module` | `decomp/src/engine/actor/task/actor_facing_probe.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_interaction_parity_test` |
-| `RW-19.005` | `engine_module` | `decomp/src/engine/actor/task/actor_facing_script.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.006` | `engine_module` | `decomp/src/engine/actor/task/actor_owner_run.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.007` | `engine_module` | `decomp/src/engine/actor/task/actor_play_cue_by_distance.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
+| `RW-19.005` | `engine_module` | `decomp/src/engine/actor/task/actor_facing_script.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.006` | `engine_module` | `decomp/src/engine/actor/task/actor_owner_run.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.007` | `engine_module` | `decomp/src/engine/actor/task/actor_play_cue_by_distance.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-19.008` | `engine_module` | `decomp/src/engine/actor/task/actor_project_for_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_interaction_parity_test` |
-| `RW-19.009` | `engine_module` | `decomp/src/engine/actor/task/actor_project_visible.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.010` | `engine_module` | `decomp/src/engine/actor/task/actor_read_value.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.011` | `engine_module` | `decomp/src/engine/actor/task/actor_rock.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
+| `RW-19.009` | `engine_module` | `decomp/src/engine/actor/task/actor_project_visible.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.010` | `engine_module` | `decomp/src/engine/actor/task/actor_read_value.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.011` | `engine_module` | `decomp/src/engine/actor/task/actor_rock.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-19.012` | `engine_module` | `decomp/src/engine/actor/task/actor_run_interactions.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_interaction_parity_test` |
 | `RW-19.013` | `engine_module` | `decomp/src/engine/actor/task/actor_screen_sprite.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_interaction_parity_test` |
-| `RW-19.014` | `engine_module` | `decomp/src/engine/actor/task/actor_scroll.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
+| `RW-19.014` | `engine_module` | `decomp/src/engine/actor/task/actor_scroll.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 | `RW-19.015` | `engine_module` | `decomp/src/engine/actor/task/actor_select_sprite.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_interaction_parity_test` |
-| `RW-19.016` | `engine_module` | `decomp/src/engine/actor/task/actor_set_semi_transparent.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.017` | `engine_module` | `decomp/src/engine/actor/task/actor_shatter.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.018` | `engine_module` | `decomp/src/engine/actor/task/actor_toss.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.019` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_ramp_clear.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.020` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_ramp_step.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.021` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_random.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.022` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_step.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.023` | `engine_module` | `decomp/src/engine/actor/task/actor_value_popup.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.024` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.025` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_2.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.026` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_3.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
-| `RW-19.027` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_4.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_interaction_parity_test` |
+| `RW-19.016` | `engine_module` | `decomp/src/engine/actor/task/actor_set_semi_transparent.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.017` | `engine_module` | `decomp/src/engine/actor/task/actor_shatter.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.018` | `engine_module` | `decomp/src/engine/actor/task/actor_toss.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.019` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_ramp_clear.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.020` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_ramp_step.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.021` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_random.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.022` | `engine_module` | `decomp/src/engine/actor/task/actor_turn_step.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.023` | `engine_module` | `decomp/src/engine/actor/task/actor_value_popup.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.024` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.025` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_2.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.026` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_3.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
+| `RW-19.027` | `engine_module` | `decomp/src/engine/slus/actor_owner_run_data_4.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_areas_enumerating_parity` |
 
 ## RW-20
 
-**Actor script VM opcodes (control, flow, motion, face, spawn, stage, wait, sound, tint)** — Unit/Decoder: `25 / 25` · Interactive Playable: `4 / 25` · Closure: `Individual` · Parity test: `bof3_actor_script_parity_test`
+**Actor script VM opcodes (control, flow, motion, face, spawn, stage, wait, sound, tint)** — Unit/Decoder: `25 / 25` · Interactive Playable: `25 / 25` · Closure: `Individual` · Parity test: `bof3_actor_script_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-20.001` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_appearance.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.002` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_control.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.003` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_face.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.004` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_flow.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.005` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_motion.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.006` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_sound.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.007` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_spawn.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.008` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_stage.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.009` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_wait.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.010` | `engine_module` | `decomp/src/engine/actor/script/actor_script.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.011` | `engine_module` | `decomp/src/engine/actor/script/script_dispatch_selector.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.012` | `engine_module` | `decomp/src/engine/actor/script/script_find_slot.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.013` | `engine_module` | `decomp/src/engine/actor/script/script_labels.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.014` | `engine_module` | `decomp/src/engine/actor/script/script_read_value.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.015` | `engine_module` | `decomp/src/engine/actor/script/script_run.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.016` | `engine_module` | `decomp/src/engine/actor/script/script_tint.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.017` | `engine_module` | `decomp/src/engine/game/00/script_ops_control_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.018` | `engine_module` | `decomp/src/engine/game/00/script_ops_sound_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.019` | `engine_module` | `decomp/src/engine/game/00/script_ops_spawn_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.020` | `engine_module` | `decomp/src/engine/game/00/script_ops_stage_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
-| `RW-20.021` | `engine_module` | `decomp/src/engine/slus/Script_ReadValue_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_actor_script_parity_test` |
+| `RW-20.001` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_appearance.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.002` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_control.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.003` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_face.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.004` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_flow.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.005` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_motion.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.006` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_sound.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.007` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_spawn.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.008` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_stage.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.009` | `engine_module` | `decomp/src/engine/actor/ops/script_ops_wait.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.010` | `engine_module` | `decomp/src/engine/actor/script/actor_script.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.011` | `engine_module` | `decomp/src/engine/actor/script/script_dispatch_selector.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.012` | `engine_module` | `decomp/src/engine/actor/script/script_find_slot.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.013` | `engine_module` | `decomp/src/engine/actor/script/script_labels.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.014` | `engine_module` | `decomp/src/engine/actor/script/script_read_value.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.015` | `engine_module` | `decomp/src/engine/actor/script/script_run.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.016` | `engine_module` | `decomp/src/engine/actor/script/script_tint.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.017` | `engine_module` | `decomp/src/engine/game/00/script_ops_control_data.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.018` | `engine_module` | `decomp/src/engine/game/00/script_ops_sound_data.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.019` | `engine_module` | `decomp/src/engine/game/00/script_ops_spawn_data.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.020` | `engine_module` | `decomp/src/engine/game/00/script_ops_stage_data.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
+| `RW-20.021` | `engine_module` | `decomp/src/engine/slus/Script_ReadValue_data.c` | Unit/Decoder Tested | Interactive Playable | `games_bof3_script_lowerer_parity + bof3_scenario_dialogue_menus_parity` |
 | `RW-20.022` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_call.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_script_parity_test` |
 | `RW-20.023` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_dispatch.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_script_parity_test` |
 | `RW-20.024` | `engine_module` | `decomp/src/engine/state/mode/game_scenario_update.c` | Unit/Decoder Tested | Interactive Playable | `bof3_actor_script_parity_test` |
@@ -628,7 +628,7 @@
 
 ## RW-22
 
-**Dialogue box state machine, paging, typewriter, wait markers & variables** — Unit/Decoder: `21 / 21` · Interactive Playable: `16 / 21` · Closure: `Individual` · Parity test: `bof3_dialogue_parity_test`
+**Dialogue box state machine, paging, typewriter, wait markers & variables** — Unit/Decoder: `21 / 21` · Interactive Playable: `21 / 21` · Closure: `Individual` · Parity test: `bof3_dialogue_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -636,31 +636,31 @@
 | `RW-22.002` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_state.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.003` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_step.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.004` | `engine_module` | `decomp/src/engine/ui/message/ui_message_draw_script.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
-| `RW-22.005` | `engine_module` | `decomp/src/engine/ui/message/ui_message_draw_wait_marker.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_parity_test` |
+| `RW-22.005` | `engine_module` | `decomp/src/engine/ui/message/ui_message_draw_wait_marker.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
 | `RW-22.006` | `engine_module` | `decomp/src/engine/ui/message/ui_message_end.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.007` | `engine_module` | `decomp/src/engine/ui/message/ui_message_get_text.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.008` | `engine_module` | `decomp/src/engine/ui/message/ui_message_page.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.009` | `engine_module` | `decomp/src/engine/ui/message/ui_message_request.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.010` | `engine_module` | `decomp/src/engine/ui/message/ui_message_reset.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
-| `RW-22.011` | `engine_module` | `decomp/src/engine/ui/message/ui_message_restart_request.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_parity_test` |
+| `RW-22.011` | `engine_module` | `decomp/src/engine/ui/message/ui_message_restart_request.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
 | `RW-22.012` | `engine_module` | `decomp/src/engine/ui/message/ui_message_resume_script.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.013` | `engine_module` | `decomp/src/engine/ui/message/ui_message_rows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.014` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_area.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
-| `RW-22.015` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_box_end.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_parity_test` |
+| `RW-22.015` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_box_end.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
 | `RW-22.016` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_script.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
-| `RW-22.017` | `engine_module` | `decomp/src/engine/ui/message/ui_message_set_variable.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_parity_test` |
+| `RW-22.017` | `engine_module` | `decomp/src/engine/ui/message/ui_message_set_variable.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
 | `RW-22.018` | `engine_module` | `decomp/src/engine/ui/message/ui_message_start_area.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 | `RW-22.019` | `engine_module` | `decomp/src/engine/ui/message/ui_message_start_request.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
-| `RW-22.020` | `engine_module` | `decomp/src/engine/ui/message/ui_message_tick_box_end.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_parity_test` |
+| `RW-22.020` | `engine_module` | `decomp/src/engine/ui/message/ui_message_tick_box_end.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
 | `RW-22.021` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_layout.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_parity_test` |
 
 ## RW-23
 
-**Dialogue choices, scroll choices & answer dispatch** — Unit/Decoder: `21 / 21` · Interactive Playable: `12 / 21` · Closure: `Individual` · Parity test: `bof3_dialogue_choice_parity_test`
+**Dialogue choices, scroll choices & answer dispatch** — Unit/Decoder: `21 / 21` · Interactive Playable: `21 / 21` · Closure: `Individual` · Parity test: `bof3_dialogue_choice_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-23.001` | `engine_module` | `decomp/src/engine/ui/message/ui_message_choice_anim.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
+| `RW-23.001` | `engine_module` | `decomp/src/engine/ui/message/ui_message_choice_anim.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
 | `RW-23.002` | `engine_module` | `decomp/src/engine/ui/message/ui_message_choice_idle.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
 | `RW-23.003` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_answer_step.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
 | `RW-23.004` | `engine_module` | `decomp/src/engine/ui/message/ui_message_dispatch_choice_mode.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
@@ -670,35 +670,35 @@
 | `RW-23.008` | `engine_module` | `decomp/src/engine/ui/message/ui_message_open_choice.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
 | `RW-23.009` | `engine_module` | `decomp/src/engine/ui/message/ui_message_prev_choice.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
 | `RW-23.010` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_choice.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
-| `RW-23.011` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_scroll_choice.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
-| `RW-23.012` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_step_close_choice.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
-| `RW-23.013` | `engine_module` | `decomp/src/engine/ui/message/ui_message_scroll_choice.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
-| `RW-23.014` | `engine_module` | `decomp/src/engine/ui/message/ui_message_tick_choice_timer.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
-| `RW-23.015` | `engine_module` | `decomp/src/engine/ui/message/ui_message_toggle_choice_window.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
+| `RW-23.011` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_scroll_choice.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
+| `RW-23.012` | `engine_module` | `decomp/src/engine/ui/message/ui_message_run_step_close_choice.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
+| `RW-23.013` | `engine_module` | `decomp/src/engine/ui/message/ui_message_scroll_choice.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
+| `RW-23.014` | `engine_module` | `decomp/src/engine/ui/message/ui_message_tick_choice_timer.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
+| `RW-23.015` | `engine_module` | `decomp/src/engine/ui/message/ui_message_toggle_choice_window.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
 | `RW-23.016` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_choice.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
 | `RW-23.017` | `engine_module` | `decomp/src/engine/ui/message/ui_message_update_choice_input.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
-| `RW-23.018` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_closed.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
-| `RW-23.019` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_open.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
-| `RW-23.020` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_ready.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_dialogue_choice_parity_test` |
+| `RW-23.018` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_closed.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
+| `RW-23.019` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_open.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
+| `RW-23.020` | `engine_module` | `decomp/src/engine/ui/message/ui_message_wait_choice_ready.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + bof3_scenario_dialogue_menus_parity` |
 | `RW-23.021` | `engine_module` | `decomp/src/engine/ui/message_answers/message_answers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_dialogue_choice_parity_test` |
 
 ## RW-24
 
-**13-language text shaping, MSDF fonts & localisation overrides** — Unit/Decoder: `11 / 11` · Interactive Playable: `7 / 11` · Closure: `Bulk Enumerating` · Parity test: `bof3_localisation_13lang_parity_test`
+**13-language text shaping, MSDF fonts & localisation overrides** — Unit/Decoder: `11 / 11` · Interactive Playable: `11 / 11` · Closure: `Bulk Enumerating` · Parity test: `bof3_localisation_13lang_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-24.001` | `engine_module` | `decomp/src/engine/ui/text/ui_icon_draw_cell.c` | Unit/Decoder Tested | Interactive Playable | `bof3_localisation_13lang_parity_test` |
 | `RW-24.002` | `engine_module` | `decomp/src/engine/ui/text/ui_list_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_localisation_13lang_parity_test` |
-| `RW-24.003` | `engine_module` | `decomp/src/engine/ui/text/ui_mode.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_localisation_13lang_parity_test` |
+| `RW-24.003` | `engine_module` | `decomp/src/engine/ui/text/ui_mode.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_ui + bof3_scenario_dialogue_menus_parity` |
 | `RW-24.004` | `engine_module` | `decomp/src/engine/ui/text/ui_sprite_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_localisation_13lang_parity_test` |
-| `RW-24.005` | `engine_module` | `decomp/src/engine/ui/text/ui_text_clear_format_buffer.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_localisation_13lang_parity_test` |
+| `RW-24.005` | `engine_module` | `decomp/src/engine/ui/text/ui_text_clear_format_buffer.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_ui + bof3_scenario_dialogue_menus_parity` |
 | `RW-24.006` | `engine_module` | `decomp/src/engine/ui/text/ui_text_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_localisation_13lang_parity_test` |
 | `RW-24.007` | `engine_module` | `decomp/src/engine/ui/text/ui_text_draw_glyph.c` | Unit/Decoder Tested | Interactive Playable | `bof3_localisation_13lang_parity_test` |
 | `RW-24.008` | `engine_module` | `decomp/src/engine/ui/text/ui_window_box.c` | Unit/Decoder Tested | Interactive Playable | `bof3_localisation_13lang_parity_test` |
 | `RW-24.009` | `engine_module` | `decomp/src/engine/ui/text/ui_window_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_localisation_13lang_parity_test` |
-| `RW-24.010` | `engine_module` | `decomp/src/engine/ui/text/ui_window_line.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_localisation_13lang_parity_test` |
-| `RW-24.011` | `table` | `table:locales_13lang (sdk/content/src/localization/)` | Unit/Decoder Tested | Not Yet Wired | `bof3_localisation_13lang_parity_test` |
+| `RW-24.010` | `engine_module` | `decomp/src/engine/ui/text/ui_window_line.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_ui + bof3_scenario_dialogue_menus_parity` |
+| `RW-24.011` | `table` | `table:locales_13lang (sdk/content/src/localization/)` | Unit/Decoder Tested | Interactive Playable | `engine_client_ui + bof3_scenario_dialogue_menus_parity` |
 
 ## RW-25
 
@@ -890,16 +890,16 @@
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-35.001` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawPortTabs.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.002` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawSlot.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.003` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawSlots.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.004` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_save_slots.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.005` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_save_slots_data_2.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.006` | `menu_module` | `decomp/src/overlays/menu/shop/00/save_slot_level_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.007` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_load_game.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.008` | `menu_module` | `decomp/src/overlays/menu/start/08/save_slot_level_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.009` | `menu_module` | `decomp/src/overlays/menu/start/09/overlay_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
-| `RW-35.010` | `menu_module` | `decomp/src/overlays/menu/start/09/save_card.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_core_milestone_a` |
+| `RW-35.001` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawPortTabs.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.002` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawSlot.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.003` | `menu_module` | `decomp/src/overlays/menu/shared/SAVE_DrawSlots.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.004` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_save_slots.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.005` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_save_slots_data_2.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.006` | `menu_module` | `decomp/src/overlays/menu/shop/00/save_slot_level_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.007` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_load_game.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.008` | `menu_module` | `decomp/src/overlays/menu/start/08/save_slot_level_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.009` | `menu_module` | `decomp/src/overlays/menu/start/09/overlay_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-35.010` | `menu_module` | `decomp/src/overlays/menu/start/09/save_card.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice + bof3_diary + bof3_client_boot_title_controls` |
 
 ## RW-36
 
@@ -1194,12 +1194,12 @@
 
 ## RW-44
 
-**World Map traversal, Location Guide, secret spots & Camp/Fairy entry** — Unit/Decoder: `4 / 4` · Interactive Playable: `3 / 4` · Closure: `Individual` · Parity test: `bof3_worldmap_parity_test`
+**World Map traversal, Location Guide, secret spots & Camp/Fairy entry** — Unit/Decoder: `4 / 4` · Interactive Playable: `4 / 4` · Closure: `Individual` · Parity test: `bof3_worldmap_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-44.001` | `engine_module` | `decomp/src/engine/state/mode/game_world_map_request.c` | Unit/Decoder Tested | Interactive Playable | `bof3_worldmap_parity_test` |
-| `RW-44.002` | `engine_module` | `decomp/src/engine/worldmap/world_map_run_fairy_entry.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_worldmap_parity_test` |
+| `RW-44.002` | `engine_module` | `decomp/src/engine/worldmap/world_map_run_fairy_entry.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_field_traversal + games_bof3_world_map_parity` |
 | `RW-44.003` | `engine_module` | `decomp/src/engine/worldmap/world_map_run_location_guide.c` | Unit/Decoder Tested | Interactive Playable | `bof3_worldmap_parity_test` |
 | `RW-44.004` | `engine_module` | `decomp/src/engine/worldmap/worldmap.c` | Unit/Decoder Tested | Interactive Playable | `bof3_worldmap_parity_test` |
 
@@ -1264,7 +1264,7 @@
 
 ## RW-48
 
-**HD-2D terrain/sprites, CLUT palette animation, screen flashes & AgX HDR** — Unit/Decoder: `22 / 22` · Interactive Playable: `4 / 22` · Closure: `Individual` · Parity test: `bof3_render_effects_parity_test`
+**HD-2D terrain/sprites, CLUT palette animation, screen flashes & AgX HDR** — Unit/Decoder: `22 / 22` · Interactive Playable: `18 / 22` · Closure: `Individual` · Parity test: `bof3_render_effects_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1276,20 +1276,20 @@
 | `RW-48.006` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_screen_effects.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
 | `RW-48.007` | `battle_module` | `decomp/src/overlays/battle/battle/03/battle_screen_flash_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
 | `RW-48.008` | `battle_module` | `decomp/src/overlays/battle/battle/15/battle_menu_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_render_effects_parity_test` |
-| `RW-48.009` | `engine_module` | `decomp/src/engine/game/00/area_action_fade_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.010` | `engine_module` | `decomp/src/engine/game/00/gfx_palette_cells_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.011` | `engine_module` | `decomp/src/engine/game/00/gfx_palette_fade_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.012` | `engine_module` | `decomp/src/engine/gfx/fade/fade.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.013` | `engine_module` | `decomp/src/engine/gfx/palette/gfx_palette_cells.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.014` | `engine_module` | `decomp/src/engine/gfx/palette/gfx_palette_fade.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.015` | `engine_module` | `decomp/src/engine/gfx/palette/gfx_palette_load.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.016` | `engine_module` | `decomp/src/engine/gfx/palette/gfx_palette_upload.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.017` | `engine_module` | `decomp/src/engine/gfx/prim/gfx_draw_line.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.018` | `engine_module` | `decomp/src/engine/gfx/prim/gfx_prim_add.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.019` | `engine_module` | `decomp/src/engine/gfx/prim/gfx_transfer_decode.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.020` | `engine_module` | `decomp/src/engine/slus/area_sprite_draw_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.021` | `engine_module` | `decomp/src/engine/slus/ui_window_line_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
-| `RW-48.022` | `engine_module` | `decomp/src/engine/slus/ui_window_line_data_2.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_render_effects_parity_test` |
+| `RW-48.009` | `engine_module` | `decomp/src/engine/game/00/area_action_fade_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.010` | `engine_module` | `decomp/src/engine/game/00/gfx_palette_cells_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.011` | `engine_module` | `decomp/src/engine/game/00/gfx_palette_fade_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.012` | `engine_module` | `decomp/src/engine/gfx/fade/fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.013` | `engine_module` | `decomp/src/engine/gfx/palette/gfx_palette_cells.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.014` | `engine_module` | `decomp/src/engine/gfx/palette/gfx_palette_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.015` | `engine_module` | `decomp/src/engine/gfx/palette/gfx_palette_load.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.016` | `engine_module` | `decomp/src/engine/gfx/palette/gfx_palette_upload.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.017` | `engine_module` | `decomp/src/engine/gfx/prim/gfx_draw_line.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.018` | `engine_module` | `decomp/src/engine/gfx/prim/gfx_prim_add.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.019` | `engine_module` | `decomp/src/engine/gfx/prim/gfx_transfer_decode.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.020` | `engine_module` | `decomp/src/engine/slus/area_sprite_draw_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.021` | `engine_module` | `decomp/src/engine/slus/ui_window_line_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
+| `RW-48.022` | `engine_module` | `decomp/src/engine/slus/ui_window_line_data_2.c` | Unit/Decoder Tested | Interactive Playable | `bof3_client_rendering_media_parity + bof3_client_field_traversal` |
 
 ## RW-49
 

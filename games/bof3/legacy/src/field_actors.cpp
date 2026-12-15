@@ -188,14 +188,53 @@ SpawnState walk_actors(ByteSpan module, ByteSpan header, const auto& visit) {
     return state;
 }
 
+bool overlaps_warp(const FieldMap& area, Vec2 pos) noexcept {
+    return std::ranges::any_of(area.placements, [&](const Placement& placement) {
+        return placement.kind == PlacementKind::Warp &&
+               std::abs(pos.x - placement.position.x) <= placement.half_extent.x + 0.5f &&
+               std::abs(pos.y - placement.position.y) <= placement.half_extent.y + 0.5f;
+    });
+}
+
 void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const FieldGuard& guard, ByteSpan header,
            ByteSpan executable, const AreaSprites& sprites) {
     const auto family = octet(module, offset) >> 4u;
-    if (family > 5 && family != 6 && family != 7 && family != 8 && family != 9) return;
+    if (family == 12u || family == 13u || family > 14u) return;
 
     const auto coordinate = [&](usize at) {
         return static_cast<f32>(octet(row, at)) + (octet(row, at - 1) ? 0.5f : 0.0f);
     };
+    if (family == 10u || family == 11u) {
+        // Def-row actors reference area-defined 3D/staged rows rather than 2D AreaSprites entries.
+        const Vec2 pos{coordinate(2), coordinate(4)};
+        if (!inside(area, pos) || pos == Vec2{}) return;
+        const u16 talk_ref = big(row, 12);
+        Placement prop{};
+        prop.position = pos;
+        prop.id = static_cast<u32>(offset);
+        prop.guard = guard;
+        prop.value = octet(row, 9);
+        prop.facing_left = (octet(row, 0) & 7u) >= 5;
+        const bool talks = talk_ref != 0xffffu && dialogue(prop, area, module, offset_of(header, 4), talk_ref);
+        if (family == 11u && !talks) return;
+        if (prop.kind != PlacementKind::Gene) prop.kind = talks ? PlacementKind::Actor : PlacementKind::Decoration;
+        area.placements.push_back(std::move(prop));
+        return;
+    }
+    if (family == 14u) {
+        // Family 14 (Actor_Create) stages non-speaking scene props and effect anchors.
+        const Vec2 pos{coordinate(3), coordinate(5)};
+        if (!inside(area, pos) || pos == Vec2{}) return;
+        Placement prop{};
+        prop.kind = PlacementKind::Decoration;
+        prop.position = pos;
+        prop.id = static_cast<u32>(offset);
+        prop.guard = guard;
+        prop.value = octet(row, 1);
+        prop.facing_left = (octet(row, 0) & 7u) >= 5;
+        area.placements.push_back(std::move(prop));
+        return;
+    }
     if (family == 6) {
         // Actor_SpawnPartyFromRecord spawns story party NPCs (CHAR_ID in row[1]).
         // In AREA007, Scene_RunMcneilArrival repositions Rei (script 0) and Teepo (script 1)
@@ -243,6 +282,10 @@ void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
     npc.facing_left = (octet(row, 0) & 7u) >= 5;
     const bool talks = family < 8 && dialogue(npc, area, module, offset_of(header, 4), big(row, x + 7));
     if (npc.kind != PlacementKind::Gene) npc.kind = talks ? PlacementKind::Actor : PlacementKind::Decoration;
+    // Family 8 (Actor_SpawnBlocker) stamps solid walkmesh cells unless overlapping a doorway warp trigger.
+    if (family == 8u && npc.kind == PlacementKind::Decoration && !overlaps_warp(area, npc.position)) {
+        npc.blocks_walk = true;
+    }
     if (family == 5) {
         if (octet(row, 16) == 0) npc.kind = PlacementKind::Shop;
         if (octet(row, 16) == 1) npc.kind = PlacementKind::Inn;

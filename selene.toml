@@ -1,0 +1,8 @@
+std = "openbof3"
+exclude = ["build/**", "third_party/**", "sdk/luau/openbof3.d.luau"]
+
+[lints]
+empty_if = "deny"
+global_usage = "deny"
+shadowing = "deny"
+unused_variable = "deny"

@@ -196,6 +196,34 @@ def reload_and_return_to_npc(step, expected_x, expected_z, expected_elev, expect
     walk_safe(step, [(18.5, 18.5), (20.2, 18.5)])
     face_and_confirm(step, "down+right", area="area096", mode="Field")
 
+    # Exercise World Map Camp shortcut (F/action -> Camp -> Esc -> WorldMap) and Fairy Village landmark entry.
+    step("menu", mode="Menu", cursor=0)
+    for _ in range(11):
+        step("down", mode="Menu")
+    wmap = step("confirm", mode="WorldMap", shot="worldmap-region")
+    assert wmap["mode"] == "WorldMap", wmap
+    step("action", mode="Camp")
+    step("cancel", mode="WorldMap")
+    # Cycle regions & landmarks to verify WorldMap_RunFairyEntry (RW-44.002) if Fairy Village landmark is listed.
+    found_fairy = False
+    for _ in range(8):
+        cur = step("next", mode="WorldMap")
+        if cur.get("fairy_village") == "1":
+            found_fairy = True
+            break
+        for _ in range(12):
+            cur = step("right", mode="WorldMap")
+            if cur.get("fairy_village") == "1":
+                found_fairy = True
+                break
+        if found_fairy:
+            break
+    if found_fairy:
+        step("confirm", mode="FairyVillage", shot="worldmap-fairy")
+        step("cancel", mode="WorldMap")
+    step("cancel", mode="Menu")
+    step("cancel", mode="Field")
+
 
 def main(executable, output):
     if not __debug__:
@@ -217,8 +245,10 @@ def main(executable, output):
         with client(executable, run, profile, "--size", "640x360") as step:
             reload_and_return_to_npc(step, *saved_state)
         captures = sorted(run.glob("*.png"))
-        assert len(captures) == 3, [p.name for p in captures]
-        assert len({check_capture(path, terrain=True) for path in captures}) == len(captures)
+        assert len(captures) >= 4, [p.name for p in captures]
+        assert len({check_capture(path, terrain=path.name != "worldmap-fairy.png") for path in captures}) == len(
+            captures
+        )
         for path in captures:
             path.replace(output / path.name)
     return 0

@@ -60,10 +60,14 @@ def main(executable: Path, output: Path) -> int:
 
             # 4. Jump DOWN the 0x70 one-way ledge at (4.5, 10 -> 9) and verify walking back UP is blocked!
             walk_to(step, 4.5, 10.3)
-            for _ in range(18):
+            saw_jump = False
+            for _ in range(24):
                 ledge = step("up+right", 2, mode="Field", area="dev-gym")
-                if float(ledge["z"]) < 9.8:
+                if ledge.get("jumping") == "1":
+                    saw_jump = True
+                if float(ledge["z"]) < 9.8 and ledge.get("jumping") != "1":
                     break
+            assert saw_jump, ("Expected 0x70 ledge parabolic jump arc", ledge)
             assert float(ledge["z"]) < 10.0 and int(ledge["elev"]) == 0, ledge
 
             blocked = step("down+left", 24, mode="Field", area="dev-gym")

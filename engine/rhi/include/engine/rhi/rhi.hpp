@@ -97,6 +97,13 @@ struct VertexAttributeDesc {
     u32 offset = 0;
 };
 
+enum class BlendState : u8 {
+    Alpha = 0,
+    Additive = 1,
+    Subtractive = 2,
+    QuarterAdditive = 3,
+};
+
 struct GraphicsPipelineDesc {
     ByteSpan vertex_spirv{};
     ByteSpan fragment_spirv{};
@@ -110,6 +117,7 @@ struct GraphicsPipelineDesc {
     u32 num_vertex_uniform_buffers = 0;
     u32 num_fragment_uniform_buffers = 0;
     Str debug_name;
+    BlendState blend_state = BlendState::Alpha;
 };
 
 struct SamplerDesc {

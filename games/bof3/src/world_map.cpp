@@ -1,5 +1,6 @@
 #include "world_map.hpp"
 
+#include "draw.hpp"
 #include "sprite.hpp"
 #include "ui_assets.hpp"
 
@@ -54,6 +55,10 @@ void markers(HostBridge& host, const Region& region, const FieldMap& grid, usize
 }
 } // namespace
 
+bool world_map_is_fairy_village(usize destination, usize selected) noexcept {
+    return selected != 0u && destination >= 175u && destination <= 185u;
+}
+
 usize world_map_step(const GameContent& content, usize destination, u32 keys, usize& selected, usize& spot) {
     using namespace engine::sim;
     const auto& map = content.world_map;
@@ -99,6 +104,8 @@ void draw_world_map(HostBridge& host, const GameContent& content, usize destinat
     frame.clear_color = {.04f, .06f, .085f, 1};
     draw_window(host, panel.x, panel.y, extent.x, extent.y);
     label(frame, text.x, text.y, .033f * scale, "World Map", {1, .84f, .52f, 1});
+    label(frame, text.x, panel.y + extent.y - .151f * scale, .022f * scale, "F/H Camp   ? Encounter",
+          {.56f, .92f, .82f, 1});
     label(frame, text.x, panel.y + extent.y - .113f * scale, .022f * scale, "↑ ↓ Area   ← → Landmark");
     label(frame, text.x, panel.y + extent.y - .071f * scale, .022f * scale, "Q/E Region  Enter Go  Esc Back");
     if (index >= content.areas.size() || destination >= content.areas.size()) {
@@ -134,6 +141,15 @@ void draw_world_map(HostBridge& host, const GameContent& content, usize destinat
     }
     frame.counters.emplace_back("region", region->area);
     markers(host, *region, grid, destination, origin, size, aspect, scale, spot);
+    if (world_map_is_fairy_village(destination, selected)) {
+        frame.counters.emplace_back("fairy_village", 1u);
+        label(frame, text.x, text.y + .168f * scale, .025f * scale, "Fairy Village  (Enter)", {1.0f, .84f, .52f, 1.0f});
+    } else if (!spot) {
+        const Vec2 badge{origin.x + size.x - .045f * scale / aspect, origin.y + .018f * scale};
+        rect(frame, badge.x, badge.y, .036f * scale / aspect, .036f * scale, {0.08f, 0.14f, 0.24f, 0.9f}, 18);
+        label(frame, badge.x + .011f * scale / aspect, badge.y + .004f * scale, .026f * scale, "?",
+              {1.0f, .84f, .52f, 1.0f}, 19);
+    }
     if (region->title < grid.messages.size()) {
         StrView name = grid.messages[region->title];
         while (name.starts_with(' ')) name.remove_prefix(1);

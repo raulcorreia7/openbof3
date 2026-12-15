@@ -1,11 +1,29 @@
-"""Priority 07 E2E: Cold launch, Start skip, input edge/hold/repeat, settings, naming, and diary resume."""
+"""Boot, title, controls, settings, naming, multi-slot diary, and Inn E2E suite."""
 
-from pathlib import Path
 import os
 import sys
 import tempfile
+from pathlib import Path
 
 from client_playthrough import check_capture, client
+from rendering_media_parity import decode_rgba_png
+
+
+def count_magenta_border_pixels(path: Path) -> int:
+    """Count pixels matching the old stretched button-sprite magenta artifact RGB(189, 32, 90)."""
+    width, height, rgba = decode_rgba_png(path)
+    bpp = len(rgba) // (width * height)
+    x0, x1 = int(width * 0.10), int(width * 0.90)
+    y0, y1 = int(height * 0.055), int(height * 0.095)
+    hits = 0
+    for y in range(y0, y1):
+        row = y * width * bpp
+        for x in range(x0, x1):
+            px = row + x * bpp
+            r, g, b = rgba[px], rgba[px + 1], rgba[px + 2]
+            if abs(r - 189) <= 10 and abs(g - 32) <= 10 and abs(b - 90) <= 10:
+                hits += 1
+    return hits
 
 
 def main(executable: Path, output: Path) -> int:
@@ -17,7 +35,7 @@ def main(executable: Path, output: Path) -> int:
         run = Path(temp)
         profile = run / "profile"
 
-        # 1. Cold launch with disc opening movie: non-Start buttons must NOT skip; Start (menu) skips to Title.
+        # 1. Disc intro Start-skip, Title edge/hold/repeat, Settings & Controls persistence, and cold New Game.
         with client(executable, run, profile, "--movie", "disc") as step:
             intro = step("none", 60, shot="01-opening-movie", playing_movie=1)
             assert int(intro["movie"]) > 0, intro
@@ -26,106 +44,196 @@ def main(executable: Path, output: Path) -> int:
             step("down", playing_movie=1)
             step("menu", playing_movie=0, mode="Title", cursor=0, shot="02-title-after-skip")
 
-        # 2. Natural completion of CAPCOM30.STR at frame 220 (0xdc) returns to Title without input.
-        with client(executable, run, profile, "--movie", "disc") as step:
-            step("none", 440, movie=220, playing_movie=1)
-            step("none", movie=220, playing_movie=0, mode="Title", cursor=0)
-
-        # 3. Title input edge, hold, repeat, release, missing Load Diary, Settings cancel/repeat/commit, and New Game.
-        with client(executable, run, profile) as step:
-            step("none", mode="Title", cursor=0)
-            # Single edge press moves cursor 0 -> 1.
+            step(
+                "none",
+                mode="Title",
+                cursor=0,
+                speed=1,
+                master_vol=100,
+                text_speed=1,
+                win_style=0,
+                rumble=1,
+            )
             step("down", 1, mode="Title", cursor=1)
-            # Load Diary on empty profile must fail cleanly and remain on Title without fabricating a save.
+            # Load Diary on an empty profile must fail cleanly without fabricating a save.
             missing = step("confirm", mode="Title", cursor=1)
             assert "Cannot_read_SaveDiary" in missing["banner"], missing
 
-            # Release before hold test so held_mask clears.
+            # Retail repeat cadence: 17-frame hold fires once on edge; 23-frame hold adds repeats at ticks 18 and 22.
             step("none", 1, mode="Title", cursor=1)
-            # Hold down for 17 frames (< 18-tick initial delay): fires ONCE on edge (1 -> 2), zero repeats.
             step("down", 17, mode="Title", cursor=2)
             step("none", 1, mode="Title", cursor=2)
-            # Hold down for 23 frames: fires on frame 0 (2->3), first repeat at frame 18 (3->4), second at 22 (4->5).
             step("down", 23, mode="Title", cursor=5)
-            # Release stops immediately.
             step("none", 5, mode="Title", cursor=5)
 
-            # Navigate up to Settings (cursor 2): 5 -> 4 -> 3 -> 2.
+            # Start (menu) activates Title rows identically to Confirm.
             step("up", 1, mode="Title", cursor=4)
             step("up", 1, mode="Title", cursor=3)
             step("up", 1, mode="Title", cursor=2)
-            step("confirm", mode="Settings", cursor=0, editing=0, speed=1, shot="03-settings")
+            step("menu", mode="Settings", cursor=0, editing=0, speed=1, shot="03-settings")
 
-            # Edit Travel Speed (row 0), adjust draft, then Cancel: committed speed MUST stay 1.
+            # Travel Speed: cancel discards draft edits; 19-frame horizontal repeat commits +2.
             step("confirm", mode="Settings", editing=1, speed=1)
             step("right", 1, mode="Settings", editing=1, speed=1)
             step("right", 1, mode="Settings", editing=1, speed=1)
             step("cancel", mode="Settings", editing=0, speed=1)
-
-            # Edit Travel Speed again using horizontal hold+repeat (19 frames = edge + frame-18 repeat -> +2 -> 3), then Confirm.
             step("confirm", mode="Settings", editing=1, speed=1)
             step("right", 19, mode="Settings", editing=1, speed=1)
             step("none", 1, mode="Settings", editing=1, speed=1)
             step("confirm", mode="Settings", editing=0, speed=3)
 
-            # Cancel out of Settings back to Title, preserving speed=3.
+            # Extended settings rows: Master volume (row 3), Text speed (7), Window style (8), Rumble (9), Controls (10).
+            for _ in range(3):
+                step("down", 1, mode="Settings")
+            step("confirm", mode="Settings", cursor=3, editing=1)
+            step("left", 1, mode="Settings", editing=1)
+            step("left", 1, mode="Settings", editing=1)
+            step("confirm", mode="Settings", editing=0, master_vol=80)
+
+            for _ in range(4):
+                step("down", 1, mode="Settings")
+            step("confirm", mode="Settings", cursor=7, editing=1)
+            step("right", 1, mode="Settings", editing=1)
+            step("right", 1, mode="Settings", editing=1)
+            step("confirm", mode="Settings", editing=0, text_speed=3)
+
+            step("down", 1, mode="Settings", cursor=8)
+            step("confirm", mode="Settings", editing=1)
+            for _ in range(3):
+                step("right", 1, mode="Settings", editing=1)
+            step("confirm", mode="Settings", editing=0, win_style=3, shot="01-settings-crimson")
+
+            step("down", 1, mode="Settings", cursor=9)
+            step("confirm", mode="Settings", editing=1)
+            step("left", 1, mode="Settings", editing=1)
+            step("confirm", mode="Settings", editing=0, rumble=0)
+
+            step("down", 1, mode="Settings", cursor=10)
+            step("confirm", mode="Controls", cursor=0, rebinding=0, shot="02-controls")
+            step("up", 1, mode="Controls")
+            reset = step("confirm", mode="Controls")
+            assert "reset" in reset["banner"].lower(), reset
+            step("cancel", mode="Settings")
             step("cancel", mode="Title", cursor=2, speed=3)
 
-            # Navigate to New Game (cursor 0) and confirm cold retail campaign start in Dauna Mine (area004).
+            # Cold retail campaign start in Dauna Mine preserves committed settings.
             step("up", 1, mode="Title", cursor=1)
             step("up", 1, mode="Title", cursor=0)
             started = step("confirm", area="area004", chapter=0, party=1, currency=0, speed=3)
             assert started["mode"] in ("Field", "Dialogue"), started
 
-        # 4. Name Entry (cancel + horizontal repeat + commit), Save Diary, and fresh-process Load Diary resume.
-        with client(executable, run, profile) as step:
-            # Enter Developer Test Area from Title (cursor 4).
-            for _ in range(4):
-                step("down", 1, mode="Title")
-            step("confirm", mode="DevGym", area="dev_gym")
+        assert (profile / "settings.toml").is_file(), "settings.toml was not created"
 
-            # Open Pause Menu -> Name Entry (2 steps up wraps from 0 -> 22 Chapters -> 21 Name Entry).
+        # 2. Natural completion of CAPCOM30.STR at frame 220 (0xdc) returns to Title without input.
+        with client(executable, run, profile, "--movie", "disc") as step:
+            step("none", 440, movie=220, playing_movie=1)
+            step("none", movie=220, playing_movie=0, mode="Title", cursor=0)
+
+        # 3. Persisted settings, DevGym fade-in, Name Entry ("CD"), Port A/B multi-slot Save, and Inn rest/save/swap.
+        with client(executable, run, profile) as step:
+            step(
+                "none",
+                mode="Title",
+                cursor=0,
+                speed=3,
+                master_vol=80,
+                text_speed=3,
+                win_style=3,
+                rumble=0,
+            )
+            step("down", 1, mode="Title", cursor=1)
+            step("down", 1, mode="Title", cursor=2)
+            step("confirm", mode="Settings", cursor=0)
+            for _ in range(8):
+                step("down", 1, mode="Settings")
+            step("confirm", mode="Settings", cursor=8, editing=1)
+            for _ in range(3):
+                step("left", 1, mode="Settings", editing=1)
+            step("confirm", mode="Settings", editing=0, win_style=0)
+            step("cancel", mode="Title", cursor=2)
+
+            # DevGym entry runs a non-blocking fade-in that settles to 0.
+            step("down", 1, mode="Title", cursor=3)
+            step("down", 1, mode="Title", cursor=4)
+            entered = step("confirm", mode="DevGym", area="dev_gym")
+            assert int(entered["fade_alpha"]) > 0, entered
+            step("none", 20, mode="DevGym", fade_alpha=0)
+
+            # Name Entry: cancel reverts draft; horizontal repeat and Done commit "CD".
             step("menu", mode="Menu", cursor=0)
             step("up", 1, mode="Menu", cursor=22)
             step("up", 1, mode="Menu", cursor=21)
             step("confirm", mode="NameEntry", editing=0, banner="Ryu")
 
-            # Begin editing Ryu, enter 'A', then Cancel: must revert to "Ryu".
             step("confirm", mode="NameEntry", editing=1, banner="Ryu")
             step("confirm", mode="NameEntry", editing=1, banner="A")
             step("cancel", mode="NameEntry", editing=0, banner="Ryu")
 
-            # Begin editing again, use horizontal hold+repeat on Right (19 frames -> col 0 -> 1 -> 2 = 'C'),
-            # then confirm 'C', move right to 'D', confirm 'D', go to Done and commit "CD".
             step("confirm", mode="NameEntry", editing=1, banner="Ryu")
             step("right", 19, mode="NameEntry", editing=1)
             step("none", 1, mode="NameEntry", editing=1)
             step("confirm", mode="NameEntry", editing=1, banner="C")
             step("right", 1, mode="NameEntry", editing=1)
             step("confirm", mode="NameEntry", editing=1, banner="CD", shot="04-name-entry")
-            # Move up from row 0 wraps to action row (row 7), where col 3/2 = 1 (Erase);
-            # move right 3 times: Erase(1) -> Clear(2) -> Reset(3) -> Done(4).
             step("up", 1, mode="NameEntry", editing=1)
             for _ in range(3):
                 step("right", 1, mode="NameEntry", editing=1)
             step("confirm", mode="NameEntry", editing=0, banner="CD")
+            step("cancel", mode="Menu", cursor=21)
 
-            # Back to Menu -> Field -> Save Diary.
-            step("cancel", mode="Menu")
+            # Multi-slot Save (cursor 18): Port A slot 2 overwrite cancel/confirm and Port B slot 1 delete/re-save.
+            for _ in range(3):
+                step("up", 1, mode="Menu")
+            step("confirm", mode="Save", port=1, slot=1, occupied=0)
+
+            step("down", 1, mode="Save", port=1, slot=2, occupied=0)
+            step("confirm", mode="Save", port=1, slot=2, occupied=1, saves=1)
+            step("confirm", mode="Save", port=1, slot=2, confirm=1)
+            step("cancel", mode="Save", port=1, slot=2, confirm=0)
+            step("confirm", mode="Save", port=1, slot=2, confirm=1)
+            step("confirm", mode="Save", port=1, slot=2, confirm=0, saves=2)
+
+            step("right", 1, mode="Save", port=2, slot=2, occupied=0)
+            step("up", 1, mode="Save", port=2, slot=1, occupied=0)
+            step("confirm", mode="Save", port=2, slot=1, occupied=1, saves=3, shot="03-save-slots")
+            step("battle", 1, mode="Save", port=2, slot=1, confirm=1)
+            deleted = step("battle", 1, mode="Save", port=2, slot=1, occupied=0, confirm=0)
+            assert "deleted" in deleted["banner"].lower(), deleted
+            step("confirm", mode="Save", port=2, slot=1, occupied=1, saves=4)
+            step("cancel", mode="Menu", cursor=18)
+
+            # Inn (cursor 6): Rest fade-in, Save Diary shortcut, and Party Swap shortcut.
+            for _ in range(11):
+                step("down", 1, mode="Menu")
+            step("confirm", mode="Inn")
+            rested = step("confirm", mode="Inn", inn_rests=1, shot="04-inn-rest")
+            assert int(rested["fade_alpha"]) > 0, rested
+            step("none", 25, mode="Inn", fade_alpha=0)
+            step("down", 1, mode="Inn")
+            step("confirm", mode="Save")
+            step("cancel", mode="Inn")
+            step("down", 1, mode="Inn")
+            step("confirm", mode="Party")
             step("cancel", mode="DevGym")
-            step("save", mode="DevGym", saves=1)
 
-        # 5. Fresh process: Title -> Load Diary -> resume dev_gym and verify renamed hero persisted.
+        # 4. Fresh process: Load Diary opens Port A/B UI, resumes Port A slot 2 with fade-in and renamed hero "CD".
         with client(executable, run, profile) as step:
             step("down", 1, mode="Title", cursor=1)
-            step("confirm", mode="DevGym", area="dev_gym", shot="05-resumed-diary")
+            step("confirm", mode="Load", port=1, slot=1, occupied=0)
+            step("down", 1, mode="Load", port=1, slot=2, occupied=1)
+            resumed = step("confirm", mode="DevGym", area="dev_gym", shot="05-resumed-diary")
+            assert int(resumed["fade_alpha"]) > 0, resumed
             step("menu", mode="Menu", cursor=0)
             step("up", 1, mode="Menu", cursor=22)
             step("up", 1, mode="Menu", cursor=21)
             step("confirm", mode="NameEntry", editing=0, banner="CD")
 
+        for name in ("01-settings-crimson.png", "03-save-slots.png"):
+            hits = count_magenta_border_pixels(run / name)
+            assert hits == 0, f"{name} still has {hits} stretched magenta border pixels"
+
         captures = sorted(run.glob("*.png"))
-        assert len(captures) == 5, captures
+        assert len(captures) == 9, captures
         digests = set()
         for path in captures:
             digests.add(check_capture(path))

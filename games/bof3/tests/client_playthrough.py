@@ -620,7 +620,6 @@ def main(
     executable: Path,
     output: Path,
     areas: bool = False,
-    disc_movie: bool = False,
     chapters: bool = False,
 ):
     if not __debug__:
@@ -657,16 +656,6 @@ def main(
         )
         with client(executable, run, profile, "--mod", pack) as step:
             modded(step, pack, profile, initial)
-        if disc_movie:
-            with client(executable, run, profile, "--movie", "disc") as step:
-                intro = step("none", 120, shot="disc-movie")
-                assert int(intro["movie"]) > 0, intro
-                step("cancel", playing_movie=1)
-                step("confirm", playing_movie=1)
-                step("menu", playing_movie=0, mode="Title")
-            with client(executable, run, profile, "--movie", "disc") as step:
-                step("none", 440, movie=220, playing_movie=1)
-                step("none", movie=220, playing_movie=0, mode="Title")
         movie = run / "intro.webm"
         if generate_webm_fixture(movie):
             with client(executable, run, profile, "--movie", movie) as step:
@@ -713,14 +702,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Enter every verified scenario checkpoint",
     )
-    parser.add_argument("--disc-movie", action="store_true")
     args = parser.parse_args()
     sys.exit(
         main(
             args.executable.resolve(),
             args.output.resolve(),
             args.areas,
-            args.disc_movie,
             args.chapters,
         )
     )

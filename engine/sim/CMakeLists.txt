@@ -88,10 +88,9 @@ if(BUILD_TESTING)
 	add_doctest_source(engine_sim_tests engine_sim_engine_contract tests/engine_contract_test.cpp)
 
 	if(ENGINE_STATIC_GAME)
-		add_executable(engine_sim_hot_reload_test tests/hot_reload_test.cpp tests/test_game_v1.cpp)
-		target_compile_definitions(engine_sim_hot_reload_test PRIVATE ENGINE_STATIC_GAME=1)
-		target_link_libraries(engine_sim_hot_reload_test PRIVATE engine::sim openbof3::test_main openbof3::warnings)
-		add_test(NAME engine_sim_hot_reload COMMAND engine_sim_hot_reload_test)
+		add_doctest_source(engine_sim_tests engine_sim_hot_reload tests/hot_reload_test.cpp)
+		target_sources(engine_sim_tests PRIVATE tests/test_game_v1.cpp)
+		set_source_files_properties(tests/hot_reload_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_STATIC_GAME=1)
 	else()
 		add_library(test_game_v1 SHARED tests/test_game_v1.cpp)
 		target_link_libraries(test_game_v1 PRIVATE engine::sim openbof3::warnings)
@@ -102,16 +101,7 @@ if(BUILD_TESTING)
 			target_compile_options(test_game_v2 PRIVATE -fno-gnu-unique)
 		endif()
 
-		add_executable(engine_sim_hot_reload_test tests/hot_reload_test.cpp)
-		target_compile_definitions(engine_sim_hot_reload_test PRIVATE
-			TEST_GAME_V1_PATH="$<TARGET_FILE:test_game_v1>"
-			TEST_GAME_V2_PATH="$<TARGET_FILE:test_game_v2>"
-		)
-		target_link_libraries(engine_sim_hot_reload_test PRIVATE engine::sim openbof3::test_main openbof3::warnings)
-		add_dependencies(engine_sim_hot_reload_test test_game_v1 test_game_v2)
-		add_test(NAME engine_sim_hot_reload COMMAND engine_sim_hot_reload_test)
-
-		# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core!
+		# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
 		add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
 		target_include_directories(test_module_v1 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 		target_link_libraries(test_module_v1 PRIVATE EnTT::EnTT openbof3::warnings)
@@ -127,14 +117,15 @@ if(BUILD_TESTING)
 			target_compile_options(test_module_bad_abi PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
 		endif()
 
-		add_executable(engine_sim_module_hot_reload_test tests/module_hot_reload_test.cpp)
-		target_compile_definitions(engine_sim_module_hot_reload_test PRIVATE
+		add_doctest_source(engine_sim_tests engine_sim_hot_reload tests/hot_reload_test.cpp)
+		add_doctest_source(engine_sim_tests engine_sim_module_hot_reload tests/module_hot_reload_test.cpp)
+		target_compile_definitions(engine_sim_tests PRIVATE
+			TEST_GAME_V1_PATH="$<TARGET_FILE:test_game_v1>"
+			TEST_GAME_V2_PATH="$<TARGET_FILE:test_game_v2>"
 			TEST_MODULE_V1_PATH="$<TARGET_FILE:test_module_v1>"
 			TEST_MODULE_V2_PATH="$<TARGET_FILE:test_module_v2>"
 			TEST_MODULE_BAD_ABI_PATH="$<TARGET_FILE:test_module_bad_abi>"
 		)
-		target_link_libraries(engine_sim_module_hot_reload_test PRIVATE engine::sim openbof3::test_main openbof3::warnings)
-		add_dependencies(engine_sim_module_hot_reload_test test_module_v1 test_module_v2 test_module_bad_abi)
-		add_test(NAME engine_sim_module_hot_reload COMMAND engine_sim_module_hot_reload_test)
+		add_dependencies(engine_sim_tests test_game_v1 test_game_v2 test_module_v1 test_module_v2 test_module_bad_abi)
 	endif()
 endif()

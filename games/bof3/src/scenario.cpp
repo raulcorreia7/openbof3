@@ -976,6 +976,9 @@ void ScenarioRuntime::resume() {
     context.fade = fade_;
     context.area = area_state_;
     context.luau = luau_;
+    context.screen_effect = screen_effect_;
+    context.world = world_;
+    if (story_) context.script_vars = story_->script_vars;
     context.zenny = zenny_;
     context.hero_name = hero_name_;
     scheduler_.step(context);
@@ -1060,6 +1063,7 @@ void ScenarioRuntime::step_wood_chop(u32 keys, f32 dt) {
 
 void ScenarioRuntime::update(u32 keys, f32 dt) {
     using namespace engine::sim;
+    if (std::isfinite(dt) && dt > 0.0f) draw_phase_ += dt;
     // Mine events can consume their one-shot flags before the dialogue.
     // Keep that continuation alive while allowing checkpoint previews to close.
     const bool escaping = story_ && story_->scenario == 0 && story_->scene >= 6 && story_->test(0x0205, 0, 0);
@@ -1166,20 +1170,57 @@ void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {
             if (i == choice_.cursor) draw_cursor(host, left - .054f * width, y, size);
             label(frame, left, y, size, choice_.options[i], i == choice_.cursor ? gold : Vec4{1});
         }
+        if (choice_.options.size() > choice_.visible_rows) {
+            const f32 ind_x = x + width * .925f;
+            const f32 hw = .011f * scale / aspect;
+            const f32 hh = .016f * scale;
+            const Vec4 shadow_col{0.05f, 0.06f, 0.12f, 0.9f};
+            if (choice_.scroll_offset > 0u) {
+                const f32 iy = .658f;
+                triangle(frame, {ind_x, iy - hh + .003f}, {ind_x - hw, iy + .003f}, {ind_x + hw, iy + .003f},
+                         shadow_col, 17);
+                triangle(frame, {ind_x, iy - hh}, {ind_x - hw, iy}, {ind_x + hw, iy}, gold, 18);
+            }
+            if (choice_.scroll_offset + choice_.visible_rows < choice_.options.size()) {
+                const f32 iy = .892f;
+                triangle(frame, {ind_x - hw, iy + .003f}, {ind_x + hw, iy + .003f}, {ind_x, iy + hh + .003f},
+                         shadow_col, 17);
+                triangle(frame, {ind_x - hw, iy}, {ind_x + hw, iy}, {ind_x, iy + hh}, gold, 18);
+            }
+            frame.counters.emplace_back("choice_scroll", choice_.scroll_offset);
+        }
         frame.status_banner = choice_.options[choice_.cursor];
         frame.counters.emplace_back("options", choice_.options.size());
         return;
     }
 
+    if (!dialogue_.speaker.empty()) {
+        const f32 name_w = std::clamp((.065f + .020f * static_cast<f32>(dialogue_.speaker.size())) * scale / aspect,
+                                      .15f, width * .5f);
+        draw_window(host, x, .548f, name_w, .062f);
+        label(frame, x + .022f / aspect, .563f, .031f * scale, dialogue_.speaker, gold);
+    }
+
+    const Vec4 page_color = dialogue_.current_page_color();
     auto text = dialogue_.current_page_text().substr(0, dialogue_.revealed_chars);
     f32 y = .664f;
     while (!text.empty()) {
         const auto end = text.find('\n');
-        label(frame, left, y, size, text.substr(0, end));
+        label(frame, left, y, size, text.substr(0, end), page_color);
         if (end == StrView::npos) break;
         text.remove_prefix(end + 1);
         y += .05f;
     }
-    if (dialogue_.waiting_confirm) draw_cursor(host, x + width * .89f, .85f, .034f * scale);
+    if (dialogue_.waiting_confirm) {
+        const f32 bounce = std::sin(draw_phase_ * 7.5f) * 0.008f;
+        const f32 mx = x + width * .925f;
+        const f32 my = .875f + bounce;
+        const f32 hw = .012f * scale / aspect;
+        const f32 hh = .018f * scale;
+        const Vec4 shadow_col{0.05f, 0.06f, 0.12f, 0.9f};
+        triangle(frame, {mx - hw, my + .003f}, {mx + hw, my + .003f}, {mx, my + hh + .003f}, shadow_col, 17);
+        triangle(frame, {mx - hw, my}, {mx + hw, my}, {mx, my + hh}, gold, 18);
+        draw_cursor(host, x + width * .865f, .852f + bounce * 0.5f, .030f * scale);
+    }
 }
 } // namespace bof3

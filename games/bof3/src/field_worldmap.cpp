@@ -1,7 +1,9 @@
 #include <bof3/field_worldmap.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <numbers>
 
 namespace bof3 {
 
@@ -179,6 +181,11 @@ void update_follower_chain(SimWorld& world, const PartyRoster& roster, const Par
     }
 }
 
+bool party_can_switch_leader(const PartyRoster& roster, bool climbing, bool jumping,
+                             bool dialogue_or_scene_locked) noexcept {
+    return roster.active.size() > 1u && !climbing && !jumping && !dialogue_or_scene_locked;
+}
+
 bool switch_party_leader(PartyRoster& roster, usize new_leader_index) {
     if (new_leader_index >= roster.active.size()) return false;
     if (new_leader_index == 0u) return true;
@@ -202,7 +209,39 @@ void step_camera_rig(CameraRig& rig, Vec3 follow_target, f32 yaw_delta, f32 zoom
     rig.teleported = cut_snap;
     rig.yaw_rad += yaw_delta * dt;
     rig.distance = std::clamp(rig.distance + zoom_delta * dt, 4.0f, 30.0f);
-    const f32 eff_dist = rig.encounter_zoom ? (rig.distance * 0.65f) : rig.distance;
+
+    if (cut_snap) {
+        rig.visual_yaw_rad = rig.yaw_rad;
+        rig.encounter_zoom_t = rig.encounter_zoom ? 1.0f : 0.0f;
+        rig.shake_intensity = 0.0f;
+        rig.shake_timer = 0.0f;
+        rig.shake_offset = {0.0f, 0.0f};
+    } else if (dt > 0.0f) {
+        constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
+        f32 diff = std::remainder(rig.yaw_rad - rig.visual_yaw_rad, kTwoPi);
+        if (std::abs(diff) < 1e-4f) {
+            rig.visual_yaw_rad = rig.yaw_rad;
+        } else {
+            const f32 blend = 1.0f - std::exp(-14.0f * dt);
+            rig.visual_yaw_rad += diff * blend;
+        }
+
+        const f32 zoom_target = rig.encounter_zoom ? 1.0f : 0.0f;
+        const f32 zoom_step = std::min(1.0f, 6.0f * dt);
+        rig.encounter_zoom_t += (zoom_target - rig.encounter_zoom_t) * zoom_step;
+
+        if (rig.shake_timer > 0.0f) {
+            rig.shake_timer = std::max(0.0f, rig.shake_timer - dt);
+            rig.shake_phase += dt * 48.0f;
+            const f32 amp = rig.shake_intensity * std::clamp(rig.shake_timer * 5.0f, 0.0f, 1.0f);
+            rig.shake_offset = {std::sin(rig.shake_phase) * amp, std::cos(rig.shake_phase * 1.37f) * amp * 0.65f};
+        } else {
+            rig.shake_intensity = 0.0f;
+            rig.shake_offset = {0.0f, 0.0f};
+        }
+    }
+
+    const f32 eff_dist = rig.distance * (1.0f - 0.35f * rig.encounter_zoom_t);
     rig.target = follow_target;
     const f32 horiz = eff_dist * std::cos(rig.pitch_rad);
     const f32 vert = eff_dist * std::sin(rig.pitch_rad);
@@ -247,6 +286,54 @@ CameraFrameResult compute_camera_framing(SimWorld& world, const CameraRig& rig, 
 
 // --- RW-16: Encounter Zones ---
 
+namespace {
+
+[[nodiscard]] bool name_contains_ci(StrView haystack, StrView needle) noexcept {
+    if (needle.empty() || haystack.size() < needle.size()) return false;
+    for (usize i = 0; i + needle.size() <= haystack.size(); ++i) {
+        bool match = true;
+        for (usize j = 0; j < needle.size(); ++j) {
+            const auto a = static_cast<unsigned char>(haystack[i + j]);
+            const auto b = static_cast<unsigned char>(needle[j]);
+            if (std::tolower(a) != std::tolower(b)) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+f32 encounter_equipment_multiplier(const SimWorld& world, const PartyRoster& roster,
+                                   const ItemCatalog* items) noexcept {
+    if (!items) return 1.0f;
+    f32 mult = 1.0f;
+    bool has_holy_mantle = false;
+    bool has_bell_collar = false;
+    for (const entt::entity member : roster.active) {
+        const auto* stats = world.registry().try_get<ActorStats>(member);
+        if (!stats) continue;
+        for (const auto& slot : stats->equipment) {
+            const ItemDef* def = items->find(slot.item_proto_id);
+            if (!def) continue;
+            if (!has_holy_mantle &&
+                (name_contains_ci(def->id, "holy mantle") || name_contains_ci(def->id, "holy_mantle"))) {
+                has_holy_mantle = true;
+                mult *= 0.5f;
+            }
+            if (!has_bell_collar &&
+                (name_contains_ci(def->id, "bell collar") || name_contains_ci(def->id, "bell_collar"))) {
+                has_bell_collar = true;
+                mult *= 2.0f;
+            }
+        }
+    }
+    return mult;
+}
+
 EncounterRollResult step_encounter_danger(SimWorld& world, EncounterZone& zone, engine::core::RngHub& rng,
                                           f32 distance_walked) {
     if (zone.formations.empty() || distance_walked <= 0.0f) return {};
@@ -272,6 +359,10 @@ entt::entity spawn_field_actor(SimWorld& world, StrView prefab_name, Vec3 pos, A
     world.registry().emplace<Transform>(e, Transform{pos});
     world.registry().emplace<engine::sim::PrevTransform>(e, engine::sim::PrevTransform{pos});
     world.registry().emplace<engine::sim::Name>(e, engine::sim::Name{StrId{prefab_name}});
+    if (!locomotion.has_anchor) {
+        locomotion.anchor_pos = pos;
+        locomotion.has_anchor = true;
+    }
     world.registry().emplace<ActorLocomotion>(e, std::move(locomotion));
     if (interactable.has_value()) {
         world.registry().emplace<Interactable>(e, *interactable);
@@ -279,18 +370,39 @@ entt::entity spawn_field_actor(SimWorld& world, StrView prefab_name, Vec3 pos, A
     return e;
 }
 
-void step_actor_locomotion(SimWorld& world, f32 dt) {
+void step_actor_locomotion(SimWorld& world, f32 dt, const AreaDef* walkmesh) {
     auto view = world.registry().view<Transform, ActorLocomotion>();
     for (const entt::entity e : view) {
         auto& tf = view.get<Transform>(e);
         auto& loc = view.get<ActorLocomotion>(e);
         if (loc.mode == LocomotionMode::Idle) continue;
 
+        if (loc.pause_remaining > 0.0f) {
+            loc.pause_remaining = std::max(0.0f, loc.pause_remaining - dt);
+            continue;
+        }
+
         if (loc.mode == LocomotionMode::Wander) {
+            if (!loc.has_anchor) {
+                loc.anchor_pos = tf.position;
+                loc.has_anchor = true;
+            }
             loc.timer += dt;
             loc.yaw_rad += 0.5f * dt;
-            tf.position.x += std::sin(loc.yaw_rad) * loc.speed * dt;
-            tf.position.z += std::cos(loc.yaw_rad) * loc.speed * dt;
+            const Vec3 next{tf.position.x + std::sin(loc.yaw_rad) * loc.speed * dt, tf.position.y,
+                            tf.position.z + std::cos(loc.yaw_rad) * loc.speed * dt};
+            const f32 dx = next.x - loc.anchor_pos.x;
+            const f32 dz = next.z - loc.anchor_pos.z;
+            const bool within_radius = (dx * dx + dz * dz) <= (loc.wander_radius * loc.wander_radius);
+            const bool cell_ok = walkmesh == nullptr ||
+                                 (next.x >= 0.0f && next.z >= 0.0f &&
+                                  is_cell_walkable(*walkmesh, static_cast<u32>(next.x), static_cast<u32>(next.z)));
+            if (within_radius && cell_ok) {
+                tf.position = next;
+                loc.facing_override = false;
+            } else {
+                loc.yaw_rad += std::numbers::pi_v<f32> * 0.75f;
+            }
             continue;
         }
 
@@ -303,10 +415,15 @@ void step_actor_locomotion(SimWorld& world, f32 dt) {
         if (dist <= step || dist < 1e-4f) {
             tf.position = target;
             loc.current_waypoint = (loc.current_waypoint + 1u) % loc.waypoints.size();
-            if (loc.current_waypoint == 0 && loc.mode == LocomotionMode::Walk) loc.mode = LocomotionMode::Idle;
+            if (loc.current_waypoint == 0 && loc.mode == LocomotionMode::Walk) {
+                loc.mode = LocomotionMode::Idle;
+            } else if (loc.pause_seconds > 0.0f) {
+                loc.pause_remaining = loc.pause_seconds;
+            }
         } else {
             tf.position += (delta / dist) * step;
             loc.yaw_rad = std::atan2(delta.x, delta.z);
+            loc.facing_override = false;
         }
     }
 }

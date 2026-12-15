@@ -224,6 +224,7 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
     PipelineDesc pd{};
     pd.shader_id = core::StrId{desc.debug_name.empty() ? "graphics" : desc.debug_name};
     pd.shader_hash = foundation::base::fnv1a64(desc.vertex_spirv);
+    fnv_mix_u64(pd.shader_hash, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
     pd.debug_name = desc.debug_name;
     return create_pipeline(pd);
 }

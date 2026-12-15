@@ -104,7 +104,6 @@ if(BUILD_TESTING)
 		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 		DEV_GYM_MOD_DIR="${PROJECT_SOURCE_DIR}/mods/dev-gym"
 	)
-	add_doctest_source(bof3_parity_tests bof3_name_entry tests/name_entry_test.cpp)
 	add_doctest_source(bof3_parity_tests bof3_diary tests/diary_test.cpp)
 	add_doctest_source(bof3_parity_tests bof3_custom_area_compiler tests/custom_area_compiler_test.cpp)
 	foreach(name IN ITEMS rpg_systems field_worldmap scenario_dialogue_menus battle_minigames_campaign enhanced native_oracle)

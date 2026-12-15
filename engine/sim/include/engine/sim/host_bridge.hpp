@@ -45,6 +45,14 @@ struct InputSnapshot {
     f32 move_y = 0.0f;
 };
 
+// Blend mode for 2D quads and triangles (maps PS1 ABR modes to native GPU blend pipelines).
+enum class BlendMode : u8 {
+    Alpha = 0,
+    Additive = 1,
+    Subtractive = 2,
+    QuarterAdditive = 3,
+};
+
 // Axis-aligned 2D colored quad in normalized [0, 1] screen coordinates (top-left origin).
 struct RenderQuad2D {
     f32 x = 0.0f;
@@ -54,6 +62,7 @@ struct RenderQuad2D {
     Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
     f32 depth = 0.0f;
     u32 layer = 0u;
+    BlendMode blend = BlendMode::Alpha;
 };
 
 struct RenderTriangle {
@@ -62,6 +71,7 @@ struct RenderTriangle {
     u32 layer;
     u32 texture = 0;
     Vec2 uv_a{}, uv_b{}, uv_c{};
+    BlendMode blend = BlendMode::Alpha;
 };
 
 struct RenderLabel {

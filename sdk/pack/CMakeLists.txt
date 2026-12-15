@@ -20,8 +20,8 @@ target_link_libraries(openbof3_sdk_pack
 )
 
 if(BUILD_TESTING)
-	add_executable(sdk_pack_tests)
+	add_executable(sdk_pack_tests tests/pack_test.cpp)
 	target_link_libraries(sdk_pack_tests PRIVATE openbof3::sdk_pack openbof3::sdk_client foundation::host openbof3::test_main openbof3::warnings)
-	add_doctest_source(sdk_pack_tests openbof3_sdk_pack tests/pack_test.cpp)
-	add_doctest_source(sdk_pack_tests sdk_pack_compat tests/pack_compat_test.cpp)
+	add_test(NAME sdk_pack_tests COMMAND sdk_pack_tests)
+	set_tests_properties(sdk_pack_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

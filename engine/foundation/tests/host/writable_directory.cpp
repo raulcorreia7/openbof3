@@ -1,10 +1,11 @@
 #include <foundation/host/directory_mount.hpp>
+#include <foundation/host/files.hpp>
 #include <foundation/host/writable_directory.hpp>
 
-#include <doctest/doctest.h>
-
 #include <csignal>
+#include <doctest/doctest.h>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -14,7 +15,9 @@ namespace fs = std::filesystem;
 using namespace foundation;
 using io::vfs_error;
 
-std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }
+std::span<const std::byte> bytes(std::string_view text) {
+    return std::as_bytes(std::span(text));
+}
 
 std::string disk(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -29,7 +32,8 @@ std::string read_all(const io::vfs& table, std::string_view path) {
     return count && *count == out.size() ? out : "<short>";
 }
 
-bool lists(const std::expected<std::vector<io::dir_entry>, vfs_error>& actual, const std::vector<io::dir_entry>& wanted) {
+bool lists(const std::expected<std::vector<io::dir_entry>, vfs_error>& actual,
+           const std::vector<io::dir_entry>& wanted) {
     return actual.has_value() && *actual == wanted;
 }
 
@@ -122,7 +126,7 @@ void test_links_are_refused(const fs::path& root) {
     CHECK((disk(root / "outside/secret") == "secret" && disk(root / "store/link") == "mine"));
     CHECK(!fs::is_symlink(root / "store/link"));
 }
-}
+} // namespace
 
 // A regular file over a lower directory hides it in host mounts exactly as in memory mounts.
 void test_file_hides_lower(const fs::path& root) {
@@ -152,5 +156,22 @@ TEST_CASE("foundation_host_writable_directory") {
     test_failures_keep_old_file(root / "failures");
     test_links_are_refused(root / "links");
     test_file_hides_lower(root / "hides");
+    fs::remove_all(root);
+}
+
+TEST_CASE("foundation_host_files") {
+    using namespace foundation::host;
+    const auto root = fs::temp_directory_path() / ("host-files-" + std::to_string(::getpid()));
+    fs::remove_all(root);
+    REQUIRE(fs::create_directory(root));
+    auto path = root / "slots" / "manual";
+    replace_file(path, "old");
+    replace_file(path, "new data");
+    CHECK(read_file(path, 8) == "new data");
+    CHECK_THROWS_AS(read_file(path, 7), std::runtime_error);
+    fs::create_symlink(path, root / "link");
+    CHECK_THROWS_AS(read_file(root / "link", 8), std::runtime_error);
+    CHECK_THROWS_AS(replace_file(root / "slots", "invalid"), std::runtime_error);
+    CHECK(read_file(path, 8) == "new data");
     fs::remove_all(root);
 }

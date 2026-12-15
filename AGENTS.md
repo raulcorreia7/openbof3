@@ -25,6 +25,7 @@ engine/foundation -> engine/core -> engine/sim -> engine/rhi, engine/slang, engi
 Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 / `SDL_GPU`, Google Highway (runtime dispatch; never pass `-march`, `-mtune`, or `-mavx*`).
 
 - **No mutable globals:** Zero mutable process-global state in `games/bof3/src/` or `engine/`.
+- **Comments & docstrings (C++23/Luau/Python):** Explain WHAT a system, symbol, or invariant does in domain terms (and WHY where non-obvious). Never narrate HOW the code works line-by-line.
 - **Math & strings:** Use native floating-point/SI math and UTF-8 strings (`engine/core/strings.hpp`).
 - **ABI versioning:** Never use `V1`/`V2` suffixes on ABI structs; version with `abi_version` and `struct_size` (enforced by `rules/ast-grep/no-version-suffix-api.yml`).
 - **Containers & types:** Use `ankerl::unordered_dense` on hot paths; never use `std::any` or node-based `std::unordered_map` on hot paths (enforced by `rules/ast-grep/`).
@@ -38,9 +39,9 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 / `SDL_GPU`, Google Highway (run
 
 - **Factorio 2-stage loading:** `data.luau` -> `data-updates.luau` -> `data-final-fixes.luau` -> prototype freeze -> `control.luau`.
 - **TypeScript-grade strict Luau (enforced by `tools/check_luau.py` in `make lint` & `stylua` in `make format`):**
-  - `--!strict` MUST appear on line 1 of every `.luau` file (`sdk/luau/openbof3.d.luau`, `games/bof3/packs/*`, `mods/*`, tests).
+  - `--!strict` MUST appear on line 1 of every `.luau` file (`sdk/luau/openbof3.d.luau`, `games/bof3/packs/*`, `mods/*`, tests); repo-wide strict defaults live in `.luaurc`, `selene.toml` (`openbof3.yml`), and `stylua.toml`.
   - Use explicit named `type` / `export type` aliases everywhere: ZERO anonymous inline `{ ... }` table types in function signatures or variable annotations, ZERO untyped function parameters or returns, and ZERO `any` escapes.
-  - Keep `sdk/luau/openbof3.d.luau`, `engine/sim/src/luau_dts_emitter.cpp`, `mods/dev-gym/`, and `games/bof3/packs/astral/` strictly in sync and passing `luau-lsp analyze --platform=standard --defs=sdk/luau/openbof3.d.luau`, `luau-analyze --mode=strict`, and `stylua --check`.
+  - Keep `sdk/luau/openbof3.d.luau`, `engine/sim/src/luau_dts_emitter.cpp`, `mods/dev-gym/`, and `games/bof3/packs/astral/` strictly in sync and passing `luau-lsp analyze --platform=standard --defs=sdk/luau/openbof3.d.luau`, `luau-analyze --mode=strict`, `selene`, and `stylua --check`.
 - **Zero synthetic placeholders:** Render and play real retail disc assets (via `BOF3_DISC`) or mod-provided cooked assets only.
 
 ## Honest Dual-Track Closure (`decision-007`)
@@ -62,6 +63,7 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 / `SDL_GPU`, Google Highway (run
   BOF3_DISC="/home/rcorreia/projects/bof3/decomp/inputs/external/Breath of Fire III (USA).cue"
   ```
 - **Headless env isolation:** `Makefile` sets `SDL_AUDIO_DRIVER=dummy`, `SDL_AUDIODRIVER=dummy`, and `SDL_VIDEODRIVER=dummy` (overridden to `SDL_VIDEODRIVER=offscreen` by the `linux-sdl-gpu` CTest preset), clears `DISPLAY`/`WAYLAND_DISPLAY`, and points `PULSE_SERVER`/`PIPEWIRE_REMOTE` to `/dev/null`.
+- **Lean high-value tests (no test sprawl):** Consolidate unit, parity, and interactive E2E tests into lean, fast, behavioral/invariant suites rather than adding fragmented single-function or mock-heavy test files/targets. Keep 100% real coverage of C ABI/hot-reload, layer hygiene, determinism, zero-drift decomp oracle parity, ASan/UBSan, and real-disc interactive GPU playthroughs.
 
 ## Mandatory Verification Gate
 

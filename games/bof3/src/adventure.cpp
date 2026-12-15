@@ -129,10 +129,25 @@ void apply_story_party_change(Session& game, u32 change) {
     }
     game.world.dispatcher().trigger(PartyChangedEvent{game.roster.active.size(), game.roster.reserve.size()});
 }
+void render_screen_effects(const Session& game, RenderFrameOutput& frame) {
+    const auto* fx = game.world.registry().ctx().find<ScreenEffectState>();
+    if (!fx || !fx->active()) return;
+    if (fx->tint_rgba.a > 0.001f) {
+        frame.quads.push_back({0.0f, 0.0f, 1.0f, 1.0f, fx->tint_rgba, 0.0f, 88u, fx->blend});
+    }
+    if (fx->flash_alpha > 0.001f) {
+        Vec4 col = fx->flash_color;
+        col.a = std::clamp(fx->flash_alpha, 0.0f, 1.0f);
+        frame.quads.push_back({0.0f, 0.0f, 1.0f, 1.0f, col, 0.0f, 88u, fx->blend});
+    }
+    frame.counters.emplace_back("screen_effect", 1u);
+}
+
 } // namespace
 
 Adventure::Adventure(HostBridge& bridge) : host(bridge), content(game_content(bridge)), gym(training_ground(content)) {
     register_field_pipelines(game.world);
+    game.world.registry().ctx().emplace<ScreenEffectState>();
     if (content.catalog.count("master") == 0) game.masters.register_defaults();
     mods.host().prototypes() = content.catalog;
     game.stores = content.stores;
@@ -184,7 +199,8 @@ Adventure::~Adventure() {
 }
 
 void Adventure::sync_scenario_bindings() {
-    scenario.bind_session(&game.flags, &game.progress, &game.fade, &game.area, &mods.host());
+    auto* fx = game.world.registry().ctx().find<ScreenEffectState>();
+    scenario.bind_session(&game.flags, &game.progress, &game.fade, &game.area, &mods.host(), fx, &game.world);
     scenario.set_text_speed(text_speed_);
 }
 
@@ -404,6 +420,7 @@ void Adventure::new_game(bool training) {
     }
     history.clear();
     game.reset_campaign();
+    if (auto* fx = game.world.registry().ctx().find<ScreenEffectState>()) fx->clear();
     scenario = {};
     sync_scenario_bindings();
     scripted_battle = false;
@@ -806,7 +823,8 @@ void Adventure::encounter(bool boss) {
         return;
     }
     const auto* foe = page == Page::Enemy ? opponents[opponent].unit : nullptr;
-    combat.start(game, game.clock.total_ticks, boss, foe);
+    field.camera.encounter_zoom = true;
+    combat.start(game, field.rng.encounter().next_u64(), boss, foe);
     page = Page::Battle;
     game.world.dispatcher().trigger(BattleStartedEvent{boss, false, game.roster.active.size()});
 }
@@ -934,6 +952,11 @@ void Adventure::field_step(u32 keys, f32 dt) {
     if (game.clock.total_ticks % 10 == 0) (void)history.push_frame(game.clock.total_ticks, snapshot());
     const auto event = step_field(field, game.world, game.area, game.roster, game.inventory, host.input,
                                   dt * travel_speed, &game.items, game.story, &game.dispatch);
+    for (const auto& trig : field.pending_audio) host.frame.audio_triggers.push_back(trig);
+    field.pending_audio.clear();
+    if (const auto rumble = std::exchange(field.pending_rumble, std::nullopt)) {
+        emit_rumble(rumble->low_frequency, rumble->high_frequency, rumble->duration_ms);
+    }
     switch (event) {
     case FieldEvent::Scenario:
         scenario.set_hero_name(hero_name(game));
@@ -1121,6 +1144,7 @@ void Adventure::update(u32 keys, f32 dt) {
         break;
     case Page::Battle:
         if (combat.update(game, keys, dt)) {
+            field.camera.encounter_zoom = false;
             const bool was_scripted = scripted_battle;
             const bool allow_defeat = scripted_battle && scenario.defeat_continues();
             page = (combat.defeated() && !allow_defeat) ? Page::Title : Page::Field;
@@ -1137,11 +1161,27 @@ void Adventure::update(u32 keys, f32 dt) {
         }
         break;
     case Page::WorldMap:
+        if (keys & (HostInputAction | HostInputAuxWest)) {
+            if (!game.area.area_id.empty()) {
+                game.dispatch.push_return_point(game.area.area_id, game.area.player_pos);
+            }
+            open(Activity::Camp);
+            back = Page::WorldMap;
+            break;
+        }
         browse(destination, content.areas.size() + 1 + mod_areas_.size(), keys);
         destination = world_map_step(content, destination, keys, destination_region, destination_spot);
         if (keys & HostInputConfirm) {
             if (destination_spot) {
                 open(Activity::Fishing, static_cast<u32>(destination_spot - 1));
+                break;
+            }
+            if (world_map_is_fairy_village(destination, destination_region)) {
+                if (!game.area.area_id.empty()) {
+                    game.dispatch.push_return_point(game.area.area_id, game.area.player_pos);
+                }
+                open(Activity::FairyVillage);
+                back = Page::WorldMap;
                 break;
             }
             if (is_whelp(game) && destination != 2 && destination != 4 && destination != 24 && destination != 31) {
@@ -1150,7 +1190,7 @@ void Adventure::update(u32 keys, f32 dt) {
             }
             travel(destination);
         }
-        if (keys & HostInputCancel) page = back;
+        if (keys & HostInputCancel) page = (back == Page::WorldMap ? Page::Menu : back);
         break;
     case Page::Media: {
         const auto count = host.media_names.size();
@@ -1160,18 +1200,18 @@ void Adventure::update(u32 keys, f32 dt) {
         if (keys & HostInputNext) media_index = (media_index + 100) % count;
         if (keys & HostInputPrevious) media_index = (media_index + count - 100 % count) % count;
         if (keys & HostInputConfirm) host.frame.media_selection = static_cast<u32>(media_index + 1);
-        if (keys & HostInputCancel) page = back;
+        if (keys & HostInputCancel) page = (back == Page::WorldMap ? Page::Menu : back);
         break;
     }
     case Page::Enemy:
         browse(opponent, opponents.size(), keys);
         if (keys & HostInputConfirm) encounter(false);
-        if (keys & HostInputCancel) page = back;
+        if (keys & HostInputCancel) page = (back == Page::WorldMap ? Page::Menu : back);
         break;
     case Page::Boss:
         browse(combat.boss_index, combat.bosses.bosses.size(), keys);
         if (keys & HostInputConfirm) encounter(true);
-        if (keys & HostInputCancel) page = back;
+        if (keys & HostInputCancel) page = (back == Page::WorldMap ? Page::Menu : back);
         break;
     case Page::Mods:
         if (!mods.input(keys)) page = back;
@@ -1197,6 +1237,7 @@ void Adventure::on_render_extract(const RenderExtractEvent& ev) {
     f.labels.clear();
     f.images.clear();
     render(static_cast<f32>(ev.alpha));
+    render_screen_effects(game, f);
 }
 
 void Adventure::tick(f32 dt) {
@@ -1219,6 +1260,7 @@ void Adventure::tick(f32 dt) {
     if (!host.last_rebind_status.empty()) notice(std::move(host.last_rebind_status));
     game.clock.step(dt);
     game.fade.step(dt);
+    if (auto* fx = game.world.registry().ctx().find<ScreenEffectState>()) fx->step(dt);
     if (title_fade_alpha_ > 0.0f) title_fade_alpha_ = std::max(0.0f, title_fade_alpha_ - 2.5f * dt);
     if (game.scene_lock_ticks > 0u) --game.scene_lock_ticks;
     message_time -= dt;
@@ -1251,5 +1293,6 @@ void Adventure::tick(f32 dt) {
     sound.tick(host, game, combat, page, keys);
     game.world.tick(dt);
     render(1.0f);
+    render_screen_effects(game, f);
 }
 } // namespace bof3

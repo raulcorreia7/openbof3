@@ -238,7 +238,22 @@ void Combat::add_encounter(const FieldMap& grid, u64 seed) {
         }
         return;
     }
-    const auto& group = formations[seed % formations.size()];
+    auto chosen = static_cast<usize>(seed % formations.size());
+    if (!grid.formations.empty() && grid.formation_weights.size() == formations.size()) {
+        u64 total_weight = 0u;
+        for (const u32 weight : grid.formation_weights) total_weight += weight;
+        if (total_weight > 0u) {
+            u64 roll = seed % total_weight;
+            for (usize i = 0; i < grid.formation_weights.size(); ++i) {
+                if (roll < grid.formation_weights[i]) {
+                    chosen = i;
+                    break;
+                }
+                roll -= grid.formation_weights[i];
+            }
+        }
+    }
+    const auto& group = formations[chosen];
     for (u32 slot : group) {
         if (slot < grid.units.size()) add_opponent(grid.units[slot]);
     }

@@ -107,32 +107,50 @@ if(TARGET foundation::io)
 endif()
 
 if(BUILD_TESTING)
-	option(OPENBOF3_CONTENT_RUST_ORACLE "Enable external Rust oracle comparison tests (oracle.cpp / player.cpp)" OFF)
+	add_executable(sdk_content_tests
+		tests/retail/abilities.cpp
+		tests/retail/actors.cpp
+		tests/retail/animation.cpp
+		tests/retail/area.cpp
+		tests/retail/cells.cpp
+		tests/retail/cues.cpp
+		tests/retail/emi.cpp
+		tests/retail/encounters.cpp
+		tests/retail/messages.cpp
+		tests/retail/module.cpp
+		tests/retail/packed_sprite.cpp
+		tests/retail/records.cpp
+		tests/retail/registry.cpp
+		tests/retail/reserve.cpp
+		tests/retail/resources.cpp
+		tests/retail/script.cpp
+		tests/retail/sep.cpp
+		tests/retail/sprite.cpp
+		tests/retail/str.cpp
+		tests/retail/texture.cpp
+		tests/retail/vab.cpp
+		tests/retail/xa.cpp
+		tests/localization/font.cpp
+		tests/localization/text.cpp
+	)
+	target_include_directories(sdk_content_tests PRIVATE tests)
+	target_link_libraries(sdk_content_tests PRIVATE content::retail content::localization openbof3::test_main)
 
 	if(TARGET content::data)
-		add_executable(sdk_content_data_tests)
-		target_link_libraries(sdk_content_data_tests PRIVATE content::data openbof3::test_main)
-		add_doctest_source(sdk_content_data_tests sdk_content_addon tests/addon_test.cpp)
-		add_doctest_source(sdk_content_data_tests sdk_content_campaign tests/campaign_test.cpp)
+		target_sources(sdk_content_tests PRIVATE tests/addon_test.cpp tests/campaign_test.cpp)
+		target_link_libraries(sdk_content_tests PRIVATE content::data)
+		add_test(NAME sdk_content_data COMMAND sdk_content_tests --test-case=sdk_content_addon,sdk_content_campaign)
+		set_tests_properties(sdk_content_data PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 	endif()
 
-	add_executable(sdk_content_retail_tests)
-	target_include_directories(sdk_content_retail_tests PRIVATE tests)
-	target_link_libraries(sdk_content_retail_tests PRIVATE content::retail content::localization openbof3::test_main)
-	foreach(name IN ITEMS
-		abilities actors animation area cells cues emi encounters messages module packed_sprite
-		records registry reserve resources script sep sprite str texture vab xa
-	)
-		add_doctest_source(sdk_content_retail_tests sdk_content_${name} tests/retail/${name}.cpp)
-	endforeach()
 	if(TARGET content::mounted)
-		target_link_libraries(sdk_content_retail_tests PRIVATE content::mounted)
-		add_doctest_source(sdk_content_retail_tests sdk_content_mounted tests/retail/mounted.cpp)
+		target_sources(sdk_content_tests PRIVATE tests/retail/mounted.cpp)
+		target_link_libraries(sdk_content_tests PRIVATE content::mounted)
 	endif()
 
-	add_executable(sdk_content_localization_tests)
-	target_include_directories(sdk_content_localization_tests PRIVATE tests)
-	target_link_libraries(sdk_content_localization_tests PRIVATE content::localization openbof3::test_main)
-	add_doctest_source(sdk_content_localization_tests sdk_content_localization_font tests/localization/font.cpp)
-	add_doctest_source(sdk_content_localization_tests sdk_content_localization_text tests/localization/text.cpp)
+	add_test(NAME sdk_content_retail COMMAND sdk_content_tests --test-case=sdk_content_retail_*)
+	set_tests_properties(sdk_content_retail PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+
+	add_test(NAME sdk_content_localization COMMAND sdk_content_tests --test-case=sdk_content_localization_*)
+	set_tests_properties(sdk_content_localization PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

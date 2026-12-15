@@ -10,7 +10,7 @@
 namespace bof3::legacy {
 
 // GAME + 0xbc08 indexes the area movement program directory with actor byte 16.
-// Only lower self-contained paths. A branch, event or wait requires the scenario interpreter.
+// Lowers self-contained patrol, pacing, and one-shot routes; scripts with branches or scene calls stay deferred.
 inline void decode_route(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan header, ByteSpan executable) {
     using foundation::base::load_le;
     const auto family = std::to_integer<u32>(row[0]) >> 4u;
@@ -34,19 +34,72 @@ inline void decode_route(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan
 
     Vec2 p = npc.position;
     std::vector<Vec2> path;
-    for (const byte instruction : module.subspan(program)) {
-        const auto op = std::to_integer<u32>(instruction);
-        // GAME + 0x13b3c rewinds the program counter. + 0x14c38 holds the last pose.
-        if (op == 0x0b || op == 0xff) {
-            if (path.empty() || (op == 0x0b && p != npc.position)) return;
-            npc.waypoints = std::move(path);
-            npc.route_loops = op == 0x0b;
-            npc.speed = static_cast<f32>(speed) * (30.0f / 32.0f);
+    u32 pause_ticks = 0;
+    u32 pause_stops = 0;
+    bool in_pause_run = false;
+    bool saw_turn_or_wait = false;
+
+    const auto commit = [&](bool loops) {
+        if (path.empty() || (loops && p != npc.position)) return;
+        npc.waypoints = std::move(path);
+        npc.route_loops = loops;
+        npc.speed = static_cast<f32>(speed) * (30.0f / 32.0f);
+        if (saw_turn_or_wait) {
+            npc.paces = true;
+            npc.pause_seconds =
+                pause_stops > 0u ? static_cast<f32>(pause_ticks) / (30.0f * static_cast<f32>(pause_stops)) : 0.25f;
+        }
+    };
+
+    const auto stream = module.subspan(program);
+    for (usize pc = 0; pc < stream.size();) {
+        const auto op = std::to_integer<u32>(stream[pc]);
+        // GAME + 0x13b3c rewinds the program counter (0x0b); 0xff/0xe5 hold the terminal pose.
+        if (op == 0x0bu || op == 0xffu || op == 0xe5u) {
+            commit(op == 0x0bu);
             return;
         }
-        if (op < 0x10 || op >= 0x50) return;
+        // Label marker (0x0a) carries one metadata byte with no movement side effect.
+        if (op == 0x0au) {
+            if (pc + 1u >= stream.size()) return;
+            pc += 2u;
+            continue;
+        }
+        // Route wait opcodes (0x50..0x5f) store arrival pause ticks in the low nibble.
+        if (op >= 0x50u && op <= 0x5fu) {
+            const u32 ticks = op & 0xfu;
+            if (ticks > 0u) {
+                if (!in_pause_run) {
+                    ++pause_stops;
+                    in_pause_run = true;
+                }
+                pause_ticks += ticks;
+                saw_turn_or_wait = true;
+            }
+            ++pc;
+            continue;
+        }
+        // Single-byte facing selectors (0x60..0x66) and turn-to-party (0xce) rotate without stepping.
+        if ((op >= 0x60u && op <= 0x66u) || op == 0xceu) {
+            saw_turn_or_wait = true;
+            ++pc;
+            continue;
+        }
+        // Explicit facing turn (0xc8) consumes facing and direction operands.
+        if (op == 0xc8u) {
+            if (pc + 2u >= stream.size()) return;
+            saw_turn_or_wait = true;
+            pc += 3u;
+            continue;
+        }
+        if (op < 0x10u || op >= 0x50u) return;
         const u32 steps = op & 7u;
-        if (!steps) continue;
+        ++pc;
+        if (!steps) {
+            saw_turn_or_wait = true;
+            continue;
+        }
+        in_pause_run = false;
         const auto direction = (op - 0x10u) >> 3u;
         const auto* delta = executable.data() + directions + 8 * direction;
         const i32 ticks = (direction == 2 || direction == 6) ? 32 : 16;

@@ -249,6 +249,20 @@ namespace detail {
 struct MapQuad {
     std::array<Vec3, 4> vertices{};
     u32 texture = 0;
+    u16 gate = 0x4001u;
+    bool semi_transparent = false;
+    u8 abr = 0u;
+};
+
+struct CellPatch {
+    u8 x = 0;
+    u8 y = 0;
+    u16 gate = 0x4001u;
+    u16 grid = 0u;
+    u8 code = 0u;
+    CellFlags flags = CellFlags::None;
+    std::array<f32, 4> corners{};
+    bool has_corners = false;
 };
 
 enum class TileAnimGate : u8 {
