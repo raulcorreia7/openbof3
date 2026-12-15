@@ -47,6 +47,7 @@ struct Device::Impl {
     core::PoolArena<PipelineRecord> pipelines;
     core::PoolArena<SamplerRecord> samplers;
     core::PoolArena<CommandListRecord> cmd_lists;
+    bool ray_queries_supported = false;
 
     std::vector<u64> bindless_table;
     std::unordered_map<u64, std::vector<byte>> pso_cache;
@@ -58,6 +59,14 @@ Device::~Device() = default;
 
 RhiBackendKind Device::backend() noexcept {
     return RhiBackendKind::Null;
+}
+
+bool Device::supports_ray_queries() const noexcept {
+    return impl_->ray_queries_supported;
+}
+
+void Device::set_ray_query_support(bool supported) noexcept {
+    impl_->ray_queries_supported = supported;
 }
 
 BufferHandle Device::create_buffer(const BufferDesc& desc) {

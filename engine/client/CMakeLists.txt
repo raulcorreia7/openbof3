@@ -12,6 +12,7 @@ add_library(engine_client STATIC
 	src/audio_simd.cpp
 	src/ui.cpp
 	src/crash_share.cpp
+	src/advanced_render.cpp
 )
 add_library(engine::client ALIAS engine_client)
 add_library(openbof3::engine_client ALIAS engine_client)
@@ -26,6 +27,7 @@ target_sources(engine_client PUBLIC
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
 		include/engine/client/crash_share.hpp
+		include/engine/client/advanced_render.hpp
 )
 target_link_libraries(engine_client
 	PUBLIC
@@ -81,4 +83,8 @@ if(BUILD_TESTING)
 	add_executable(engine_client_menu_edit_test tests/menu_edit_test.cpp)
 	target_link_libraries(engine_client_menu_edit_test PRIVATE engine::client openbof3::test_main openbof3::warnings)
 	add_test(NAME engine_client_menu_edit COMMAND engine_client_menu_edit_test)
+
+	add_executable(engine_client_advanced_render_test tests/advanced_render_test.cpp)
+	target_link_libraries(engine_client_advanced_render_test PRIVATE engine::client openbof3::test_main openbof3::warnings)
+	add_test(NAME engine_client_advanced_render COMMAND engine_client_advanced_render_test)
 endif()

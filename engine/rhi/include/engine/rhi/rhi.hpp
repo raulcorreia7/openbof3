@@ -114,6 +114,8 @@ public:
     Device& operator=(const Device&) = delete;
 
     [[nodiscard]] static RhiBackendKind backend() noexcept;
+    [[nodiscard]] bool supports_ray_queries() const noexcept;
+    void set_ray_query_support(bool supported) noexcept;
 
     [[nodiscard]] BufferHandle create_buffer(const BufferDesc& desc);
     void destroy_buffer(BufferHandle h);
