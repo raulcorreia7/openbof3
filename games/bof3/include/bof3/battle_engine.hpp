@@ -205,8 +205,11 @@ struct BattleSession {
     std::vector<BattleUnit> combatants;
     engine::core::RngHub rng;
     u32 round_number = 0;
+    u32 escape_attempts = 0;
     bool active = false;
     bool escaped = false;
+    bool scripted = false;
+    bool guaranteed_escape = false;
     f64 damage_multiplier = 1.0;
 
     void start(u64 seed, std::vector<BattleUnit> initial_combatants);

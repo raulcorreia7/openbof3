@@ -282,6 +282,8 @@ void Combat::start(Session& game, u64 seed, bool boss, const Enemy* opponent, co
         units.push_back(std::move(unit));
     }
     battle_.start(seed, std::move(units));
+    battle_.scripted = (scripted != nullptr) || boss;
+    battle_.guaranteed_escape = training_ || game.area.area_id == "dev_gym";
     log_ = "Choose a command";
     if (scripted) {
         usize index = 0;
@@ -365,7 +367,8 @@ void Combat::advance(Session& game) {
             turn_ = 0;
         }
         BattleUnit& unit = battle_.combatants[turns_[turn_].combatant_id - 1];
-        if (unit.statuses.has("status.sleep"_id)) {
+        if (unit.statuses.has("status.sleep"_id) || unit.statuses.has("status.paralyzed"_id) ||
+            unit.statuses.has("status.petrified"_id)) {
             ++turn_;
             continue;
         }
@@ -1029,9 +1032,12 @@ bool Combat::player_turn(Session& game, BattleUnit& actor) {
         cmd.kind = BattleCommandKind::Defend;
         log_ = actor.display() + " is defending";
         break;
-    case Action::Escape:
+    case Action::Escape: {
         cmd.kind = BattleCommandKind::Escape;
-        break;
+        const auto result = battle_.execute_command(cmd);
+        if (!result.escaped) log_ = battle_.scripted ? "Cannot escape!" : "Couldn't escape!";
+        return result.executed;
+    }
     }
     return battle_.execute_command(cmd).executed;
 }

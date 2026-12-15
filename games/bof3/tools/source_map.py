@@ -254,8 +254,10 @@ record_ports(
     DAMAGE_TEST,
     {
         "Battle_RollBaseDamage": "Physical damage roll",
-        "Battle_CalcPartyDefense": "Party defense term",
+        "Battle_CalcPartyDefense": "Party defense term, verified against native decomp",
         "Battle_ScaleDamage": "Physical scaling",
+        "Battle_FlagPreemptiveTurns": "EX turn eligibility (agility >= 2 * avg_opp && agility >= max_opp)",
+        "Battle_SetPoisonDamage": "Poison turn-end HP loss rounding (hp + 5) / 10, verified against native decomp",
     },
 )
 record_ports(
@@ -265,6 +267,7 @@ record_ports(
     {
         "Battle_RollActionDamage": "Spell damage roll",
         "Battle_RollHPDamage": "HP-relative effect divisors",
+        "Battle_RunEscapeCommand": "Scripted escape block, agility-diff escape table, and attempt-3 guarantee",
     },
 )
 record_ports(

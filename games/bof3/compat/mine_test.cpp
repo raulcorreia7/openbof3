@@ -64,11 +64,13 @@ bool compare_area(unsigned area) {
 bool check_shop_prices();
 bool check_woods_triggers();
 bool check_height_and_ladders();
+bool check_battle_formulas();
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "shop") return check_shop_prices() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "woods") return check_woods_triggers() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "height") return check_height_and_ladders() ? 0 : 1;
+    if (argc == 2 && std::string_view{argv[1]} == "battle") return check_battle_formulas() ? 0 : 1;
     if (!check_cells()) {
         std::fputs("Area cell class mismatch\n", stderr);
         return 1;

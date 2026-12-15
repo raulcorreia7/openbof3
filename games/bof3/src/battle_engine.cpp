@@ -1,4 +1,5 @@
 #include <bof3/battle_engine.hpp>
+#include <bof3/compat/battle.hpp>
 
 #include <algorithm>
 #include <array>
@@ -19,14 +20,12 @@ namespace {
 // Matched Battle_RollBaseDamage, Battle_CalcPartyDefense and Battle_ScaleDamage
 // (battle/03/battle_damage.c). Keep the eight fractional bits through resistance.
 i64 party_defense(const BattleSession& battle, const BattleUnit& target) {
-    i64 total = 0;
-    i64 count = 0;
+    std::vector<i64> defs;
+    defs.reserve(battle.combatants.size());
     for (const auto& member : battle.combatants) {
-        if (!member.is_party) continue;
-        total += member.def;
-        ++count;
+        if (member.is_party) defs.push_back(member.def);
     }
-    return (total / count + target.def) / 2;
+    return compat::calc_party_defense(defs, target.def);
 }
 
 i64 physical_roll(BattleSession& battle, const BattleUnit& actor, const BattleUnit& target, i64 power, f64 multiplier,
@@ -128,7 +127,7 @@ void StatusEffectSet::tick_turn_end(i64& hp, i64) {
     for (StatusInstance& s : active) {
         if (s.status_id == "status.poison"_id && hp > 1) {
             // Battle_SetPoisonDamage: round current HP / 10, without overflowing hp + 5.
-            hp -= hp / 10 + (hp % 10 >= 5);
+            hp -= compat::poison_damage(hp);
         }
         if (s.remaining_turns > 0u) --s.remaining_turns;
     }
@@ -283,8 +282,11 @@ void BattleSession::start(u64 seed, std::vector<BattleUnit> initial_combatants) 
     rng.reseed(seed);
     combatants = std::move(initial_combatants);
     round_number = 0u;
+    escape_attempts = 0u;
     active = !combatants.empty();
     escaped = false;
+    scripted = false;
+    guaranteed_escape = false;
 }
 
 BattleUnit* BattleSession::find_combatant(u32 id) noexcept {
@@ -298,25 +300,46 @@ const BattleUnit* BattleSession::find_combatant(u32 id) const noexcept {
 }
 
 std::vector<TurnOrderEntry> BattleSession::compute_turn_order() const {
-    std::vector<TurnOrderEntry> order;
-    i32 max_enemy_agl = 1;
-    i32 max_party_agl = 1;
+    // Battle_FlagPreemptiveTurns (0x801db058) + Battle_IsBattlerAble (0x801db2f8):
+    // able combatants compute opponent average & max agility; EX Turn fires when
+    // agility >= 2 * avg_opponent_agility AND agility >= max_opponent_agility.
+    const auto able = [](const BattleUnit& unit) {
+        return unit.alive() && !unit.statuses.has("status.sleep"_id) && !unit.statuses.has("status.paralyzed"_id) &&
+               !unit.statuses.has("status.petrified"_id);
+    };
+    const auto eff_speed = [](const BattleUnit& unit) {
+        const i64 speed = static_cast<i64>(unit.agl) + (unit.statuses.has("status.speed_up"_id) ? unit.agl / 2 : 0);
+        return static_cast<i32>(std::clamp<i64>(speed, 0, std::numeric_limits<i32>::max()));
+    };
+    i64 party_sum = 0, enemy_sum = 0;
+    i32 party_count = 0, enemy_count = 0;
+    i32 max_party_agl = 0, max_enemy_agl = 0;
     for (const BattleUnit& c : combatants) {
-        if (!c.alive()) continue;
+        if (!able(c)) continue;
+        const i32 spd = eff_speed(c);
         if (c.is_party) {
-            max_party_agl = std::max(max_party_agl, c.agl);
+            party_sum += spd;
+            ++party_count;
+            max_party_agl = std::max(max_party_agl, spd);
         } else {
-            max_enemy_agl = std::max(max_enemy_agl, c.agl);
+            enemy_sum += spd;
+            ++enemy_count;
+            max_enemy_agl = std::max(max_enemy_agl, spd);
         }
     }
+    const i32 avg_party_agl = party_count > 0 ? static_cast<i32>(party_sum / party_count) : 0;
+    const i32 avg_enemy_agl = enemy_count > 0 ? static_cast<i32>(enemy_sum / enemy_count) : 0;
 
+    std::vector<TurnOrderEntry> order;
     for (const BattleUnit& c : combatants) {
         if (!c.alive()) continue;
-        const i64 speed = static_cast<i64>(c.agl) + (c.statuses.has("status.speed_up"_id) ? c.agl / 2 : 0);
-        const auto eff_agl = static_cast<i32>(std::clamp<i64>(speed, 0, std::numeric_limits<i32>::max()));
+        const i32 eff_agl = eff_speed(c);
         order.push_back(TurnOrderEntry{c.id, false, eff_agl});
-        const i32 opp_agl = c.is_party ? max_enemy_agl : max_party_agl;
-        if (eff_agl / 2 >= opp_agl) {
+        if (!able(c)) continue;
+        const i32 opp_avg = c.is_party ? avg_enemy_agl : avg_party_agl;
+        const i32 opp_max = c.is_party ? max_enemy_agl : max_party_agl;
+        const bool has_opp = c.is_party ? (enemy_count > 0) : (party_count > 0);
+        if (has_opp && compat::is_agility_high_for_ex_turn(eff_agl, opp_avg, opp_max)) {
             order.push_back(TurnOrderEntry{c.id, true, eff_agl / 2});
         }
     }
@@ -340,11 +363,40 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
     case BattleCommandKind::Defend:
         actor->defending = true;
         return out;
-    case BattleCommandKind::Escape:
-        escaped = true;
-        active = false;
-        out.escaped = true;
+    case BattleCommandKind::Escape: {
+        // Battle_TryEscape (0x8009b2b0) + Battle_CalcEscapeChance (0x8009bacc):
+        // scripted encounters block escape; attempt >= 3 or preemptive/guaranteed succeeds;
+        // otherwise roll chance(avg_party_agl - avg_enemy_agl, attempt, speed) >= (rng & 0x3f).
+        ++escape_attempts;
+        if (scripted) return out;
+        bool succeeded = guaranteed_escape || escape_attempts >= 3u;
+        if (!succeeded) {
+            i64 party_sum = 0, enemy_sum = 0;
+            i32 party_count = 0, enemy_count = 0;
+            bool has_speed = false;
+            for (const BattleUnit& unit : combatants) {
+                if (!unit.alive()) continue;
+                if (unit.is_party) {
+                    party_sum += unit.agl;
+                    ++party_count;
+                    if (unit.statuses.has("status.speed_up"_id)) has_speed = true;
+                } else {
+                    enemy_sum += unit.agl;
+                    ++enemy_count;
+                }
+            }
+            const i32 party_avg = party_count > 0 ? static_cast<i32>(party_sum / party_count) : 0;
+            const i32 enemy_avg = enemy_count > 0 ? static_cast<i32>(enemy_sum / enemy_count) : 0;
+            const u8 chance = compat::escape_chance(party_avg - enemy_avg, static_cast<u8>(escape_attempts), has_speed);
+            succeeded = chance >= (rng.battle().next_u32() & 0x3fu);
+        }
+        if (succeeded) {
+            escaped = true;
+            active = false;
+            out.escaped = true;
+        }
         return out;
+    }
     case BattleCommandKind::DragonGeneForm:
         actor->form_id = cmd.ability_or_item_id;
         actor->pwr += 30;

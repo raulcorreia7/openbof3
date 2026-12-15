@@ -1,0 +1,125 @@
+// Decomp @revision@. Bind just the globals read or written by Battle_IsPartyAgilityHigh,
+// Battle_IsEnemyAgilityHigh, Battle_CalcEscapeChance, Battle_CalcPartyDefense, and
+// Battle_SetPoisonDamage.
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef int32_t s32;
+typedef uint32_t u32;
+
+#define MATCH
+#define BYTE_MASK 0xffu
+#define HALF_MASK 0xffffu
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define BATTLER_IS_PLAYER(slot) ((slot) < 3u)
+#define ENEMY_COMBATANT(slot) (g_BattleEnemyBattlers[(slot) - 3u])
+#define HAS_STATUS(member, mask) (((member).chr.status & (mask)) != 0u)
+
+enum {
+    STATUS_POISONED = 0x0001u
+};
+
+static _Thread_local struct {
+    u8 party_count;
+    struct {
+        u8 attempts;
+    } outcome;
+} g_Battle;
+
+static _Thread_local struct {
+    struct {
+        struct {
+            u16 hp;
+            u16 status;
+            struct {
+                u16 defense;
+                u16 agility;
+            } stats;
+        } chr;
+        union {
+            struct {
+                s32 hp_change;
+            } turn;
+        } u;
+    } members[3];
+} g_Game;
+
+static _Thread_local struct {
+    u16 hp;
+    u16 status;
+    struct {
+        u16 agility;
+    } stats;
+    struct {
+        s32 hp_change;
+    } turn;
+} g_BattleEnemyBattlers[8];
+
+static _Thread_local struct {
+    u16 defense;
+} g_BattleCalcStats[2];
+
+static _Thread_local u8 s_slot_blocked[3];
+static const u8 g_BattleEscapeThresholds[8] = {0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x00, 0x00};
+
+static u8 Battle_SlotIsBlocked(u32 slot) {
+    return slot < 3u ? s_slot_blocked[slot] : 1u;
+}
+
+@party_agl_high@
+
+@enemy_agl_high@
+
+@escape_chance@
+
+@party_defense@
+
+#undef MATCH
+#define MATCH static
+@poison_damage@
+
+u8 bof3_compat_party_ex_turn(u16 agl, u16 avg_opp, u16 max_opp) {
+    g_Game.members[0].chr.stats.agility = agl;
+    return Battle_IsPartyAgilityHigh(0, avg_opp, max_opp);
+}
+
+u8 bof3_compat_enemy_ex_turn(u16 agl, u16 avg_opp, u16 max_opp) {
+    g_BattleEnemyBattlers[0].stats.agility = agl;
+    return Battle_IsEnemyAgilityHigh(3, avg_opp, max_opp);
+}
+
+u8 bof3_compat_escape_chance(s32 diff, u8 attempt, u8 has_speed) {
+    g_Battle.party_count = 3;
+    g_Battle.outcome.attempts = attempt;
+    for (unsigned i = 0; i < 3; ++i) {
+        s_slot_blocked[i] = 0;
+        g_Game.members[i].chr.status = 0;
+    }
+    if (has_speed) g_Game.members[1].chr.status = 0x2000u;
+    return Battle_CalcEscapeChance(diff);
+}
+
+u32 bof3_compat_party_defense(const u16* defs, u8 count, u16 target_def) {
+    g_Battle.party_count = count;
+    for (unsigned i = 0; i < count && i < 3u; ++i) g_Game.members[i].chr.stats.defense = defs[i];
+    g_BattleCalcStats[0].defense = target_def;
+    return Battle_CalcPartyDefense();
+}
+
+s32 bof3_compat_poison_damage(u16 hp, u8 is_enemy) {
+    if (!is_enemy) {
+        g_Game.members[0].chr.hp = hp;
+        g_Game.members[0].chr.status = STATUS_POISONED;
+        g_Game.members[0].u.turn.hp_change = 0;
+        Battle_SetPoisonDamage(0);
+        return g_Game.members[0].u.turn.hp_change;
+    }
+    g_BattleEnemyBattlers[0].hp = hp;
+    g_BattleEnemyBattlers[0].status = STATUS_POISONED;
+    g_BattleEnemyBattlers[0].turn.hp_change = 0;
+    Battle_SetPoisonDamage(3);
+    return g_BattleEnemyBattlers[0].turn.hp_change;
+}

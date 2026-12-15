@@ -651,4 +651,110 @@ TEST_CASE("battle_minigames_campaign_parity_test: test_start_to_credits_campaign
                  "RW-36..43 RW-45..50)\n";
 }
 
+TEST_CASE("Priority 03 unrestricted encounter lifecycle: EX turn, misses, status ticks, escape, victory, and defeat") {
+    const auto make_unit = [](u32 id, Str name, bool is_party, i64 hp, i32 pwr, i32 def, i32 agl, u32 level,
+                              i64 exp = 0, i64 zenny = 0, StrId drop = {}) {
+        BattleUnit unit;
+        unit.id = id;
+        unit.name = std::move(name);
+        unit.is_party = is_party;
+        unit.hp = unit.max_hp = hp;
+        unit.ap = unit.max_ap = 20;
+        unit.pwr = pwr;
+        unit.def = def;
+        unit.agl = agl;
+        unit.intl = 10;
+        unit.level = level;
+        unit.exp_yield = exp;
+        unit.zenny_yield = zenny;
+        unit.drop_item_id = drop;
+        unit.drop_rate_pct = drop.hash ? 100u : 0u;
+        return unit;
+    };
+    // 1. EX Turn parity: Rei (agl=32) vs two enemies (agl=10, agl=20 -> avg=15, max=20).
+    // Retail grants EX Turn because 32 >= 2*15 (30) AND 32 >= 20, even though 32 < 2*20.
+    BattleSession ex_test;
+    BattleUnit ryu = make_unit(1u, "Ryu", true, 50, 22, 12, 14, 4u);
+    BattleUnit rei = make_unit(2u, "Rei", true, 48, 20, 10, 32, 4u);
+    BattleUnit goo = make_unit(3u, "Goo", false, 40, 12, 6, 10, 2u, 25, 18, StrId{kHerb});
+    BattleUnit goblin = make_unit(4u, "Goblin", false, 55, 15, 8, 20, 3u, 35, 22, StrId{kHerb});
+    ex_test.start(0x12345678ULL, {ryu, rei, goo, goblin});
+    const auto order = ex_test.compute_turn_order();
+    CHECK(std::ranges::any_of(order, [](const TurnOrderEntry& t) { return t.combatant_id == 2u && t.is_ex_turn; }));
+    CHECK_FALSE(
+        std::ranges::any_of(order, [](const TurnOrderEntry& t) { return t.combatant_id == 1u && t.is_ex_turn; }));
+
+    // Sleeping/paralyzed units do not receive EX turns (Battle_IsBattlerAble).
+    ex_test.find_combatant(2u)->statuses.apply("status.sleep"_id, 2u);
+    const auto slept_order = ex_test.compute_turn_order();
+    CHECK_FALSE(
+        std::ranges::any_of(slept_order, [](const TurnOrderEntry& t) { return t.combatant_id == 2u && t.is_ex_turn; }));
+
+    // 2. Blind misses, sleep wake-on-hit, and poison round-end tick ((hp + 5) / 10).
+    BattleSession status_test;
+    ryu.statuses.apply("status.blind"_id, 3u);
+    goo.statuses.apply("status.poison"_id, 3u);
+    goblin.statuses.apply("status.sleep"_id, 3u);
+    status_test.start(0xCAFEBABEULL, {ryu, goo, goblin});
+    bool saw_blind_miss = false;
+    for (int i = 0; i < 12; ++i) {
+        status_test.find_combatant(3u)->hp = 40;
+        const auto res = status_test.execute_command({BattleCommandKind::Attack, 1u, 3u, {}, {}, 0});
+        if (!res.hit) {
+            saw_blind_miss = true;
+            break;
+        }
+    }
+    CHECK(saw_blind_miss);
+    // Physical hit against a sleeping target always lands and wakes it up.
+    const auto wake = status_test.execute_command({BattleCommandKind::Attack, 1u, 4u, {}, {}, 0});
+    CHECK(wake.hit);
+    CHECK(wake.damage >= 1);
+    CHECK_FALSE(status_test.find_combatant(4u)->statuses.has("status.sleep"_id));
+    // Poison tick on HP 45 deals round(45/10) = 5 -> HP 40.
+    auto* poisoned = status_test.find_combatant(3u);
+    poisoned->hp = 45;
+    poisoned->statuses.tick_turn_end(poisoned->hp, poisoned->max_hp);
+    CHECK(poisoned->hp == 40);
+
+    // 3. Escape parity: scripted battles always block escape; unrestricted battles guarantee escape by attempt 3.
+    BattleSession esc_test;
+    esc_test.start(0xDEADBEEFULL, {ryu, goblin});
+    esc_test.scripted = true;
+    for (u32 attempt = 1; attempt <= 4; ++attempt) {
+        const auto res = esc_test.execute_command({BattleCommandKind::Escape, 1u, 0u, {}, {}, 0});
+        CHECK_FALSE(res.escaped);
+        CHECK(esc_test.active);
+    }
+    esc_test.scripted = false;
+    esc_test.escape_attempts = 0;
+    bool escaped = false;
+    for (u32 attempt = 1; attempt <= 3 && !escaped; ++attempt) {
+        const auto res = esc_test.execute_command({BattleCommandKind::Escape, 1u, 0u, {}, {}, 0});
+        escaped = res.escaped;
+    }
+    CHECK(escaped);
+    CHECK_FALSE(esc_test.active);
+    CHECK(esc_test.escaped);
+
+    // 4. Victory + EXP + Zenny + drops vs Defeat (game_over).
+    BattleSession outcome_test;
+    outcome_test.start(0x11223344ULL, {ryu, goo, goblin});
+    outcome_test.find_combatant(3u)->hp = 0;
+    outcome_test.find_combatant(4u)->hp = 0;
+    const auto win = outcome_test.evaluate_outcome();
+    CHECK(win.victory);
+    CHECK_FALSE(win.game_over);
+    CHECK(win.total_exp == 60);
+    CHECK(win.total_zenny == 40);
+    CHECK(win.dropped_items.size() == 2u);
+
+    BattleSession wipe_test;
+    wipe_test.start(0x55667788ULL, {ryu, goblin});
+    wipe_test.find_combatant(1u)->hp = 0;
+    const auto loss = wipe_test.evaluate_outcome();
+    CHECK_FALSE(loss.victory);
+    CHECK(loss.game_over);
+}
+
 } // namespace
