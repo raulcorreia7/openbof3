@@ -138,4 +138,48 @@ TEST_CASE("crash_report_test: test_last_5_retention_and_unrelated_file") {
     fs::remove_all(tmp, ec);
 }
 
+TEST_CASE("crash_report: rejects_traversal_bundle_id_and_scrubs_space_usernames") {
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "engine_crash_report_test_sec6";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+
+    // Path-traversal and slash bundle_ids MUST be rejected
+    CrashReportInput bad1;
+    bad1.bundle_id = "../escape";
+    CHECK(!create_crash_bundle(tmp.string(), bad1, 5u).has_value());
+
+    CrashReportInput bad2;
+    bad2.bundle_id = "sub/dir";
+    CHECK(!create_crash_bundle(tmp.string(), bad2, 5u).has_value());
+
+    CrashReportInput bad3;
+    bad3.bundle_id = "bad\\slash";
+    CHECK(!create_crash_bundle(tmp.string(), bad3, 5u).has_value());
+
+    // Space-containing usernames must be fully scrubbed up to next path separator
+    CrashReportInput space_in;
+    space_in.bundle_id = "20261215-001500-spaces";
+    space_in.summary_title = "Crash under /home/John Doe/save.sav";
+    space_in.reason = R"(mac=/Users/Jane Smith/cfg win=C:\Users\John Doe\AppData\file)";
+    space_in.raw_log = "/home/John Doe/work/log.txt\n/Users/Jane Smith/Library/a\nC:\\Users\\John Doe\\AppData\\b\n";
+    const auto res = create_crash_bundle(tmp.string(), space_in, 5u);
+    REQUIRE(res.has_value());
+    CHECK(!res->issue_markdown.contains("John Doe"));
+    CHECK(!res->issue_markdown.contains("Jane Smith"));
+    CHECK(!res->github_issue_url.contains("John"));
+    CHECK(!res->github_issue_url.contains("Jane"));
+
+    int err = 0;
+    zip_t* za = zip_open(res->share_zip_path.c_str(), ZIP_RDONLY, &err);
+    REQUIRE(za != nullptr);
+    const Str log_txt = read_zip_entry(za, "sanitized.log");
+    (void)zip_close(za);
+    CHECK(!log_txt.contains("John Doe"));
+    CHECK(!log_txt.contains("Jane Smith"));
+    CHECK(log_txt.contains("<HOME>/work/log.txt"));
+
+    fs::remove_all(tmp, ec);
+}
+
 } // namespace

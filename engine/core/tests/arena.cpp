@@ -1,9 +1,11 @@
 #include <engine/core/arena.hpp>
+#include <engine/core/tlsf_pool.hpp>
 
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <limits>
 #include <string>
 
 namespace {
@@ -192,6 +194,35 @@ TEST_CASE("arena: test_pool_arena_and_engine_heap") {
     engine_free(mem);
     engine_free(nullptr);
     REQUIRE_MESSAGE(engine_alloc(64, 3) == nullptr, "engine_alloc non-pow2 align should fail");
+}
+
+TEST_CASE("arena: tlsf_over_alignment_and_overflow_rejection") {
+    TlsfPool pool(usize{256} * 1024u);
+
+    // Over-aligned allocations (64, 256, 4096 bytes) + exact free round-trip
+    void* p64 = pool.alloc(128u, 64u);
+    void* p256 = pool.alloc(512u, 256u);
+    void* p4096 = pool.alloc(4096u, 4096u);
+    REQUIRE(p64 != nullptr);
+    REQUIRE(p256 != nullptr);
+    REQUIRE(p4096 != nullptr);
+    CHECK((reinterpret_cast<uptr>(p64) % 64u) == 0u);
+    CHECK((reinterpret_cast<uptr>(p256) % 256u) == 0u);
+    CHECK((reinterpret_cast<uptr>(p4096) % 4096u) == 0u);
+    std::memset(p64, 0x11, 128u);
+    std::memset(p256, 0x22, 512u);
+    std::memset(p4096, 0x33, 4096u);
+    pool.free(p256);
+    pool.free(p64);
+    pool.free(p4096);
+    CHECK(pool.live_blocks() == 0u);
+    CHECK(pool.used_bytes() == 0u);
+
+    // Reject >= 1 GiB, SIZE_MAX, and non-power-of-two alignments
+    CHECK(pool.alloc(usize{1} << 30, 16u) == nullptr);
+    CHECK(pool.alloc(std::numeric_limits<usize>::max(), 16u) == nullptr);
+    CHECK(pool.alloc(64u, 3u) == nullptr);
+    CHECK(pool.alloc(64u, 0u) == nullptr);
 }
 
 } // namespace

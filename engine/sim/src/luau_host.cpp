@@ -73,17 +73,23 @@ void deserialize_kv_blob(ByteSpan blob, ankerl::unordered_dense::map<Str, Str>& 
     out.clear();
     const StrView sv{reinterpret_cast<const char*>(blob.data()), blob.size()};
     usize pos = 0;
-    while (pos < sv.size()) {
+    usize entries = 0;
+    const usize max_entries = sv.size() / 4u + 1u;
+    while (pos < sv.size() && entries < max_entries) {
         auto read_len_str = [&](Str& dst) -> bool {
             const usize colon = sv.find(':', pos);
-            if (colon == StrView::npos) return false;
+            if (colon == StrView::npos || colon == pos) return false;
+            const usize after_colon = colon + 1u;
+            const usize remaining = sv.size() - after_colon;
             usize len = 0;
             for (usize i = pos; i < colon; ++i) {
                 if (sv[i] < '0' || sv[i] > '9') return false;
-                len = len * 10u + static_cast<usize>(sv[i] - '0');
+                const auto digit = static_cast<usize>(sv[i] - '0');
+                if (len > (remaining - digit) / 10u) return false;
+                len = len * 10u + digit;
             }
-            pos = colon + 1;
-            if (pos + len > sv.size()) return false;
+            if (len > remaining) return false;
+            pos = after_colon;
             dst.assign(sv.data() + pos, len);
             pos += len;
             return true;
@@ -94,6 +100,7 @@ void deserialize_kv_blob(ByteSpan blob, ankerl::unordered_dense::map<Str, Str>& 
         if (!read_len_str(key) || !read_len_str(val)) break;
         if (pos < sv.size() && sv[pos] == '\n') ++pos;
         out.insert_or_assign(std::move(key), std::move(val));
+        ++entries;
     }
 }
 
@@ -153,6 +160,9 @@ void PrototypeDb::clear() {
 
 LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : world(w), quotas(q) {
     L = lua_newstate(&luau_quota_alloc, this);
+    if (L == nullptr) {
+        return;
+    }
     lua_setthreaddata(L, this);
     lua_callbacks(L)->interrupt = &luau_interrupt_cb;
 
@@ -175,14 +185,18 @@ LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : world(w), quotas(q) {
 }
 
 LuauHost::Impl::~Impl() {
+    if (alive_token) {
+        alive_token->store(false, std::memory_order_release);
+    }
     for (auto& [mod_id, rt] : mods) {
         persist_single_mod_save(mod_id, rt);
-        release_mod_hooks(rt);
+        release_mod_hooks(mod_id, rt);
         if (rt.env_ref != LUA_NOREF && L != nullptr) {
             lua_unref(L, rt.env_ref);
             rt.env_ref = LUA_NOREF;
         }
     }
+    event_handlers.clear();
     mods.clear();
 
     if (L != nullptr) {
@@ -203,7 +217,7 @@ void LuauHost::Impl::persist_single_mod_save(StrView mod_id, const ModRuntime& r
     world.mod_saves().set(mod_id, ByteSpan{reinterpret_cast<const byte*>(encoded.data()), encoded.size()});
 }
 
-void LuauHost::Impl::release_mod_hooks(ModRuntime& rt) {
+void LuauHost::Impl::release_mod_hooks(StrView mod_id, ModRuntime& rt) {
     for (const StrId sys_id : rt.registered_systems) {
         (void)world.scheduler().unregister_system(sys_id);
     }
@@ -213,6 +227,10 @@ void LuauHost::Impl::release_mod_hooks(ModRuntime& rt) {
         (void)world.rules().get_or_create<LuauRuleContext>(pipe_id).remove_rule(rule_id);
     }
     rt.registered_rules.clear();
+
+    for (auto& [_, handlers] : event_handlers) {
+        std::erase_if(handlers, [mod_id](const std::pair<Str, int>& h) { return h.first == mod_id; });
+    }
 
     for (const int ref : rt.lua_fn_refs) {
         if (ref != LUA_NOREF && L != nullptr) {
@@ -357,9 +375,9 @@ Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_contr
     const Str key(mod_id);
     auto& rt = impl_->mods[key];
     impl_->persist_single_mod_save(mod_id, rt);
-    impl_->release_mod_hooks(rt);
+    impl_->release_mod_hooks(mod_id, rt);
 
-    if (rt.env_ref != LUA_NOREF) {
+    if (rt.env_ref != LUA_NOREF && impl_->L != nullptr) {
         lua_unref(impl_->L, rt.env_ref);
         rt.env_ref = LUA_NOREF;
     }

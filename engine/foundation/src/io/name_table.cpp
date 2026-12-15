@@ -3,24 +3,30 @@
 #include <foundation/io/path.hpp>
 
 #include <algorithm>
+#include <functional>
+#include <set>
 
 namespace foundation::io {
 
 std::expected<name_table, vfs_error> name_table::build(const std::vector<std::string_view>& raw_names) {
     name_table table;
     table.files_.reserve(raw_names.size());
+    std::set<std::string, std::less<>> seen_dirs;
     for (std::size_t i = 0; i < raw_names.size(); ++i) {
         auto path = normalize_path(raw_names[i]);
         if (!path) return std::unexpected(vfs_error::invalid_path);
-        for (auto slash = path->find('/'); slash != std::string::npos; slash = path->find('/', slash + 1))
-            table.dirs_.push_back(path->substr(0, slash));
+        const std::string_view sv(*path);
+        for (auto slash = sv.find('/'); slash != std::string_view::npos; slash = sv.find('/', slash + 1)) {
+            const std::string_view dir = sv.substr(0, slash);
+            if (!seen_dirs.contains(dir)) {
+                seen_dirs.emplace(dir);
+            }
+        }
         table.files_.push_back({std::move(*path), i});
     }
 
     std::ranges::sort(table.files_, {}, &name::path);
-    std::ranges::sort(table.dirs_);
-    const auto [first, last] = std::ranges::unique(table.dirs_);
-    table.dirs_.erase(first, last);
+    table.dirs_.assign(seen_dirs.begin(), seen_dirs.end());
 
     const auto same_path = [](const name& a, const name& b) { return a.path == b.path; };
     if (std::ranges::adjacent_find(table.files_, same_path) != table.files_.end())

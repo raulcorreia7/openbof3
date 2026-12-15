@@ -14,6 +14,42 @@ constexpr void hash_mix_u64(u64& h, u64 v) noexcept {
     h = foundation::base::fnv1a64_mix_u64(h, v);
 }
 
+[[nodiscard]] Str json_escape_str(StrView s) {
+    Str out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        switch (c) {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (static_cast<unsigned char>(c) < 0x20u) {
+                static constexpr char kHex[] = "0123456789abcdef";
+                const auto u = static_cast<unsigned char>(c);
+                out += "\\u00";
+                out.push_back(kHex[(u >> 4u) & 0x0Fu]);
+                out.push_back(kHex[u & 0x0Fu]);
+            } else {
+                out.push_back(c);
+            }
+            break;
+        }
+    }
+    return out;
+}
+
 [[nodiscard]] Str bytes_to_hex(ByteSpan bytes) {
     static constexpr char kHex[] = "0123456789abcdef";
     Str out;
@@ -101,6 +137,7 @@ void ReflectionCatalog::register_schema(SchemaDesc schema) {
     if (schema.type_id.empty()) schema.type_id = StrId{schema.name};
     for (FieldDesc& f : schema.fields) {
         if (f.id.empty()) f.id = StrId{f.name};
+        if (f.offset > schema.size || f.size > schema.size - f.offset) return false;
     }
     schema.layout_hash = compute_schema_hash(schema);
     schemas_.insert_or_assign(schema.type_id, std::move(schema));
@@ -130,7 +167,7 @@ bool ReflectionCatalog::read_field_bytes(const SchemaDesc& schema, StrId field_i
     if (instance == nullptr) return false;
     for (const FieldDesc& f : schema.fields) {
         if (f.id == field_id) {
-            if (out.size() < f.size || f.offset + f.size > schema.size) return false;
+            if (out.size() < f.size || f.offset > schema.size || f.size > schema.size - f.offset) return false;
             std::memcpy(out.data(), static_cast<const byte*>(instance) + f.offset, f.size);
             return true;
         }
@@ -143,7 +180,7 @@ bool ReflectionCatalog::write_field_bytes(const SchemaDesc& schema, StrId field_
     if (instance == nullptr) return false;
     for (const FieldDesc& f : schema.fields) {
         if (f.id == field_id) {
-            if (in.size() != f.size || f.offset + f.size > schema.size) return false;
+            if (in.size() != f.size || f.offset > schema.size || f.size > schema.size - f.offset) return false;
             std::memcpy(static_cast<byte*>(instance) + f.offset, in.data(), f.size);
             return true;
         }
@@ -174,14 +211,17 @@ bool ReflectionCatalog::deserialize_binary(const SchemaDesc& schema, ByteSpan da
 }
 
 Str ReflectionCatalog::serialize_json(const SchemaDesc& schema, const void* instance) {
+    if (instance == nullptr) return "{}";
     std::ostringstream oss;
     oss << std::setprecision(9) << '{';
     const auto* raw = static_cast<const byte*>(instance);
 
-    for (usize i = 0; i < schema.fields.size(); ++i) {
-        const FieldDesc& f = schema.fields[i];
-        if (i > 0) oss << ',';
-        oss << '"' << f.name << "\":";
+    usize emitted = 0u;
+    for (const FieldDesc& f : schema.fields) {
+        if (f.offset > schema.size || f.size > schema.size - f.offset) continue;
+        if (emitted > 0u) oss << ',';
+        ++emitted;
+        oss << '"' << json_escape_str(f.name) << "\":";
 
         const byte* ptr = raw + f.offset;
         switch (f.kind) {
@@ -406,6 +446,7 @@ bool DynamicPodStorage::register_component(SchemaDesc schema) {
     if (schema.type_id.empty() || schema.size == 0) return false;
     for (FieldDesc& f : schema.fields) {
         if (f.id.empty()) f.id = StrId{f.name};
+        if (f.offset > schema.size || f.size > schema.size - f.offset) return false;
     }
     schema.layout_hash = compute_schema_hash(schema);
     auto [it, inserted] = pools_.try_emplace(schema.type_id);

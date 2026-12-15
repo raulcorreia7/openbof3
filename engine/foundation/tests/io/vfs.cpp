@@ -261,3 +261,23 @@ TEST_CASE("foundation_io_vfs") {
     test_list();
     test_slice_mount();
 }
+
+TEST_CASE("foundation_io_vfs: incremental_directory_dedup") {
+    std::vector<memory_file> files;
+    files.reserve(100u);
+    for (int i = 0; i < 100; ++i) {
+        files.push_back({"deep/a/b/c/file_" + std::to_string(i) + ".txt", text("ok")});
+    }
+    auto m = make_memory_mount(std::move(files));
+    REQUIRE(m.has_value());
+    vfs table;
+    table.add(*m);
+    const auto root_entries = table.list("");
+    REQUIRE(root_entries.has_value());
+    CHECK(root_entries->size() == 1u);
+    CHECK((*root_entries)[0].name == "deep");
+    CHECK((*root_entries)[0].directory);
+    const auto leaf_entries = table.list("deep/a/b/c");
+    REQUIRE(leaf_entries.has_value());
+    CHECK(leaf_entries->size() == 100u);
+}

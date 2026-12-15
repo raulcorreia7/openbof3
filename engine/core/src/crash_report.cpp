@@ -18,9 +18,19 @@ namespace {
     return c == '/' || c == '\\';
 }
 
-[[nodiscard]] bool is_token_boundary(char c) noexcept {
-    return c == '/' || c == '\\' || c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '"' || c == '\'' ||
-           c == ')' || c == ']' || c == '}' || c == ',' || c == ';' || c == ':';
+[[nodiscard]] bool is_username_terminator(char c) noexcept {
+    return c == '/' || c == '\\' || c == '\t' || c == '\r' || c == '\n' || c == '"' || c == '\'' || c == ')' ||
+           c == ']' || c == '}' || c == ',' || c == ';' || c == ':';
+}
+
+[[nodiscard]] bool is_valid_bundle_id(StrView id) noexcept {
+    if (id.empty() || id.size() > 128u || id == "." || id == ".." || id.contains("..")) return false;
+    for (const char c : id) {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' ||
+                        c == '_' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
 }
 
 void replace_all_inplace(Str& text, StrView needle, StrView replacement) {
@@ -36,7 +46,7 @@ void scrub_unix_home_prefix(Str& text, StrView prefix) {
     usize pos = 0;
     while ((pos = text.find(prefix, pos)) != Str::npos) {
         usize end = pos + prefix.size();
-        while (end < text.size() && !is_token_boundary(text[end])) {
+        while (end < text.size() && !is_username_terminator(text[end])) {
             ++end;
         }
         if (end > pos + prefix.size()) {
@@ -59,7 +69,7 @@ void scrub_windows_users_paths(Str& text) {
                 (rest[2] == 'e' || rest[2] == 'E') && (rest[3] == 'r' || rest[3] == 'R') &&
                 (rest[4] == 's' || rest[4] == 'S') && is_path_sep(rest[5])) {
                 usize end = pos + 9u;
-                while (end < text.size() && !is_token_boundary(text[end])) {
+                while (end < text.size() && !is_username_terminator(text[end])) {
                     ++end;
                 }
                 if (end > pos + 9u) {
@@ -232,6 +242,9 @@ Expected<CrashBundleResult, Str> create_crash_bundle(StrView crash_dir, const Cr
     if (ec) return std::unexpected(Str("failed to create crash directory: ") + ec.message());
 
     const Str bundle_id = input.bundle_id.empty() ? make_default_bundle_id() : input.bundle_id;
+    if (!is_valid_bundle_id(bundle_id)) {
+        return std::unexpected(Str("invalid bundle_id: must match [A-Za-z0-9._-] without path traversal"));
+    }
     const auto sanitize = [&](StrView text) {
         return sanitize_crash_text(text, input.private_roots, input.sensitive_tokens);
     };

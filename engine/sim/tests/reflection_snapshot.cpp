@@ -185,4 +185,46 @@ TEST_CASE("reflection_snapshot: test_snapshot_clone_and_mod_saves") {
     REQUIRE_MESSAGE(cloned.mod_saves().get("cool_mod").has_value(), "cloned saves.mods missing");
 }
 
+TEST_CASE("reflection_snapshot: security_bounds_overflow_and_json_key_escaping") {
+    // 1. Out-of-bounds & overflow field descriptors are rejected safely
+    SchemaDesc bad_schema{};
+    bad_schema.type_id = "BadComp"_id;
+    bad_schema.name = "BadComp";
+    bad_schema.size = 8u;
+    bad_schema.align = 8u;
+    bad_schema.fields.push_back(FieldDesc{"oob", "oob"_id, 6u, 4u, FieldKind::I32});
+    bad_schema.fields.push_back(
+        FieldDesc{"wrap", "wrap"_id, std::numeric_limits<usize>::max() - 2u, 4u, FieldKind::I32});
+
+    DynamicPodStorage dyn;
+    CHECK(!dyn.register_component(bad_schema));
+
+    u64 dummy = 42u;
+    i32 val = 0;
+    CHECK(!ReflectionCatalog::read_field_bytes(bad_schema, "oob"_id, &dummy,
+                                               MutByteSpan{reinterpret_cast<byte*>(&val), sizeof(val)}));
+    CHECK(!ReflectionCatalog::read_field_bytes(bad_schema, "wrap"_id, &dummy,
+                                               MutByteSpan{reinterpret_cast<byte*>(&val), sizeof(val)}));
+
+    // 2. JSON object keys with quotes/backslashes/control chars are escaped cleanly
+    SchemaDesc key_schema{};
+    key_schema.type_id = "EscKey"_id;
+    key_schema.name = "EscKey";
+    key_schema.size = 4u;
+    key_schema.align = 4u;
+    key_schema.fields.push_back(FieldDesc{"a\"b\\c\n", "k"_id, 0u, 4u, FieldKind::I32});
+    const i32 v = 7;
+    const Str json = ReflectionCatalog::serialize_json(key_schema, &v);
+    CHECK(json == R"({"a\"b\\c\n":7})");
+
+    // 3. Crafted huge-count binary snapshot header fails cleanly without OOM
+    std::vector<byte> crafted(64u, byte{0xFF});
+    const u32 magic = 0x534E4150u;
+    const u32 version = 1u;
+    std::memcpy(crafted.data(), &magic, sizeof(magic));
+    std::memcpy(crafted.data() + 4u, &version, sizeof(version));
+    SimWorld dst;
+    CHECK(!load_world_binary(dst.registry(), crafted, &dst.dynamic_storage(), &dst.mod_saves()));
+}
+
 } // namespace

@@ -7,6 +7,7 @@
 #include <lua.h>
 #include <luacode.h>
 #include <lualib.h>
+#include <memory>
 #include <vector>
 
 namespace engine::sim {
@@ -36,6 +37,7 @@ struct LuauHost::Impl {
     ankerl::unordered_dense::segmented_map<Str, ModRuntime> mods;
     ankerl::unordered_dense::map<StrId, std::vector<std::pair<Str, int>>> event_handlers;
     bool event_bridge_installed = false;
+    std::shared_ptr<std::atomic<bool>> alive_token = std::make_shared<std::atomic<bool>>(true);
 
     explicit Impl(SimWorld& w, LuauQuotas q);
     ~Impl();
@@ -44,7 +46,7 @@ struct LuauHost::Impl {
     Expected<void, LuauError> compile_and_run(StrView mod_id, StrView chunk_name, StrView source);
     void load_mod_save_from_world(StrView mod_id, ModRuntime& rt);
     void persist_single_mod_save(StrView mod_id, const ModRuntime& rt);
-    void release_mod_hooks(ModRuntime& rt);
+    void release_mod_hooks(StrView mod_id, ModRuntime& rt);
     int call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults);
 };
 

@@ -186,4 +186,35 @@ TEST_CASE("luau_mod_test: test_sandbox_escapes_and_quotas_blocked") {
     REQUIRE_MESSAGE(r_after.has_value(), "host unhealthy after quota interruption");
 }
 
+TEST_CASE("luau_mod_test: security_kv_overflow_teardown_uaf_and_stale_entity") {
+    SimWorld world;
+
+    // 1. Crafted overflow/truncated KV blob in mod_saves must not crash or loop
+    const Str bad_blob = "999999999999999999999999:abc\n3:key100:short";
+    world.mod_saves().set("evil_mod", ByteSpan{reinterpret_cast<const byte*>(bad_blob.data()), bad_blob.size()});
+
+    // 2. Register event handler, rule, and system inside scoped LuauHost, then destroy LuauHost
+    {
+        LuauHost host(world);
+        REQUIRE(host.eval_mod_chunk("evil_mod", "evil.luau",
+                                    "events.on('ping', function(x) return x end)\n"
+                                    "rules.add('dmg', 'r1', 'resolve', 1, function(v, c) return v + 1, c end)\n"
+                                    "local e = ecs.create()\n"
+                                    "ecs.destroy(e)\n"
+                                    "local t = ecs.get_transform(e)\n"
+                                    "assert(t == nil)\n"
+                                    "ecs.define_component('TmpComp', { hp = 'i32' })\n"
+                                    "assert(ecs.set_component(e, 'TmpComp', { hp = 42 }) == false)\n"
+                                    "assert(ecs.get_component(e, 'TmpComp') == nil)\n")
+                    .has_value());
+    }
+
+    // 3. After LuauHost destruction, ticking world & firing events must be 100% UAF-free under ASan!
+    world.events().enqueue(LuauNamedEvent{"ping"_id, 123.0});
+    world.tick(1.0 / 60.0);
+    LuauRuleContext ctx{10.0, "test", {}};
+    (void)world.rules().get_or_create<LuauRuleContext>("dmg"_id).run(ctx);
+    CHECK(ctx.value == doctest::Approx(10.0));
+}
+
 } // namespace

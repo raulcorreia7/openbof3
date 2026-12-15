@@ -112,9 +112,11 @@ int ecs_set_transform(lua_State* L) {
 int ecs_get_transform(lua_State* L) {
     auto* host = get_host(L);
     const entt::entity e = check_entity(L, 1);
-    if (const auto* tr = host->world.registry().try_get<Transform>(e)) {
-        lua_pushvector(L, tr->position.x, tr->position.y, tr->position.z);
-        return 1;
+    if (host->world.registry().valid(e)) {
+        if (const auto* tr = host->world.registry().try_get<Transform>(e)) {
+            lua_pushvector(L, tr->position.x, tr->position.y, tr->position.z);
+            return 1;
+        }
     }
     lua_pushnil(L);
     return 1;
@@ -164,6 +166,11 @@ int ecs_set_component(lua_State* L) {
     const entt::entity e = check_entity(L, 1);
     const char* comp_name = luaL_checkstring(L, 2);
     luaL_checktype(L, 3, LUA_TTABLE);
+
+    if (!host->world.registry().valid(e)) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
 
     const StrId cid{comp_name};
     auto& dyn = host->world.dynamic_storage();
@@ -247,6 +254,11 @@ int ecs_get_component(lua_State* L) {
     auto* host = get_host(L);
     const entt::entity e = check_entity(L, 1);
     const char* comp_name = luaL_checkstring(L, 2);
+
+    if (!host->world.registry().valid(e)) {
+        lua_pushnil(L);
+        return 1;
+    }
 
     const StrId cid{comp_name};
     const auto& dyn = host->world.dynamic_storage();
@@ -447,7 +459,9 @@ int events_subscribe(lua_State* L) {
 
     if (!host->event_bridge_installed) {
         host->event_bridge_installed = true;
-        host->world.events().subscribe<LuauNamedEvent>([host](const LuauNamedEvent& ev) {
+        auto alive = host->alive_token;
+        host->world.events().subscribe<LuauNamedEvent>([host, alive](const LuauNamedEvent& ev) {
+            if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
             const auto it = host->event_handlers.find(ev.name);
             if (it == host->event_handlers.end()) return;
             for (const auto& [mod_id, ref] : it->second) {
@@ -498,8 +512,10 @@ int rules_add(lua_State* L) {
     rt.registered_rules.emplace_back(pipe_id, rule_id);
 
     auto& pipe = host->world.rules().get_or_create<LuauRuleContext>(pipe_id);
+    auto alive = host->alive_token;
     pipe.add_rule(rule_id, parse_rule_stage(stage_str), priority,
-                  [host, mod_id, fn_ref](LuauRuleContext& ctx, bool& cancelled) {
+                  [host, alive, mod_id, fn_ref](LuauRuleContext& ctx, bool& cancelled) {
+                      if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
                       lua_getref(host->L, fn_ref);
                       lua_pushnumber(host->L, ctx.value);
                       lua_pushboolean(host->L, cancelled ? 1 : 0);
@@ -545,9 +561,12 @@ int systems_replace(lua_State* L) {
 
     const Str mod_id = host->current_mod_id;
     host->mods[mod_id].lua_fn_refs.push_back(fn_ref);
+    host->mods[mod_id].registered_systems.push_back(StrId{name});
 
+    auto alive = host->alive_token;
     const bool ok =
-        host->world.scheduler().replace_system(StrId{name}, [host, mod_id, fn_ref](entt::registry&, f64 dt) {
+        host->world.scheduler().replace_system(StrId{name}, [host, alive, mod_id, fn_ref](entt::registry&, f64 dt) {
+            if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
             lua_getref(host->L, fn_ref);
             lua_pushnumber(host->L, dt);
             if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {

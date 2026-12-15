@@ -47,13 +47,15 @@ public:
     template <class T>
         requires std::is_trivially_copyable_v<T>
     void operator()(T& value) {
-        if (!ok_ || pos_ + sizeof(T) > data_.size()) {
+        if (!ok_ || sizeof(T) > data_.size() - pos_) {
             ok_ = false;
             return;
         }
         std::memcpy(&value, data_.data() + pos_, sizeof(T));
         pos_ += sizeof(T);
     }
+
+    [[nodiscard]] usize remaining() const noexcept { return data_.size() - pos_; }
 
     [[nodiscard]] bool read_bytes(std::vector<byte>& out) {
         u64 len = 0;
@@ -148,6 +150,7 @@ void write_schema(BinaryOutArchive& ar, const SchemaDesc& s) {
     s.type_id = StrId{type_hash};
     s.size = static_cast<usize>(size);
     s.align = static_cast<usize>(align);
+    if (field_count > ar.remaining() / 25u) return false;
     s.fields.clear();
     s.fields.reserve(static_cast<usize>(field_count));
     for (u64 i = 0; i < field_count; ++i) {
@@ -311,7 +314,18 @@ Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn
         for (usize i = 0; i < keys.size(); ++i) {
             if (i > 0) oss << ',';
             const auto& blob = mod_saves->blobs.at(keys[i]);
-            oss << '"' << keys[i] << "\":\"" << bytes_to_hex(ByteSpan{blob.data(), blob.size()}) << '"';
+            oss << '"';
+            for (const char c : keys[i]) {
+                if (c == '"' || c == '\\') {
+                    oss << '\\' << c;
+                } else if (static_cast<unsigned char>(c) < 0x20u) {
+                    oss << "\\u00" << std::hex << std::setfill('0') << std::setw(2)
+                        << static_cast<unsigned>(static_cast<unsigned char>(c)) << std::dec;
+                } else {
+                    oss << c;
+                }
+            }
+            oss << "\":\"" << bytes_to_hex(ByteSpan{blob.data(), blob.size()}) << '"';
         }
     }
 
