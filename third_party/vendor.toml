@@ -22,9 +22,10 @@ path = "third_party/libzip"
 override_var = "FOUNDATION_LIBZIP_SOURCE_DIR"
 
 [tomlplusplus]
-version = "3.4.0"
-commit = "f01322e6168e5f64474dd2168ba52837d28726b4"
-sha256 = "2c704241b011512c9b07d824c738415696c74f65ffaf13376f72d4c8927c1130"
+version = "3.5.1"
+tag = "v3.5.1"
+commit = "efd80e03356af65c7d4e61c56ffb326b34f8d0f4"
+sha256 = "5825db469880415c1698c6f4fa3197b68cd0d14aafcc73abc3703fb5dfe7091a"
 license = "MIT"
 notice = "docs/notices/tomlplusplus.txt"
 path = "third_party/tomlplusplus"
