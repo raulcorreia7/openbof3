@@ -216,6 +216,13 @@ def main() -> int:
     if docs_proc.returncode != 0:
         rc = 1
 
+    # 3b. Strict Luau type-checking, stylua, and named-type enforcement
+    luau_proc = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "check_luau.py")], cwd=ROOT, check=False
+    )
+    if luau_proc.returncode != 0:
+        rc = 1
+
     # 4. C++23 clang-tidy across all OpenBOF3 TUs
     build_dir = (ROOT / args.build_dir).resolve()
     tus = load_target_tus(build_dir)

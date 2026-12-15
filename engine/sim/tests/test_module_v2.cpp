@@ -174,8 +174,10 @@ const GameModuleApi kModuleApi{
     "contract.module.rev2",
     "2.0.0",
     &mod_on_load,
+    nullptr,
     &mod_on_unload,
     &mod_on_tick,
+    nullptr,
     &mod_serialize_state,
     &mod_deserialize_state,
 };

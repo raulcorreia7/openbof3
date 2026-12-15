@@ -283,7 +283,7 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
                     valid = false;
                     break;
                 }
-                frames.push_back({cutoff - 1u, PaletteCopy{dr, ds, sr, ss, true}});
+                frames.emplace_back(cutoff - 1u, PaletteCopy{dr, ds, sr, ss, true});
             }
             if (!valid || frames.empty() || frames.back().first + 1u != period) continue;
             const u32 dst_row = frames.front().second.dst_row;
@@ -485,6 +485,12 @@ std::vector<FieldMap> field_catalog(const DiscCueReader& disc) {
 }
 
 } // namespace
+
+namespace bof3::legacy {
+std::vector<bof3::FieldMap> load_areas(const DiscCueReader& disc) {
+    return field_catalog(disc);
+}
+} // namespace bof3::legacy
 
 extern "C" bool engine_load_areas(const char* source, std::vector<bof3::FieldMap>* areas, engine::core::Str* error) {
     return bof3::legacy::load_catalog(source, areas, error, field_catalog);

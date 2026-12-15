@@ -9,6 +9,7 @@
 
 #include <ankerl/unordered_dense.h>
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace engine::client {
@@ -80,6 +81,38 @@ private:
     bool closed_ = false;
 };
 
+// Rebindable keyboard-scancode & gamepad-button map (100% platform-header-free; persisted in input.toml).
+class InputActionMap {
+public:
+    InputActionMap() { reset_defaults(); }
+
+    void reset_defaults();
+    // Replaces the primary keyboard binding for `action_bit` while keeping secondary aliases unless they collide.
+    void rebind_primary_key(u32 action_bit, u32 scancode);
+    void clear_key_bindings(u32 action_bit);
+    void add_key_binding(u32 scancode, u32 action_bit);
+    [[nodiscard]] u32 action_mask_for_key(u32 scancode) const noexcept;
+    [[nodiscard]] u32 action_mask_for_gamepad_button(u32 button) const noexcept;
+    [[nodiscard]] Str format_action_keys(u32 action_bit) const;
+    [[nodiscard]] std::vector<std::pair<u32, Str>> summary_labels() const;
+    [[nodiscard]] Str serialize_toml() const;
+    bool load_toml(StrView content);
+
+    [[nodiscard]] const std::vector<std::pair<u32, u32>>& key_bindings() const noexcept { return key_bindings_; }
+    [[nodiscard]] const std::vector<std::pair<u32, u32>>& gamepad_bindings() const noexcept {
+        return gamepad_bindings_;
+    }
+
+    [[nodiscard]] static StrView action_name(u32 action_bit) noexcept;
+    [[nodiscard]] static u32 action_bit_from_name(StrView name) noexcept;
+    [[nodiscard]] static Str scancode_name(u32 scancode);
+    [[nodiscard]] static u32 scancode_from_name(StrView name);
+
+private:
+    std::vector<std::pair<u32, u32>> key_bindings_;     // (scancode, action_bit)
+    std::vector<std::pair<u32, u32>> gamepad_bindings_; // (button, action_bit)
+};
+
 // Real SDL3 window + event + keyboard/gamepad platform driver (header remains 100% SDL-free).
 class SdlWindowPlatform final : public IWindowPlatform {
 public:
@@ -102,6 +135,15 @@ public:
     [[nodiscard]] u32 input_mask() const noexcept { return input_mask_; }
     // Includes wheel steps and taps released before the end of the last poll.
     [[nodiscard]] u32 pressed_mask() const noexcept { return pressed_mask_; }
+    // Normalized [-1, 1] left-stick analog movement vector (0 inside deadzone).
+    [[nodiscard]] Vec2 analog_move() const noexcept { return analog_move_; }
+    // Most recent non-repeat keyboard scancode pressed during the last poll (0 if none).
+    [[nodiscard]] u32 last_pressed_scancode() const noexcept { return last_pressed_scancode_; }
+    // Triggers controller rumble on all connected gamepads (frequencies in [0, 1]).
+    void rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept;
+
+    [[nodiscard]] InputActionMap& action_map() noexcept { return action_map_; }
+    [[nodiscard]] const InputActionMap& action_map() const noexcept { return action_map_; }
 
 private:
     static constexpr usize kMaxScancodes = 512u;
@@ -112,9 +154,12 @@ private:
     bool video_inited_ = false;
     bool gamepad_inited_ = false;
     std::vector<void*> gamepads_;
+    InputActionMap action_map_{};
     u32 input_mask_ = InputKeyNone;
     u32 pressed_mask_ = InputKeyNone;
     u32 mouse_mask_ = InputKeyNone;
+    u32 last_pressed_scancode_ = 0u;
+    Vec2 analog_move_{0.0f, 0.0f};
     std::array<u8, kMaxScancodes> key_down_{};
 };
 

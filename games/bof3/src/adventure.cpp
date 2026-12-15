@@ -12,6 +12,8 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <sstream>
+#include <toml++/toml.hpp>
 
 namespace bof3 {
 using namespace engine::sim;
@@ -150,6 +152,16 @@ Adventure::Adventure(HostBridge& bridge) : host(bridge), content(game_content(br
     settings.rows = {{"speed"_id, "Travel speed", 1, 1, 8},
                      {"language"_id, "Title language", 0, 0, static_cast<i32>(languages.size() - 1)}};
     if (!content.art.empty()) settings.rows.push_back({"font"_id, "Disc lettering", 1});
+    settings.rows.push_back({"master_vol"_id, "Master volume", 100, 0, 100, 10});
+    settings.rows.push_back({"music_vol"_id, "Music volume", 100, 0, 100, 10});
+    settings.rows.push_back({"sfx_vol"_id, "Effects volume", 100, 0, 100, 10});
+    settings.rows.push_back({"mono"_id, "Audio output", 0, 0, 1, 1});
+    settings.rows.push_back({"text_speed"_id, "Text speed", 1, 1, 4, 1});
+    settings.rows.push_back({"win_style"_id, "Window style", 0, 0, 4, 1, 0, true});
+    settings.rows.push_back({"rumble"_id, "Controller rumble", 1, 0, 1, 1});
+    settings.rows.push_back({"controls"_id, "Controls", 0, 0, 0, 1, 0, false, false});
+    sync_scenario_bindings();
+    sync_audio_mix();
     cheats.rows = {{"safe"_id, "Skip random battles", 0}, {"heal"_id, "Restore party after battle", 0}};
     if (!content.abilities.empty()) {
         cheats.rows.push_back({"skills"_id, "All skills", 0});
@@ -165,6 +177,144 @@ Adventure::Adventure(HostBridge& bridge) : host(bridge), content(game_content(br
     }
     game.world.events().subscribe<engine::sim::LuauNamedEvent>(
         [this](const engine::sim::LuauNamedEvent& ev) { handle_mod_event(ev); });
+}
+
+Adventure::~Adventure() {
+    async_saver.wait_all();
+}
+
+void Adventure::sync_scenario_bindings() {
+    scenario.bind_session(&game.flags, &game.progress, &game.fade, &game.area, &mods.host());
+    scenario.set_text_speed(text_speed_);
+}
+
+void Adventure::sync_audio_mix() {
+    sound.set_mix(master_vol_, music_vol_, sfx_vol_, audio_mono_);
+}
+
+void Adventure::trigger_fade_in(f32 start_alpha, f32 rate) noexcept {
+    game.fade.alpha = std::clamp(start_alpha, 0.0f, 1.0f);
+    game.fade.fade_to(0.0f, rate);
+}
+
+void Adventure::emit_rumble(f32 low, f32 high, u32 duration_ms) noexcept {
+    if (!rumble_enabled_ || duration_ms == 0u) return;
+    host.frame.rumble = {std::clamp(low, 0.0f, 1.0f), std::clamp(high, 0.0f, 1.0f), duration_ms};
+}
+
+void Adventure::load_settings() {
+    if (host.profile_dir.empty()) return;
+    const auto path = std::filesystem::path(host.profile_dir) / "settings.toml";
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) return;
+    try {
+        const auto text = foundation::host::read_file(path, 64u * 1024u);
+        const auto tbl = toml::parse(text);
+        static constexpr std::array<std::pair<StrId, cstr>, 10> keys{{
+            {"speed"_id, "speed"},
+            {"language"_id, "language"},
+            {"font"_id, "font"},
+            {"master_vol"_id, "master_vol"},
+            {"music_vol"_id, "music_vol"},
+            {"sfx_vol"_id, "sfx_vol"},
+            {"mono"_id, "mono"},
+            {"text_speed"_id, "text_speed"},
+            {"win_style"_id, "win_style"},
+            {"rumble"_id, "rumble"},
+        }};
+        for (const auto& [id, name] : keys) {
+            const auto node = tbl[name].value<i64>();
+            if (!node) continue;
+            for (auto& row : settings.rows) {
+                if (row.id != id) continue;
+                row.value = std::clamp(static_cast<i32>(*node), row.min_value, row.max_value);
+                apply_option(id, row.value);
+                break;
+            }
+        }
+    } catch (const std::exception&) {
+        notice("Using default settings");
+    }
+}
+
+void Adventure::save_settings() {
+    if (host.profile_dir.empty()) return;
+    const auto path = std::filesystem::path(host.profile_dir) / "settings.toml";
+    static constexpr std::array<std::pair<StrId, cstr>, 10> keys{{
+        {"speed"_id, "speed"},
+        {"language"_id, "language"},
+        {"font"_id, "font"},
+        {"master_vol"_id, "master_vol"},
+        {"music_vol"_id, "music_vol"},
+        {"sfx_vol"_id, "sfx_vol"},
+        {"mono"_id, "mono"},
+        {"text_speed"_id, "text_speed"},
+        {"win_style"_id, "win_style"},
+        {"rumble"_id, "rumble"},
+    }};
+    toml::table tbl;
+    for (const auto& [id, name] : keys) {
+        for (const auto& row : settings.rows) {
+            if (row.id == id) {
+                tbl.insert_or_assign(name, static_cast<i64>(row.value));
+                break;
+            }
+        }
+    }
+    try {
+        std::ostringstream out;
+        out << tbl << '\n';
+        foundation::host::replace_file(path, out.view());
+    } catch (const std::exception& e) {
+        notice(Str("Settings save failed: ") + e.what());
+    }
+}
+
+std::filesystem::path Adventure::slot_path(u32 port, u32 slot) const {
+    const std::filesystem::path base(host.profile_dir);
+    if (port == 0u && slot == 0u) return base / "SaveDiary.dat";
+    return base / "saves" / std::format("card_{}_slot_{:02}.dat", port + 1u, slot + 1u);
+}
+
+bool Adventure::has_extra_save_slots() const {
+    if (host.profile_dir.empty()) return false;
+    std::error_code ec;
+    for (u32 port = 0u; port < 2u; ++port) {
+        for (u32 slot = 0u; slot < kSlotsPerCard; ++slot) {
+            if (port == 0u && slot == 0u) continue;
+            if (std::filesystem::exists(slot_path(port, slot), ec)) return true;
+        }
+    }
+    return false;
+}
+
+void Adventure::open_save_slots(bool saving, Page return_page) {
+    back = return_page;
+    save_confirm_overwrite_ = false;
+    save_confirm_delete_ = false;
+    refresh_save_slots();
+    page = saving ? Page::Save : Page::Load;
+}
+
+void Adventure::refresh_save_slots() {
+    slot_views_.fill({});
+    if (host.profile_dir.empty()) return;
+    std::error_code ec;
+    for (u32 i = 0u; i < kSlotsPerCard; ++i) {
+        const auto path = slot_path(save_port_, i);
+        if (!std::filesystem::exists(path, ec)) continue;
+        slot_views_[i].occupied = true;
+        try {
+            const auto raw = foundation::host::read_file(path, 64u * 1024u * 1024u);
+            if (const auto summary = peek_diary_summary(std::as_bytes(std::span{raw}))) {
+                slot_views_[i].summary = *summary;
+            } else {
+                slot_views_[i].corrupt = true;
+            }
+        } catch (const std::exception&) {
+            slot_views_[i].corrupt = true;
+        }
+    }
 }
 
 bool Adventure::start(bool reload) {
@@ -188,6 +338,7 @@ bool Adventure::start(bool reload) {
             map.add_edge(area.area_id, custom.area_id);
         }
     }
+    load_settings();
     if (reload) {
         for (auto* menu : {&settings, &cheats}) {
             for (auto& row : menu->rows) {
@@ -203,6 +354,8 @@ bool Adventure::start(bool reload) {
         if (!restore(host.reload_state)) return false;
         host.reload_state.clear();
         notice("Module reloaded");
+        sync_scenario_bindings();
+        sync_audio_mix();
         return true;
     }
     if (!reload && !host.start_area.empty()) {
@@ -222,6 +375,9 @@ bool Adventure::start(bool reload) {
             }
         }
     }
+    sync_scenario_bindings();
+    sync_audio_mix();
+    if (!reload && page == Page::Title) title_fade_alpha_ = 0.25f;
     return true;
 }
 
@@ -249,6 +405,7 @@ void Adventure::new_game(bool training) {
     history.clear();
     game.reset_campaign();
     scenario = {};
+    sync_scenario_bindings();
     scripted_battle = false;
     auto& reg = game.world.registry();
     reg.clear();
@@ -269,12 +426,15 @@ void Adventure::new_game(bool training) {
     if (training || !start_whelp(game)) start_party(game, mods, training);
     if (training) {
         enter(gym);
+        trigger_fade_in(0.25f, 4.0f);
         return;
     }
     const auto first = std::ranges::find(content.areas, "area004", &FieldMap::area_id);
     game.progress.active_scenario_id = "scena00";
-    if (first != content.areas.end() && enter(*first, false, Vec2{59, 5}))
+    if (first != content.areas.end() && enter(*first, false, Vec2{59, 5})) {
+        trigger_fade_in(0.25f, 4.0f);
         scenario.opening(content, game.inventory.zenny, game.story);
+    }
 }
 
 bool Adventure::enter(const FieldMap& data, bool restoring, Opt<Vec2> landing) {
@@ -320,6 +480,7 @@ void Adventure::enter_mod_area(usize mod_index) {
         history.clear();
         game.reset_campaign();
         scenario = {};
+        sync_scenario_bindings();
         scripted_battle = false;
         game.world.registry().clear();
         game.world.mod_saves().clear();
@@ -507,8 +668,10 @@ void Adventure::travel(usize index, Opt<Vec2> landing, bool returning) {
     if (index < content.areas.size() && scenario.commit_pending_chapter_advance(content, game.story)) {
         const auto next = game.story.chapter.value_or(game.progress.chapter_index);
         if (next < content.campaign.chapters.size()) {
+            const u32 previous = game.progress.chapter_index;
+            SceneDispatch::advance_chapter(game.progress, content.campaign.chapters[next].id);
+            game.progress.chapter_index = previous;
             game.set_chapter(next);
-            game.progress.active_scenario_id = content.campaign.chapters[next].id;
         }
     }
     if (map.current_node_id != target.area_id) {
@@ -521,7 +684,10 @@ void Adventure::travel(usize index, Opt<Vec2> landing, bool returning) {
                         });
     if (record) game.dispatch.push_return_point(game.area.area_id, game.area.player_pos);
     const auto previous = returning ? game.dispatch.pop_return_point() : Opt<ReturnPoint>{};
-    if (enter(target, false, landing)) return;
+    if (enter(target, false, landing)) {
+        trigger_fade_in(0.20f, 4.0f);
+        return;
+    }
     if (record) (void)game.dispatch.pop_return_point();
     if (previous) game.dispatch.return_stack.push_back(*previous);
     map.current_node_id = game.area.area_id;
@@ -533,6 +699,7 @@ std::vector<byte> Adventure::snapshot() {
 }
 
 void Adventure::suspend() {
+    async_saver.wait_all();
     host.reload_options.clear();
     for (const auto* menu : {&settings, &cheats})
         for (const auto& row : menu->rows) host.reload_options.emplace_back(row.id, row.value);
@@ -549,57 +716,79 @@ bool Adventure::restore(ByteSpan bytes) {
     return it != content.areas.end() && enter(*it, true);
 }
 
-void Adventure::save() {
+void Adventure::save_to_path(const std::filesystem::path& dest, bool refresh_slots) {
     auto bytes = snapshot();
     if (bytes.empty() || host.profile_dir.empty()) {
         notice("Save unavailable");
         return;
     }
-    const auto dest = std::filesystem::path(host.profile_dir) / "SaveDiary.dat";
+    std::error_code ec;
+    if (dest.has_parent_path()) std::filesystem::create_directories(dest.parent_path(), ec);
+    Opt<DiarySummary> summary;
+    if (refresh_slots) summary = peek_diary_summary(bytes);
     const bool async_compress = host.perf.effective().async_save_compression;
     if (async_compress) {
         engine::sim::WorldSnapshotBinary raw{std::move(bytes)};
+        auto err_state = async_save_error_;
         async_saver.submit(
             std::move(raw),
-            [dest](engine::sim::WorldSnapshotBinary compressed) {
+            [dest, err_state = std::move(err_state)](engine::sim::WorldSnapshotBinary compressed) {
                 try {
                     foundation::host::replace_file(
                         dest, StrView{reinterpret_cast<const char*>(compressed.bytes.data()), compressed.bytes.size()});
-                } catch (const std::exception&) {
+                } catch (const std::exception& e) {
+                    const std::scoped_lock lock(err_state->mutex);
+                    err_state->error = Str("Save failed: ") + e.what();
                 }
             },
             true);
         ++host.frame.save_count;
+        if (refresh_slots && save_slot_ < kSlotsPerCard) {
+            slot_views_[save_slot_] = {true, !summary.has_value(), summary.value_or(DiarySummary{})};
+        }
         notice("Diary saved");
         return;
     }
     try {
         foundation::host::replace_file(dest, StrView{reinterpret_cast<const char*>(bytes.data()), bytes.size()});
         ++host.frame.save_count;
+        if (refresh_slots && save_slot_ < kSlotsPerCard) {
+            slot_views_[save_slot_] = {true, !summary.has_value(), summary.value_or(DiarySummary{})};
+        }
         notice("Diary saved");
     } catch (const std::exception& e) {
         notice(e.what());
     }
 }
 
-void Adventure::load() {
+bool Adventure::load_from_path(const std::filesystem::path& src, StrView missing_label) {
     async_saver.wait_all();
     if (host.profile_dir.empty()) {
         notice("No diary found");
-        return;
+        return false;
     }
     try {
-        const auto bytes =
-            foundation::host::read_file(std::filesystem::path(host.profile_dir) / "SaveDiary.dat", 64u * 1024u * 1024u);
+        const auto bytes = foundation::host::read_file(src, 64u * 1024u * 1024u);
         if (!restore(std::as_bytes(std::span{bytes}))) {
             notice("Invalid diary or missing area");
-            return;
+            return false;
         }
         history.clear();
+        trigger_fade_in(0.25f, 4.0f);
         notice("Diary restored");
+        return true;
     } catch (const std::exception&) {
-        notice("Cannot read SaveDiary.dat");
+        notice(Str("Cannot read ") + Str(missing_label));
+        return false;
     }
+}
+
+void Adventure::save() {
+    save_to_path(std::filesystem::path(host.profile_dir) / "SaveDiary.dat", false);
+}
+
+void Adventure::load() {
+    (void)load_from_path(std::filesystem::path(host.profile_dir) / "SaveDiary.dat", "SaveDiary.dat");
 }
 
 void Adventure::open(Activity which, Opt<u32> service) {
@@ -672,8 +861,10 @@ void Adventure::field_step(u32 keys, f32 dt) {
             const auto chapter = game.story.chapter.value_or(game.progress.chapter_index);
             if (chapter != game.progress.chapter_index && chapter < content.campaign.chapters.size()) {
                 if (chapter == 1 && is_whelp(game)) start_child(game);
+                const u32 previous = game.progress.chapter_index;
+                SceneDispatch::advance_chapter(game.progress, content.campaign.chapters[chapter].id);
+                game.progress.chapter_index = previous;
                 game.set_chapter(chapter);
-                game.progress.active_scenario_id = content.campaign.chapters[chapter].id;
             }
             while (const auto change = scenario.take_party_change()) apply_story_party_change(game, *change);
             if (warp->area < content.areas.size()) {
@@ -904,7 +1095,29 @@ void Adventure::update(u32 keys, f32 dt) {
         select(keys);
         break;
     case Page::Activity:
-        if (activities.update(game, keys, dt)) page = back;
+        if (activities.update(game, keys, dt)) {
+            page = back;
+            break;
+        }
+        if (activities.take_inn_rested()) {
+            trigger_fade_in(0.32f, 2.5f);
+            sound.inn_rest(host);
+        }
+        switch (activities.take_action()) {
+        case ActivityAction::SaveDiary:
+            open_save_slots(true, Page::Activity);
+            break;
+        case ActivityAction::OpenParty:
+            open(Activity::Party);
+            back = Page::Field;
+            break;
+        case ActivityAction::OpenSkills:
+            open(Activity::Skills);
+            back = Page::Field;
+            break;
+        case ActivityAction::None:
+            break;
+        }
         break;
     case Page::Battle:
         if (combat.update(game, keys, dt)) {
@@ -967,7 +1180,23 @@ void Adventure::update(u32 keys, f32 dt) {
     case Page::Cheats:
         edit(keys);
         break;
+    case Page::Save:
+    case Page::Load:
+        save_slots_step(keys);
+        break;
+    case Page::Controls:
+        controls_step(keys);
+        break;
     }
+}
+
+void Adventure::on_render_extract(const RenderExtractEvent& ev) {
+    auto& f = host.frame;
+    f.quads.clear();
+    f.triangles.clear();
+    f.labels.clear();
+    f.images.clear();
+    render(static_cast<f32>(ev.alpha));
 }
 
 void Adventure::tick(f32 dt) {
@@ -977,8 +1206,21 @@ void Adventure::tick(f32 dt) {
     f.labels.clear();
     f.images.clear();
     f.audio_triggers.clear();
+    f.rumble = {};
     f.media_selection = 0;
+    {
+        Str async_err;
+        {
+            const std::scoped_lock lock(async_save_error_->mutex);
+            if (!async_save_error_->error.empty()) async_err = std::move(async_save_error_->error);
+        }
+        if (!async_err.empty()) notice(std::move(async_err));
+    }
+    if (!host.last_rebind_status.empty()) notice(std::move(host.last_rebind_status));
     game.clock.step(dt);
+    game.fade.step(dt);
+    if (title_fade_alpha_ > 0.0f) title_fade_alpha_ = std::max(0.0f, title_fade_alpha_ - 2.5f * dt);
+    if (game.scene_lock_ticks > 0u) --game.scene_lock_ticks;
     message_time -= dt;
     u32 keys = host.input.pressed_mask;
     if (page == Page::Field) {
@@ -993,10 +1235,21 @@ void Adventure::tick(f32 dt) {
         repeat_dir(InputAction::Down, HostInputDown);
         repeat_dir(InputAction::Left, HostInputLeft);
         repeat_dir(InputAction::Right, HostInputRight);
+        repeat_dir(InputAction::NextPage, HostInputNext);
+        repeat_dir(InputAction::PrevPage, HostInputPrevious);
     }
-    update(keys, dt);
+    if (game.scene_lock_ticks == 0u) update(keys, dt);
+    if (scenario.take_cage_rocked()) emit_rumble(0.35f, 0.20f, 65u);
+    if (page == Page::Battle) {
+        if (combat.impacts() != last_battle_impacts_) {
+            last_battle_impacts_ = combat.impacts();
+            emit_rumble(0.55f, 0.35f, 110u);
+        }
+    } else {
+        last_battle_impacts_ = 0u;
+    }
     sound.tick(host, game, combat, page, keys);
     game.world.tick(dt);
-    render();
+    render(1.0f);
 }
 } // namespace bof3

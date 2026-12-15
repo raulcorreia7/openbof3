@@ -11,3 +11,7 @@ target_link_libraries(openbof3_headless
 		tomlplusplus::tomlplusplus
 		openbof3::warnings
 )
+if(UNIX AND NOT APPLE)
+	target_compile_options(openbof3_headless PRIVATE -fno-gnu-unique)
+	target_link_options(openbof3_headless PRIVATE -Wl,--exclude-libs,ALL)
+endif()

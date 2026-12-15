@@ -6,6 +6,8 @@
 #include "world_map.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <format>
 
 namespace bof3 {
@@ -31,10 +33,11 @@ void panel(HostBridge& host, StrView title, f32 scale) {
 }
 } // namespace
 
-void Adventure::render() {
+void Adventure::render(f32 alpha) {
     auto& f = host.frame;
     const auto aspect = static_cast<f32>(host.width) / static_cast<f32>(host.height);
     const auto scale = std::min(1.0f, aspect / 1.53f);
+    f.window_style = window_style_;
     f.sprites = content.sprites;
     f.reload_safe = page == Page::Title || (page == Page::Field && !scenario.active() && !gene_ticks);
     f.menu_editing = false;
@@ -61,6 +64,12 @@ void Adventure::render() {
     f.counters.emplace_back("art", content.art.size());
     f.counters.emplace_back("placements", game.grid ? game.grid->placements.size() : 0);
     f.counters.emplace_back("speed", settings.rows.front().value);
+    f.counters.emplace_back("master_vol", static_cast<usize>(std::lround(master_vol_ * 100.0f)));
+    f.counters.emplace_back("text_speed", text_speed_);
+    f.counters.emplace_back("win_style", window_style_);
+    f.counters.emplace_back("rumble", rumble_enabled_ ? 1u : 0u);
+    f.counters.emplace_back("fade_alpha",
+                            static_cast<usize>(std::lround(std::clamp(game.fade.alpha, 0.0f, 1.0f) * 100.0f)));
     f.counters.emplace_back("currency", game.inventory.zenny);
     f.counters.emplace_back("notes", game.notes.stored_skills.size());
     f.counters.emplace_back("inn_rests", game.dispatch.inn_rests);
@@ -99,7 +108,7 @@ void Adventure::render() {
         else if (scenario.active())
             mode = FieldView::Dialogue;
         const Vec2 player = draw_field(field, game.world, game.area, game.roster, f, {host.width, host.height}, mode,
-                                       game.clock.total_seconds);
+                                       game.clock.total_seconds, alpha);
         if (awakening) {
             const float size = .35f * scale;
             const auto base = player.y + size * .47f;
@@ -139,12 +148,12 @@ void Adventure::render() {
     case Page::Menu: {
         f.active_mode = "Menu";
         f.counters.emplace_back("cursor", menu_cursor);
-        panel(host,
-              game.grid == &gym ? StrView{"Developer Test Area"}
-                                : (game.grid && game.grid->is_mod_area && !game.grid->display_name.empty()
-                                       ? StrView{game.grid->display_name}
-                                       : StrView{"Party menu"}),
-              scale);
+        StrView menu_title = "Party menu";
+        if (game.grid == &gym)
+            menu_title = "Developer Test Area";
+        else if (game.grid && game.grid->is_mod_area && !game.grid->display_name.empty())
+            menu_title = game.grid->display_name;
+        panel(host, menu_title, scale);
         label(f, .655f, .12f, .034f * scale, std::format("{} Zenny", game.inventory.zenny), green);
         if (!content.art.empty() && !is_whelp(game)) {
             const auto& reg = game.world.registry();
@@ -176,7 +185,7 @@ void Adventure::render() {
         f.active_mode = "Battle";
         if (!content.areas.empty())
             draw_field(field, game.world, game.area, game.roster, f, {host.width, host.height}, FieldView::Background,
-                       game.clock.total_seconds);
+                       game.clock.total_seconds, alpha);
         combat.draw(f, aspect);
         break;
     case Page::WorldMap:
@@ -225,6 +234,13 @@ void Adventure::render() {
               std::format("{} / {}      Enter   Select     Esc   Back", current + 1, count), green);
         break;
     }
+    case Page::Save:
+    case Page::Load:
+        draw_save_slots(scale);
+        break;
+    case Page::Controls:
+        draw_controls(scale);
+        break;
     case Page::Settings:
     case Page::Cheats: {
         const bool config = page == Page::Settings;
@@ -233,22 +249,40 @@ void Adventure::render() {
         const auto& menu = config ? settings : cheats;
         f.counters.emplace_back("cursor", menu.cursor);
         f.menu_editing = menu.is_editing();
-        for (usize i = 0; i < menu.rows.size(); ++i) {
+        constexpr usize visible_rows = 7u;
+        const usize count = menu.rows.size();
+        const usize first =
+            (count > visible_rows && menu.cursor > 3u) ? std::min(menu.cursor - 3u, count - visible_rows) : 0u;
+        const usize end = std::min(first + visible_rows, count);
+        static constexpr auto style_names = std::to_array<StrView>({"Classic", "Slate", "Forest", "Crimson", "Royal"});
+        for (usize i = first; i < end; ++i) {
             const auto& row = menu.rows[i];
-            const f32 y = .24f + .085f * static_cast<f32>(i);
-            selection(f, .14f, y, .72f, .034f * scale, row.label, menu.cursor == i);
+            const f32 y = .22f + .078f * static_cast<f32>(i - first);
+            selection(f, .14f, y, .72f, .033f * scale, row.label, menu.cursor == i);
             const auto val = menu.is_editing_row(i) ? row.draft_value : row.value;
             Str value = val ? "On" : "Off";
             if (row.id == "unlock"_id) value = val ? "Apply" : "Ready";
-            if (config && row.id == "speed"_id) value = std::to_string(val) + "×";
+            if (config && (row.id == "speed"_id || row.id == "text_speed"_id)) value = std::to_string(val) + "×";
             if (config && row.id == "language"_id) value = languages[static_cast<usize>(val)];
-            label(f, .65f, y + .01f, .033f * scale, menu.is_editing_row(i) ? "< " + value + " >" : value, green);
+            if (config && (row.id == "master_vol"_id || row.id == "music_vol"_id || row.id == "sfx_vol"_id))
+                value = std::format("{}%", val);
+            if (config && row.id == "mono"_id) value = val ? "Mono" : "Stereo";
+            if (config && row.id == "win_style"_id) value = style_names[static_cast<usize>(std::clamp(val, 0, 4))];
+            if (config && row.id == "controls"_id) value = "Open >";
+            label(f, .64f, y + .01f, .032f * scale, menu.is_editing_row(i) ? "< " + value + " >" : value, green);
+        }
+        if (count > visible_rows) {
+            label(f, .78f, .12f, .025f * scale, std::format("{} / {}", menu.cursor + 1u, count), green);
         }
         label(f, .15f, .83f, .029f * scale,
-              f.menu_editing ? "← →   Adjust      Enter   Apply      Esc   Revert" : "Enter   Edit      Esc   Back",
+              f.menu_editing ? "← →   Adjust      Enter   Apply      Esc   Revert" : "Enter   Select      Esc   Back",
               ivory);
         break;
     }
+    }
+    const f32 overlay_fade = std::max(game.fade.alpha, page == Page::Title ? title_fade_alpha_ : 0.0f);
+    if (overlay_fade > 0.001f) {
+        rect(f, 0.0f, 0.0f, 1.0f, 1.0f, {0.0f, 0.0f, 0.0f, std::clamp(overlay_fade, 0.0f, 1.0f)}, 90u);
     }
     if (message_time > 0 && !scenario.active() && page != Page::Mods && page != Page::Battle &&
         page != Page::Activity) {
@@ -290,5 +324,114 @@ void Adventure::draw_chapters(f32 scale) {
         label(frame, .5f, .44f, .025f * scale, "No verified starting scene", ivory);
     }
     label(frame, .14f, .85f, .026f * scale, "Up/Down Chapter    Left/Right Sequence    Enter Play    Esc Back", green);
+}
+
+void Adventure::draw_save_slots(f32 scale) {
+    const bool saving = page == Page::Save;
+    auto& frame = host.frame;
+    frame.active_mode = saving ? "Save" : "Load";
+    const auto& current = slot_views_[save_slot_];
+    frame.counters.emplace_back("port", save_port_ + 1u);
+    frame.counters.emplace_back("slot", save_slot_ + 1u);
+    frame.counters.emplace_back("occupied", current.occupied ? 1u : 0u);
+    frame.counters.emplace_back("confirm", (save_confirm_overwrite_ || save_confirm_delete_) ? 1u : 0u);
+    panel(host, saving ? "Save Diary" : "Load Diary", scale);
+    const StrView card_label = save_port_ == 0u ? "Card A   (Port 1)" : "Card B   (Port 2)";
+    label(frame, .58f, .12f, .030f * scale, card_label, green);
+    constexpr usize visible = 8u;
+    const usize first = save_slot_ > 4u ? std::min(save_slot_ - 4u, kSlotsPerCard - visible) : 0u;
+    for (usize i = first; i < first + visible; ++i) {
+        const auto& view = slot_views_[i];
+        Str text;
+        if (!view.occupied) {
+            text = std::format("Slot {:02}    Empty", i + 1u);
+        } else if (view.corrupt) {
+            text = std::format("Slot {:02}    Corrupted diary", i + 1u);
+        } else {
+            const auto& s = view.summary;
+            const auto total_sec = static_cast<u64>(std::max(0.0, s.play_seconds));
+            const auto mins = total_sec / 60u;
+            const auto secs = total_sec % 60u;
+            text = std::format("Slot {:02}    {}   Lv {}   Ch {:02}   {}   {} Z   {:02}:{:02}", i + 1u,
+                               s.leader_name.empty() ? StrView{"Ryu"} : StrView{s.leader_name}, s.leader_level,
+                               s.chapter + 1u, s.area_id, s.zenny, mins, secs);
+        }
+        selection(frame, .14f, .20f + .068f * static_cast<f32>(i - first), .72f, .026f * scale, text, i == save_slot_);
+    }
+    StrView hint = "← → Card    ↑ ↓ Slot    Enter Select    B Delete    Esc Back";
+    if (save_confirm_overwrite_)
+        hint = "Enter   Confirm overwrite     Esc   Cancel";
+    else if (save_confirm_delete_)
+        hint = "Delete   Confirm erase     Esc   Cancel";
+    label(frame, .14f, .83f, .026f * scale, hint, ivory);
+}
+
+void Adventure::draw_controls(f32 scale) {
+    auto& frame = host.frame;
+    frame.active_mode = "Controls";
+    frame.counters.emplace_back("cursor", controls_cursor_);
+    frame.counters.emplace_back("rebinding", host.rebind_action_bit != 0u ? 1u : 0u);
+    panel(host, "Controls", scale);
+    const auto action_label = [](u32 bit) -> StrView {
+        switch (bit) {
+        case HostInputUp:
+            return "Move Up";
+        case HostInputDown:
+            return "Move Down";
+        case HostInputLeft:
+            return "Move Left";
+        case HostInputRight:
+            return "Move Right";
+        case HostInputConfirm:
+            return "Confirm / Talk";
+        case HostInputCancel:
+            return "Cancel / Menu";
+        case HostInputMenu:
+            return "Pause Menu";
+        case HostInputAuxWest:
+            return "Quick Shop";
+        case HostInputAuxNorth:
+            return "Battle / Delete";
+        case HostInputSave:
+            return "Quick Save";
+        case HostInputLoad:
+            return "Quick Load";
+        case HostInputRewind:
+            return "Rewind";
+        case HostInputReload:
+            return "Reload Mods";
+        case HostInputNext:
+            return "Camera Right / Next";
+        case HostInputPrevious:
+            return "Camera Left / Prev";
+        case HostInputAction:
+            return "Field Action";
+        case HostInputLeader:
+            return "Switch Leader";
+        default:
+            return "Action";
+        }
+    };
+    const usize count = host.action_binding_labels.size() + 1u;
+    constexpr usize visible = 8u;
+    const usize first =
+        (count > visible && controls_cursor_ > 4u) ? std::min(controls_cursor_ - 4u, count - visible) : 0u;
+    const usize end = std::min(first + visible, count);
+    for (usize i = first; i < end; ++i) {
+        const f32 y = .20f + .068f * static_cast<f32>(i - first);
+        if (i < host.action_binding_labels.size()) {
+            const auto& [bit, keys_text] = host.action_binding_labels[i];
+            const bool waiting = host.rebind_action_bit == bit;
+            selection(frame, .14f, y, .72f, .029f * scale, action_label(bit), i == controls_cursor_);
+            label(frame, .56f, y + .01f, .028f * scale, waiting ? StrView{"Press key..."} : StrView{keys_text},
+                  waiting ? gold : green);
+        } else {
+            selection(frame, .14f, y, .72f, .029f * scale, "Reset to defaults", i == controls_cursor_);
+        }
+    }
+    label(frame, .14f, .83f, .026f * scale,
+          host.rebind_action_bit != 0u ? "Press any key to bind     Esc   Cancel"
+                                       : "↑ ↓   Browse     Enter   Rebind     Esc   Back",
+          ivory);
 }
 } // namespace bof3

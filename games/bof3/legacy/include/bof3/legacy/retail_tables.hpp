@@ -1,8 +1,8 @@
 #pragma once
 
 // Optional Breath of Fire III Retail Table Lowering Adapter (RW-09) & PS1 Memory-Card Importer.
-// Lives strictly inside games/bof3/legacy/ (libbof3_legacy.so).
-// games/bof3/libbof3_game.so links ZERO sdk_content_retail and ZERO libbof3_legacy.so.
+// Lives strictly inside games/bof3/legacy/ (game_legacy.{dll,so,dylib}).
+// games/bof3/libbof3_game.so links ZERO sdk_content_retail and ZERO game_legacy.{dll,so,dylib}.
 
 #include <bof3/legacy/retail_adapter.hpp>
 #include <engine/core/strings.hpp>

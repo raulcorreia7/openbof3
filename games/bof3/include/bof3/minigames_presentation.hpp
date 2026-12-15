@@ -7,7 +7,7 @@
 //   - RW-48: HD-2D Battle/Field Effects (CLUT palette anim, damage popups, screen flash)
 //   - RW-49: Sound Cue & Proximity SE Attenuation
 //   - RW-50: Movie Playback Request (MPEG-1 primary / optional VP9 WebM)
-// Zero legacy deps (ZERO sdk_content_retail, ZERO libbof3_legacy.so, ZERO SDL3).
+// Zero legacy deps (ZERO sdk_content_retail, ZERO game_legacy.{dll,so,dylib}, ZERO SDL3).
 
 #include <bof3/battle_engine.hpp>
 #include <engine/core/format_adapters.hpp>

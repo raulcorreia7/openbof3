@@ -56,7 +56,7 @@ target_link_libraries(bof3_slice
 		openbof3::warnings
 )
 
-# Zero-legacy game module: MUST link ZERO sdk_content_retail and ZERO libbof3_legacy.so!
+# Zero-legacy game module: MUST link ZERO sdk_content_retail and ZERO game_legacy.{dll,so,dylib}!
 add_library(bof3_game SHARED
 	src/game.cpp
 	src/adventure.cpp
@@ -65,7 +65,15 @@ add_library(bof3_game SHARED
 	src/presentation.cpp
 )
 target_compile_features(bof3_game PRIVATE cxx_std_23)
-target_link_libraries(bof3_game PRIVATE bof3::slice openbof3::sdk_api foundation::host openbof3::warnings)
+target_link_libraries(
+	bof3_game
+	PRIVATE
+		bof3::slice
+		openbof3::sdk_api
+		foundation::host
+		tomlplusplus::tomlplusplus
+		openbof3::warnings
+)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_slice PRIVATE -fno-gnu-unique)
 	target_compile_options(bof3_game PRIVATE -fno-gnu-unique)

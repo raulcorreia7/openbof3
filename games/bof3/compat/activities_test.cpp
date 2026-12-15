@@ -68,7 +68,9 @@ int run_activities_tests() {
             for (int hunters : {0, 1, 3, 6}) {
                 for (std::uint8_t food : std::array<std::uint8_t, 4>{0u, 10u, 50u, 95u}) {
                     std::array<FairyJobSlot, 20> jobs{};
-                    std::array<std::uint8_t, 20> active{}, types{}, stats{};
+                    std::array<std::uint8_t, 20> active{};
+                    std::array<std::uint8_t, 20> types{};
+                    std::array<std::uint8_t, 20> stats{};
                     for (int i = 0; i < 8; ++i) {
                         jobs[static_cast<std::size_t>(i)] = {1u, static_cast<std::uint8_t>(i < hunters ? 1u : 2u),
                                                              static_cast<std::uint8_t>(i % 4)};

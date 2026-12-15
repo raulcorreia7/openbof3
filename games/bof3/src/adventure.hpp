@@ -1,6 +1,7 @@
 #pragma once
 #include <bof3/content.hpp>
 #include <engine/core/jobs.hpp>
+#include <engine/sim/event_bus.hpp>
 #include <engine/sim/rewind.hpp>
 #include <engine/sim/snapshot.hpp>
 
@@ -10,8 +11,14 @@
 #include "field.hpp"
 #include "mod_menu.hpp"
 #include "name_entry.hpp"
+#include "save_diary.hpp"
 #include "scenario.hpp"
 #include "session.hpp"
+
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <mutex>
 
 namespace bof3 {
 enum class Page : u8 {
@@ -28,17 +35,38 @@ enum class Page : u8 {
     Boss,
     Media,
     NameEntry,
-    Chapters
+    Chapters,
+    Save,
+    Load,
+    Controls
 };
 
 class Adventure {
 public:
     explicit Adventure(engine::sim::HostBridge& bridge);
+    ~Adventure();
     bool start(bool reload);
     void suspend();
     void tick(f32 dt);
+    void on_render_extract(const engine::sim::RenderExtractEvent& ev);
 
 private:
+    void sync_scenario_bindings();
+    void sync_audio_mix();
+    void load_settings();
+    void save_settings();
+    void trigger_fade_in(f32 start_alpha = 0.25f, f32 rate = 4.0f) noexcept;
+    void emit_rumble(f32 low, f32 high, u32 duration_ms) noexcept;
+    [[nodiscard]] std::filesystem::path slot_path(u32 port, u32 slot) const;
+    [[nodiscard]] bool has_extra_save_slots() const;
+    void open_save_slots(bool saving, Page return_page);
+    void refresh_save_slots();
+    void save_to_path(const std::filesystem::path& dest, bool refresh_slots);
+    bool load_from_path(const std::filesystem::path& src, StrView missing_label);
+    void save_slots_step(u32 keys);
+    void controls_step(u32 keys);
+    void draw_save_slots(f32 scale);
+    void draw_controls(f32 scale);
     void new_game(bool training);
     void enter_mod_area(usize mod_index);
     void prepare_sandbox_kit();
@@ -65,6 +93,7 @@ private:
     static void browse(usize& cursor, usize size, u32 keys);
     static constexpr auto languages = std::to_array<StrView>(
         {"en", "de", "ru", "el", "vi", "ja", "ko", "zh_hans", "zh_hant", "ar", "he", "hi", "th"});
+    static constexpr usize kSlotsPerCard = 15u;
     void edit(u32 keys);
     void unlock();
     void apply_option(engine::core::StrId id, i32 value);
@@ -78,11 +107,30 @@ private:
     bool skip_encounters = false;
     bool heal_after_battle = false;
     bool disc_font = true;
+    bool audio_mono_ = false;
+    bool rumble_enabled_ = true;
     f32 travel_speed = 1.0f;
+    f32 master_vol_ = 1.0f;
+    f32 music_vol_ = 1.0f;
+    f32 sfx_vol_ = 1.0f;
+    usize text_speed_ = 1u;
+    u8 window_style_ = 0u;
+    u32 last_battle_impacts_ = 0u;
+    f32 title_fade_alpha_ = 0.0f;
     void field_step(u32 keys, f32 dt);
     void update(u32 keys, f32 dt);
-    void render();
+    void render(f32 alpha = 1.0f);
     void notice(Str text);
+
+    struct AsyncSaveError {
+        std::mutex mutex;
+        Str error;
+    };
+    struct SlotView {
+        bool occupied = false;
+        bool corrupt = false;
+        DiarySummary summary{};
+    };
 
     using Options = openbof3::sdk::SelectToEditController;
     engine::sim::HostBridge& host;
@@ -104,6 +152,13 @@ private:
     engine::sim::RewindBuffer history;
     engine::core::JobSystem save_jobs{1u};
     engine::sim::AsyncSnapshotSaver async_saver{save_jobs};
+    std::shared_ptr<AsyncSaveError> async_save_error_ = std::make_shared<AsyncSaveError>();
+    std::array<SlotView, kSlotsPerCard> slot_views_{};
+    u32 save_port_ = 0u;
+    usize save_slot_ = 0u;
+    bool save_confirm_overwrite_ = false;
+    bool save_confirm_delete_ = false;
+    usize controls_cursor_ = 0u;
     InputRepeatState repeat;
     LocaleCatalog locale;
     Page page = Page::Title;

@@ -302,20 +302,24 @@ Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle) {
     return unit;
 }
 
+std::vector<Ability> load_abilities(const DiscCueReader& disc) {
+    const auto game = read_archive(disc, "bin/etc/game.emi");
+    return parse_spellbook(disc, entry(game, content::retail::usa_addresses.game));
+}
+
+std::vector<Item> load_items(const DiscCueReader& disc) {
+    const auto game = read_archive(disc, "bin/etc/game.emi");
+    auto result = parse_items(entry(game, content::retail::usa_addresses.game));
+    describe_items(disc, result);
+    return result;
+}
+
 extern "C" bool engine_load_abilities(const char* source, std::vector<Ability>* out, Str* error) {
-    return load_catalog(source, out, error, [](const DiscCueReader& disc) {
-        const auto game = read_archive(disc, "bin/etc/game.emi");
-        return parse_spellbook(disc, entry(game, content::retail::usa_addresses.game));
-    });
+    return load_catalog(source, out, error, load_abilities);
 }
 
 extern "C" bool engine_load_items(const char* source, std::vector<Item>* items, Str* error) {
-    return load_catalog(source, items, error, [](const DiscCueReader& disc) {
-        const auto game = read_archive(disc, "bin/etc/game.emi");
-        auto result = parse_items(entry(game, content::retail::usa_addresses.game));
-        describe_items(disc, result);
-        return result;
-    });
+    return load_catalog(source, items, error, load_items);
 }
 
 Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCueReader& disc, PrototypeDb& out_db) {

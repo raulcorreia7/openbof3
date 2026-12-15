@@ -14,6 +14,8 @@ const GameModuleApi kBadAbiModule{
     nullptr,
     nullptr,
     nullptr,
+    nullptr,
+    nullptr,
 };
 
 } // namespace

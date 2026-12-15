@@ -130,13 +130,15 @@ bool ModMenu::reload() {
             auto next = foundation::host::read_file(path, LuauQuotas{}.max_memory_bytes);
             const auto result = host_.reload_mod(pack.id, next);
             if (!result || !populate(pack)) {
-                const Str failure = !result ? result.error().message : status_;
+                Str failure = !result ? result.error().message : status_;
                 // Roll back to the previous known-good control script so a failed reload never leaves stale hooks.
                 if (!pack.control.empty()) {
-                    (void)host_.reload_mod(pack.id, pack.control);
+                    if (const auto rollback = host_.reload_mod(pack.id, pack.control); !rollback) {
+                        failure += " (rollback failed: " + rollback.error().message + ")";
+                    }
                     (void)populate(pack);
                 }
-                status_ = failure;
+                status_ = std::move(failure);
                 complete = false;
                 break;
             }

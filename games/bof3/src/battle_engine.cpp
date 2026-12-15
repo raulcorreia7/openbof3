@@ -311,9 +311,12 @@ std::vector<TurnOrderEntry> BattleSession::compute_turn_order() const {
         const i64 speed = static_cast<i64>(unit.agl) + (unit.statuses.has("status.speed_up"_id) ? unit.agl / 2 : 0);
         return static_cast<i32>(std::clamp<i64>(speed, 0, std::numeric_limits<i32>::max()));
     };
-    i64 party_sum = 0, enemy_sum = 0;
-    i32 party_count = 0, enemy_count = 0;
-    i32 max_party_agl = 0, max_enemy_agl = 0;
+    i64 party_sum = 0;
+    i64 enemy_sum = 0;
+    i32 party_count = 0;
+    i32 enemy_count = 0;
+    i32 max_party_agl = 0;
+    i32 max_enemy_agl = 0;
     for (const BattleUnit& c : combatants) {
         if (!able(c)) continue;
         const i32 spd = eff_speed(c);
@@ -372,8 +375,10 @@ BattleCommandOutcome BattleSession::execute_command(const BattleCommand& cmd, co
         if (scripted) return out;
         bool succeeded = guaranteed_escape || escape_attempts >= 3u;
         if (!succeeded) {
-            i64 party_sum = 0, enemy_sum = 0;
-            i32 party_count = 0, enemy_count = 0;
+            i64 party_sum = 0;
+            i64 enemy_sum = 0;
+            i32 party_count = 0;
+            i32 enemy_count = 0;
             bool has_speed = false;
             for (const BattleUnit& unit : combatants) {
                 if (!unit.alive()) continue;

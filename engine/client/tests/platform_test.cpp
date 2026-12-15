@@ -164,4 +164,27 @@ TEST_CASE("platform: gamepad hotplug, stick dead zone, button hold and disconnec
 }
 #endif
 
+TEST_CASE("platform: input action map rebind, collision eviction, and TOML round-trip") {
+    InputActionMap map;
+    CHECK((map.action_mask_for_key(40u) & InputKeyConfirm) != 0u); // Return
+    CHECK((map.action_mask_for_key(9u) & InputKeyAction) != 0u);   // F
+
+    map.rebind_primary_key(InputKeyConfirm, 13u); // J
+    CHECK((map.action_mask_for_key(13u) & InputKeyConfirm) != 0u);
+    CHECK((map.action_mask_for_key(40u) & InputKeyConfirm) == 0u);
+
+    // Rebinding Action onto J evicts Confirm from J cleanly.
+    map.rebind_primary_key(InputKeyAction, 13u);
+    CHECK((map.action_mask_for_key(13u) & InputKeyAction) != 0u);
+    CHECK((map.action_mask_for_key(13u) & InputKeyConfirm) == 0u);
+
+    const Str toml = map.serialize_toml();
+    InputActionMap restored;
+    REQUIRE(restored.load_toml(toml));
+    CHECK(restored.action_mask_for_key(13u) == map.action_mask_for_key(13u));
+
+    restored.reset_defaults();
+    CHECK((restored.action_mask_for_key(40u) & InputKeyConfirm) != 0u);
+}
+
 } // namespace

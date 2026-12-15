@@ -98,6 +98,40 @@ def main() -> int:
             )
             rc |= 1
 
+    # 4. Luau runtime scripts via stylua
+    luau_files: list[Path] = []
+    for top in ("sdk", "games", "mods", "tests"):
+        base = ROOT / top
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob("*.luau")):
+            if not path.is_file() or path.name.endswith(".d.luau"):
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            if "third_party" in rel or "build/" in rel:
+                continue
+            luau_files.append(path)
+    if luau_files:
+        stylua_default = shutil.which("stylua") or str(
+            Path.home() / ".local/bin/stylua"
+        )
+        stylua_cmd = resolve_tool("STYLUA", stylua_default)
+        if shutil.which(stylua_cmd[0]) or Path(stylua_cmd[0]).exists():
+            stylua_args = ["--config-path", str(ROOT / "stylua.toml")]
+            if args.check:
+                stylua_args.append("--check")
+            rc |= run_cmd(
+                stylua_cmd
+                + stylua_args
+                + [str(p.relative_to(ROOT)) for p in luau_files]
+            )
+        else:
+            print(
+                "format.py: warning: stylua not found on PATH or ~/.local/bin",
+                file=sys.stderr,
+            )
+            rc |= 1
+
     return 0 if rc == 0 else 1
 
 

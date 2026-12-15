@@ -339,8 +339,8 @@ inline u8 clamp_u8(i32 v) noexcept {
 }
 
 void dav1d_picture_to_rgba(const Dav1dPicture& pic, std::vector<byte>& out_rgba) {
-    const usize w = static_cast<usize>(pic.p.w);
-    const usize h = static_cast<usize>(pic.p.h);
+    const auto w = static_cast<usize>(pic.p.w);
+    const auto h = static_cast<usize>(pic.p.h);
     out_rgba.resize(w * h * 4u);
 
     const bool high_bit_depth = pic.p.bpc > 8;

@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <cmath>
+#include <numbers>
+#include <string>
 
 namespace bof3 {
 namespace {
@@ -31,6 +34,13 @@ void input(RenderFrameOutput& frame, Page from, Page to, u32 keys) {
 
 } // namespace
 
+void GameAudio::set_mix(f32 master, f32 music, f32 sfx, bool mono) noexcept {
+    master_ = std::clamp(master, 0.0f, 1.0f);
+    music_ = std::clamp(music, 0.0f, 1.0f);
+    sfx_ = std::clamp(sfx, 0.0f, 1.0f);
+    mono_ = mono;
+}
+
 void GameAudio::bind(const HostBridge& host) {
     const auto& content = game_content(host);
     ankerl::unordered_dense::map<StrView, u32> media_index;
@@ -54,6 +64,24 @@ void GameAudio::bind(const HostBridge& host) {
     battles_.reserve(content.battle_packages.size());
     for (const auto& package : content.battle_packages) battles_.push_back(battle(package));
     late_battle_ = battle("battle2");
+    xa_tracks_.clear();
+    constexpr StrView xa_prefix = "XA  s_xa00 / ";
+    for (usize i = 0; i < host.media_names.size(); ++i) {
+        const StrView name{host.media_names[i]};
+        if (!name.starts_with(xa_prefix)) continue;
+        const StrView suffix = name.substr(xa_prefix.size());
+        u32 ch = 0;
+        bool ok = !suffix.empty();
+        for (const char c : suffix) {
+            if (c < '0' || c > '9') {
+                ok = false;
+                break;
+            }
+            ch = ch * 10u + static_cast<u32>(c - '0');
+        }
+        if (ok) xa_tracks_.try_emplace(ch, static_cast<u32>(i) + 1u);
+    }
+    inn_track_ = position("XA  s_xa00 / 0");
     gene_track_ = position("XA  s_xa00 / 2");
 }
 
@@ -62,10 +90,33 @@ void GameAudio::gene_found(HostBridge& host) {
     if (gene_track_) host.frame.media_selection = gene_track_;
 }
 
+void GameAudio::inn_rest(HostBridge& host) {
+    if (scores_.empty() && !host.media_names.empty()) bind(host);
+    if (inn_track_) host.frame.media_selection = inn_track_;
+}
+
+void GameAudio::play_xa(HostBridge& host, u32 channel) {
+    if (scores_.empty() && !host.media_names.empty()) bind(host);
+    if (const auto it = xa_tracks_.find(channel); it != xa_tracks_.end() && it->second != 0u) {
+        host.frame.media_selection = it->second;
+    }
+}
+
+void GameAudio::play_spatial(RenderFrameOutput& frame, u32 effect_id, Vec3 world_pos, f32 gain) {
+    frame.audio_triggers.push_back({effect_id, gain, world_pos, true});
+}
+
 void GameAudio::tick(HostBridge& host, const Session& game, const Combat& combat, Page page, u32 keys) {
     auto& frame = host.frame;
+    const f32 yaw = game.area.camera_yaw.value_or(-std::numbers::pi_v<f32> * 0.75f);
+    const f32 diag = std::numbers::sqrt2_v<f32> * 0.5f;
+    const f32 down_x = std::copysign(diag, -std::sin(yaw));
+    const f32 down_z = std::copysign(diag, -std::cos(yaw));
+    frame.audio_mix = {master_, music_, sfx_, mono_, game.area.player_pos, Vec3{down_z, 0.0f, -down_x}};
     frame.stop_media = previous_ == Page::Media && page != Page::Media;
-    if (!frame.media_selection || frame.media_selection != gene_track_) input(frame, previous_, page, keys);
+    const bool suppressed =
+        frame.media_selection != 0u && (frame.media_selection == gene_track_ || frame.media_selection == inn_track_);
+    if (!suppressed) input(frame, previous_, page, keys);
     previous_ = page;
     if (page == Page::Title) title_ = true;
     if (page == Page::Field || page == Page::Battle) title_ = false;

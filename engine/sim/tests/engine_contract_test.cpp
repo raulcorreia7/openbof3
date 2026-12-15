@@ -2,6 +2,7 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/rewind.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
@@ -24,8 +25,12 @@ inline constexpr u64 kTelemetryPodId = 0x5501ULL;
 
 struct StaticModuleState {
     u32 loads = 0;
+    u32 quiesces = 0;
     u32 unloads = 0;
     u32 ticks = 0;
+    u32 render_extracts = 0;
+    f64 last_alpha = -1.0;
+    bool quiesced_before_unload = false;
     bool frame_alloc_ok = false;
     bool scene_alloc_ok = false;
     bool tlsf_ok = false;
@@ -61,6 +66,11 @@ bool static_mod_load(const EngineServices* services, bool) {
     return true;
 }
 
+void static_mod_quiesce(const EngineServices*, bool) {
+    ++g_static_state.quiesces;
+    g_static_state.quiesced_before_unload = (g_static_state.unloads == 0u);
+}
+
 void static_mod_unload(const EngineServices*, bool) {
     ++g_static_state.unloads;
 }
@@ -69,16 +79,24 @@ void static_mod_tick(const EngineServices*, f64) {
     ++g_static_state.ticks;
 }
 
+void static_mod_render_extract(const EngineServices*, f64 alpha) {
+    ++g_static_state.render_extracts;
+    g_static_state.last_alpha = alpha;
+}
+
 const GameModuleApi kValidStaticModule{
     ENGINE_CONTRACT_ABI_VERSION,
     static_cast<u32>(sizeof(GameModuleApi)),
     1u,
-    ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER,
+    ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER |
+        ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT,
     "static.contract.test",
     "1.0.0",
     &static_mod_load,
+    &static_mod_quiesce,
     &static_mod_unload,
     &static_mod_tick,
+    &static_mod_render_extract,
     nullptr,
     nullptr,
 };
@@ -91,8 +109,10 @@ const GameModuleApi kWrongAbiModule{
     "bad.abi.test",
     "0.0.0",
     &static_mod_load,
+    nullptr,
     &static_mod_unload,
     &static_mod_tick,
+    nullptr,
     nullptr,
     nullptr,
 };
@@ -105,8 +125,10 @@ const GameModuleApi kTruncatedSizeModule{
     "bad.size.test",
     "0.0.0",
     &static_mod_load,
+    nullptr,
     &static_mod_unload,
     &static_mod_tick,
+    nullptr,
     nullptr,
     nullptr,
 };
@@ -187,6 +209,11 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
     CHECK(telemetry_events.empty());
     host.tick(1.0 / 60.0);
     CHECK(g_static_state.ticks == 1u);
+    host.render_extract(0.375);
+    CHECK(g_static_state.render_extracts == 1u);
+    CHECK(g_static_state.last_alpha == doctest::Approx(0.375));
+    host.render_extract(2.5);
+    CHECK(g_static_state.last_alpha == doctest::Approx(1.0));
     REQUIRE(telemetry_events.size() == 1u);
     CHECK(telemetry_events[0].tag == 7u);
     CHECK(telemetry_events[0].delta == 42);
@@ -205,6 +232,8 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
     CHECK(world.memory().telemetry().scene_committed == 0u);
 
     host.unload();
+    CHECK(g_static_state.quiesces == 1u);
+    CHECK(g_static_state.quiesced_before_unload);
     CHECK(g_static_state.unloads == 1u);
     REQUIRE(unloading_ids.size() == 1u);
     CHECK(unloading_ids[0] == "static.contract.test");
@@ -413,7 +442,7 @@ TEST_CASE("engine_contract: rewind_buffer_exact_memory_accounting") {
     for (u64 tick = 1; tick <= 100; ++tick) {
         // Highly compressible payload: LZ4 compresses 16 KiB down to ~100 bytes,
         // exposing any capacity leak from LZ4_compressBound() (~16.4 KiB per frame).
-        std::fill(raw.begin(), raw.end(), static_cast<byte>(tick & 0xFFu));
+        std::ranges::fill(raw, static_cast<byte>(tick & 0xFFu));
         raw[0] = static_cast<byte>((tick >> 8u) & 0xFFu);
         raw[kFrameRawBytes - 1u] = static_cast<byte>(tick & 0x7Fu);
 

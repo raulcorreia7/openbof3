@@ -22,6 +22,11 @@ void lower_minigames_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb
 void load_campaign(const DiscCueReader& disc, ScenarioCampaign& campaign);
 void load_world_map(const DiscCueReader& disc, WorldMapContent& map);
 void lower_party_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
+std::vector<bof3::FieldMap> load_areas(const DiscCueReader& disc);
+std::vector<bof3::Item> load_items(const DiscCueReader& disc);
+std::vector<bof3::Ability> load_abilities(const DiscCueReader& disc);
+std::vector<bof3::Shop> load_stores(const DiscCueReader& disc);
+std::vector<engine::sim::RenderImage> load_art_catalog(const DiscCueReader& disc);
 
 template <class T, class Decode> bool load_catalog(const char* source, T* out, Str* error, Decode decode) {
     if (!error) return false;

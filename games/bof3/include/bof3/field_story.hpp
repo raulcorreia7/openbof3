@@ -3,6 +3,7 @@
 #include <engine/core/types.hpp>
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 namespace bof3 {
@@ -16,8 +17,17 @@ struct FieldStory {
     Opt<u32> scenario;
     Opt<u32> room{};
     Opt<u32> leader{}; // Derived from the current party, independent of player-edited names.
+    std::array<i32, 4> script_vars{};
     // Keep chapter-local flags distinct even when a branch queries another chapter.
     static constexpr u16 local_flag(u32 bank, u32 bit) { return static_cast<u16>(0x8000u | (bank << 6u) | bit); }
+
+    void set_script_var(u32 index, i32 value) noexcept {
+        if (index < script_vars.size()) script_vars[index] = value;
+    }
+
+    void inc_script_var(u32 index, i32 delta = 1) noexcept {
+        if (index < script_vars.size()) script_vars[index] += delta;
+    }
 
     [[nodiscard]] bool test(u16 key, u32 initial_chapter, u32 current_room) const {
         const u32 current = chapter.value_or(initial_chapter);
@@ -36,9 +46,12 @@ struct FieldStory {
         case 3:
         case 4:
         case 5:
-        case 6:
-            return has(key) || (value == 0 &&
-                                std::ranges::none_of(conditions, [&](u16 flag) { return (u32{flag} >> 8u) == group; }));
+        case 6: {
+            if (has(key)) return true;
+            const bool any_static =
+                std::ranges::any_of(conditions, [&](u16 flag) { return (u32{flag} >> 8u) == group; });
+            return !any_static && script_vars[group - 3u] == static_cast<i32>(value);
+        }
         case 7:
             return scene == value;
         case 8:
@@ -56,7 +69,7 @@ struct FieldStory {
 
     [[nodiscard]] bool same_progress(const FieldStory& other) const {
         return chapter == other.chapter && scene == other.scene && step == other.step && scenario == other.scenario &&
-               conditions == other.conditions;
+               conditions == other.conditions && script_vars == other.script_vars;
     }
 
     bool operator==(const FieldStory&) const = default;

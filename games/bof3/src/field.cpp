@@ -15,6 +15,7 @@
 #include <format>
 #include <limits>
 #include <numbers>
+#include <utility>
 
 namespace bof3 {
 namespace {
@@ -383,6 +384,7 @@ TriggerContext build_trigger_context(const FieldStory& story, u32 chapter, u32 r
     ctx.party_size = party_size;
     ctx.leader_id = story.leader.value_or(0u);
     ctx.flags = chapter_flag_mask(story, chapter);
+    ctx.script_var1 = story.script_vars[1] >= 0 ? static_cast<u32>(story.script_vars[1]) : 0u;
     ctx.facing = (chapter == 11u || chapter == 13u) ? 0u : 1u;
     ctx.current_step = room;
     return ctx;
@@ -404,7 +406,7 @@ bool try_start_ladder(Exploration& field, Vec3 player, Vec2 from, Vec2 candidate
     if (!is_ladder_facing_allowed(to_flags, facing) && !is_ladder_climb_up_allowed(to_flags, facing)) return false;
     i32 lx = tx + dx;
     i32 ly = ty + dy;
-    while (lx >= 0 && ly >= 0 && static_cast<u32>(lx) < field.map.width && static_cast<u32>(ly) < field.map.height) {
+    while (lx >= 0 && ly >= 0 && std::cmp_less(lx, field.map.width) && std::cmp_less(ly, field.map.height)) {
         const usize idx = static_cast<usize>(ly) * field.map.width + static_cast<usize>(lx);
         if (idx >= field.data->cell_flags.size()) return false;
         if (!has_flag(field.data->cell_flags[idx], CellFlags::Ladder)) break;
@@ -941,6 +943,13 @@ FieldEvent step_field(Exploration& field, SimWorld& world, FieldArea& area, Part
                       const InputSnapshot& input, f32 dt, const ItemCatalog* items, const FieldStory& story,
                       const SceneDispatch* dispatch) {
     if (field.data) populate(world, field, area.player_pos, roster, story, dispatch);
+    for (const entt::entity e : roster.active) {
+        if (const auto* tr = world.registry().try_get<Transform>(e)) {
+            world.registry().emplace_or_replace<engine::sim::PrevTransform>(e,
+                                                                            engine::sim::PrevTransform{tr->position});
+            world.registry().remove<engine::sim::Teleported>(e);
+        }
+    }
     const bool confirm = (input.pressed_mask & engine::sim::HostInputConfirm) != 0u;
     if ((input.pressed_mask & engine::sim::HostInputNext) != 0u) field.camera.yaw_rad -= std::numbers::pi_v<f32> * 0.5f;
     if ((input.pressed_mask & engine::sim::HostInputPrevious) != 0u)
@@ -959,6 +968,13 @@ FieldEvent step_field(Exploration& field, SimWorld& world, FieldArea& area, Part
         } else {
             const auto* name = world.registry().try_get<MemberName>(roster.active.front());
             if (field.data) populate(world, field, area.player_pos, roster, story, dispatch);
+            for (const entt::entity e : roster.active) {
+                if (const auto* tr = world.registry().try_get<Transform>(e)) {
+                    world.registry().emplace_or_replace<engine::sim::PrevTransform>(
+                        e, engine::sim::PrevTransform{tr->position});
+                    world.registry().remove<engine::sim::Teleported>(e);
+                }
+            }
             field.message = name ? std::format("Leader    /    {}", name->display()) : "Leader changed";
         }
     }
@@ -1290,14 +1306,24 @@ void draw_objects(const Exploration& field, const SimWorld& world, const Project
     }
 }
 
+Vec3 interpolated_pos(const entt::registry& registry, entt::entity e, f32 alpha) {
+    const auto& tr = registry.get<Transform>(e);
+    if (alpha < 0.999f && !registry.all_of<engine::sim::Teleported>(e)) {
+        if (const auto* prev = registry.try_get<engine::sim::PrevTransform>(e)) {
+            return glm::mix(prev->position, tr.position, alpha);
+        }
+    }
+    return tr.position;
+}
+
 void draw_party(const Exploration& field, SimWorld& world, const PartyRoster& roster, const Projection& camera,
-                RenderFrameOutput& frame) {
+                RenderFrameOutput& frame, f32 alpha) {
     const f32 stride = field.walking ? std::sin(field.stride) : 0.0f;
     const bool left = glm::dot(camera.right, Vec2{field.facing.x, field.facing.z}) < 0;
     for (usize i = roster.active.size(); i-- > 0;) {
         if (i * field.trail.spacing_steps >= field.trail.breadcrumbs.size()) continue;
         const entt::entity e = roster.active[i];
-        const Vec2 p = camera.project(world.registry().get<Transform>(e).position);
+        const Vec2 p = camera.project(interpolated_pos(world.registry(), e, alpha));
         const auto* name = world.registry().try_get<MemberName>(e);
         if (frame.sprites.empty()) continue;
         const auto ordinal = static_cast<u32>(i);
@@ -1368,7 +1394,7 @@ void draw_hud(const Exploration& field, const SimWorld& world, const FieldArea& 
         prompt = std::format("F    /    {}    /    {}", action->label,
                              target_name(world.registry().get<FieldActionTarget>(target).kind));
     }
-    const f32 half = (0.042f + static_cast<f32>(prompt.size()) * 0.008f) * unit / aspect;
+    const f32 half = std::min(0.48f, (0.048f + static_cast<f32>(prompt.size()) * 0.0115f) * unit / aspect);
     rect(frame, 0.5f - half, 0.84f, 2 * half, 0.064f * unit, ink, 7);
     label(frame, 0.5f - half + 0.038f * unit / aspect, 0.84f + 0.013f * unit, 0.029f * unit, prompt, gold, 8);
 }
@@ -1376,10 +1402,15 @@ void draw_hud(const Exploration& field, const SimWorld& world, const FieldArea& 
 } // namespace
 
 Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area, const PartyRoster& roster,
-                RenderFrameOutput& frame, ViewportRect viewport, FieldView mode, f64 elapsed_seconds) {
-    const auto view = compute_camera_framing(world, field.camera, viewport, 1);
+                RenderFrameOutput& frame, ViewportRect viewport, FieldView mode, f64 elapsed_seconds, f32 alpha) {
+    const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
+    Vec3 player_world = area.player_pos;
+    if (clamped_alpha < 0.999f && !roster.active.empty() && world.registry().all_of<Transform>(roster.active.front())) {
+        player_world = interpolated_pos(world.registry(), roster.active.front(), clamped_alpha);
+    }
+    const auto view = compute_camera_framing(world, field.camera, viewport, clamped_alpha);
     const Vec2 down = down_axis(field.camera);
-    Projection camera{area.player_pos,
+    Projection camera{player_world,
                       down,
                       {down.y, -down.x},
                       std::sin(field.camera.pitch_rad),
@@ -1399,11 +1430,10 @@ Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area
     draw_terrain(field, camera, frame, elapsed_seconds);
     // START.EMI places the crystal on a trigger cell. The nearest walkable
     // spawn used after the cutscene is offset from the authored position.
-    const auto player =
-        camera.project(mode == FieldView::Awakening ? Vec3{99, area.player_pos.y, 12} : area.player_pos);
+    const auto player = camera.project(mode == FieldView::Awakening ? Vec3{99, area.player_pos.y, 12} : player_world);
     if (mode == FieldView::Background) return player;
     draw_objects(field, world, camera, frame);
-    if (!field.preview && mode != FieldView::Awakening) draw_party(field, world, roster, camera, frame);
+    if (!field.preview && mode != FieldView::Awakening) draw_party(field, world, roster, camera, frame, clamped_alpha);
     if (mode == FieldView::Play) {
         draw_hud(field, world, area, roster, frame, view.aspect);
         const i64 deg = std::llround(field.camera.yaw_rad * (180.0f / std::numbers::pi_v<f32>));

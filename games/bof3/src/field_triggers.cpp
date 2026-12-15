@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace bof3 {
@@ -1626,11 +1627,11 @@ std::vector<FieldTrigger> build_chapter_triggers() {
 bool FieldTrigger::matches(Vec2 pos, const TriggerContext& ctx) const noexcept {
     if ((ctx.flags & required_flags) != required_flags) return false;
     if ((ctx.flags & forbidden_flags) != 0u) return false;
-    if (required_room >= 0 && ctx.room != static_cast<u32>(required_room)) return false;
-    if (required_party_size >= 0 && ctx.party_size != static_cast<u32>(required_party_size)) return false;
+    if (required_room >= 0 && std::cmp_not_equal(ctx.room, required_room)) return false;
+    if (required_party_size >= 0 && std::cmp_not_equal(ctx.party_size, required_party_size)) return false;
     if (required_script_var1 >= 0 && (ctx.script_var1 & 0xffu) != static_cast<u32>(required_script_var1)) return false;
-    if (required_leader >= 0 && ctx.leader_id != static_cast<u32>(required_leader)) return false;
-    if (forbidden_leader >= 0 && ctx.leader_id == static_cast<u32>(forbidden_leader)) return false;
+    if (required_leader >= 0 && std::cmp_not_equal(ctx.leader_id, required_leader)) return false;
+    if (forbidden_leader >= 0 && std::cmp_equal(ctx.leader_id, forbidden_leader)) return false;
     if (facing_mask != kFacingAny && (facing_mask & facing_bit(ctx.facing)) == 0u) return false;
     if (!extra_matches(extra, ctx)) return false;
     if (std::isfinite(max_z)) {

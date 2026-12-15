@@ -82,6 +82,23 @@ struct RenderImage {
 struct AudioTrigger {
     u32 sound_id = 0u;
     f32 gain = 1.0f;
+    Vec3 world_pos{0.0f};
+    bool spatial = false;
+};
+
+struct AudioMixConfig {
+    f32 master = 1.0f;
+    f32 music = 1.0f;
+    f32 sfx = 1.0f;
+    bool mono = false;
+    Vec3 listener_pos{0.0f};
+    Vec3 listener_right{1.0f, 0.0f, 0.0f};
+};
+
+struct RumbleRequest {
+    f32 low_frequency = 0.0f;
+    f32 high_frequency = 0.0f;
+    u32 duration_ms = 0u;
 };
 
 struct RenderFrameOutput {
@@ -96,6 +113,9 @@ struct RenderFrameOutput {
     std::vector<RenderLabel> labels;
     std::vector<RenderImage> images;
     std::vector<AudioTrigger> audio_triggers;
+    AudioMixConfig audio_mix{};
+    RumbleRequest rumble{};
+    u8 window_style = 0u;
     Str active_mode;
     Str status_banner;
     u64 save_count = 0u;
@@ -132,6 +152,11 @@ struct HostBridge {
     engine::core::RuntimePerfConfig perf{};
     f64 present_alpha = 0.0;
     bool request_quit = false;
+    // Host-owned rebindable control reflection (zero platform headers across ABI).
+    u32 rebind_action_bit = 0u;
+    bool reset_bindings = false;
+    std::vector<std::pair<u32, Str>> action_binding_labels;
+    Str last_rebind_status;
 };
 
 } // namespace engine::sim

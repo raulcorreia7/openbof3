@@ -34,6 +34,16 @@ enum class StoryPartyOp : u8 {
 class ScenarioRuntime {
 public:
     void set_hero_name(StrView name) { hero_name_ = name; }
+    void set_text_speed(usize chars_per_tick) noexcept { text_speed_ = std::max<usize>(1u, chars_per_tick); }
+    void bind_session(FlagStore* flags, ScenarioProgress* progress, FadeState* fade, FieldArea* area,
+                      engine::sim::LuauHost* luau = nullptr) noexcept {
+        flags_ = flags;
+        progress_ = progress;
+        fade_ = fade;
+        area_state_ = area;
+        luau_ = luau;
+    }
+    [[nodiscard]] bool take_cage_rocked() noexcept { return std::exchange(cage_rocked_, false); }
     void message(Str text, i64 zenny);
     void start(const FieldMap& area, usize index, i64 zenny);
     bool enter_mine(const GameContent& content, i64 zenny, FieldStory& story, StrView area, u32 room, Opt<f32> x = {});
@@ -125,6 +135,13 @@ private:
     DialogueChoice choice_;
     std::array<StrView, 2> lift_stops_{};
     i64 zenny_ = 0;
+    usize text_speed_ = 1u;
+    bool cage_rocked_ = false;
+    FlagStore* flags_ = nullptr;
+    ScenarioProgress* progress_ = nullptr;
+    FadeState* fade_ = nullptr;
+    FieldArea* area_state_ = nullptr;
+    engine::sim::LuauHost* luau_ = nullptr;
 };
 
 } // namespace bof3

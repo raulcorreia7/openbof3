@@ -1,5 +1,6 @@
 #include <bof3/compat/tower_contest_rhapala.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -62,13 +63,15 @@ bool check_tower_contest_rhapala_triggers() {
         return false;
 
     // Out-of-domain coordinates.
-    for (float bad : {-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()}) {
-        if (tower_step(40, 1, bad, 20.f, 0) != MidgameTrigger{}) return false;
-        if (contest_step(52, bad, 6.f, 0) != MidgameTrigger{}) return false;
-        if (rhapala_step(77, bad, 5.f, bit(39)) != MidgameTrigger{}) return false;
-    }
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+        return tower_step(40, 1, bad, 20.f, 0) == MidgameTrigger{} &&
+               contest_step(52, bad, 6.f, 0) == MidgameTrigger{} &&
+               rhapala_step(77, bad, 5.f, bit(39)) == MidgameTrigger{};
+    });
 
 #ifdef COMPAT_NATIVE_TOWER_CONTEST_RHAPALA
+    if (!rejected_bad) return false;
     for (unsigned facing = 0; facing < 8; ++facing) {
         for (const auto& [x, y] :
              std::array{std::pair{88.f, 20.f}, std::pair{88.f, 12.f}, std::pair{77.5f, 24.f}, std::pair{32.f, 36.5f}}) {
@@ -109,6 +112,8 @@ bool check_tower_contest_rhapala_triggers() {
         }
     }
     std::puts("Matched native SCENA04/SCENA05/SCENA06 step and cell triggers across all boundaries");
-#endif
     return true;
+#else
+    return rejected_bad;
+#endif
 }

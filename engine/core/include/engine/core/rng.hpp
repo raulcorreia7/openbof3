@@ -13,6 +13,8 @@
 
 #include <ankerl/unordered_dense.h>
 #include <array>
+#include <utility>
+#include <vector>
 
 namespace engine::core {
 
@@ -153,10 +155,15 @@ public:
     [[nodiscard]] Xoshiro256PlusPlus& minigame() { return stream(kStreamMinigame); }
     [[nodiscard]] Xoshiro256PlusPlus& fx_cosmetic() { return stream(kStreamFxCosmetic); }
 
+    using StreamEntry = std::pair<StrId, Xoshiro256PlusPlus::SerializedState>;
+
     [[nodiscard]] Xoshiro256PlusPlus& stream(StrId id);
     [[nodiscard]] Xoshiro256PlusPlus split_stream(u64 domain_id) const noexcept;
     [[nodiscard]] Xoshiro256PlusPlus split_stream(StrId domain_id) const noexcept;
     [[nodiscard]] static u64 derive_stream_seed(u64 master_seed, StrId id) noexcept;
+    // Canonical deterministic stream serialization (sorted by StrId::hash) for save/reload.
+    [[nodiscard]] std::vector<StreamEntry> serialize_streams() const;
+    [[nodiscard]] bool deserialize_streams(u64 master_seed, Span<const StreamEntry> entries);
 
 private:
     u64 master_seed_ = 0;

@@ -139,6 +139,7 @@ bool ScenarioRuntime::dispatch_position_trigger(const GameContent& content, i64 
     ctx.party_size = party_size;
     ctx.leader_id = story.leader.value_or(0u);
     ctx.flags = chapter_flag_mask(story, chapter);
+    ctx.script_var1 = story.script_vars[1] >= 0 ? static_cast<u32>(story.script_vars[1]) : 0u;
     ctx.facing = (chapter == 11u || chapter == 13u) ? 0u : 1u;
     ctx.current_step = room;
 
@@ -148,6 +149,7 @@ bool ScenarioRuntime::dispatch_position_trigger(const GameContent& content, i64 
         if (arrive.active()) trigger = arrive;
     }
     if (trigger.set_flag != 0u) set_local_flag(story, chapter, trigger.set_flag);
+    if (trigger.script_var0 != 0u) story.set_script_var(0u, static_cast<i32>(trigger.script_var0));
     if (trigger.message_id != kNoMessage && area_num < content.areas.size()) {
         start(content.areas[area_num], trigger.message_id, zenny);
         return active();
@@ -967,12 +969,17 @@ void ScenarioRuntime::play(ScenarioScript script, i64 zenny) {
 
 void ScenarioRuntime::resume() {
     ScenarioContext context;
+    context.flags = flags_;
+    context.progress = progress_;
     context.dialogue = &dialogue_;
     context.choice = &choice_;
+    context.fade = fade_;
+    context.area = area_state_;
+    context.luau = luau_;
     context.zenny = zenny_;
     context.hero_name = hero_name_;
     scheduler_.step(context);
-    if (dialogue_.active) dialogue_.step_typewriter(1);
+    if (dialogue_.active) dialogue_.step_typewriter(text_speed_);
 }
 
 void ScenarioRuntime::rock_cage(u32 keys, f32 dt) {
@@ -1002,6 +1009,7 @@ void ScenarioRuntime::rock_cage(u32 keys, f32 dt) {
         if (pressed) {
             ++cage_.presses;
             cage_.idle_sec = 0.0;
+            cage_rocked_ = true;
         } else {
             cage_.idle_sec += kSceneCadenceStepSec;
             if (cage_.idle_sec + 1e-6 >= 21.0 * kSceneCadenceStepSec) {
@@ -1088,11 +1096,11 @@ void ScenarioRuntime::update(u32 keys, f32 dt) {
             resume();
             if (chapter_) advance();
         } else {
-            dialogue_.step_typewriter(1);
+            dialogue_.step_typewriter(text_speed_);
         }
         return;
     }
-    dialogue_.step_typewriter(confirm ? dialogue_.current_page_text().size() : 1);
+    dialogue_.step_typewriter(confirm ? dialogue_.current_page_text().size() : text_speed_);
 }
 
 void ScenarioRuntime::draw(HostBridge& host, f32 scale) const {

@@ -55,6 +55,7 @@ extern "C" {
 #define ENGINE_GAME_MODULE_FLAG_NONE 0u
 #define ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE (1u << 0u)
 #define ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER (1u << 1u)
+#define ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT (1u << 2u)
 
 /* Pure C POD memory telemetry snapshot for the 5-tier arena + TLSF allocators. */
 typedef struct EngineMemoryTelemetry {
@@ -125,8 +126,10 @@ typedef struct GameModuleApi {
     const char* game_id;
     const char* game_version;
     bool (*on_load)(const EngineServices* services, bool is_reload);
+    void (*on_quiesce)(const EngineServices* services, bool is_reload);
     void (*on_unload)(const EngineServices* services, bool is_reload);
     void (*on_tick)(const EngineServices* services, double dt);
+    void (*on_render_extract)(const EngineServices* services, double alpha);
     bool (*serialize_state)(const EngineServices* services, const EngineStateWriter* writer);
     bool (*deserialize_state)(const EngineServices* services, const EngineStateView* state);
 } GameModuleApi;

@@ -22,7 +22,7 @@ using foundation::base::fnv1a64;
 // The on-disk envelope checks the complete payload against accidental corruption.
 // It never loads an EnTT memory image or externally supplied entity identifiers.
 constexpr u32 kDiaryMagic = 0x52414944u; // DIAR
-constexpr u32 kDiaryVersion = 5u;
+constexpr u32 kDiaryVersion = 6u;
 
 class Writer {
 public:
@@ -197,6 +197,40 @@ bool camera_fields(auto& io, Opt<f32>& yaw, Opt<f32>& distance, Vec3& facing) {
     return io(yaw, distance, facing.x, facing.y, facing.z);
 }
 
+bool write_runtime_v6(Writer& out, const FieldStory& story, const engine::core::RngHub& rng) {
+    for (const i32 v : story.script_vars) {
+        if (!out(v)) return false;
+    }
+    const auto streams = rng.serialize_streams();
+    if (!out(rng.master_seed())) return false;
+    return out.list(streams, [&](const engine::core::RngHub::StreamEntry& entry) {
+        if (!out(entry.first.hash)) return false;
+        for (const byte b : entry.second) {
+            if (!out(std::to_integer<u8>(b))) return false;
+        }
+        return true;
+    });
+}
+
+bool read_runtime_v6(Reader& in, FieldStory& story, engine::core::RngHub& rng) {
+    for (i32& v : story.script_vars) {
+        if (!in(v)) return false;
+    }
+    u64 master_seed = 0;
+    if (!in(master_seed)) return false;
+    std::vector<engine::core::RngHub::StreamEntry> entries;
+    const bool ok = in.list(entries, [&](engine::core::RngHub::StreamEntry& entry) {
+        if (!in(entry.first.hash)) return false;
+        for (byte& b : entry.second) {
+            u8 raw = 0;
+            if (!in(raw)) return false;
+            b = static_cast<byte>(raw);
+        }
+        return true;
+    });
+    return ok && rng.deserialize_streams(master_seed, entries);
+}
+
 bool valid_session(const SaveDiary& diary, u32 active, const std::vector<SavedMember>& members, const ShopStock& shop) {
     const auto& s = diary.slice;
     if (!s.ecs_snapshot_json.empty() || diary.schema_version != kSemanticSaveSchemaVersion || s.area_id.empty() ||
@@ -301,6 +335,7 @@ std::vector<byte> write_diary(const Session& game) {
     Opt<f32> camera_distance = game.area.camera_distance;
     Vec3 facing = game.area.facing;
     if (!camera_fields(out, camera_yaw, camera_distance, facing)) return {};
+    if (!write_runtime_v6(out, game.story, game.rng)) return {};
     out.bytes.append_range(body);
     append_le(out.bytes, fnv1a64(ByteSpan{out.bytes}));
     return std::move(out.bytes);
@@ -354,6 +389,11 @@ bool read_diary(Session& game, ByteSpan bytes, const WorldMapGraph* map) {
         if (camera_distance && (*camera_distance < 4.0f || *camera_distance > 30.0f)) return false;
     }
 
+    engine::core::RngHub rng{0xB0F3'0002ULL};
+    if (version >= 6) {
+        if (!read_runtime_v6(in, story, rng)) return false;
+    }
+
     auto diary = deserialize_save_diary_bytes(payload.last(in.remaining()));
     if (!diary || !valid_session(*diary, active, members, shop)) return false;
     if (map && !map->nodes.contains(diary->slice.area_id)) return false;
@@ -370,7 +410,62 @@ bool read_diary(Session& game, ByteSpan bytes, const WorldMapGraph* map) {
     game.clock = clock;
     game.dispatch = std::move(dispatch);
     game.story = std::move(story);
+    game.rng = std::move(rng);
     return true;
+}
+
+Opt<DiarySummary> peek_diary_summary(ByteSpan bytes) {
+    std::vector<byte> inflated;
+    if (bytes.size() >= 8u && foundation::base::load_le<u32>(bytes.data()) == 0x5A504E53u) {
+        auto raw = engine::sim::decompress_snapshot_bytes(bytes);
+        if (!raw) return std::nullopt;
+        inflated = std::move(*raw);
+        bytes = ByteSpan{inflated.data(), inflated.size()};
+    }
+    if (bytes.size() < sizeof(u64)) return std::nullopt;
+    const auto payload = bytes.first(bytes.size() - sizeof(u64));
+    if (fnv1a64(payload) != foundation::base::load_le<u64>(bytes.data() + payload.size())) return std::nullopt;
+
+    Reader in(payload);
+    u32 magic = 0;
+    u32 version = 0;
+    u32 active = 0;
+    std::vector<SavedMember> members;
+    ShopStock shop;
+    if (!in(magic, version) || magic != kDiaryMagic || version == 0 || version > kDiaryVersion ||
+        !session_fields(in, active, members, shop, version))
+        return std::nullopt;
+
+    ScenarioProgress progress;
+    PlayClock clock;
+    SceneDispatch dispatch;
+    FieldStory story;
+    if (version >= 2) {
+        std::vector<std::pair<StrId, i32>> entries;
+        if (!campaign_fields(in, entries, progress, clock, dispatch, story)) return std::nullopt;
+    }
+    if (version >= 5) {
+        Opt<f32> camera_yaw;
+        Opt<f32> camera_distance;
+        Vec3 facing{};
+        if (!camera_fields(in, camera_yaw, camera_distance, facing)) return std::nullopt;
+    }
+    if (version >= 6) {
+        engine::core::RngHub rng{0xB0F3'0002ULL};
+        if (!read_runtime_v6(in, story, rng)) return std::nullopt;
+    }
+    const auto diary = deserialize_save_diary_bytes(payload.last(in.remaining()));
+    if (!diary || !valid_session(*diary, active, members, shop)) return std::nullopt;
+
+    DiarySummary summary{};
+    summary.leader_name = members.front().name.display();
+    summary.leader_level = diary->slice.party_stats.front().level;
+    summary.chapter = progress.chapter_index;
+    summary.area_id = diary->slice.area_id;
+    summary.zenny = diary->slice.zenny;
+    summary.play_seconds = clock.total_seconds;
+    summary.party_count = static_cast<u32>(members.size());
+    return summary;
 }
 
 } // namespace bof3

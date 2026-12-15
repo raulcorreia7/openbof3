@@ -546,6 +546,76 @@ def sweep_chapters(step):
     assert opened == 339 and pages > 0, (opened, pages)
 
 
+def generate_webm_fixture(movie: Path) -> bool:
+    if not shutil.which("ffmpeg"):
+        return False
+    probe = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-encoders"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if probe.returncode != 0:
+        return False
+    encoders = {
+        parts[1]
+        for line in probe.stdout.splitlines()
+        if len(parts := line.split()) >= 2
+        and len(parts[0]) == 6
+        and parts[0][0] in "VAS"
+        and parts[1] != "="
+    }
+    candidates = [
+        ["libsvtav1", "-preset", "12"],
+        ["libaom-av1", "-cpu-used", "8", "-usage", "realtime"],
+    ]
+    available = [codec for codec in candidates if codec[0] in encoders]
+    if "libopus" not in encoders or not available:
+        return False
+    last_err = None
+    for video_codec in available:
+        cmd = [
+            "ffmpeg",
+            "-hide_banner",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x240:r=25",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=48000",
+            "-t",
+            "1",
+            "-r",
+            "25",
+            "-s",
+            "320x240",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            *video_codec,
+            "-c:a",
+            "libopus",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            str(movie),
+        ]
+        try:
+            subprocess.run(cmd, check=True)
+            return True
+        except subprocess.CalledProcessError as err:
+            movie.unlink(missing_ok=True)
+            last_err = err
+    assert last_err is not None
+    raise last_err
+
+
 def main(
     executable: Path,
     output: Path,
@@ -597,14 +667,8 @@ def main(
             with client(executable, run, profile, "--movie", "disc") as step:
                 step("none", 440, movie=220, playing_movie=1)
                 step("none", movie=220, playing_movie=0, mode="Title")
-        if shutil.which("ffmpeg"):
-            movie = run / "intro.mpg"
-            args = (
-                "ffmpeg -v error -f lavfi -i testsrc2=s=320x240:r=25 "
-                "-f lavfi -i sine=sample_rate=44100 "
-                "-t 1 -threads 1 -vcodec mpeg1video -acodec mp2"
-            )
-            subprocess.run([*args.split(), movie], check=True)
+        movie = run / "intro.webm"
+        if generate_webm_fixture(movie):
             with client(executable, run, profile, "--movie", movie) as step:
                 movie_frame = step("none", 10, shot="movie")
                 assert int(movie_frame["movie"]) > 0

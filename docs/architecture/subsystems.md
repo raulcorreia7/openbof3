@@ -38,7 +38,7 @@ flowchart TD
     Bof3Compat["bof3::compat"] --> Bof3Slice
     Bof3Slice --> Bof3Game["libbof3_game (.so/.dll/.dylib)"]
 
-    SdkContent["sdk/content (retail/loc/data)"] --> Bof3Legacy["libbof3_legacy (optional adapter)"]
+    SdkContent["sdk/content (retail/loc/data)"] --> Bof3Legacy["game_legacy.{dll,so,dylib} (optional adapter)"]
     HostClient -. "dlopen (C ABI)" .-> Bof3Game
     HostClient -. "dlopen (optional)" .-> Bof3Legacy
     HostHeadless -. "dlopen (C ABI)" .-> Sandbox
@@ -62,7 +62,7 @@ OpenBOF follows a strict 2-level namespace and link-time seam discipline (`engin
 | `engine::sim`     | `engine/sim/{world,scheduler,events,event_bus,game_host,luau_host,snapshot,rewind}.hpp`                                  | EnTT `v4.0.0`, Luau `0.750`, LZ4                                                                                                                          | `cmake/entt.cmake`, `cmake/luau.cmake`                                               |
 | `engine::client`  | `engine/client/{frame_graph,interpolation,platform,ui,advanced_render,crash_share}.hpp`                                  | SDL3, HarfBuzz, FreeType                                                                                                                                  | `pkg-config sdl3 harfbuzz freetype2`                                                 |
 | `sdk::*`          | `sdk/include/openbof3/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/`                                                | Pure-C `GameApi` / `EngineServices` ABI + TOML/mod loaders                                                                                                | `openbof3::sdk`                                                                      |
-| `bof3::*`         | Strictly inside `games/bof3/` (`libbof3_game.so` + optional `libbof3_legacy.so`)                                         | Dynamic game module loaded via `dlopen` (zero SDL3 linkage)                                                                                               | `ENGINE_STATIC_GAME=OFF\|ON`                                                         |
+| `bof3::*`         | Strictly inside `games/bof3/` (`libbof3_game.so` + optional `game_legacy.{dll,so,dylib}`)                                | Dynamic game module loaded via `dlopen` (zero SDL3 linkage)                                                                                               | `ENGINE_STATIC_GAME=OFF\|ON`                                                         |
 
 ## Engine Subsystems
 
@@ -133,12 +133,12 @@ Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 
 ## BOF3 Game Subsystems (`games/bof3/`)
 
-`libbof3_game` is built from static library `bof3::slice` plus thin runtime entry files (`game.cpp`, `adventure.cpp`, `audio.cpp`, `menu.cpp`, `presentation.cpp`). Retail disc decoding lives exclusively in the optional `libbof3_legacy` adapter plugin loaded by the client host.
+`libbof3_game` is built from static library `bof3::slice` plus thin runtime entry files (`game.cpp`, `adventure.cpp`, `audio.cpp`, `menu.cpp`, `presentation.cpp`). Retail disc decoding lives exclusively in the optional `game_legacy.{dll,so,dylib}` adapter plugin loaded by the client host.
 
 ```text
 openbof3_client
-  |-- dlopen(libbof3_legacy) -> decodes retail disc -> HostBridge::content (opaque ContentPackage)
-  |-- dlopen(libbof3_game)   -> game.cpp (C ABI) -> Adventure (Page FSM + RewindBuffer)
+  |-- dlopen(game_legacy.{dll,so,dylib}) -> decodes retail disc -> HostBridge::content (opaque ContentPackage)
+  |-- dlopen(libbof3_game)               -> game.cpp (C ABI) -> Adventure (Page FSM + RewindBuffer)
                                    |
         +-------------+------------+-------------+--------------+-------------+
         |             |            |             |              |             |
@@ -156,7 +156,7 @@ openbof3_client
 | `party`         | [`party_catalog.hpp`](../../games/bof3/src/party_catalog.hpp), [`rpg_systems.cpp`](../../games/bof3/src/rpg_systems.cpp), [`game_state.cpp`](../../games/bof3/src/game_state.cpp), [`save_diary.hpp`](../../games/bof3/src/save_diary.hpp), [`name_entry.hpp`](../../games/bof3/src/name_entry.hpp) | Uncapped `PartyRoster`, `Inventory`, `MasterCatalog`, `DragonGeneBank`, `SkillInkBank`, `SaveDiary`, name entry.                               |
 | `activities`    | [`activities.hpp`](../../games/bof3/src/activities.hpp), [`activities.cpp`](../../games/bof3/src/activities.cpp), [`activity_games.cpp`](../../games/bof3/src/activity_games.cpp), [`minigames_presentation.cpp`](../../games/bof3/src/minigames_presentation.cpp)                                  | Fishing, Fairy Village, Shisu, Desert, Casino, Well, Shops, Inns, Camp, Masters, Equipment, Skills.                                            |
 | Mods & UI       | [`mod_menu.hpp`](../../games/bof3/src/mod_menu.hpp), [`ui_assets.hpp`](../../games/bof3/src/ui_assets.hpp), [`presentation.cpp`](../../games/bof3/src/presentation.cpp), [`audio.cpp`](../../games/bof3/src/audio.cpp)                                                                              | In-game `ModMenu` overlay (`LuauHost`), disc UI art rendering, menus, audio cue routing.                                                       |
-| Compat / Legacy | `games/bof3/compat/`, `games/bof3/legacy/`                                                                                                                                                                                                                                                          | Verbatim C parity oracles (`bof3::compat`) and isolated disc importer DLL (`libbof3_legacy`).                                                  |
+| Compat / Legacy | `games/bof3/compat/`, `games/bof3/legacy/`                                                                                                                                                                                                                                                          | Verbatim C parity oracles (`bof3::compat`) and isolated disc importer DLL (`game_legacy.{dll,so,dylib}`).                                      |
 
 ## Strict Dependency Rules (CI-Enforced)
 
@@ -169,7 +169,7 @@ Every rule below is checked automatically by `make lint` and `ctest -R openbof3_
 | Strict SDL3 & GPU isolation             | [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake)                                                                            | SDL includes allowed ONLY in `engine/client/` and `engine/rhi/src/rhi_sdl_gpu.cpp`; zero GPU/window headers in `engine/core/`, `engine/sim/`, `engine/hosts/headless/`. |
 | No raw POSIX I/O in `engine/core`       | [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake)                                                                            | `<unistd.h>`, `<fcntl.h>`, `<dirent.h>`, `<sys/stat.h>` forbidden in `engine/core/` except `arena_vm_*.cpp`.                                                            |
 | Retail codec quarantine                 | [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake)                                                                            | `content/retail/` includes allowed ONLY in `sdk/content/`, `games/bof3/legacy/`, and `sdk/cook/`.                                                                       |
-| Zero legacy/SDL in `libbof3_game`       | [`games/bof3/CMakeLists.txt`](../../games/bof3/CMakeLists.txt)                                                                                    | `bof3_game` links ONLY `bof3::slice`, `openbof3::sdk_api`, `foundation::host`; zero `bof3_legacy` or `SDL3`.                                                            |
+| Zero legacy/SDL in `libbof3_game`       | [`games/bof3/CMakeLists.txt`](../../games/bof3/CMakeLists.txt)                                                                                    | `bof3_game` links ONLY `bof3::slice`, `openbof3::sdk_api`, `foundation::host`; zero `bof3_legacy` (`game_legacy.{dll,so,dylib}`) or `SDL3`.                             |
 | Zero hardcoded retail caps in C++       | [`rules/ast-grep/no-retail-caps-in-game-cpp.yml`](../../rules/ast-grep/no-retail-caps-in-game-cpp.yml)                                            | Classic caps (party 3, stats 999, level 99) live strictly in `games/bof3/packs/vanilla_caps/`.                                                                          |
 | No `std::any` or node-based hot maps    | [`rules/ast-grep/no-std-any.yml`](../../rules/ast-grep/no-std-any.yml), [`hot-path-dense-maps.yml`](../../rules/ast-grep/hot-path-dense-maps.yml) | Use typed schemas / `ankerl::unordered_dense` on hot paths; never `std::any` or `std::unordered_map`.                                                                   |
 | Portable SIMD & header self-containment | [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake), [`CMakeLists.txt`](../../CMakeLists.txt)                                  | No `-march`/`-mtune`/`-mavx*` flags (Highway runtime dispatch); every public header compiles standalone via `all_verify_interface_header_sets`.                         |

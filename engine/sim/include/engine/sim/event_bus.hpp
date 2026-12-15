@@ -30,6 +30,10 @@ struct FrameEndEvent {
     usize frame_arena_used = 0;
 };
 
+struct RenderExtractEvent {
+    f64 alpha = 1.0;
+};
+
 struct SceneResetEvent {
     Str scene_name;
     u64 generation = 0;

@@ -204,6 +204,12 @@ bool AudioEngine::detach_synth_node() noexcept {
     return cmd_ring_.push(cmd);
 }
 
+void AudioEngine::set_bus_mix(f32 master_gain, f32 sfx_gain, bool mono) noexcept {
+    master_gain_.store(std::clamp(master_gain, 0.0f, 2.0f), std::memory_order_relaxed);
+    sfx_gain_.store(std::clamp(sfx_gain, 0.0f, 2.0f), std::memory_order_relaxed);
+    mono_.store(mono, std::memory_order_relaxed);
+}
+
 void AudioEngine::drain_commands_rt() noexcept {
     AudioCommand cmd{};
     while (cmd_ring_.pop(cmd)) {
@@ -252,6 +258,7 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
     std::memset(out_interleaved, 0, total_samples * sizeof(f32));
 
     // 2. Mix active 3D spatial voices using Highway SIMD stereo mix.
+    const f32 sfx_bus = sfx_gain_.load(std::memory_order_relaxed);
     for (Voice& v : voices_) {
         if (!v.active || v.clip == nullptr || v.clip->channels == 0) continue;
 
@@ -271,8 +278,8 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
                 : 0.0f;
         // Constant-power stereo pan law (cos/sin, zero -3 dB center dip).
         const f32 pan_angle = (pan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
-        const f32 gain_l = v.gain * atten * std::cos(pan_angle);
-        const f32 gain_r = v.gain * atten * std::sin(pan_angle);
+        const f32 gain_l = v.gain * sfx_bus * atten * std::cos(pan_angle);
+        const f32 gain_r = v.gain * sfx_bus * atten * std::sin(pan_angle);
 
         u32 frames_done = 0;
         while (frames_done < frames) {
@@ -293,7 +300,8 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
                 for (usize f = 0; f < to_mix; ++f) {
                     const f32 s = v.clip->pcm_interleaved[(v.frame_cursor + f) * v.clip->channels];
                     for (u32 c = 0; c < channels; ++c) {
-                        out_interleaved[(static_cast<usize>(frames_done) + f) * channels + c] += s * v.gain * atten;
+                        out_interleaved[(static_cast<usize>(frames_done) + f) * channels + c] +=
+                            s * v.gain * sfx_bus * atten;
                     }
                 }
             }
@@ -332,6 +340,18 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
             }
             offset += chunk;
         }
+    }
+
+    const f32 master_bus = master_gain_.load(std::memory_order_relaxed);
+    const bool downmix_mono = mono_.load(std::memory_order_relaxed);
+    if (downmix_mono && channels == 2u) {
+        for (usize i = 0; i < total_samples; i += 2u) {
+            const f32 mid = 0.5f * (out_interleaved[i] + out_interleaved[i + 1u]) * master_bus;
+            out_interleaved[i] = mid;
+            out_interleaved[i + 1u] = mid;
+        }
+    } else if (master_bus != 1.0f) {
+        for (usize i = 0; i < total_samples; ++i) out_interleaved[i] *= master_bus;
     }
 
     u32 audible = 0;

@@ -1,8 +1,8 @@
 #pragma once
 #include <bof3/content.hpp>
 
-// Optional Breath of Fire III retail adapter plugin (libbof3_legacy.so).
-// Strictly optional: games/bof3/ and games/sandbox/ link ZERO sdk_content_retail or libbof3_legacy.
+// Optional Breath of Fire III retail adapter plugin (game_legacy.{dll,so,dylib}).
+// Strictly optional: games/bof3/ and games/sandbox/ link ZERO sdk_content_retail or game_legacy.{dll,so,dylib}.
 
 #include <engine/client/audio.hpp>
 #include <engine/core/asset_store.hpp>

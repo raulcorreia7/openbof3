@@ -75,9 +75,21 @@ struct Voice {
     u8 channel, key;
     f32 pitch, left, right;
     f64 cursor = 0;
+    f32 env = 1.0f;
+    f32 release_step = 0.01f;
+    bool release_exp = false;
+    bool releasing = false;
 };
 
 constexpr u32 kRate = 48000;
+
+f32 spu_release_step(u16 adsr2) noexcept {
+    // Low 5 bits encode SPU release shift Rr (0..31); baseline -8/32768 per 44.1 kHz tick at Rr=11.
+    const i32 rr = static_cast<i32>(adsr2 & 0x1Fu);
+    const f32 step_44k = (8.0f / 32768.0f) * std::exp2(static_cast<f32>(11 - rr));
+    constexpr f32 kMinStep = 1.0f / (6.0f * static_cast<f32>(kRate));
+    return std::clamp(step_44k * (44100.0f / static_cast<f32>(kRate)), kMinStep, 1.0f);
+}
 
 void play_note(std::vector<Voice>& voices, const Bank& bank, Channel controls, u8 channel, u8 key, u8 velocity) {
     const auto& program = bank.header.programs[controls.program];
@@ -93,7 +105,9 @@ void play_note(std::vector<Voice>& voices, const Bank& bank, Channel controls, u
         const f32 pan = std::clamp(static_cast<f32>(controls.pan + tone.pan - 64) / 127.0f, 0.0f, 1.0f);
         const f32 gain = (static_cast<f32>(velocity) / 127.0f) * (static_cast<f32>(tone.volume) / 127.0f) *
                          (static_cast<f32>(controls.volume) / 127.0f) * (static_cast<f32>(program.volume) / 127.0f);
-        voices.push_back({&sample, channel, key, pitch, gain * (1.0f - pan), gain * pan});
+        const bool exp_mode = ((tone.adsr2 >> 5u) & 1u) != 0u;
+        voices.push_back({&sample, channel, key, pitch, gain * (1.0f - pan), gain * pan, 0.0, 1.0f,
+                          spu_release_step(tone.adsr2), exp_mode, false});
     }
 }
 
@@ -111,10 +125,18 @@ bool mix_voice(Voice& voice, MutSpan<f32> output, f32 bend) {
         const auto index = static_cast<usize>(voice.cursor);
         const f32 a = sample.pcm[index];
         const f32 b = index + 1 < sample.pcm.size() ? sample.pcm[index + 1] : a;
-        const f32 value = std::lerp(a, b, static_cast<f32>(voice.cursor - static_cast<f64>(index)));
+        const f32 value = std::lerp(a, b, static_cast<f32>(voice.cursor - static_cast<f64>(index))) * voice.env;
         output[i] += value * voice.left;
         output[i + 1] += value * voice.right;
         voice.cursor += pitch;
+        if (voice.releasing) {
+            if (voice.release_exp) {
+                voice.env *= std::max(0.0f, 1.0f - voice.release_step);
+            } else {
+                voice.env -= voice.release_step;
+            }
+            if (voice.env < 1e-4f) return false;
+        }
     }
     return true;
 }
@@ -177,7 +199,9 @@ struct Sequencer {
         switch (status >> 4) {
         case 8:
         case 9:
-            std::erase_if(voices, [&](const Voice& voice) { return voice.channel == channel && voice.key == arg; });
+            for (auto& voice : voices) {
+                if (voice.channel == channel && voice.key == arg) voice.releasing = true;
+            }
             if (value != 0 && status >> 4 == 9) {
                 has_notes = true;
                 if (bank) play_note(voices, *bank, controls, channel, arg, value);
