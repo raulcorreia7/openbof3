@@ -29,5 +29,4 @@ TEST_CASE("sdk_content_addon") {
     rejects(R"json({"version":1,"id":"prism","feature":"lighting","id":"other"})json");
     rejects(R"json({"version":1,"\u0069d":"prism","id":"other","feature":"lighting"})json");
     rejects(R"json({"version":1.0,"id":"prism","feature":"lighting"})json");
-    return EXIT_SUCCESS;
 }

@@ -29,20 +29,14 @@ constexpr std::string_view valid_campaign = R"json({
   ]
 })json";
 
-}
-
 void rejects(std::string json, std::string_view expected) {
     try {
         (void)content::data::parse_campaign(json);
     } catch (const std::runtime_error& error) {
-        if (std::string_view(error.what()).find(expected) == std::string_view::npos) {
-            std::cerr << "expected diagnostic containing '" << expected << "', got: "
-                      << error.what() << '\n';
-            std::exit(EXIT_FAILURE);
-        }
+        CHECK_MESSAGE(std::string_view(error.what()).contains(expected), error.what());
         return;
     }
-    REQUIRE_MESSAGE((false), "invalid campaign was accepted");
+    FAIL("invalid campaign was accepted");
 }
 
 } // namespace
@@ -73,5 +67,4 @@ TEST_CASE("sdk_content_campaign") {
     rejects(invalid, "palette.sky_dark");
 
     rejects(std::string(valid_campaign) + " {}", "invalid campaign JSON");
-    return EXIT_SUCCESS;
 }

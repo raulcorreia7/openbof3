@@ -561,7 +561,7 @@ int systems_replace(lua_State* L) {
 
     const Str mod_id = host->current_mod_id;
     host->mods[mod_id].lua_fn_refs.push_back(fn_ref);
-    host->mods[mod_id].registered_systems.push_back(StrId{name});
+    host->mods[mod_id].registered_systems.emplace_back(name);
 
     auto alive = host->alive_token;
     const bool ok =

@@ -25,12 +25,10 @@ namespace {
 
 [[nodiscard]] bool is_valid_bundle_id(StrView id) noexcept {
     if (id.empty() || id.size() > 128u || id == "." || id == ".." || id.contains("..")) return false;
-    for (const char c : id) {
-        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' ||
-                        c == '_' || c == '-';
-        if (!ok) return false;
-    }
-    return true;
+    return std::ranges::all_of(id, [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+               c == '-';
+    });
 }
 
 void replace_all_inplace(Str& text, StrView needle, StrView replacement) {

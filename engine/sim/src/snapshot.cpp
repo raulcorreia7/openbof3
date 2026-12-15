@@ -243,22 +243,27 @@ bool load_world_binary(entt::registry& registry, ByteSpan data, DynamicPodStorag
     }
 
     registry.clear();
-    entt::snapshot_loader{registry}
-        .get<entt::entity>(ar)
-        .get<Transform>(ar)
-        .get<PrevTransform>(ar)
-        .get<WorldTransform>(ar)
-        .get<Teleported>(ar)
-        .get<Name>(ar)
-        .get<Parent>(ar)
-        .get<Children>(ar)
-        .get<PrefabRef>(ar);
+    try {
+        entt::snapshot_loader{registry}
+            .get<entt::entity>(ar)
+            .get<Transform>(ar)
+            .get<PrevTransform>(ar)
+            .get<WorldTransform>(ar)
+            .get<Teleported>(ar)
+            .get<Name>(ar)
+            .get<Parent>(ar)
+            .get<Children>(ar)
+            .get<PrefabRef>(ar);
+    } catch (const std::exception&) {
+        registry.clear();
+        return false;
+    }
 
     if (!ar.ok()) return false;
 
     u64 pool_count = 0;
     ar(pool_count);
-    if (!ar.ok()) return false;
+    if (!ar.ok() || pool_count > ar.remaining() / 32u) return false;
 
     if (dyn != nullptr) dyn->clear();
     for (u64 p = 0; p < pool_count; ++p) {
@@ -269,7 +274,7 @@ bool load_world_binary(entt::registry& registry, ByteSpan data, DynamicPodStorag
         }
         u64 ent_count = 0;
         ar(ent_count);
-        if (!ar.ok()) return false;
+        if (!ar.ok() || ent_count > ar.remaining() / sizeof(entt::entity)) return false;
         for (u64 i = 0; i < ent_count; ++i) {
             entt::entity e = entt::null;
             std::vector<byte> raw;
@@ -283,7 +288,7 @@ bool load_world_binary(entt::registry& registry, ByteSpan data, DynamicPodStorag
 
     u64 mod_count = 0;
     ar(mod_count);
-    if (!ar.ok()) return false;
+    if (!ar.ok() || mod_count > ar.remaining() / 16u) return false;
 
     if (mod_saves != nullptr) mod_saves->clear();
     for (u64 m = 0; m < mod_count; ++m) {

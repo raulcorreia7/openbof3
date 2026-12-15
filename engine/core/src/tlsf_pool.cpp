@@ -139,7 +139,7 @@ void* TlsfPool::alloc(usize size, usize align) noexcept {
     u32 fl = 0;
     u32 sl = 0;
     mapping_search(search_size, fl, sl);
-    if (fl >= kFlCount) return nullptr;
+    if (fl >= blocks_.size()) return nullptr;
     BlockHeader* block = search_suitable_block(fl, sl);
     if (block == nullptr) return nullptr;
 
@@ -148,7 +148,7 @@ void* TlsfPool::alloc(usize size, usize align) noexcept {
     auto* const raw_start = reinterpret_cast<byte*>(block) + kHeaderOverhead;
     const auto raw_addr = reinterpret_cast<uintptr_t>(raw_start);
     const uintptr_t aligned_addr = align_up(raw_addr + sizeof(void*), eff_align);
-    const usize lead_pad = static_cast<usize>(aligned_addr - raw_addr);
+    const auto lead_pad = static_cast<usize>(aligned_addr - raw_addr);
     const usize req = align_up(lead_pad + payload_min, kAlignMin);
 
     const usize total_size = block->size();
@@ -176,14 +176,16 @@ void* TlsfPool::alloc(usize size, usize align) noexcept {
     ++live_blocks_;
 
     auto* user_ptr = reinterpret_cast<byte*>(aligned_addr);
-    std::memcpy(user_ptr - sizeof(void*), &block, sizeof(void*));
+    const auto block_addr = reinterpret_cast<uintptr_t>(block);
+    std::memcpy(user_ptr - sizeof(uintptr_t), &block_addr, sizeof(uintptr_t));
     return user_ptr;
 }
 
 void TlsfPool::free(void* ptr) noexcept {
     if (ptr == nullptr) return;
-    BlockHeader* block = nullptr;
-    std::memcpy(&block, static_cast<byte*>(ptr) - sizeof(void*), sizeof(void*));
+    uintptr_t block_addr = 0;
+    std::memcpy(&block_addr, static_cast<byte*>(ptr) - sizeof(uintptr_t), sizeof(uintptr_t));
+    auto* block = reinterpret_cast<BlockHeader*>(block_addr);
     if (block == nullptr || block->is_free()) return;
 
     used_bytes_ -= block->size();

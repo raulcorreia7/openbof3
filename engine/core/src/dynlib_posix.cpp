@@ -7,8 +7,6 @@
 #if defined(__linux__)
 #include <link.h>
 #endif
-#include <sys/stat.h>
-#include <unistd.h>
 
 namespace engine::core {
 
@@ -24,7 +22,7 @@ Expected<Str, Str> create_private_temp_dir(StrView prefix) {
     if (created == nullptr) {
         return std::unexpected(Str("mkdtemp failed"));
     }
-    (void)::chmod(created, 0700);
+    std::filesystem::permissions(created, std::filesystem::perms::owner_all, ec);
     return Str(created);
 }
 

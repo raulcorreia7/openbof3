@@ -197,7 +197,7 @@ TEST_CASE("luau_mod_test: security_kv_overflow_teardown_uaf_and_stale_entity") {
     {
         LuauHost host(world);
         REQUIRE(host.eval_mod_chunk("evil_mod", "evil.luau",
-                                    "events.on('ping', function(x) return x end)\n"
+                                    "events.subscribe('ping', function(x) return x end)\n"
                                     "rules.add('dmg', 'r1', 'resolve', 1, function(v, c) return v + 1, c end)\n"
                                     "local e = ecs.create()\n"
                                     "ecs.destroy(e)\n"
@@ -213,7 +213,7 @@ TEST_CASE("luau_mod_test: security_kv_overflow_teardown_uaf_and_stale_entity") {
     world.events().enqueue(LuauNamedEvent{"ping"_id, 123.0});
     world.tick(1.0 / 60.0);
     LuauRuleContext ctx{10.0, "test", {}};
-    (void)world.rules().get_or_create<LuauRuleContext>("dmg"_id).run(ctx);
+    (void)world.rules().get_or_create<LuauRuleContext>("dmg"_id).execute(ctx);
     CHECK(ctx.value == doctest::Approx(10.0));
 }
 

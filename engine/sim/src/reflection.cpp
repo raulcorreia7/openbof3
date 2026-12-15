@@ -137,7 +137,7 @@ void ReflectionCatalog::register_schema(SchemaDesc schema) {
     if (schema.type_id.empty()) schema.type_id = StrId{schema.name};
     for (FieldDesc& f : schema.fields) {
         if (f.id.empty()) f.id = StrId{f.name};
-        if (f.offset > schema.size || f.size > schema.size - f.offset) return false;
+        if (f.offset > schema.size || f.size > schema.size - f.offset) return;
     }
     schema.layout_hash = compute_schema_hash(schema);
     schemas_.insert_or_assign(schema.type_id, std::move(schema));

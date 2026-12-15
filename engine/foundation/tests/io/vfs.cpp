@@ -263,7 +263,7 @@ TEST_CASE("foundation_io_vfs") {
 }
 
 TEST_CASE("foundation_io_vfs: incremental_directory_dedup") {
-    std::vector<memory_file> files;
+    std::vector<named_bytes> files;
     files.reserve(100u);
     for (int i = 0; i < 100; ++i) {
         files.push_back({"deep/a/b/c/file_" + std::to_string(i) + ".txt", text("ok")});
