@@ -63,6 +63,11 @@ void Adventure::render() {
     f.counters.emplace_back("currency", game.inventory.zenny);
     f.counters.emplace_back("notes", game.notes.stored_skills.size());
     f.counters.emplace_back("inn_rests", game.dispatch.inn_rests);
+    f.counters.emplace_back("fishing_catches", game.flags.get("activity.fishing.catches"_id, 0));
+    f.counters.emplace_back("village_days", game.flags.get("activity.village.days"_id, 0));
+    f.counters.emplace_back("village_rooms", game.flags.get("activity.village.rooms"_id, 0));
+    f.counters.emplace_back("shisu_cleared", game.flags.get("activity.shisu.cleared"_id, 0));
+    f.counters.emplace_back("desert_oasis", game.flags.get("activity.desert.oasis"_id, 0));
     f.counters.emplace_back("party", game.roster.active.size());
     if (!game.roster.active.empty()) {
         const auto leader = game.roster.active.front();

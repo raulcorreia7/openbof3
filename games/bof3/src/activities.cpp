@@ -213,6 +213,8 @@ void save_village(Session& game, const FairyVillageState& village) {
          << village.expedition_item << ' ' << village.return_day << ' ' << village.gift;
     for (const auto& fairy : std::span{village.fairies}.subspan(3)) data << ' ' << static_cast<u32>(fairy.job);
     game.world.mod_saves().set(village_key, std::as_bytes(std::span{data.view()}));
+    game.flags.set("activity.village.days"_id, static_cast<i32>(village.generation_ticks));
+    game.flags.set("activity.village.rooms"_id, static_cast<i32>(village.built_room_count()));
 }
 
 void add_worker(FairyVillageState& village, const Session& game, FairyJob job) {
@@ -795,6 +797,7 @@ void Activities::catch_fish(Session& game, FishingCatch& fish) {
     auto& count = game.inventory.items[item_id(record.category, record.id)];
     if (count < std::numeric_limits<i64>::max()) ++count;
     apply_caps_to_inventory(game.world, game.inventory);
+    game.flags.set("activity.fishing.catches"_id, game.flags.get("activity.fishing.catches"_id, 0) + 1);
     message_ = std::format("{}    {:.0f} cm    {} points", fish.fish_id, fish.length_cm, fish.points);
 }
 

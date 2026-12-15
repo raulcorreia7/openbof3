@@ -71,6 +71,7 @@ int run_emi_compat_test();
 namespace bof3::compat {
 int run_input_tests();
 int run_render_tests();
+int run_activities_tests();
 } // namespace bof3::compat
 
 int main(int argc, char** argv) {
@@ -83,6 +84,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "emi") return run_emi_compat_test();
     if (argc == 2 && std::string_view{argv[1]} == "input") return bof3::compat::run_input_tests();
     if (argc == 2 && std::string_view{argv[1]} == "render") return bof3::compat::run_render_tests();
+    if (argc == 2 && std::string_view{argv[1]} == "activities") return bof3::compat::run_activities_tests();
     if (!check_cells()) {
         std::fputs("Area cell class mismatch\n", stderr);
         return 1;

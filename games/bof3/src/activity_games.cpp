@@ -295,6 +295,7 @@ void Activities::play(Session& game, u64 action) {
             message_ = text(game, "shisu_text", 60, "The mayor enjoys it!");
             const auto charts = item_id(4, 10);
             if (game.items.find(charts) && !owned(inv, charts)) message_ += "    " + receive(game, charts);
+            game.flags.set("activity.shisu.cleared"_id, 1);
             shisu_ = {};
         } else {
             shisu_ = {};
@@ -306,9 +307,10 @@ void Activities::play(Session& game, u64 action) {
             desert_ = {};
         else
             desert_.walk_night(static_cast<u32>(action));
-        if (desert_.reached_oasis)
+        if (desert_.reached_oasis) {
             message_ = "Reached the oasis!";
-        else if (!desert_.water)
+            game.flags.set("activity.desert.oasis"_id, 1);
+        } else if (!desert_.water)
             message_ = text(game, "desert_text", 0, "No water left.");
         else if (desert_.position.x <= -2)
             message_ = "The Evening Star has disappeared.";

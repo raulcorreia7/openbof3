@@ -1,3 +1,4 @@
+#include <bof3/compat/activities.hpp>
 #include <bof3/compat/progression.hpp>
 #include <bof3/rpg_systems.hpp>
 #include <engine/sim/luau_host.hpp>
@@ -880,6 +881,58 @@ TEST_CASE("rpg_systems_parity_test: priority_05_progression_shop_master_skill_in
     CHECK(r_app->master_id == "bunyan");
     CHECK(r_app->levels_gained == 2u);
     CHECK(std::ranges::contains(r_app->claimed_skills, 2001u));
+}
+
+TEST_CASE("rpg_systems_parity_test: priority_09_side_activities_compat_and_persistence") {
+    // 1. Verify ShisuRecipe::balanced() matches verbatim Shisu_ScoreDish >= 51 across representative recipes.
+    for (u32 fish : {9u, 11u, 13u, 16u}) {
+        for (u32 seeds : {4u, 9u, 12u, 16u}) {
+            for (u32 vin : {0u, 2u, 4u}) {
+                for (u32 root : {0u, 3u, 6u}) {
+                    for (u32 kneads : {1u, 2u, 4u}) {
+                        ShisuRecipe r{};
+                        r.portions = {fish, seeds, vin, root};
+                        r.kneads = kneads;
+                        const u8 score = bof3::compat::shisu_score_dish(static_cast<i32>(fish), static_cast<i32>(seeds),
+                                                                        static_cast<i32>(vin), static_cast<i32>(root),
+                                                                        static_cast<i32>(kneads));
+                        CHECK(r.balanced() == (score >= 51u));
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Verify DesertNavigation exact retail star path: North x2 -> West x2 -> North x3 reaches (-2, 5) Oasis.
+    DesertNavigation desert{};
+    CHECK_FALSE(desert.reached_oasis);
+    desert.walk_night(0u);
+    desert.walk_night(0u);
+    CHECK(desert.position == Vec2{0.0f, 2.0f});
+    desert.walk_night(1u);
+    desert.walk_night(1u);
+    CHECK(desert.position == Vec2{-2.0f, 2.0f});
+    desert.walk_night(0u);
+    desert.walk_night(0u);
+    CHECK_FALSE(desert.reached_oasis);
+    desert.walk_night(0u);
+    CHECK(desert.position == Vec2{-2.0f, 5.0f});
+    CHECK(desert.reached_oasis);
+    CHECK(desert.nights_elapsed == 7u);
+
+    // 3. Verify Fishing_CatchScore and Fairy_UpdateFoodStock compat boundaries.
+    CHECK(bof3::compat::fishing_catch_score(60u, 1000u, 60u) == 1000);
+    CHECK(bof3::compat::fishing_catch_score(60u, 1000u, 30u) == 500);
+    CHECK(bof3::compat::shisu_get_topping_size(37u) == 9);
+    CHECK(bof3::compat::shisu_get_topping_size(68u) == 16);
+
+    FairyVillageState village{};
+    village.init_default_commu_scenes();
+    village.add_fairy("F1", FairyJob::Hunting);
+    village.add_fairy("F2", FairyJob::Building);
+    for (int d = 0; d < 4; ++d) village.step_village_tick();
+    CHECK(village.generation_ticks == 4u);
+    CHECK(village.built_room_count() >= 1u);
 }
 
 } // namespace

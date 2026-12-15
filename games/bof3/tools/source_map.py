@@ -508,6 +508,32 @@ record_ports(
         "Area_ApplyTileToQuad": "UV bank/quad/rect lookup, 0x80 animated palettes across 114 maps, and PS1 semi-transparency ABR/STP decoding",
     },
 )
+record_ports(
+    "emi/world00/area030/04",
+    "compat/include/bof3/compat/activities.hpp",
+    "compat/activities_test.cpp",
+    {
+        "Fishing_CatchScore": "Length-to-limit tenths scaling, verified against native decomp",
+        "Fishing_TotalScore": "32-species 16-bit total score sum, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/etc/commu00/00",
+    "compat/include/bof3/compat/activities.hpp",
+    "compat/activities_test.cpp",
+    {
+        "Fairy_UpdateFoodStock": "5-battle interval hunter food yield minus 2 per fairy clamped 0..99, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/etc/shisu/00",
+    "compat/include/bof3/compat/activities.hpp",
+    "compat/activities_test.cpp",
+    {
+        "Shisu_GetToppingSize": "Mackerel length thresholds 9..16, verified against native decomp",
+        "Shisu_ScoreDish": "Four-ratio weighted Shisu score formula, verified against native decomp",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);
