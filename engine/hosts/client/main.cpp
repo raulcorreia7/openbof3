@@ -36,7 +36,7 @@ using Clock = std::chrono::steady_clock;
 struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str disc, profile, config, log_file, log_level = "info", mod, movie, font, core;
+    Str disc, profile, config, log_file, log_level = "info", mod, movie, font, core, start_area;
     UVec2 size{1280, 720};
     bool fullscreen = false;
     bool mute_audio = false;
@@ -45,6 +45,7 @@ struct Options {
     bool offscreen = false;
     bool fluid = false;
     bool vanilla = false;
+    bool dev_gym = false;
     u32 present_hz = 60u;
     bool help = false;
     bool help_all = false;
@@ -115,6 +116,11 @@ Options parse_options(int argc, char** argv) {
             opts.fluid = false;
             continue;
         }
+        if (arg == "--dev-gym") {
+            opts.dev_gym = true;
+            opts.start_area = DEFAULT_DEV_GYM_AREA;
+            continue;
+        }
         if (++i == argc) throw std::invalid_argument("missing value for " + Str(arg));
         if (arg == "--present-hz") {
             const long hz = std::strtol(argv[i], nullptr, 10);
@@ -157,6 +163,15 @@ Options parse_options(int argc, char** argv) {
             opts.font = argv[i];
         } else {
             throw std::invalid_argument("unknown option " + Str(arg));
+        }
+    }
+    if (opts.dev_gym && opts.mod.empty()) {
+        if (fs::exists(fs::path{DEFAULT_DEV_GYM_MOD} / "mod.toml")) {
+            opts.mod = DEFAULT_DEV_GYM_MOD;
+        } else if (fs::exists(fs::path{DEFAULT_DEV_GYM_MOD_FALLBACK} / "mod.toml")) {
+            opts.mod = DEFAULT_DEV_GYM_MOD_FALLBACK;
+        } else {
+            opts.mod = DEFAULT_DEV_GYM_MOD;
         }
     }
     if (opts.disc.empty())
@@ -226,6 +241,7 @@ public:
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
         bridge.mod_path = options.mod;
+        bridge.start_area = options.start_area;
         engine::core::RuntimePerfConfig perf_cfg = options.fluid
                                                        ? engine::core::RuntimePerfConfig::fluid(options.present_hz)
                                                        : engine::core::RuntimePerfConfig{};
@@ -455,6 +471,7 @@ int main(int argc, char** argv) try {
                       << "  --size WIDTHxHEIGHT   Initial window size (default 1280x720)\n"
                       << "  --profile DIR         Override saves and settings directory\n"
                       << "  --mod DIR             Load a mod pack directory\n"
+                      << "  --dev-gym             Load the opt-in dev-gym mod pack and enter its sandbox area\n"
                       << "  --movie FILE          Opening video, 'disc' for bundled movie, or 'none'\n"
                       << "  --font FILE           Override shaping fallback font\n"
                       << "  --game FILE           Override game module shared library\n"

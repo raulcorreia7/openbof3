@@ -126,6 +126,21 @@ end)
 
 Live Luau reload replaces control hooks and UI callbacks while retaining mod saves and live world entities. The client reruns control scripts in pack order. A syntax error leaves that script's previous callbacks in place.
 
+## Custom Mod-Defined Areas & `dev-gym` Sandbox
+
+Mods can declare brand-new playable areas in Stage 1 (`scripts/data.luau`) using `custom_area`, `custom_area_region`, `custom_area_entity`, and `custom_area_trigger` prototypes while reusing retail disc tile atlases and sprites (zero synthetic placeholder textures):
+
+- `custom_area`: Dimensions (`width`, `height`), arrival `spawn_x` / `spawn_y`, retail `atlas_source` (e.g. `"area002"`), optional `floor_tile_x` / `floor_tile_y`, `safe_zone`, `all_items_shop`, and `bgm_area`.
+- `custom_area_region`: Rectangular patches with corner heights (`height`, `h0`..`h3`, or `ramp_dir` + `height_start` / `height_end`), retail cell codes (`0x00` walkable floor, `0x10` wall, `0x70` one-way jump-down ledge, `0xB0`..`0xB8` directional climbable ladders), and automatic 3D vertical cliff walls.
+- `custom_area_entity`: NPCs, chests, retail/mod portals (`portal`), battle & boss spawners (`battle_spawner`, `boss_spawner`), RPG stations (`shop`, `inn`, `camp`, `master`, `skills`, `party_station`), side-activity portals (`activity_portal`), chapter portals (`chapter_portal`), and field action obstacles (`target`).
+- `custom_area_trigger`: Spatial step-on triggers that display banners, warp, or emit `LuauNamedEvent`s to Stage 2 `control.luau`.
+
+An opt-in Dev Sandbox pack ships in [`mods/dev-gym/mod.toml`](../mods/dev-gym/mod.toml) ([`data.luau`](../mods/dev-gym/scripts/data.luau), [`control.luau`](../mods/dev-gym/scripts/control.luau)) combining height steps, a `0x70` one-way ledge, a `0xB3` climbable ladder, spatial triggers, Party & All-18-Dragon-Genes, normal/wildcard/chapter boss spawners, Shop/Inn/Master/Skill-Ink/Camp stations, Side-Activity portals, and `SCENA00`..`SCENA19` chapter portals in one room. Launch directly with `--dev-gym` or open it from the **Mods** menu:
+
+```sh
+./build/linux-sdl-gpu/bin/openbof --disc "$BOF3_DISC" --dev-gym
+```
+
 ## Classic Retail Caps (`vanilla_caps`)
 
 Engine and game C++ code contain zero hardcoded PS1 gameplay ceilings (party size, HP/AP/stats, level, equipment slots, item stacks, and Zenny are uncapped by default). Classic console caps live exclusively in the opt-in compatibility pack [`games/bof3/packs/vanilla_caps/pack.toml`](../games/bof3/packs/vanilla_caps/pack.toml) and [`games/bof3/packs/vanilla_caps/scripts/control.luau`](../games/bof3/packs/vanilla_caps/scripts/control.luau).

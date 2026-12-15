@@ -83,7 +83,7 @@ usize world_map_step(const GameContent& content, usize destination, u32 keys, us
 }
 
 void draw_world_map(HostBridge& host, const GameContent& content, usize destination, f32 scale, u32 chapter,
-                    usize selected, usize spot) {
+                    usize selected, usize spot, Span<const FieldMap> mod_areas) {
     auto& frame = host.frame;
     frame.active_mode = "WorldMap";
     frame.counters.emplace_back("destination", destination);
@@ -102,6 +102,17 @@ void draw_world_map(HostBridge& host, const GameContent& content, usize destinat
     label(frame, text.x, panel.y + extent.y - .113f * scale, .022f * scale, "↑ ↓ Area   ← → Landmark");
     label(frame, text.x, panel.y + extent.y - .071f * scale, .022f * scale, "Q/E Region  Enter Go  Esc Back");
     if (index >= content.areas.size() || destination >= content.areas.size()) {
+        if (destination > content.areas.size()) {
+            const usize mod_idx = destination - content.areas.size() - 1u;
+            if (mod_idx < mod_areas.size()) {
+                const auto& custom = mod_areas[mod_idx];
+                label(frame, text.x, text.y + .084f * scale, .029f * scale,
+                      custom.display_name.empty() ? StrView{custom.area_id} : StrView{custom.display_name});
+                label(frame, text.x, text.y + .132f * scale, .025f * scale,
+                      std::format("{}    {} x {}", custom.area_id, custom.width, custom.height), {.56f, .92f, .82f, 1});
+                return;
+            }
+        }
         label(frame, text.x, text.y + .084f * scale, .029f * scale, "Developer Test Area");
         return;
     }

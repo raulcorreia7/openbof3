@@ -3,6 +3,7 @@
 #include <bof3/field_triggers.hpp>
 #include <foundation/host/files.hpp>
 
+#include "custom_area_compiler.hpp"
 #include "party_catalog.hpp"
 #include "save_diary.hpp"
 #include "world_map.hpp"
@@ -162,6 +163,8 @@ Adventure::Adventure(HostBridge& bridge) : host(bridge), content(game_content(br
         for (const auto& unit : area.units)
             if (unit.hp > 0) opponents.push_back({&unit, area.area_id});
     }
+    game.world.events().subscribe<engine::sim::LuauNamedEvent>(
+        [this](const engine::sim::LuauNamedEvent& ev) { handle_mod_event(ev); });
 }
 
 bool Adventure::start(bool reload) {
@@ -170,6 +173,21 @@ bool Adventure::start(bool reload) {
         return false;
     }
     game.masters.sync_from_prototypes(*game.prototypes);
+    auto compiled = compile_custom_areas(*game.prototypes, content);
+    if (!compiled) {
+        host.frame.status_banner = compiled.error();
+        return false;
+    }
+    mod_areas_ = std::move(*compiled);
+    for (const auto& custom : mod_areas_) {
+        map.add_node({custom.area_id, custom.display_name.empty() ? custom.area_id : custom.display_name});
+        map.add_edge(gym.area_id, custom.area_id);
+        map.add_edge(custom.area_id, gym.area_id);
+        for (const auto& area : content.areas) {
+            map.add_edge(custom.area_id, area.area_id);
+            map.add_edge(area.area_id, custom.area_id);
+        }
+    }
     if (reload) {
         for (auto* menu : {&settings, &cheats}) {
             for (auto& row : menu->rows) {
@@ -185,6 +203,24 @@ bool Adventure::start(bool reload) {
         if (!restore(host.reload_state)) return false;
         host.reload_state.clear();
         notice("Module reloaded");
+        return true;
+    }
+    if (!reload && !host.start_area.empty()) {
+        const auto it = std::ranges::find(mod_areas_, host.start_area, &FieldMap::area_id);
+        if (it != mod_areas_.end()) {
+            enter_mod_area(static_cast<usize>(it - mod_areas_.begin()));
+        } else if (host.start_area == gym.area_id) {
+            new_game(true);
+        } else {
+            const auto retail = std::ranges::find(content.areas, host.start_area, &FieldMap::area_id);
+            if (retail != content.areas.end()) {
+                new_game(true);
+                travel(static_cast<usize>(retail - content.areas.begin()));
+            } else {
+                host.frame.status_banner = "Unknown start area: " + host.start_area;
+                return false;
+            }
+        }
     }
     return true;
 }
@@ -261,8 +297,213 @@ bool Adventure::enter(const FieldMap& data, bool restoring, Opt<Vec2> landing) {
     return true;
 }
 
+void Adventure::prepare_sandbox_kit() {
+    practice_supplies(game);
+    for (const auto& item : stock.entries) game.inventory.items.try_emplace(item.proto_id, 1);
+    if (!content.items.empty()) {
+        for (u32 id : {35u, 36u, 77u, 86u, 91u}) game.inventory.items[item_id(0, id)] = 30;
+    }
+    game.inventory.items[kSkillInk] = std::max<i64>(game.inventory.items[kSkillInk], 20);
+    if (game.roster.active.empty()) {
+        start_party(game, mods, true);
+    } else {
+        unlock();
+    }
+    restore_party();
+    sync_gene_flags(game);
+}
+
+void Adventure::enter_mod_area(usize mod_index) {
+    if (mod_index >= mod_areas_.size()) return;
+    const auto& target = mod_areas_[mod_index];
+    if (game.roster.active.empty()) {
+        history.clear();
+        game.reset_campaign();
+        scenario = {};
+        scripted_battle = false;
+        game.world.registry().clear();
+        game.world.mod_saves().clear();
+        mods.host().restore_mod_saves();
+        game.inventory = {};
+        game.roster = {};
+        game.notes = {};
+        game.genes = {};
+        game.shop = stock;
+        if (target.unlock_sandbox_kit) {
+            prepare_sandbox_kit();
+        } else {
+            practice_supplies(game);
+            start_party(game, mods, false);
+        }
+    } else if (target.unlock_sandbox_kit) {
+        prepare_sandbox_kit();
+    }
+    if (map.current_node_id.empty() || !game.grid) {
+        (void)enter(target);
+    } else {
+        travel(content.areas.size() + 1u + mod_index);
+    }
+}
+
+void Adventure::spawn_wildcard_boss() {
+    if (combat.bosses.bosses.empty()) {
+        notice("No bosses available");
+        return;
+    }
+    combat.boss_index = wildcard_boss_cursor_ % combat.bosses.bosses.size();
+    ++wildcard_boss_cursor_;
+    encounter(true);
+}
+
+void Adventure::open_activity_by_name(StrView name, Opt<u32> service) {
+    if (name == "fishing") {
+        open(Activity::Fishing, service);
+    } else if (name == "fairy_village") {
+        open(Activity::FairyVillage);
+    } else if (name == "shisu") {
+        open(Activity::Minigame, 1u);
+    } else if (name == "desert") {
+        open(Activity::Minigame, 2u);
+    } else if (name == "casino") {
+        open(Activity::Minigame, 3u);
+    } else if (name == "numbers") {
+        open(Activity::Minigame, 4u);
+    } else if (name == "well") {
+        open(Activity::Minigame, 5u);
+    } else if (name == "minigame") {
+        open(Activity::Minigame, service);
+    } else if (name == "shop") {
+        open(Activity::Shop, service);
+    } else if (name == "inn") {
+        open(Activity::Inn, service);
+    } else if (name == "master") {
+        open(Activity::Master);
+    } else if (name == "skills" || name == "skill_ink") {
+        open(Activity::Skills);
+    } else if (name == "party") {
+        open(Activity::Party);
+    } else if (name == "camp") {
+        open(Activity::Camp);
+    } else if (name == "chapters") {
+        if (content.campaign.chapters.empty())
+            notice("Insert a game disc to browse chapters");
+        else
+            page = Page::Chapters;
+    } else if (name == "world_map") {
+        destination_spot = destination_region = 0;
+        destination = content.areas.size();
+        page = Page::WorldMap;
+    }
+}
+
+void Adventure::warp_to_chapter(u32 chapter, u32 sequence) {
+    const auto& chapters = content.campaign.chapters;
+    if (chapter >= chapters.size()) {
+        notice("Chapter unavailable");
+        return;
+    }
+    chapter_index = chapter;
+    sequence_index = 0;
+    const auto& ch = chapters[chapter];
+    // Find the requested (or first verified static) checkpoint in this chapter.
+    for (usize offset = 0; offset < ch.entries.size(); ++offset) {
+        const usize idx = (static_cast<usize>(sequence) + offset) % ch.entries.size();
+        const auto& [area, target] = ch.entries[idx];
+        if (area >= content.areas.size() || target.scene >= ch.scenes.size()) continue;
+        const auto& steps = ch.scenes[target.scene].steps;
+        if (target.step >= steps.size() || steps[target.step].dynamic) continue;
+        sequence_index = idx;
+        game.story = {};
+        game.dispatch.return_stack.clear();
+        game.set_chapter(chapter);
+        game.progress.active_scenario_id = ch.id;
+        travel(area);
+        scenario.set_hero_name(hero_name(game));
+        scenario.run(content, game.inventory.zenny, game.story, area, chapter, target.scene, target.step);
+        return;
+    }
+    // Chapters without static entry scripts (e.g. SCENA17..19): still warp into a playable retail area
+    // with the chapter index active so modders can inspect the chapter state immediately.
+    game.story = {};
+    game.dispatch.return_stack.clear();
+    game.set_chapter(chapter);
+    game.progress.active_scenario_id = ch.id;
+    if (!ch.entries.empty() && ch.entries.front().first < content.areas.size()) {
+        travel(ch.entries.front().first);
+    } else if (!content.areas.empty()) {
+        travel(std::min<usize>(chapter, content.areas.size() - 1u));
+    }
+    notice("Chapter " + ch.id);
+}
+
+void Adventure::handle_mod_event(const engine::sim::LuauNamedEvent& ev) {
+    if (ev.name == "bof3.enter_area"_id) {
+        const usize idx =
+            ev.payload >= 0.0 && ev.payload < static_cast<f64>(mod_areas_.size()) ? static_cast<usize>(ev.payload) : 0u;
+        enter_mod_area(idx);
+    } else if (ev.name == "bof3.unlock_all"_id) {
+        prepare_sandbox_kit();
+        notice("Party, 18 Dragon Genes & Sandbox Kit Unlocked");
+    } else if (ev.name == "bof3.heal_party"_id) {
+        if (!game.roster.active.empty()) {
+            restore_party();
+            notice("Party fully restored");
+        }
+    } else if (ev.name == "bof3.spawn_battle"_id) {
+        if (!game.grid) {
+            if (!mod_areas_.empty())
+                enter_mod_area(0u);
+            else
+                new_game(true);
+        } else if (game.roster.active.empty()) {
+            prepare_sandbox_kit();
+        }
+        const i32 mode = static_cast<i32>(ev.payload);
+        if (mode == 0 && !opponents.empty()) {
+            back = page == Page::Mods ? Page::Field : page;
+            page = Page::Enemy;
+        } else if (mode == 1 && !combat.bosses.bosses.empty()) {
+            back = page == Page::Mods ? Page::Field : page;
+            page = Page::Boss;
+        } else if (mode == 2) {
+            spawn_wildcard_boss();
+        } else {
+            encounter(false);
+        }
+    } else if (ev.name == "bof3.open_activity"_id) {
+        if (!game.grid) {
+            if (!mod_areas_.empty())
+                enter_mod_area(0u);
+            else
+                new_game(true);
+        } else if (game.roster.active.empty()) {
+            prepare_sandbox_kit();
+        }
+        static constexpr auto names =
+            std::to_array<StrView>({"fishing", "fairy_village", "shisu", "desert", "casino", "shop", "inn", "master",
+                                    "skills", "party", "camp", "chapters", "world_map"});
+        const i32 idx = static_cast<i32>(ev.payload);
+        if (idx >= 0 && static_cast<usize>(idx) < names.size()) {
+            open_activity_by_name(names[static_cast<usize>(idx)]);
+        }
+    } else if (ev.name == "bof3.warp_chapter"_id) {
+        if (game.roster.active.empty()) prepare_sandbox_kit();
+        if (ev.payload >= 0.0) warp_to_chapter(static_cast<u32>(ev.payload), 0u);
+    } else if (ev.name == "bof3.warp_retail_area"_id) {
+        if (game.roster.active.empty()) prepare_sandbox_kit();
+        const auto idx = static_cast<usize>(std::max(0.0, ev.payload));
+        if (idx < content.areas.size()) travel(idx);
+    }
+}
+
 void Adventure::travel(usize index, Opt<Vec2> landing, bool returning) {
-    const auto& target = index < content.areas.size() ? content.areas[index] : gym;
+    const FieldMap* target_ptr = &gym;
+    if (index < content.areas.size()) {
+        target_ptr = &content.areas[index];
+    } else if (index > content.areas.size() && (index - content.areas.size() - 1u) < mod_areas_.size()) {
+        target_ptr = &mod_areas_[index - content.areas.size() - 1u];
+    }
+    const auto& target = *target_ptr;
     if (index < content.areas.size() && scenario.commit_pending_chapter_advance(content, game.story)) {
         const auto next = game.story.chapter.value_or(game.progress.chapter_index);
         if (next < content.campaign.chapters.size()) {
@@ -301,6 +542,8 @@ void Adventure::suspend() {
 bool Adventure::restore(ByteSpan bytes) {
     if (!read_diary(game, bytes, &map)) return false;
     mods.host().restore_mod_saves();
+    const auto mod_it = std::ranges::find(mod_areas_, game.area.area_id, &FieldMap::area_id);
+    if (mod_it != mod_areas_.end()) return enter(*mod_it, true);
     if (game.area.area_id == gym.area_id) return enter(gym, true);
     const auto it = std::ranges::find(content.areas, game.area.area_id, &FieldMap::area_id);
     return it != content.areas.end() && enter(*it, true);
@@ -367,7 +610,8 @@ void Adventure::open(Activity which, Opt<u32> service) {
 }
 
 void Adventure::encounter(bool boss) {
-    if (game.grid == &gym && !boss && !opponents.empty() && page != Page::Enemy) {
+    if ((game.grid == &gym || (game.grid && game.grid->is_mod_area)) && !boss && !opponents.empty() &&
+        page != Page::Enemy) {
         back = page;
         page = Page::Enemy;
         return;
@@ -540,6 +784,49 @@ void Adventure::field_step(u32 keys, f32 dt) {
     case FieldEvent::Camp:
         open(Activity::Camp);
         break;
+    case FieldEvent::Master:
+        open(Activity::Master);
+        break;
+    case FieldEvent::Skills:
+        open(Activity::Skills);
+        break;
+    case FieldEvent::PartyStation:
+        prepare_sandbox_kit();
+        open(Activity::Party);
+        break;
+    case FieldEvent::BattleSpawner:
+        if (field.spawner_mode == "enemy_id" && field.service_id) {
+            const auto foe = std::ranges::find_if(
+                opponents, [&](const Opponent& o) { return o.unit && o.unit->id == *field.service_id; });
+            if (foe != opponents.end()) {
+                combat.start(game, game.clock.total_ticks, false, foe->unit);
+                page = Page::Battle;
+                game.world.dispatcher().trigger(BattleStartedEvent{false, false, game.roster.active.size()});
+                break;
+            }
+        }
+        encounter(false);
+        break;
+    case FieldEvent::BossSpawner:
+        if (field.spawner_mode == "wildcard_boss") {
+            spawn_wildcard_boss();
+        } else if (field.spawner_mode == "chapter_boss" && field.service_id &&
+                   *field.service_id < combat.bosses.bosses.size()) {
+            combat.boss_index = *field.service_id;
+            encounter(true);
+        } else if (!combat.bosses.bosses.empty()) {
+            back = page;
+            page = Page::Boss;
+        } else {
+            encounter(true);
+        }
+        break;
+    case FieldEvent::ActivityPortal:
+        open_activity_by_name(field.target_activity, field.service_id);
+        break;
+    case FieldEvent::ChapterPortal:
+        if (field.target_chapter) warp_to_chapter(*field.target_chapter, field.target_sequence);
+        break;
     case FieldEvent::Gene:
         if (field.message_index < content.system_messages.size()) {
             pending_gene = field.gene;
@@ -556,10 +843,21 @@ void Adventure::field_step(u32 keys, f32 dt) {
         break;
     case FieldEvent::Warp: {
         if (!field.destination.empty()) {
+            const Opt<Vec2> landing =
+                field.destination_position != Vec2{} ? Opt<Vec2>{field.destination_position} : std::nullopt;
+            const auto mod_next = std::ranges::find(mod_areas_, field.destination, &FieldMap::area_id);
+            if (mod_next != mod_areas_.end()) {
+                travel(content.areas.size() + 1u + static_cast<usize>(mod_next - mod_areas_.begin()), landing,
+                       field.return_to_previous);
+                return;
+            }
+            if (field.destination == gym.area_id) {
+                travel(content.areas.size(), landing, field.return_to_previous);
+                return;
+            }
             const auto next = std::ranges::find(content.areas, field.destination, &FieldMap::area_id);
             if (next != content.areas.end()) {
-                travel(static_cast<usize>(next - content.areas.begin()), field.destination_position,
-                       field.return_to_previous);
+                travel(static_cast<usize>(next - content.areas.begin()), landing, field.return_to_previous);
                 if (!scenario.active() && game.grid) {
                     scenario.set_hero_name(hero_name(game));
                     (void)scenario.enter_chapter(content, game.inventory.zenny, game.story, game.grid->area_id, {},
@@ -626,7 +924,7 @@ void Adventure::update(u32 keys, f32 dt) {
         }
         break;
     case Page::WorldMap:
-        browse(destination, content.areas.size() + 1, keys);
+        browse(destination, content.areas.size() + 1 + mod_areas_.size(), keys);
         destination = world_map_step(content, destination, keys, destination_region, destination_spot);
         if (keys & HostInputConfirm) {
             if (destination_spot) {

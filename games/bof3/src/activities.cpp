@@ -315,6 +315,28 @@ void Activities::open(Session& game, Activity activity, Opt<u32> service) {
     case Activity::Minigame:
         shisu_ = {};
         desert_ = {};
+        if (service) {
+            switch (*service) {
+            case 1u:
+                page_ = Page::Shisu;
+                break;
+            case 2u:
+                page_ = Page::Desert;
+                break;
+            case 3u:
+                page_ = Page::HighLow;
+                break;
+            case 4u:
+                page_ = Page::Numbers;
+                break;
+            case 5u:
+                page_ = Page::Well;
+                well_ = {};
+                break;
+            default:
+                break;
+            }
+        }
         break;
     default:
         break;
@@ -419,7 +441,7 @@ void Activities::shop_rows(Session& game) {
     merchants.reserve(game.stores.size() + 2);
     for (usize i = 0; i < game.stores.size(); ++i) merchants.push_back(std::format("Shop {:02}", i));
     merchants.emplace_back("Sell only");
-    if (game.area.area_id == "dev_gym") merchants.emplace_back("All items");
+    if (game.area.area_id == "dev_gym" || (game.grid && game.grid->all_items_shop)) merchants.emplace_back("All items");
     row(Command::Store, "Merchant", 0, std::move(merchants), static_cast<i32>(store_));
 }
 

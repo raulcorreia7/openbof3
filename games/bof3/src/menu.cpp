@@ -36,8 +36,13 @@ Span<const Adventure::Entry> Adventure::choices(Page screen) {
          [](Adventure& a) {
              const auto& areas = a.content.areas;
              a.destination_spot = a.destination_region = 0;
-             a.destination =
-                 static_cast<usize>(std::ranges::find(areas, a.game.grid->area_id, &FieldMap::area_id) - areas.begin());
+             const auto mod_it = std::ranges::find(a.mod_areas_, a.game.grid->area_id, &FieldMap::area_id);
+             if (mod_it != a.mod_areas_.end()) {
+                 a.destination = areas.size() + 1u + static_cast<usize>(mod_it - a.mod_areas_.begin());
+             } else {
+                 a.destination = static_cast<usize>(std::ranges::find(areas, a.game.grid->area_id, &FieldMap::area_id) -
+                                                    areas.begin());
+             }
              a.page = Page::WorldMap;
          }},
         {"Settings", [](Adventure& a) { a.page = Page::Settings; }},

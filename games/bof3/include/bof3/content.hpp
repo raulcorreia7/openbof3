@@ -65,7 +65,24 @@ struct Enemy {
 enum class TargetKind : u8;
 struct FieldMap;
 
-enum class PlacementKind : u8 { Actor, Chest, Warp, Shop, Inn, Entrance, Camp, Decoration, Gene };
+enum class PlacementKind : u8 {
+    Actor,
+    Chest,
+    Warp,
+    Shop,
+    Inn,
+    Entrance,
+    Camp,
+    Decoration,
+    Gene,
+    Master,
+    Skills,
+    PartyStation,
+    BattleSpawner,
+    BossSpawner,
+    ActivityPortal,
+    ChapterPortal
+};
 
 struct Placement {
     PlacementKind kind{};
@@ -87,6 +104,13 @@ struct Placement {
     bool return_to_previous = false;
     FieldGuard guard{};
     std::vector<FieldLine> dialogue{};
+    Str target_area{};
+    Str target_activity{};
+    Opt<u32> target_chapter{};
+    u32 target_sequence = 0;
+    Str spawner_mode{};
+    Str control_event{};
+    f64 control_payload = 0.0;
 
     [[nodiscard]] bool active(const FieldStory& story, const FieldMap& data) const;
     [[nodiscard]] const FieldLine* line(const FieldStory& story, const FieldMap& data, bool action) const;
@@ -117,9 +141,22 @@ struct MusicZone {
     }
 };
 
+struct AreaTrigger {
+    Str id;
+    Vec2 min{};
+    Vec2 max{};
+    bool once = false;
+    Str banner;
+    Str event_name;
+    f64 payload = 0.0;
+    Str warp_area;
+    Opt<Vec2> warp_pos;
+};
+
 // Field terrain, actors and encounters share the same area coordinates.
 struct FieldMap {
     Str area_id;
+    Str display_name;
     u32 width = 0u;
     u32 height = 0u;
     u32 decoded_cell_count = 0u;
@@ -142,6 +179,12 @@ struct FieldMap {
     std::vector<MusicZone> music_zones;
     std::vector<MapQuad> geometry;
     std::vector<TileAnimation> animations;
+    std::vector<AreaTrigger> mod_triggers;
+    bool is_mod_area = false;
+    bool safe_zone = false;
+    bool all_items_shop = false;
+    bool guaranteed_escape = false;
+    bool unlock_sandbox_kit = false;
 
     // Retail room bounds are inclusive tile indices. The adapter converts to half-open world coordinates.
     [[nodiscard]] const MusicZone* zone(Vec2 position) const {

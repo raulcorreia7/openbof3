@@ -13,6 +13,7 @@ add_library(bof3_slice STATIC
 	src/name_entry.cpp
 	src/field.cpp
 	src/field_triggers.cpp
+	src/custom_area_compiler.cpp
 	src/mod_menu.cpp
 	src/rpg_systems.cpp
 	src/field_worldmap.cpp
@@ -48,6 +49,7 @@ target_link_libraries(bof3_slice
 	PUBLIC
 		openbof3::sdk_api
 		openbof3::sdk_pack
+		openbof3::sdk_modding
 	PRIVATE
 		foundation::host
 		tomlplusplus::tomlplusplus
@@ -92,9 +94,11 @@ if(BUILD_TESTING)
 	                                                openbof3::warnings)
 	target_compile_definitions(bof3_parity_tests PRIVATE
 		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
+		DEV_GYM_MOD_DIR="${PROJECT_SOURCE_DIR}/mods/dev-gym"
 	)
 	add_doctest_source(bof3_parity_tests bof3_name_entry tests/name_entry_test.cpp)
 	add_doctest_source(bof3_parity_tests bof3_diary tests/diary_test.cpp)
+	add_doctest_source(bof3_parity_tests bof3_custom_area_compiler tests/custom_area_compiler_test.cpp)
 	foreach(name IN ITEMS rpg_systems field_worldmap scenario_dialogue_menus battle_minigames_campaign enhanced native_oracle)
 		add_doctest_source(bof3_parity_tests bof3_${name}_parity tests/${name}_parity_test.cpp)
 	endforeach()

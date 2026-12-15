@@ -10,7 +10,24 @@ namespace bof3 {
 
 struct SceneDispatch;
 
-enum class FieldEvent : u8 { None, Battle, Shop, Warp, Inn, Camp, Talk, Scenario, Gene };
+enum class FieldEvent : u8 {
+    None,
+    Battle,
+    Shop,
+    Warp,
+    Inn,
+    Camp,
+    Talk,
+    Scenario,
+    Gene,
+    Master,
+    Skills,
+    PartyStation,
+    BattleSpawner,
+    BossSpawner,
+    ActivityPortal,
+    ChapterPortal
+};
 
 struct TerrainTile {
     std::array<f32, 4> corners{};
@@ -49,6 +66,12 @@ struct Exploration {
     Opt<Vec2> trigger_pos;
     Opt<ScenarioTarget> trigger_scene;
     Opt<u32> service_id;
+    Str target_activity;
+    Opt<u32> target_chapter;
+    u32 target_sequence = 0;
+    Str spawner_mode;
+    std::vector<u8> fired_mod_triggers;
+    bool mod_trigger_warp = false;
     Str message;
     std::vector<TerrainTile> terrain;
     engine::sim::RenderImage atlas{};

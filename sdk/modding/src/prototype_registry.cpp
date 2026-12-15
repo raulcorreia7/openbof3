@@ -731,7 +731,8 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::import_from_lua
         cats.push_back(cat);
     }
     for (const StrView extra :
-         {"character", "master", "dragon_gene", "dragon_form", "dragon_splice", "party_member", "growth"}) {
+         {"character", "master", "dragon_gene", "dragon_form", "dragon_splice", "party_member", "growth", "custom_area",
+          "custom_area_region", "custom_area_entity", "custom_area_trigger"}) {
         if (!schemas_.contains(Str(extra))) {
             cats.emplace_back(extra);
         }

@@ -66,6 +66,52 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
     return is_ladder_facing_allowed(flags, static_cast<u8>((facing & 7u) ^ 4u));
 }
 
+// Pure cell-code decoders for custom mod-defined areas (matches retail walkmesh semantics
+// without pulling in any legacy/compat headers).
+[[nodiscard]] constexpr bool cell_code_is_blocked(u8 code) noexcept {
+    if (code == 0x01u) return true;
+    const u32 type = code & 0xf0u;
+    return (type >= 0x10u && type <= 0x50u) || type == 0xa0u || type == 0xb0u || type == 0xf0u;
+}
+
+[[nodiscard]] constexpr bool cell_code_ladder_accepts_facing(u8 code, u8 facing) noexcept {
+    if ((code & 0xf0u) != 0xb0u) return false;
+    const auto dir = static_cast<u8>(code & 0x0fu);
+    if (dir < 6u) return dir == facing;
+    if (dir == 8u) return facing == 3u || facing == 5u;
+    return false;
+}
+
+[[nodiscard]] constexpr CellFlags decode_cell_code_flags(u8 code) noexcept {
+    CellFlags flags = CellFlags::None;
+    if (cell_code_is_blocked(code)) flags |= CellFlags::Blocked;
+    switch (code & 0xf0u) {
+    case 0x20u:
+        flags |= CellFlags::SplitLayer;
+        if ((code & 1u) != 0u) flags |= CellFlags::SplitLayerOdd;
+        break;
+    case 0x70u:
+        flags |= CellFlags::Ledge;
+        break;
+    case 0x80u:
+        flags |= CellFlags::Hazard;
+        break;
+    case 0xb0u:
+        flags |= CellFlags::Ladder;
+        for (u8 facing = 0u; facing < 8u; ++facing) {
+            if (cell_code_ladder_accepts_facing(code, facing)) flags |= ladder_facing_flag(facing);
+        }
+        break;
+    case 0xc0u:
+        flags |= CellFlags::Threshold;
+        break;
+    default:
+        break;
+    }
+    if (code != 0u && flags == CellFlags::None) flags |= CellFlags::Special;
+    return flags;
+}
+
 // Maximum walkable step-up rise in native tile units (equivalent to 2 corner units = 0.125 tiles).
 inline constexpr f32 kMaxStepRiseTiles = 0.125f;
 

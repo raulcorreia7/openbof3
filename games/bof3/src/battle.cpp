@@ -295,7 +295,8 @@ void Combat::start(Session& game, u64 seed, bool boss, const Enemy* opponent, co
     }
     battle_.start(seed, std::move(units));
     battle_.scripted = (scripted != nullptr) || boss;
-    battle_.guaranteed_escape = training_ || game.area.area_id == "dev_gym";
+    battle_.guaranteed_escape =
+        training_ || game.area.area_id == "dev_gym" || (game.grid && game.grid->guaranteed_escape);
     log_ = "Choose a command";
     if (scripted) {
         usize index = 0;
@@ -986,7 +987,8 @@ bool Combat::player_turn(Session& game, BattleUnit& actor) {
     case Action::Pilfer:
         return pilfer(game, actor);
     case Action::Dragon: {
-        if (!training_ && game.area.area_id != "dev_gym" && actor.name != "Ryu") {
+        if (!training_ && game.area.area_id != "dev_gym" && !(game.grid && game.grid->is_mod_area) &&
+            actor.name != "Ryu") {
             log_ = "Only Ryu can use Dragon Genes";
             return false;
         }

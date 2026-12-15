@@ -40,6 +40,12 @@ public:
 
 private:
     void new_game(bool training);
+    void enter_mod_area(usize mod_index);
+    void prepare_sandbox_kit();
+    void spawn_wildcard_boss();
+    void open_activity_by_name(StrView name, Opt<u32> service = std::nullopt);
+    void warp_to_chapter(u32 chapter, u32 sequence = 0);
+    void handle_mod_event(const engine::sim::LuauNamedEvent& ev);
     bool enter(const bof3::FieldMap& data, bool restoring = false, Opt<Vec2> landing = std::nullopt);
     bool restore(ByteSpan bytes);
     std::vector<byte> snapshot();
@@ -85,6 +91,8 @@ private:
     ShopStock stock;
     ModMenu mods{game.world};
     bof3::FieldMap gym;
+    std::vector<bof3::FieldMap> mod_areas_;
+    usize wildcard_boss_cursor_ = 0;
     Exploration field;
     ScenarioRuntime scenario;
     usize media_index = 0, chapter_index = 0, sequence_index = 0;
