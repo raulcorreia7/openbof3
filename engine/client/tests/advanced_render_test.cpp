@@ -1,6 +1,7 @@
 #include <engine/client/advanced_render.hpp>
 #include <engine/core/dynlib.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -41,6 +42,21 @@ TEST_CASE("advanced_render: hd2d_sprite_material_shading") {
     CHECK(lit.w == doctest::Approx(1.0f));
     CHECK(lit.x > 0.8f); // includes emissive + sun + GI
     CHECK(lit.z > 0.5f); // includes blue point light
+}
+
+TEST_CASE("advanced_render: clustered lights include tangent faces and exclude distant corners") {
+    const ClusterGridConfig cfg{2, 2, 2, Vec3{0}, Vec3{2}};
+    const std::array lights{PointLight{Vec3{.5f}, .5f}, PointLight{Vec3{1.5f}, .9f}};
+    ClusteredLightGrid grid;
+    grid.cull_lights(cfg, lights);
+    REQUIRE(grid.total_assignments == 12);
+    for (u32 i = 0; i < 8; ++i) {
+        const auto ids = grid.lights_for_cluster(i);
+        const bool touches = i == 0 || i == 1 || i == 2 || i == 4;
+        REQUIRE(ids.size() == (touches ? 2 : 1));
+        if (touches) CHECK(ids.front() == 0);
+        CHECK(ids.back() == 1);
+    }
 }
 
 TEST_CASE("advanced_render: clustered_forward_plus_128_lights_and_radiance_cascades_under_8_3ms") {

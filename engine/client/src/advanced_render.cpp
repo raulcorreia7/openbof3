@@ -23,14 +23,10 @@ namespace {
     return std::clamp(v, 0.0f, 1.0f);
 }
 
-[[nodiscard]] bool sphere_intersects_aabb(Vec3 center, f32 radius, Vec3 bmin, Vec3 bmax) noexcept {
-    const f32 cx = std::clamp(center.x, bmin.x, bmax.x);
-    const f32 cy = std::clamp(center.y, bmin.y, bmax.y);
-    const f32 cz = std::clamp(center.z, bmin.z, bmax.z);
-    const f32 dx = center.x - cx;
-    const f32 dy = center.y - cy;
-    const f32 dz = center.z - cz;
-    return (dx * dx + dy * dy + dz * dz) <= (radius * radius);
+[[nodiscard]] f32 distance_sq_to_tile(f32 center, f32 origin, f32 step, i32 tile) noexcept {
+    const f32 low = origin + static_cast<f32>(tile) * step;
+    const f32 delta = center - std::clamp(center, low, low + step);
+    return delta * delta;
 }
 
 } // namespace
@@ -105,8 +101,8 @@ void ClusteredLightGrid::cull_lights(const ClusterGridConfig& cfg, Span<const Po
     const f32 step_y = extent.y / static_cast<f32>(cfg.tiles_y);
     const f32 step_z = extent.z / static_cast<f32>(cfg.slices_z);
 
-    // Pass 1: count overlapping lights per cluster (O(lights * touched_clusters), bounded per light AABB).
-    for (const PointLight& pl : lights) {
+    // Both passes need identical intersections. Reuse each slice and row distance across its tiles.
+    const auto visit = [&](const PointLight& pl, auto&& accept) {
         const i32 min_x =
             std::clamp(static_cast<i32>(std::floor((pl.position.x - pl.radius - cfg.world_min.x) / step_x)), 0,
                        static_cast<i32>(cfg.tiles_x) - 1);
@@ -126,22 +122,26 @@ void ClusteredLightGrid::cull_lights(const ClusterGridConfig& cfg, Span<const Po
             std::clamp(static_cast<i32>(std::floor((pl.position.z + pl.radius - cfg.world_min.z) / step_z)), 0,
                        static_cast<i32>(cfg.slices_z) - 1);
 
+        const f32 radius_sq = pl.radius * pl.radius;
         for (i32 z = min_z; z <= max_z; ++z) {
+            const f32 dz = distance_sq_to_tile(pl.position.z, cfg.world_min.z, step_z, z);
+            if (dz > radius_sq) continue;
             for (i32 y = min_y; y <= max_y; ++y) {
+                const f32 dy = distance_sq_to_tile(pl.position.y, cfg.world_min.y, step_y, y);
+                if (dy + dz > radius_sq) continue;
+                const usize row = (static_cast<usize>(z) * cfg.tiles_y + static_cast<usize>(y)) * cfg.tiles_x;
                 for (i32 x = min_x; x <= max_x; ++x) {
-                    const Vec3 bmin{cfg.world_min.x + static_cast<f32>(x) * step_x,
-                                    cfg.world_min.y + static_cast<f32>(y) * step_y,
-                                    cfg.world_min.z + static_cast<f32>(z) * step_z};
-                    const Vec3 bmax{bmin.x + step_x, bmin.y + step_y, bmin.z + step_z};
-                    if (sphere_intersects_aabb(pl.position, pl.radius, bmin, bmax)) {
-                        const usize idx = (static_cast<usize>(z) * cfg.tiles_y + static_cast<usize>(y)) * cfg.tiles_x +
-                                          static_cast<usize>(x);
-                        ++cells[idx].count;
-                        ++total_assignments;
-                    }
+                    const f32 dx = distance_sq_to_tile(pl.position.x, cfg.world_min.x, step_x, x);
+                    if (dx + dy + dz <= radius_sq) accept(cells[row + static_cast<usize>(x)]);
                 }
             }
         }
+    };
+    for (const PointLight& pl : lights) {
+        visit(pl, [&](ClusterCell& cell) {
+            ++cell.count;
+            ++total_assignments;
+        });
     }
 
     // Prefix sum offsets into flat contiguous light_indices buffer
@@ -153,45 +153,8 @@ void ClusteredLightGrid::cull_lights(const ClusterGridConfig& cfg, Span<const Po
     }
     light_indices.resize(total_assignments);
 
-    // Pass 2: scatter light indices
     for (u32 li = 0u; li < static_cast<u32>(lights.size()); ++li) {
-        const PointLight& pl = lights[li];
-        const i32 min_x =
-            std::clamp(static_cast<i32>(std::floor((pl.position.x - pl.radius - cfg.world_min.x) / step_x)), 0,
-                       static_cast<i32>(cfg.tiles_x) - 1);
-        const i32 max_x =
-            std::clamp(static_cast<i32>(std::floor((pl.position.x + pl.radius - cfg.world_min.x) / step_x)), 0,
-                       static_cast<i32>(cfg.tiles_x) - 1);
-        const i32 min_y =
-            std::clamp(static_cast<i32>(std::floor((pl.position.y - pl.radius - cfg.world_min.y) / step_y)), 0,
-                       static_cast<i32>(cfg.tiles_y) - 1);
-        const i32 max_y =
-            std::clamp(static_cast<i32>(std::floor((pl.position.y + pl.radius - cfg.world_min.y) / step_y)), 0,
-                       static_cast<i32>(cfg.tiles_y) - 1);
-        const i32 min_z =
-            std::clamp(static_cast<i32>(std::floor((pl.position.z - pl.radius - cfg.world_min.z) / step_z)), 0,
-                       static_cast<i32>(cfg.slices_z) - 1);
-        const i32 max_z =
-            std::clamp(static_cast<i32>(std::floor((pl.position.z + pl.radius - cfg.world_min.z) / step_z)), 0,
-                       static_cast<i32>(cfg.slices_z) - 1);
-
-        for (i32 z = min_z; z <= max_z; ++z) {
-            for (i32 y = min_y; y <= max_y; ++y) {
-                for (i32 x = min_x; x <= max_x; ++x) {
-                    const Vec3 bmin{cfg.world_min.x + static_cast<f32>(x) * step_x,
-                                    cfg.world_min.y + static_cast<f32>(y) * step_y,
-                                    cfg.world_min.z + static_cast<f32>(z) * step_z};
-                    const Vec3 bmax{bmin.x + step_x, bmin.y + step_y, bmin.z + step_z};
-                    if (sphere_intersects_aabb(pl.position, pl.radius, bmin, bmax)) {
-                        const usize idx = (static_cast<usize>(z) * cfg.tiles_y + static_cast<usize>(y)) * cfg.tiles_x +
-                                          static_cast<usize>(x);
-                        ClusterCell& cell = cells[idx];
-                        light_indices[cell.offset + cell.count] = li;
-                        ++cell.count;
-                    }
-                }
-            }
-        }
+        visit(lights[li], [&](ClusterCell& cell) { light_indices[cell.offset + cell.count++] = li; });
     }
 }
 
