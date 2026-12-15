@@ -1,9 +1,9 @@
 #include <engine/client/crash_share.hpp>
 
 #ifdef ENGINE_HAS_SDL3
-#  include <SDL3/SDL_clipboard.h>
-#  include <SDL3/SDL_filesystem.h>
-#  include <SDL3/SDL_misc.h>
+  #include <SDL3/SDL_clipboard.h>
+  #include <SDL3/SDL_filesystem.h>
+  #include <SDL3/SDL_misc.h>
 #endif
 
 #include <filesystem>

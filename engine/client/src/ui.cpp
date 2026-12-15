@@ -7,8 +7,8 @@
 #include <hb.h>
 
 #if defined(ENGINE_HAS_SDL3)
-#  include <SDL3/SDL_gamepad.h>
-#  include <SDL3/SDL_init.h>
+  #include <SDL3/SDL_gamepad.h>
+  #include <SDL3/SDL_init.h>
 #endif
 
 #include <cmath>

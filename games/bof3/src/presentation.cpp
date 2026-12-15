@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <utility>
 
 namespace bof3 {
 using namespace engine::sim;
@@ -131,12 +132,15 @@ void Adventure::render(f32 alpha) {
         f.counters.emplace_back("apprentice_levels", 0);
     }
 
-    if (page == Page::Title ||
-        (page != Page::Field && page != Page::Menu && back == Page::Title && page != Page::Battle)) {
-        if (!content.art.empty()) draw_title_art(host);
+    if (page == Page::NameEntry) {
+        f.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    } else if (page == Page::Title ||
+               (page != Page::Field && page != Page::Menu && back == Page::Title && page != Page::Battle)) {
+        if (page != Page::Title && !content.art.empty()) draw_title_art(host);
     } else if (page != Page::Battle && page != Page::WorldMap) {
-        const bool awakening = page == Page::Field && scenario.active() && game.story.scenario == 0 &&
-                               game.area.area_id == "area024" && game.story.scene == 5 && game.story.step < 10;
+        const bool chrysm_visible =
+            page == Page::Field && game.story.scenario == 0 && game.area.area_id == "area024" && game.story.scene == 5;
+        const bool awakening = chrysm_visible && scenario.active() && game.story.step < 10;
         auto mode = FieldView::Play;
         if (page != Page::Field || (scenario.active() && game.area.area_id == "area025"))
             mode = FieldView::Background;
@@ -146,15 +150,15 @@ void Adventure::render(f32 alpha) {
             mode = FieldView::Dialogue;
         const Vec2 player = draw_field(field, game.world, game.area, game.roster, f, {host.width, host.height}, mode,
                                        game.clock.total_seconds, alpha, content.art);
-        if (awakening) {
-            const float size = .35f * scale;
+        if (chrysm_visible) {
+            const f32 size = .35f * scale;
             const auto base = player.y + size * .47f;
             draw_chrysm(host, player.x, base, size, 5);
-            if (f.sprites.size() > whelp_pose && f.sprites[whelp_pose].height)
+            if (awakening && f.sprites.size() > whelp_pose && f.sprites[whelp_pose].height)
                 draw_sprite(f, f.sprites[whelp_pose], {player.x, base - size * .29f}, size * .40f, aspect, true, 6);
         }
     }
-    const auto menu_rows = choices(Page::Menu);
+    const auto menu_rows = choices(Page::Menu, is_dev_ui());
     switch (page) {
     case Page::Chapters:
         draw_chapters(scale);
@@ -166,7 +170,9 @@ void Adventure::render(f32 alpha) {
     case Page::Title:
         f.active_mode = "Title";
         f.counters.emplace_back("cursor", title_cursor);
-        draw_title_menu(host, title_cursor, locale.get("title.start"));
+        f.counters.emplace_back("title_phase", std::to_underlying(title_phase_));
+        draw_title_screen(host, std::to_underlying(title_phase_), title_timer_, title_cursor, title_has_save_,
+                          locale.get("title.start"));
         break;
     case Page::Field:
         f.active_mode = game.grid == &gym ? "DevGym" : "Field";
@@ -179,7 +185,8 @@ void Adventure::render(f32 alpha) {
         break;
     case Page::Menu: {
         f.active_mode = "Menu";
-        f.counters.emplace_back("cursor", menu_cursor);
+        const usize active_cursor = menu_cursor < menu_rows.size() ? menu_cursor : 0u;
+        f.counters.emplace_back("cursor", active_cursor);
         StrView menu_title = "Party menu";
         if (game.grid == &gym)
             menu_title = "Developer Test Area";
@@ -248,12 +255,19 @@ void Adventure::render(f32 alpha) {
         label(f, 0.058f, 0.900f, 0.025f * scale, std::format("{:02}:{:02}", total_sec / 60u, total_sec % 60u), ivory);
         label(f, 0.255f, 0.900f, 0.026f * scale, std::format("{} Zenny", game.inventory.zenny), green);
 
-        // Right two-column command menu with pointing-hand cursor.
-        constexpr usize column_rows = 12;
-        for (usize i = 0; i < menu_rows.size(); ++i) {
-            const f32 col_x = i < column_rows ? 0.538f : 0.746f;
-            const f32 row_y = 0.092f + 0.068f * static_cast<f32>(i % column_rows);
-            selection(host, col_x, row_y, 0.200f, 0.025f * scale, menu_rows[i].title, i == menu_cursor, 0.056f);
+        // Right command menu with pointing-hand cursor.
+        if (menu_rows.size() <= 8u) {
+            for (usize i = 0; i < menu_rows.size(); ++i) {
+                const f32 row_y = 0.11f + 0.095f * static_cast<f32>(i);
+                selection(host, 0.545f, row_y, 0.39f, 0.030f * scale, menu_rows[i].title, i == active_cursor, 0.072f);
+            }
+        } else {
+            constexpr usize column_rows = 12;
+            for (usize i = 0; i < menu_rows.size(); ++i) {
+                const f32 col_x = i < column_rows ? 0.538f : 0.746f;
+                const f32 row_y = 0.092f + 0.068f * static_cast<f32>(i % column_rows);
+                selection(host, col_x, row_y, 0.200f, 0.025f * scale, menu_rows[i].title, i == active_cursor, 0.056f);
+            }
         }
         break;
     }
@@ -271,9 +285,12 @@ void Adventure::render(f32 alpha) {
     }
     case Page::Battle:
         f.active_mode = "Battle";
-        if (!content.areas.empty())
+        if (!content.areas.empty()) {
             draw_field(field, game.world, game.area, game.roster, f, {host.width, host.height}, FieldView::Background,
                        game.clock.total_seconds, alpha);
+            if (game.story.scenario == 0 && game.area.area_id == "area024" && game.story.scene == 5)
+                draw_chrysm(host, 0.56f, 0.62f, 0.36f * scale, 4u);
+        }
         combat.draw(f, aspect);
         break;
     case Page::WorldMap:

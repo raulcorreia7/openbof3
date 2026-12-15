@@ -632,7 +632,7 @@ def main(
         run = Path(temp)
         profile = run / "profile"
         if areas or chapters:
-            with client(executable, run, profile) as step:
+            with client(executable, run, profile, "--dev") as step:
                 if chapters:
                     sweep_chapters(step)
                 else:
@@ -640,11 +640,11 @@ def main(
             for path in run.glob("*.png"):
                 path.replace(output / path.name)
             return 0
-        with client(executable, run, profile) as step:
+        with client(executable, run, profile, "--dev") as step:
             initial = field(step, profile)
         for width, height in ((960, 720), (1920, 540), (540, 960)):
             size = f"{width}x{height}"
-            with client(executable, run, profile, "--size", size) as step:
+            with client(executable, run, profile, "--size", size, "--dev") as step:
                 step("down", mode="Title")
                 state = step("confirm", mode="Field", area="area003", currency=1490)
                 turned = step("next", shot=f"camera-{size}", mode="Field")
@@ -654,11 +654,11 @@ def main(
         pack = shutil.copytree(
             Path(__file__).resolve().parents[1] / "packs/astral", run / "astral"
         )
-        with client(executable, run, profile, "--mod", pack) as step:
+        with client(executable, run, profile, "--mod", pack, "--dev") as step:
             modded(step, pack, profile, initial)
         movie = run / "intro.webm"
         if generate_webm_fixture(movie):
-            with client(executable, run, profile, "--movie", movie) as step:
+            with client(executable, run, profile, "--movie", movie, "--dev") as step:
                 movie_frame = step("none", 10, shot="movie")
                 assert int(movie_frame["movie"]) > 0
                 step("cancel", mode="Title")

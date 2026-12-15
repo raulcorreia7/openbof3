@@ -122,11 +122,11 @@ def main(executable, output):
     with tempfile.TemporaryDirectory(dir=output) as temp:
         run = Path(temp)
         profile = run / "profile"
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             position = discoveries(step)
 
         # Fresh-process reload verifies all three gene flags persist and do not retrigger.
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             step("down", mode="Title")
             restored = {
                 "mode": "Field",

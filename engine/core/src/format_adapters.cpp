@@ -18,17 +18,17 @@
 #include <opus/opus.h>
 
 #if defined(__GNUC__) || defined(__clang__)
-#  pragma GCC diagnostic push
-#  pragma GCC diagnostic ignored "-Wconversion"
-#  pragma GCC diagnostic ignored "-Wsign-conversion"
-#  pragma GCC diagnostic ignored "-Wunused-function"
-#  pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#  pragma GCC diagnostic ignored "-Wunused-parameter"
+  #pragma GCC diagnostic push
+  #pragma GCC diagnostic ignored "-Wconversion"
+  #pragma GCC diagnostic ignored "-Wsign-conversion"
+  #pragma GCC diagnostic ignored "-Wunused-function"
+  #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+  #pragma GCC diagnostic ignored "-Wunused-parameter"
 #endif
 
 // NOLINTBEGIN(bugprone-reserved-identifier)
 #ifndef __clang_analyzer__
-#  define WUFFS_IMPLEMENTATION
+  #define WUFFS_IMPLEMENTATION
 #endif
 #define WUFFS_CONFIG__STATIC_FUNCTIONS
 #define WUFFS_CONFIG__MODULES
@@ -50,7 +50,7 @@
 // NOLINTEND(bugprone-reserved-identifier)
 
 #ifndef __clang_analyzer__
-#  define STB_IMAGE_IMPLEMENTATION
+  #define STB_IMAGE_IMPLEMENTATION
 #endif
 #define STBI_NO_STDIO
 #define STBI_NO_PNG
@@ -62,12 +62,12 @@
 #include <stb_image.h>
 
 #ifndef __clang_analyzer__
-#  define CGLTF_IMPLEMENTATION
+  #define CGLTF_IMPLEMENTATION
 #endif
 #include <cgltf.h>
 
 #if defined(__GNUC__) || defined(__clang__)
-#  pragma GCC diagnostic pop
+  #pragma GCC diagnostic pop
 #endif
 
 namespace engine::core {

@@ -1,11 +1,11 @@
 #include <engine/client/audio.hpp>
 
 #if defined(__GNUC__) || defined(__clang__)
-#  define ENGINE_RESTRICT __restrict__
+  #define ENGINE_RESTRICT __restrict__
 #elif defined(_MSC_VER)
-#  define ENGINE_RESTRICT __restrict
+  #define ENGINE_RESTRICT __restrict
 #else
-#  define ENGINE_RESTRICT
+  #define ENGINE_RESTRICT
 #endif
 
 namespace engine::audio {

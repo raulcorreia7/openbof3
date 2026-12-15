@@ -260,13 +260,13 @@ def main(executable, output):
         run = Path(temp)
         profile = run / "profile"
         save_cabin_diary(executable, run, profile)
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             check_house_guard_and_mcneil(step)
         for old in run.glob("*.png"):
             old.unlink()
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             expected_held = play_yraall_and_bunyan_raid(step)
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             verify_post_bunyan_reload(step, expected_held)
         captures = sorted(run.glob("*.png"))
         assert len(captures) == 5, [p.name for p in captures]

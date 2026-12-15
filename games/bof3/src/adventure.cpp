@@ -304,6 +304,25 @@ bool Adventure::has_extra_save_slots() const {
     return false;
 }
 
+bool Adventure::has_any_save() const {
+    if (host.profile_dir.empty()) return false;
+    std::error_code ec;
+    return std::filesystem::exists(slot_path(0u, 0u), ec) || has_extra_save_slots();
+}
+
+void Adventure::return_to_title(bool skip_mural) {
+    page = Page::Title;
+    title_cursor = 0;
+    title_has_save_ = has_any_save();
+    if (dev_mode_) {
+        title_phase_ = TitlePhase::System;
+    } else {
+        title_phase_ = skip_mural ? TitlePhase::Choices : TitlePhase::Mural;
+    }
+    title_timer_ = 0.0f;
+    title_fade_alpha_ = 0.25f;
+}
+
 void Adventure::open_save_slots(bool saving, Page return_page) {
     back = return_page;
     save_confirm_overwrite_ = false;
@@ -334,6 +353,7 @@ void Adventure::refresh_save_slots() {
 }
 
 bool Adventure::start(bool reload) {
+    dev_mode_ = host.dev_mode;
     if (!mods.load(host.mod_path, host.profile_dir)) {
         host.frame.status_banner = mods.status();
         return false;
@@ -393,7 +413,7 @@ bool Adventure::start(bool reload) {
     }
     sync_scenario_bindings();
     sync_audio_mix();
-    if (!reload && page == Page::Title) title_fade_alpha_ = 0.25f;
+    if (!reload && page == Page::Title) return_to_title(false);
     return true;
 }
 
@@ -451,6 +471,11 @@ void Adventure::new_game(bool training) {
     if (first != content.areas.end() && enter(*first, false, Vec2{59, 5})) {
         trigger_fade_in(0.25f, 4.0f);
         scenario.opening(content, game.inventory.zenny, game.story);
+        if (!dev_mode_) {
+            names.open_new_game(game);
+            page = Page::NameEntry;
+            back = Page::Title;
+        }
     }
 }
 
@@ -1110,13 +1135,36 @@ void Adventure::update(u32 keys, f32 dt) {
     case Page::Chapters:
         chapter_step(keys);
         break;
-    case Page::NameEntry:
-        if (!names.update(game, keys)) page = Page::Menu;
+    case Page::NameEntry: {
+        const auto result = names.step(game, keys);
+        if (result == NameResult::Confirmed) {
+            if (back == Page::Title) {
+                page = Page::Field;
+                trigger_fade_in(0.45f, 2.5f);
+            } else {
+                page = Page::Menu;
+            }
+        } else if (result == NameResult::Cancelled) {
+            if (back == Page::Title)
+                return_to_title(true);
+            else
+                page = Page::Menu;
+        }
         break;
+    }
     case Page::Field:
         field_step(keys, dt);
         break;
     case Page::Title:
+        if (title_phase_ != TitlePhase::System && std::isfinite(dt) && dt > 0.0f) {
+            title_timer_ += dt;
+            if (title_phase_ == TitlePhase::Mural && title_timer_ >= 20.0f) {
+                title_phase_ = TitlePhase::Logo;
+                title_timer_ = 0.0f;
+            }
+        }
+        select(keys);
+        break;
     case Page::Menu:
         select(keys);
         break;
@@ -1156,7 +1204,10 @@ void Adventure::update(u32 keys, f32 dt) {
             field.camera.encounter_zoom = false;
             const bool was_scripted = scripted_battle;
             const bool allow_defeat = scripted_battle && scenario.defeat_continues();
-            page = (combat.defeated() && !allow_defeat) ? Page::Title : Page::Field;
+            if (combat.defeated() && !allow_defeat)
+                return_to_title(true);
+            else
+                page = Page::Field;
             if (combat.victory()) activities.on_battle_victory(game);
             if (scripted_battle) {
                 if (combat.victory())

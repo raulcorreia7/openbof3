@@ -84,7 +84,12 @@ void title(std::vector<RenderImage>& art, const DiscCueReader& disc) {
         const Sheet sheet{letters, colors, 8};
         return x < 224 ? sheet.sample(x, y, 0) : sheet.sample(x - 224, y + 128, 0);
     });
-    art[std::to_underlying(UiArt::Copyright)] = region({credits, colors, 8}, 2, 0, 16, 164, 48);
+    // Title credits/prompt strips live on the 8-bit credits page with CLUT 2 (VRAM row 486).
+    art[std::to_underlying(UiArt::PressStart)] = region({credits, colors, 8}, 2, 0, 0, 224, 16);
+    art[std::to_underlying(UiArt::Copyright)] = region({credits, colors, 8}, 2, 0, 16, 160, 16);
+    art[std::to_underlying(UiArt::CopyrightLine2)] = decode(304, 16, [&](u32 x, u32 y) {
+        return Sheet{credits, colors, 8}.sample(x < 160 ? x : x - 160, x < 160 ? 32 + y : 48 + y, 2);
+    });
 }
 
 void fishing(std::vector<RenderImage>& art, const DiscCueReader& disc) {
@@ -354,13 +359,14 @@ std::vector<RenderImage> load_art(const DiscCueReader& disc) {
     const auto options = texture(start, 0x1c000200);
     const auto option_colors = palette(start, 0x80033e00);
     const Sheet labels{options, option_colors, 4};
-    art[std::to_underlying(UiArt::NewGame)] = region(labels, 0, 0, 0, 129, 16);
-    art[std::to_underlying(UiArt::LoadGame)] = region(labels, 0, 0, 16, 140, 16);
+    art[std::to_underlying(UiArt::NewGame)] = region(labels, 2, 0, 0, 128, 16);
+    art[std::to_underlying(UiArt::LoadGame)] = region(labels, 2, 0, 16, 144, 16);
 
     const auto first = read_archive(disc, "bin/etc/first.emi");
     const auto font = texture(first, 0x1e000200);
     const auto text_colors = palette(first, 0x80033800);
-    art[std::to_underlying(UiArt::Cursor)] = region({font, text_colors, 4}, 0, 204, 156, 23, 12);
+    art[std::to_underlying(UiArt::Cursor)] = region({font, text_colors, 4}, 2, 204, 156, 24, 12);
+    art[std::to_underlying(UiArt::Trademark)] = region({font, text_colors, 4}, 0, 96, 60, 12, 10);
     // Palette 7 omits the drop shadow, preserving the counters of dark glyphs on selected rows.
     art[std::to_underlying(UiArt::Latin)] = decode(
         248, 72, [&](u32 x, u32 y) { return Sheet{font, text_colors, 4}.sample(x, 72 + y % 36, y < 36 ? 0 : 7); });

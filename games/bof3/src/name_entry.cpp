@@ -1,22 +1,29 @@
 #include "name_entry.hpp"
 
+#include <bof3/content.hpp>
+
+#include "draw.hpp"
 #include "session.hpp"
 #include "sprite.hpp"
 #include "ui_assets.hpp"
 
 #include <algorithm>
 #include <array>
-#include <format>
 
 namespace bof3 {
 namespace {
-constexpr auto letters = std::to_array<StrView>(
-    {"ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ.!?-", "abcdefghij", "klmnopqrst", "uvwxyz()/,", "0123456789"});
-enum class Key : u8 { Space, Erase, Clear, Reset, Done };
-constexpr auto actions = std::to_array<StrView>({"Space", "Erase", "Clear", "Reset", "Done"});
-constexpr usize rows = letters.size() + 1;
-constexpr Vec4 gold{1.0f, .84f, .52f, 1.0f};
-constexpr Vec4 green{.58f, .92f, .78f, 1.0f};
+// Retail 7x12 PlayStation name entry layout (rows 3..6 cols 10..11 hold wide command cells).
+constexpr auto kGrid = std::to_array<StrView>({
+    "ABCDEFGHIJ!?",
+    "KLMNOPQRST-,",
+    "UVWXYZ    . ",
+    "abcdefghij  ",
+    "klmnopqrst  ",
+    "uvwxyz      ",
+    "0123456789  ",
+});
+constexpr auto kRowCommands = std::to_array<StrView>({"Next", "Back", "Quit", "Start"});
+constexpr auto kLegend = std::to_array<StrView>({"X ... OK", "A ... Del", "O ... Next", "B ... Back", "ST .. Start"});
 
 usize count(const Session& game) {
     return game.roster.active.size() + game.roster.reserve.size();
@@ -43,6 +50,10 @@ Str preview(StrView name) {
     for (usize n = 0; n < 21 && i > 0; ++n) i = previous_character(name.substr(0, i));
     return i == 0 ? Str{name} : "..." + Str{name.substr(i)};
 }
+
+f32 grid_cell_x(usize col) noexcept {
+    return 28.0f + static_cast<f32>(col) * 20.0f + (col >= 5u ? 8.0f : 0.0f) + (col >= 10u ? 8.0f : 0.0f);
+}
 } // namespace
 
 StrView hero_name(const Session& game) {
@@ -55,119 +66,182 @@ StrView hero_name(const Session& game) {
     return "Ryu";
 }
 
-void NameEntry::open(const Session&) {
+void NameEntry::open([[maybe_unused]] const Session& game) {
     *this = {};
 }
 
-bool NameEntry::update(Session& game, u32 keys) {
+void NameEntry::open_new_game([[maybe_unused]] const Session& game) {
+    *this = {};
+    new_game_ = true;
+    editing_ = true;
+}
+
+NameResult NameEntry::step(Session& game, u32 keys) {
     using namespace engine::sim;
     const auto size = count(game);
-    if (member_ >= size) return false;
-    if (keys & HostInputCancel) {
-        if (!editing_) return false;
-        editing_ = false;
-        draft_.clear();
-        return true;
-    }
-    if (!editing_ && (keys & (HostInputLeft | HostInputRight | HostInputUp | HostInputDown))) {
-        member_ = shift(member_, size, (keys & (HostInputLeft | HostInputUp)) != 0);
-        return true;
-    }
-    auto* member = game.world.registry().try_get<MemberName>(actor(game, member_));
-    if (!member) return false;
+    if (member_ >= size) return NameResult::Cancelled;
     if (!editing_) {
+        if (keys & HostInputCancel) return NameResult::Cancelled;
+        if (keys & (HostInputLeft | HostInputRight | HostInputUp | HostInputDown)) {
+            member_ = shift(member_, size, (keys & (HostInputLeft | HostInputUp)) != 0);
+            return NameResult::Active;
+        }
+        auto* member = game.world.registry().try_get<MemberName>(actor(game, member_));
+        if (!member) return NameResult::Cancelled;
         if (keys & HostInputConfirm) {
             editing_ = true;
             replace_ = true;
             draft_ = member->display();
             row_ = column_ = 0;
         }
-        return true;
+        return NameResult::Active;
+    }
+
+    auto* member = game.world.registry().try_get<MemberName>(actor(game, member_));
+    if (!member) return NameResult::Cancelled;
+
+    const auto commit_name = [&]() -> NameResult {
+        while (!draft_.empty() && draft_.back() == ' ') draft_.pop_back();
+        if (draft_.empty()) {
+            if (new_game_) {
+                member->alias.clear();
+                return NameResult::Confirmed;
+            }
+            return NameResult::Active;
+        }
+        if (draft_ == member->name || (new_game_ && draft_ == "Ryu"))
+            member->alias.clear();
+        else
+            member->alias = draft_;
+        if (new_game_) return NameResult::Confirmed;
+        editing_ = false;
+        return NameResult::Active;
+    };
+
+    if (keys & HostInputMenu) return commit_name();
+    if (keys & HostInputAuxNorth) {
+        if (!draft_.empty()) draft_.resize(previous_character(draft_));
+        replace_ = false;
+        return NameResult::Active;
+    }
+    if (keys & HostInputCancel) {
+        if (new_game_) {
+            if (!draft_.empty()) {
+                draft_.resize(previous_character(draft_));
+                replace_ = false;
+                return NameResult::Active;
+            }
+            return NameResult::Cancelled;
+        }
+        editing_ = false;
+        draft_.clear();
+        return NameResult::Active;
     }
 
     if (keys & (HostInputUp | HostInputDown)) {
-        if (row_ == letters.size()) column_ *= 2;
-        row_ = shift(row_, rows, (keys & HostInputUp) != 0);
-        if (row_ == letters.size()) column_ /= 2;
+        row_ = shift(row_, kGrid.size(), (keys & HostInputUp) != 0);
+        if (row_ >= 3u && column_ == 11u) column_ = 10u;
     }
-    const bool command = row_ == letters.size();
-    if (keys & (HostInputLeft | HostInputRight))
-        column_ = shift(column_, command ? actions.size() : letters[row_].size(), (keys & HostInputLeft) != 0);
-    if (!(keys & HostInputConfirm)) return true;
+    if (keys & (HostInputLeft | HostInputRight)) {
+        const usize max_col = row_ >= 3u ? 11u : 12u;
+        column_ = shift(column_, max_col, (keys & HostInputLeft) != 0);
+    }
+    if (!(keys & HostInputConfirm)) return NameResult::Active;
 
-    if (!command) {
-        if (replace_) draft_.clear();
-        draft_.push_back(letters[row_][column_]);
-    } else {
-        switch (static_cast<Key>(column_)) {
-        case Key::Space:
-            if (!draft_.empty() && draft_.back() != ' ') draft_.push_back(' ');
-            break;
-        case Key::Erase:
-            if (!draft_.empty()) draft_.resize(previous_character(draft_));
-            break;
-        case Key::Clear:
-            draft_.clear();
-            break;
-        case Key::Reset:
-            draft_ = member->name;
-            break;
-        case Key::Done:
-            if (!draft_.empty() && draft_.back() == ' ') draft_.pop_back();
-            if (draft_.empty()) return true;
-            member->alias = draft_ == member->name ? Str{} : draft_;
-            editing_ = false;
-            break;
+    if (column_ < 10u || row_ < 3u) {
+        const char ch = kGrid[row_][column_];
+        if (ch != ' ') {
+            if (replace_) draft_.clear();
+            draft_.push_back(ch);
+            replace_ = false;
         }
+        return NameResult::Active;
     }
-    replace_ = false;
-    return true;
+
+    if (row_ == 3u) {
+        if (!draft_.empty() && draft_.back() != ' ') draft_.push_back(' ');
+        replace_ = false;
+        return NameResult::Active;
+    }
+    if (row_ == 4u) {
+        if (!draft_.empty()) draft_.resize(previous_character(draft_));
+        replace_ = false;
+        return NameResult::Active;
+    }
+    if (row_ == 5u) {
+        draft_.clear();
+        editing_ = false;
+        return new_game_ ? NameResult::Cancelled : NameResult::Active;
+    }
+    return commit_name();
 }
 
-void NameEntry::draw(const Session& game, engine::sim::HostBridge& host, f32 scale) const {
+bool NameEntry::update(Session& game, u32 keys) {
+    return step(game, keys) == NameResult::Active;
+}
+
+void NameEntry::draw(const Session& game, engine::sim::HostBridge& host, [[maybe_unused]] f32 scale) const {
     auto& frame = host.frame;
     frame.active_mode = "NameEntry";
+    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
     if (member_ >= count(game)) return;
     const auto* member = game.world.registry().try_get<MemberName>(actor(game, member_));
     if (!member) return;
-    const auto aspect = static_cast<f32>(host.width) / static_cast<f32>(host.height);
-    const f32 width = std::min(.94f, 1.26f / aspect);
-    const f32 x = (1.f - width) / 2;
-    const f32 left = x + width * .06f;
-    const f32 grid = width * .88f;
-    const f32 cell = grid / 10;
-    const f32 text = .04f * scale;
-    const auto& name = editing_ ? draft_ : member->display();
-    frame.status_banner = name;
-    draw_window(host, x, .065f, width, .215f);
-    draw_portrait(host, actor_index(member->name, member->name == "Whelp" ? 0u : 7u), left, .096f, .15f * scale);
-    const f32 start = left + .18f * width;
-    label(frame, start, .105f, .031f * scale, std::format("Name Entry   /   {} of {}", member_ + 1, count(game)),
-          green);
-    if (editing_ && replace_) rect(frame, start - .006f, .158f, width * .63f, .066f, {.14f, .29f, .42f, 1}, 13);
-    label(frame, start, .17f, text, preview(name), gold);
-    if (editing_ && name.empty()) label(frame, start, .17f, text, "Enter a name", green);
-    draw_window(host, x, .293f, width, .64f);
-    for (usize row = 0; row < rows; ++row) {
-        const bool command = row == letters.size();
-        const f32 step = command ? cell * 2 : cell;
-        const f32 y = .34f + static_cast<f32>(row) * .063f;
-        const usize columns = command ? actions.size() : letters[row].size();
-        for (usize col = 0; col < columns; ++col) {
-            const f32 p = left + step * static_cast<f32>(col);
-            const bool focus = editing_ && row == row_ && col == column_;
-            if (focus) {
-                rect(frame, p, y - .007f, step, .053f, {.16f, .31f, .43f, 1}, 13);
-                draw_cursor(host, p - .008f, y, .032f * scale);
+    const Str shown_name = editing_ ? draft_ : Str{member->display()};
+    frame.status_banner = shown_name;
+    draw_menu_backdrop(host, 9);
+
+    const auto aspect = static_cast<f32>(host.width) / static_cast<f32>(std::max<u32>(host.height, 1u));
+    const auto c = make_psx_canvas(aspect);
+    const auto& art = game_content(host).art;
+
+    // Top default-name banner.
+    draw_battle_panel(frame, art, aspect, c.x(34.0f), c.y(18.0f), c.w(252.0f), c.h(16.0f), 10, false);
+    const StrView default_name = (new_game_ || member->name == "Whelp") ? StrView{"Ryu"} : StrView{member->name};
+    label(frame, c.x(38.0f), c.y(20.0f), c.h(12.0f), "Default name: " + Str{default_name}, Vec4{1.0f});
+
+    // Left member portrait and active name field.
+    draw_window(host, c.x(35.0f), c.y(46.0f), c.w(125.0f), c.h(47.0f), true);
+    const u32 portrait_id = (new_game_ || member->name == "Whelp") ? 0u : actor_index(member->name, 0u);
+    draw_portrait(host, portrait_id, c.x(38.0f), c.y(45.0f), c.h(48.0f), 15);
+    label(frame, c.x(91.0f), c.y(56.0f), c.h(10.0f), "NAME", {1.0f, 0.72f, 0.45f, 1.0f});
+    label(frame, c.x(91.0f), c.y(68.0f), c.h(12.0f), preview(shown_name), Vec4{1.0f});
+    if (editing_) {
+        const f32 ul_x = 91.0f + static_cast<f32>(std::min<usize>(shown_name.size(), 6u)) * 8.0f;
+        rect(frame, c.x(ul_x), c.y(81.0f), c.w(8.0f), c.h(1.0f), Vec4{1.0f}, 16);
+    }
+
+    // Right control legend and child Ryu preview inset.
+    draw_window(host, c.x(171.0f), c.y(46.0f), c.w(120.0f), c.h(47.0f), true);
+    for (usize row = 0; row < kLegend.size(); ++row) {
+        label(frame, c.x(178.0f), c.y(48.5f + static_cast<f32>(row) * 8.4f), c.h(7.0f), kLegend[row], Vec4{1.0f});
+    }
+    rect(frame, c.x(248.0f), c.y(49.0f), c.w(36.0f), c.h(40.0f), {0.08f, 0.07f, 0.06f, 0.88f}, 12);
+    if (frame.sprites.size() > 27u && frame.sprites[27u].height > 0u) {
+        draw_sprite(frame, frame.sprites[27u], {c.x(266.0f), c.y(86.0f)}, c.h(34.0f), aspect, false, 15);
+    }
+
+    // 7x12 retail character and command grid.
+    draw_window(host, c.x(24.0f), c.y(103.0f), c.w(272.0f), c.h(123.0f), true);
+    for (usize row = 0; row < kGrid.size(); ++row) {
+        const f32 cy = 109.0f + static_cast<f32>(row) * 14.0f;
+        for (usize col = 0; col < 12u; ++col) {
+            const f32 cx = grid_cell_x(col);
+            if (row >= 3u && col == 10u) {
+                const Vec4 color = row <= 4u ? Vec4{1.0f, 0.92f, 0.35f, 1.0f} : Vec4{0.92f, 0.42f, 0.36f, 1.0f};
+                label(frame, c.x(cx), c.y(cy), c.h(12.0f), kRowCommands[row - 3u], color);
+                continue;
             }
-            const auto key = command ? actions[col] : letters[row].substr(col, 1);
-            const Vec4 color = command ? green : Vec4{1};
-            label(frame, p + step * (command ? .18f : .36f), y, command ? text * .75f : text, key,
-                  focus ? gold : color);
+            if (row >= 3u && col == 11u) continue;
+            if (kGrid[row][col] != ' ') {
+                label(frame, c.x(cx), c.y(cy), c.h(12.0f), kGrid[row].substr(col, 1), Vec4{1.0f});
+            }
         }
     }
-    const StrView help =
-        editing_ ? "Enter   Select     Done   Save     Esc   Cancel" : "← →   Member     Enter   Edit     Esc   Back";
-    label(frame, left, .863f, .029f * scale, help, green);
+    if (editing_) {
+        const f32 cur_x = grid_cell_x(column_);
+        const f32 cur_y = 109.0f + static_cast<f32>(row_) * 14.0f;
+        draw_cursor(host, c.x(cur_x - 20.0f), c.y(cur_y + 2.0f), c.h(12.0f), 16);
+    }
 }
 } // namespace bof3

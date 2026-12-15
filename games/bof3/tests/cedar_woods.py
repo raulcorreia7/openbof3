@@ -85,7 +85,7 @@ def drain_dialogue(step, *, expect_substrings=(), shot=""):
 
 def save_cabin_diary(executable, run, profile):
     """Produce a genuine Cedar Woods cabin diary via the mine and train opening."""
-    with client(executable, run, profile, "--size", "640x360") as step:
+    with client(executable, run, profile, "--size", "640x360", "--dev") as step:
         escape(step)
         train(step)
         # Re-save cleanly after train()'s load check so SaveDiary.dat is at the cabin.
@@ -353,9 +353,9 @@ def main(executable, output):
         # Remove dauna captures from temp so only cedar_woods captures are verified and copied.
         for old in run.glob("*.png"):
             old.unlink()
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             check_house_guard_and_mcneil(step)
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             reload_farm_and_return_to_storage(step)
         captures = sorted(run.glob("*.png"))
         assert len(captures) == 5, [p.name for p in captures]

@@ -41,6 +41,8 @@ enum class Page : u8 {
     Controls
 };
 
+enum class TitlePhase : u8 { Mural = 0, Logo = 1, Choices = 2, System = 3 };
+
 class Adventure {
 public:
     explicit Adventure(engine::sim::HostBridge& bridge);
@@ -59,6 +61,9 @@ private:
     void emit_rumble(f32 low, f32 high, u32 duration_ms) noexcept;
     [[nodiscard]] std::filesystem::path slot_path(u32 port, u32 slot) const;
     [[nodiscard]] bool has_extra_save_slots() const;
+    [[nodiscard]] bool has_any_save() const;
+    void return_to_title(bool skip_mural = true);
+    [[nodiscard]] bool is_dev_ui() const noexcept { return dev_mode_ || game.grid == &gym; }
     void open_save_slots(bool saving, Page return_page);
     void refresh_save_slots();
     void save_to_path(const std::filesystem::path& dest, bool refresh_slots);
@@ -86,7 +91,7 @@ private:
         StrView title;
         void (*activate)(Adventure&);
     };
-    static Span<const Entry> choices(Page screen);
+    static Span<const Entry> choices(Page screen, bool dev_mode);
     void select(u32 keys);
     void chapter_step(u32 keys);
     void draw_chapters(f32 scale);
@@ -117,6 +122,10 @@ private:
     u8 window_style_ = 0u;
     u32 last_battle_impacts_ = 0u;
     f32 title_fade_alpha_ = 0.0f;
+    TitlePhase title_phase_ = TitlePhase::Mural;
+    f32 title_timer_ = 0.0f;
+    bool dev_mode_ = false;
+    bool title_has_save_ = false;
     void field_step(u32 keys, f32 dt);
     void update(u32 keys, f32 dt);
     void render(f32 alpha = 1.0f);

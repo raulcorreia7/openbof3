@@ -236,13 +236,13 @@ def main(executable, output):
         run = Path(temp)
         profile = run / "profile"
         save_cabin_diary(executable, run, profile)
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             check_house_guard_and_mcneil(step)
         for old in run.glob("*.png"):
             old.unlink()
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             saved_state = traverse_field_and_save_camera(step)
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             reload_and_return_to_npc(step, *saved_state)
         captures = sorted(run.glob("*.png"))
         assert len(captures) >= 4, [p.name for p in captures]

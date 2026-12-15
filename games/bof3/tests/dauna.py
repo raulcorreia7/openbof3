@@ -125,7 +125,7 @@ def main(executable, output):
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
         run = Path(temp)
-        with client(executable, run, run / "profile", "--size", "640x360") as step:
+        with client(executable, run, run / "profile", "--size", "640x360", "--dev") as step:
             escape(step)
             train(step)
         captures = list(run.glob("*.png"))

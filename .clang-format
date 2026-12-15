@@ -3,7 +3,7 @@ Language: Cpp
 BasedOnStyle: LLVM
 Standard: Latest
 IndentWidth: 4
-IndentPPDirectives: AfterHash
+IndentPPDirectives: BeforeHash
 PPIndentWidth: 2
 TabWidth: 4
 UseTab: Never

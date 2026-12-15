@@ -9,7 +9,7 @@
 #include <sstream>
 
 #if defined(ENGINE_HAS_SDL3)
-#  include <SDL3/SDL.h>
+  #include <SDL3/SDL.h>
 #endif
 
 namespace engine::client {
@@ -271,7 +271,7 @@ bool InputActionMap::load_toml(StrView content) {
 
 bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
 #if defined(ENGINE_HAS_SDL3)
-#  if SDL_VERSION_ATLEAST(3, 4, 0)
+  #if SDL_VERSION_ATLEAST(3, 4, 0)
     if (path == nullptr || width == 0 || height == 0 || width > std::numeric_limits<int>::max() / 4 ||
         height > std::numeric_limits<int>::max() || static_cast<u64>(width) * height * 4 != pixels.size()) {
         return false;
@@ -282,7 +282,7 @@ bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
     const bool saved = SDL_SavePNG(surface, path);
     SDL_DestroySurface(surface);
     return saved;
-#  endif
+  #endif
 #endif
     (void)path;
     (void)width;

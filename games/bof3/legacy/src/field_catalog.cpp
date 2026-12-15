@@ -487,14 +487,11 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
     area.width = layout.width;
     area.height = layout.height;
     area.decoded_cell_count = static_cast<u32>(layout.cells.size());
-    // Near-black retail backdrop colors retain the readable deep-blue fallback so beach and interior voids stay
-    // legible.
-    constexpr Vec4 kFallbackClearColor{0.049f, 0.098f, 0.187f, 1.0f};
     const u16 bg = layout.colors[0];
     const f32 bg_r = static_cast<f32>(bg & 31u) / 31.0f;
     const f32 bg_g = static_cast<f32>((bg >> 5u) & 31u) / 31.0f;
     const f32 bg_b = static_cast<f32>((bg >> 10u) & 31u) / 31.0f;
-    area.clear_color = (bg_r + bg_g + bg_b) < 0.08f ? kFallbackClearColor : Vec4{bg_r, bg_g, bg_b, 1.0f};
+    area.clear_color = Vec4{bg_r, bg_g, bg_b, 1.0f};
     auto descriptors = layout.descriptors;
     area.geometry = decode_map_geometry(layout, executable, descriptors);
     decode_cell_patches(layout, descriptors, area);

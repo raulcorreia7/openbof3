@@ -36,7 +36,7 @@ def main(executable: Path, output: Path) -> int:
         profile = run / "profile"
 
         # 1. Disc intro Start-skip, Title edge/hold/repeat, Settings & Controls persistence, and cold New Game.
-        with client(executable, run, profile, "--movie", "disc") as step:
+        with client(executable, run, profile, "--dev", "--movie", "disc") as step:
             intro = step("none", 60, shot="01-opening-movie", playing_movie=1)
             assert int(intro["movie"]) > 0, intro
             step("cancel", playing_movie=1)
@@ -125,12 +125,12 @@ def main(executable: Path, output: Path) -> int:
         assert (profile / "settings.toml").is_file(), "settings.toml was not created"
 
         # 2. Natural completion of CAPCOM30.STR at frame 220 (0xdc) returns to Title without input.
-        with client(executable, run, profile, "--movie", "disc") as step:
+        with client(executable, run, profile, "--dev", "--movie", "disc") as step:
             step("none", 440, movie=220, playing_movie=1)
             step("none", movie=220, playing_movie=0, mode="Title", cursor=0)
 
         # 3. Persisted settings, DevGym fade-in, Name Entry ("CD"), Port A/B multi-slot Save, and Inn rest/save/swap.
-        with client(executable, run, profile) as step:
+        with client(executable, run, profile, "--dev") as step:
             step(
                 "none",
                 mode="Title",
@@ -176,7 +176,7 @@ def main(executable: Path, output: Path) -> int:
             step("right", 1, mode="NameEntry", editing=1)
             step("confirm", mode="NameEntry", editing=1, banner="CD", shot="04-name-entry")
             step("up", 1, mode="NameEntry", editing=1)
-            for _ in range(3):
+            for _ in range(7):
                 step("right", 1, mode="NameEntry", editing=1)
             step("confirm", mode="NameEntry", editing=0, banner="CD")
             step("cancel", mode="Menu", cursor=21)
@@ -217,7 +217,7 @@ def main(executable: Path, output: Path) -> int:
             step("cancel", mode="DevGym")
 
         # 4. Fresh process: Load Diary opens Port A/B UI, resumes Port A slot 2 with fade-in and renamed hero "CD".
-        with client(executable, run, profile) as step:
+        with client(executable, run, profile, "--dev") as step:
             step("down", 1, mode="Title", cursor=1)
             step("confirm", mode="Load", port=1, slot=1, occupied=0)
             step("down", 1, mode="Load", port=1, slot=2, occupied=1)
@@ -228,12 +228,28 @@ def main(executable: Path, output: Path) -> int:
             step("up", 1, mode="Menu", cursor=21)
             step("confirm", mode="NameEntry", editing=0, banner="CD")
 
+        # 5. Pure retail (no --dev) boot: Mural -> Logo -> Choices -> NameEntry -> Dauna Mine opening.
+        retail_profile = run / "retail_profile"
+        with client(executable, run, retail_profile, "--size", "640x480") as step:
+            step("none", 90, mode="Title", title_phase=0, shot="06-retail-mural")
+            step("menu", 1, mode="Title", title_phase=1)
+            step("none", 40, mode="Title", title_phase=1, shot="07-retail-logo")
+            step("menu", 1, mode="Title", title_phase=2, cursor=0, shot="08-retail-choices")
+            step("confirm", 1, mode="NameEntry", editing=1, shot="09-retail-name-entry")
+            started = step("menu", 1, area="area004", chapter=0, party=1, currency=0)
+            assert started["mode"] in ("Field", "Dialogue"), started
+            for _ in range(40):
+                if started["mode"] == "Dialogue":
+                    break
+                started = step("none", 1)
+            step("none", 20, shot="10-retail-dialogue")
+
         for name in ("01-settings-crimson.png", "03-save-slots.png"):
             hits = count_magenta_border_pixels(run / name)
             assert hits == 0, f"{name} still has {hits} stretched magenta border pixels"
 
         captures = sorted(run.glob("*.png"))
-        assert len(captures) == 9, captures
+        assert len(captures) == 14, captures
         digests = set()
         for path in captures:
             digests.add(check_capture(path))

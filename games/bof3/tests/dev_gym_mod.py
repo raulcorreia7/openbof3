@@ -179,7 +179,7 @@ def main(executable: Path, output: Path) -> int:
             step("confirm", mode="Field", area="area000", shot="04-warped-retail-area000")
 
         # 11. Fresh process with --mod mods/dev-gym: enter via Mods menu, restore SaveDiary, and test Chapter Portal SCENA00!
-        with client(executable, run, profile, "--mod", mod_dir, "--size", "640x360") as step:
+        with client(executable, run, profile, "--mod", mod_dir, "--size", "640x360", "--dev") as step:
             step("none", 1, mode="Title")
             for _ in range(3):
                 step("down", mode="Title")

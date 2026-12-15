@@ -464,7 +464,9 @@ TEST_CASE("Name Entry previews edits and preserves the actor behind the display 
     press(HostInputConfirm);
     press(HostInputRight);
     press(HostInputConfirm);
+    // Row 6 col 10 holds the retail Start command cell.
     press(HostInputUp);
+    press(HostInputLeft);
     press(HostInputLeft);
     press(HostInputConfirm);
     CHECK_FALSE(names.editing());
@@ -495,23 +497,32 @@ TEST_CASE("Name Entry removes a whole UTF-8 character and rejects empty names") 
     names.open(game);
     const auto press = [&](u32 key) { REQUIRE(names.update(game, key)); };
     press(HostInputConfirm);
+    // Move to row 4 col 10 (Back) and erase one UTF-8 codepoint at a time.
     press(HostInputUp);
-    press(HostInputRight);
+    press(HostInputUp);
+    press(HostInputUp);
+    press(HostInputLeft);
     press(HostInputConfirm);
     HostBridge host;
     names.draw(game, host, 1);
     CHECK(host.frame.status_banner == "竜");
     press(HostInputConfirm);
-    press(HostInputLeft);
-    press(HostInputLeft);
+    // Move to row 6 col 10 (Start): empty names are rejected when renaming an existing hero.
+    press(HostInputDown);
+    press(HostInputDown);
     press(HostInputConfirm);
     CHECK(names.editing());
     CHECK(hero_name(game) == "竜星");
-    press(HostInputLeft);
-    press(HostInputConfirm);
-    press(HostInputRight);
+    // Move to row 5 col 10 (Quit): exits editing without changing the saved name.
+    press(HostInputUp);
     press(HostInputConfirm);
     CHECK_FALSE(names.editing());
+    CHECK(hero_name(game) == "竜星");
+
+    // In New Game mode, pressing Start on an empty draft confirms the default "Ryu" name.
+    names.open_new_game(game);
+    CHECK(names.editing());
+    CHECK(names.step(game, HostInputMenu) == NameResult::Confirmed);
     CHECK(hero_name(game) == "Ryu");
 }
 } // namespace

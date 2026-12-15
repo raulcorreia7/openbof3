@@ -87,7 +87,7 @@ def run_chapter_specs(executable, output):
         run = Path(temp)
         profile = run / "profile"
         saved_targets = []
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             for _ in range(4):
                 step("down")
             step("confirm", mode="DevGym", area="dev_gym")
@@ -121,7 +121,7 @@ def run_chapter_specs(executable, output):
 
         # Fresh-process reload of the final saved chapter diary.
         final_chapter, final_area = saved_targets[-1]
-        with client(executable, run, profile, "--size", "640x360") as step:
+        with client(executable, run, profile, "--size", "640x360", "--dev") as step:
             step("down", mode="Title")
             reloaded = step(
                 "confirm",

@@ -32,11 +32,11 @@ thread_local bool g_count_steady_allocs = false;
 std::atomic<std::uint64_t> g_steady_alloc_count{0};
 } // namespace
 
-#  if defined(__GNUC__) || defined(__clang__)
-#    define HEADLESS_NOINLINE __attribute__((noinline))
-#  else
-#    define HEADLESS_NOINLINE
-#  endif
+  #if defined(__GNUC__) || defined(__clang__)
+    #define HEADLESS_NOINLINE __attribute__((noinline))
+  #else
+    #define HEADLESS_NOINLINE
+  #endif
 
 HEADLESS_NOINLINE void* operator new(std::size_t size) {
     if (g_count_steady_allocs) {

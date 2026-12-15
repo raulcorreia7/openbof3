@@ -5,19 +5,19 @@
 #include <cstring>
 
 #if defined(ENGINE_HAS_RECAST)
-#  if defined(__GNUC__) || defined(__clang__)
-#    pragma GCC diagnostic push
-#    pragma GCC diagnostic ignored "-Wconversion"
-#    pragma GCC diagnostic ignored "-Wsign-conversion"
-#    pragma GCC diagnostic ignored "-Wunused-parameter"
-#  endif
-#  include <DetourNavMesh.h>
-#  include <DetourNavMeshBuilder.h>
-#  include <DetourNavMeshQuery.h>
-#  include <Recast.h>
-#  if defined(__GNUC__) || defined(__clang__)
-#    pragma GCC diagnostic pop
-#  endif
+  #if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wconversion"
+    #pragma GCC diagnostic ignored "-Wsign-conversion"
+    #pragma GCC diagnostic ignored "-Wunused-parameter"
+  #endif
+  #include <DetourNavMesh.h>
+  #include <DetourNavMeshBuilder.h>
+  #include <DetourNavMeshQuery.h>
+  #include <Recast.h>
+  #if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+  #endif
 #endif
 
 namespace engine::nav {

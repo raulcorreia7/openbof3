@@ -1546,7 +1546,7 @@ void animate_tiles(const Exploration& field, engine::core::ArenaVec<FieldSurface
 }
 
 void draw_terrain(const Exploration& field, const Projection& camera, RenderFrameOutput& frame, f64 elapsed_seconds) {
-    frame.clear_color = field.data ? field.data->clear_color : Vec4{0.049f, 0.098f, 0.187f, 1.0f};
+    frame.clear_color = field.data ? field.data->clear_color : Vec4{0.0f, 0.0f, 0.0f, 1.0f};
     const u32 columns = field.atlas.width / 16u;
     const auto capacity = columns * (field.atlas.height / 16u);
     u32 atlas = 0;
@@ -1774,9 +1774,7 @@ void draw_hud(const Exploration& field, const SimWorld& world, const FieldArea& 
         } else if (field.data && field.data->is_mod_area && object.placement && !object.placement->label.empty()) {
             prompt = std::format("Confirm    /    {}", object.placement->label);
         } else if (object.kind == PlacementKind::Warp && object.placement) {
-            prompt = object.placement->return_to_previous
-                         ? "Confirm    /    Return"
-                         : std::format("Confirm    /    Warp to area{:03}", object.value);
+            prompt = object.placement->return_to_previous ? "Confirm    /    Return" : "Confirm    /    Enter";
         } else {
             prompt = std::format("Confirm    /    {}", object_name(object.kind));
         }
