@@ -217,4 +217,51 @@ TEST_CASE("luau_mod_test: security_kv_overflow_teardown_uaf_and_stale_entity") {
     CHECK(ctx.value == doctest::Approx(10.0));
 }
 
+TEST_CASE("luau_mod_test: controls use per-mod callbacks and reload safely") {
+    SimWorld world;
+    LuauHost luau{world};
+    const StrView source = R"luau(
+        ui.toggle { id = "enabled", label = "Enabled", default = true,
+                    on_change = function(v) saves.set("enabled", tostring(v)) end }
+        ui.submenu { id = "page", label = "Details", visible_when = "enabled" }
+        ui.section { id = "section", label = "More", parent = "page" }
+        ui.choice { id = "color", label = "Color", choices = { "Amber", "Blue" }, parent = "section" }
+        ui.int { id = "count", label = "Count", min = -5, max = 10, step = 3 }
+        ui.slider { id = "scale", label = "Scale" }
+        ui.action { id = "check", label = "Check", on_press = function()
+            return saves.get("enabled") or "unknown"
+        end }
+    )luau";
+    REQUIRE(luau.eval_mod_chunk("alpha", "ui", source).has_value());
+    REQUIRE(luau.eval_mod_chunk("beta", "ui", source).has_value());
+    const auto rows = luau.options("alpha");
+    REQUIRE(rows.size() == 7);
+    CHECK(rows.front().initial == 1);
+    CHECK(rows[1].visible_when == "enabled");
+    CHECK(rows[3].parent == "section");
+    CHECK(rows[3].choices.back() == "Blue");
+    CHECK_FALSE(luau.activate_option("alpha", "color", 0).has_value());
+    CHECK(luau.activate_option("alpha", "enabled", 1).has_value());
+    const auto saved = world.mod_saves();
+    CHECK(luau.activate_option("alpha", "enabled", 0).has_value());
+    CHECK(luau.activate_option("alpha", "check").value_or("") == "false");
+    CHECK(luau.activate_option("beta", "check").value_or("") == "unknown");
+    world.mod_saves() = saved;
+    luau.restore_mod_saves();
+    CHECK(luau.activate_option("alpha", "check").value_or("") == "true");
+    CHECK_FALSE(luau.reload_mod("alpha", "ui.action {").has_value());
+    CHECK(luau.activate_option("alpha", "check").value_or("") == "true");
+    REQUIRE(luau.reload_mod("alpha", R"luau(
+        ui.action { id = "check", label = "Check", on_press = function() return "reloaded" end }
+    )luau")
+                .has_value());
+    CHECK(luau.options("alpha").size() == 1);
+    CHECK_FALSE(luau.activate_option("alpha", "enabled", 0).has_value());
+    CHECK(luau.activate_option("alpha", "check").value_or("") == "reloaded");
+    CHECK_FALSE(luau.eval_mod_chunk("alpha", "duplicate", source).has_value());
+    CHECK_FALSE(luau.eval_mod_chunk("invalid", "parent", "ui.section{id='x',label='Test',parent='x'}").has_value());
+    CHECK_FALSE(luau.eval_mod_chunk("invalid", "number", "ui.slider{id='x',label='Test',min=0/0}").has_value());
+    CHECK(luau.options("invalid").empty());
+}
+
 } // namespace

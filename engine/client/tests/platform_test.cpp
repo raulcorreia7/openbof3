@@ -39,6 +39,57 @@ TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
     CHECK(platform.is_key_down(static_cast<u32>(SDL_SCANCODE_RETURN)));
     CHECK((platform.input_mask() & InputKeyConfirm) != 0u);
 
+    CHECK((platform.pressed_mask() & InputKeyConfirm) != 0u);
+    platform.poll_events();
+    CHECK((platform.pressed_mask() & InputKeyConfirm) == 0u);
+
+    // Releasing one of two aliases does not cancel the other.
+    key_ev.key.scancode = SDL_SCANCODE_Z;
+    REQUIRE(SDL_PushEvent(&key_ev));
+    key_ev.type = SDL_EVENT_KEY_UP;
+    key_ev.key.scancode = SDL_SCANCODE_RETURN;
+    key_ev.key.down = false;
+    REQUIRE(SDL_PushEvent(&key_ev));
+    platform.poll_events();
+    CHECK((platform.input_mask() & InputKeyConfirm) != 0u);
+
+    // A quick tap can be released before the next simulation tick.
+    key_ev.key.scancode = SDL_SCANCODE_H;
+    key_ev.key.down = true;
+    key_ev.type = SDL_EVENT_KEY_DOWN;
+    REQUIRE(SDL_PushEvent(&key_ev));
+    key_ev.type = SDL_EVENT_KEY_UP;
+    key_ev.key.down = false;
+    REQUIRE(SDL_PushEvent(&key_ev));
+    platform.poll_events();
+    CHECK((platform.pressed_mask() & InputKeyShop) != 0u);
+    CHECK((platform.pressed_mask() & InputKeyEscape) == 0u);
+    CHECK((platform.input_mask() & InputKeyShop) == 0u);
+
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.y = -1;
+    wheel.wheel.direction = SDL_MOUSEWHEEL_FLIPPED;
+    SDL_Event click{};
+    click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    click.button.button = SDL_BUTTON_RIGHT;
+    click.button.down = true;
+    REQUIRE(SDL_PushEvent(&click));
+    REQUIRE(SDL_PushEvent(&wheel));
+    platform.poll_events();
+    CHECK((platform.pressed_mask() & InputKeyUp) != 0u);
+    CHECK((platform.input_mask() & InputKeyCancel) != 0u);
+    CHECK((platform.input_mask() & InputKeyUp) == 0u);
+    REQUIRE(SDL_PushEvent(&wheel));
+    platform.poll_events();
+    CHECK((platform.pressed_mask() & InputKeyUp) != 0u);
+
+    SDL_Event lost{};
+    lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    REQUIRE(SDL_PushEvent(&lost));
+    platform.poll_events();
+    CHECK((platform.input_mask() & (InputKeyConfirm | InputKeyCancel)) == 0u);
+
     // Push synthetic quit event
     SDL_Event quit_ev{};
     quit_ev.type = SDL_EVENT_QUIT;
@@ -53,5 +104,36 @@ TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
     CHECK(true);
 #endif
 }
+
+#if defined(ENGINE_HAS_SDL3)
+TEST_CASE("platform: gamepad hotplug, stick dead zone, button hold and disconnect") {
+    SdlWindowPlatform platform;
+    REQUIRE(platform.initialize({}));
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    const auto id = SDL_AttachVirtualJoystick(&desc);
+    REQUIRE(id != 0);
+    platform.poll_events();
+    auto* pad = SDL_GetGamepadFromID(id);
+    REQUIRE(pad != nullptr);
+    auto* stick = SDL_GetGamepadJoystick(pad);
+    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTX, 30000));
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTY, -500));
+    platform.poll_events();
+    constexpr u32 active = InputKeyConfirm | InputKeyRight;
+    CHECK((platform.pressed_mask() & active) == active);
+    CHECK((platform.input_mask() & InputKeyUp) == 0u);
+    platform.poll_events();
+    CHECK((platform.pressed_mask() & active) == 0u);
+    CHECK((platform.input_mask() & active) == active);
+    REQUIRE(SDL_DetachVirtualJoystick(id));
+    platform.poll_events();
+    CHECK((platform.input_mask() & active) == 0u);
+}
+#endif
 
 } // namespace

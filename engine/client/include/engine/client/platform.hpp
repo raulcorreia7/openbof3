@@ -5,6 +5,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/vfs.hpp>
+#include <engine/sim/host_bridge.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <array>
@@ -17,16 +18,28 @@ using engine::core::Str;
 using engine::core::StrView;
 
 enum InputKeyBits : u32 {
-    InputKeyNone = 0u,
-    InputKeyUp = 1u << 0u,
-    InputKeyDown = 1u << 1u,
-    InputKeyLeft = 1u << 2u,
-    InputKeyRight = 1u << 3u,
-    InputKeyConfirm = 1u << 4u,
-    InputKeyCancel = 1u << 5u,
-    InputKeyMenu = 1u << 6u,
+    InputKeyNone = sim::HostInputNone,
+    InputKeyUp = sim::HostInputUp,
+    InputKeyDown = sim::HostInputDown,
+    InputKeyLeft = sim::HostInputLeft,
+    InputKeyRight = sim::HostInputRight,
+    InputKeyConfirm = sim::HostInputConfirm,
+    InputKeyCancel = sim::HostInputCancel,
+    InputKeyMenu = sim::HostInputMenu,
+    InputKeyShop = sim::HostInputShop,
+    InputKeyBattle = sim::HostInputBattle,
+    InputKeySave = sim::HostInputSave,
+    InputKeyLoad = sim::HostInputLoad,
+    InputKeyRewind = sim::HostInputRewind,
+    InputKeyReload = sim::HostInputReload,
+    InputKeyNext = sim::HostInputNext,
+    InputKeyPrevious = sim::HostInputPrevious,
+    InputKeyReloadGame = 1u << 15u,
+    InputKeyShare = 1u << 16u,
     InputKeyEscape = 1u << 7u,
 };
+
+[[nodiscard]] bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);
 
 struct WindowDesc {
     Str title = "Engine";
@@ -77,6 +90,8 @@ public:
     [[nodiscard]] void* native_window() const noexcept { return window_; }
     [[nodiscard]] bool is_key_down(u32 scancode) const noexcept;
     [[nodiscard]] u32 input_mask() const noexcept { return input_mask_; }
+    // Includes wheel steps and taps released before the end of the last poll.
+    [[nodiscard]] u32 pressed_mask() const noexcept { return pressed_mask_; }
 
 private:
     static constexpr usize kMaxScancodes = 512u;
@@ -86,7 +101,10 @@ private:
     bool should_close_ = false;
     bool video_inited_ = false;
     bool gamepad_inited_ = false;
+    std::vector<void*> gamepads_;
     u32 input_mask_ = InputKeyNone;
+    u32 pressed_mask_ = InputKeyNone;
+    u32 mouse_mask_ = InputKeyNone;
     std::array<u8, kMaxScancodes> key_down_{};
 };
 

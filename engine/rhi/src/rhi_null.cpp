@@ -274,6 +274,15 @@ void Device::cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32
     fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
 }
 
+bool Device::cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass || !valid(texture) || !valid(sampler)) return false;
+    fnv_mix_u64(cl->stats.frame_hash, texture.packed());
+    fnv_mix_u64(cl->stats.frame_hash, sampler.packed());
+    fnv_mix_u64(cl->stats.frame_hash, slot);
+    return true;
+}
+
 void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return;

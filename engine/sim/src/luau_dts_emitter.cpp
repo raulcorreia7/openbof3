@@ -108,6 +108,33 @@ Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
         << "    get: (key: string) -> string?,\n"
         << "}\n\n";
 
+    out << R"luau(export type MenuRow = {
+    id: string,
+    label: string,
+    parent: string?,
+    visible_when: string?,
+    equals: (number | boolean)?,
+}
+
+export type NumericRow = MenuRow & {
+    min: number?,
+    max: number?,
+    step: number?,
+    default: number?,
+    on_change: ((number) -> ())?,
+}
+
+export type UiApi = {
+    toggle: (MenuRow & { default: boolean?, on_change: ((boolean) -> ())? }) -> (),
+    int: (NumericRow) -> (),
+    slider: (NumericRow) -> (),
+    choice: (MenuRow & { choices: {string}, default: number?, on_change: ((number) -> ())? }) -> (),
+    action: (MenuRow & { on_press: () -> string? }) -> (),
+    section: (MenuRow) -> (),
+    submenu: (MenuRow) -> (),
+}
+
+)luau";
     out << "return {}\n";
     return out.str();
 }

@@ -44,10 +44,11 @@ void main() {
 }
 )";
     const Str fs_glsl = R"(#version 450
+layout(set = 2, binding = 0) uniform sampler2D atlas;
 layout(location = 0) in vec4 in_color;
 layout(location = 0) out vec4 frag_color;
 void main() {
-    frag_color = in_color;
+    frag_color = in_color * texture(atlas, vec2(0.75, 0.5));
 }
 )";
 
@@ -67,9 +68,15 @@ void main() {
     const TextureHandle rt = device.create_texture(TextureDesc{kWidth, kHeight, 1u, TextureFormat::RGBA8Unorm, "rt"});
     REQUIRE(device.valid(rt));
 
+    // The sample must select the second texel and modulate it by the vertex color.
+    const auto atlas = device.create_texture({2, 1, 1, TextureFormat::RGBA8Unorm, "atlas", false, true});
+    const auto nearest = device.create_sampler({false, false});
+    const std::array<u8, 8> texels{255, 0, 0, 255, 255, 96, 255, 255};
+    REQUIRE(device.upload_texture_rgba8(atlas, std::as_bytes(std::span{texels})));
+
     // Centered triangle covering center (32, 32) while leaving corners (0, 0) untouched.
     constexpr f32 kTriR = 240.0f / 255.0f;
-    constexpr f32 kTriG = 96.0f / 255.0f;
+    constexpr f32 kTriG = 1.0f;
     constexpr f32 kTriB = 32.0f / 255.0f;
     const std::array<ColorVertex, 3> verts{{
         {0.0f, 0.65f, kTriR, kTriG, kTriB, 1.0f},
@@ -92,6 +99,7 @@ void main() {
     pipe_desc.vertex_stride = sizeof(ColorVertex);
     pipe_desc.vertex_attributes = Span<const VertexAttributeDesc>{attrs.data(), attrs.size()};
     pipe_desc.color_format = TextureFormat::RGBA8Unorm;
+    pipe_desc.num_fragment_samplers = 1;
     pipe_desc.debug_name = "tri_pso";
 
     const PipelineHandle pso = device.create_graphics_pipeline(pipe_desc);
@@ -107,6 +115,8 @@ void main() {
     pass.clear_value = Vec4{16.0f / 255.0f, 24.0f / 255.0f, 48.0f / 255.0f, 1.0f};
     device.cmd_begin_pass(cmd, pass);
     device.cmd_bind_pipeline(cmd, pso);
+    CHECK_FALSE(device.cmd_bind_fragment_sampler(cmd, {}, nearest));
+    REQUIRE(device.cmd_bind_fragment_sampler(cmd, atlas, nearest));
     device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
     device.cmd_draw(cmd, 3u, 1u);
     device.cmd_end_pass(cmd);
@@ -143,6 +153,8 @@ void main() {
     CHECK(approx_u8(rgba[center_off + 2u], 32u));
     CHECK(approx_u8(rgba[center_off + 3u], 255u));
 
+    device.destroy_sampler(nearest);
+    device.destroy_texture(atlas);
     device.destroy_pipeline(pso);
     device.destroy_buffer(vb);
     device.destroy_texture(rt);

@@ -99,6 +99,14 @@ struct BitmapFontDesc {
     u32 first_codepoint = 32;
 };
 
+struct GlyphBitmap {
+    i32 left = 0;
+    i32 top = 0;
+    u32 width = 0;
+    u32 height = 0;
+    std::vector<u8> coverage;
+};
+
 class TextShaper {
 public:
     TextShaper();
@@ -108,6 +116,7 @@ public:
     TextShaper& operator=(const TextShaper&) = delete;
 
     [[nodiscard]] bool load_font_file(StrView ttf_path, u32 pixel_size = 24);
+    [[nodiscard]] Opt<GlyphBitmap> rasterize_glyph(u32 glyph_id) const;
     [[nodiscard]] ShapedRun shape_utf8(StrView utf8_text, bool rtl = false) const;
 
 private:

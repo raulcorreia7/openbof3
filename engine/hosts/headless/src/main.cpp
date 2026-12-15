@@ -8,6 +8,7 @@
 #include <engine/core/vfs.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/physics.hpp>
 #include <engine/sim/world.hpp>
@@ -225,6 +226,7 @@ int main(int argc, char** argv) {
     // Dynamic game module via GameApi
     engine::sim::GameHost game_host(world, &jobs, &assets, &engine::core::global_interner(), &rng);
     if (!opts.game_lib.empty()) {
+        world.registry().ctx().emplace<engine::sim::HostBridge>();
         if (!game_host.load_dynamic(opts.game_lib)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
             return 5;

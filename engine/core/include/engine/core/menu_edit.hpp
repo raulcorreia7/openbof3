@@ -72,14 +72,16 @@ struct SelectToEditController {
             return false;
         }
         MenuOptionRow& row = rows[*editing_row];
-        const i32 stride = std::max(row.step, 1);
-        const i32 span = row.max_value - row.min_value + 1;
-        if (row.wrap && span > 0) {
-            i32 offset = (row.draft_value - row.min_value + delta * stride) % span;
+        if (row.max_value < row.min_value) return false;
+        const i64 stride = std::max(row.step, 1);
+        const i64 next = static_cast<i64>(row.draft_value) + delta * stride;
+        if (row.wrap) {
+            const i64 span = static_cast<i64>(row.max_value) - row.min_value + 1;
+            i64 offset = (next - row.min_value) % span;
             if (offset < 0) offset += span;
-            row.draft_value = row.min_value + offset;
+            row.draft_value = static_cast<i32>(row.min_value + offset);
         } else {
-            row.draft_value = std::clamp(row.draft_value + delta * stride, row.min_value, row.max_value);
+            row.draft_value = static_cast<i32>(std::clamp<i64>(next, row.min_value, row.max_value));
         }
         return true;
     }

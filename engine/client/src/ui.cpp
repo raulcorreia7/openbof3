@@ -190,9 +190,27 @@ bool TextShaper::load_font_file(StrView ttf_path, u32 pixel_size) {
     }
 
     impl_->pixel_size = pixel_size;
-    (void)FT_Set_Pixel_Sizes(impl_->ft_face, 0, pixel_size);
+    if (FT_Set_Pixel_Sizes(impl_->ft_face, 0, pixel_size) != 0) return false;
     impl_->hb_font = hb_ft_font_create_referenced(impl_->ft_face);
     return impl_->hb_font != nullptr;
+}
+
+Opt<GlyphBitmap> TextShaper::rasterize_glyph(u32 glyph_id) const {
+    FT_Face face = impl_->ft_face;
+    if (face == nullptr || FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_NO_BITMAP) != 0) {
+        return std::nullopt;
+    }
+    const auto& bitmap = face->glyph->bitmap;
+    if (bitmap.pixel_mode != FT_PIXEL_MODE_GRAY) return std::nullopt;
+
+    // The slot belongs to the face and the next glyph load replaces it.
+    GlyphBitmap out{face->glyph->bitmap_left, face->glyph->bitmap_top, bitmap.width, bitmap.rows, {}};
+    out.coverage.resize(static_cast<usize>(bitmap.width) * bitmap.rows);
+    for (u32 y = 0; y < bitmap.rows && bitmap.width > 0; ++y) {
+        const auto* row = bitmap.buffer + static_cast<isize>(y) * bitmap.pitch;
+        std::copy_n(row, bitmap.width, out.coverage.data() + static_cast<usize>(y) * bitmap.width);
+    }
+    return out;
 }
 
 ShapedRun TextShaper::shape_utf8(StrView utf8_text, bool rtl) const {

@@ -34,6 +34,7 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/snapshot.hpp
 		include/engine/sim/game_api_abi.h
 		include/engine/sim/game_host.hpp
+		include/engine/sim/host_bridge.hpp
 		include/engine/sim/luau_host.hpp
 		include/engine/sim/physics.hpp
 		include/engine/sim/rewind.hpp

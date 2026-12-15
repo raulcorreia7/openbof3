@@ -8,6 +8,7 @@
 #include <ankerl/unordered_dense.h>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 namespace engine::rhi {
@@ -136,11 +137,7 @@ struct Device::Impl {
 };
 
 Device::Device() : impl_(std::make_unique<Impl>()) {
-    if (!SDL_WasInit(SDL_INIT_VIDEO)) {
-        if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
-            impl_->video_inited = true;
-        }
-    }
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) impl_->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
     impl_->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
     if (impl_->gpu != nullptr) {
         const char* drv = SDL_GetGPUDeviceDriver(impl_->gpu);
@@ -153,38 +150,10 @@ Device::Device() : impl_(std::make_unique<Impl>()) {
 Device::~Device() {
     if (impl_ == nullptr) return;
     if (impl_->gpu != nullptr) {
-        for (const PipelineHandle h : impl_->live_pipelines) {
-            if (auto* rec = impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{h.index, h.generation})) {
-                if (rec->gpu_pipeline != nullptr) {
-                    SDL_ReleaseGPUGraphicsPipeline(impl_->gpu, rec->gpu_pipeline);
-                    rec->gpu_pipeline = nullptr;
-                }
-            }
-        }
-        for (const SamplerHandle h : impl_->live_samplers) {
-            if (auto* rec = impl_->samplers.get(core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation})) {
-                if (rec->gpu_sampler != nullptr) {
-                    SDL_ReleaseGPUSampler(impl_->gpu, rec->gpu_sampler);
-                    rec->gpu_sampler = nullptr;
-                }
-            }
-        }
-        for (const TextureHandle h : impl_->live_textures) {
-            if (auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation})) {
-                if (rec->owns_gpu_tex && rec->gpu_tex != nullptr) {
-                    SDL_ReleaseGPUTexture(impl_->gpu, rec->gpu_tex);
-                    rec->gpu_tex = nullptr;
-                }
-            }
-        }
-        for (const BufferHandle h : impl_->live_buffers) {
-            if (auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation})) {
-                if (rec->gpu_buf != nullptr) {
-                    SDL_ReleaseGPUBuffer(impl_->gpu, rec->gpu_buf);
-                    rec->gpu_buf = nullptr;
-                }
-            }
-        }
+        while (!impl_->live_pipelines.empty()) destroy_pipeline(impl_->live_pipelines.back());
+        while (!impl_->live_samplers.empty()) destroy_sampler(impl_->live_samplers.back());
+        while (!impl_->live_textures.empty()) destroy_texture(impl_->live_textures.back());
+        while (!impl_->live_buffers.empty()) destroy_buffer(impl_->live_buffers.back());
         SDL_DestroyGPUDevice(impl_->gpu);
         impl_->gpu = nullptr;
     }
@@ -216,12 +185,13 @@ void Device::set_ray_query_support(bool supported) noexcept {
 
 BufferHandle Device::create_buffer(const BufferDesc& desc) {
     SDL_GPUBuffer* gpu_buf = nullptr;
-    if (impl_->gpu != nullptr && desc.size > 0u) {
+    if (impl_->gpu != nullptr && desc.size > 0u && desc.size <= std::numeric_limits<Uint32>::max()) {
         SDL_GPUBufferCreateInfo info{};
         info.usage = to_sdl_buffer_usage(desc.usage);
         info.size = static_cast<Uint32>(desc.size);
         gpu_buf = SDL_CreateGPUBuffer(impl_->gpu, &info);
     }
+    if (gpu_buf == nullptr) return {};
     const usize idx = impl_->live_buffers.size();
     const auto raw = impl_->buffers.create(BufferRecord{desc, gpu_buf, idx});
     const BufferHandle h{raw.index, raw.generation};
@@ -283,16 +253,13 @@ bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
     SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTransferBufferLocation src{transfer, 0u};
     SDL_GPUBufferRegion dst{rec->gpu_buf, 0u, static_cast<Uint32>(data.size())};
-    SDL_UploadToGPUBuffer(copy_pass, &src, &dst, false);
+    SDL_UploadToGPUBuffer(copy_pass, &src, &dst, data.size() == rec->desc.size);
     SDL_EndGPUCopyPass(copy_pass);
 
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    if (fence != nullptr) {
-        SDL_WaitForGPUFences(impl_->gpu, true, &fence, 1u);
-        SDL_ReleaseGPUFence(impl_->gpu, fence);
-    }
+    // Submissions are ordered. SDL retires the transfer buffer once the GPU is done.
+    const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-    return true;
+    return submitted;
 }
 
 TextureHandle Device::create_texture(const TextureDesc& desc) {
@@ -317,6 +284,7 @@ TextureHandle Device::create_texture(const TextureDesc& desc) {
         }
         gpu_tex = SDL_CreateGPUTexture(impl_->gpu, &info);
     }
+    if (gpu_tex == nullptr) return {};
     const usize idx = impl_->live_textures.size();
     const auto raw = impl_->textures.create(TextureRecord{desc, ResourceState::Undefined, gpu_tex, true, idx});
     const TextureHandle h{raw.index, raw.generation};
@@ -361,7 +329,7 @@ bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
     auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr) return false;
     const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
-    if (rgba_bytes.size() != expected || expected == 0u) return false;
+    if (rgba_bytes.size() != expected || expected == 0u || expected > std::numeric_limits<Uint32>::max()) return false;
 
     SDL_GPUTransferBufferCreateInfo tb_info{};
     tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
@@ -393,16 +361,13 @@ bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
     dst.w = rec->desc.width;
     dst.h = rec->desc.height;
     dst.d = 1u;
-    SDL_UploadToGPUTexture(copy_pass, &src, &dst, false);
+    SDL_UploadToGPUTexture(copy_pass, &src, &dst, rec->desc.mip_levels == 1);
     SDL_EndGPUCopyPass(copy_pass);
 
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    if (fence != nullptr) {
-        SDL_WaitForGPUFences(impl_->gpu, true, &fence, 1u);
-        SDL_ReleaseGPUFence(impl_->gpu, fence);
-    }
+    // Submissions are ordered. SDL retires the transfer buffer once the GPU is done.
+    const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-    return true;
+    return submitted;
 }
 
 bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba) {
@@ -410,7 +375,7 @@ bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba
     auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr) return false;
     const usize byte_size = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
-    if (byte_size == 0u) return false;
+    if (byte_size == 0u || byte_size > std::numeric_limits<Uint32>::max()) return false;
 
     SDL_GPUTransferBufferCreateInfo tb_info{};
     tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
@@ -622,6 +587,7 @@ SamplerHandle Device::create_sampler(const SamplerDesc& desc) {
         info.address_mode_w = addr;
         gpu_sampler = SDL_CreateGPUSampler(impl_->gpu, &info);
     }
+    if (gpu_sampler == nullptr) return {};
     const usize idx = impl_->live_samplers.size();
     const auto raw = impl_->samplers.create(SamplerRecord{desc, gpu_sampler, idx});
     const SamplerHandle h{raw.index, raw.generation};
@@ -706,12 +672,14 @@ bool Device::acquire_swapchain_texture(CommandListHandle cmd, void* sdl_window, 
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(cl->cmd_buf, static_cast<SDL_Window*>(sdl_window), &swap_tex, &w, &h)) {
         return false;
     }
-    if (swap_tex == nullptr || w == 0u || h == 0u) return false;
+    // A minimized window can acquire successfully without a texture.
+    if (swap_tex == nullptr || w == 0u || h == 0u) return true;
 
     TextureDesc desc{};
     desc.width = w;
     desc.height = h;
     desc.format = swapchain_format(sdl_window);
+    desc.sampled = false;
     desc.debug_name = "swapchain";
     const auto raw = impl_->textures.create(TextureRecord{desc, ResourceState::RenderTarget, swap_tex, false, 0u});
     out_tex = TextureHandle{raw.index, raw.generation};
@@ -794,12 +762,25 @@ void Device::cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32
     if (cl == nullptr || !cl->in_pass) return;
     fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
     if (cl->render_pass == nullptr) return;
-    if (const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation})) {
-        if (rec->gpu_buf != nullptr) {
-            SDL_GPUBufferBinding binding{rec->gpu_buf, offset};
-            SDL_BindGPUVertexBuffers(cl->render_pass, slot, &binding, 1u);
-        }
-    }
+    const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation});
+    if (rec == nullptr || rec->gpu_buf == nullptr) return;
+    SDL_GPUBufferBinding binding{rec->gpu_buf, offset};
+    SDL_BindGPUVertexBuffers(cl->render_pass, slot, &binding, 1u);
+}
+
+bool Device::cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->has_gpu_pipeline_bound || cl->render_pass == nullptr) return false;
+    const auto* tex =
+        impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{texture.index, texture.generation});
+    const auto* smp =
+        impl_->samplers.get(core::PoolArena<SamplerRecord>::HandleType{sampler.index, sampler.generation});
+    if (tex == nullptr || !tex->desc.sampled || tex->gpu_tex == nullptr || smp == nullptr ||
+        smp->gpu_sampler == nullptr)
+        return false;
+    SDL_GPUTextureSamplerBinding binding{tex->gpu_tex, smp->gpu_sampler};
+    SDL_BindGPUFragmentSamplers(cl->render_pass, slot, &binding, 1u);
+    return true;
 }
 
 void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {
@@ -839,7 +820,7 @@ FrameStats Device::submit(CommandListHandle cmd) {
             cl->render_pass = nullptr;
         }
         if (cl->cmd_buf != nullptr) {
-            (void)SDL_SubmitGPUCommandBuffer(cl->cmd_buf);
+            if (!SDL_SubmitGPUCommandBuffer(cl->cmd_buf)) cl->stats = {};
             cl->cmd_buf = nullptr;
         }
         for (const TextureHandle th : cl->transient_swapchain_handles) {

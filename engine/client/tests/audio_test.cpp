@@ -174,6 +174,7 @@ TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
     }
 
     CHECK(engine.rendered_frames() > 0u);
+    CHECK(engine.audible_frames() > 0u);
     CHECK(engine.xrun_count() == 0u);
     engine.close_sdl_stream();
     CHECK(!engine.is_sdl_stream_open());

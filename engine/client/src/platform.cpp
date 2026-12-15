@@ -1,7 +1,9 @@
 #include <engine/client/platform.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <limits>
 
 #if defined(ENGINE_HAS_SDL3)
 #include <SDL3/SDL.h>
@@ -12,39 +14,78 @@ namespace engine::client {
 namespace {
 
 #if defined(ENGINE_HAS_SDL3)
-[[nodiscard]] u32 scancode_to_input_bit(SDL_Scancode sc) noexcept {
-    switch (sc) {
-    case SDL_SCANCODE_UP:
-    case SDL_SCANCODE_W:
-        return InputKeyUp;
-    case SDL_SCANCODE_DOWN:
-    case SDL_SCANCODE_S:
-        return InputKeyDown;
-    case SDL_SCANCODE_LEFT:
-    case SDL_SCANCODE_A:
-        return InputKeyLeft;
-    case SDL_SCANCODE_RIGHT:
-    case SDL_SCANCODE_D:
-        return InputKeyRight;
-    case SDL_SCANCODE_RETURN:
-    case SDL_SCANCODE_SPACE:
-    case SDL_SCANCODE_Z:
-        return InputKeyConfirm;
-    case SDL_SCANCODE_BACKSPACE:
-    case SDL_SCANCODE_X:
-        return InputKeyCancel;
-    case SDL_SCANCODE_TAB:
-    case SDL_SCANCODE_M:
-        return InputKeyMenu;
-    case SDL_SCANCODE_ESCAPE:
-        return InputKeyEscape;
-    default:
-        return InputKeyNone;
+constexpr std::pair<SDL_Scancode, InputKeyBits> keys[] = {
+    {SDL_SCANCODE_UP, InputKeyUp},         {SDL_SCANCODE_W, InputKeyUp},      {SDL_SCANCODE_DOWN, InputKeyDown},
+    {SDL_SCANCODE_S, InputKeyDown},        {SDL_SCANCODE_LEFT, InputKeyLeft}, {SDL_SCANCODE_A, InputKeyLeft},
+    {SDL_SCANCODE_RIGHT, InputKeyRight},   {SDL_SCANCODE_D, InputKeyRight},   {SDL_SCANCODE_RETURN, InputKeyConfirm},
+    {SDL_SCANCODE_SPACE, InputKeyConfirm}, {SDL_SCANCODE_Z, InputKeyConfirm}, {SDL_SCANCODE_BACKSPACE, InputKeyCancel},
+    {SDL_SCANCODE_X, InputKeyCancel},      {SDL_SCANCODE_TAB, InputKeyMenu},  {SDL_SCANCODE_M, InputKeyMenu},
+    {SDL_SCANCODE_ESCAPE, InputKeyEscape}, {SDL_SCANCODE_H, InputKeyShop},    {SDL_SCANCODE_B, InputKeyBattle},
+    {SDL_SCANCODE_F5, InputKeySave},       {SDL_SCANCODE_F9, InputKeyLoad},   {SDL_SCANCODE_R, InputKeyRewind},
+    {SDL_SCANCODE_F6, InputKeyReload},     {SDL_SCANCODE_E, InputKeyNext},    {SDL_SCANCODE_Q, InputKeyPrevious},
+    {SDL_SCANCODE_F7, InputKeyReloadGame}, {SDL_SCANCODE_F8, InputKeyShare},
+};
+
+constexpr std::pair<SDL_GamepadButton, InputKeyBits> buttons[] = {
+    {SDL_GAMEPAD_BUTTON_DPAD_UP, InputKeyUp},
+    {SDL_GAMEPAD_BUTTON_DPAD_DOWN, InputKeyDown},
+    {SDL_GAMEPAD_BUTTON_DPAD_LEFT, InputKeyLeft},
+    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, InputKeyRight},
+    {SDL_GAMEPAD_BUTTON_SOUTH, InputKeyConfirm},
+    {SDL_GAMEPAD_BUTTON_EAST, InputKeyCancel},
+    {SDL_GAMEPAD_BUTTON_WEST, InputKeyShop},
+    {SDL_GAMEPAD_BUTTON_NORTH, InputKeyBattle},
+    {SDL_GAMEPAD_BUTTON_START, InputKeyMenu},
+    {SDL_GAMEPAD_BUTTON_BACK, InputKeyRewind},
+    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, InputKeyPrevious},
+    {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, InputKeyNext},
+};
+
+void open_gamepad(std::vector<void*>& pads, SDL_JoystickID id) {
+    const auto existing = [id](void* value) { return SDL_GetGamepadID(static_cast<SDL_Gamepad*>(value)) == id; };
+    if (std::ranges::any_of(pads, existing)) return;
+    if (auto* pad = SDL_OpenGamepad(id)) pads.push_back(pad);
+}
+
+u32 gamepad_mask(SDL_Gamepad* pad) {
+    u32 mask = InputKeyNone;
+    for (const auto& [button, bit] : buttons) {
+        if (SDL_GetGamepadButton(pad, button)) mask |= bit;
     }
+    constexpr i32 deadzone = 12000;
+    const auto x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+    const auto y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+    if (x < -deadzone) mask |= InputKeyLeft;
+    if (x > deadzone) mask |= InputKeyRight;
+    if (y < -deadzone) mask |= InputKeyUp;
+    if (y > deadzone) mask |= InputKeyDown;
+    return mask;
 }
 #endif
 
 } // namespace
+
+bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
+#if defined(ENGINE_HAS_SDL3)
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    if (path == nullptr || width == 0 || height == 0 || width > std::numeric_limits<int>::max() / 4 ||
+        height > std::numeric_limits<int>::max() || static_cast<u64>(width) * height * 4 != pixels.size()) {
+        return false;
+    }
+    SDL_Surface* surface = SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height),
+                                                 SDL_PIXELFORMAT_RGBA32, pixels.data(), static_cast<int>(width * 4));
+    if (surface == nullptr) return false;
+    const bool saved = SDL_SavePNG(surface, path);
+    SDL_DestroySurface(surface);
+    return saved;
+#endif
+#endif
+    (void)path;
+    (void)width;
+    (void)height;
+    (void)pixels;
+    return false;
+}
 
 bool HeadlessPlatform::initialize(const WindowDesc& desc) {
     size_ = UVec2{desc.width, desc.height};
@@ -86,6 +127,12 @@ bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
     }
 
     window_ = win;
+    if (SDL_WasInit(SDL_INIT_GAMEPAD)) {
+        int count = 0;
+        auto* ids = SDL_GetGamepads(&count);
+        for (int i = 0; i < count; ++i) open_gamepad(gamepads_, ids[i]);
+        SDL_free(ids);
+    }
     int px_w = w;
     int px_h = h;
     if (SDL_GetWindowSizeInPixels(win, &px_w, &px_h) && px_w > 0 && px_h > 0) {
@@ -105,6 +152,7 @@ bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
 
 void SdlWindowPlatform::poll_events() {
 #if defined(ENGINE_HAS_SDL3)
+    pressed_mask_ = InputKeyNone;
     SDL_Event ev{};
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
@@ -117,30 +165,75 @@ void SdlWindowPlatform::poll_events() {
                 size_ = UVec2{static_cast<u32>(ev.window.data1), static_cast<u32>(ev.window.data2)};
             }
             break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            key_down_.fill(0u);
+            mouse_mask_ = pressed_mask_ = InputKeyNone;
+            break;
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
-            const bool is_down = (ev.type == SDL_EVENT_KEY_DOWN);
             const auto sc = static_cast<usize>(ev.key.scancode);
-            if (sc < key_down_.size()) {
-                key_down_[sc] = is_down ? 1u : 0u;
-            }
-            const u32 bit = scancode_to_input_bit(ev.key.scancode);
-            if (is_down) {
-                input_mask_ |= bit;
-            } else {
-                input_mask_ &= ~bit;
+            if (sc >= key_down_.size() || ev.key.repeat) break;
+            key_down_[sc] = ev.key.down ? 1u : 0u;
+            if (!ev.key.down) break;
+            for (const auto& [key, bit] : keys) {
+                if (key == ev.key.scancode) pressed_mask_ |= bit;
             }
             break;
         }
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            if (ev.button.button != SDL_BUTTON_LEFT && ev.button.button != SDL_BUTTON_RIGHT) break;
+            const u32 bit = ev.button.button == SDL_BUTTON_LEFT ? InputKeyConfirm : InputKeyCancel;
+            if (ev.button.down) {
+                mouse_mask_ |= bit;
+                pressed_mask_ |= bit;
+            } else {
+                mouse_mask_ &= ~bit;
+            }
+            break;
+        }
+        case SDL_EVENT_MOUSE_WHEEL: {
+            const auto y = ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev.wheel.y : ev.wheel.y;
+            if (y > 0) pressed_mask_ |= InputKeyUp;
+            if (y < 0) pressed_mask_ |= InputKeyDown;
+            break;
+        }
+        case SDL_EVENT_GAMEPAD_ADDED:
+            open_gamepad(gamepads_, ev.gdevice.which);
+            break;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            std::erase_if(gamepads_, [&ev](void* value) {
+                auto* pad = static_cast<SDL_Gamepad*>(value);
+                if (SDL_GetGamepadID(pad) != ev.gdevice.which) return false;
+                SDL_CloseGamepad(pad);
+                return true;
+            });
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            for (const auto& [button, bit] : buttons) {
+                if (button == ev.gbutton.button) pressed_mask_ |= bit;
+            }
+            break;
         default:
             break;
         }
     }
+
+    // Merge devices after processing releases. Two controls can hold the same action.
+    u32 held = mouse_mask_;
+    for (const auto& [key, bit] : keys) {
+        if (key_down_[key] != 0u) held |= bit;
+    }
+    for (auto* pad : gamepads_) held |= gamepad_mask(static_cast<SDL_Gamepad*>(pad));
+    pressed_mask_ |= held & ~input_mask_;
+    input_mask_ = held;
 #endif
 }
 
 void SdlWindowPlatform::shutdown() {
 #if defined(ENGINE_HAS_SDL3)
+    for (auto* pad : gamepads_) SDL_CloseGamepad(static_cast<SDL_Gamepad*>(pad));
+    gamepads_.clear();
     if (window_ != nullptr) {
         SDL_DestroyWindow(static_cast<SDL_Window*>(window_));
         window_ = nullptr;
@@ -155,7 +248,7 @@ void SdlWindowPlatform::shutdown() {
     }
 #endif
     should_close_ = true;
-    input_mask_ = InputKeyNone;
+    mouse_mask_ = pressed_mask_ = input_mask_ = InputKeyNone;
     key_down_.fill(0u);
 }
 

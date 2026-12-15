@@ -1,5 +1,6 @@
 #include "luau_internal.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
@@ -144,6 +145,16 @@ usize PrototypeDb::count(StrView category) const noexcept {
     return cat_it != categories_.end() ? cat_it->second.size() : 0u;
 }
 
+std::vector<Str> PrototypeDb::ids(StrView category) const {
+    std::vector<Str> keys;
+    const auto it = categories_.find(Str(category));
+    if (it == categories_.end()) return keys;
+    keys.reserve(it->second.size());
+    for (const auto& [id, _] : it->second) keys.push_back(id);
+    std::ranges::sort(keys);
+    return keys;
+}
+
 usize PrototypeDb::total_count() const noexcept {
     usize total = 0;
     for (const auto& [_, map] : categories_) {
@@ -188,8 +199,8 @@ LuauHost::Impl::~Impl() {
     if (alive_token) {
         alive_token->store(false, std::memory_order_release);
     }
+    // saves.set writes through to the world. Teardown must not overwrite a restored snapshot.
     for (auto& [mod_id, rt] : mods) {
-        persist_single_mod_save(mod_id, rt);
         release_mod_hooks(mod_id, rt);
         if (rt.env_ref != LUA_NOREF && L != nullptr) {
             lua_unref(L, rt.env_ref);
@@ -238,6 +249,8 @@ void LuauHost::Impl::release_mod_hooks(StrView mod_id, ModRuntime& rt) {
         }
     }
     rt.lua_fn_refs.clear();
+    rt.options.clear();
+    rt.option_callbacks.clear();
 }
 
 int LuauHost::Impl::get_or_create_mod_env(StrView mod_id) {
@@ -372,6 +385,7 @@ Expected<void, LuauError> LuauHost::run_stage2_control(Span<const ModScriptSet> 
 }
 
 Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_control_source) {
+    if (auto syntax = validate_luau_syntax(new_control_source); !syntax) return syntax;
     const Str key(mod_id);
     auto& rt = impl_->mods[key];
     impl_->persist_single_mod_save(mod_id, rt);
@@ -389,9 +403,49 @@ Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_contr
     return res;
 }
 
+std::vector<LuauOption> LuauHost::options(StrView mod_id) const {
+    const auto it = impl_->mods.find(Str(mod_id));
+    if (it == impl_->mods.end()) return {};
+    return it->second.options;
+}
+
+Expected<Str, LuauError> LuauHost::activate_option(StrView mod_id, StrView id, i32 value) {
+    const auto mod = impl_->mods.find(Str(mod_id));
+    if (mod == impl_->mods.end()) return std::unexpected(LuauError{"Unknown mod"});
+    const auto& rt = mod->second;
+    const auto option = std::ranges::find(rt.options, id, &LuauOption::id);
+    if (option == rt.options.end() || option->page()) return std::unexpected(LuauError{"Unknown control"});
+    if (option->editable() && (value < option->minimum || value > option->maximum)) {
+        return std::unexpected(LuauError{"Control value out of range"});
+    }
+
+    const auto callback = rt.option_callbacks.find(option->id);
+    if (callback == rt.option_callbacks.end()) return Str{};
+    auto* state = impl_->L;
+    lua_getref(state, callback->second);
+    if (option->kind == LuauOptionKind::Toggle) {
+        lua_pushboolean(state, value != 0);
+    } else if (option->editable()) {
+        lua_pushinteger(state, value);
+    }
+    const int rc = impl_->call_lua_ref(mod_id, callback->second, option->editable() ? 1 : 0, 1);
+    Str message;
+    if (lua_type(state, -1) == LUA_TSTRING) message = lua_tostring(state, -1);
+    lua_pop(state, 1);
+    if (rc != 0) return std::unexpected(LuauError{message.empty() ? "Control callback failed" : message});
+    return message;
+}
+
 void LuauHost::persist_mod_saves() {
     for (const auto& [mod_id, rt] : impl_->mods) {
         impl_->persist_single_mod_save(mod_id, rt);
+    }
+}
+
+void LuauHost::restore_mod_saves() {
+    for (auto& [mod_id, rt] : impl_->mods) {
+        rt.save_kv.clear();
+        impl_->load_mod_save_from_world(mod_id, rt);
     }
 }
 

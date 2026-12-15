@@ -233,6 +233,15 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
         }
     }
 
+    u32 audible = 0;
+    for (usize i = 0; i < total_samples; i += channels) {
+        for (u32 c = 0; c < channels; ++c) {
+            if (std::abs(out_interleaved[i + c]) <= 1e-5f) continue;
+            ++audible;
+            break;
+        }
+    }
+    audible_frames_.fetch_add(audible, std::memory_order_release);
     rendered_frames_.fetch_add(frames, std::memory_order_release);
 }
 
@@ -263,7 +272,10 @@ bool AudioEngine::open_sdl_stream() {
             const u32 chunk_frames = static_cast<u32>(std::min<usize>(req_frames, max_frames));
             self->render_audio_frames(self->sdl_callback_scratch_.data(), chunk_frames, self->channels_);
             const usize chunk_bytes = static_cast<usize>(chunk_frames) * frame_bytes;
-            (void)SDL_PutAudioStreamData(stream, self->sdl_callback_scratch_.data(), static_cast<int>(chunk_bytes));
+            if (!SDL_PutAudioStreamData(stream, self->sdl_callback_scratch_.data(), static_cast<int>(chunk_bytes))) {
+                self->xrun_count_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
             remaining_bytes -= chunk_bytes;
         }
     };

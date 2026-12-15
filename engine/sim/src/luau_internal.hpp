@@ -32,6 +32,10 @@ struct LuauHost::Impl {
         std::vector<StrId> registered_systems;
         std::vector<std::pair<StrId, StrId>> registered_rules; // (pipeline_id, rule_id)
         std::vector<int> lua_fn_refs;
+        // Validation may longjmp through a Luau C function. Keep owned strings off its stack.
+        LuauOption pending_option;
+        std::vector<LuauOption> options;
+        ankerl::unordered_dense::map<Str, int> option_callbacks;
     };
 
     ankerl::unordered_dense::segmented_map<Str, ModRuntime> mods;

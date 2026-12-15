@@ -200,6 +200,8 @@ public:
     void cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc);
     void cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso);
     void cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot = 0, u32 offset = 0);
+    [[nodiscard]] bool cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler,
+                                                 u32 slot = 0);
     void cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count = 1);
     void cmd_dispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z);
     void cmd_end_pass(CommandListHandle cmd);

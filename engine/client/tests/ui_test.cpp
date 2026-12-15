@@ -1,5 +1,6 @@
 #include <engine/client/ui.hpp>
 
+#include <algorithm>
 #include <array>
 #include <doctest/doctest.h>
 #include <filesystem>
@@ -106,6 +107,13 @@ TEST_CASE("ui_test: test_13_language_harfbuzz_freetype_shaping") {
 
     TextShaper shaper;
     REQUIRE_MESSAGE(shaper.load_font_file(font_path, 24), "TextShaper::load_font_file failed");
+
+    const auto letter = shaper.shape_utf8("A");
+    REQUIRE(letter.glyphs.size() == 1);
+    const auto raster = shaper.rasterize_glyph(letter.glyphs.front().glyph_id);
+    REQUIRE(raster.has_value());
+    CHECK(raster->coverage.size() == static_cast<usize>(raster->width) * raster->height);
+    CHECK(std::ranges::any_of(raster->coverage, [](u8 value) { return value > 0; }));
 
     struct Sample {
         const char* lang;

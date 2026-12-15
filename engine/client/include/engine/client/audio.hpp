@@ -114,6 +114,7 @@ public:
     [[nodiscard]] u32 sample_rate() const noexcept { return sample_rate_; }
     [[nodiscard]] u32 channels() const noexcept { return channels_; }
     [[nodiscard]] u64 xrun_count() const noexcept { return xrun_count_.load(std::memory_order_acquire); }
+    [[nodiscard]] u64 audible_frames() const noexcept { return audible_frames_.load(std::memory_order_acquire); }
     [[nodiscard]] u64 rendered_frames() const noexcept { return rendered_frames_.load(std::memory_order_acquire); }
 
 private:
@@ -148,6 +149,7 @@ private:
     SpscRingBuffer<AudioCommand, 1024> cmd_ring_{};
     std::atomic<u64> xrun_count_{0};
     std::atomic<u64> rendered_frames_{0};
+    std::atomic<u64> audible_frames_{0};
     void* sdl_stream_ = nullptr;
     bool sdl_audio_inited_ = false;
     std::vector<Voice> voices_;

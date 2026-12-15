@@ -27,6 +27,28 @@ struct LuauError {
     Str message;
 };
 
+enum class LuauOptionKind : u8 { Toggle, Integer, Slider, Choice, Action, Submenu, Section };
+
+struct LuauOption {
+    LuauOptionKind kind{};
+    Str id;
+    Str label;
+    Str parent;
+    Str visible_when;
+    i32 equals = 1;
+    i32 minimum = 0;
+    i32 maximum = 1;
+    i32 step = 1;
+    i32 initial = 0;
+    std::vector<Str> choices;
+
+    [[nodiscard]] bool page() const noexcept {
+        return kind == LuauOptionKind::Submenu || kind == LuauOptionKind::Section;
+    }
+
+    [[nodiscard]] bool editable() const noexcept { return !page() && kind != LuauOptionKind::Action; }
+};
+
 struct ModScriptSet {
     Str mod_id;
     Str data_luau;
@@ -51,6 +73,7 @@ public:
     bool remove(StrView category, StrView id);
     [[nodiscard]] const PrototypeRecord* find(StrView category, StrView id) const noexcept;
     [[nodiscard]] usize count(StrView category) const noexcept;
+    [[nodiscard]] std::vector<Str> ids(StrView category) const;
     [[nodiscard]] usize total_count() const noexcept;
     void clear();
 
@@ -91,8 +114,14 @@ public:
     // Live hot-reload (< 5 ms) of a single mod's control script preserving saves.mods[mod_id] and world state.
     [[nodiscard]] Expected<void, LuauError> reload_mod(StrView mod_id, StrView new_control_source);
 
+    // A copy keeps menu state independent of registry references across script reload.
+    [[nodiscard]] std::vector<LuauOption> options(StrView mod_id) const;
+    [[nodiscard]] Expected<Str, LuauError> activate_option(StrView mod_id, StrView id, i32 value = 0);
+
     // Flushes all live mod save tables into SimWorld::mod_saves().
     void persist_mod_saves();
+    // Refresh live saves.get() after restoring a world snapshot.
+    void restore_mod_saves();
 
     [[nodiscard]] PrototypeDb& prototypes() noexcept;
     [[nodiscard]] const PrototypeDb& prototypes() const noexcept;

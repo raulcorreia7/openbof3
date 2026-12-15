@@ -1,6 +1,9 @@
 #include "luau_internal.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace engine::sim {
 
@@ -607,6 +610,97 @@ int systems_register(lua_State* L) {
     return 0;
 }
 
+// Option declarations are ordered so that links can only target earlier controls.
+Str option_text(lua_State* state, cstr key) {
+    lua_rawgetfield(state, 1, key);
+    if (!lua_isnil(state, -1) && lua_type(state, -1) != LUA_TSTRING) {
+        luaL_error(state, "%s must be a string", key);
+    }
+    Str result = lua_isnil(state, -1) ? "" : lua_tostring(state, -1);
+    lua_pop(state, 1);
+    return result;
+}
+
+i32 option_number(lua_State* state, cstr key, i32 fallback) {
+    lua_rawgetfield(state, 1, key);
+    i32 result = fallback;
+    if (lua_isboolean(state, -1)) {
+        result = lua_toboolean(state, -1);
+    } else if (!lua_isnil(state, -1)) {
+        const f64 n = luaL_checknumber(state, -1);
+        if (!std::isfinite(n) || std::trunc(n) != n || n < std::numeric_limits<i32>::min() ||
+            n > std::numeric_limits<i32>::max()) {
+            luaL_error(state, "Expected integer for %s", key);
+        }
+        result = static_cast<i32>(n);
+    }
+    lua_pop(state, 1);
+    return result;
+}
+
+void read_selection(lua_State* state, LuauOption& option) {
+    if (option.kind == LuauOptionKind::Choice) {
+        lua_rawgetfield(state, 1, "choices");
+        luaL_checktype(state, -1, LUA_TTABLE);
+        option.minimum = 1;
+        option.maximum = lua_objlen(state, -1);
+        for (i32 i = 1; i <= option.maximum; ++i) {
+            lua_rawgeti(state, -1, i);
+            option.choices.emplace_back(luaL_checkstring(state, -1));
+            lua_pop(state, 1);
+        }
+        lua_pop(state, 1);
+    } else if (option.kind != LuauOptionKind::Toggle) {
+        option.minimum = option_number(state, "min", 0);
+        option.maximum = option_number(state, "max", 100);
+        option.step = option_number(state, "step", 1);
+    }
+    option.initial = option_number(state, "default", option.minimum);
+    if (option.step <= 0 || option.initial < option.minimum || option.initial > option.maximum) {
+        luaL_error(state, "Invalid range, step or default for %s", option.id.c_str());
+    }
+}
+
+template <LuauOptionKind Kind> int ui_add(lua_State* state) {
+    luaL_checktype(state, 1, LUA_TTABLE);
+    auto* host = get_host(state);
+    auto& rt = host->mods[host->current_mod_id];
+    auto& option = rt.pending_option;
+    option = {};
+    option.kind = Kind;
+    option.id = option_text(state, "id");
+    option.label = option_text(state, "label");
+    if (option.id.empty() || option.label.empty() ||
+        std::ranges::find(rt.options, option.id, &LuauOption::id) != rt.options.end()) {
+        luaL_error(state, "Controls need a unique id and a label");
+    }
+
+    option.parent = option_text(state, "parent");
+    option.visible_when = option_text(state, "visible_when");
+    option.equals = option_number(state, "equals", 1);
+    if (!option.parent.empty()) {
+        const auto page = std::ranges::find(rt.options, option.parent, &LuauOption::id);
+        if (page == rt.options.end() || !page->page()) luaL_error(state, "Unknown parent page");
+    }
+    if (!option.visible_when.empty()) {
+        const auto source = std::ranges::find(rt.options, option.visible_when, &LuauOption::id);
+        if (source == rt.options.end() || !source->editable()) luaL_error(state, "Invalid visibility source");
+    }
+    if (option.editable()) read_selection(state, option);
+
+    constexpr bool action = Kind == LuauOptionKind::Action;
+    lua_rawgetfield(state, 1, action ? "on_press" : "on_change");
+    if (action || !lua_isnil(state, -1)) {
+        luaL_checktype(state, -1, LUA_TFUNCTION);
+        const int ref = lua_ref(state, -1);
+        rt.lua_fn_refs.push_back(ref);
+        rt.option_callbacks.emplace(option.id, ref);
+    }
+    lua_pop(state, 1);
+    rt.options.push_back(std::move(option));
+    return 0;
+}
+
 // --- saves.* (isolated saves.mods[mod_id]) ---
 
 int saves_set(lua_State* L) {
@@ -687,6 +781,17 @@ void register_luau_ecs_bridge(lua_State* L, LuauHost::Impl* host) {
                        {"enable", &systems_enable},
                        {"replace", &systems_replace},
                        {"register", &systems_register},
+                   });
+
+    push_lib_table(L, host, "ui",
+                   {
+                       {"toggle", &ui_add<LuauOptionKind::Toggle>},
+                       {"int", &ui_add<LuauOptionKind::Integer>},
+                       {"slider", &ui_add<LuauOptionKind::Slider>},
+                       {"choice", &ui_add<LuauOptionKind::Choice>},
+                       {"action", &ui_add<LuauOptionKind::Action>},
+                       {"submenu", &ui_add<LuauOptionKind::Submenu>},
+                       {"section", &ui_add<LuauOptionKind::Section>},
                    });
 
     push_lib_table(L, host, "saves",
