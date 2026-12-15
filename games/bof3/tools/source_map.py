@@ -813,6 +813,67 @@ record_ports(
         "Scene_RunMyriaBattle": "Final Boss Myria scripted encounter, End Game Save warp and chapter advance skipping 16 -> SCENA17",
     },
 )
+record_ports(
+    EXE,
+    "compat/include/bof3/compat/epilogue_state.hpp",
+    "compat/epilogue_state_test.cpp",
+    {
+        "Game_IsScenarioAtMost": "Scenario upper-bound progress predicate, verified against native decomp",
+        "Game_IsScriptVar0Equal": "Script variable slot 0 equality test, verified against native decomp",
+        "Game_IsScriptVar1Equal": "Script variable slot 1 equality test, verified against native decomp",
+        "Game_IsScriptVar2Equal": "Script variable slot 2 equality test, verified against native decomp",
+        "Game_IsScriptVar3Equal": "Script variable slot 3 equality test, verified against native decomp",
+        "Game_ScriptVarSet": "Masked 2-bit script variable selector write (0x0C >> 2), verified against native decomp",
+        "Game_ScriptVarIsEqual": "Masked script variable equality test returning 1 or -1, verified against native decomp",
+        "Game_ScriptVarInc": "Masked script variable increment, verified against native decomp",
+        "Game_TestNever": "Constant-false script guard, verified against native decomp",
+    },
+)
+record_ports(
+    GAME,
+    "compat/include/bof3/compat/epilogue_state.hpp",
+    "compat/epilogue_state_test.cpp",
+    {
+        "Scene_TestReturnPoint": "Non-Adult-Camp return-point trigger (cell 0xA1, y > 0x107fff, event 119), verified against native decomp",
+        "Scene_StepToggleLock": "Toggle-lock timer countdown clearing event flag 28 on expiry, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena16/00",
+    "compat/include/bof3/compat/epilogue_state.hpp",
+    "compat/epilogue_state_test.cpp",
+    {
+        "Scene_TestStepNone": "SCENA16 Title Intro no-op step trigger, verified against native decomp",
+        "Scene_TestArriveNone": "SCENA16 Title Intro no-op arrive trigger, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena17/00",
+    "compat/include/bof3/compat/epilogue_state.hpp",
+    "compat/epilogue_state_test.cpp",
+    {
+        "Scene_Scenario17TestStepTrigger": "SCENA17 Epilogue/Credits/Clear Save no-op step trigger, verified against native decomp",
+        "Scene_Scenario17TestArriveTrigger": "SCENA17 Epilogue/Credits/Clear Save no-op arrive trigger, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena18/00",
+    "compat/include/bof3/compat/epilogue_state.hpp",
+    "compat/epilogue_state_test.cpp",
+    {
+        "Scene_Scenario18TestStepTrigger": "SCENA18 no-op step trigger, verified against native decomp",
+        "Scene_Scenario18TestArriveTrigger": "SCENA18 no-op arrive trigger, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena19/00",
+    "compat/include/bof3/compat/epilogue_state.hpp",
+    "compat/epilogue_state_test.cpp",
+    {
+        "Scene_Scenario19TestStepTrigger": "SCENA19 no-op step trigger, verified against native decomp",
+        "Scene_Scenario19TestArriveTrigger": "SCENA19 no-op arrive trigger, verified against native decomp",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

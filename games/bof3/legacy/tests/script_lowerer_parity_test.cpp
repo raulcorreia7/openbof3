@@ -345,7 +345,7 @@ TEST_CASE("script_lowerer_parity_test: test_retail_disc_script_bulk_lowering") {
     REQUIRE_MESSAGE(total_valid == total_lowered, "every lowered script must emit valid Luau syntax");
 }
 
-TEST_CASE("SCENA02 through SCENA15 campaign progression, party ops, genes, battles, and chapter advance") {
+TEST_CASE("SCENA02 through SCENA19 campaign progression, party ops, genes, battles, and chapter advance") {
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path) return;
     DiscCueReader disc;
@@ -668,6 +668,18 @@ TEST_CASE("SCENA02 through SCENA15 campaign progression, party ops, genes, battl
     CHECK_FALSE(t.battles.empty());
     CHECK(story.chapter == 17u);
     CHECK(story.scenario == 17u);
+
+    // SCENA16 (Title Intro), SCENA17 (Epilogue/Credits/Clear Save), SCENA18, SCENA19 + 5 scenario effect overlays.
+    CHECK(content.campaign.chapters.size() == 20u);
+    for (u32 ov = 16u; ov < 20u; ++ov) {
+        CHECK(content.campaign.chapters[ov].id == std::format("scena{:02}", ov));
+        CHECK_FALSE(content.campaign.chapters[ov].scenes.empty());
+    }
+    for (const char* eff : {"bin/scenario/sce10eff.emi", "bin/scenario/sce15ef0.emi", "bin/scenario/sce15ef1.emi",
+                            "bin/scenario/sce15ef2.emi", "bin/scenario/sce15ef3.emi"}) {
+        const auto archive = read_archive(disc, eff);
+        CHECK_FALSE(archive.entries.empty());
+    }
 }
 
 } // namespace

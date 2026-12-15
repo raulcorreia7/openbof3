@@ -23,6 +23,7 @@ CHAPTER_SPECS = [
     (13, 0, "scena13-dragnier", True),
     (14, 0, "scena14-desert", True),
     (15, 0, "scena15-myria", True),
+    (16, 0, "scena16-title-intro", False),
 ]
 
 
@@ -34,7 +35,7 @@ def _battle_done(banner):
     )
 
 
-def _drain_chapter_scene(step, shot=""):
+def _drain_chapter_scene(step, shot="", allow_cancel=False):
     """Advance dialogue, choices, warps, and scripted battles until Field scene 0."""
     state = step()
     shot_taken = False
@@ -63,10 +64,12 @@ def _drain_chapter_scene(step, shot=""):
         if mode == "Choice":
             state = step("confirm")
             continue
-        if mode == "Field" and state["scene"] == "0":
+        if mode == "Field" and (state["scene"] == "0" or allow_cancel):
             if shot and not shot_taken:
                 state = step("none", shot=shot)
                 shot_taken = True
+            if state["scene"] != "0" and allow_cancel:
+                state = step("cancel")
             return state, seen_dialogue, seen_battle
         state = step("none")
     raise AssertionError(("Chapter scene did not return to Field", state))
@@ -89,7 +92,7 @@ def run_chapter_specs(executable, output):
                 step("down")
             step("confirm", mode="DevGym", area="dev_gym")
             current_overlay = 0
-            for overlay, sequence, shot, _ in CHAPTER_SPECS:
+            for overlay, sequence, shot, interactive in CHAPTER_SPECS:
                 page = _open_chapters(step)
                 while current_overlay < overlay:
                     page = step("down", mode="Chapters")
@@ -101,11 +104,20 @@ def run_chapter_specs(executable, output):
                     page = step("right", mode="Chapters")
                 state = step("confirm", chapter=overlay)
                 assert state["mode"] in ("Field", "Dialogue", "Choice", "Battle"), state
-                landed, _, _ = _drain_chapter_scene(step, shot=shot)
-                assert landed["mode"] == "Field" and landed["scene"] == "0", landed
+                landed, _, _ = _drain_chapter_scene(step, shot=shot, allow_cancel=not interactive)
+                assert landed["mode"] == "Field", landed
+                if interactive:
+                    assert landed["scene"] == "0", landed
                 assert int(landed["chapter"]) in (overlay, overlay + 1), landed
                 saved_targets.append((int(landed["chapter"]), landed["area"]))
                 step("save", area=landed["area"])
+
+            # Verify SCENA17 (Epilogue/Credits/Clear Save) through SCENA19 are loaded in the 20-chapter browser.
+            _open_chapters(step)
+            step("down", mode="Chapters", overlay=17, transitions=32, messages=1)
+            step("down", mode="Chapters", overlay=18)
+            step("down", mode="Chapters", overlay=19)
+            step("cancel")
 
         # Fresh-process reload of the final saved chapter diary.
         final_chapter, final_area = saved_targets[-1]
@@ -116,7 +128,6 @@ def run_chapter_specs(executable, output):
                 mode="Field",
                 area=final_area,
                 chapter=final_chapter,
-                scene=0,
                 banner="Diary_restored",
                 shot="campaign-reload",
             )

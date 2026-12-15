@@ -68,6 +68,7 @@ bool check_tower_contest_rhapala_triggers();
 bool check_angel_adult_factory_triggers();
 bool check_sea_voyage_ship_triggers();
 bool check_dragnier_desert_myria_triggers();
+bool check_epilogue_state();
 bool check_height_and_ladders();
 bool check_battle_formulas();
 int run_dragon_compat_test();
@@ -90,6 +91,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "sea_voyage_ship") return check_sea_voyage_ship_triggers() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "dragnier_desert_myria")
         return check_dragnier_desert_myria_triggers() ? 0 : 1;
+    if (argc == 2 && std::string_view{argv[1]} == "epilogue_state") return check_epilogue_state() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "height") return check_height_and_ladders() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "battle") return check_battle_formulas() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "dragon") return run_dragon_compat_test();

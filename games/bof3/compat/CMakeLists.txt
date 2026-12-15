@@ -90,6 +90,26 @@ if(BOF3_COMPAT_DECOMP_DIR)
     read_match(desert_arrive overlays/scenario/scena14/00/scenario_triggers.c "s8 Scene_Scenario14TestArriveTrigger")
     read_match(myria_step overlays/scenario/scena15/00/scenario_triggers.c "s8 Scene_Scenario15TestStepTrigger")
     read_match(myria_arrive overlays/scenario/scena15/00/scenario_triggers.c "s8 Scene_Scenario15TestArriveTrigger")
+    read_match(game_is_scenario_at_most engine/state/progress/game_is_scenario_at_most.c "u8 Game_IsScenarioAtMost")
+    read_match(game_is_script_var0 engine/state/progress/game_script_vars.c "u8 Game_IsScriptVar0Equal")
+    read_match(game_is_script_var1 engine/state/progress/game_script_vars.c "u8 Game_IsScriptVar1Equal")
+    read_match(game_is_script_var2 engine/state/progress/game_script_vars.c "u8 Game_IsScriptVar2Equal")
+    read_match(game_is_script_var3 engine/state/progress/game_script_vars.c "u8 Game_IsScriptVar3Equal")
+    read_match(game_script_var_set engine/state/progress/game_script_vars.c "s32 Game_ScriptVarSet")
+    read_match(game_script_var_is_equal engine/state/progress/game_script_vars.c "s32 Game_ScriptVarIsEqual")
+    read_match(game_script_var_inc engine/state/progress/game_script_vars.c "s32 Game_ScriptVarInc")
+    read_match(game_test_never engine/state/progress/game_script_vars.c "s32 Game_TestNever")
+    read_match(scene_request_chapter_advance engine/state/scene/scene_request_chapter_advance.c "void Scene_RequestChapterAdvance")
+    read_match(scene_test_return_point engine/state/scene/scene_return_point.c "bool Scene_TestReturnPoint")
+    read_match(scene_step_toggle_lock engine/state/scene/scene_toggle_lock.c "void Scene_StepToggleLock")
+    read_match(scena16_step overlays/scenario/scena16/00/scene_setup.c "static s8 Scene_TestStepNone")
+    read_match(scena16_arrive overlays/scenario/scena16/00/scene_setup.c "static s8 Scene_TestArriveNone")
+    read_match(scena17_step overlays/scenario/scena17/00/scena17_00.c "s8 Scene_Scenario17TestStepTrigger")
+    read_match(scena17_arrive overlays/scenario/scena17/00/scena17_00.c "s8 Scene_Scenario17TestArriveTrigger")
+    read_match(scena18_step overlays/scenario/scena18/00/scena18_00.c "s8 Scene_Scenario18TestStepTrigger")
+    read_match(scena18_arrive overlays/scenario/scena18/00/scena18_00.c "s8 Scene_Scenario18TestArriveTrigger")
+    read_match(scena19_step overlays/scenario/scena19/00/scena19_00.c "s8 Scene_Scenario19TestStepTrigger")
+    read_match(scena19_arrive overlays/scenario/scena19/00/scena19_00.c "s8 Scene_Scenario19TestArriveTrigger")
     configure_file(mine.c.in mine.c @ONLY)
     configure_file(woods.c.in woods.c @ONLY)
     configure_file(manor_wyndia.c.in manor_wyndia.c @ONLY)
@@ -97,6 +117,7 @@ if(BOF3_COMPAT_DECOMP_DIR)
     configure_file(angel_adult_factory.c.in angel_adult_factory.c @ONLY)
     configure_file(sea_voyage_ship.c.in sea_voyage_ship.c @ONLY)
     configure_file(dragnier_desert_myria.c.in dragnier_desert_myria.c @ONLY)
+    configure_file(epilogue_state.c.in epilogue_state.c @ONLY)
     add_library(
         bof3_native_mine STATIC
         "${CMAKE_CURRENT_BINARY_DIR}/mine.c"
@@ -106,6 +127,7 @@ if(BOF3_COMPAT_DECOMP_DIR)
         "${CMAKE_CURRENT_BINARY_DIR}/angel_adult_factory.c"
         "${CMAKE_CURRENT_BINARY_DIR}/sea_voyage_ship.c"
         "${CMAKE_CURRENT_BINARY_DIR}/dragnier_desert_myria.c"
+        "${CMAKE_CURRENT_BINARY_DIR}/epilogue_state.c"
     )
     target_compile_features(bof3_native_mine PRIVATE c_std_11)
     set_target_properties(bof3_native_mine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
@@ -115,13 +137,15 @@ if(BOF3_COMPAT_DECOMP_DIR)
         BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1 BOF3_NATIVE_MANOR_WYNDIA=1
         BOF3_NATIVE_TOWER_CONTEST_RHAPALA=1 BOF3_NATIVE_ANGEL_ADULT_FACTORY=1
         BOF3_NATIVE_SEA_VOYAGE_SHIP=1 BOF3_NATIVE_DRAGNIER_DESERT_MYRIA=1
+        BOF3_NATIVE_EPILOGUE_STATE=1
     )
 endif()
 
 if(BUILD_TESTING)
     add_executable(bof3_compat_test mine_test.cpp shop_test.cpp woods_test.cpp manor_wyndia_test.cpp
                                     tower_contest_rhapala_test.cpp angel_adult_factory_test.cpp
-                                    sea_voyage_ship_test.cpp dragnier_desert_myria_test.cpp height_test.cpp
+                                    sea_voyage_ship_test.cpp dragnier_desert_myria_test.cpp
+                                    epilogue_state_test.cpp height_test.cpp
                                     battle_test.cpp dragon_test.cpp progression_test.cpp emi_test.cpp input_test.cpp
                                     render_test.cpp activities_test.cpp)
     if(BOF3_COMPAT_DECOMP_DIR)
@@ -217,6 +241,7 @@ if(BUILD_TESTING)
     add_test(NAME bof3_compat_angel_adult_factory COMMAND bof3_compat_test angel_adult_factory)
     add_test(NAME bof3_compat_sea_voyage_ship COMMAND bof3_compat_test sea_voyage_ship)
     add_test(NAME bof3_compat_dragnier_desert_myria COMMAND bof3_compat_test dragnier_desert_myria)
+    add_test(NAME bof3_compat_epilogue_state COMMAND bof3_compat_test epilogue_state)
     add_test(NAME bof3_compat_height COMMAND bof3_compat_test height)
     add_test(NAME bof3_compat_battle COMMAND bof3_compat_test battle)
     add_test(NAME bof3_compat_dragon COMMAND bof3_compat_test dragon)

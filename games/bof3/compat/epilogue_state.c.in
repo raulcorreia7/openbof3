@@ -1,0 +1,230 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef int8_t s8;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef uint32_t u32;
+typedef int32_t s32;
+
+#define MATCH static
+#define AREA_ID_ADULT_CAMP 187
+#define FACING_DOWN_RIGHT 2
+#define BYTE_MASK 0xFF
+#define SCRIPT_VAR_MASK 0x0C
+#define SCRIPT_VAR_SHIFT 2
+#define SCENARIO_STATE_CHAPTER_ADVANCE (1 << 7)
+#define LOHU(v) ((u16)(v))
+#define LOBU(v) ((u8)(v))
+#define SYS_TestFlag(flags, bit) (((flags)[(bit) >> 3] & (1u << ((bit) & 7))) != 0)
+#define SYS_SetFlag(flags, bit) ((flags)[(bit) >> 3] |= (u8)(1u << ((bit) & 7)))
+#define SYS_ClearFlag(flags, bit) ((flags)[(bit) >> 3] &= (u8)~(1u << ((bit) & 7)))
+
+typedef struct {
+    u8 timer;
+} Actor;
+
+static union {
+    u8 ubyte;
+} g_SceneRecord;
+
+static u8 g_ScriptVars[4];
+
+static struct {
+    u8 flags_01;
+} g_ScenarioState;
+
+static u16 g_GameAreaId;
+static u8 g_GameRequestFlags;
+static u8 g_GameCellType;
+static u8 g_stub_cell_code;
+
+static struct {
+    u8 scene_event_flags[32];
+    struct {
+        u8 pending;
+        u8 area_id;
+        s32 x;
+        s32 y;
+    } return_point;
+} g_SaveData;
+
+static unsigned g_req_area;
+static s32 g_req_x;
+static s32 g_req_y;
+static Actor g_self_actor;
+static int g_actor_cleared;
+#define SELF(T) (&g_self_actor)
+
+static u8 Area_CellGetCode(s32 x, s32 y) {
+    (void)x;
+    (void)y;
+    return g_stub_cell_code;
+}
+
+static void Game_RequestAreaChange(u8 area_id, s32 x, s32 y, u8 flags) {
+    (void)flags;
+    g_req_area = area_id;
+    g_req_x = x;
+    g_req_y = y;
+}
+
+static void Actor_Clear(void) { g_actor_cleared = 1; }
+
+@game_is_scenario_at_most@
+@game_is_script_var0@
+@game_is_script_var1@
+@game_is_script_var2@
+@game_is_script_var3@
+@game_script_var_set@
+@game_script_var_is_equal@
+@game_script_var_inc@
+@game_test_never@
+@scene_request_chapter_advance@
+@scene_test_return_point@
+@scene_step_toggle_lock@
+
+#undef MATCH
+#define MATCH
+@scena16_step@
+@scena16_arrive@
+#undef MATCH
+#define MATCH static
+
+@scena17_step@
+@scena17_arrive@
+@scena18_step@
+@scena18_arrive@
+@scena19_step@
+@scena19_arrive@
+
+struct bof3_return_point_result {
+    int triggered;
+    unsigned area_id;
+    s32 x;
+    s32 y;
+    int pending_after;
+    int event119_after;
+};
+
+struct bof3_toggle_lock_result {
+    u8 timer_after;
+    int cleared_actor;
+    int flag28_after;
+};
+
+__attribute__((visibility("default"))) int bof3_compat_is_scenario_at_most(u8 current_scenario, u8 limit) {
+    g_SceneRecord.ubyte = current_scenario;
+    u8 buf = limit;
+    u8* cur = &buf;
+    return Game_IsScenarioAtMost(&cur);
+}
+
+__attribute__((visibility("default"))) int bof3_compat_script_var_eq_slot(unsigned slot, u8 current_value,
+                                                                          u8 expected) {
+    memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
+    g_ScriptVars[slot & 3u] = current_value;
+    u8 buf = expected;
+    u8* cur = &buf;
+    switch (slot & 3u) {
+        case 0: return Game_IsScriptVar0Equal(&cur);
+        case 1: return Game_IsScriptVar1Equal(&cur);
+        case 2: return Game_IsScriptVar2Equal(&cur);
+        default: return Game_IsScriptVar3Equal(&cur);
+    }
+}
+
+__attribute__((visibility("default"))) u8 bof3_compat_script_var_set(u8 selector, u8 value, unsigned* out_slot) {
+    memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
+    u8 op[2] = {selector, value};
+    (void)Game_ScriptVarSet(op);
+    unsigned idx = (selector & SCRIPT_VAR_MASK) >> SCRIPT_VAR_SHIFT;
+    if (out_slot) *out_slot = idx;
+    return g_ScriptVars[idx];
+}
+
+__attribute__((visibility("default"))) int bof3_compat_script_var_is_equal(u8 selector, u8 current_value,
+                                                                           u8 expected) {
+    memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
+    unsigned idx = (selector & SCRIPT_VAR_MASK) >> SCRIPT_VAR_SHIFT;
+    g_ScriptVars[idx] = current_value;
+    u8 op[2] = {selector, expected};
+    return Game_ScriptVarIsEqual(op);
+}
+
+__attribute__((visibility("default"))) u8 bof3_compat_script_var_inc(u8 selector, u8 current_value,
+                                                                     unsigned* out_slot) {
+    memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
+    unsigned idx = (selector & SCRIPT_VAR_MASK) >> SCRIPT_VAR_SHIFT;
+    g_ScriptVars[idx] = current_value;
+    u8 op[2] = {selector, 0};
+    (void)Game_ScriptVarInc(op);
+    if (out_slot) *out_slot = idx;
+    return g_ScriptVars[idx];
+}
+
+__attribute__((visibility("default"))) int bof3_compat_test_never(void) {
+    u8 op[2] = {0, 0};
+    return Game_TestNever(op);
+}
+
+__attribute__((visibility("default"))) u8 bof3_compat_request_chapter_advance(u8 flags_before) {
+    g_ScenarioState.flags_01 = flags_before;
+    Scene_RequestChapterAdvance();
+    return g_ScenarioState.flags_01;
+}
+
+__attribute__((visibility("default"))) struct bof3_return_point_result bof3_compat_test_return_point(
+    unsigned area_id, u8 request_flags, unsigned room, u8 cell_code, s32 candidate_x, s32 candidate_y, int event119,
+    unsigned ret_area, s32 ret_x, s32 ret_y, int pending_before) {
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    g_GameAreaId = (u16)area_id;
+    g_GameRequestFlags = request_flags;
+    g_GameCellType = (u8)room;
+    g_stub_cell_code = cell_code;
+    g_SaveData.return_point.pending = (u8)(pending_before ? 1 : 0);
+    g_SaveData.return_point.area_id = (u8)ret_area;
+    g_SaveData.return_point.x = ret_x;
+    g_SaveData.return_point.y = ret_y;
+    if (event119) SYS_SetFlag(g_SaveData.scene_event_flags, 119u);
+    g_req_area = 0;
+    g_req_x = 0;
+    g_req_y = 0;
+    bool hit = Scene_TestReturnPoint(candidate_x, candidate_y);
+    struct bof3_return_point_result out = {
+        hit ? 1 : 0,
+        g_req_area,
+        g_req_x,
+        g_req_y,
+        g_SaveData.return_point.pending != 0 ? 1 : 0,
+        SYS_TestFlag(g_SaveData.scene_event_flags, 119u) ? 1 : 0,
+    };
+    return out;
+}
+
+__attribute__((visibility("default"))) struct bof3_toggle_lock_result bof3_compat_step_toggle_lock(u8 timer,
+                                                                                                   int flag28_before) {
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    if (flag28_before) SYS_SetFlag(g_SaveData.scene_event_flags, 28u);
+    g_self_actor.timer = timer;
+    g_actor_cleared = 0;
+    Scene_StepToggleLock();
+    struct bof3_toggle_lock_result out = {
+        g_self_actor.timer,
+        g_actor_cleared,
+        SYS_TestFlag(g_SaveData.scene_event_flags, 28u) ? 1 : 0,
+    };
+    return out;
+}
+
+__attribute__((visibility("default"))) int bof3_compat_epilogue_trigger(unsigned chapter, int is_arrive, s32 x, s32 y) {
+    switch (chapter) {
+        case 16: return is_arrive ? Scene_TestArriveNone(x, y) : Scene_TestStepNone(x, y);
+        case 17: return is_arrive ? Scene_Scenario17TestArriveTrigger(x, y) : Scene_Scenario17TestStepTrigger(x, y);
+        case 18: return is_arrive ? Scene_Scenario18TestArriveTrigger(x, y) : Scene_Scenario18TestStepTrigger(x, y);
+        case 19: return is_arrive ? Scene_Scenario19TestArriveTrigger(x, y) : Scene_Scenario19TestStepTrigger(x, y);
+        default: return 0;
+    }
+}
