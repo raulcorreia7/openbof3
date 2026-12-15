@@ -40,11 +40,11 @@ thread_local bool g_count_steady_allocs = false;
 std::atomic<std::uint64_t> g_steady_allocs{0};
 } // namespace
 
-#if defined(__GNUC__) || defined(__clang__)
-#define SLICE_NOINLINE __attribute__((noinline))
-#else
-#define SLICE_NOINLINE
-#endif
+#  if defined(__GNUC__) || defined(__clang__)
+#    define SLICE_NOINLINE __attribute__((noinline))
+#  else
+#    define SLICE_NOINLINE
+#  endif
 
 SLICE_NOINLINE void* operator new(std::size_t size) {
     if (g_count_steady_allocs) {

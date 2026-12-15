@@ -23,15 +23,15 @@
 #include <vector>
 
 #if defined(__SANITIZE_ADDRESS__)
-#define ENGINE_CORE_HAS_ASAN 1
+#  define ENGINE_CORE_HAS_ASAN 1
 #elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define ENGINE_CORE_HAS_ASAN 1
-#endif
+#  if __has_feature(address_sanitizer)
+#    define ENGINE_CORE_HAS_ASAN 1
+#  endif
 #endif
 
 #if defined(ENGINE_CORE_HAS_ASAN)
-#include <sanitizer/asan_interface.h>
+#  include <sanitizer/asan_interface.h>
 #endif
 
 namespace engine::core {
