@@ -652,6 +652,59 @@ record_ports(
         "Scene_RunBeaconLight": "Lighthouse beacon activation (flag 0x2c) and Lighthouse Outside advance to SCENA07",
     },
 )
+record_ports(
+    "emi/scenario/scena07/00",
+    "compat/include/bof3/compat/angel_adult_factory.hpp",
+    "compat/angel_adult_factory_test.cpp",
+    {
+        "Scene_CheckAngelStep": "Urkan Tapa, Angel Tower, Garr Fight, Tidal Caves and Dolphin step guards, verified against native decomp",
+        "Scene_BeginGisshanFight": "Mt. Zublo Gisshan arrive trigger (AREA103), verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena07/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunGisshanBattle": "Mt. Zublo Gisshan scripted battle and flag 3 completion",
+        "Scene_RunAngelTower": "Angel Tower Garr duel (defeat-continues), companion removal and timeskip warp to SCENA08",
+    },
+)
+record_ports(
+    "emi/scenario/scena08/00",
+    "compat/include/bof3/compat/angel_adult_factory.hpp",
+    "compat/angel_adult_factory_test.cpp",
+    {
+        "Scene_CheckAdultStep": "Dauna Mine Adult and Mt. Levett step guards, verified against native decomp",
+        "Scene_CheckAdultArrive": "Dauna Mine, Cedar Woods House, Manor, Ogre Road and Mikba Checkpoint arrive guards, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena08/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunAdultAwakening": "Dauna Mine adult Ryu awakening scene",
+        "Scene_RunMikbaFight": "Mikba Checkpoint boss fight, adult Ryu/Nina/Rei party load and advance to SCENA09",
+    },
+)
+record_ports(
+    "emi/scenario/scena09/00",
+    "compat/include/bof3/compat/angel_adult_factory.hpp",
+    "compat/angel_adult_factory_test.cpp",
+    {
+        "Scene_Scenario9TestStepTrigger": "Wyndia, Rhapala, Plant, Durandal, Hidden Factory and Angel Tower door step guards, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena09/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunFactoryBoss": "Hidden Factory Shroom boss encounter and flag 0x1e completion",
+        "Scene_RunAngelTower": "Angel Tower Garr door opening (flag 0x20) and re-entry advance to SCENA10",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

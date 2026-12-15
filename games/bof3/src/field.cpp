@@ -1,5 +1,6 @@
 #include "field.hpp"
 
+#include <bof3/compat/angel_adult_factory.hpp>
 #include <bof3/compat/cell.hpp>
 #include <bof3/compat/height.hpp>
 #include <bof3/compat/manor_wyndia.hpp>
@@ -390,6 +391,10 @@ bool midgame_trigger_active(const compat::MidgameTrigger& trigger) {
     return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.event_flag != 0;
 }
 
+bool timeskip_trigger_active(const compat::TimeskipTrigger& trigger) {
+    return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.message_id != 0xffffu;
+}
+
 // Retail steps on a half-cell lattice, so exact half-integer guards (such as
 // X == 105.5 in AREA010) must be sampled wherever a continuous step crosses them.
 template <typename Eval>
@@ -423,8 +428,10 @@ auto probe_half_lattice_segment(Vec2 from, Vec2 to, Eval&& eval) -> Opt<std::pai
             if (woods_trigger_active(trigger)) return std::pair{trigger, sample.point};
         } else if constexpr (std::is_same_v<decltype(trigger), const compat::ManorTrigger>) {
             if (manor_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else {
+        } else if constexpr (std::is_same_v<decltype(trigger), const compat::MidgameTrigger>) {
             if (midgame_trigger_active(trigger)) return std::pair{trigger, sample.point};
+        } else {
+            if (timeskip_trigger_active(trigger)) return std::pair{trigger, sample.point};
         }
     }
     return {};
@@ -454,6 +461,23 @@ Opt<std::pair<compat::MidgameTrigger, Vec2>> probe_midgame_segment(u32 chapter, 
         if (chapter == 4u) return compat::tower_step(area, 1u, pt.x, pt.y, flags);
         if (chapter == 5u) return compat::contest_step(area, pt.x, pt.y, flags);
         return compat::rhapala_step(area, pt.x, pt.y, flags);
+    });
+}
+
+Opt<std::pair<compat::TimeskipTrigger, Vec2>> probe_timeskip_segment(u32 chapter, u32 area, u32 room, u32 leader,
+                                                                     Vec2 from, Vec2 to, u64 flags) {
+    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
+        if (chapter == 7u) {
+            auto hit = compat::angel_step(area, 1u, true, pt.x, pt.y, flags);
+            if (!timeskip_trigger_active(hit)) hit = compat::gisshan_arrive(area, pt.x, pt.y, flags);
+            return hit;
+        }
+        if (chapter == 8u) {
+            auto hit = compat::adult_step(area, pt.x, pt.y, flags);
+            if (!timeskip_trigger_active(hit)) hit = compat::adult_arrive(area, 1u, room, pt.x, pt.y, flags);
+            return hit;
+        }
+        return compat::factory_step(area, room, 1u, leader, pt.x, pt.y, flags);
     });
 }
 
@@ -506,10 +530,14 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
     const bool wyndia = area_num && story.scenario == 3 && story.chapter == 3 && story.scene == 0;
     const bool midgame = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
                          (*story.scenario >= 4u && *story.scenario <= 6u);
+    const bool timeskip = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
+                          (*story.scenario >= 7u && *story.scenario <= 9u);
     const u64 woods_flags = woods ? scene_flag_mask(story, 1) : 0;
     const u64 manor_flags = manor ? scene_flag_mask(story, 2) : 0;
     const u64 wyndia_flags = wyndia ? scene_flag_mask(story, 3) : 0;
     const u64 midgame_flags = midgame ? scene_flag_mask(story, *story.scenario) : 0;
+    const u64 timeskip_flags = timeskip ? scene_flag_mask(story, *story.scenario) : 0;
+    const u32 leader = story.leader.value_or(0u);
     const u32 party_size = static_cast<u32>(roster.active.size());
     f32 distance = 0;
     for (u32 i = 0; i < steps; ++i) {
@@ -567,6 +595,13 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
         }
         if (midgame) {
             if (const auto hit = probe_midgame_segment(*story.scenario, *area_num, from, next, midgame_flags)) {
+                field.trigger_pos = hit->second;
+                if (hit->first.blocks_step) break;
+            }
+        }
+        if (timeskip) {
+            if (const auto hit =
+                    probe_timeskip_segment(*story.scenario, *area_num, room, leader, from, next, timeskip_flags)) {
                 field.trigger_pos = hit->second;
                 if (hit->first.blocks_step) break;
             }

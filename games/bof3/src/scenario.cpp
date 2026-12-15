@@ -1,5 +1,6 @@
 #include "scenario.hpp"
 
+#include <bof3/compat/angel_adult_factory.hpp>
 #include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
 #include <bof3/compat/tower_contest_rhapala.hpp>
@@ -289,6 +290,101 @@ bool ScenarioRuntime::enter_rhapala(const GameContent& content, i64 zenny, Field
     return false;
 }
 
+bool ScenarioRuntime::enter_angel(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                  Opt<Vec2> pos) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 7);
+        auto trigger = compat::angel_step(area_num, 1u, true, pos->x, pos->y, flags);
+        if (!trigger.scene && !trigger.blocks_step) trigger = compat::gisshan_arrive(area_num, pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 7, trigger.set_flag);
+        if (trigger.message_id != 0xffffu && area_num < content.areas.size()) {
+            start(content.areas[area_num], trigger.message_id, zenny);
+            return active();
+        }
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 7, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA07 Scene_ModeEnterArea (src/overlays/scenario/scena07/00/scene_frame.c).
+    if (area_num == 85 && !story.test(0x0208, 7, 0)) {
+        run(content, zenny, story, 85, 7, 6, 0);
+        return true;
+    }
+    if (area_num == 105) {
+        if (!story.test(0x0200, 7, 0)) {
+            run(content, zenny, story, 105, 7, 1, 0);
+            return true;
+        }
+        if (story.test(0x0201, 7, 0) && !story.test(0x0202, 7, 0)) {
+            run(content, zenny, story, 105, 7, 3, 0);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ScenarioRuntime::enter_adult(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos,
+                                  u32 room) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 8);
+        auto trigger = compat::adult_step(area_num, pos->x, pos->y, flags);
+        if (!trigger.scene && !trigger.blocks_step)
+            trigger = compat::adult_arrive(area_num, 1u, room, pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 8, trigger.set_flag);
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 8, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA08 Scene_ModeEnterArea (src/overlays/scenario/scena08/00/scene_frame.c).
+    if (area_num == 32 && !story.test(0x0200, 8, 0)) {
+        run(content, zenny, story, 32, 8, 1, 0);
+        return true;
+    }
+    if (area_num == 12 && story.test(0x020b, 8, 0) && !story.test(0x020c, 8, 0)) {
+        run(content, zenny, story, 12, 8, 8, 0);
+        return true;
+    }
+    if (area_num == 13 && story.test(0x020e, 8, 0) && !story.test(0x020f, 8, 0)) {
+        run(content, zenny, story, 13, 8, 9, 0);
+        return true;
+    }
+    if (area_num == 154 && story.test(0x0213, 8, 0) && !story.test(0x0214, 8, 0)) {
+        set_local_flag(story, 8, 0x14);
+        run(content, zenny, story, 154, 8, 10, 10);
+        return true;
+    }
+    return false;
+}
+
+bool ScenarioRuntime::enter_factory(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                    Opt<Vec2> pos, u32 room) {
+    if (pos) {
+        const auto flags = scene_flag_mask(story, 9);
+        const auto trigger = compat::factory_step(area_num, room, 1u, story.leader.value_or(0u), pos->x, pos->y, flags);
+        if (trigger.set_flag) set_local_flag(story, 9, trigger.set_flag);
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 9, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA09 Scene_ModeEnterArea (src/overlays/scenario/scena09/00/scene_frame.c).
+    if (area_num == 69 && !story.test(0x0200, 9, 0)) {
+        run(content, zenny, story, 69, 9, 1, 0);
+        return true;
+    }
+    if (area_num == 119 && room == 2 && story.test(0x023d, 9, 0) && !story.test(0x0216, 9, 0)) {
+        set_local_flag(story, 9, 0x16);
+        run(content, zenny, story, 119, 9, 8, 0x1e);
+        return true;
+    }
+    return false;
+}
+
 bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, FieldStory& story, StrView area,
                                     Opt<Vec2> pos, u32 room, u32 party_size) {
     if (active() || story.scene != 0 || !story.scenario || !story.chapter || story.scenario != story.chapter)
@@ -302,6 +398,9 @@ bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, Field
     if (*story.scenario == 4) return enter_tower(content, zenny, story, *area_num, pos);
     if (*story.scenario == 5) return enter_contest(content, zenny, story, *area_num, pos);
     if (*story.scenario == 6) return enter_rhapala(content, zenny, story, *area_num, pos);
+    if (*story.scenario == 7) return enter_angel(content, zenny, story, *area_num, pos);
+    if (*story.scenario == 8) return enter_adult(content, zenny, story, *area_num, pos, room);
+    if (*story.scenario == 9) return enter_factory(content, zenny, story, *area_num, pos, room);
     return false;
 }
 
@@ -690,6 +789,18 @@ void ScenarioRuntime::on_step_commit(u32 scene, u32 index) {
             party_changes_.push_back(std::to_underlying(StoryPartyOp::HealParty));
         return;
     }
+    if (story_->scenario == 7) {
+        if (scene == 6 && index == 11) party_changes_.push_back(std::to_underlying(StoryPartyOp::ResetToRyu));
+        return;
+    }
+    if (story_->scenario == 8) {
+        if (scene == 11 && index == 3) party_changes_.push_back(std::to_underlying(StoryPartyOp::PartyRyuNinaRei));
+        return;
+    }
+    if (story_->scenario == 9) {
+        if (scene == 1 && index == 1) party_changes_.push_back(std::to_underlying(StoryPartyOp::JoinGarr));
+        return;
+    }
 }
 
 void ScenarioRuntime::advance() {
@@ -825,23 +936,34 @@ bool ScenarioRuntime::defeat_continues() const noexcept {
     if (*story_->scenario == 3 && story_->scene == 3) return true;
     if (*story_->scenario == 5 && story_->scene == 18) return true;
     if (*story_->scenario == 6 && story_->scene == 8) return true;
+    if (*story_->scenario == 7 && story_->scene == 6) return true;
     return false;
 }
 
 void ScenarioRuntime::victory(FieldStory& story) {
-    // The mine battles return to their completion handlers after the wait state.
+    // Retail Battle_End increments g_ScenarioState.sub_step past empty battle-wait states.
     if (&story != story_) return;
     battle_defeated_ = false;
-    if (story.scenario == 0 && ((story.scene == 5 && story.step == 16) ||
-                                (story.scene == 6 && (story.step == 12 || story.step == 22 || story.step == 32)) ||
-                                (story.scene == 7 && story.step == 2)))
-        ++story.step;
+    if (chapter_ && story.scene < chapter_->scenes.size()) {
+        const auto& steps = chapter_->scenes[story.scene].steps;
+        if (story.step < steps.size() && !steps[story.step].dynamic && steps[story.step].exits.empty() &&
+            story.step + 1u < steps.size()) {
+            ++story.step;
+        }
+    }
     advance();
 }
 
 void ScenarioRuntime::defeat(FieldStory& story) {
     if (&story != story_) return;
     battle_defeated_ = true;
+    if (chapter_ && story.scene < chapter_->scenes.size()) {
+        const auto& steps = chapter_->scenes[story.scene].steps;
+        if (story.step < steps.size() && !steps[story.step].dynamic && steps[story.step].exits.empty() &&
+            story.step + 1u < steps.size()) {
+            ++story.step;
+        }
+    }
     advance();
 }
 

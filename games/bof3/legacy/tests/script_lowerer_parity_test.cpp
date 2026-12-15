@@ -345,7 +345,7 @@ TEST_CASE("script_lowerer_parity_test: test_retail_disc_script_bulk_lowering") {
     REQUIRE_MESSAGE(total_valid == total_lowered, "every lowered script must emit valid Luau syntax");
 }
 
-TEST_CASE("SCENA02 and SCENA03 campaign progression, party ops, genes, battles, and chapter advance") {
+TEST_CASE("SCENA02 through SCENA09 campaign progression, party ops, genes, battles, and chapter advance") {
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path) return;
     DiscCueReader disc;
@@ -549,6 +549,50 @@ TEST_CASE("SCENA02 and SCENA03 campaign progression, party ops, genes, battles, 
     CHECK(sc.commit_pending_chapter_advance(content, story));
     CHECK(story.chapter == 7u);
     CHECK(story.scenario == 7u);
+
+    // SCENA07: Mt. Zublo Gisshan, Angel Tower Garr duel (defeat continues) -> timeskip to SCENA08!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area103", Vec2{74.f, 32.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x0203, 7, 0));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area085"));
+    t = drain(sc, story);
+    CHECK(story.test(0x0208, 7, 0));
+    sc.run(content, 100, story, 85, 7, 6, 10);
+    t = drain(sc, story, /*lose_battle=*/true);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(std::ranges::contains(t.party_ops, std::to_underlying(bof3::StoryPartyOp::ResetToRyu)));
+    CHECK(story.test(bof3::FieldStory::local_flag(7, 9), 7, 0));
+    CHECK(std::ranges::contains(t.warps, 32u));
+    CHECK(story.chapter == 8u);
+    CHECK(story.scenario == 8u);
+
+    // SCENA08: Adult awakening, Mikba checkpoint fight (PartyRyuNinaRei) -> SCENA09!
+    story.conditions.push_back(bof3::FieldStory::local_flag(8, 0x14));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area043", Vec2{33.f, 16.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(std::ranges::contains(t.party_ops, std::to_underlying(bof3::StoryPartyOp::PartyRyuNinaRei)));
+    CHECK(story.test(bof3::FieldStory::local_flag(8, 0x15), 8, 0));
+    CHECK(t.advanced);
+    CHECK(story.chapter == 9u);
+    CHECK(story.scenario == 9u);
+
+    // SCENA09: Hidden Factory Shroom boss, Angel Tower Garr door (step 0 -> flag 0x20; step 30 -> SCENA10)!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area119", Vec2{10.f, 2.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    CHECK(story.test(0x021e, 9, 0));
+    story.leader = 2u; // CHAR_ID_GARR
+    REQUIRE(sc.enter_chapter(content, 100, story, "area082", Vec2{35.f, 61.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK(story.test(0x0220, 9, 0));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area082", Vec2{35.f, 65.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK(story.test(bof3::FieldStory::local_flag(9, 0x21), 9, 0));
+    CHECK(t.advanced);
+    CHECK(story.chapter == 10u);
+    CHECK(story.scenario == 10u);
 }
 
 } // namespace

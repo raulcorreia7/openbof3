@@ -65,6 +65,7 @@ bool check_shop_prices();
 bool check_woods_triggers();
 bool check_manor_wyndia_triggers();
 bool check_tower_contest_rhapala_triggers();
+bool check_angel_adult_factory_triggers();
 bool check_height_and_ladders();
 bool check_battle_formulas();
 int run_dragon_compat_test();
@@ -82,6 +83,8 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "manor_wyndia") return check_manor_wyndia_triggers() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "tower_contest_rhapala")
         return check_tower_contest_rhapala_triggers() ? 0 : 1;
+    if (argc == 2 && std::string_view{argv[1]} == "angel_adult_factory")
+        return check_angel_adult_factory_triggers() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "height") return check_height_and_ladders() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "battle") return check_battle_formulas() ? 0 : 1;
     if (argc == 2 && std::string_view{argv[1]} == "dragon") return run_dragon_compat_test();

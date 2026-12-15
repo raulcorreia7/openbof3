@@ -75,6 +75,9 @@ private:
     bool enter_tower(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
     bool enter_contest(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
     bool enter_rhapala(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
+    bool enter_angel(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos);
+    bool enter_adult(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
+    bool enter_factory(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num, Opt<Vec2> pos, u32 room);
     void prime_warp(const GameContent& content, i64 zenny, FieldStory& story, u32 overlay, u32 area, u32 scene,
                     u32 step, ScenarioWarp warp);
     void rock_cage(u32 keys, f32 dt);

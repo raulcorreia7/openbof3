@@ -70,31 +70,40 @@ if(BOF3_COMPAT_DECOMP_DIR)
     read_match(rhapala_generator overlays/scenario/scena06/00/scenario_triggers.c "s32 Scene_TriggerGenerator")
     read_match(rhapala_beacon overlays/scenario/scena06/00/scenario_triggers.c "s32 Scene_TriggerBeacon")
     read_match(rhapala_cell overlays/scenario/scena06/00/scenario_triggers.c "s8 Scene_CheckRhapalaCell")
+    read_match(party_has_garr overlays/scenario/scena07/00/scenario_triggers.c "static bool Scene_PartyHasGarr")
+    read_match(angel_step overlays/scenario/scena07/00/scenario_triggers.c "s8 Scene_CheckAngelStep")
+    read_match(gisshan_arrive overlays/scenario/scena07/00/scenario_triggers.c "s8 Scene_BeginGisshanFight")
+    read_match(adult_step overlays/scenario/scena08/00/scenario_triggers.c "s8 Scene_CheckAdultStep")
+    read_match(adult_arrive overlays/scenario/scena08/00/scenario_triggers.c "s8 Scene_CheckAdultArrive")
+    read_match(factory_step overlays/scenario/scena09/00/scenario_triggers.c "s8 Scene_Scenario9TestStepTrigger")
     configure_file(mine.c.in mine.c @ONLY)
     configure_file(woods.c.in woods.c @ONLY)
     configure_file(manor_wyndia.c.in manor_wyndia.c @ONLY)
     configure_file(tower_contest_rhapala.c.in tower_contest_rhapala.c @ONLY)
+    configure_file(angel_adult_factory.c.in angel_adult_factory.c @ONLY)
     add_library(
         bof3_native_mine STATIC
         "${CMAKE_CURRENT_BINARY_DIR}/mine.c"
         "${CMAKE_CURRENT_BINARY_DIR}/woods.c"
         "${CMAKE_CURRENT_BINARY_DIR}/manor_wyndia.c"
         "${CMAKE_CURRENT_BINARY_DIR}/tower_contest_rhapala.c"
+        "${CMAKE_CURRENT_BINARY_DIR}/angel_adult_factory.c"
     )
     target_compile_features(bof3_native_mine PRIVATE c_std_11)
     set_target_properties(bof3_native_mine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     target_link_libraries(bof3_compat INTERFACE bof3_native_mine)
     target_compile_definitions(
         bof3_compat INTERFACE
-        BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1 BOF3_NATIVE_MANOR_WYNDIA=1 BOF3_NATIVE_TOWER_CONTEST_RHAPALA=1
+        BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1 BOF3_NATIVE_MANOR_WYNDIA=1
+        BOF3_NATIVE_TOWER_CONTEST_RHAPALA=1 BOF3_NATIVE_ANGEL_ADULT_FACTORY=1
     )
 endif()
 
 if(BUILD_TESTING)
     add_executable(bof3_compat_test mine_test.cpp shop_test.cpp woods_test.cpp manor_wyndia_test.cpp
-                                    tower_contest_rhapala_test.cpp height_test.cpp battle_test.cpp dragon_test.cpp
-                                    progression_test.cpp emi_test.cpp input_test.cpp render_test.cpp
-                                    activities_test.cpp)
+                                    tower_contest_rhapala_test.cpp angel_adult_factory_test.cpp height_test.cpp
+                                    battle_test.cpp dragon_test.cpp progression_test.cpp emi_test.cpp input_test.cpp
+                                    render_test.cpp activities_test.cpp)
     if(BOF3_COMPAT_DECOMP_DIR)
         read_match(cell_blocked engine/area/collision/area_cell_blocked.c "u8 Area_CellIsBlocked")
         execute_process(
@@ -185,6 +194,7 @@ if(BUILD_TESTING)
     add_test(NAME bof3_compat_woods COMMAND bof3_compat_test woods)
     add_test(NAME bof3_compat_manor_wyndia COMMAND bof3_compat_test manor_wyndia)
     add_test(NAME bof3_compat_tower_contest_rhapala COMMAND bof3_compat_test tower_contest_rhapala)
+    add_test(NAME bof3_compat_angel_adult_factory COMMAND bof3_compat_test angel_adult_factory)
     add_test(NAME bof3_compat_height COMMAND bof3_compat_test height)
     add_test(NAME bof3_compat_battle COMMAND bof3_compat_test battle)
     add_test(NAME bof3_compat_dragon COMMAND bof3_compat_test dragon)

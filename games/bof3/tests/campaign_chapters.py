@@ -14,6 +14,9 @@ CHAPTER_SPECS = [
     (4, 0, "scena04-tower", True),
     (5, 0, "scena05-contest", True),
     (6, 0, "scena06-rhapala", True),
+    (7, 0, "scena07-angel", True),
+    (8, 0, "scena08-adult", True),
+    (9, 0, "scena09-factory", True),
 ]
 
 
