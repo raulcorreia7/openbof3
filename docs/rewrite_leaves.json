@@ -3,7 +3,7 @@
   "families": 50,
   "total_leaves": 974,
   "unit_done_leaves": 974,
-  "interactive_done_leaves": 0,
+  "interactive_done_leaves": 228,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -23,7 +23,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-01.003",
@@ -33,7 +33,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-01.004",
@@ -53,7 +53,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-01.006",
@@ -63,7 +63,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-01.007",
@@ -93,7 +93,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-01.010",
@@ -153,7 +153,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.002",
@@ -163,7 +163,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.003",
@@ -173,7 +173,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.004",
@@ -183,7 +183,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.005",
@@ -193,7 +193,7 @@
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.006",
@@ -203,7 +203,7 @@
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.007",
@@ -213,7 +213,7 @@
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.008",
@@ -223,7 +223,7 @@
       "note": "Title screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_boot_title_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.009",
@@ -263,7 +263,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_input_repeat_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-04.001",
@@ -283,7 +283,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_flags_progress_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-04.003",
@@ -293,7 +293,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_flags_progress_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-04.004",
@@ -313,7 +313,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_flags_progress_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-05.001",
@@ -323,7 +323,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_clock_fade_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-05.002",
@@ -383,7 +383,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_scene_dispatch_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-06.006",
@@ -523,7 +523,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-07.009",
@@ -583,7 +583,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-07.015",
@@ -603,7 +603,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-07.017",
@@ -643,7 +643,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-08.002",
@@ -663,7 +663,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-08.004",
@@ -733,7 +733,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-08.011",
@@ -743,7 +743,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-08.012",
@@ -773,7 +773,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-08.015",
@@ -783,7 +783,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "games_bof3_legacy_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.001",
@@ -863,7 +863,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.009",
@@ -903,7 +903,7 @@
       "note": "Bulk-enumerate every spell/skill prototype",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.013",
@@ -913,7 +913,7 @@
       "note": "Bulk-enumerate every Dragon Gene & fusion matrix entry",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.014",
@@ -923,7 +923,7 @@
       "note": "Bulk-enumerate every area encounter formation table",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.015",
@@ -933,7 +933,7 @@
       "note": "Bulk-enumerate every enemy record & stat block",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.016",
@@ -943,7 +943,7 @@
       "note": "Bulk-enumerate every weapon/armor/accessory prototype",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.017",
@@ -953,7 +953,7 @@
       "note": "Bulk-enumerate every fish species, rod, lure, and fishing spot",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.018",
@@ -963,7 +963,7 @@
       "note": "Bulk-enumerate every retail item record into PrototypeDb",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.019",
@@ -973,7 +973,7 @@
       "note": "Bulk-enumerate every Master growth & skill table",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-09.020",
@@ -983,7 +983,7 @@
       "note": "Bulk-enumerate every retail shop stock list",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_tables_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-10.001",
@@ -1023,7 +1023,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.004",
@@ -1033,7 +1033,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.005",
@@ -1043,7 +1043,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.006",
@@ -1093,7 +1093,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.011",
@@ -1103,7 +1103,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.012",
@@ -1203,7 +1203,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.022",
@@ -1233,7 +1233,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.025",
@@ -1243,7 +1243,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.026",
@@ -2013,7 +2013,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.103",
@@ -2213,7 +2213,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.123",
@@ -2853,7 +2853,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.187",
@@ -3003,7 +3003,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.202",
@@ -3043,7 +3043,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.206",
@@ -3083,7 +3083,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.210",
@@ -3273,7 +3273,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.229",
@@ -3293,7 +3293,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-11.231",
@@ -3303,7 +3303,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_areas_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.001",
@@ -3313,7 +3313,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.002",
@@ -3323,7 +3323,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.003",
@@ -3333,7 +3333,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.004",
@@ -3383,7 +3383,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.009",
@@ -3413,7 +3413,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.012",
@@ -3423,7 +3423,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.013",
@@ -3433,7 +3433,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-12.014",
@@ -3443,7 +3443,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_collision_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.001",
@@ -3453,7 +3453,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.002",
@@ -3463,7 +3463,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.003",
@@ -3473,7 +3473,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.004",
@@ -3483,7 +3483,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.005",
@@ -3513,7 +3513,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.008",
@@ -3533,7 +3533,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-13.010",
@@ -3573,7 +3573,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_field_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.001",
@@ -3603,7 +3603,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.004",
@@ -3643,7 +3643,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.008",
@@ -3673,7 +3673,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-14.011",
@@ -3683,7 +3683,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_field_actions_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.001",
@@ -3743,7 +3743,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.007",
@@ -3753,7 +3753,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.008",
@@ -3773,7 +3773,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_camera_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-15.010",
@@ -3793,7 +3793,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_encounter_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-16.002",
@@ -3823,7 +3823,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_spawn_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-17.002",
@@ -3833,7 +3833,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_spawn_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-17.003",
@@ -3843,7 +3843,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_spawn_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-17.004",
@@ -3853,7 +3853,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_spawn_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-17.005",
@@ -3873,7 +3873,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_spawn_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-17.007",
@@ -3893,7 +3893,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.002",
@@ -3933,7 +3933,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.006",
@@ -3943,7 +3943,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.007",
@@ -3953,7 +3953,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.008",
@@ -3983,7 +3983,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.011",
@@ -4023,7 +4023,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_motion_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-18.015",
@@ -4083,7 +4083,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.005",
@@ -4123,7 +4123,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.009",
@@ -4163,7 +4163,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.013",
@@ -4173,7 +4173,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.014",
@@ -4193,7 +4193,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_interaction_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-19.016",
@@ -4533,7 +4533,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.023",
@@ -4543,7 +4543,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.024",
@@ -4553,7 +4553,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-20.025",
@@ -4563,7 +4563,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_actor_script_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-21.001",
@@ -4623,7 +4623,7 @@
       "note": "Scenario chapter/effect overlay",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_scenario_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-21.007",
@@ -4633,7 +4633,7 @@
       "note": "Scenario chapter/effect overlay",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_scenario_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-21.008",
@@ -4783,7 +4783,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.002",
@@ -4793,7 +4793,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.003",
@@ -4803,7 +4803,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.004",
@@ -4813,7 +4813,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.005",
@@ -4833,7 +4833,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.007",
@@ -4843,7 +4843,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.008",
@@ -4853,7 +4853,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.009",
@@ -4863,7 +4863,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.010",
@@ -4873,7 +4873,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.011",
@@ -4893,7 +4893,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.013",
@@ -4903,7 +4903,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.014",
@@ -4913,7 +4913,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.015",
@@ -4933,7 +4933,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.017",
@@ -4953,7 +4953,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.019",
@@ -4963,7 +4963,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-22.020",
@@ -4983,7 +4983,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.001",
@@ -5003,7 +5003,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.003",
@@ -5013,7 +5013,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.004",
@@ -5023,7 +5023,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.005",
@@ -5033,7 +5033,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.006",
@@ -5043,7 +5043,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.007",
@@ -5053,7 +5053,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.008",
@@ -5063,7 +5063,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.009",
@@ -5073,7 +5073,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.010",
@@ -5083,7 +5083,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.011",
@@ -5143,7 +5143,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.017",
@@ -5153,7 +5153,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-23.018",
@@ -5193,7 +5193,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dialogue_choice_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.001",
@@ -5203,7 +5203,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.002",
@@ -5213,7 +5213,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.003",
@@ -5233,7 +5233,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.005",
@@ -5253,7 +5253,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.007",
@@ -5263,7 +5263,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.008",
@@ -5273,7 +5273,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.009",
@@ -5283,7 +5283,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_localisation_13lang_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-24.010",
@@ -5343,7 +5343,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.005",
@@ -5383,7 +5383,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.009",
@@ -5433,7 +5433,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.002",
@@ -5453,7 +5453,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.004",
@@ -5473,7 +5473,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.006",
@@ -5483,7 +5483,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.007",
@@ -5493,7 +5493,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.008",
@@ -5543,7 +5543,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.004",
@@ -5563,7 +5563,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.006",
@@ -5573,7 +5573,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.007",
@@ -5583,7 +5583,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.008",
@@ -5593,7 +5593,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.009",
@@ -5603,7 +5603,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.010",
@@ -5613,7 +5613,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.011",
@@ -5653,7 +5653,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.015",
@@ -5663,7 +5663,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.016",
@@ -5693,7 +5693,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_abilities_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-28.002",
@@ -5703,7 +5703,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_abilities_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-28.003",
@@ -5713,7 +5713,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_abilities_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-28.004",
@@ -5733,7 +5733,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_abilities_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-28.006",
@@ -5743,7 +5743,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_abilities_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-28.007",
@@ -5763,7 +5763,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_masters_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-29.002",
@@ -5773,7 +5773,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_masters_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-29.003",
@@ -5783,7 +5783,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_masters_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-29.004",
@@ -5793,7 +5793,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_masters_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-30.001",
@@ -5833,7 +5833,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dragon_genes_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-31.002",
@@ -5843,7 +5843,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_dragon_genes_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.001",
@@ -5853,7 +5853,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.002",
@@ -5863,7 +5863,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.003",
@@ -5903,7 +5903,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.007",
@@ -5983,7 +5983,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.015",
@@ -5993,7 +5993,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.016",
@@ -6013,7 +6013,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.018",
@@ -6023,7 +6023,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.019",
@@ -6093,7 +6093,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.026",
@@ -6103,7 +6103,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.027",
@@ -6113,7 +6113,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.028",
@@ -6133,7 +6133,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.030",
@@ -6143,7 +6143,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.031",
@@ -6203,7 +6203,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.037",
@@ -6223,7 +6223,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.039",
@@ -6293,7 +6293,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.006",
@@ -6353,7 +6353,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.012",
@@ -6393,7 +6393,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.016",
@@ -6423,7 +6423,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_camp_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-34.002",
@@ -6433,7 +6433,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_camp_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-34.003",
@@ -6443,7 +6443,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_camp_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-35.001",
@@ -6513,7 +6513,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-35.008",
@@ -6553,7 +6553,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.002",
@@ -6563,7 +6563,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.003",
@@ -6583,7 +6583,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.005",
@@ -6593,7 +6593,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.006",
@@ -6603,7 +6603,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.007",
@@ -6613,7 +6613,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.008",
@@ -6643,7 +6643,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.011",
@@ -6653,7 +6653,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.012",
@@ -6663,7 +6663,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.013",
@@ -6673,7 +6673,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.014",
@@ -6693,7 +6693,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.016",
@@ -6703,7 +6703,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.017",
@@ -6713,7 +6713,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-37.001",
@@ -6723,7 +6723,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_turn_order_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-37.002",
@@ -6733,7 +6733,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_turn_order_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-37.003",
@@ -6743,7 +6743,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_turn_order_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-37.004",
@@ -6753,7 +6753,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_turn_order_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-37.005",
@@ -6773,7 +6773,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.002",
@@ -6783,7 +6783,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.003",
@@ -6793,7 +6793,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.004",
@@ -6803,7 +6803,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.005",
@@ -6813,7 +6813,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.006",
@@ -6823,7 +6823,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.007",
@@ -6843,7 +6843,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.009",
@@ -6853,7 +6853,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.010",
@@ -6873,7 +6873,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_damage_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-39.002",
@@ -6883,7 +6883,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_damage_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-39.003",
@@ -8823,7 +8823,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.004",
@@ -8853,7 +8853,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.007",
@@ -8873,7 +8873,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.009",
@@ -8883,7 +8883,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.010",
@@ -8903,7 +8903,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_worldmap_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-44.002",
@@ -8923,7 +8923,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_worldmap_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-44.004",
@@ -8933,7 +8933,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_worldmap_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.001",
@@ -8943,7 +8943,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.002",
@@ -8953,7 +8953,7 @@
       "note": "Area overlay (bulk-enumerating parity)",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.003",
@@ -9253,7 +9253,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.012",
@@ -9323,7 +9323,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.002",
@@ -9333,7 +9333,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.003",
@@ -9363,7 +9363,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.006",
@@ -9393,7 +9393,7 @@
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.009",
@@ -9633,7 +9633,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_audio_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-49.011",
@@ -9703,7 +9703,7 @@
       "note": "Logo/STR video playback unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_movie_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-50.006",
@@ -9713,7 +9713,7 @@
       "note": "Logo/STR video playback unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_movie_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-50.007",
@@ -9723,7 +9723,7 @@
       "note": "Logo/STR video playback unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_movie_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-50.008",
