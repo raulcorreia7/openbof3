@@ -2,6 +2,7 @@
 // Does NOT execute Vulkan/DX12/RTX hardware GPU work.
 #include <engine/core/arena.hpp>
 #include <engine/rhi/rhi.hpp>
+#include <foundation/base/hash.hpp>
 
 #include <unordered_map>
 
@@ -10,10 +11,7 @@ namespace engine::rhi {
 namespace {
 
 constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
-    for (u32 i = 0; i < 8u; ++i) {
-        h ^= static_cast<u8>((v >> (i * 8u)) & 0xFFu);
-        h *= 1099511628211ULL;
-    }
+    h = foundation::base::fnv1a64_mix_u64(h, v);
 }
 
 struct BufferRecord {
@@ -103,7 +101,7 @@ ResourceState Device::texture_state(TextureHandle h) const noexcept {
 }
 
 u64 Device::compute_pso_key(const PipelineDesc& desc, RhiBackendKind backend_kind) noexcept {
-    u64 h = 14695981039346656037ULL;
+    u64 h = foundation::base::fnv1a64_offset_basis;
     fnv_mix_u64(h, desc.shader_id.hash);
     fnv_mix_u64(h, desc.shader_hash);
     fnv_mix_u64(h, static_cast<u64>(backend_kind));
@@ -166,7 +164,7 @@ usize Device::bindless_slot_count() const noexcept {
 
 CommandListHandle Device::begin_command_list() {
     CommandListRecord rec{};
-    rec.stats.frame_hash = 14695981039346656037ULL;
+    rec.stats.frame_hash = foundation::base::fnv1a64_offset_basis;
     const auto raw = impl_->cmd_lists.create(rec);
     return CommandListHandle{raw.index, raw.generation};
 }

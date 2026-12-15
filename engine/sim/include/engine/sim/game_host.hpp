@@ -4,6 +4,7 @@
 
 #include <engine/core/arena.hpp>
 #include <engine/core/asset_store.hpp>
+#include <engine/core/dynlib.hpp>
 #include <engine/core/jobs.hpp>
 #include <engine/core/rng.hpp>
 #include <engine/core/strings.hpp>
@@ -44,6 +45,7 @@ public:
     [[nodiscard]] bool is_static() const noexcept { return is_static_; }
     [[nodiscard]] u64 reload_generation() const noexcept { return reload_generation_; }
     [[nodiscard]] const Str& shadow_path() const noexcept { return shadow_path_; }
+    [[nodiscard]] const Str& shadow_dir() const noexcept { return shadow_dir_; }
     [[nodiscard]] const EngineApi& engine_api() const noexcept { return api_; }
     [[nodiscard]] const GameApi* game_api() const noexcept { return game_api_; }
 
@@ -79,7 +81,8 @@ private:
     SimWorld& world_;
     EngineApi api_{};
 
-    void* dl_handle_ = nullptr;
+    core::DynLib dynlib_;
+    Str shadow_dir_;
     Str shadow_path_;
     u64 reload_generation_ = 0;
     const GameApi* game_api_ = nullptr;

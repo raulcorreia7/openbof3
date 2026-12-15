@@ -2,9 +2,7 @@
 
 #include <atomic>
 #include <cstring>
-#include <dlfcn.h>
 #include <filesystem>
-#include <link.h>
 #include <string>
 
 namespace engine::sim {
@@ -13,21 +11,18 @@ namespace {
 
 std::atomic<u64> g_shadow_counter{0};
 
-[[nodiscard]] Str make_shadow_copy(StrView original_so_path, u64 generation) {
+[[nodiscard]] Str make_shadow_copy_in_dir(StrView original_so_path, StrView private_dir, u64 generation) {
     std::error_code ec;
     const std::filesystem::path src{Str(original_so_path)};
-    if (!std::filesystem::exists(src, ec)) {
+    if (!std::filesystem::exists(src, ec) || private_dir.empty()) {
         return {};
     }
 
     const u64 unique_seq = g_shadow_counter.fetch_add(1, std::memory_order_relaxed) + 1u;
-    const std::filesystem::path tmp_dir = std::filesystem::temp_directory_path(ec);
-    if (ec) return {};
-
     const Str stem = src.stem().string();
     const Str ext = src.extension().string();
     const Str filename = stem + "_shadow_g" + std::to_string(generation) + "_" + std::to_string(unique_seq) + ext;
-    const std::filesystem::path dst = tmp_dir / filename;
+    const std::filesystem::path dst = std::filesystem::path(Str(private_dir)) / filename;
 
     std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) return {};
@@ -119,23 +114,7 @@ void GameHost::cb_track_connection(void* host_ptr, void* scoped_conn_ptr) {
 }
 
 bool GameHost::is_library_mapped(StrView path_substring) noexcept {
-    if (path_substring.empty()) return false;
-    struct Probe {
-        StrView needle;
-        bool found = false;
-    } probe{path_substring, false};
-
-    ::dl_iterate_phdr(
-        [](struct dl_phdr_info* info, size_t, void* data) -> int {
-            auto* p = static_cast<Probe*>(data);
-            if (info->dlpi_name != nullptr && StrView{info->dlpi_name}.contains(p->needle)) {
-                p->found = true;
-                return 1;
-            }
-            return 0;
-        },
-        &probe);
-    return probe.found;
+    return core::DynLib::is_module_mapped(path_substring);
 }
 
 void GameHost::cleanup_shadow_file() noexcept {
@@ -264,20 +243,26 @@ bool GameHost::load_dynamic(StrView so_path, cstr entry_symbol) {
     if (is_loaded()) unload();
     if (entry_symbol == nullptr) return false;
 
+    if (shadow_dir_.empty()) {
+        auto dir = core::create_private_temp_dir("engine_hotreload_");
+        if (!dir.has_value()) return false;
+        shadow_dir_ = std::move(*dir);
+    }
+
     const u64 next_gen = reload_generation_ + 1u;
-    const Str shadow = make_shadow_copy(so_path, next_gen);
+    const Str shadow = make_shadow_copy_in_dir(so_path, shadow_dir_, next_gen);
     if (shadow.empty()) return false;
 
-    void* handle = ::dlopen(shadow.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (handle == nullptr) {
+    core::DynLib lib;
+    if (!lib.open(shadow)) {
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
         return false;
     }
 
-    auto* get_api = reinterpret_cast<EngineGameGetApiFn>(::dlsym(handle, entry_symbol));
+    auto* get_api = reinterpret_cast<EngineGameGetApiFn>(lib.symbol(entry_symbol));
     if (get_api == nullptr) {
-        ::dlclose(handle);
+        lib.close();
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
         return false;
@@ -285,13 +270,13 @@ bool GameHost::load_dynamic(StrView so_path, cstr entry_symbol) {
 
     const GameApi* gapi = get_api();
     if (gapi == nullptr || gapi->abi_version != ENGINE_GAME_API_VERSION || gapi->struct_size < sizeof(GameApi)) {
-        ::dlclose(handle);
+        lib.close();
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
         return false;
     }
 
-    dl_handle_ = handle;
+    dynlib_ = std::move(lib);
     shadow_path_ = shadow;
     game_api_ = gapi;
     is_static_ = false;
@@ -311,32 +296,35 @@ bool GameHost::reload_dynamic(StrView new_so_path, cstr entry_symbol) {
     const Str old_shadow = shadow_path_;
     const std::vector<SchemaBuffer> buffers = quiesce_and_snapshot(true);
 
-    // 6. Close old shared object and verify complete unmapping via dl_iterate_phdr.
-    if (dl_handle_ != nullptr) {
-        ::dlclose(dl_handle_);
-        dl_handle_ = nullptr;
-    }
+    // 6. Close old shared object and verify complete unmapping via DynLib::is_module_mapped.
+    dynlib_.close();
     cleanup_shadow_file();
 
     if (is_library_mapped(old_shadow)) {
         return false;
     }
 
-    // Load new shadow copy.
+    if (shadow_dir_.empty()) {
+        auto dir = core::create_private_temp_dir("engine_hotreload_");
+        if (!dir.has_value()) return false;
+        shadow_dir_ = std::move(*dir);
+    }
+
+    // Load new shadow copy inside private 0700 directory.
     const u64 next_gen = reload_generation_ + 1u;
-    const Str shadow = make_shadow_copy(new_so_path, next_gen);
+    const Str shadow = make_shadow_copy_in_dir(new_so_path, shadow_dir_, next_gen);
     if (shadow.empty()) return false;
 
-    void* handle = ::dlopen(shadow.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (handle == nullptr) {
+    core::DynLib lib;
+    if (!lib.open(shadow)) {
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
         return false;
     }
 
-    auto* get_api = reinterpret_cast<EngineGameGetApiFn>(::dlsym(handle, entry_symbol));
+    auto* get_api = reinterpret_cast<EngineGameGetApiFn>(lib.symbol(entry_symbol));
     if (get_api == nullptr) {
-        ::dlclose(handle);
+        lib.close();
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
         return false;
@@ -344,13 +332,13 @@ bool GameHost::reload_dynamic(StrView new_so_path, cstr entry_symbol) {
 
     const GameApi* gapi = get_api();
     if (gapi == nullptr || gapi->abi_version != ENGINE_GAME_API_VERSION || gapi->struct_size < sizeof(GameApi)) {
-        ::dlclose(handle);
+        lib.close();
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
         return false;
     }
 
-    dl_handle_ = handle;
+    dynlib_ = std::move(lib);
     shadow_path_ = shadow;
     game_api_ = gapi;
     reload_generation_ = next_gen;
@@ -373,7 +361,7 @@ bool GameHost::load_static(EngineGameGetApiFn get_api_fn) {
         return false;
     }
 
-    dl_handle_ = nullptr;
+    dynlib_.close();
     shadow_path_.clear();
     game_api_ = gapi;
     is_static_ = true;
@@ -388,15 +376,17 @@ bool GameHost::load_static(EngineGameGetApiFn get_api_fn) {
 }
 
 void GameHost::unload() {
-    if (!is_loaded() && dl_handle_ == nullptr) return;
+    if (!is_loaded() && !dynlib_.is_loaded() && shadow_dir_.empty()) return;
 
     (void)quiesce_and_snapshot(false);
 
-    if (dl_handle_ != nullptr) {
-        ::dlclose(dl_handle_);
-        dl_handle_ = nullptr;
-    }
+    dynlib_.close();
     cleanup_shadow_file();
+    if (!shadow_dir_.empty()) {
+        std::error_code ec;
+        std::filesystem::remove_all(shadow_dir_, ec);
+        shadow_dir_.clear();
+    }
     is_static_ = false;
 }
 

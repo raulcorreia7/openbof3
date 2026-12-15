@@ -34,11 +34,12 @@ target_sources(engine_core PUBLIC
 		include/engine/core/format_adapters.hpp
 		include/engine/core/crash_report.hpp
 		include/engine/core/menu_edit.hpp
+		include/engine/core/dynlib.hpp
 )
 if(WIN32)
-	target_sources(engine_core PRIVATE src/arena_vm_win32.cpp)
+	target_sources(engine_core PRIVATE src/arena_vm_win32.cpp src/dynlib_win32.cpp)
 elseif(UNIX)
-	target_sources(engine_core PRIVATE src/arena_vm_posix.cpp)
+	target_sources(engine_core PRIVATE src/arena_vm_posix.cpp src/dynlib_posix.cpp)
 endif()
 if(GLM_INCLUDE_DIR)
 	target_include_directories(engine_core SYSTEM PUBLIC ${GLM_INCLUDE_DIR})
@@ -67,6 +68,7 @@ target_link_libraries(engine_core
 		cgltf::cgltf
 		pl_mpeg::pl_mpeg
 		zip
+		${CMAKE_DL_LIBS}
 )
 
 if(BUILD_TESTING)

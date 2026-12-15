@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace foundation::base {
 
@@ -37,6 +38,23 @@ template <std::integral T, std::size_t E>
         hash ^= static_cast<std::uint8_t>(value);
         hash *= fnv1a64_prime;
         hash ^= static_cast<std::uint8_t>(value >> 8);
+        hash *= fnv1a64_prime;
+    }
+    return hash;
+}
+
+[[nodiscard]] constexpr std::uint64_t fnv1a64_str(std::string_view text) noexcept {
+    std::uint64_t hash = fnv1a64_offset_basis;
+    for (const char ch : text) {
+        hash ^= static_cast<std::uint8_t>(ch);
+        hash *= fnv1a64_prime;
+    }
+    return hash;
+}
+
+[[nodiscard]] constexpr std::uint64_t fnv1a64_mix_u64(std::uint64_t hash, std::uint64_t value) noexcept {
+    for (unsigned i = 0; i < 8u; ++i) {
+        hash ^= static_cast<std::uint8_t>((value >> (i * 8u)) & 0xFFu);
         hash *= fnv1a64_prime;
     }
     return hash;

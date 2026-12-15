@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <filesystem>
 #include <iostream>
 
 #if defined(ENGINE_STATIC_GAME)
@@ -102,9 +103,18 @@ TEST_CASE("hot_reload_test: test_dynamic_hot_reload_and_migration") {
         REQUIRE_MESSAGE(shield == 20, "v2 shield tick mismatch (expected 0 + 10 + 10 = 20)");
     }
 
+    const Str shadow_dir = host.shadow_dir();
+    REQUIRE(!shadow_dir.empty());
+    std::error_code ec;
+    const auto perms = std::filesystem::status(shadow_dir, ec).permissions();
+    REQUIRE(!ec);
+    CHECK((perms & std::filesystem::perms::group_all) == std::filesystem::perms::none);
+    CHECK((perms & std::filesystem::perms::others_all) == std::filesystem::perms::none);
+
     host.unload();
     REQUIRE_MESSAGE(!host.is_loaded(), "GameHost still loaded after unload()");
     REQUIRE_MESSAGE(!GameHost::is_library_mapped(v2_shadow), "v2 shadow .so is STILL mapped after unload!");
+    CHECK(!std::filesystem::exists(shadow_dir, ec));
 }
 #else
 TEST_CASE("hot_reload_test: test_static_game_mode") {

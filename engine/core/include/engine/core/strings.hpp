@@ -7,6 +7,7 @@
 //   4. TextId                  - stable localized display text key
 
 #include <engine/core/types.hpp>
+#include <foundation/base/hash.hpp>
 
 #include <array>
 #include <compare>
@@ -60,14 +61,9 @@ private:
     usize size_ = 0;
 };
 
-// Compile-time 64-bit FNV-1a hash (canonical deterministic ID across platforms & shared libraries)
+// Compile-time 64-bit FNV-1a hash (delegates to canonical foundation::base::fnv1a64_str)
 [[nodiscard]] constexpr u64 hash_str64(StrView text) noexcept {
-    u64 h = 14695981039346656037ULL;
-    for (c8 ch : text) {
-        h ^= static_cast<u8>(ch);
-        h *= 1099511628211ULL;
-    }
-    return h;
+    return foundation::base::fnv1a64_str(text);
 }
 
 // 1. Interned / Hashed Identifier (8 bytes, trivially copyable, O(1) compare, POD & ABI-safe)

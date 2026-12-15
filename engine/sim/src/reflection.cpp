@@ -1,4 +1,5 @@
 #include <engine/sim/reflection.hpp>
+#include <foundation/base/hash.hpp>
 
 #include <charconv>
 #include <cstring>
@@ -10,10 +11,7 @@ namespace engine::sim {
 namespace {
 
 constexpr void hash_mix_u64(u64& h, u64 v) noexcept {
-    for (u32 i = 0; i < 8u; ++i) {
-        h ^= static_cast<u8>((v >> (i * 8u)) & 0xFFu);
-        h *= 1099511628211ULL;
-    }
+    h = foundation::base::fnv1a64_mix_u64(h, v);
 }
 
 [[nodiscard]] Str bytes_to_hex(ByteSpan bytes) {
@@ -86,7 +84,7 @@ template <class T> [[nodiscard]] bool parse_number(StrView tok, T& out) noexcept
 } // namespace
 
 u64 compute_schema_hash(const SchemaDesc& schema) noexcept {
-    u64 h = 14695981039346656037ULL;
+    u64 h = foundation::base::fnv1a64_offset_basis;
     hash_mix_u64(h, schema.type_id.hash);
     hash_mix_u64(h, static_cast<u64>(schema.size));
     hash_mix_u64(h, static_cast<u64>(schema.align));

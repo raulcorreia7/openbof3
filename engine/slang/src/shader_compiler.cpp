@@ -1,4 +1,5 @@
 #include <engine/slang/shader_compiler.hpp>
+#include <foundation/base/hash.hpp>
 
 #include <cstring>
 #include <filesystem>
@@ -11,10 +12,7 @@ namespace engine::slang {
 namespace {
 
 constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
-    for (u32 i = 0; i < 8u; ++i) {
-        h ^= static_cast<u8>((v >> (i * 8u)) & 0xFFu);
-        h *= 1099511628211ULL;
-    }
+    h = foundation::base::fnv1a64_mix_u64(h, v);
 }
 
 [[nodiscard]] Str hash_to_hex(u64 h) {
@@ -62,7 +60,7 @@ ShaderCache::ShaderCache(Str cache_dir) : cache_dir_(std::move(cache_dir)) {
 }
 
 u64 ShaderCache::compute_content_hash(const ShaderCompileRequest& req) noexcept {
-    u64 h = 14695981039346656037ULL;
+    u64 h = foundation::base::fnv1a64_offset_basis;
     fnv_mix_u64(h, req.shader_id.hash);
     fnv_mix_u64(h, core::hash_str64(req.entry_point));
     fnv_mix_u64(h, core::hash_str64(req.source_code));
