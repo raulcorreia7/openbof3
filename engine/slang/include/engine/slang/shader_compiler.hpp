@@ -1,6 +1,8 @@
 #pragma once
 
 // Optional shader compilation, reflection, content-hashed PSO disk cache, and hot-reload seam.
+// NOTE: ShaderTarget::NullIR ("SLIR" envelope) is a deterministic headless CI test seam ONLY
+// (NOT real Slang/SPIR-V/DXIL compilation). SpirV/Dxil requests fail honestly until a real compiler backend is wired.
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>

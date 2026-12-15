@@ -1,6 +1,8 @@
 #pragma once
 
 // Advanced HD-2D & GI Rendering Pipeline (BOF-249 / O15, 100% game-agnostic):
+// NOTE: CPU-reference / `null` RHI / `NullIR` headless CI test-seam implementation ONLY
+// (NOT Vulkan/RTX/Slang hardware GPU execution).
 //   - HD-2D Sprite Material & Normal-Mapped PBR-lite + Palette-LUT Shading
 //   - Clustered Forward+ Light Culling (uncapped 128+ dynamic lights, flat contiguous buffers)
 //   - Tier 1 Compute Radiance Cascades GI Solver (<= 8.3 ms at 128+ lights)

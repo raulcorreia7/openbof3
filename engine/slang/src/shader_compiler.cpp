@@ -71,6 +71,10 @@ u64 ShaderCache::compute_content_hash(const ShaderCompileRequest& req) noexcept 
 }
 
 Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRequest& req) {
+    if (req.target != ShaderTarget::NullIR) {
+        return std::unexpected(
+            Str("SpirV/Dxil compilation requires real shader compiler backend (not enabled in NullIR headless seam)"));
+    }
     if (req.source_code.empty()) {
         return std::unexpected(Str("shader source_code is empty"));
     }

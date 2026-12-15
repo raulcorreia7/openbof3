@@ -12,8 +12,7 @@ target_sources(engine_rhi PUBLIC
 if(OPENBOF3_RHI_BACKEND STREQUAL "null")
 	target_sources(engine_rhi PRIVATE src/rhi_null.cpp)
 else()
-	message(STATUS "engine_rhi: backend '${OPENBOF3_RHI_BACKEND}' falling back to deterministic headless null seam")
-	target_sources(engine_rhi PRIVATE src/rhi_null.cpp)
+	message(FATAL_ERROR "engine_rhi: unsupported OPENBOF3_RHI_BACKEND='${OPENBOF3_RHI_BACKEND}'. Supported: null (headless CI test seam only).")
 endif()
 
 target_link_libraries(engine_rhi

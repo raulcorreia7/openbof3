@@ -1,6 +1,8 @@
-# Advanced HD-2D & GI Rendering Benchmarks (`BOF-249` / `O15`)
+# Advanced HD-2D & GI Rendering CPU-Reference Benchmarks (`BOF-249` / `O15`)
 
-Empirical headless measurements captured from `engine_client_advanced_render_test` (`doctest v2.5.3`, `linux-debug`, dummy audio/display isolation) and `engine_core_zero_frame_alloc_test`:
+> **Scope notice**: These are **CPU-reference / `null` RHI / `NullIR` headless CI test-seam measurements ONLY** — NOT Vulkan, Hardware RTX, or Slang/SPIR-V GPU benchmarks. Hardware GPU benchmarks will be recorded separately once the real GPU backend lands (`BOF-262+`).
+
+Empirical headless CPU-reference measurements captured from `engine_client_advanced_render_test` (`doctest v2.5.3`, `linux-debug`, dummy audio/display isolation) and `engine_core_zero_frame_alloc_test`:
 
 | Subsystem / Metric                        | Workload                                                        | Target Budget              | Measured (`linux-debug`)                    | Status |
 | ----------------------------------------- | --------------------------------------------------------------- | -------------------------- | ------------------------------------------- | ------ |

@@ -105,6 +105,7 @@ struct PsoCacheEntry {
 };
 
 // Non-virtual link-seam GPU device (uncapped dynamic resource pools & bindless descriptor table).
+// NOTE: RhiBackendKind::Null is a deterministic headless CI test seam ONLY (never Vulkan/DX12/RTX hardware).
 class Device {
 public:
     Device();

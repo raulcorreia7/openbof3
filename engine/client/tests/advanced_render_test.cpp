@@ -179,4 +179,19 @@ TEST_CASE("advanced_render: mod_injectable_slang_post_passes_and_hot_reload_unde
     std::cout << "[engine_client_advanced_render] slang_post_pass_hot_reload_ms=" << reload_ms << '\n';
 }
 
+TEST_CASE("advanced_render: shader_cache_rejects_unimplemented_spirv_and_dxil_honestly") {
+    engine::slang::ShaderCache cache;
+    const engine::slang::ShaderCompileRequest spirv_req{"test.spirv"_id, "mods/test.slang",
+                                                        "float4 ps_main() { return 1; }", "ps_main",
+                                                        engine::slang::ShaderTarget::SpirV};
+    const auto spirv_res = cache.compile_or_load(spirv_req);
+    CHECK(!spirv_res.has_value());
+
+    const engine::slang::ShaderCompileRequest dxil_req{"test.dxil"_id, "mods/test.slang",
+                                                       "float4 ps_main() { return 1; }", "ps_main",
+                                                       engine::slang::ShaderTarget::Dxil};
+    const auto dxil_res = cache.compile_or_load(dxil_req);
+    CHECK(!dxil_res.has_value());
+}
+
 } // namespace

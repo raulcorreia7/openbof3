@@ -1,3 +1,5 @@
+// Deterministic headless CI test seam ONLY (OPENBOF3_RHI_BACKEND=null).
+// Does NOT execute Vulkan/DX12/RTX hardware GPU work.
 #include <engine/core/arena.hpp>
 #include <engine/rhi/rhi.hpp>
 
