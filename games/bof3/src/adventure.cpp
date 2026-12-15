@@ -331,6 +331,9 @@ void Adventure::field_step(u32 keys, f32 dt) {
                 game.set_chapter(chapter);
                 game.progress.active_scenario_id = content.campaign.chapters[chapter].id;
             }
+            if (const auto change = scenario.take_party_change()) {
+                if (*change == 1) join_woods_party(game);
+            }
             if (warp->area < content.areas.size()) travel(warp->area, warp->position);
         }
         if (const auto script = scenario.take_encounter()) {
@@ -378,17 +381,34 @@ void Adventure::field_step(u32 keys, f32 dt) {
     if (game.grid && field.story.room &&
         scenario.enter_mine(content, game.inventory.zenny, game.story, game.grid->area_id, *field.story.room))
         return;
+    if (game.grid) {
+        scenario.set_hero_name(hero_name(game));
+        if (scenario.enter_woods(content, game.inventory.zenny, game.story, game.grid->area_id)) return;
+        if (const auto change = scenario.take_party_change()) {
+            if (*change == 1) join_woods_party(game);
+        }
+    }
     if (game.clock.total_ticks % 10 == 0) (void)history.push_frame(game.clock.total_ticks, snapshot());
     const auto event = step_field(field, game.world, game.area, game.roster, game.inventory, host.input,
                                   dt * travel_speed, &game.items, game.story, &game.dispatch);
     switch (event) {
     case FieldEvent::Scenario:
-        scenario.enter_mine(content, game.inventory.zenny, game.story, game.area.area_id, field.story.room.value_or(0),
-                            field.trigger_x);
+        scenario.set_hero_name(hero_name(game));
+        if (field.trigger_pos)
+            scenario.enter_woods(content, game.inventory.zenny, game.story, game.area.area_id, field.trigger_pos);
+        else
+            scenario.enter_mine(content, game.inventory.zenny, game.story, game.area.area_id,
+                                field.story.room.value_or(0), field.trigger_x);
         break;
-    case FieldEvent::Battle:
-        if (!skip_encounters) encounter(false);
+    case FieldEvent::Battle: {
+        // Scene_RunWakingCabin sets g_GameFlags |= 0x60 (suppressing random
+        // encounters via Area_EncounterCanStart) until Scene_RunMcneilArrival
+        // clears it when flag 28 is set at the farm.
+        const bool pajamas_safe =
+            game.story.scenario == 1 && game.story.test(0x0201, 1, 0) && !game.story.test(0x021c, 1, 0);
+        if (!skip_encounters && !pajamas_safe) encounter(false);
         break;
+    }
     case FieldEvent::Shop:
         open(Activity::Shop, field.service_id);
         break;

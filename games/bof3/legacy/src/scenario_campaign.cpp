@@ -305,7 +305,8 @@ ScenarioChapter lower(ByteSpan bytes, u32 directory, u32 index) {
 void opening_tracks(const DiscCueReader& disc, ScenarioCampaign& campaign) {
     const auto exe = disc.read_file("slus_004.22");
     if (!exe) throw std::runtime_error(exe.error());
-    const auto tracks = [&](u32 chapter, u32 area, u32 scene, std::initializer_list<std::array<u32, 3>> calls) {
+    const auto tracks = [&](u32 chapter, u32 area, u32 scene, std::initializer_list<std::array<u32, 3>> calls,
+                            u32 header_slot = 16) {
         const auto archive = read_archive(disc, std::format("bin/world00/area{:03}.emi", area));
         const auto overlay = entry(archive, usa_addresses.modules[6]);
         const auto local = [&](u32 address) {
@@ -314,7 +315,7 @@ void opening_tracks(const DiscCueReader& disc, ScenarioCampaign& campaign) {
             return offset;
         };
         const auto header = local(word(*exe, 0xe9974 + area * 4));
-        const auto table_offset = local(word(overlay, header + 16));
+        const auto table_offset = local(word(overlay, header + header_slot));
         for (const auto& [step, script, pc] : calls) {
             const auto code = local(word(overlay, table_offset + script * 4));
             const auto command = read_le<u16>(overlay, code + pc);
@@ -347,6 +348,32 @@ void opening_tracks(const DiscCueReader& disc, ScenarioCampaign& campaign) {
     tracks(1, 10, 2, {{0, 0, 10}, {0, 0, 18}, {1, 1, 9},  {1, 1, 18}, {1, 1, 29}, {1, 1, 38}, {1, 1, 42},
                       {1, 1, 48}, {1, 1, 50}, {2, 4, 12}, {2, 3, 16}, {2, 4, 22}, {2, 3, 25}, {2, 3, 47},
                       {2, 4, 71}, {3, 6, 20}, {3, 6, 27}, {3, 6, 34}, {9, 8, 47}, {9, 8, 78}, {10, 9, 6}});
+    // McNeil arrival (Scene 11 steps 1..4) and departure (steps 15..17) run
+    // across AREA007 NPC scripts; Farm arrival (step 19) runs on AREA014 party scripts.
+    tracks(1, 7, 11,
+           {{1, 0, 36},
+            {1, 2, 4},
+            {1, 1, 20},
+            {1, 0, 101},
+            {1, 1, 41},
+            {1, 2, 8},
+            {1, 1, 61},
+            {1, 0, 149},
+            {1, 1, 94},
+            {16, 1, 121},
+            {16, 1, 130},
+            {16, 3, 2}});
+    tracks(1, 14, 11,
+           {{19, 1, 10},
+            {19, 3, 29},
+            {19, 2, 33},
+            {19, 2, 43},
+            {19, 3, 44},
+            {19, 1, 46},
+            {19, 3, 83},
+            {19, 2, 62},
+            {19, 3, 108}},
+           20);
 }
 } // namespace
 

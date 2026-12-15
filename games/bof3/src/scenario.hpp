@@ -13,15 +13,19 @@ public:
     void message(Str text, i64 zenny);
     void start(const FieldMap& area, usize index, i64 zenny);
     bool enter_mine(const GameContent& content, i64 zenny, FieldStory& story, StrView area, u32 room, Opt<f32> x = {});
+    bool enter_woods(const GameContent& content, i64 zenny, FieldStory& story, StrView area, Opt<Vec2> pos = {});
     void opening(const GameContent& content, i64 zenny, FieldStory& story);
     void run(const GameContent& content, i64 zenny, FieldStory& story, u32 area, u32 overlay, u32 scene, u32 step = 0);
     [[nodiscard]] Opt<ScenarioWarp> take_warp();
     [[nodiscard]] Opt<u32> take_encounter();
+    [[nodiscard]] Opt<u32> take_party_change();
     void victory(FieldStory& story);
     bool interact(const GameContent& content, i64 zenny, FieldStory& story, u32 area, u32 action);
     void update(u32 keys, f32 dt = 1.f / 60.f);
     void draw(engine::sim::HostBridge& host, f32 scale) const;
-    [[nodiscard]] bool active() const noexcept { return dialogue_.active || choice_.active || chapter_ != nullptr; }
+    [[nodiscard]] bool active() const noexcept {
+        return dialogue_.active || choice_.active || chapter_ != nullptr || warp_.has_value();
+    }
     [[nodiscard]] Opt<StrView> lift_destination() const noexcept;
     [[nodiscard]] Opt<usize> selection() const noexcept { return choice_.committed_choice; }
 
@@ -46,6 +50,7 @@ private:
     Opt<ScenarioWarp> warp_;
     Str hero_name_ = "Ryu";
     Opt<u32> encounter_;
+    Opt<u32> party_change_;
     bool pending_ = false;
     std::vector<ScenarioTarget> visited_;
     ScenarioScheduler scheduler_;

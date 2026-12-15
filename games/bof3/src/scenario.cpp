@@ -1,6 +1,7 @@
 #include "scenario.hpp"
 
 #include <bof3/compat/mine.hpp>
+#include <bof3/compat/woods.hpp>
 
 #include "draw.hpp"
 #include "sprite.hpp"
@@ -22,6 +23,30 @@ void append_message(ScenarioScript& script, const FieldMap& area, usize index) {
     if (index < area.message_choices.size() && !area.message_choices[index].empty()) {
         script.ops.push_back({ScenarioOpKind::ShowChoice, {}, 0, 0, {}, {}, area.message_choices[index]});
     }
+}
+
+Opt<u32> parse_area_index(StrView area) {
+    if (area.size() != 7 || !area.starts_with("area")) return {};
+    u32 value = 0;
+    for (usize i = 4; i < 7; ++i) {
+        const char ch = area[i];
+        if (ch < '0' || ch > '9') return {};
+        value = value * 10u + static_cast<u32>(ch - '0');
+    }
+    return value;
+}
+
+u64 scene_flag_mask(const FieldStory& story, u32 chapter) {
+    u64 mask = 0;
+    for (u32 bit = 0; bit < 64; ++bit) {
+        if (story.test(static_cast<u16>(0x0200u | bit), chapter, 0)) mask |= u64{1} << bit;
+    }
+    return mask;
+}
+
+void set_local_flag(FieldStory& story, u32 chapter, u32 bit) {
+    const auto key = FieldStory::local_flag(chapter, bit & 63u);
+    if (!std::ranges::contains(story.conditions, key)) story.conditions.push_back(key);
 }
 } // namespace
 
@@ -66,6 +91,7 @@ void ScenarioRuntime::stop() {
     warp_.reset();
     pending_ = false;
     encounter_.reset();
+    party_change_.reset();
     visited_.clear();
 }
 
@@ -99,6 +125,32 @@ bool ScenarioRuntime::enter_mine(const GameContent& content, i64 zenny, FieldSto
         if (trigger.scene == 6 || (room == 2 && !story.test(0x0208, 0, room)) ||
             (room == 4 && !story.test(0x0209, 0, room)))
             run(content, zenny, story, 24, 0, routes[room].scene, routes[room].step);
+    }
+    return active();
+}
+
+bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldStory& story, StrView area,
+                                  Opt<Vec2> pos) {
+    if (active() || story.scenario != 1 || story.chapter != 1 || story.scene != 0) return false;
+    const auto area_num = parse_area_index(area);
+    if (!area_num) return false;
+    if (pos) {
+        const auto trigger = compat::woods_step(*area_num, pos->x, pos->y, scene_flag_mask(story, 1));
+        if (trigger.set_flag) set_local_flag(story, 1, trigger.set_flag);
+        if (trigger.scene) {
+            run(content, zenny, story, *area_num, 1, trigger.scene, trigger.sub_step);
+        } else if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
+            warp_ = ScenarioWarp{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, trigger.warp_facing};
+            if (trigger.sub_step) story.step = trigger.sub_step;
+        }
+        return active();
+    }
+    // Scene_EnterCedarRegion (0x801f8050) dispatches mandatory area-entry scenes.
+    if (*area_num == 7 && !story.test(0x0219, 1, 0)) {
+        run(content, zenny, story, 7, 1, 11, 0);
+    } else if (*area_num == 14 && story.test(0x021b, 1, 0) && !story.test(0x021c, 1, 0)) {
+        set_local_flag(story, 1, 28);
+        party_change_ = 1;
     }
     return active();
 }
@@ -198,6 +250,10 @@ void ScenarioRuntime::advance() {
 
 Opt<ScenarioWarp> ScenarioRuntime::take_warp() {
     const auto warp = std::exchange(warp_, {});
+    if (warp && story_ && story_->scenario == 1 && warp->area == 14 && story_->test(0x021b, 1, 0) &&
+        !story_->test(0x021c, 1, 0)) {
+        party_change_ = 1;
+    }
     // A checkpoint preview may be cancelled before the field load. Commit
     // Scene_RequestChapterAdvance only when the host accepts the warp.
     if (!warp || !chapter_ || visited_.empty()) return warp;
@@ -219,6 +275,10 @@ Opt<ScenarioWarp> ScenarioRuntime::take_warp() {
 
 Opt<u32> ScenarioRuntime::take_encounter() {
     return std::exchange(encounter_, {});
+}
+
+Opt<u32> ScenarioRuntime::take_party_change() {
+    return std::exchange(party_change_, {});
 }
 
 void ScenarioRuntime::victory(FieldStory& story) {

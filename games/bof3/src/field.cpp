@@ -1,6 +1,8 @@
 #include "field.hpp"
 
+#include <bof3/compat/cell.hpp>
 #include <bof3/compat/mine.hpp>
+#include <bof3/compat/woods.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
 #include <foundation/base/bytes.hpp>
 
@@ -69,6 +71,18 @@ bool in_bounds(const AreaDef& map, Vec2 p) {
 
 bool walkable(const AreaDef& map, Vec2 p) {
     return in_bounds(map, p) && is_cell_walkable(map, static_cast<u32>(p.x), static_cast<u32>(p.y));
+}
+
+bool can_step(const Exploration& field, Vec2 from, Vec2 to) {
+    if (walkable(field.map, to)) return true;
+    if (!in_bounds(field.map, from) || !in_bounds(field.map, to) || !field.data) return false;
+    const usize from_idx = static_cast<usize>(from.y) * field.map.width + static_cast<usize>(from.x);
+    const usize to_idx = static_cast<usize>(to.y) * field.map.width + static_cast<usize>(to.x);
+    if (from_idx >= field.data->codes.size() || to_idx >= field.data->codes.size() ||
+        to_idx >= field.data->tiles.size())
+        return false;
+    if (field.map.walkmesh_cells[to_idx] != field.data->tiles[to_idx]) return false;
+    return compat::player_split_layer_passable(field.data->codes[from_idx], field.data->codes[to_idx]);
 }
 
 Vec3 ground(const Exploration& field, Vec2 p) {
@@ -294,14 +308,74 @@ Vec2 move_axis(const InputSnapshot& input, const CameraRig& camera) {
     return (Vec2{down.y, -down.x} * x + down * y) / std::max(1.0f, length);
 }
 
+Opt<u32> parse_area_index(StrView area_id) {
+    if (area_id.size() != 7 || !area_id.starts_with("area")) return {};
+    u32 value = 0;
+    for (usize i = 4; i < 7; ++i) {
+        const char ch = area_id[i];
+        if (ch < '0' || ch > '9') return {};
+        value = value * 10u + static_cast<u32>(ch - '0');
+    }
+    return value;
+}
+
+u64 scene_flag_mask(const FieldStory& story, u32 chapter) {
+    u64 mask = 0;
+    for (u32 bit = 0; bit < 64; ++bit) {
+        if (story.test(static_cast<u16>(0x0200u | bit), chapter, 0)) mask |= u64{1} << bit;
+    }
+    return mask;
+}
+
+bool woods_trigger_active(const compat::WoodsTrigger& trigger) {
+    return trigger.blocks_step || trigger.scene != 0 || trigger.warp_area != 0 || trigger.set_flag != 0;
+}
+
+// Retail steps on a half-cell lattice, so exact half-integer guards (such as
+// X == 105.5 in AREA010) must be sampled wherever a continuous step crosses them.
+Opt<std::pair<compat::WoodsTrigger, Vec2>> probe_woods_segment(u32 area, Vec2 from, Vec2 to, u64 flags) {
+    struct Sample {
+        f32 t;
+        Vec2 point;
+    };
+    std::vector<Sample> samples;
+    const auto add_axis = [&](f32 a, f32 b, bool horizontal) {
+        const f32 delta = b - a;
+        if (std::abs(delta) < 1e-6f) return;
+        const i32 lo = static_cast<i32>(std::ceil(std::min(a, b) * 2.0f));
+        const i32 hi = static_cast<i32>(std::floor(std::max(a, b) * 2.0f));
+        for (i32 half = lo; half <= hi; ++half) {
+            const f32 coord = static_cast<f32>(half) * 0.5f;
+            const f32 t = (coord - a) / delta;
+            if (t <= 0.0f || t > 1.0f) continue;
+            const Vec2 point =
+                horizontal ? Vec2{coord, std::lerp(from.y, to.y, t)} : Vec2{std::lerp(from.x, to.x, t), coord};
+            samples.push_back({t, point});
+        }
+    };
+    add_axis(from.x, to.x, true);
+    add_axis(from.y, to.y, false);
+    samples.push_back({1.0f, to});
+    std::ranges::stable_sort(samples, {}, &Sample::t);
+    for (const auto& sample : samples) {
+        const auto trigger = compat::woods_step(area, sample.point.x, sample.point.y, flags);
+        if (woods_trigger_active(trigger)) return std::pair{trigger, sample.point};
+    }
+    return {};
+}
+
 f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, Vec3& player, Vec2 motion) {
     Vec2 p{player.x, player.z};
     const auto steps = static_cast<u32>(std::ceil(glm::length(motion) / 0.2f));
     field.trigger_x.reset();
+    field.trigger_pos.reset();
     const auto& story = field.story;
     const auto room = story.room.value_or(0);
     const bool mine = story.room && story.scenario == 0 && story.chapter == 0 && story.scene == 0 &&
                       (field.map.area_id == "area024" || field.map.area_id == "area002") && story.test(0x0205, 0, room);
+    const auto area_num = parse_area_index(field.map.area_id);
+    const bool woods = area_num && story.scenario == 1 && story.chapter == 1 && story.scene == 0;
+    const u64 woods_flags = woods ? scene_flag_mask(story, 1) : 0;
     f32 distance = 0;
     for (u32 i = 0; i < steps; ++i) {
         // Resolve each axis separately so that the party can slide along a blocked ledge.
@@ -315,14 +389,20 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
             if (trigger.scene) field.trigger_x = next.x;
             if (trigger.blocks_step) break;
         }
-        if (walkable(field.map, {next.x, p.y})) p.x = next.x;
-        if (walkable(field.map, {p.x, next.y})) p.y = next.y;
+        if (woods) {
+            if (const auto hit = probe_woods_segment(*area_num, from, next, woods_flags)) {
+                field.trigger_pos = hit->second;
+                if (hit->first.blocks_step) break;
+            }
+        }
+        if (can_step(field, p, {next.x, p.y})) p.x = next.x;
+        if (can_step(field, p, {p.x, next.y})) p.y = next.y;
         distance += glm::distance(from, p);
         player = ground(field, p);
         if (glm::distance(player, field.trail.breadcrumbs.front()) > 0.15f) {
             record_leader_breadcrumb(field.trail, player);
         }
-        if (field.trigger_x) break;
+        if (field.trigger_x || field.trigger_pos) break;
     }
     if (!roster.active.empty()) {
         world.registry().emplace_or_replace<Transform>(roster.active.front(), Transform{player});
@@ -496,6 +576,29 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
         break;
     }
     case PlacementKind::Warp:
+        if (object.placement && field.story.scenario == 1 && field.story.chapter == 1 && field.story.scene == 0) {
+            if (const auto area_num = parse_area_index(field.map.area_id)) {
+                const Vec2 from{player.x, player.z};
+                const Vec2 extent = glm::max(object.placement->half_extent, Vec2{});
+                const Vec2 contact =
+                    object.placement->position + glm::clamp(from - object.placement->position, -extent, extent);
+                Vec2 across = contact;
+                if (std::abs(from.x - object.placement->position.x) >= extent.x - 1e-4f) {
+                    across.x =
+                        object.placement->position.x + std::copysign(extent.x, object.placement->position.x - from.x);
+                }
+                if (std::abs(from.y - object.placement->position.y) >= extent.y - 1e-4f) {
+                    across.y =
+                        object.placement->position.y + std::copysign(extent.y, object.placement->position.y - from.y);
+                }
+                if (const auto hit = probe_woods_segment(*area_num, from, across, scene_flag_mask(field.story, 1))) {
+                    if (hit->first.blocks_step) {
+                        field.trigger_pos = hit->second;
+                        return FieldEvent::Scenario;
+                    }
+                }
+            }
+        }
         field.return_to_previous = object.placement && object.placement->return_to_previous;
         if (field.return_to_previous) {
             if (!can_return(dispatch)) return FieldEvent::None;
@@ -648,7 +751,7 @@ FieldEvent step_field(Exploration& field, SimWorld& world, FieldArea& area, Part
         populate(world, field, area.player_pos, roster, story, dispatch);
     field.stride += distance * 6.5f;
     step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
-    if (field.trigger_x) return FieldEvent::Scenario;
+    if (field.trigger_x || field.trigger_pos) return FieldEvent::Scenario;
     if (confirm) return interact(field, world, area.player_pos, inventory, items, dispatch);
     const auto roll = step_encounter_danger(world, field.encounters, field.rng, distance);
     return roll.triggered ? FieldEvent::Battle : FieldEvent::None;
@@ -889,6 +992,39 @@ void draw_objects(const Exploration& field, const SimWorld& world, const Project
         const auto& sprite = pose ? *pose : still;
         if (sprite.width == 0 || sprite.height == 0) {
             if (opened) continue;
+            if (art->sprite >= 0x10000u && !frame.sprites.empty()) {
+                Opt<u32> slot;
+                switch (art->sprite & 0xffffu) {
+                case 0:
+                    slot = 0;
+                    break;
+                case 1:
+                    slot = 1;
+                    break;
+                case 2:
+                    slot = 6;
+                    break;
+                case 3:
+                    slot = 3;
+                    break;
+                case 4:
+                    slot = 2;
+                    break;
+                case 5:
+                    slot = 4;
+                    break;
+                case 6:
+                    slot = 5;
+                    break;
+                default:
+                    break;
+                }
+                if (slot) {
+                    shadow(frame, p, camera.dx, camera.dy);
+                    draw_actor(frame, p, 1.52f * camera.dy, camera.dy / camera.dx, *slot, art->facing_left, 3, 0.0f);
+                    continue;
+                }
+            }
             if (action && !object.placement) field_label(frame, p, camera, object_name(object.kind), jade);
             continue;
         }

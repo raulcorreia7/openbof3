@@ -191,13 +191,48 @@ SpawnState walk_actors(ByteSpan module, ByteSpan header, const auto& visit) {
 void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const FieldGuard& guard, ByteSpan header,
            ByteSpan executable, const AreaSprites& sprites) {
     const auto family = octet(module, offset) >> 4u;
-    if (family > 5 && family != 7 && family != 8 && family != 9) return;
+    if (family > 5 && family != 6 && family != 7 && family != 8 && family != 9) return;
 
-    usize x = family <= 4 ? 7 : 6;
-    if (family >= 8) x = 5;
     const auto coordinate = [&](usize at) {
         return static_cast<f32>(octet(row, at)) + (octet(row, at - 1) ? 0.5f : 0.0f);
     };
+    if (family == 6) {
+        // Actor_SpawnPartyFromRecord spawns story party NPCs (CHAR_ID in row[1]).
+        // In AREA007, Scene_RunMcneilArrival repositions Rei (script 0) and Teepo (script 1)
+        // via 0x0d and assigns their interactive talk script via 0xe2 before yielding control.
+        const auto scripts = offset_of(header, 16);
+        u16 talk_ref = big(row, 12);
+        Vec2 pos{coordinate(5), coordinate(7)};
+        if (talk_ref == 0xffffu && area.area_id == "area007" && scripts) {
+            const auto script_id = octet(row, 14);
+            const auto code = offset_of(region(module, scripts + script_id * 4, 4), 0);
+            const auto set_from = [&](usize pos_pc, usize talk_pc) {
+                if (octet(region(module, code + pos_pc, 5), 0) != 0x0du ||
+                    octet(region(module, code + talk_pc, 3), 0) != 0xe2u)
+                    return;
+                const auto p = region(module, code + pos_pc, 5);
+                pos = {static_cast<f32>(octet(p, 1)) + (octet(p, 2) ? 0.5f : 0.0f),
+                       static_cast<f32>(octet(p, 3)) + (octet(p, 4) ? 0.5f : 0.0f)};
+                talk_ref = big(region(module, code + talk_pc, 3), 1);
+            };
+            if (script_id == 0) set_from(168, 164);
+            if (script_id == 1) set_from(102, 112);
+        }
+        if (talk_ref == 0xffffu || !inside(area, pos) || pos == Vec2{}) return;
+        Placement npc{};
+        npc.kind = PlacementKind::Actor;
+        npc.position = pos;
+        npc.id = static_cast<u32>(offset);
+        npc.guard = guard;
+        npc.sprite = 0x10000u | octet(row, 1);
+        npc.facing_left = (octet(row, 0) & 7u) >= 5;
+        if (!dialogue(npc, area, module, offset_of(header, 4), talk_ref)) return;
+        area.placements.push_back(std::move(npc));
+        return;
+    }
+
+    usize x = family <= 4 ? 7 : 6;
+    if (family >= 8) x = 5;
     Placement npc{};
     npc.position = {coordinate(x), coordinate(x + 2)};
     if (!inside(area, npc.position) || npc.position == Vec2{}) return;

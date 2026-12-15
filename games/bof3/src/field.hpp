@@ -31,6 +31,7 @@ struct Exploration {
     Opt<u32> action_index;
     Opt<u32> gene;
     Opt<f32> trigger_x;
+    Opt<Vec2> trigger_pos;
     Opt<u32> service_id;
     Str message;
     std::vector<TerrainTile> terrain;

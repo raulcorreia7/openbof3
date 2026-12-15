@@ -68,10 +68,26 @@ FIELD_TEST = "legacy/tests/areas_enumerating_parity_test.cpp"
 
 record_ports(
     WOODS,
+    "compat/include/bof3/compat/woods.hpp",
+    "compat/woods_test.cpp",
+    {
+        "Scene_StartPositionEvent": "All seven SCENA01 area position guards, optional native comparison",
+    },
+)
+record_ports(
+    WOODS,
     "src/party_catalog.cpp",
     "tests/dauna.py",
     {
         "Scene_InitOpeningParty": "Replace Whelp with Ryu in pajamas",
+    },
+)
+record_ports(
+    WOODS,
+    "src/party_catalog.cpp",
+    "tests/cedar_woods.py",
+    {
+        "Scene_SetPartyRyuTeepoRei": "Remove pajamas and form Ryu, Teepo and Rei at the Farm",
     },
 )
 record_ports(
@@ -81,6 +97,41 @@ record_ports(
     {
         "Scene_RunWoodsArrival": "Arrival and transition into the house",
         "Scene_RunWakingCabin": "Dialogue barriers and release to the field",
+    },
+)
+record_ports(
+    WOODS,
+    "src/scenario.cpp",
+    "tests/cedar_woods.py",
+    {
+        "Scene_ShowHouseWarning": "House storage room warning while flag 28 is clear",
+        "Scene_EnterCedarRegion": "McNeil Village arrival entry and Farm party transition",
+        "Scene_RunMcneilArrival": "McNeil arrival, exit guard, Farm departure and flag 28",
+        "Scene_DepartToFarm": "Teepo McNeil interaction into Farm transition",
+    },
+)
+record_ports(
+    GAME,
+    "compat/include/bof3/compat/cell.hpp",
+    "compat/mine_test.cpp",
+    {
+        "Party_GetWalkType": "Split-layer 0x20/0x21 player walkability rule (func_801BB2B8)",
+    },
+)
+record_ports(
+    GAME,
+    "legacy/src/field_actors.cpp",
+    "tests/cedar_woods.py",
+    {
+        "Actor_SpawnPartyFromRecord": "AREA007 Rei and Teepo story party NPC placement and scripts",
+    },
+)
+record_ports(
+    GAME,
+    "src/adventure.cpp",
+    "tests/cedar_woods.py",
+    {
+        "Area_EncounterCanStart": "Suppress random encounters during pajama phase until flag 28",
     },
 )
 record_ports(

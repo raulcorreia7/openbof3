@@ -22,6 +22,12 @@ bool check_cells() {
         if (blocked != (Area_CellIsBlocked(code, 0) != 0)) return false;
 #endif
     }
+    if (!bof3::compat::player_split_layer_passable(0x00, 0x20)) return false;
+    if (!bof3::compat::player_split_layer_passable(0x20, 0x20)) return false;
+    if (!bof3::compat::player_split_layer_passable(0x21, 0x21)) return false;
+    if (bof3::compat::player_split_layer_passable(0x20, 0x21)) return false;
+    if (bof3::compat::player_split_layer_passable(0x21, 0x20)) return false;
+    if (bof3::compat::player_split_layer_passable(0x00, 0x10)) return false;
     return true;
 }
 
@@ -56,9 +62,11 @@ bool compare_area(unsigned area) {
 } // namespace
 
 bool check_shop_prices();
+bool check_woods_triggers();
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "shop") return check_shop_prices() ? 0 : 1;
+    if (argc == 2 && std::string_view{argv[1]} == "woods") return check_woods_triggers() ? 0 : 1;
     if (!check_cells()) {
         std::fputs("Area cell class mismatch\n", stderr);
         return 1;

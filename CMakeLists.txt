@@ -89,13 +89,16 @@ if(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
 		add_test(NAME bof3_client_dauna COMMAND ${Python3_EXECUTABLE} -B
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/dauna.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/dauna)
+		add_test(NAME bof3_client_cedar_woods COMMAND ${Python3_EXECUTABLE} -B
+			${PROJECT_SOURCE_DIR}/games/bof3/tests/cedar_woods.py
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/cedar_woods)
 		add_test(NAME bof3_client_gene COMMAND ${Python3_EXECUTABLE} -B
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/gene.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/gene)
 		add_test(NAME bof3_client_disc COMMAND ${Python3_EXECUTABLE} -B
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/disc.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/disc)
-		set_tests_properties(bof3_client_dauna bof3_client_gene bof3_client_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
+		set_tests_properties(bof3_client_dauna bof3_client_cedar_woods bof3_client_gene bof3_client_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
 		add_test(NAME bof3_client_offline COMMAND ${Python3_EXECUTABLE}
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures --offline)

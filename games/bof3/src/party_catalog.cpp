@@ -176,6 +176,34 @@ bool start_child(Session& game) {
     return true;
 }
 
+// Scene_SetPartyRyuTeepoRei (0x801fe1b0): switch Ryu out of pajamas and form
+// the opening Cedar Woods trio [Ryu, Teepo, Rei] from their catalog records.
+bool join_woods_party(Session& game) {
+    if (!game.prototypes || game.roster.active.empty()) return false;
+    auto& registry = game.world.registry();
+    const auto has_member = [&](StrView name) {
+        const auto match = [&](entt::entity e) {
+            const auto* member = registry.try_get<MemberName>(e);
+            return member && member->name == name;
+        };
+        return std::ranges::any_of(game.roster.active, match) || std::ranges::any_of(game.roster.reserve, match);
+    };
+    for (const auto actor : game.roster.active) {
+        const auto* member = registry.try_get<MemberName>(actor);
+        if (member && member->name == "Ryu") registry.remove<FieldAppearance>(actor);
+    }
+    for (const StrView id : {"teepo", "rei"}) {
+        const auto* rec = game.prototypes->find("character", id);
+        if (!rec || has_member(member_name(*rec))) continue;
+        join(game, *rec, true);
+    }
+    for (const auto actor : game.roster.active) {
+        (void)registry.get_or_emplace<engine::sim::Transform>(actor, game.area.player_pos);
+        (void)registry.get_or_emplace<engine::sim::PrevTransform>(actor, game.area.player_pos);
+    }
+    return true;
+}
+
 void unlock_party(Session& game) {
     if (!game.prototypes) return;
     unlock_genes(game, true);
