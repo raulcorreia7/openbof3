@@ -103,6 +103,14 @@ record_ports(
 )
 record_ports(
     WOODS,
+    "src/party_catalog.cpp",
+    "tests/mt_glaus_to_scena02.py",
+    {
+        "Party_JoinRei": "Rejoin Rei from reserve at Mt. Glaus cabin with preserved stats and gear",
+    },
+)
+record_ports(
+    WOODS,
     "src/scenario.cpp",
     "tests/dauna.py",
     {
@@ -130,6 +138,19 @@ record_ports(
         "Scene_BunyanPlateRun": "Bunyan cabin lockpick leader check, indoor entry, flag 4 and ITEM_PLATE",
         "Scene_ShowBunyanWarning": "Bunyan cabin exit warning while chest flag 4 / scene flag 6 is clear",
         "Scene_RunBunyanRaid": "Food raid (flag 6), outdoor confrontation, Rei departure (flag 5) and firewood trial (flag 7)",
+    },
+)
+record_ports(
+    WOODS,
+    "src/scenario.cpp",
+    "tests/mt_glaus_to_scena02.py",
+    {
+        "Scene_RooftopConfrontationRun": "Mt. Glaus sunset, cabin reunion/heal, Rei rejoin and scripted Nue ambush (flags 9/10)",
+        "Scene_RunNueHunt": "Nue Cave blood trail, waterfall dive choice and scripted Nue Cave boss (flags 11-18)",
+        "Scene_RunNueExit": "Nue Cave waterfall exit choice back through Mt. Glaus to Cedar Woods House",
+        "Scene_RunCabinMorning": "Cedar Woods House post-Nue morning wake-up and party heal (flags 21/22)",
+        "Scene_McneilRun": "McNeil Village post-Nue arrival and Loki/villager heist conversation (flags 58-60)",
+        "Scene_RunManorDeparture": "Farm heist briefing, nightfall warp to McNeil Manor and chapter advance to SCENA02",
     },
 )
 record_ports(

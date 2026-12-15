@@ -319,11 +319,23 @@ void Adventure::field_step(u32 keys, f32 dt) {
     if (scenario.active()) {
         scenario.update(keys, dt);
         if (keys & HostInputCancel) pending_action.reset();
+        const auto apply_party_change = [&](u32 change) {
+            if (change == 1) {
+                join_woods_party(game);
+            } else if (change == 2) {
+                remove_woods_rei(game);
+            } else if (change == 3) {
+                rejoin_woods_rei(game);
+            } else if (change == 4) {
+                heal_party(game);
+            }
+        };
         if (const auto reward = scenario.take_reward_item()) {
             const u64 id = item_id(reward->first, reward->second);
             game.inventory.items[id] += 1;
             apply_caps_to_inventory(game.world, game.inventory);
         }
+        if (const auto change = scenario.take_party_change()) apply_party_change(*change);
         if (!scenario.active() && pending_gene) {
             finish_gene();
             return;
@@ -336,15 +348,16 @@ void Adventure::field_step(u32 keys, f32 dt) {
                 game.set_chapter(chapter);
                 game.progress.active_scenario_id = content.campaign.chapters[chapter].id;
             }
-            if (const auto change = scenario.take_party_change()) {
-                if (*change == 1)
-                    join_woods_party(game);
-                else if (*change == 2)
-                    remove_woods_rei(game);
-                else if (*change == 3)
-                    rejoin_woods_rei(game);
+            if (const auto change = scenario.take_party_change()) apply_party_change(*change);
+            if (warp->area < content.areas.size()) {
+                travel(warp->area, warp->position);
+                if (!scenario.active() && game.grid) {
+                    scenario.set_hero_name(hero_name(game));
+                    (void)scenario.enter_woods(content, game.inventory.zenny, game.story, game.grid->area_id, {},
+                                               field.story.room.value_or(0));
+                    if (const auto change = scenario.take_party_change()) apply_party_change(*change);
+                }
             }
-            if (warp->area < content.areas.size()) travel(warp->area, warp->position);
         }
         if (const auto script = scenario.take_encounter()) {
             scripted_battle = true;
@@ -393,7 +406,9 @@ void Adventure::field_step(u32 keys, f32 dt) {
         return;
     if (game.grid) {
         scenario.set_hero_name(hero_name(game));
-        if (scenario.enter_woods(content, game.inventory.zenny, game.story, game.grid->area_id)) return;
+        if (scenario.enter_woods(content, game.inventory.zenny, game.story, game.grid->area_id, {},
+                                 field.story.room.value_or(0)))
+            return;
         if (const auto change = scenario.take_party_change()) {
             if (*change == 1) join_woods_party(game);
         }
@@ -455,9 +470,17 @@ void Adventure::field_step(u32 keys, f32 dt) {
     case FieldEvent::Warp: {
         if (!field.destination.empty()) {
             const auto next = std::ranges::find(content.areas, field.destination, &FieldMap::area_id);
-            if (next != content.areas.end())
+            if (next != content.areas.end()) {
                 travel(static_cast<usize>(next - content.areas.begin()), field.destination_position,
                        field.return_to_previous);
+                if (!scenario.active() && game.grid) {
+                    scenario.set_hero_name(hero_name(game));
+                    (void)scenario.enter_woods(content, game.inventory.zenny, game.story, game.grid->area_id, {},
+                                               field.story.room.value_or(0));
+                    if (const auto change = scenario.take_party_change(); change && *change == 1)
+                        join_woods_party(game);
+                }
+            }
             return;
         }
         const auto current = std::ranges::find(content.areas, game.area.area_id, &FieldMap::area_id);

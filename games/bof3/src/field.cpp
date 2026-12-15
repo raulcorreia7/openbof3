@@ -395,6 +395,29 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
                 field.trigger_pos = hit->second;
                 if (hit->first.blocks_step) break;
             }
+            const int ix = static_cast<int>(std::floor(next.x));
+            const int iy = static_cast<int>(std::floor(next.y));
+            // In-scene position listeners from Scene_RooftopConfrontationRun (AREA023)
+            // and Scene_RunNueHunt (AREA022).
+            if (*area_num == 23 && !story.test(0x0209, 1, 0) && (ix == 27 || ix == 28) && iy < 36) {
+                field.trigger_scene = ScenarioTarget{8, 1};
+                break;
+            }
+            if (*area_num == 22) {
+                if (story.test(0x020b, 1, 0) && !story.test(0x020c, 1, 0) && iy == 13 && ix >= 91 && ix <= 94) {
+                    field.trigger_scene = ScenarioTarget{9, 4};
+                    break;
+                }
+                if (story.test(0x0210, 1, 0) && !story.test(0x0212, 1, 0) && iy < 43 && ix >= 61 && ix <= 63) {
+                    field.trigger_scene = ScenarioTarget{9, 30};
+                    break;
+                }
+                if (story.test(0x0210, 1, 0) && next.x >= 62.f && next.x <= 63.5f && next.y >= 72.f &&
+                    next.y <= 72.75f) {
+                    field.trigger_scene = ScenarioTarget{10, 0};
+                    break;
+                }
+            }
         }
         if (can_step(field, p, {next.x, p.y})) p.x = next.x;
         if (can_step(field, p, {p.x, next.y})) p.y = next.y;
@@ -403,7 +426,7 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
         if (glm::distance(player, field.trail.breadcrumbs.front()) > 0.15f) {
             record_leader_breadcrumb(field.trail, player);
         }
-        if (field.trigger_x || field.trigger_pos) break;
+        if (field.trigger_x || field.trigger_pos || field.trigger_scene) break;
     }
     if (!roster.active.empty()) {
         world.registry().emplace_or_replace<Transform>(roster.active.front(), Transform{player});
@@ -600,23 +623,28 @@ FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory&
                     return FieldEvent::None;
                 }
                 const Vec2 from{player.x, player.z};
+                const Vec2 pos = object.placement->position;
                 const Vec2 extent = glm::max(object.placement->half_extent, Vec2{});
-                const Vec2 contact =
-                    object.placement->position + glm::clamp(from - object.placement->position, -extent, extent);
+                const Vec2 contact = pos + glm::clamp(from - pos, -extent, extent);
                 Vec2 across = contact;
-                if (std::abs(from.x - object.placement->position.x) >= extent.x - 1e-4f) {
-                    across.x =
-                        object.placement->position.x + std::copysign(extent.x, object.placement->position.x - from.x);
+                Vec2 center_from = pos;
+                Vec2 center_across = pos;
+                if (std::abs(from.x - pos.x) >= extent.x - 1e-4f) {
+                    across.x = pos.x + std::copysign(extent.x + 0.5f, pos.x - from.x);
+                    center_from.x = from.x;
+                    center_across.x = across.x;
                 }
-                if (std::abs(from.y - object.placement->position.y) >= extent.y - 1e-4f) {
-                    across.y =
-                        object.placement->position.y + std::copysign(extent.y, object.placement->position.y - from.y);
+                if (std::abs(from.y - pos.y) >= extent.y - 1e-4f) {
+                    across.y = pos.y + std::copysign(extent.y + 0.5f, pos.y - from.y);
+                    center_from.y = from.y;
+                    center_across.y = across.y;
                 }
-                if (const auto hit = probe_woods_segment(*area_num, from, across, scene_flag_mask(field.story, 1))) {
-                    if (hit->first.blocks_step) {
-                        field.trigger_pos = hit->second;
-                        return FieldEvent::Scenario;
-                    }
+                const auto flags = scene_flag_mask(field.story, 1);
+                auto hit = probe_woods_segment(*area_num, from, across, flags);
+                if (!hit) hit = probe_woods_segment(*area_num, center_from, center_across, flags);
+                if (hit && hit->first.blocks_step) {
+                    field.trigger_pos = hit->second;
+                    return FieldEvent::Scenario;
                 }
             }
         }
@@ -775,7 +803,7 @@ FieldEvent step_field(Exploration& field, SimWorld& world, FieldArea& area, Part
         populate(world, field, area.player_pos, roster, story, dispatch);
     field.stride += distance * 6.5f;
     step_camera_rig(field.camera, area.player_pos, 0, 0, false, dt);
-    if (field.trigger_x || field.trigger_pos) return FieldEvent::Scenario;
+    if (field.trigger_x || field.trigger_pos || field.trigger_scene) return FieldEvent::Scenario;
     if (confirm) return interact(field, world, area.player_pos, inventory, items, dispatch);
     const auto roll = step_encounter_danger(world, field.encounters, field.rng, distance);
     return roll.triggered ? FieldEvent::Battle : FieldEvent::None;

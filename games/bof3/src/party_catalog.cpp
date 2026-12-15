@@ -254,6 +254,17 @@ bool rejoin_woods_rei(Session& game) {
     return true;
 }
 
+// Char_RebuildPartyStats rest recovery for story sleeps (Mt. Glaus cabin, Cedar Woods morning).
+void heal_party(Session& game) {
+    auto& registry = game.world.registry();
+    for (const auto actor : game.roster.active) {
+        auto* stats = registry.try_get<ActorStats>(actor);
+        if (!stats) continue;
+        stats->hp = stats->max_hp;
+        stats->ap = stats->max_ap;
+    }
+}
+
 void unlock_party(Session& game) {
     if (!game.prototypes) return;
     unlock_genes(game, true);

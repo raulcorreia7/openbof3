@@ -93,7 +93,6 @@ void ScenarioRuntime::stop() {
     warp_.reset();
     pending_ = false;
     encounter_.reset();
-    party_change_.reset();
     visited_.clear();
 }
 
@@ -131,8 +130,24 @@ bool ScenarioRuntime::enter_mine(const GameContent& content, i64 zenny, FieldSto
     return active();
 }
 
-bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldStory& story, StrView area,
-                                  Opt<Vec2> pos) {
+void ScenarioRuntime::prime_warp(const GameContent& content, i64 zenny, FieldStory& story, u32 area, u32 scene,
+                                 u32 step, ScenarioWarp warp) {
+    stop();
+    if (content.campaign.chapters.size() <= 1 || area >= content.areas.size()) return;
+    content_ = &content;
+    chapter_ = &content.campaign.chapters[1];
+    story_ = &story;
+    story.chapter = 1;
+    story.scenario = 1;
+    story.scene = scene;
+    story.step = step;
+    area_ = area;
+    zenny_ = zenny;
+    warp_ = warp;
+}
+
+bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldStory& story, StrView area, Opt<Vec2> pos,
+                                  u32 room) {
     if (active() || story.scenario != 1 || story.chapter != 1 || story.scene != 0) return false;
     const auto area_num = parse_area_index(area);
     if (!area_num) return false;
@@ -142,23 +157,22 @@ bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldSt
         if (trigger.scene) {
             run(content, zenny, story, *area_num, 1, trigger.scene, trigger.sub_step);
         } else if (trigger.warp_area && trigger.warp_area < content.areas.size()) {
-            // Exiting Bunyan's cabin after finding the food (flag 6 set, flag 5 clear)
-            // warps outside to (52, 23.5) and resumes Scene_RunBunyanRaid at step 10.
-            if (*area_num == 8 && trigger.warp_area == 8 && story.test(0x0206, 1, 0) && !story.test(0x0205, 1, 0) &&
-                content.campaign.chapters.size() > 1) {
-                stop();
-                content_ = &content;
-                chapter_ = &content.campaign.chapters[1];
-                story_ = &story;
-                story.chapter = 1;
-                story.scenario = 1;
-                story.scene = 6;
-                story.step = 10;
-                area_ = 8;
-                zenny_ = zenny;
+            const ScenarioWarp dest{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, trigger.warp_facing};
+            if (*area_num == 8 && trigger.warp_area == 8 && story.test(0x0206, 1, 0) && !story.test(0x0205, 1, 0)) {
+                prime_warp(content, zenny, story, 8, 6, 10, dest);
+            } else if (*area_num == 23 && trigger.warp_area == 23 && !story.test(0x020a, 1, 0)) {
+                prime_warp(content, zenny, story, 23, 8, 55, dest);
+            } else if (*area_num == 22 && trigger.warp_area == 22 && trigger.sub_step == 8) {
+                set_local_flag(story, 1, 13);
+                prime_warp(content, zenny, story, 22, 9, 8, dest);
+            } else if (*area_num == 22 && trigger.warp_area == 22 && trigger.sub_step == 11) {
+                prime_warp(content, zenny, story, 22, 9, 11, dest);
+            } else {
+                warp_ = dest;
+                if (trigger.sub_step) story.step = trigger.sub_step;
             }
-            warp_ = ScenarioWarp{trigger.warp_area, {trigger.warp_x, trigger.warp_y}, trigger.warp_facing};
-            if (trigger.sub_step) story.step = trigger.sub_step;
+        } else if (*area_num == 22 && trigger.sub_step == 18) {
+            run(content, zenny, story, 22, 1, 9, 18);
         }
         return active();
     }
@@ -168,6 +182,15 @@ bool ScenarioRuntime::enter_woods(const GameContent& content, i64 zenny, FieldSt
     } else if (*area_num == 14 && story.test(0x021b, 1, 0) && !story.test(0x021c, 1, 0)) {
         set_local_flag(story, 1, 28);
         party_change_ = 1;
+    } else if (*area_num == 22 && !story.test(0x020b, 1, 0)) {
+        set_local_flag(story, 1, 11);
+        run(content, zenny, story, 22, 1, 9, 0);
+    } else if (*area_num == 5 && !story.test(0x0215, 1, 0)) {
+        run(content, zenny, story, 5, 1, 12, 0);
+    } else if (*area_num == 0 && !story.test(0x023a, 1, 0)) {
+        run(content, zenny, story, 0, 1, 13, 0);
+    } else if (*area_num == 13 && room == 1 && story.test(0x023c, 1, 0) && !story.test(0x023e, 1, 0)) {
+        run(content, zenny, story, 13, 1, 14, 0);
     }
     return active();
 }
@@ -210,49 +233,130 @@ bool ScenarioRuntime::interact(const GameContent& content, i64 zenny, FieldStory
     return active();
 }
 
+ScenarioRuntime::CustomStep ScenarioRuntime::handle_custom_step(u32 scene, u32 index) {
+    // Scene_RunCageEscape pauses on the train until the player rocks the cage or timers elapse.
+    if (story_->scenario == 0 && scene == 11 && (index == 3 || index == 4 || index == 5)) {
+        cage_.ticks = index == 3 ? 60 : 900;
+        return CustomStep::Pause;
+    }
+    if (story_->scenario != 1) return CustomStep::None;
+
+    // Scene_BunyanPlateRun (0x801f9874) step 0 branches on party leader == CHAR_ID_REI (4).
+    if (scene == 5 && index == 0) {
+        const bool rei_leads = story_->leader == 4;
+        if (!pending_) {
+            visited_.push_back({scene, index});
+            ScenarioScript script{chapter_->id, {}};
+            append_message(script, content_->areas[area_], rei_leads ? 8u : 7u);
+            pending_ = true;
+            if (!script.ops.empty()) {
+                play(std::move(script), zenny_);
+                return CustomStep::Pause;
+            }
+        }
+        pending_ = false;
+        story_->scene = 5;
+        story_->step = rei_leads ? 2u : 1u;
+        return CustomStep::Continue;
+    }
+    // Scene_RunBunyanRaid (0x801f9aa0): step 0 waits passively for chest 4; step 18 runs firewood trial.
+    if (scene == 6 && index == 0) {
+        story_->scene = 0;
+        story_->step = 0;
+        return CustomStep::Stop;
+    }
+    if (scene == 6 && index == 18) {
+        wood_chop_ = {900, 0, 0, 0.f, true, false};
+        return CustomStep::Pause;
+    }
+    // Scene_RooftopConfrontationRun (0x801fa24c): step 15 falls through to 16; step 19 releases control inside cabin.
+    if (scene == 8 && index == 15) {
+        story_->step = 16;
+        return CustomStep::Continue;
+    }
+    if (scene == 8 && index == 19) {
+        story_->scene = 0;
+        story_->step = 0;
+        return CustomStep::Stop;
+    }
+    // Scene_RunNueHunt (0x801fa844): passive wait states & room 1/waterfall choice branches.
+    if (scene == 9 && (index == 6 || index == 9 || index == 17 || index == 26 || index == 45)) {
+        story_->scene = 0;
+        story_->step = 0;
+        return CustomStep::Stop;
+    }
+    if (scene == 9 && index == 11) {
+        set_local_flag(*story_, 1, 15);
+        story_->scene = 0;
+        story_->step = 0;
+        return CustomStep::Stop;
+    }
+    if (scene == 9 && index == 20) {
+        if (selection().value_or(0) == 0) {
+            set_local_flag(*story_, 1, 16);
+            story_->step = 21;
+            return CustomStep::Continue;
+        }
+        story_->scene = 0;
+        story_->step = 0;
+        return CustomStep::Stop;
+    }
+    // Scene_RunNueExit (0x801fb218): waterfall exit choice (step 2) and post-warp branch (step 11).
+    if (scene == 10 && index == 2) {
+        if (selection().value_or(0) == 0) {
+            story_->step = 3;
+            return CustomStep::Continue;
+        }
+        story_->scene = 0;
+        story_->step = 0;
+        return CustomStep::Stop;
+    }
+    if (scene == 10 && index == 11) {
+        if (23u >= content_->areas.size()) return CustomStep::Stop;
+        const bool nue_defeated = story_->test(0x0212, 1, 0);
+        const bool cubs_seen = story_->test(0x0214, 1, 0);
+        warp_ = ScenarioWarp{23u, {15.f, 40.f}, 0x84u};
+        area_ = 23u;
+        story_->scene = 10;
+        if (!nue_defeated) {
+            story_->step = 12u;
+        } else if (cubs_seen) {
+            story_->step = 20u;
+        } else {
+            story_->step = 30u;
+        }
+        return CustomStep::Pause;
+    }
+    return CustomStep::None;
+}
+
+void ScenarioRuntime::on_step_commit(u32 scene, u32 index) {
+    if (story_->scenario != 1) return;
+    // Scene_BunyanPlateRun step 12 awards ITEM_PLATE (category 0, index 34).
+    if (scene == 5 && index == 12) reward_item_ = std::pair{0u, 34u};
+    // Scene_RunBunyanRaid step 15 dispatches Scene_RemoveRei before the firewood trial warp.
+    if (scene == 6 && index == 15) party_change_ = 2;
+    // Scene_RooftopConfrontationRun step 6 rejoins Rei (Party_JoinRei) at Mt. Glaus cabin.
+    if (scene == 8 && index == 6) party_change_ = 3;
+    // Story sleeps restore HP/AP via Char_RebuildPartyStats.
+    if ((scene == 8 && index == 18) || (scene == 12 && index == 10)) party_change_ = 4;
+    // Scene_BeginCubsScene / Scene_RunCubsScene marks flag 20 (cubs seen).
+    if (scene == 18 && index == 1) set_local_flag(*story_, 1, 20);
+}
+
 void ScenarioRuntime::advance() {
     while (chapter_ && story_ && !warp_ && !encounter_ && !dialogue_.active && !choice_.active) {
         const auto scene = story_->scene;
         const auto index = story_->step;
         if (!action_ && (scene >= chapter_->scenes.size() || index >= chapter_->scenes[scene].steps.size())) break;
-        // Scene_BunyanPlateRun (0x801f9874) step 0 branches on party leader == CHAR_ID_REI (4).
-        if (!action_ && story_->scenario == 1 && scene == 5 && index == 0) {
-            const bool rei_leads = story_->leader == 4;
-            if (!pending_) {
-                visited_.push_back({scene, index});
-                ScenarioScript script{chapter_->id, {}};
-                append_message(script, content_->areas[area_], rei_leads ? 8u : 7u);
-                pending_ = true;
-                if (!script.ops.empty()) {
-                    play(std::move(script), zenny_);
-                    return;
-                }
-            }
-            pending_ = false;
-            story_->scene = 5;
-            story_->step = rei_leads ? 2u : 1u;
-            continue;
-        }
-        // Scene_RunBunyanRaid (0x801f9aa0) step 0 waits passively for chest flag 4.
-        if (!action_ && story_->scenario == 1 && scene == 6 && index == 0) {
-            story_->scene = 0;
-            story_->step = 0;
-            break;
-        }
-        // Scene_RunBunyanRaid cases 18..20 run Bunyan's 30-second firewood chopping trial
-        // (area008_13.c Area_TimerStart/Area_TimerEnd: 30s at 30 Hz = 900 ticks, target >= 16 logs).
-        if (!action_ && story_->scenario == 1 && scene == 6 && index == 18) {
-            wood_chop_ = {900, 0, 0, 0.f, true, false};
-            return;
+        if (!action_) {
+            const auto custom = handle_custom_step(scene, index);
+            if (custom == CustomStep::Continue) continue;
+            if (custom == CustomStep::Pause) return;
+            if (custom == CustomStep::Stop) break;
         }
         const auto& step = action_ ? *action_ : chapter_->scenes[scene].steps[index];
         if (step.dynamic || step.exits.size() != 1) break;
-        // Scene_RunCageEscape pauses on the train until the player rocks
-        // the cage or the two 900-frame waits elapse.
-        if (!action_ && story_->scenario == 0 && scene == 11 && (index == 3 || index == 4 || index == 5)) {
-            cage_.ticks = index == 3 ? 60 : 900;
-            return;
-        }
         if (!pending_) {
             const ScenarioTarget target{scene, index};
             if (std::ranges::contains(visited_, target)) break;
@@ -266,15 +370,13 @@ void ScenarioRuntime::advance() {
             }
         }
         pending_ = false;
+        const bool was_action = action_ != nullptr;
         action_ = nullptr;
         for (u16 flag : step.set_flags) {
             const auto key = (flag >> 8) == 2 ? FieldStory::local_flag(story_->scenario.value(), flag & 63u) : flag;
             if (!std::ranges::contains(story_->conditions, key)) story_->conditions.push_back(key);
         }
-        // Scene_BunyanPlateRun step 12 awards ITEM_PLATE (category 0, index 34).
-        if (!action_ && story_->scenario == 1 && scene == 5 && index == 12) reward_item_ = std::pair{0u, 34u};
-        // Scene_RunBunyanRaid step 15 dispatches Scene_RemoveRei before the firewood trial warp.
-        if (!action_ && story_->scenario == 1 && scene == 6 && index == 15) party_change_ = 2;
+        if (!was_action) on_step_commit(scene, index);
         story_->scene = step.exits.front().scene;
         story_->step = step.exits.front().step;
         if (step.warp) {
@@ -310,7 +412,10 @@ Opt<ScenarioWarp> ScenarioRuntime::take_warp() {
     if (!warp || !chapter_ || visited_.empty()) return warp;
     const auto origin = visited_.back();
     const auto& step = chapter_->scenes[origin.scene].steps[origin.step];
-    if (!step.advance_chapter) return warp;
+    if (!step.advance_chapter) {
+        if (story_ && story_->scene == 0 && !dialogue_.active && !choice_.active && !encounter_) stop();
+        return warp;
+    }
     // GAME + 0xa514 increments the overlay and skips the alternate intro.
     const u32 next = *story_->scenario == 15 ? 17 : *story_->scenario + 1;
     if (next >= content_->campaign.chapters.size()) return warp;
@@ -320,7 +425,10 @@ Opt<ScenarioWarp> ScenarioRuntime::take_warp() {
     chapter_ = &content_->campaign.chapters[next];
     visited_.clear();
     // SCENA01 + 0x17c0 selects the first Cedar Woods scene on a fresh chapter.
-    if (next == 1 && area_ == 9 && !story_->test(0x0200, 1, 0)) story_->scene = 1;
+    if (next == 1 && area_ == 9 && !story_->test(0x0200, 1, 0))
+        story_->scene = 1;
+    else
+        stop();
     return warp;
 }
 
@@ -474,8 +582,9 @@ void ScenarioRuntime::update(u32 keys, f32 dt) {
         if (!dialogue_.advance_page()) {
             resume();
             if (chapter_) advance();
-        } else
+        } else {
             dialogue_.step_typewriter(1);
+        }
         return;
     }
     dialogue_.step_typewriter(confirm ? dialogue_.current_page_text().size() : 1);

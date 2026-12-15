@@ -13,7 +13,8 @@ public:
     void message(Str text, i64 zenny);
     void start(const FieldMap& area, usize index, i64 zenny);
     bool enter_mine(const GameContent& content, i64 zenny, FieldStory& story, StrView area, u32 room, Opt<f32> x = {});
-    bool enter_woods(const GameContent& content, i64 zenny, FieldStory& story, StrView area, Opt<Vec2> pos = {});
+    bool enter_woods(const GameContent& content, i64 zenny, FieldStory& story, StrView area, Opt<Vec2> pos = {},
+                     u32 room = 0);
     void opening(const GameContent& content, i64 zenny, FieldStory& story);
     void run(const GameContent& content, i64 zenny, FieldStory& story, u32 area, u32 overlay, u32 scene, u32 step = 0);
     [[nodiscard]] Opt<ScenarioWarp> take_warp();
@@ -35,6 +36,11 @@ private:
     void resume();
     void advance();
     void stop();
+    enum class CustomStep : u8 { None, Continue, Pause, Stop };
+    CustomStep handle_custom_step(u32 scene, u32 index);
+    void on_step_commit(u32 scene, u32 index);
+    void prime_warp(const GameContent& content, i64 zenny, FieldStory& story, u32 area, u32 scene, u32 step,
+                    ScenarioWarp warp);
     void rock_cage(u32 keys, f32 dt);
     void step_wood_chop(u32 keys, f32 dt);
     struct Cage {
