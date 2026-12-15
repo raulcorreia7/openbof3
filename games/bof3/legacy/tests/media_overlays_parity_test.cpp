@@ -1,14 +1,22 @@
 #include <bof3/legacy/retail_adapter.hpp>
+#include <content/localization/text.hpp>
+#include <content/retail/abilities.hpp>
+#include <content/retail/addresses.hpp>
 #include <content/retail/emi.hpp>
+#include <content/retail/messages.hpp>
+#include <content/retail/packed_sprite.hpp>
+#include <content/retail/sprite.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "../../src/audio.hpp"
+#include "../src/area_sprites.hpp"
 #include "../src/catalog.hpp"
 #include "../src/streams.hpp"
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <doctest/doctest.h>
@@ -299,6 +307,134 @@ TEST_CASE("media_overlays_parity_test: 35 boss, 124 bmagic, and 19 plchar overla
         CHECK(verify_emi("bin/bplchar/drg0" + std::to_string(drg) + "_00.emi") >= 1u);
     }
     CHECK(verify_emi("bin/bplchar/papyd00.emi") >= 1u);
+}
+
+TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats, boss/spell tables, format adapters") {
+    const char* disc_env = std::getenv("BOF3_DISC");
+    if (!disc_env || *disc_env == '\0') return;
+
+    DiscCueReader disc;
+    REQUIRE(disc.open(disc_env).has_value());
+
+    // 1. Extended party battle sprites (slots 50..63) + Momo idle record 8 fix.
+    bof3::GameContent content;
+    load_battle_party(disc, content);
+    REQUIRE(content.sprites.size() == 64u);
+    REQUIRE(content.party_animations.size() == 64u);
+
+    // Momo (battle slot 27 + 4 = 31) battle idle uses record 8 (union canvas covers her ready stance).
+    REQUIRE(content.party_animations[31].idle.sample(0) != nullptr);
+    CHECK(content.party_animations[31].idle.sample(0)->width >= content.sprites[31].width);
+    CHECK(content.party_animations[31].idle.sample(0)->height >= content.sprites[31].height);
+
+    // Slots 50..63 must all decode non-empty real retail sprites and animations.
+    for (usize slot = 50u; slot < 64u; ++slot) {
+        CAPTURE(slot);
+        const auto& img = content.sprites[slot];
+        CHECK(img.width > 0u);
+        CHECK(img.height > 0u);
+        CHECK(img.rgba.size() == usize{img.width} * img.height * 4u);
+        CHECK(std::ranges::contains(img.rgba, byte{255}));
+        CHECK(content.party_animations[slot].idle.sample(0) != nullptr);
+        CHECK(content.party_animations[slot].attack.sample(0) != nullptr);
+    }
+    // Adult Ryu (51), Adult Nina (52), Kaiser Dragon (53), and Weretiger (54) are distinct from base party stances.
+    CHECK(content.sprites[51].rgba != content.sprites[27].rgba);
+    CHECK(content.sprites[52].rgba != content.sprites[28].rgba);
+    CHECK(content.sprites[53].width >= 64u);
+    CHECK(content.sprites[54].rgba != content.sprites[29].rgba);
+    // Alternate dragon palettes (55..63) produce distinct palettes for forms with >1 retail palette.
+    usize distinct_alt_dragons = 0u;
+    for (usize form = 0u; form < 9u; ++form) {
+        if (content.sprites[55u + form].rgba != content.sprites[34u + form].rgba) ++distinct_alt_dragons;
+    }
+    CHECK(distinct_alt_dragons >= 7u);
+
+    // 2. Full retail equipment fields (intl, elements, flags).
+    content.items = load_items(disc);
+    const auto find_item = [&](u32 cat, u32 id) -> const bof3::Item& {
+        const auto it = std::ranges::find_if(
+            content.items, [&](const bof3::Item& item) { return item.category == cat && item.id == id; });
+        REQUIRE(it != content.items.end());
+        return *it;
+    };
+    CHECK(find_item(1u, 9u).elements == 1u);      // Flare Sword -> Fire
+    CHECK(find_item(1u, 40u).intl == 10);         // Ouroboros -> +10 INT
+    CHECK(find_item(2u, 22u).intl == 5);          // Sage's Frock -> +5 INT
+    CHECK(find_item(2u, 64u).intl == 5);          // Mind Shield -> +5 INT
+    CHECK(find_item(3u, 4u).intl == 30);          // Wisdom Ring -> +30 INT
+    CHECK(find_item(3u, 7u).agl == -10);          // Midas Stone -> weight 10
+    CHECK(find_item(3u, 20u).flags != 0u);        // Bell Collar
+    CHECK(find_item(3u, 21u).flags != 0u);        // Holy Mantle
+    CHECK(find_item(3u, 23u).elements == 0x1FFu); // Ivory Charm -> all 9 resists
+    CHECK(find_item(3u, 23u).flags != 0u);        // Ivory Charm special flag
+    CHECK(find_item(3u, 25u).flags != 0u);        // Shaman's Ring
+    CHECK(find_item(3u, 26u).flags != 0u);        // Spirit Ring
+
+    // 3. Boss overlays (all 40 disc archives >= 35) and bmagic spell effects (all 144 >= 124).
+    content.abilities = load_abilities(disc);
+    const auto t0 = std::chrono::steady_clock::now();
+    load_boss_overlays(disc, content);
+    load_spell_effects(disc, content);
+    const auto elapsed_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    std::cout << "[overlays] boss_overlays=" << content.boss_overlays.size()
+              << " spell_effects=" << content.spell_effects.size() << " scan_ms=" << elapsed_ms << '\n';
+    CHECK(content.boss_overlays.size() >= 35u);
+    CHECK(content.spell_effects.size() >= 124u);
+    const auto boss2 = std::ranges::find(content.boss_overlays, 2u, &bof3::BossOverlayRecord::id);
+    REQUIRE(boss2 != content.boss_overlays.end());
+    CHECK(boss2->entry_count >= 17u);
+    CHECK(boss2->hp_phase_pct == 25u);
+    const auto burn_fx = std::ranges::find(content.spell_effects, 118u, &bof3::SpellEffectRecord::id);
+    REQUIRE(burn_fx != content.spell_effects.end());
+    CHECK(burn_fx->element == 1u);
+    CHECK(burn_fx->blend_mode == 1u);
+    CHECK(burn_fx->entry_count >= 1u);
+
+    // 4. Refactored format adapters (kFormatBof3Sprite, kFormatBof3Table, kFormatBof3Text) validate & decode.
+    engine::core::FormatAdapterRegistry registry;
+    register_retail_format_adapters(registry);
+
+    const std::vector<byte> bad_bytes{byte{0xFF}, byte{0xFF}, byte{0x00}, byte{0x01}};
+    CHECK_FALSE(registry.decode(kFormatBof3Sprite, {}).has_value());
+    CHECK_FALSE(registry.decode(kFormatBof3Sprite, bad_bytes).has_value());
+    CHECK_FALSE(registry.decode(kFormatBof3Table, {}).has_value());
+    CHECK_FALSE(registry.decode(kFormatBof3Table, bad_bytes).has_value());
+    CHECK_FALSE(registry.decode(kFormatBof3Text, {}).has_value());
+    // Truncated color control code (0x05 without operand) must fail decode_text cleanly.
+    const std::vector<byte> truncated_text{byte{0x05}};
+    CHECK_FALSE(registry.decode(kFormatBof3Text, truncated_text).has_value());
+
+    const auto drg_emi = read_archive(disc, "bin/bplchar/drg00_00.emi");
+    const auto raw_sprite =
+        registry.decode(kFormatBof3Sprite, entry(drg_emi, content::retail::usa_addresses.sprites[0]));
+    REQUIRE(raw_sprite.has_value());
+    CHECK(std::static_pointer_cast<const content::retail::SpriteData>(raw_sprite->custom)->sections().size() == 1u);
+
+    const auto bpl_emi = read_archive(disc, "bin/bplchar/bpld012.emi");
+    const auto packed_sprite =
+        registry.decode(kFormatBof3Sprite, entry(bpl_emi, content::retail::usa_addresses.sprite_magic, 1));
+    REQUIRE(packed_sprite.has_value());
+    CHECK(std::static_pointer_cast<const content::retail::PackedSprite>(packed_sprite->custom)
+              ->sprite()
+              .sections()
+              .size() == 3u);
+
+    const auto game_emi = read_archive(disc, "bin/etc/game.emi");
+    const auto table_res = registry.decode(kFormatBof3Table, entry(game_emi, content::retail::usa_addresses.game));
+    REQUIRE(table_res.has_value());
+    CHECK(std::static_pointer_cast<const content::retail::AbilityTable>(table_res->custom)->rows.size() == 228u);
+
+    const auto area_emi = read_archive(disc, "bin/world00/area000.emi");
+    const auto msg_res = registry.decode(kFormatBof3Text, entry(area_emi, content::retail::usa_addresses.messages));
+    REQUIRE(msg_res.has_value());
+    CHECK_FALSE(std::static_pointer_cast<const content::retail::MessageTable>(msg_res->custom)->messages.empty());
+
+    const std::vector<byte> sample_name{byte{'R'}, byte{'y'}, byte{'u'}, byte{0x00}};
+    const auto text_res = registry.decode(kFormatBof3Text, sample_name);
+    REQUIRE(text_res.has_value());
+    CHECK(std::static_pointer_cast<const content::localization::GameText>(text_res->custom)->tokens.size() == 4u);
 }
 
 } // namespace

@@ -141,11 +141,12 @@ std::vector<u8> unpack_sheet(const SpriteSheet& sheet) {
 }
 
 auto from_sheet(const SpriteSection& section, usize record, bool reverse, const auto& draw,
-                const SpriteSheet* resident = nullptr) {
+                const SpriteSheet* resident = nullptr, usize palette_index = 0) {
     const auto action = section.records.at(record);
     const auto& sheet = section.sheets.at(action.sheet);
     const auto& clip = section.animations.at(section.animation_slots.at(action.animation));
-    const auto& palette = section.palettes.at(0);
+    const usize resolved_palette = palette_index < section.palettes.size() ? palette_index : 0u;
+    const auto& palette = section.palettes.at(resolved_palette);
     const auto pixels = sheet.storage == 2 ? unpack_sheet(sheet) : std::vector<u8>{};
     return draw(clip, (action.mirror != 0) != reverse, [&](u32 x, u32 y) {
         if (resident && y >= sheet.height) return palette.at(color_index(*resident, x, y));
@@ -154,17 +155,22 @@ auto from_sheet(const SpriteSection& section, usize record, bool reverse, const 
     });
 }
 
-RenderImage pose(const SpriteSection& section, usize record, usize frame, bool reverse = false) {
-    return from_sheet(section, record, reverse, [&](const auto& clip, bool mirror, const auto& sample) {
-        return composite(clip.frames.at(frame), mirror, sample);
-    });
+RenderImage pose(const SpriteSection& section, usize record, usize frame, bool reverse = false,
+                 usize palette_index = 0) {
+    return from_sheet(
+        section, record, reverse,
+        [&](const auto& clip, bool mirror, const auto& sample) {
+            return composite(clip.frames.at(frame), mirror, sample);
+        },
+        nullptr, palette_index);
 }
 
 BattleClip movement(const SpriteSection& section, usize record, bool reverse = false,
-                    const SpriteSheet* resident = nullptr) {
+                    const SpriteSheet* resident = nullptr, usize palette_index = 0) {
     return from_sheet(
         section, record, reverse,
-        [](const auto& clip, bool mirror, const auto& sample) { return animate(clip, mirror, sample); }, resident);
+        [](const auto& clip, bool mirror, const auto& sample) { return animate(clip, mirror, sample); }, resident,
+        palette_index);
 }
 
 constexpr u32 upload = 0x0e001000;
@@ -269,9 +275,10 @@ std::vector<RenderImage> party_sprites(const DiscCueReader& disc, std::vector<Ba
     constexpr usize stride = 9;
     constexpr usize battle = stride * 3;
     constexpr usize dragons = battle + 7;
+    constexpr usize total_slots = 64;
     std::vector<RenderImage> result(dragons);
-    result.reserve(dragons + 9 + 4 + 3);
-    if (animations) animations->resize(dragons + 9 + 4);
+    result.reserve(total_slots);
+    if (animations) animations->resize(total_slots);
     const auto group = [&](StrView path) {
         const auto archive = read_archive(disc, path);
         return parse_packed_sprite(entry(archive, usa_addresses.sprite_magic, 1));
@@ -298,7 +305,7 @@ std::vector<RenderImage> party_sprites(const DiscCueReader& disc, std::vector<Ba
                 result[battle + slot] = pose(poses[i], ready.at(slot), 0);
                 if (animations) {
                     auto& action = animations->at(battle + slot);
-                    action.idle = movement(poses[i], slot == 6 ? 5 : 4);
+                    action.idle = movement(poses[i], ready.at(slot));
                     action.attack = movement(poses[i], 12);
                 }
             } catch (const std::exception& e) {
@@ -348,6 +355,154 @@ std::vector<RenderImage> party_sprites(const DiscCueReader& disc, std::vector<Ba
     result.push_back(pose(pajamas, 6, 0));
     result.push_back(pose(pajamas, 14, 2));
     result.push_back(pose(pajamas, 14, 4));
+
+    // Append extended battle sprites at slots 50..63 without altering indices 0..49.
+    const auto decode_section_battle = [&](const SpriteSection& section, usize idle_rec, usize attack_rec, bool mirror,
+                                           usize palette_index, const SpriteSheet* resident,
+                                           BattleAnimation* out_anim) {
+        const usize resolved_idle = idle_rec < section.records.size() ? idle_rec : 0u;
+        const usize resolved_attack = attack_rec < section.records.size() ? attack_rec : resolved_idle;
+        RenderImage img = pose(section, resolved_idle, 0, mirror, palette_index);
+        if (out_anim) {
+            out_anim->idle = movement(section, resolved_idle, mirror, nullptr, palette_index);
+            try {
+                out_anim->attack = movement(section, resolved_attack, mirror, resident, palette_index);
+            } catch (const std::exception&) {
+                out_anim->attack = out_anim->idle;
+            }
+        }
+        return img;
+    };
+
+    const auto append_safe = [&](const auto& load_fn) {
+        const usize slot_idx = result.size();
+        RenderImage img{};
+        BattleAnimation anim{};
+        try {
+            img = load_fn(animations ? &anim : nullptr);
+        } catch (const std::exception&) {
+            img = {};
+            anim = {};
+        }
+        result.push_back(std::move(img));
+        if (animations && slot_idx < animations->size()) animations->at(slot_idx) = std::move(anim);
+    };
+
+    // Slot 50: Pajama Ryu battle stance (character 9 in bpld349.emi section 2).
+    append_safe([&](BattleAnimation* anim) {
+        const auto battle_cabin = group("bin/bplchar/bpld349.emi");
+        const auto battle_sections = battle_cabin.sprite().sections();
+        if (battle_sections.size() <= 2u) throw std::runtime_error("missing pajama battle section");
+        return decode_section_battle(battle_sections[2], 4, 12, false, 0, nullptr, anim);
+    });
+
+    // Slots 51..52: Adult Ryu (char 7) and Adult Nina (char 8) from bpld278.emi (Garr, Adult Ryu, Adult Nina).
+    Opt<PackedSprite> adult_group;
+    try {
+        adult_group.emplace(group("bin/bplchar/bpld278.emi"));
+    } catch (const std::exception&) {
+        adult_group.reset();
+    }
+    append_safe([&](BattleAnimation* anim) {
+        if (!adult_group || adult_group->sprite().sections().size() <= 1u)
+            throw std::runtime_error("missing adult Ryu battle archive");
+        return decode_section_battle(adult_group->sprite().sections()[1], 4, 12, false, 0, nullptr, anim);
+    });
+    append_safe([&](BattleAnimation* anim) {
+        if (!adult_group || adult_group->sprite().sections().size() <= 2u)
+            throw std::runtime_error("missing adult Nina battle archive");
+        return decode_section_battle(adult_group->sprite().sections()[2], 4, 12, false, 0, nullptr, anim);
+    });
+
+    // Slot 53: Kaiser Dragon battle sprite from bin/bmagic/kaizar_d.emi (script + 8-bit VRAM texture + 256-color CLUT).
+    append_safe([&](BattleAnimation* anim) {
+        constexpr u32 kKaiserUpload = 0x0a000400u;
+        constexpr u32 kKaiserPalette = 0x80033c00u;
+        Opt<EmiArchive> archive;
+        for (const StrView path : {"bin/bmagic/kaizar_d.emi", "bin/bmagic/kaizar_n.emi", "bin/bmagic/kaizar_f.emi"}) {
+            try {
+                archive.emplace(read_archive(disc, path));
+                break;
+            } catch (const std::exception&) {
+                archive.reset();
+            }
+        }
+        if (!archive) throw std::runtime_error("missing Kaiser Dragon archive");
+        const auto script = parse_script(entry(*archive, usa_addresses.sprite_magic, 0));
+        const auto tex = parse_texture(kKaiserUpload, entry(*archive, kKaiserUpload, 3));
+        const auto pal = parse_palette(kKaiserPalette, entry(*archive, kKaiserPalette, 0));
+        if (script.sections().empty()) throw std::runtime_error("empty Kaiser Dragon script");
+        const auto& section = script.sections().front();
+        const auto sample = [&](u32 x, u32 y) -> u32 {
+            const u32 col = x / 2u;
+            if (y >= tex.image.height || col >= tex.image.width) return 0u;
+            const u32 word = tex.image.words[usize{y} * tex.image.width + col];
+            const u32 index = (word >> ((x & 1u) * 8u)) & 255u;
+            return index < pal.colors.size() ? u32{pal.colors[index]} : 0u;
+        };
+        const SpriteAnimation* idle_clip = nullptr;
+        const SpriteAnimation* attack_clip = nullptr;
+        for (const u16 slot : section.slots) {
+            const auto& rec = section.records.at(slot);
+            if (!rec || rec->frames.empty() || rec->frames.front().empty()) continue;
+            if (!idle_clip) {
+                idle_clip = &*rec;
+            } else if (!attack_clip && &*rec != idle_clip) {
+                attack_clip = &*rec;
+                break;
+            }
+        }
+        if (!idle_clip) throw std::runtime_error("missing Kaiser Dragon frames");
+        RenderImage img = composite(idle_clip->frames.front(), false, sample);
+        if (anim) {
+            const auto build_clip = [&](const SpriteAnimation& src) {
+                try {
+                    return animate(src, false, sample);
+                } catch (const std::exception&) {
+                    BattleClip fallback;
+                    fallback.frames.push_back(composite(src.frames.front(), false, sample));
+                    fallback.steps.push_back({8u, 0u});
+                    return fallback;
+                }
+            };
+            anim->idle = build_clip(*idle_clip);
+            anim->attack = attack_clip ? build_clip(*attack_clip) : anim->idle;
+        }
+        return img;
+    });
+
+    // Slot 54: Rei Weretiger battle sprite (bin/bplchar/rtd00.emi single-section battle sprite).
+    append_safe([&](BattleAnimation* anim) {
+        Opt<EmiArchive> archive;
+        for (const StrView path : {"bin/bplchar/rtd00.emi", "bin/bplchar/rtd01.emi"}) {
+            try {
+                archive.emplace(read_archive(disc, path));
+                break;
+            } catch (const std::exception&) {
+                archive.reset();
+            }
+        }
+        if (!archive) throw std::runtime_error("missing Weretiger battle archive");
+        const auto data = parse_sprite(entry(*archive, usa_addresses.sprites.front()));
+        if (data.sections().empty()) throw std::runtime_error("invalid Weretiger sprite");
+        const auto& part = data.sections().front();
+        return decode_section_battle(part, 4, 12, false, 0, nullptr, anim);
+    });
+
+    // Slots 55..63: Alternate elemental/paired dragon palettes for drg00..drg08 (palette row 1).
+    for (u32 form = 0; form < 9; ++form) {
+        append_safe([&](BattleAnimation* anim) {
+            const Str path = "bin/bplchar/drg0" + std::to_string(form) + "_00.emi";
+            const auto archive = read_archive(disc, path);
+            const auto data = parse_sprite(entry(archive, usa_addresses.sprites.front()));
+            if (data.sections().size() != 1) throw std::runtime_error("invalid dragon sprite " + path);
+            const auto& part = data.sections().front();
+            const usize alt_palette = part.palettes.size() > 1 ? 1u : 0u;
+            const auto* resident = form == 4u ? &part.sheets.at(part.records.at(0).sheet) : nullptr;
+            return decode_section_battle(part, 0, 12, form == 7u, alt_palette, resident, anim);
+        });
+    }
+
     return result;
 }
 

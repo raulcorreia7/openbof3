@@ -214,7 +214,8 @@ struct DragonFormPick {
     if (key == "warrior" || key == "myrmidon") return 41u;  // DRG07
     if (key == "hybrid_8" || key == "hybrid_9") return 42u; // DRG08 (Momo+Nina/Peco)
     if (key == "kaiser_controlled" || key == "kaiser_berserk" || key == "kaiser_failure" || key == "kaiser")
-        return 27u; // Ryu Kaiser battle stance (RYUD00)
+        return 53u;                     // Kaiser Dragon sprite (bin/bmagic/kaizar_d.emi)
+    if (key == "weretiger") return 54u; // Rei Weretiger sprite (bin/bplchar/rtd00.emi)
     if (key == "hybrid") return 37u;
     return kNone;
 }

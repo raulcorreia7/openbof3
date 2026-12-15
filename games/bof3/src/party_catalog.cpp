@@ -254,15 +254,21 @@ bool rejoin_woods_rei(Session& game) {
     return true;
 }
 
-// Char_RebuildPartyStats rest recovery for story sleeps (Mt. Glaus cabin, Cedar Woods morning).
+// Full rest recovery across active and reserve party members for story sleeps.
 void heal_party(Session& game) {
     auto& registry = game.world.registry();
-    for (const auto actor : game.roster.active) {
-        auto* stats = registry.try_get<ActorStats>(actor);
-        if (!stats) continue;
-        stats->hp = stats->max_hp;
-        stats->ap = stats->max_ap;
-    }
+    const auto restore = [&](const std::vector<entt::entity>& members) {
+        for (const auto actor : members) {
+            if (!registry.valid(actor)) continue;
+            if (auto* stats = registry.try_get<ActorStats>(actor)) {
+                full_restore_actor(*stats, registry.try_get<CharacterProgression>(actor));
+            } else {
+                char_clear_status(registry.try_get<CharacterProgression>(actor), true);
+            }
+        }
+    };
+    restore(game.roster.active);
+    restore(game.roster.reserve);
 }
 
 bool join_story_member(Session& game, StrView id) {

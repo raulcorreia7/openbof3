@@ -90,15 +90,16 @@ Modders edit open file formats directly instead of proprietary binary containers
 
 Registered in [`engine/core/include/engine/core/format_adapters.hpp`](../../engine/core/include/engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVfs`:
 
-| Asset Class | Authoring Formats                         | Engine Decoder (`engine/core` or `engine/client`)                                                               |
-| ----------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Textures    | PNG, JPEG, BMP, GIF, TGA, WebP, QOI, KTX2 | `wuffs` (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) + guarded `stb_image` exotic fallback, KTX2 header + level-0 RGBA8/Zstd |
-| Audio       | WAV, FLAC, OGG Vorbis/Opus                | system `miniaudio` + `vorbisfile`/`opusfile`                                                                    |
-| 3D Models   | glTF 2.0 (`.glb`, `.gltf`)                | `cgltf`                                                                                                         |
-| Video       | WebM (AV1+Opus), retail STR               | system `dav1d` + `libopus` (`IMovieSource`), MDEC                                                               |
-| Fonts       | TTF, OTF, bitmap PNG                      | FreeType + HarfBuzz (13-language shaping)                                                                       |
-| Data & i18n | TOML, JSON, CSV                           | `toml++`, JSON/CSV adapters + TOML deep merge                                                                   |
-| Scripts     | Luau `.luau`                              | Luau `0.750` compiler/AST + sandboxed VM                                                                        |
+| Asset Class     | Authoring Formats                                                                         | Engine Decoder (`engine/core` or `engine/client`)                                                               |
+| --------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Textures        | PNG, WebP, KTX2, QOI (plus JPEG/BMP/GIF/TGA)                                              | `wuffs` (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) + guarded `stb_image` exotic fallback, KTX2 header + level-0 RGBA8/Zstd |
+| Sprites & VFX   | PNG/WebP/KTX2 + Aseprite JSON (`frames`/`meta.frameTags`/`meta.slices`) + `.gpl` palettes | Wuffs/KTX2 + JSON metadata + palette table (clean round-trip with Aseprite & Godot)                             |
+| Audio           | WAV, OGG Vorbis/Opus (`LOOPSTART`/`LOOPLENGTH` tags), FLAC                                | system `miniaudio` + `vorbisfile`/`opusfile` (clean round-trip with Audacity)                                   |
+| 3D Areas/Models | glTF 2.0 (`.glb`, `.gltf`)                                                                | `cgltf` (clean round-trip with Blender & Godot)                                                                 |
+| Video           | WebM (AV1+Opus), retail STR                                                               | system `dav1d` + `libopus` (`IMovieSource`), MDEC                                                               |
+| Fonts           | TTF, OTF, bitmap PNG                                                                      | FreeType + HarfBuzz (13-language shaping)                                                                       |
+| Data & i18n     | UTF-8 JSON, TOML, CSV                                                                     | `toml++`, JSON/CSV adapters + TOML deep merge                                                                   |
+| Scripts         | Luau `.luau` (`--!strict`)                                                                | Luau `0.750` compiler/AST + sandboxed VM                                                                        |
 
 ### Target Offline Cooker Pipeline (`openbof_cook`)
 

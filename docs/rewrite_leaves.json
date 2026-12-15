@@ -3,7 +3,7 @@
   "families": 50,
   "total_leaves": 974,
   "unit_done_leaves": 974,
-  "interactive_done_leaves": 443,
+  "interactive_done_leaves": 678,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -5312,8 +5312,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_battlers_clear.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.002",
@@ -5322,8 +5322,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_battlers_show.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.003",
@@ -5332,8 +5332,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_join.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.004",
@@ -5352,8 +5352,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_order.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.006",
@@ -5362,8 +5362,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_run_frame.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.007",
@@ -5372,8 +5372,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_swap.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.008",
@@ -5392,8 +5392,8 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_has_vital_item.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.010",
@@ -5402,8 +5402,8 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_party_flag.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.011",
@@ -5412,8 +5412,8 @@
       "decomp_ref": "decomp/src/engine/state/mode/game_party_size.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-25.012",
@@ -5422,8 +5422,8 @@
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_FormationData.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_party_stats_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_rpg_systems_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.001",
@@ -5442,8 +5442,8 @@
       "decomp_ref": "decomp/src/engine/party/character/char_clear_status.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.003",
@@ -5462,8 +5462,8 @@
       "decomp_ref": "decomp/src/engine/party/character/char_rebuild_stats.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.005",
@@ -5502,8 +5502,8 @@
       "decomp_ref": "decomp/src/overlays/menu/shared/Char_GetExpProgress.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-26.009",
@@ -5512,8 +5512,8 @@
       "decomp_ref": "decomp/src/overlays/menu/shared/Menu_DrawExperienceWindow.inc.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_levelup_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.001",
@@ -5522,8 +5522,8 @@
       "decomp_ref": "decomp/src/engine/party/character/char_apply_accessories.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_progression_shops_camp + games_bof3_retail_tables_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.002",
@@ -5532,8 +5532,8 @@
       "decomp_ref": "decomp/src/engine/party/character/char_apply_armor.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_progression_shops_camp + games_bof3_retail_tables_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.003",
@@ -5552,8 +5552,8 @@
       "decomp_ref": "decomp/src/engine/party/character/char_count_equipped.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_progression_shops_camp + games_bof3_retail_tables_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.005",
@@ -5622,8 +5622,8 @@
       "decomp_ref": "decomp/src/engine/party/item/item_flags.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_progression_shops_camp + games_bof3_retail_tables_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.012",
@@ -5632,8 +5632,8 @@
       "decomp_ref": "decomp/src/engine/party/item/item_icon.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_progression_shops_camp + games_bof3_retail_tables_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.013",
@@ -5642,8 +5642,8 @@
       "decomp_ref": "decomp/src/engine/party/item/item_passes_test.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_progression_shops_camp + games_bof3_retail_tables_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.014",
@@ -5672,8 +5672,8 @@
       "decomp_ref": "decomp/src/engine/party/item/item_remove.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_progression_shops_camp + games_bof3_retail_tables_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-27.017",
@@ -5682,8 +5682,8 @@
       "decomp_ref": "decomp/src/engine/party/item/item_vital.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_inventory_equip_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_progression_shops_camp + games_bof3_retail_tables_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-28.001",
@@ -5722,8 +5722,8 @@
       "decomp_ref": "decomp/src/engine/party/character/char_ability_get_element.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_abilities_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-28.005",
@@ -5752,8 +5752,8 @@
       "decomp_ref": "decomp/src/engine/party/party/party_count_abilities.c",
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_abilities_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_progression_shops_camp",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-29.001",
@@ -5802,8 +5802,8 @@
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_ability_stock.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_skill_notes_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-30.002",
@@ -5812,8 +5812,8 @@
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_inoculation.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_skill_notes_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-30.003",
@@ -5822,8 +5822,8 @@
       "decomp_ref": "decomp/src/overlays/menu/shop/00/menu_skill_ink.c",
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_skill_notes_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-31.001",
@@ -6572,8 +6572,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_events.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_unrestricted_battle + bof3_client_boss_dragon_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.004",
@@ -6622,8 +6622,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_slot_state.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_unrestricted_battle + bof3_client_boss_dragon_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.009",
@@ -6632,8 +6632,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_action_effect.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_unrestricted_battle + bof3_client_boss_dragon_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.010",
@@ -6682,8 +6682,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_party_rescale.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_unrestricted_battle + bof3_client_boss_dragon_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-36.015",
@@ -6762,8 +6762,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_effect_dispatch.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_turn_order_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_unrestricted_battle + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.001",
@@ -6832,8 +6832,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_equip_command.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-38.008",
@@ -6862,8 +6862,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_item_command.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_commands_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-39.001",
@@ -6892,8 +6892,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_range.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_damage_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_native_oracle_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-40.001",
@@ -6902,8 +6902,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_ailments.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_status_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-40.002",
@@ -6912,8 +6912,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_effects.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_status_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-40.003",
@@ -6922,8 +6922,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_status_fade.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_status_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-40.004",
@@ -6932,8 +6932,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_ability_effects.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_status_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-40.005",
@@ -6942,8 +6942,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_actor_effects.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_status_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-40.006",
@@ -6952,8 +6952,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_enemy_event_effects.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_status_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-40.007",
@@ -6962,8 +6962,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_item_effects.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_status_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-40.008",
@@ -6972,8 +6972,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_selection_effects.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_status_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_battle_minigames_campaign_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.001",
@@ -6982,8 +6982,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_enemy_ai.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.002",
@@ -6992,8 +6992,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_enemy_events.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.003",
@@ -7002,8 +7002,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_enemy_events.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.004",
@@ -7012,8 +7012,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss001/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.005",
@@ -7022,8 +7022,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss002/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.006",
@@ -7032,8 +7032,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss004/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.007",
@@ -7042,8 +7042,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss007/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.008",
@@ -7052,8 +7052,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss008/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.009",
@@ -7062,8 +7062,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss012/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.010",
@@ -7072,8 +7072,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss013/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.011",
@@ -7082,8 +7082,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss014/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.012",
@@ -7092,8 +7092,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss015/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.013",
@@ -7102,8 +7102,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss017/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.014",
@@ -7112,8 +7112,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss018/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.015",
@@ -7122,8 +7122,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss021/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.016",
@@ -7132,8 +7132,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss022/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.017",
@@ -7142,8 +7142,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss023/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.018",
@@ -7152,8 +7152,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss024/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.019",
@@ -7162,8 +7162,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss025/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.020",
@@ -7172,8 +7172,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss028/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.021",
@@ -7182,8 +7182,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss029/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.022",
@@ -7192,8 +7192,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss030/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.023",
@@ -7202,8 +7202,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss031/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.024",
@@ -7212,8 +7212,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss032/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.025",
@@ -7222,8 +7222,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss033/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.026",
@@ -7232,8 +7232,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss034/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.027",
@@ -7242,8 +7242,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss035/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.028",
@@ -7252,8 +7252,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss036/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.029",
@@ -7262,8 +7262,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss037/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.030",
@@ -7272,8 +7272,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss038/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.031",
@@ -7282,8 +7282,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss040/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.032",
@@ -7292,8 +7292,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss042/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.033",
@@ -7302,8 +7302,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss049/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.034",
@@ -7312,8 +7312,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss050/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.035",
@@ -7322,8 +7322,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss051/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.036",
@@ -7332,8 +7332,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss052/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.037",
@@ -7342,8 +7342,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss054/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-41.038",
@@ -7352,8 +7352,8 @@
       "decomp_ref": "decomp/src/overlays/boss/boss055/",
       "note": "Boss behavior/phase overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_boss_ai_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.001",
@@ -7362,8 +7362,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_spell_effects.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.002",
@@ -7372,8 +7372,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic001/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.003",
@@ -7382,8 +7382,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic002/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.004",
@@ -7392,8 +7392,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic003/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.005",
@@ -7402,8 +7402,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic004/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.006",
@@ -7412,8 +7412,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic006/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.007",
@@ -7422,8 +7422,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic008/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.008",
@@ -7432,8 +7432,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic009/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.009",
@@ -7442,8 +7442,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic010/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.010",
@@ -7452,8 +7452,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic012/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.011",
@@ -7462,8 +7462,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic013/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.012",
@@ -7472,8 +7472,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic015/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.013",
@@ -7482,8 +7482,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic017/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.014",
@@ -7492,8 +7492,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic020/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.015",
@@ -7502,8 +7502,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic021/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.016",
@@ -7512,8 +7512,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic038/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.017",
@@ -7522,8 +7522,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic039/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.018",
@@ -7532,8 +7532,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic040/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.019",
@@ -7542,8 +7542,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic041/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.020",
@@ -7552,8 +7552,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic042/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.021",
@@ -7562,8 +7562,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic043/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.022",
@@ -7572,8 +7572,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic044/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.023",
@@ -7582,8 +7582,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic045/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.024",
@@ -7592,8 +7592,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic046/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.025",
@@ -7602,8 +7602,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic048/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.026",
@@ -7612,8 +7612,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic050/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.027",
@@ -7622,8 +7622,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic052/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.028",
@@ -7632,8 +7632,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic053/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.029",
@@ -7642,8 +7642,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic054/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.030",
@@ -7652,8 +7652,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic055/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.031",
@@ -7662,8 +7662,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic056/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.032",
@@ -7672,8 +7672,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic057/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.033",
@@ -7682,8 +7682,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic058/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.034",
@@ -7692,8 +7692,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic059/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.035",
@@ -7702,8 +7702,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic060/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.036",
@@ -7712,8 +7712,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic062/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.037",
@@ -7722,8 +7722,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic063/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.038",
@@ -7732,8 +7732,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic064/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.039",
@@ -7742,8 +7742,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic065/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.040",
@@ -7752,8 +7752,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic066/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.041",
@@ -7762,8 +7762,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic067/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.042",
@@ -7772,8 +7772,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic068/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.043",
@@ -7782,8 +7782,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic069/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.044",
@@ -7792,8 +7792,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic070/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.045",
@@ -7802,8 +7802,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic071/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.046",
@@ -7812,8 +7812,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic072/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.047",
@@ -7822,8 +7822,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic073/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.048",
@@ -7832,8 +7832,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic074/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.049",
@@ -7842,8 +7842,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic075/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.050",
@@ -7852,8 +7852,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic076/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.051",
@@ -7862,8 +7862,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic078/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.052",
@@ -7872,8 +7872,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic079/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.053",
@@ -7882,8 +7882,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic080/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.054",
@@ -7892,8 +7892,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic081/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.055",
@@ -7902,8 +7902,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic082/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.056",
@@ -7912,8 +7912,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic083/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.057",
@@ -7922,8 +7922,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic086/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.058",
@@ -7932,8 +7932,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic087/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.059",
@@ -7942,8 +7942,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic088/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.060",
@@ -7952,8 +7952,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic091/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.061",
@@ -7962,8 +7962,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic092/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.062",
@@ -7972,8 +7972,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic093/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.063",
@@ -7982,8 +7982,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic094/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.064",
@@ -7992,8 +7992,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic095/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.065",
@@ -8002,8 +8002,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic096/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.066",
@@ -8012,8 +8012,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic097/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.067",
@@ -8022,8 +8022,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic098/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.068",
@@ -8032,8 +8032,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic099/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.069",
@@ -8042,8 +8042,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic100/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.070",
@@ -8052,8 +8052,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic101/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.071",
@@ -8062,8 +8062,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic102/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.072",
@@ -8072,8 +8072,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic103/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.073",
@@ -8082,8 +8082,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic104/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.074",
@@ -8092,8 +8092,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic105/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.075",
@@ -8102,8 +8102,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic106/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.076",
@@ -8112,8 +8112,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic107/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.077",
@@ -8122,8 +8122,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic108/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.078",
@@ -8132,8 +8132,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic109/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.079",
@@ -8142,8 +8142,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic110/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.080",
@@ -8152,8 +8152,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic111/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.081",
@@ -8162,8 +8162,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic113/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.082",
@@ -8172,8 +8172,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic114/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.083",
@@ -8182,8 +8182,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic115/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.084",
@@ -8192,8 +8192,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic116/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.085",
@@ -8202,8 +8202,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic117/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.086",
@@ -8212,8 +8212,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic118/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.087",
@@ -8222,8 +8222,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic120/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.088",
@@ -8232,8 +8232,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic121/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.089",
@@ -8242,8 +8242,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic122/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.090",
@@ -8252,8 +8252,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic123/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.091",
@@ -8262,8 +8262,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic124/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.092",
@@ -8272,8 +8272,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic125/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.093",
@@ -8282,8 +8282,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic126/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.094",
@@ -8292,8 +8292,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic129/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.095",
@@ -8302,8 +8302,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic130/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.096",
@@ -8312,8 +8312,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic131/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.097",
@@ -8322,8 +8322,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic132/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.098",
@@ -8332,8 +8332,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic137/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.099",
@@ -8342,8 +8342,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic138/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.100",
@@ -8352,8 +8352,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic143/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.101",
@@ -8362,8 +8362,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic144/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.102",
@@ -8372,8 +8372,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic145/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.103",
@@ -8382,8 +8382,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic146/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.104",
@@ -8392,8 +8392,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic150/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.105",
@@ -8402,8 +8402,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic151/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.106",
@@ -8412,8 +8412,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic154/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.107",
@@ -8422,8 +8422,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic158/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.108",
@@ -8432,8 +8432,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic159/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.109",
@@ -8442,8 +8442,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic161/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.110",
@@ -8452,8 +8452,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic162/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.111",
@@ -8462,8 +8462,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic166/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.112",
@@ -8472,8 +8472,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic167/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.113",
@@ -8482,8 +8482,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic168/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.114",
@@ -8492,8 +8492,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic169/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.115",
@@ -8502,8 +8502,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic172/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.116",
@@ -8512,8 +8512,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic173/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.117",
@@ -8522,8 +8522,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic213/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.118",
@@ -8532,8 +8532,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic216/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.119",
@@ -8542,8 +8542,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic218/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.120",
@@ -8552,8 +8552,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic219/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.121",
@@ -8562,8 +8562,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic220/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.122",
@@ -8572,8 +8572,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic222/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.123",
@@ -8582,8 +8582,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic223/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.124",
@@ -8592,8 +8592,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic225/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.125",
@@ -8602,8 +8602,8 @@
       "decomp_ref": "decomp/src/overlays/bmagic/magic226/",
       "note": "Battle magic/spell effect overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.126",
@@ -8612,8 +8612,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp012/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.127",
@@ -8622,8 +8622,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp015/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.128",
@@ -8632,8 +8632,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp016/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.129",
@@ -8642,8 +8642,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp025/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.130",
@@ -8652,8 +8652,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp026/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.131",
@@ -8662,8 +8662,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp034/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.132",
@@ -8672,8 +8672,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp056/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.133",
@@ -8682,8 +8682,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp247/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.134",
@@ -8692,8 +8692,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp257/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.135",
@@ -8702,8 +8702,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp267/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.136",
@@ -8712,8 +8712,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp278/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.137",
@@ -8722,8 +8722,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp27a/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.138",
@@ -8732,8 +8732,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp349/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.139",
@@ -8742,8 +8742,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp457/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.140",
@@ -8752,8 +8752,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp467/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.141",
@@ -8762,8 +8762,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp478/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.142",
@@ -8772,8 +8772,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp567/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.143",
@@ -8782,8 +8782,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp578/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-42.144",
@@ -8792,8 +8792,8 @@
       "decomp_ref": "decomp/src/overlays/plchar/plp678/",
       "note": "Playable character/dragon form overlay",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_spells_forms_enumerating_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + games_bof3_media_overlays_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.001",
@@ -8802,8 +8802,8 @@
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/battle_levelup.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.002",
@@ -8812,8 +8812,8 @@
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/battle_levelup_data.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.003",
@@ -8832,8 +8832,8 @@
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/battle_victory_tail.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.005",
@@ -8842,8 +8842,8 @@
       "decomp_ref": "decomp/src/overlays/battle/batl_end/00/overlay_header.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.006",
@@ -8862,8 +8862,8 @@
       "decomp_ref": "decomp/src/overlays/battle/batl_ovr/00/overlay_header.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-43.008",
@@ -8892,8 +8892,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/15/battle_hit_results.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_battle_rewards_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_unrestricted_battle",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-44.001",
@@ -9342,8 +9342,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_icon_palette.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.004",
@@ -9352,8 +9352,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_panel_update.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.005",
@@ -9372,8 +9372,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_screen_effects.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.007",
@@ -9382,8 +9382,8 @@
       "decomp_ref": "decomp/src/overlays/battle/battle/03/battle_screen_flash_step_handlers.c",
       "note": "Battle flow/command/formula/AI unit",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_render_effects_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_client_boss_dragon_parity + bof3_client_rendering_media_parity",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-48.008",

@@ -1,7 +1,14 @@
 #include <bof3/legacy/retail_adapter.hpp>
+#include <content/localization/text.hpp>
+#include <content/retail/abilities.hpp>
+#include <content/retail/actors.hpp>
 #include <content/retail/area.hpp>
 #include <content/retail/cells.hpp>
 #include <content/retail/emi.hpp>
+#include <content/retail/encounters.hpp>
+#include <content/retail/messages.hpp>
+#include <content/retail/packed_sprite.hpp>
+#include <content/retail/records.hpp>
 #include <content/retail/script.hpp>
 #include <content/retail/sep.hpp>
 #include <content/retail/sprite.hpp>
@@ -338,19 +345,87 @@ void register_retail_format_adapters(engine::core::FormatAdapterRegistry& regist
         }
     });
 
-    auto passthrough = [](StrId fmt) {
-        return [fmt](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
-            if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
+    registry.register_adapter(kFormatBof3Sprite, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
+        if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
+        try {
             AssetPayload out{};
-            out.format = fmt;
-            out.bytes.assign(raw.begin(), raw.end());
+            out.format = kFormatBof3Sprite;
+            out.custom = std::make_shared<content::retail::SpriteData>(content::retail::parse_sprite(raw));
             return out;
-        };
-    };
+        } catch (const std::exception& ignored) {
+            // Fall through to LZ77-packed party sprite container decoder.
+            (void)ignored;
+        }
+        try {
+            AssetPayload out{};
+            out.format = kFormatBof3Sprite;
+            out.custom = std::make_shared<content::retail::PackedSprite>(content::retail::parse_packed_sprite(raw));
+            return out;
+        } catch (const std::exception&) {
+            return std::unexpected(AssetError::DecodeFailed);
+        }
+    });
 
-    registry.register_adapter(kFormatBof3Sprite, passthrough(kFormatBof3Sprite));
-    registry.register_adapter(kFormatBof3Table, passthrough(kFormatBof3Table));
-    registry.register_adapter(kFormatBof3Text, passthrough(kFormatBof3Text));
+    registry.register_adapter(kFormatBof3Table, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
+        if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
+        try {
+            AssetPayload out{};
+            out.format = kFormatBof3Table;
+            out.custom = std::make_shared<content::retail::AbilityTable>(content::retail::parse_abilities(raw));
+            return out;
+        } catch (const std::exception& ignored) {
+            // Try remaining retail table layouts (shops, encounters, area actors).
+            (void)ignored;
+        }
+        try {
+            AssetPayload out{};
+            out.format = kFormatBof3Table;
+            out.custom = std::make_shared<content::retail::ShopTable>(content::retail::parse_shops(raw));
+            return out;
+        } catch (const std::exception& ignored) {
+            // Not a shop table payload; try area encounter block next.
+            (void)ignored;
+        }
+        try {
+            AssetPayload out{};
+            out.format = kFormatBof3Table;
+            out.custom = std::make_shared<content::retail::EncounterBlock>(content::retail::parse_encounters(raw));
+            return out;
+        } catch (const std::exception& ignored) {
+            // Not an encounter block; try area actor table next.
+            (void)ignored;
+        }
+        try {
+            AssetPayload out{};
+            out.format = kFormatBof3Table;
+            out.custom = std::make_shared<content::retail::ActorTable>(content::retail::parse_actors(raw));
+            return out;
+        } catch (const std::exception&) {
+            return std::unexpected(AssetError::DecodeFailed);
+        }
+    });
+
+    registry.register_adapter(kFormatBof3Text, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
+        if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
+        try {
+            AssetPayload out{};
+            out.format = kFormatBof3Text;
+            out.custom = std::make_shared<content::retail::MessageTable>(content::retail::parse_messages(raw));
+            return out;
+        } catch (const std::exception& ignored) {
+            // Fall through to standalone retail text string decoding.
+            (void)ignored;
+        }
+        try {
+            AssetPayload out{};
+            out.format = kFormatBof3Text;
+            out.custom = std::make_shared<content::localization::GameText>(
+                content::localization::decode_text(content::localization::TextEncoding::message, raw));
+            return out;
+        } catch (const std::exception&) {
+            return std::unexpected(AssetError::DecodeFailed);
+        }
+    });
 
     registry.register_adapter(kFormatBof3Script, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
         try {

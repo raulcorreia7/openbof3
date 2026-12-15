@@ -499,11 +499,24 @@ void Activities::roster_rows(Session& game) {
     names.reserve(roster.active.size());
     for (const auto entity : roster.active) names.push_back(member_name(game, entity));
     if (activity_ == Activity::Party) {
+        member_ = std::min(member_, roster.active.size() - 1);
         row(Command::Formation, "Formation", 0, {"Default", "Attack", "Defense", "Chain", "Refuge", "Magic", "Custom"},
             static_cast<i32>(roster.formation));
-        row(Command::Leader, "Leader", 0, std::move(names));
+        row(Command::Leader, "Leader", 0, names);
+        const Str target_name = member_name(game, roster.active[member_]);
         for (usize i = 0; i < roster.reserve.size(); ++i) {
-            row(Command::Swap, "Swap with " + member_name(game, roster.reserve[i]), i);
+            row(Command::Swap,
+                std::format("Swap {} <-> Slot {} ({})", member_name(game, roster.reserve[i]), member_ + 1, target_name),
+                i);
+        }
+        if (roster.active.size() > 1) {
+            std::vector<Str> slot_labels;
+            slot_labels.reserve(roster.active.size());
+            for (usize i = 0; i < roster.active.size(); ++i) {
+                slot_labels.push_back(std::format("Slot {}: {}", i + 1, names[i]));
+            }
+            row(Command::Member, "Swap active slot", 0, std::move(slot_labels), static_cast<i32>(member_));
+            row(Command::Leader, "Reorder slot with", 1, std::move(names), static_cast<i32>(member_));
         }
         return;
     }
@@ -718,10 +731,19 @@ void Activities::apply(Session& game, const Entry& entry, usize value) {
         roster.formation = static_cast<FormationKind>(value);
         break;
     case Command::Leader:
-        (void)switch_party_leader(roster, value);
+        if (id == 1u) {
+            if (party_reorder_active(roster, member_, value)) {
+                member_ = value;
+                message_ = "Reordered active party.";
+            }
+        } else {
+            (void)switch_party_leader(roster, value);
+        }
         break;
     case Command::Swap:
-        (void)party_swap_members(roster, 0, id);
+        if (party_swap_members(roster, member_, id)) {
+            message_ = std::format("Swapped into slot {}.", member_ + 1);
+        }
         break;
     case Command::SaveDiary:
         pending_action_ = ActivityAction::SaveDiary;

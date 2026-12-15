@@ -51,6 +51,195 @@ u32 word(ByteSpan bytes, usize offset) {
     return std::to_integer<u32>(bytes[offset]) | (std::to_integer<u32>(bytes[offset + 1]) << 8u);
 }
 
+// Retail per-item bonuses mirror SLUS_004.22 Char_ApplyWeapon, Char_ApplyArmor, Char_ApplyAccessories,
+// Char_AbilityGetCost, and Area_EncounterCheck. Upper flag bits (>= 0x100) preserve the low GAME.EMI flags byte.
+void apply_retail_equipment_modifiers(Item& item) {
+    constexpr u32 kElemFire = 1u << 0;
+    constexpr u32 kElemFrost = 1u << 1;
+    constexpr u32 kElemElectric = 1u << 2;
+    constexpr u32 kElemEarth = 1u << 3;
+    constexpr u32 kElemWind = 1u << 4;
+    constexpr u32 kElemHoly = 1u << 5;
+    constexpr u32 kElemPsionic = 1u << 6;
+    constexpr u32 kElemStatus = 1u << 7;
+    constexpr u32 kElemDeath = 1u << 8;
+    constexpr u32 kElemAll = (1u << 9) - 1u;
+
+    constexpr u32 kFlagApCostQuarterOff = 1u << 8;
+    constexpr u32 kFlagApCostHalf = 1u << 9;
+    constexpr u32 kFlagEncounterDown = 1u << 10;
+    constexpr u32 kFlagEncounterUp = 1u << 11;
+    constexpr u32 kFlagAutoRevive = 1u << 12;
+    constexpr u32 kFlagAllResistAmbushGuard = 1u << 13;
+    constexpr u32 kFlagShopDiscount = 1u << 14;
+    constexpr u32 kFlagHpRegen = 1u << 15;
+    constexpr u32 kFlagCombatRateBonus = 1u << 16;
+
+    if (item.category == std::to_underlying(ShopCategory::weapon)) {
+        switch (item.id) {
+        case 13u: // Deadly Blade
+        case 52u: // Gunginir
+        case 65u: // ThievesKnife
+        case 67u: // Slicer
+        case 77u: // Homing Bomb
+            item.flags |= kFlagCombatRateBonus;
+            break;
+        case 21u: // SeekingSword
+            item.def += 5;
+            item.agl += 5;
+            item.intl += 5;
+            break;
+        case 26u: // AshurasSword
+        case 39u: // BlessedStaff
+        case 68u: // Lifestealer
+            item.elements |= kElemDeath;
+            break;
+        case 32u: // Magician Rod
+            item.intl += 3;
+            break;
+        case 37u: // Beryl Rod
+            item.intl += 5;
+            break;
+        case 40u: // Ouroboros
+            item.intl += 10;
+            item.elements |= kElemStatus | kElemDeath;
+            break;
+        default:
+            break;
+        }
+    } else if (item.category == std::to_underlying(ShopCategory::armor)) {
+        switch (item.id) {
+        case 12u: // AsbestosArmr
+        case 15u: // Magma Armor
+        case 30u: // Dragon Armor
+        case 45u: // Sun Mask
+        case 49u: // Dragon Helm
+        case 57u: // Flame Shield
+        case 65u: // DragonShield
+            item.elements |= kElemFire;
+            break;
+        case 17u: // Robe of Wind
+            item.elements |= kElemElectric | kElemEarth | kElemWind;
+            break;
+        case 19u: // PhantomDress
+        case 24u: // Holy Robe
+        case 29u: // Diana'sDress
+        case 47u: // Silver Tiara
+            item.elements |= kElemPsionic | kElemStatus | kElemDeath;
+            break;
+        case 20u: // BlizzardMail
+        case 59u: // Ice Shield
+            item.elements |= kElemFrost;
+            break;
+        case 22u: // Sage's Frock
+            item.intl += 5;
+            break;
+        case 25u: // Burglar Garb
+            item.agl += 5;
+            break;
+        case 27u: // Force Armor
+            item.elements |= kElemPsionic;
+            break;
+        case 28u: // Gideon'sGarb
+        case 66u: // Aries Gloves
+            item.pwr += 10;
+            break;
+        case 31u: // Life Armor
+            item.flags |= kFlagHpRegen;
+            break;
+        case 32u: // Mist Armor
+            item.elements |= kElemHoly | kElemPsionic | kElemStatus | kElemDeath;
+            break;
+        case 44u: // Tiger's Cap
+        case 60u: // SpikedGntlts
+            item.pwr += 5;
+            break;
+        case 48u: // Divine Helm
+            item.elements |= kElemDeath;
+            break;
+        case 62u: // Protectors
+            item.elements |= kElemStatus;
+            break;
+        case 64u: // Mind Shield
+            item.elements |= kElemPsionic;
+            item.intl += 5;
+            break;
+        default:
+            break;
+        }
+    } else if (item.category == std::to_underlying(ShopCategory::accessory)) {
+        switch (item.id) {
+        case 1u: // Titan Belt
+            item.pwr += 10;
+            break;
+        case 2u: // High Boots
+            item.def += 5;
+            break;
+        case 3u: // Speed Boots
+            item.agl += 10;
+            break;
+        case 4u: // Wisdom Ring
+            item.intl += 30;
+            break;
+        case 5u:  // Lion's Belt
+        case 6u:  // Dream Ring
+        case 8u:  // Balance Ring
+        case 9u:  // Bat Amulet
+        case 18u: // Hawk's Ring
+        case 19u: // Artemis' Cap
+            item.flags |= kFlagCombatRateBonus;
+            break;
+        case 10u: // Ring of Ice
+            item.elements |= kElemFrost;
+            break;
+        case 11u: // Ring of Fire
+            item.elements |= kElemFire;
+            break;
+        case 12u: // Thunder Ring
+            item.elements |= kElemElectric;
+            break;
+        case 13u: // Talisman
+        case 14u: // Diamond Ring
+            item.elements |= kElemDeath;
+            break;
+        case 15u: // Life Sandals
+        case 16u: // Light Bangle
+            item.elements |= kElemStatus;
+            break;
+        case 17u: // Barrier Ring
+            item.elements |= kElemPsionic;
+            break;
+        case 20u: // Bell Collar
+            item.flags |= kFlagEncounterUp;
+            break;
+        case 21u: // Holy Mantle
+            item.flags |= kFlagEncounterDown;
+            break;
+        case 22u: // Cupid's Lyre
+            item.flags |= kFlagHpRegen;
+            break;
+        case 23u: // Ivory Charm
+            item.elements |= kElemAll;
+            item.flags |= kFlagAllResistAmbushGuard;
+            break;
+        case 24u: // Soul Gem
+            item.flags |= kFlagAutoRevive;
+            break;
+        case 25u: // Shaman'sRing
+            item.flags |= kFlagApCostQuarterOff;
+            break;
+        case 26u: // Spirit Ring
+            item.flags |= kFlagApCostHalf;
+            break;
+        case 27u: // Coupons
+            item.flags |= kFlagShopDiscount;
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 // The five contiguous tables end at the first shop. Offsets are relative to the GAME entry payload.
 std::vector<Item> parse_items(ByteSpan payload) {
     struct Table {
@@ -80,18 +269,25 @@ std::vector<Item> parse_items(ByteSpan payload) {
             const auto reference = word(row, stride - 4);
             if (reference < 0x4000u) throw std::runtime_error("invalid item help reference");
             item.effect = reference - 0x4000u;
-            if (category >= std::to_underlying(ShopCategory::weapon) &&
-                category <= std::to_underlying(ShopCategory::accessory)) {
+            if (category == std::to_underlying(ShopCategory::item)) {
+                item.flags = std::to_integer<u32>(row[12]);
+            } else if (category >= std::to_underlying(ShopCategory::weapon) &&
+                       category <= std::to_underlying(ShopCategory::accessory)) {
                 item.eligible = std::to_integer<u32>(row[12]);
+                item.flags = std::to_integer<u32>(row[13]);
                 item.slot = std::to_integer<u32>(row[14]);
             }
             if (category == std::to_underlying(ShopCategory::weapon)) {
-                item.pwr = static_cast<i32>(word(row, 18));
+                item.elements = std::to_integer<u32>(row[15]);
                 item.agl = -std::to_integer<i32>(row[16]);
+                item.pwr = static_cast<i32>(word(row, 18));
             } else if (category == std::to_underlying(ShopCategory::armor)) {
+                item.agl = -std::to_integer<i32>(row[15]);
                 item.def = static_cast<i32>(word(row, 16));
+            } else if (category == std::to_underlying(ShopCategory::accessory)) {
                 item.agl = -std::to_integer<i32>(row[15]);
             }
+            apply_retail_equipment_modifiers(item);
             items.push_back(std::move(item));
         }
     }
@@ -127,6 +323,9 @@ void lower_items(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
         rec.numbers["pwr_bonus"] = item.pwr;
         rec.numbers["def_bonus"] = item.def;
         rec.numbers["agl_bonus"] = item.agl;
+        rec.numbers["intl_bonus"] = item.intl;
+        rec.numbers["elements"] = item.elements;
+        rec.numbers["flags"] = item.flags;
         db.upsert(std::move(rec));
         // The last 24 accessories are the USA lure and fishing rod records.
         if (item.category == std::to_underlying(ShopCategory::accessory) && item.id >= 28) {
