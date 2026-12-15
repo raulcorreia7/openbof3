@@ -15,6 +15,8 @@ add_library(engine_sim SHARED
 	src/luau_ecs_bridge.cpp
 	src/luau_dts_emitter.cpp
 	src/physics.cpp
+	src/nav.cpp
+	src/anim.cpp
 	src/rewind.cpp
 )
 add_library(engine::sim ALIAS engine_sim)
@@ -38,6 +40,8 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/host_bridge.hpp
 		include/engine/sim/luau_host.hpp
 		include/engine/sim/physics.hpp
+		include/engine/sim/nav.hpp
+		include/engine/sim/anim.hpp
 		include/engine/sim/rewind.hpp
 )
 target_compile_definitions(engine_sim
@@ -63,6 +67,18 @@ target_link_libraries(engine_sim
 		PkgConfig::OPENBOF3_LZ4
 		${CMAKE_DL_LIBS}
 )
+if(TARGET box3d::box3d)
+	target_link_libraries(engine_sim PRIVATE box3d::box3d)
+	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_BOX3D=1)
+endif()
+if(ENGINE_RECAST_FOUND AND TARGET RecastNavigation::Recast AND TARGET RecastNavigation::Detour)
+	target_link_libraries(engine_sim PRIVATE RecastNavigation::Recast RecastNavigation::Detour)
+	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_RECAST=1)
+endif()
+if(ENGINE_OZZ_FOUND AND TARGET ozz_animation::ozz_animation)
+	target_link_libraries(engine_sim PRIVATE ozz_animation::ozz_animation)
+	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_OZZ=1)
+endif()
 
 if(BUILD_TESTING)
 	add_executable(engine_sim_tests)
@@ -72,6 +88,7 @@ if(BUILD_TESTING)
 	endforeach()
 	add_doctest_source(engine_sim_tests engine_sim_luau_mod tests/luau_mod_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_nav_anim tests/nav_anim_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_engine_contract tests/engine_contract_test.cpp)
 
 	if(ENGINE_STATIC_GAME)

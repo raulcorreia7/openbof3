@@ -55,7 +55,6 @@ target_sources(foundation_host PUBLIC
 )
 target_link_libraries(foundation_host PUBLIC foundation::io)
 if(FOUNDATION_ZIP)
-	include(${PROJECT_SOURCE_DIR}/cmake/libzip.cmake)
 	target_sources(foundation_host
 		PRIVATE
 			src/host/zip_mount.cpp
@@ -65,7 +64,7 @@ if(FOUNDATION_ZIP)
 			FILES
 				include/foundation/host/zip_mount.hpp
 	)
-	target_link_libraries(foundation_host PRIVATE libzip::zip)
+	target_link_libraries(foundation_host PRIVATE PhysFS::PhysFS ZLIB::ZLIB)
 endif()
 
 if(BUILD_TESTING)
@@ -83,7 +82,7 @@ if(BUILD_TESTING)
 	endforeach()
 	if(FOUNDATION_ZIP)
 		add_doctest_source(foundation_host_tests foundation_host_zip_mount tests/host/zip_mount.cpp)
-		target_link_libraries(foundation_host_tests PRIVATE libzip::zip)
+		target_link_libraries(foundation_host_tests PRIVATE ZLIB::ZLIB)
 	endif()
 
 	# The fault injector wraps syscalls process-wide.

@@ -2,6 +2,7 @@
 
 #include <engine/client/platform.hpp>
 #include <engine/client/ui.hpp>
+#include <engine/core/profile.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/slang/shader_compiler.hpp>
@@ -362,6 +363,7 @@ bool Renderer::open(void* window, cstr font_path) {
 }
 
 bool Renderer::draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path) {
+    ENGINE_PROFILE_ZONE_NAMED("renderer_draw");
     if (!impl_ || width == 0 || height == 0 || (impl_->window != nullptr && png_path != nullptr)) return false;
     auto& state = *impl_;
     if (!state.prepare(frame, {width, height})) return false;

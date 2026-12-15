@@ -1,45 +1,25 @@
 #include "media.hpp"
 
+#include <engine/core/format_adapters.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <future>
 #include <iostream>
-#include <pl_mpeg.h>
 
 namespace engine::client {
 
 struct Media::Movie {
     SpscRingBuffer<Vec2, 32768> samples;
-    std::unique_ptr<plm_t, decltype(&plm_destroy)> decoder{nullptr, &plm_destroy};
+    std::unique_ptr<core::IMovieSource> decoder;
     sim::RenderImage image{};
     u64 frames = 0;
+    f64 frame_accum = 0.0;
     u32 phase = 0;
-    u32 output_rate = 0;
-
-    static void video(plm_t*, plm_frame_t* frame, void* user) {
-        auto& self = *static_cast<Movie*>(user);
-        auto& img = self.image;
-        img.width = frame->width;
-        img.height = frame->height;
-        // pl_mpeg only writes RGB, the destination owns the alpha channel.
-        img.rgba.resize(static_cast<usize>(img.width) * img.height * 4, byte{255});
-        plm_frame_to_rgba(frame, reinterpret_cast<u8*>(img.rgba.data()), static_cast<i32>(img.width * 4));
-        ++self.frames;
-    }
-
-    static void audio(plm_t* decoder, plm_samples_t* decoded, void* user) {
-        auto& self = *static_cast<Movie*>(user);
-        const auto rate = static_cast<u32>(plm_get_samplerate(decoder));
-        if (rate == 0) return;
-        for (usize i = 0; i < decoded->count; ++i) {
-            self.phase += self.output_rate;
-            while (self.phase >= rate) {
-                self.phase -= rate;
-                if (!self.samples.push({decoded->interleaved[i * 2], decoded->interleaved[i * 2 + 1]})) return;
-            }
-        }
-    }
+    u32 output_rate = 48000;
+    std::vector<f32> audio_scratch;
 
     static void mix(void* user, float* output, u32 count, u32 channels, u32) {
         if (channels != 2) return;
@@ -51,16 +31,55 @@ struct Media::Movie {
         }
     }
 
+    void pump_audio() {
+        if (!decoder || decoder->audio_sample_rate() == 0u) return;
+        const u32 rate = decoder->audio_sample_rate();
+        const u32 ch = std::max(1u, decoder->audio_channels());
+        while (decoder->decode_next_audio_pcm(audio_scratch)) {
+            const usize frames_decoded = audio_scratch.size() / ch;
+            for (usize i = 0; i < frames_decoded; ++i) {
+                const f32 l = audio_scratch[i * ch];
+                const f32 r = ch > 1u ? audio_scratch[i * ch + 1u] : l;
+                phase += output_rate;
+                while (phase >= rate) {
+                    phase -= rate;
+                    if (!samples.push({l, r})) return;
+                }
+            }
+        }
+    }
+
     bool open(cstr path, AudioEngine& engine) {
-        decoder.reset(plm_create_with_filename(path));
-        if (!decoder || !plm_has_headers(decoder.get()) || plm_get_width(decoder.get()) <= 0 ||
-            plm_get_height(decoder.get()) <= 0 || plm_get_framerate(decoder.get()) <= 0)
-            return false;
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        if (!in) return false;
+        const auto sz = in.tellg();
+        if (sz <= 0) return false;
+        std::vector<byte> raw(static_cast<usize>(sz));
+        in.seekg(0, std::ios::beg);
+        if (!in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) return false;
+
+        auto opened = core::open_webm_av1_movie(ByteSpan{raw});
+        if (!opened) return false;
+        decoder = std::move(*opened);
         output_rate = engine.sample_rate();
-        plm_set_video_decode_callback(decoder.get(), video, this);
-        plm_set_audio_decode_callback(decoder.get(), audio, this);
-        plm_set_audio_lead_time(decoder.get(), 0.05);
+        pump_audio();
         return engine.attach_synth_node({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "movie", this, mix});
+    }
+
+    bool step(f64 dt) {
+        if (!decoder || decoder->has_ended()) return false;
+        pump_audio();
+        const f64 fps = decoder->framerate() > 0.0 ? decoder->framerate() : 30.0;
+        frame_accum += dt * fps;
+        while (frame_accum >= 1.0 || frames == 0u) {
+            if (frames > 0u) frame_accum -= 1.0;
+            if (!decoder->decode_next_frame_rgba(image.rgba)) return false;
+            image.width = decoder->width();
+            image.height = decoder->height();
+            ++frames;
+            if (frame_accum < 1.0) break;
+        }
+        return !decoder->has_ended();
     }
 };
 
@@ -316,10 +335,9 @@ void present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
     const auto elapsed = std::clamp(dt, 0.0, 0.25);
     if (movie_ && movie_->decoder) {
-        auto* decoder = movie_->decoder.get();
-        plm_decode(decoder, elapsed);
+        const bool active = movie_->step(elapsed);
         movie_frames_ = movie_->frames;
-        if (!plm_has_ended(decoder)) {
+        if (active) {
             present(frame, movie_->image, width, height);
             return;
         }

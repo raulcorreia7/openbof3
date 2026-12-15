@@ -41,7 +41,7 @@ set(sdl_include "#[ \t]*include[ \t]*[<\"]sdl")
 set(gpu_win_include "#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)")
 set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]")
 set(retail_include "#[ \t]*include[ \t]*[<\"]content/retail/")
-set(av1_pattern "(^|[^a-z0-9])(av1|dav1d)([^a-z0-9]|$)")
+set(ffmpeg_pattern "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
 set(sdk_forbidden_lore
 	"breath of fire"
 	"capcom"
@@ -106,14 +106,14 @@ foreach(file IN LISTS files)
 		endif()
 	endif()
 
-	# 5. Zero AV1 / dav1d anywhere in engine/, sdk/, games/
-	if(text MATCHES "${av1_pattern}")
-		message(STATUS "layer-hygiene: forbidden AV1/dav1d token '${CMAKE_MATCH_0}' in ${path}")
+	# 5. Zero FFmpeg/LGPL-GPL codec linkage anywhere in engine/, sdk/, games/
+	if(text MATCHES "${ffmpeg_pattern}")
+		message(STATUS "layer-hygiene: forbidden FFmpeg token '${CMAKE_MATCH_0}' in ${path}")
 		math(EXPR violations "${violations} + 1")
 	endif()
 endforeach()
 
-# 6. Zero AV1/dav1d or non-portable -march/-mtune/-mavx flags in CMake & docs
+# 6. Zero FFmpeg or non-portable -march/-mtune/-mavx flags in CMake & docs
 set(build_and_doc_files "${ROOT}/CMakeLists.txt" "${ROOT}/CMakePresets.json")
 file(GLOB_RECURSE cmake_files LIST_DIRECTORIES false "${ROOT}/cmake/*.cmake")
 file(GLOB_RECURSE doc_files LIST_DIRECTORIES false "${ROOT}/docs/*.md")
@@ -130,8 +130,8 @@ foreach(bf IN LISTS build_and_doc_files)
 	endif()
 	file(READ "${bf}" braw)
 	string(TOLOWER "${braw}" btext)
-	if(btext MATCHES "${av1_pattern}")
-		message(STATUS "layer-hygiene: forbidden AV1/dav1d token '${CMAKE_MATCH_0}' in ${bpath}")
+	if(bpath MATCHES "^(CMakeLists\\.txt|CMakePresets\\.json|cmake/)" AND btext MATCHES "${ffmpeg_pattern}")
+		message(STATUS "layer-hygiene: forbidden FFmpeg token '${CMAKE_MATCH_0}' in ${bpath}")
 		math(EXPR violations "${violations} + 1")
 	endif()
 	if(bpath MATCHES "^(CMakeLists\\.txt|CMakePresets\\.json|cmake/)" AND btext MATCHES "${non_portable_flags}")

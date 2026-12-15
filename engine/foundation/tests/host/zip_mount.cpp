@@ -4,12 +4,13 @@
 
 #include <array>
 #include <cstdint>
-#include <utility>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
-#include <zip.h>
+#include <zlib.h>
 
 namespace {
 namespace fs = std::filesystem;
@@ -22,15 +23,99 @@ struct file {
     bool stored = false;
 };
 
+void push16(std::vector<std::uint8_t>& out, std::uint16_t v) {
+    out.push_back(static_cast<std::uint8_t>(v & 0xFFu));
+    out.push_back(static_cast<std::uint8_t>((v >> 8u) & 0xFFu));
+}
+
+void push32(std::vector<std::uint8_t>& out, std::uint32_t v) {
+    out.push_back(static_cast<std::uint8_t>(v & 0xFFu));
+    out.push_back(static_cast<std::uint8_t>((v >> 8u) & 0xFFu));
+    out.push_back(static_cast<std::uint8_t>((v >> 16u) & 0xFFu));
+    out.push_back(static_cast<std::uint8_t>((v >> 24u) & 0xFFu));
+}
+
+std::vector<std::uint8_t> raw_deflate(const std::string& input) {
+    z_stream zs{};
+    deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+    std::vector<std::uint8_t> out(deflateBound(&zs, static_cast<uLong>(input.size())) + 16u);
+    zs.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(input.data()));
+    zs.avail_in = static_cast<uInt>(input.size());
+    zs.next_out = out.data();
+    zs.avail_out = static_cast<uInt>(out.size());
+    deflate(&zs, Z_FINISH);
+    out.resize(zs.total_out);
+    deflateEnd(&zs);
+    return out;
+}
+
 void make_zip(const fs::path& path, const std::vector<file>& files) {
-    int error = 0;
-    zip_t* archive = zip_open(path.c_str(), ZIP_CREATE | ZIP_TRUNCATE, &error);
+    std::vector<std::uint8_t> out;
+    std::vector<std::uint8_t> cd;
     for (const auto& f : files) {
-        zip_source_t* source = zip_source_buffer(archive, f.data.data(), f.data.size(), 0);
-        const auto index = zip_file_add(archive, f.name.c_str(), source, ZIP_FL_ENC_UTF_8);
-        if (f.stored) zip_set_file_compression(archive, static_cast<zip_uint64_t>(index), ZIP_CM_STORE, 0);
+        const std::uint32_t local_off = static_cast<std::uint32_t>(out.size());
+        const std::uint32_t crc = static_cast<std::uint32_t>(
+            ::crc32(0u, reinterpret_cast<const Bytef*>(f.data.data()), static_cast<uInt>(f.data.size())));
+        std::vector<std::uint8_t> payload;
+        std::uint16_t method = 0u;
+        if (f.stored || f.data.empty()) {
+            payload.assign(f.data.begin(), f.data.end());
+            method = 0u;
+        } else {
+            payload = raw_deflate(f.data);
+            method = 8u;
+        }
+        const std::uint32_t comp_sz = static_cast<std::uint32_t>(payload.size());
+        const std::uint32_t uncomp_sz = static_cast<std::uint32_t>(f.data.size());
+        const std::uint16_t name_len = static_cast<std::uint16_t>(f.name.size());
+
+        push32(out, 0x04034B50u);
+        push16(out, 20u);
+        push16(out, 0x0800u);
+        push16(out, method);
+        push16(out, 0u);
+        push16(out, 0x0021u);
+        push32(out, crc);
+        push32(out, comp_sz);
+        push32(out, uncomp_sz);
+        push16(out, name_len);
+        push16(out, 0u);
+        out.insert(out.end(), f.name.begin(), f.name.end());
+        out.insert(out.end(), payload.begin(), payload.end());
+
+        push32(cd, 0x02014B50u);
+        push16(cd, 20u);
+        push16(cd, 20u);
+        push16(cd, 0x0800u);
+        push16(cd, method);
+        push16(cd, 0u);
+        push16(cd, 0x0021u);
+        push32(cd, crc);
+        push32(cd, comp_sz);
+        push32(cd, uncomp_sz);
+        push16(cd, name_len);
+        push16(cd, 0u);
+        push16(cd, 0u);
+        push16(cd, 0u);
+        push16(cd, 0u);
+        push32(cd, 0u);
+        push32(cd, local_off);
+        cd.insert(cd.end(), f.name.begin(), f.name.end());
     }
-    zip_close(archive);
+    const std::uint32_t cd_off = static_cast<std::uint32_t>(out.size());
+    const std::uint32_t cd_sz = static_cast<std::uint32_t>(cd.size());
+    out.insert(out.end(), cd.begin(), cd.end());
+    push32(out, 0x06054B50u);
+    push16(out, 0u);
+    push16(out, 0u);
+    push16(out, static_cast<std::uint16_t>(files.size()));
+    push16(out, static_cast<std::uint16_t>(files.size()));
+    push32(out, cd_sz);
+    push32(out, cd_off);
+    push16(out, 0u);
+
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    ofs.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
 }
 
 std::string disk(const fs::path& path) {
@@ -41,11 +126,10 @@ std::string disk(const fs::path& path) {
 void put(const fs::path& path, std::string_view bytes) { std::ofstream(path, std::ios::binary) << bytes; }
 
 std::uint64_t packed_size(const fs::path& path) {
-    zip_t* archive = zip_open(path.c_str(), ZIP_RDONLY, nullptr);
-    zip_stat_t status;
-    zip_stat_index(archive, 0, 0, &status);
-    zip_discard(archive);
-    return status.comp_size;
+    const auto bytes = disk(path);
+    std::uint32_t comp = 0;
+    if (bytes.size() >= 22u) std::memcpy(&comp, bytes.data() + 18u, sizeof(comp));
+    return comp;
 }
 
 // Sets the "encrypted" flag on every header, as a PKWARE-encrypted entry carries it.

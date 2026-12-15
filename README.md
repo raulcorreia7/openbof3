@@ -6,7 +6,7 @@ For the original campaign and presentation use [disc playback](docs/architecture
 
 ## Play the Linux build
 
-Use a C++23 toolchain, CMake 3.24 or newer, Ninja, pkg-config, GLM, zlib, Zstd, LZ4, json-c, miniaudio, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. For disc video add libavcodec with MDEC support, libavutil and libswscale 9 or later. The build uses the checked-in [vendor pins](third_party/vendor.toml).
+Use a C++23 toolchain, CMake 3.24 or newer, Ninja, pkg-config, PhysFS, spdlog, GLM, zlib, Zstd, LZ4, json-c, miniaudio, vorbisfile, opus, opusfile, dav1d, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType (100% permissive stack; zero FFmpeg). 3D physics uses vendored Box3D (`ENABLE_BOX3D=ON`). Disc STR/MDEC video is decoded natively without external codec libraries. Optional CMake hooks exist for Tracy (`ENABLE_TRACY`), RmlUi (`ENABLE_RMLUI`), and Dear ImGui (`ENABLE_IMGUI`). The build uses the checked-in [vendor pins](third_party/vendor.toml).
 
 ```sh
 make run DISC="/path/to/Breath of Fire III (USA).cue"

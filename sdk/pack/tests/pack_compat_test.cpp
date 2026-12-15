@@ -130,9 +130,9 @@ title = "Modded Title"
     std::filesystem::create_directories(base_dir / "assets/textures");
     std::filesystem::create_directories(mod_dir / "assets/textures");
     {
-        std::ofstream(base_dir / "assets/textures/hero.qoi") << "BASE";
-        std::ofstream(base_dir / "assets/textures/bg.qoi") << "BASE_BG";
-        std::ofstream(mod_dir / "assets/textures/hero.qoi") << "MOD";
+        std::ofstream(base_dir / "assets/textures/hero.png") << "BASE";
+        std::ofstream(base_dir / "assets/textures/bg.png") << "BASE_BG";
+        std::ofstream(mod_dir / "assets/textures/hero.png") << "MOD";
     }
 
     engine::core::JobSystem jobs(1);
@@ -144,11 +144,11 @@ title = "Modded Title"
     vfs.add_mount(std::move(*m_base), 10, "base.pack");
     vfs.add_mount(std::move(*m_mod), 50, "mod.hd_textures");
 
-    const auto hero_prov = vfs.resolve_provenance("assets/textures/hero.qoi");
-    const auto bg_prov = vfs.resolve_provenance("assets/textures/bg.qoi");
+    const auto hero_prov = vfs.resolve_provenance("assets/textures/hero.png");
+    const auto bg_prov = vfs.resolve_provenance("assets/textures/bg.png");
     REQUIRE_MESSAGE((hero_prov.has_value() && *hero_prov == "mod.hd_textures"),
-                    "expected mod.hd_textures provenance for hero.qoi");
-    REQUIRE_MESSAGE((bg_prov.has_value() && *bg_prov == "base.pack"), "expected base.pack provenance for bg.qoi");
+                    "expected mod.hd_textures provenance for hero.png");
+    REQUIRE_MESSAGE((bg_prov.has_value() && *bg_prov == "base.pack"), "expected base.pack provenance for bg.png");
 
     std::filesystem::remove_all(tmp);
 }

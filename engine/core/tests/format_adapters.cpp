@@ -49,7 +49,8 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     FormatAdapterRegistry reg;
     register_standard_format_adapters(reg);
 
-    // 1. Valid 1x1 red RGBA PNG (69 bytes)
+    // 1. Valid 1x1 red RGBA PNG (69 bytes) — decoded via Wuffs primary + stb_image fallback
+    CHECK(StrView(engine::media::image_decoder_backend_name()) == "wuffs+stb");
     static constexpr u8 kRed1x1Png[] = {
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
         0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
@@ -63,35 +64,36 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
                      png_img->rgba8[0] == byte{0xFF} && png_img->rgba8[3] == byte{0xFF}),
                     "PNG decoded pixels mismatch");
 
-    // 2. Valid 1x1 green RGBA QOI (14-byte header + 5-byte RGBA pixel + 8-byte end marker = 27 bytes)
-    static constexpr u8 kGreen1x1Qoi[] = {
-        'q',  'o',  'i',  'f',  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00,
-        0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-    };
-    auto qoi_res = reg.decode(kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Qoi), sizeof(kGreen1x1Qoi)});
-    REQUIRE_MESSAGE(qoi_res.has_value(), "QOI decode failed");
-    auto qoi_img = std::static_pointer_cast<const DecodedImage>(qoi_res->custom);
-    REQUIRE_MESSAGE((qoi_img && qoi_img->width == 1u && qoi_img->height == 1u && qoi_img->rgba8[1] == byte{0xFF}),
-                    "QOI decoded pixels mismatch");
-
-    // 3. Valid KTX2 header
-    std::array<u8, 80> ktx2{};
+    // 2. Valid KTX2 header + RGBA8 level-0 pixel payload (VkFormat 37 = R8G8B8A8_UNORM)
+    std::vector<u8> ktx2(80u + 24u + 16u, 0u);
     static constexpr u8 kKtx2Magic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
     std::memcpy(ktx2.data(), kKtx2Magic, 12);
-    const u32 w = 512;
-    const u32 h = 256;
-    const u32 mips = 4;
+    const u32 vk_rgba8 = 37u;
+    const u32 w = 2u;
+    const u32 h = 2u;
+    const u32 mips = 1u;
+    std::memcpy(ktx2.data() + 12, &vk_rgba8, 4);
     std::memcpy(ktx2.data() + 20, &w, 4);
     std::memcpy(ktx2.data() + 24, &h, 4);
     std::memcpy(ktx2.data() + 40, &mips, 4);
+    const u64 lvl_off = 104u;
+    const u64 lvl_len = 16u;
+    std::memcpy(ktx2.data() + 80, &lvl_off, 8);
+    std::memcpy(ktx2.data() + 88, &lvl_len, 8);
+    std::memcpy(ktx2.data() + 96, &lvl_len, 8);
+    ktx2[104] = 0x11u;
+    ktx2[105] = 0x22u;
+    ktx2[106] = 0x33u;
+    ktx2[107] = 0xFFu;
     auto ktx_res = reg.decode(kFormatKtx2, ByteSpan{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()});
     REQUIRE_MESSAGE(ktx_res.has_value(), "KTX2 decode failed");
     auto ktx_hdr = std::static_pointer_cast<const DecodedKtx2Header>(ktx_res->custom);
-    REQUIRE_MESSAGE(
-        (ktx_hdr && ktx_hdr->pixel_width == 512u && ktx_hdr->pixel_height == 256u && ktx_hdr->level_count == 4u),
-        "KTX2 header mismatch");
+    REQUIRE_MESSAGE((ktx_hdr && ktx_hdr->pixel_width == 2u && ktx_hdr->pixel_height == 2u &&
+                     ktx_hdr->level_count == 1u && ktx_hdr->rgba8_level0.size() == 16u &&
+                     ktx_hdr->rgba8_level0[0] == byte{0x11} && ktx_hdr->rgba8_level0[3] == byte{0xFF}),
+                    "KTX2 header/level0 mismatch");
 
-    // 4. Minimal valid glTF 2.0 JSON via cgltf
+    // 3. Minimal valid glTF 2.0 JSON via cgltf
     const Str minimal_gltf = R"({"asset":{"version":"2.0"},"nodes":[{"name":"root"}],"meshes":[{"primitives":[]}]})";
     auto gltf_res =
         reg.decode(kFormatGltf, ByteSpan{reinterpret_cast<const byte*>(minimal_gltf.data()), minimal_gltf.size()});
@@ -99,7 +101,7 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     auto model = std::static_pointer_cast<const DecodedModelSummary>(gltf_res->custom);
     REQUIRE_MESSAGE((model && model->mesh_count == 1u && model->node_count == 1u), "glTF summary mismatch");
 
-    // 5. CSV decode
+    // 4. CSV decode
     const Str csv_text = "id,name,cost\n1,Herb,8\n2,Vitamin,50\n";
     auto csv_res = reg.decode(kFormatCsv, ByteSpan{reinterpret_cast<const byte*>(csv_text.data()), csv_text.size()});
     REQUIRE_MESSAGE(csv_res.has_value(), "CSV decode failed");
@@ -107,10 +109,93 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     REQUIRE_MESSAGE((csv && csv->rows.size() == 3u && csv->rows[1][1] == "Herb" && csv->rows[2][2] == "50"),
                     "CSV rows mismatch");
 
-    // 6. MPEG-1 adapter registered (rejects invalid garbage bytes cleanly without crashing)
-    const Str junk = "not_an_mpeg_stream";
-    auto mpg_res = reg.decode(kFormatMpeg1, ByteSpan{reinterpret_cast<const byte*>(junk.data()), junk.size()});
-    REQUIRE_MESSAGE(!mpg_res.has_value(), "invalid MPEG-1 stream should fail cleanly");
+    // 5. WebM (AV1+Opus via dav1d+libopus) adapter registered & opens valid WebM header, rejects garbage
+    const Str junk = "not_a_webm_stream";
+    auto webm_bad = reg.decode(kFormatWebm, ByteSpan{reinterpret_cast<const byte*>(junk.data()), junk.size()});
+    REQUIRE_MESSAGE(!webm_bad.has_value(), "invalid WebM stream should fail cleanly");
+
+    // Minimal valid EBML + Segment + Tracks(V_AV1 320x240 + A_OPUS 48kHz stereo) container
+    static constexpr u8 kMinimalWebm[] = {
+        // EBML header (ID 0x1A45DFA3, size 5 -> 0x85)
+        0x1A,
+        0x45,
+        0xDF,
+        0xA3,
+        0x85,
+        0x42,
+        0x82,
+        0x82,
+        'w',
+        'm',
+        // Segment (ID 0x18538067, unknown size 0xFF)
+        0x18,
+        0x53,
+        0x80,
+        0x67,
+        0xFF,
+        // Tracks (ID 0x1654AE6B, size 0x2F -> 0xAF)
+        0x16,
+        0x54,
+        0xAE,
+        0x6B,
+        0xAF,
+        // TrackEntry #1 (AV1): ID 0xAE, size 0x1B (0x9B)
+        0xAE,
+        0x9B,
+        0xD7,
+        0x81,
+        0x01, // TrackNumber = 1 (3B)
+        0x86,
+        0x85,
+        'V',
+        '_',
+        'A',
+        'V',
+        '1', // CodecID = "V_AV1" (7B)
+        0xE0,
+        0x88, // Video (10B total)
+        0xB0,
+        0x82,
+        0x01,
+        0x40, // PixelWidth = 320
+        0xBA,
+        0x82,
+        0x00,
+        0xF0, // PixelHeight = 240
+        0x23,
+        0xE3,
+        0x83,
+        0x83,
+        0x01,
+        0xF4,
+        0x00, // DefaultDuration (7B)
+        // TrackEntry #2 (Opus): ID 0xAE, size 0x10 (0x90)
+        0xAE,
+        0x90,
+        0xD7,
+        0x81,
+        0x02, // TrackNumber = 2 (3B)
+        0x86,
+        0x86,
+        'A',
+        '_',
+        'O',
+        'P',
+        'U',
+        'S', // CodecID = "A_OPUS" (8B)
+        0xE1,
+        0x83, // Audio (5B total)
+        0x9F,
+        0x81,
+        0x02, // Channels = 2
+    };
+    auto webm_mv = open_webm_av1_movie(ByteSpan{reinterpret_cast<const byte*>(kMinimalWebm), sizeof(kMinimalWebm)});
+    REQUIRE_MESSAGE(webm_mv.has_value(), "valid WebM AV1+Opus header failed to open");
+    CHECK((*webm_mv)->codec() == MovieCodec::Av1Webm);
+    CHECK((*webm_mv)->width() == 320u);
+    CHECK((*webm_mv)->height() == 240u);
+    CHECK((*webm_mv)->audio_sample_rate() == 48000u);
+    CHECK((*webm_mv)->audio_channels() == 2u);
 }
 
 } // namespace

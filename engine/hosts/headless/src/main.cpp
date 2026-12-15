@@ -78,8 +78,7 @@ struct HostOptions {
 
 bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry) {
     using namespace engine::core;
-    const StrId required[] = {kFormatPng,   kFormatQoi,  kFormatKtx2, kFormatGltf,
-                              kFormatMpeg1, kFormatToml, kFormatJson, kFormatCsv};
+    const StrId required[] = {kFormatPng, kFormatKtx2, kFormatGltf, kFormatWebm, kFormatToml, kFormatJson, kFormatCsv};
     for (StrId fmt : required) {
         if (!registry.has_adapter(fmt)) {
             std::cerr << "headless: missing registered standard format adapter\n";
@@ -87,7 +86,7 @@ bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry) {
         }
     }
 
-    // Exercise TOML, JSON, CSV, QOI, and glTF 2.0 decoders through FormatAdapterRegistry
+    // Exercise TOML, JSON, CSV, PNG, and glTF 2.0 decoders through FormatAdapterRegistry
     const Str sample_toml = "title = \"sandbox\"\nversion = 1\n";
     auto toml_res =
         registry.decode(kFormatToml, ByteSpan{reinterpret_cast<const byte*>(sample_toml.data()), sample_toml.size()});
@@ -103,12 +102,15 @@ bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry) {
         registry.decode(kFormatCsv, ByteSpan{reinterpret_cast<const byte*>(sample_csv.data()), sample_csv.size()});
     if (!csv_res) return false;
 
-    // Minimal 1x1 RGBA QOI image (14-byte header + 5-byte RGBA pixel + 8-byte end marker)
-    const u8 qoi_bytes[] = {
-        'q', 'o', 'i', 'f', 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0xFF, 0x10, 0x20, 0x30, 0xFF, 0, 0, 0, 0, 0, 0, 0, 1,
+    // Minimal valid 1x1 RGBA PNG image (69 bytes)
+    static constexpr u8 png_bytes[] = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF,
+        0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
     };
-    auto qoi_res = registry.decode(kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(qoi_bytes), sizeof(qoi_bytes)});
-    if (!qoi_res) return false;
+    auto png_res = registry.decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(png_bytes), sizeof(png_bytes)});
+    if (!png_res) return false;
 
     // Minimal valid glTF 2.0 JSON
     const Str sample_gltf = R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"name":"root"}]})";

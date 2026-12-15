@@ -14,17 +14,6 @@ notice = "docs/notices/entt.txt"
 path = "third_party/entt"
 override_var = "OPENBOF3_ENTT_SOURCE_DIR"
 
-[libzip]
-version = "1.12.1"
-tag = "v1.12.1"
-commit = "8e037534ccd62f444abbe4ce265443ee74bbfeb3"
-sha256 = "c40062022a1963c80573d48f6070792297cecd7c6bffe3aefcac0d8b9bee8913"
-tree_sha256 = "26415b3093eec6c5969223a802a7342df2073a957127089f5890d8be760a3561"
-license = "BSD-3-Clause"
-notice = "docs/notices/libzip.txt"
-path = "third_party/libzip"
-override_var = "FOUNDATION_LIBZIP_SOURCE_DIR"
-
 [tomlplusplus]
 version = "3.5.1"
 tag = "v3.5.1"
@@ -76,15 +65,6 @@ notice = "docs/notices/stb.txt"
 path = "third_party/stb"
 override_var = "OPENBOF3_STB_SOURCE_DIR"
 
-[qoi]
-version = "ffb2d2cb74a1"
-commit = "ffb2d2cb74a1"
-sha256 = "7de6fca1a285b1c20d38f2723dec8b774eb9f144edb9710800a95feeea09375a"
-license = "MIT"
-notice = "docs/notices/qoi.txt"
-path = "third_party/qoi"
-override_var = "OPENBOF3_QOI_SOURCE_DIR"
-
 [cgltf]
 version = "v1.15"
 tag = "v1.15"
@@ -94,15 +74,6 @@ license = "MIT"
 notice = "docs/notices/cgltf.txt"
 path = "third_party/cgltf"
 override_var = "OPENBOF3_CGLTF_SOURCE_DIR"
-
-[pl_mpeg]
-version = "c871f2be022e"
-commit = "c871f2be022ece7ef4f64230b4fb8e1fb9eb6023"
-sha256 = "3a8cb30c83c2a1147719c30fe0c8b93da2987aa43140077c575b39aaa75fc2c9"
-license = "MIT"
-notice = "docs/notices/pl_mpeg.txt"
-path = "third_party/pl_mpeg"
-override_var = "OPENBOF3_PL_MPEG_SOURCE_DIR"
 
 [mimalloc]
 version = "v3.7.2"
@@ -114,6 +85,23 @@ license = "MIT"
 notice = "docs/notices/mimalloc.txt"
 path = "third_party/mimalloc"
 override_var = "OPENBOF3_MIMALLOC_SOURCE_DIR"
+
+[box3d]
+version = "0.1.0"
+commit = "acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a"
+tree_sha256 = "98134665d942a719793b94c8f9f0e8c104f460a889fbe19cb9f7da2fcea39553"
+license = "MIT"
+notice = "docs/notices/box3d.txt"
+path = "third_party/box3d"
+override_var = "BOX3D_SOURCE_DIR"
+
+[wuffs]
+version = "0.4"
+sha256 = "5b2475dcc2488cace29dc9e62d94b509c2176b8a5e0529387c8c4d369784ad6b"
+license = "Apache-2.0 OR MIT"
+notice = "docs/notices/wuffs.txt"
+path = "third_party/wuffs"
+override_var = "WUFFS_SOURCE_DIR"
 
 [doctest]
 version = "v2.5.3"

@@ -1,3 +1,4 @@
+#include <engine/core/profile.hpp>
 #include <engine/sim/world.hpp>
 
 namespace engine::sim {
@@ -21,6 +22,7 @@ SimWorld::~SimWorld() {
 }
 
 void SimWorld::tick(f64 dt) {
+    ENGINE_PROFILE_ZONE_NAMED("sim_world_tick");
     scheduler_.tick(registry_, dt, &events_);
 }
 

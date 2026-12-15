@@ -1,4 +1,5 @@
 #include <engine/core/crash_report.hpp>
+#include <engine/core/vfs.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -9,24 +10,15 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <zip.h>
 
 namespace {
 
 using namespace engine::core;
 
-Str read_zip_entry(zip_t* za, const char* name) {
-    zip_stat_t st{};
-    REQUIRE_MESSAGE(zip_stat(za, name, 0, &st) == 0, "expected zip entry missing");
-    zip_file_t* zf = zip_fopen(za, name, 0);
-    REQUIRE_MESSAGE(zf != nullptr, "zip_fopen failed");
-    Str out(static_cast<usize>(st.size), '\0');
-    if (st.size > 0u) {
-        const zip_int64_t got = zip_fread(zf, out.data(), st.size);
-        REQUIRE_MESSAGE((got >= 0 && std::cmp_equal(got, st.size)), "zip_fread short read");
-    }
-    (void)zip_fclose(zf);
-    return out;
+Str read_zip_entry(const engine::vfs::UnionVfs& vfs, StrView name) {
+    auto bytes = vfs.read_file(name);
+    REQUIRE_MESSAGE(bytes.has_value(), "expected zip entry missing");
+    return Str(reinterpret_cast<const char*>(bytes->data()), bytes->size());
 }
 
 void assert_no_leaks(StrView text, const char* where) {
@@ -78,17 +70,15 @@ TEST_CASE("crash_report_test: test_sanitized_bundle_and_forbidden_attachments") 
     assert_no_leaks(built->issue_markdown, "issue_markdown");
     assert_no_leaks(built->github_issue_url, "github_issue_url");
 
-    int err = 0;
-    zip_t* za = zip_open(built->share_zip_path.c_str(), ZIP_RDONLY, &err);
-    REQUIRE_MESSAGE(za != nullptr, "failed to re-open share.zip via libzip");
-    const zip_int64_t num_entries = zip_get_num_entries(za, 0);
-    REQUIRE_MESSAGE(num_entries == 4, "expected exactly 4 safe entries in share.zip");
+    engine::vfs::UnionVfs vfs;
+    REQUIRE_MESSAGE(vfs.mount(built->share_zip_path).has_value(), "failed to mount share.zip via UnionVfs");
+    const auto entries = vfs.list_dir();
+    REQUIRE_MESSAGE((entries.has_value() && entries->size() == 4u), "expected exactly 4 safe entries in share.zip");
 
-    const Str issue_md = read_zip_entry(za, "ISSUE.md");
-    const Str meta_toml = read_zip_entry(za, "crash_meta.toml");
-    const Str log_txt = read_zip_entry(za, "sanitized.log");
-    const Str cfg_toml = read_zip_entry(za, "config_summary.toml");
-    (void)zip_close(za);
+    const Str issue_md = read_zip_entry(vfs, "ISSUE.md");
+    const Str meta_toml = read_zip_entry(vfs, "crash_meta.toml");
+    const Str log_txt = read_zip_entry(vfs, "sanitized.log");
+    const Str cfg_toml = read_zip_entry(vfs, "config_summary.toml");
 
     REQUIRE_MESSAGE((!issue_md.empty() && !meta_toml.empty() && !log_txt.empty() && !cfg_toml.empty()),
                     "one or more share.zip entries empty");
@@ -170,11 +160,9 @@ TEST_CASE("crash_report: rejects_traversal_bundle_id_and_scrubs_space_usernames"
     CHECK(!res->github_issue_url.contains("John"));
     CHECK(!res->github_issue_url.contains("Jane"));
 
-    int err = 0;
-    zip_t* za = zip_open(res->share_zip_path.c_str(), ZIP_RDONLY, &err);
-    REQUIRE(za != nullptr);
-    const Str log_txt = read_zip_entry(za, "sanitized.log");
-    (void)zip_close(za);
+    engine::vfs::UnionVfs vfs;
+    REQUIRE(vfs.mount(res->share_zip_path).has_value());
+    const Str log_txt = read_zip_entry(vfs, "sanitized.log");
     CHECK(!log_txt.contains("John Doe"));
     CHECK(!log_txt.contains("Jane Smith"));
     CHECK(log_txt.contains("<HOME>/work/log.txt"));

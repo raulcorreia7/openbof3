@@ -1,4 +1,5 @@
 #include <engine/client/frame_graph.hpp>
+#include <engine/core/profile.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -145,6 +146,7 @@ FGCompileResult FrameGraph::compile() {
 }
 
 rhi::FrameStats FrameGraph::execute(rhi::Device& device) {
+    ENGINE_PROFILE_ZONE_NAMED("frame_graph_execute");
     if (!is_compiled_) {
         (void)compile();
     }

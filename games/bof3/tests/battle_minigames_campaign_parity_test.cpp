@@ -611,12 +611,12 @@ TEST_CASE("battle_minigames_campaign_parity_test: test_minigames_and_presentatio
     audio.render_audio_frames(mix_out.data(), 512u, 2u);
     REQUIRE_MESSAGE((audio.xrun_count() == 0u && audio.rendered_frames() == 512u), "AudioEngine RT render failed");
 
-    // RW-50: MPEG-1 (pl_mpeg) primary movie format adapter
-    const MoviePlaybackRequest movie{"assets/video/opening.mpg", engine::core::MovieCodec::Mpeg1, true};
-    REQUIRE_MESSAGE(movie.codec == engine::core::MovieCodec::Mpeg1, "primary movie codec must be Mpeg1");
+    // RW-50: WebM (AV1+Opus via dav1d+libopus) primary movie format adapter
+    const MoviePlaybackRequest movie{"assets/video/opening.webm", engine::core::MovieCodec::Av1Webm, true};
+    REQUIRE_MESSAGE(movie.codec == engine::core::MovieCodec::Av1Webm, "primary movie codec must be Av1Webm");
     engine::core::FormatAdapterRegistry adapters;
     engine::core::register_standard_format_adapters(adapters);
-    REQUIRE_MESSAGE(adapters.has_adapter(engine::core::kFormatMpeg1), "MPEG-1 format adapter missing");
+    REQUIRE_MESSAGE(adapters.has_adapter(engine::core::kFormatWebm), "WebM/AV1 format adapter missing");
 }
 
 TEST_CASE("battle_minigames_campaign_parity_test: test_start_to_credits_campaign") {

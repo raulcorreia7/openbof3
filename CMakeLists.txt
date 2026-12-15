@@ -14,30 +14,46 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 option(ENGINE_STATIC_GAME "Statically link game module instead of dynamic game.so" OFF)
-option(OPENBOF3_STRICT_WARNINGS "Treat compiler warnings as errors" ON)
-set(OPENBOF3_RHI_BACKEND "null" CACHE STRING "RHI link-seam backend: null | sdl_gpu")
-option(OPENBOF3_ENABLE_SLANG "Enable engine::slang shader compilation and PSO cache seam" ON)
-option(OPENBOF3_TRACY "Enable Tracy profiler instrumentation macros" OFF)
+option(ENABLE_STRICT_WARNINGS "Treat compiler warnings as errors" ON)
+set(ENGINE_RHI_BACKEND "null" CACHE STRING "RHI link-seam backend: null | sdl_gpu")
+option(ENABLE_SLANG "Enable engine::slang shader compilation and PSO cache seam" ON)
+option(ENABLE_TRACY "Enable Tracy profiler instrumentation macros" OFF)
+option(ENABLE_RMLUI "Enable optional RmlUi UI backend when installed" OFF)
+option(ENABLE_IMGUI "Enable optional Dear ImGui debug overlay backend when installed" OFF)
 
 add_library(openbof3_warnings INTERFACE)
 add_library(openbof3::warnings ALIAS openbof3_warnings)
 target_compile_options(openbof3_warnings INTERFACE
 	$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
-	$<$<AND:$<BOOL:${OPENBOF3_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
+	$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
 	$<$<CXX_COMPILER_ID:MSVC>:/W4>
-	$<$<AND:$<BOOL:${OPENBOF3_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:MSVC>>:/WX>
+	$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:MSVC>>:/WX>
 )
 
 include(CTest)
+find_package(PhysFS REQUIRED)
+if(NOT TARGET PhysFS::PhysFS)
+	add_library(PhysFS::PhysFS UNKNOWN IMPORTED)
+	set_target_properties(PhysFS::PhysFS PROPERTIES
+		IMPORTED_LOCATION "${PHYSFS_LIBRARY}"
+		INTERFACE_INCLUDE_DIRECTORIES "${PHYSFS_INCLUDE_DIR}"
+	)
+endif()
+find_package(spdlog REQUIRED)
+find_package(ZLIB REQUIRED)
 include(cmake/entt.cmake)
 include(cmake/tomlplusplus.cmake)
 include(cmake/luau.cmake)
 include(cmake/unordered_dense.cmake)
 include(cmake/nanobench.cmake)
 include(cmake/stb.cmake)
-include(cmake/qoi.cmake)
+include(cmake/wuffs.cmake)
 include(cmake/cgltf.cmake)
-include(cmake/pl_mpeg.cmake)
+include(cmake/fastgltf.cmake)
+include(cmake/ktx.cmake)
+include(cmake/box3d.cmake)
+include(cmake/recast.cmake)
+include(cmake/ozz_animation.cmake)
 include(cmake/allocators.cmake)
 if(BUILD_TESTING)
 	include(cmake/doctest.cmake)
@@ -47,7 +63,7 @@ add_subdirectory(engine/foundation)
 add_subdirectory(engine/core)
 add_subdirectory(engine/sim)
 add_subdirectory(engine/rhi)
-if(OPENBOF3_ENABLE_SLANG)
+if(ENABLE_SLANG)
 	add_subdirectory(engine/slang)
 endif()
 add_subdirectory(engine/client)
@@ -65,7 +81,7 @@ if(BUILD_TESTING)
 	)
 endif()
 
-if(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
+if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	add_subdirectory(engine/hosts/client)
 	add_dependencies(openbof3_client bof3_game bof3_legacy)
 	target_compile_definitions(openbof3_client PRIVATE

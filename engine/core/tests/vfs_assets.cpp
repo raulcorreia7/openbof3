@@ -4,6 +4,8 @@
 #include <atomic>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -269,6 +271,87 @@ TEST_CASE("vfs_assets: test_asset_store_lifecycle_and_hot_reload") {
     store.release(hz);
     store.release(hu);
     REQUIRE_MESSAGE(store.resident_count() == 0u, "resident_count != 0 after releasing all handles");
+}
+
+TEST_CASE("vfs_assets: test_physfs_union_mount_write_sandbox_and_traversal_block") {
+    namespace fs = std::filesystem;
+    const fs::path tmp = fs::temp_directory_path() / "engine_physfs_vfs_test";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp / "base/data", ec);
+    fs::create_directories(tmp / "mods/data", ec);
+    fs::create_directories(tmp / "sandbox", ec);
+
+    {
+        std::ofstream(tmp / "base/data/config.toml", std::ios::binary) << "value = 'base'\n";
+        std::ofstream(tmp / "base/data/only_base.txt", std::ios::binary) << "base_only";
+        std::ofstream(tmp / "mods/data/config.toml", std::ios::binary) << "value = 'mod_override'\n";
+    }
+
+    engine::vfs::UnionVfs vfs;
+    REQUIRE(vfs.is_initialized());
+
+    // Path traversal & unsafe paths must be strictly rejected
+    CHECK(!engine::vfs::UnionVfs::is_safe_path(""));
+    CHECK(!engine::vfs::UnionVfs::is_safe_path("/etc/passwd"));
+    CHECK(!engine::vfs::UnionVfs::is_safe_path("../secret.txt"));
+    CHECK(!engine::vfs::UnionVfs::is_safe_path("data/../secret.txt"));
+    CHECK(!engine::vfs::UnionVfs::is_safe_path("data\\win.txt"));
+    CHECK(!engine::vfs::UnionVfs::is_safe_path("C:drive.txt"));
+    CHECK(engine::vfs::UnionVfs::is_safe_path("data/config.toml"));
+
+    // Mount base, then prepend loose /mods/ override
+    REQUIRE(vfs.mount((tmp / "base").string(), {}, false).has_value());
+    REQUIRE(vfs.mount((tmp / "mods").string(), {}, true).has_value());
+
+    CHECK(vfs.exists("data/config.toml"));
+    CHECK(vfs.exists("data/only_base.txt"));
+    CHECK(!vfs.exists("../outside.txt"));
+
+    auto cfg = vfs.read_file("data/config.toml");
+    REQUIRE(cfg.has_value());
+    CHECK(Str(reinterpret_cast<const char*>(cfg->data()), cfg->size()) == "value = 'mod_override'\n");
+
+    auto base_only = vfs.read_file("data/only_base.txt");
+    REQUIRE(base_only.has_value());
+    CHECK(Str(reinterpret_cast<const char*>(base_only->data()), base_only->size()) == "base_only");
+
+    // Path traversal read must return InvalidPath
+    auto evil_read = vfs.read_file("../base/data/config.toml");
+    CHECK((!evil_read.has_value() && evil_read.error() == engine::vfs::VfsError::InvalidPath));
+
+    // Write sandbox
+    REQUIRE(vfs.set_write_dir((tmp / "sandbox").string()).has_value());
+    REQUIRE(vfs.mkdir("saves").has_value());
+    const auto payload = to_bytes("save_slot_1");
+    REQUIRE(vfs.write_file("saves/slot1.dat", ByteSpan{payload}).has_value());
+    CHECK(fs::exists(tmp / "sandbox/saves/slot1.dat"));
+
+    // Path traversal write must be blocked
+    auto evil_write = vfs.write_file("../escape.txt", ByteSpan{payload});
+    CHECK((!evil_write.has_value() && evil_write.error() == engine::vfs::VfsError::InvalidPath));
+    CHECK(!fs::exists(tmp / "escape.txt"));
+
+    // AsyncVfs integration via PhysfsVfs::as_mount()
+    JobSystem jobs{2};
+    AsyncVfs async_vfs{jobs};
+    async_vfs.add_mount(vfs.as_mount(), 0, "physfs.union");
+    std::atomic<bool> got_async{false};
+    Str async_text;
+    async_vfs.read_async("data/config.toml", [&](AsyncVfs::ReadResult res) {
+        if (res.has_value()) {
+            async_text.assign(reinterpret_cast<const char*>(res->data()), res->size());
+        }
+        got_async.store(true, std::memory_order_release);
+    });
+    async_vfs.wait_all();
+    CHECK(got_async.load());
+    CHECK(async_text == "value = 'mod_override'\n");
+
+    REQUIRE(vfs.remove_file("saves/slot1.dat").has_value());
+    CHECK(!fs::exists(tmp / "sandbox/saves/slot1.dat"));
+
+    fs::remove_all(tmp, ec);
 }
 
 } // namespace

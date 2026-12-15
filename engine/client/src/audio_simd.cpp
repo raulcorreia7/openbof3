@@ -16,7 +16,7 @@
 #include <hwy/highway.h>
 
 HWY_BEFORE_NAMESPACE();
-namespace engine::client::HWY_NAMESPACE {
+namespace engine::audio::HWY_NAMESPACE {
 
 namespace hn = hwy::HWY_NAMESPACE;
 
@@ -55,11 +55,11 @@ const char* TargetNameImpl() {
     return hwy::TargetName(HWY_TARGET);
 }
 
-} // namespace engine::client::HWY_NAMESPACE
+} // namespace engine::audio::HWY_NAMESPACE
 HWY_AFTER_NAMESPACE();
 
 #if HWY_ONCE
-namespace engine::client {
+namespace engine::audio {
 
 HWY_EXPORT(MixAddStereoImpl);
 HWY_EXPORT(TargetNameImpl);
@@ -72,7 +72,7 @@ const char* audio_simd_target_name() noexcept {
     return HWY_DYNAMIC_DISPATCH(TargetNameImpl)();
 }
 
-} // namespace engine::client
+} // namespace engine::audio
 #endif // HWY_ONCE
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -81,7 +81,7 @@ const char* audio_simd_target_name() noexcept {
 
 #else
 
-namespace engine::client {
+namespace engine::audio {
 
 void mix_add_stereo_simd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept {
     const usize total_samples = frame_count * 2u;
@@ -95,6 +95,6 @@ const char* audio_simd_target_name() noexcept {
     return "Scalar";
 }
 
-} // namespace engine::client
+} // namespace engine::audio
 
 #endif

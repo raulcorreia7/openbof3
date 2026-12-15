@@ -37,16 +37,14 @@ ALREADY_COMPRESSED_EXTS = {
     ".ogg",
     ".jpg",
     ".jpeg",
-    ".qoi",
     ".ktx2",
-    ".mpg",
-    ".mpeg",
     ".flac",
     ".webm",
 }
 TEXT_NORMALIZE_EXTS = {".toml", ".luau", ".json", ".csv", ".txt", ".md", ".slang"}
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+KTX2_SIGNATURE = b"\xabKTX 20\xbb\r\n\x1a\n"
 PNG_VALID_DEPTHS: dict[int, set[int]] = {
     0: {1, 2, 4, 8, 16},  # Grayscale
     2: {8, 16},  # RGB
@@ -502,6 +500,49 @@ def validate_png(raw: bytes, rel_path: str) -> dict[str, Any]:
     return meta
 
 
+def validate_ktx2(raw: bytes, rel_path: str) -> dict[str, Any]:
+    if len(raw) < 80 or not raw.startswith(KTX2_SIGNATURE):
+        raise CookError(f"{rel_path}: invalid KTX2 signature or truncated header")
+    (
+        vk_format,
+        type_size,
+        pixel_width,
+        pixel_height,
+        pixel_depth,
+        layer_count,
+        face_count,
+        level_count,
+        supercompression_scheme,
+    ) = struct.unpack("<IIIIIIIII", raw[12:48])
+    if pixel_width == 0 or pixel_height == 0:
+        raise CookError(f"{rel_path}: KTX2 dimensions must be non-zero")
+    if face_count not in (0, 1, 6):
+        raise CookError(f"{rel_path}: invalid KTX2 face_count={face_count}")
+    if supercompression_scheme not in (0, 1, 2, 3):
+        raise CookError(
+            f"{rel_path}: unsupported KTX2 supercompression_scheme={supercompression_scheme}"
+        )
+    levels = max(1, level_count)
+    level_index_end = 80 + levels * 24
+    if len(raw) < level_index_end:
+        raise CookError(f"{rel_path}: truncated KTX2 level index table")
+    for idx in range(levels):
+        off = 80 + idx * 24
+        byte_offset, byte_length, _uncomp_len = struct.unpack("<QQQ", raw[off : off + 24])
+        if byte_offset + byte_length > len(raw):
+            raise CookError(
+                f"{rel_path}: KTX2 level {idx} range [{byte_offset}, {byte_offset + byte_length}) exceeds file size"
+            )
+    return {
+        "height": pixel_height,
+        "level_count": levels,
+        "supercompression_scheme": supercompression_scheme,
+        "type_size": type_size,
+        "vk_format": vk_format,
+        "width": pixel_width,
+    }
+
+
 def validate_wav(raw: bytes, rel_path: str) -> dict[str, Any]:
     if len(raw) < 44 or raw[0:4] != b"RIFF" or raw[8:12] != b"WAVE":
         raise CookError(f"{rel_path}: invalid RIFF/WAVE header")
@@ -612,7 +653,7 @@ def classify_entry(rel_path: str) -> str:
         return "locale"
     if rel_path.endswith(".luau"):
         return "script"
-    if rel_path.endswith((".png", ".qoi", ".ktx2", ".jpg", ".jpeg")):
+    if rel_path.endswith((".png", ".ktx2", ".jpg", ".jpeg")):
         return "texture"
     if rel_path.endswith((".wav", ".ogg", ".flac")):
         return "audio"
@@ -708,6 +749,8 @@ def validate_source_dir(
                     raise CookError(f"{rel}: locale TOML error: {exc}") from exc
             elif ext == ".png":
                 meta = validate_png(raw, rel)
+            elif ext == ".ktx2":
+                meta = validate_ktx2(raw, rel)
             elif ext == ".wav":
                 meta = validate_wav(raw, rel)
             elif ext == ".ogg":

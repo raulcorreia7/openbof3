@@ -20,7 +20,7 @@
         "BUILD_TESTING": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
-        "OPENBOF3_STRICT_WARNINGS": "ON"
+        "ENABLE_STRICT_WARNINGS": "ON"
       }
     },
     {
@@ -72,7 +72,7 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "OPENBOF3_RHI_BACKEND": "sdl_gpu"
+        "ENGINE_RHI_BACKEND": "sdl_gpu"
       }
     }
   ],

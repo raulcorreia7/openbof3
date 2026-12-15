@@ -202,7 +202,7 @@ struct ProximitySeEmitter {
 
 struct MoviePlaybackRequest {
     Str asset_path;
-    engine::core::MovieCodec codec = engine::core::MovieCodec::Mpeg1;
+    engine::core::MovieCodec codec = engine::core::MovieCodec::Av1Webm;
     bool skippable = true;
 };
 

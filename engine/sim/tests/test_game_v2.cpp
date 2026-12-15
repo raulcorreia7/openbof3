@@ -53,8 +53,7 @@ extern "C" {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((visibility("default")))
 #endif
-const GameApi*
-engine_game_get_api(void) {
+const GameApi* engine_game_get_api(void) {
     return &kGameApiV2;
 }
 }

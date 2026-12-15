@@ -4,7 +4,7 @@
 
 Start the [client](client.md) with the USA CUE file in `BOF3_DISC`. Open **Media** in the field menu. Up and Down move one row, Left and Right move nine, and the shoulder buttons or Q and E move 100. Confirm starts the selected asset. Browsing leaves playback unchanged. A selected music sequence loops. A preview pauses the current score. The score resumes at the same sample after a one-shot effect, XA track or movie, or when you close the picker.
 
-The windowed client plays the disc opening automatically when the movie decoder is available. Press Start (Tab) to skip the opening or pass `--movie none` to start at the title. Offscreen runs start at the title by default. Use `--movie disc` to exercise the disc opening explicitly in either mode. To play a local MPEG-1 program stream with MP2 audio, pass `--movie intro.mpg`. Confirm or Cancel skips a local movie.
+The windowed client plays the disc opening automatically using the built-in PS1 STR/MDEC decoder. Press Start (Tab) to skip the opening or pass `--movie none` to start at the title. Offscreen runs start at the title by default. Use `--movie disc` to exercise the disc opening explicitly in either mode. To play a local remastered WebM (AV1+Opus) cutscene, pass `--movie intro.webm`. Confirm or Cancel skips a local movie.
 
 The [native boot loader](../../games/bof3/legacy/src/boot.cpp) reads the USA disc’s `SYSTEM.CNF` boot entry and maps the PS-X EXE text segments using their load addresses and sizes. It reads `g_LogoExePath` at `0x80149800` in the boot program. In the loaded `LOGO.EXE`, the scheduler word at `0x801d8bb0` selects physical sector 186252. This resolves to `logo/capcom30.str`. The loader treats both executables as data. It does not emulate the CD retry loop, MDEC buffer latency or hardware volume ramps.
 
@@ -23,7 +23,7 @@ The optional [disc adapter](../../games/bof3/legacy/src/sound.cpp) indexes the s
 
 `bgm019` slot 0 plays programs 12 and 13, which are missing from its local bank. The USA disc also contains the same score bytes and timing in `bgm108` slot 2. Playback uses the score from `bgm019` and the matching instruments from `bgm108`. The software mixer interprets notes, volume, pan, pitch bends and sample loops. The mixer does not emulate hardware envelopes or reverb.
 
-[Stream decoding](../../games/bof3/legacy/src/streams.cpp) reads the original Mode 2 sectors. The adapter decodes four-bit mono and stereo XA ADPCM using separate channel histories and resamples to 48 kHz. During configuration, pkg-config looks for `libavcodec`, `libswscale >= 9` and `libavutil`. With those libraries and the MDEC decoder available, the adapter decodes the STR opening to RGBA. Otherwise the opening appears as a thirtieth XA audio entry and `--movie disc` reports that video is unavailable. External MPEG-1 playback uses the bundled pl_mpeg decoder in either build.
+[Stream decoding](../../games/bof3/legacy/src/streams.cpp) reads the original Mode 2 sectors. The adapter decodes four-bit mono and stereo XA ADPCM using separate channel histories and resamples to 48 kHz, and decodes retail PS1 STR/MDEC v2 video frames natively with a built-in C++23 IDCT + YCbCr→RGBA decoder (zero FFmpeg dependency). External remastered WebM cutscenes (AV1 video + Opus audio) decode through system `dav1d` and `libopus`.
 
 ## Music and effects during play
 

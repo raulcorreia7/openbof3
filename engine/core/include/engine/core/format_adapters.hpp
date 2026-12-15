@@ -1,9 +1,9 @@
 #pragma once
 
-// Standard modder-first & potato-fast FormatAdapters:
-//   - Textures: PNG (stb_image), QOI (qoi.h), KTX2
+// Standard modder-first & 100% permissive FormatAdapters:
+//   - Textures: PNG (stb_image), KTX2 (GPU-ready container + level index + RGBA8 decode)
 //   - Models:   glTF 2.0 (.glb / .gltf via cgltf)
-//   - Video:    IMovieSource (Primary: MPEG-1 via pl_mpeg; Optional: VP9/WebM seam)
+//   - Video:    IMovieSource (WebM AV1+Opus via system dav1d + libopus; alongside adapter streams)
 //   - Data:     TOML, JSON, CSV
 
 #include <engine/core/asset_store.hpp>
@@ -16,10 +16,9 @@
 namespace engine::core {
 
 inline constexpr StrId kFormatPng = "png"_id;
-inline constexpr StrId kFormatQoi = "qoi"_id;
 inline constexpr StrId kFormatKtx2 = "ktx2"_id;
 inline constexpr StrId kFormatGltf = "gltf"_id;
-inline constexpr StrId kFormatMpeg1 = "mpg"_id;
+inline constexpr StrId kFormatWebm = "webm"_id;
 inline constexpr StrId kFormatToml = "toml"_id;
 inline constexpr StrId kFormatJson = "json"_id;
 inline constexpr StrId kFormatCsv = "csv"_id;
@@ -31,11 +30,25 @@ struct DecodedImage {
     std::vector<byte> rgba8;
 };
 
+struct DecodedKtx2Level {
+    u64 byte_offset = 0;
+    u64 byte_length = 0;
+    u64 uncompressed_byte_length = 0;
+};
+
 struct DecodedKtx2Header {
     u32 vk_format = 0;
+    u32 type_size = 0;
     u32 pixel_width = 0;
     u32 pixel_height = 0;
+    u32 pixel_depth = 0;
+    u32 layer_count = 0;
+    u32 face_count = 0;
     u32 level_count = 0;
+    u32 supercompression_scheme = 0;
+    std::vector<DecodedKtx2Level> levels;
+    // Populated for uncompressed RGBA8/SRGB8_ALPHA8 (VkFormat 37 / 43) level-0 textures.
+    std::vector<byte> rgba8_level0;
 };
 
 struct DecodedModelSummary {
@@ -48,10 +61,17 @@ struct DecodedCsv {
     std::vector<std::vector<Str>> rows;
 };
 
-// 2-tier royalty-free movie codec hierarchy (Primary: MPEG-1 via pl_mpeg; Optional: VP9/WebM).
+} // namespace engine::core
+
+namespace engine::media {
+
+using namespace engine::types;
+using engine::core::AssetError;
+
+// 100% permissive royalty-free movie codec hierarchy.
 enum class MovieCodec : u8 {
-    Mpeg1 = 0,
-    Vp9Webm,
+    Av1Webm = 0,
+    AdapterStream,
 };
 
 class IMovieSource {
@@ -61,14 +81,37 @@ public:
     [[nodiscard]] virtual u32 width() const noexcept = 0;
     [[nodiscard]] virtual u32 height() const noexcept = 0;
     [[nodiscard]] virtual f64 framerate() const noexcept = 0;
+    [[nodiscard]] virtual u32 audio_sample_rate() const noexcept { return 0u; }
+    [[nodiscard]] virtual u32 audio_channels() const noexcept { return 0u; }
     [[nodiscard]] virtual bool has_ended() const noexcept = 0;
     [[nodiscard]] virtual bool decode_next_frame_rgba(std::vector<byte>& out_rgba) = 0;
+    [[nodiscard]] virtual bool decode_next_audio_pcm(std::vector<f32>& out_interleaved) {
+        out_interleaved.clear();
+        return false;
+    }
 };
 
-// Creates a built-in MPEG-1 (pl_mpeg) streaming movie source from in-memory bytes.
-[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> open_mpeg1_movie(ByteSpan bytes);
+// Opens a movie container from in-memory bytes (WebM AV1+Opus backend hidden in format_adapters.cpp).
+[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(ByteSpan bytes);
+[[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError> open_webm_av1_movie(ByteSpan bytes) {
+    return open_movie(bytes);
+}
 
-// Registers all standard modder-first FormatAdapters (PNG, QOI, KTX2, glTF, MPEG-1, TOML, JSON, CSV).
+// Active link-time backend identifiers (for diagnostics and tests).
+[[nodiscard]] cstr image_decoder_backend_name() noexcept;
+[[nodiscard]] cstr mesh_decoder_backend_name() noexcept;
+[[nodiscard]] cstr ktx2_decoder_backend_name() noexcept;
+
+} // namespace engine::media
+
+namespace engine::core {
+
+using engine::media::IMovieSource;
+using engine::media::MovieCodec;
+using engine::media::open_movie;
+using engine::media::open_webm_av1_movie;
+
+// Registers all standard modder-first FormatAdapters (PNG, KTX2, glTF, WebM/AV1+Opus, TOML, JSON, CSV).
 void register_standard_format_adapters(FormatAdapterRegistry& registry);
 void register_standard_format_adapters(AssetStore& store);
 
