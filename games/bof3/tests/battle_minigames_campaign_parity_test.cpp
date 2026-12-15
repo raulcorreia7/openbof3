@@ -223,7 +223,8 @@ TEST_CASE("Battle commands commit one result to the active party") {
         REQUIRE_FALSE(press(HostInputConfirm));
         RenderFrameOutput frame;
         combat.draw(frame);
-        CHECK(std::ranges::any_of(frame.labels, [](const auto& text) { return text.text == "15 AP"; }));
+        CHECK(std::ranges::any_of(
+            frame.labels, [](const auto& text) { return text.text == "AP 15" || text.text.starts_with("AP 15/"); }));
         choose(1);
         for (u32 i = 0; i < 10 && game.inventory.zenny == 0; ++i) REQUIRE_FALSE(press(HostInputConfirm));
         CHECK(game.inventory.zenny == 15);

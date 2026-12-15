@@ -74,6 +74,10 @@ TEST_CASE("enhanced_parity_test: COMMU00 stock uses hunter aptitude and feeds ea
     };
     advance("0 10 1 3 2 0 0 0 0 0 0", "Day 1    Food 10    ");
     advance("0 5 0 0 0 0 0 0 0 0 0", "Day 1    Food 0    ");
+    advance("0 98 1 1 1 0 0 0 0 0 0", "Day 1    Food 104    ");
+    auto& food_cap = game.world.rules().get_or_create<LuauRuleContext>("bof3.village_food_limit"_id);
+    food_cap.add_rule("vanilla_caps_village_food"_id, RuleStage::After, 100,
+                      [](LuauRuleContext& ctx, bool&) { ctx.value = std::min(ctx.value, 99.0); });
     advance("0 98 1 1 1 0 0 0 0 0 0", "Day 1    Food 99    ");
 }
 

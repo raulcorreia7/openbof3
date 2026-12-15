@@ -55,6 +55,13 @@ Str opening_movie(const DiscCueReader& disc) {
     for (const auto& file : disc.list_files(".str")) {
         if (file.lba == sector) return file.path;
     }
+    if (disc.has_host_files()) {
+        if (const auto cap = disc.find_file("logo/capcom30.str")) return cap->path;
+        for (const auto& file : disc.list_files(".str")) {
+            if (file.path.starts_with("logo/")) return file.path;
+        }
+        return {};
+    }
     throw std::runtime_error("LOGO.EXE stream sector has no STR file");
 }
 

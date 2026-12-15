@@ -85,6 +85,14 @@ struct AudioClip {
     std::vector<f32> pcm_interleaved;
 };
 
+struct VoiceHandle {
+    u32 id = 0;
+
+    [[nodiscard]] constexpr bool valid() const noexcept { return id != 0u; }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return valid(); }
+    [[nodiscard]] constexpr bool operator==(const VoiceHandle&) const noexcept = default;
+};
+
 // Decodes WAV / FLAC / OGG / MP3 from memory into interleaved float32 PCM via miniaudio.
 [[nodiscard]] Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes, u32 target_sample_rate = 48000,
                                                            u32 target_channels = 2);
@@ -106,7 +114,16 @@ public:
     AudioEngine& operator=(const AudioEngine&) = delete;
 
     // Game-thread API (pushes lock-free commands over SPSC ring; never blocks RT audio thread).
-    [[nodiscard]] bool play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f, bool looping = false) noexcept;
+    [[nodiscard]] bool play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f, bool looping = false,
+                                 VoiceHandle* out_handle = nullptr) noexcept;
+    [[nodiscard]] VoiceHandle play_voice(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f,
+                                         bool looping = false) noexcept;
+    // Smoothly ramps a playing voice's linear gain or stereo pan (-1..+1) inside the RT audio mix callback.
+    [[nodiscard]] bool set_voice_auto_vol(VoiceHandle h, f32 target_gain, f32 duration_sec) noexcept;
+    [[nodiscard]] bool set_voice_auto_pan(VoiceHandle h, f32 target_pan, f32 duration_sec) noexcept;
+    // Toggles the pre-allocated stereo feedback comb reverb send with a click-free wet ramp.
+    void set_reverb_enabled(bool enabled) noexcept;
+    [[nodiscard]] bool reverb_enabled() const noexcept { return reverb_enabled_.load(std::memory_order_acquire); }
     [[nodiscard]] bool set_listener(Vec3 position, Vec3 right_axis) noexcept;
     [[nodiscard]] bool attach_synth_node(const AudioSynthNode& node) noexcept;
     [[nodiscard]] bool detach_synth_node() noexcept;
@@ -128,19 +145,26 @@ public:
     [[nodiscard]] u64 rendered_frames() const noexcept { return rendered_frames_.load(std::memory_order_acquire); }
 
 private:
+    static constexpr usize kReverbDelayFrames = 2048u;
+
     enum class CmdKind : u8 {
         PlayVoice = 0,
         SetListener,
         AttachSynth,
         DetachSynth,
+        SetVoiceAutoVol,
+        SetVoiceAutoPan,
     };
 
     struct AudioCommand {
         CmdKind kind = CmdKind::PlayVoice;
+        VoiceHandle handle{};
         const AudioClip* clip = nullptr;
         Vec3 pos{0.0f};
         Vec3 right{1.0f, 0.0f, 0.0f};
         f32 gain = 1.0f;
+        f32 target_value = 0.0f;
+        f32 duration_sec = 0.0f;
         bool looping = false;
         AudioSynthNode synth{};
     };
@@ -148,26 +172,50 @@ private:
     struct Voice {
         bool active = false;
         bool looping = false;
+        bool use_manual_pan = false;
+        VoiceHandle handle{};
         const AudioClip* clip = nullptr;
         usize frame_cursor = 0;
         Vec3 pos{0.0f};
         f32 gain = 1.0f;
+        f32 target_gain = 1.0f;
+        f32 gain_step = 0.0f;
+        u32 gain_ramp_frames = 0;
+        f32 pan = 0.0f;
+        f32 target_pan = 0.0f;
+        f32 pan_step = 0.0f;
+        u32 pan_ramp_frames = 0;
     };
 
+    struct ReverbCombState {
+        std::array<f32, kReverbDelayFrames> delay_l{};
+        std::array<f32, kReverbDelayFrames> delay_r{};
+        usize cursor = 0;
+        f32 lp_l = 0.0f;
+        f32 lp_r = 0.0f;
+        f32 wet = 0.0f;
+        bool active = false;
+    };
+
+    [[nodiscard]] VoiceHandle allocate_voice_handle() noexcept;
     void drain_commands_rt() noexcept;
+    void apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
 
     SpscRingBuffer<AudioCommand, 1024> cmd_ring_{};
+    std::atomic<u32> next_voice_id_{1};
     std::atomic<u64> xrun_count_{0};
     std::atomic<u64> rendered_frames_{0};
     std::atomic<u64> audible_frames_{0};
     std::atomic<f32> master_gain_{1.0f};
     std::atomic<f32> sfx_gain_{1.0f};
     std::atomic<bool> mono_{false};
+    std::atomic<bool> reverb_enabled_{false};
     void* sdl_stream_ = nullptr;
     bool sdl_audio_inited_ = false;
     std::vector<Voice> voices_;
     std::vector<f32> synth_scratch_;
     std::vector<f32> sdl_callback_scratch_;
+    ReverbCombState reverb_{};
     AudioSynthNode active_synth_{};
     u32 sample_rate_ = 48000;
     u32 channels_ = 2;

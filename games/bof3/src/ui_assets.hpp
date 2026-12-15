@@ -35,7 +35,12 @@ enum class UiArt : u16 {
     Chrysm = Well + 5,
     Cage = Chrysm + 1,
     Car = Cage + 1,
-    Count = Car + 1,
+    FrameCorners = Car + 1,
+    FrameEdges = FrameCorners + 4,
+    MenuBackdrop = FrameEdges + 4,
+    Icons8 = MenuBackdrop + 4,
+    StyleColors = Icons8 + 16,
+    Count = StyleColors + 1,
 };
 
 // Bottom center and height in normalized screen coordinates.
@@ -44,9 +49,16 @@ void draw_cage(engine::sim::HostBridge& host, f32 x, f32 y, f32 height, u32 laye
 void draw_car(engine::sim::HostBridge& host, f32 x, f32 y, f32 height, u32 layer);
 
 void apply_menu_font(engine::sim::HostBridge& host);
-void draw_window(engine::sim::HostBridge& host, f32 x, f32 y, f32 width, f32 height);
+void draw_window(engine::sim::HostBridge& host, f32 x, f32 y, f32 width, f32 height, bool ornate = true);
 void draw_window_art(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio, f32 x,
-                     f32 y, f32 width, f32 height, u32 layer = 10);
+                     f32 y, f32 width, f32 height, u32 layer = 10, bool ornate = false);
+void draw_menu_backdrop(engine::sim::HostBridge& host, u32 layer = 9);
+void draw_gauge(engine::sim::RenderFrameOutput& frame, f32 x, f32 y, f32 width, f32 height, f32 fill_ratio,
+                Vec4 fill_color, u32 layer = 14);
+void draw_icon8_art(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio,
+                    u32 icon_id, f32 x, f32 y, f32 height, u32 layer = 15);
+void draw_portrait_art(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio,
+                       u32 actor, f32 x, f32 y, f32 height, u32 layer = 15);
 void draw_title_art(engine::sim::HostBridge& host);
 void draw_title_menu(engine::sim::HostBridge& host, usize cursor, engine::core::StrView start_label,
                      engine::core::StrView continue_label = {}, engine::core::StrView options_label = {});

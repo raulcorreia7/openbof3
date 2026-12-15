@@ -160,7 +160,7 @@ Adventure::Adventure(HostBridge& bridge) : host(bridge), content(game_content(br
         if (entry.category > static_cast<u32>(ItemCategory::KeyItem)) continue;
         const u64 id = item_id(entry.category, entry.id);
         add_stock(game, {id, entry.name, static_cast<ItemCategory>(entry.category), entry.price, 0, entry.pwr,
-                         entry.def, entry.agl});
+                         entry.def, entry.agl, entry.intl});
     }
     stock = game.shop;
     locale.register_13_language_defaults();
@@ -1157,6 +1157,7 @@ void Adventure::update(u32 keys, f32 dt) {
             const bool was_scripted = scripted_battle;
             const bool allow_defeat = scripted_battle && scenario.defeat_continues();
             page = (combat.defeated() && !allow_defeat) ? Page::Title : Page::Field;
+            if (combat.victory()) activities.on_battle_victory(game);
             if (scripted_battle) {
                 if (combat.victory())
                     scenario.victory(game.story);

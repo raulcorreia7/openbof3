@@ -125,6 +125,18 @@ Options parse_options(int argc, char** argv) {
             opts.start_area = DEFAULT_DEV_GYM_AREA;
             continue;
         }
+        if (arg.starts_with("--disc=")) {
+            const StrView value = arg.substr(7u);
+            if (value.empty()) throw std::invalid_argument("missing value for --disc");
+            opts.disc = value;
+            continue;
+        }
+        if (arg.starts_with("--source=")) {
+            const StrView value = arg.substr(9u);
+            if (value.empty()) throw std::invalid_argument("missing value for --source");
+            opts.disc = value;
+            continue;
+        }
         if (++i == argc) throw std::invalid_argument("missing value for " + Str(arg));
         if (arg == "--present-hz") {
             const long hz = std::strtol(argv[i], nullptr, 10);
@@ -179,7 +191,8 @@ Options parse_options(int argc, char** argv) {
         }
     }
     if (opts.disc.empty())
-        throw std::invalid_argument("game disc is required: pass [DISC] or --disc PATH (see --help)");
+        throw std::invalid_argument(
+            "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
     if (!opts.core.empty() && (!opts.movie.empty() || !opts.mod.empty()))
         throw std::invalid_argument("--core is incompatible with --movie and --mod");
     if (opts.profile.empty()) {
@@ -525,7 +538,7 @@ int main(int argc, char** argv) try {
     if (options.help || options.help_all) {
         std::cout << "Usage: " << prog << " [options] [DISC]\n\n"
                   << "Options:\n"
-                  << "  --disc PATH           Game disc image (.cue/.bin), folder, or URL\n"
+                  << "  --disc PATH           Game disc image (.cue/.bin/.iso/.img), folder, or extracted disc\n"
                   << "  -h, --help            Show this help message and exit\n"
                   << "  --help-all            Show all options including dev/test flags\n"
                   << "  -V, --version         Show version information and exit\n"

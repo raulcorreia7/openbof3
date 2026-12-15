@@ -237,6 +237,108 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
         CHECK_FALSE(error.empty());
         CHECK(enemies.empty());
 
+        // Empty directory, ambiguous multi-cue directory, unsupported .chd, and incomplete BIN-only folder.
+        const auto empty_dir = tmp_dir / "empty";
+        std::filesystem::create_directories(empty_dir);
+        CHECK_FALSE(broken_disc.open(empty_dir.string()).has_value());
+
+        const auto multi_cue_dir = tmp_dir / "multi_cue";
+        std::filesystem::create_directories(multi_cue_dir);
+        foundation::host::replace_file((multi_cue_dir / "a.cue").string(), "FILE \"a.bin\" BINARY\n");
+        foundation::host::replace_file((multi_cue_dir / "b.cue").string(), "FILE \"b.bin\" BINARY\n");
+        const auto multi_err = broken_disc.open(multi_cue_dir.string());
+        CHECK_FALSE(multi_err.has_value());
+
+        const auto fake_chd = tmp_dir / "disc.chd";
+        foundation::host::replace_file(fake_chd.string(), "MComprHD");
+        const auto chd_err = broken_disc.open(fake_chd.string());
+        CHECK_FALSE(chd_err.has_value());
+        if (!chd_err) CHECK_FALSE(chd_err.error().empty());
+
+        const auto bin_only = tmp_dir / "bin_only";
+        std::filesystem::create_directories(bin_only / "BIN");
+        CHECK_FALSE(broken_disc.open(bin_only.string()).has_value());
+
+        // Minimal synthetic 2048-byte ISO-9660 image (sector 16 PVD, sector 17 root dir, sector 18 HELLO.TXT;1).
+        {
+            const auto iso_dir = tmp_dir / "iso_folder";
+            std::filesystem::create_directories(iso_dir);
+            const auto iso_path = iso_dir / "sample.iso";
+            std::vector<byte> iso(19u * 2048u, byte{0});
+            const auto write_le32 = [&](usize off, u32 v) {
+                iso[off + 0u] = static_cast<byte>(v & 0xFFu);
+                iso[off + 1u] = static_cast<byte>((v >> 8u) & 0xFFu);
+                iso[off + 2u] = static_cast<byte>((v >> 16u) & 0xFFu);
+                iso[off + 3u] = static_cast<byte>((v >> 24u) & 0xFFu);
+            };
+            const usize pvd = 16u * 2048u;
+            iso[pvd + 0u] = byte{0x01};
+            std::memcpy(iso.data() + pvd + 1u, "CD001", 5u);
+            iso[pvd + 6u] = byte{0x01};
+            write_le32(pvd + 156u + 2u, 17u);
+            write_le32(pvd + 156u + 10u, 2048u);
+
+            const usize root = 17u * 2048u;
+            const StrView fname = "HELLO.TXT;1";
+            iso[root + 0u] = static_cast<byte>(33u + fname.size());
+            write_le32(root + 2u, 18u);
+            write_le32(root + 10u, 11u);
+            iso[root + 25u] = byte{0x00};
+            iso[root + 32u] = static_cast<byte>(fname.size());
+            std::memcpy(iso.data() + root + 33u, fname.data(), fname.size());
+            std::memcpy(iso.data() + 18u * 2048u, "hello world", 11u);
+
+            std::ofstream out(iso_path, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(iso.data()), static_cast<std::streamsize>(iso.size()));
+            out.close();
+
+            DiscCueReader iso_disc;
+            REQUIRE(iso_disc.open(iso_path.string()).has_value());
+            CHECK(iso_disc.sector_size() == 2048u);
+            CHECK_FALSE(iso_disc.has_raw_xa_sectors());
+            const auto content = iso_disc.read_file("hello.txt");
+            REQUIRE(content.has_value());
+            REQUIRE(content->size() == 11u);
+            CHECK(std::memcmp(content->data(), "hello world", 11u) == 0);
+            const auto prefix = iso_disc.read_file_prefix("hello.txt", 4u);
+            REQUIRE(prefix.has_value());
+            REQUIRE(prefix->size() == 4u);
+            CHECK(std::memcmp(prefix->data(), "hell", 4u) == 0);
+
+            DiscCueReader folder_iso;
+            REQUIRE(folder_iso.open(iso_dir.string() + "/").has_value());
+            CHECK(folder_iso.sector_size() == 2048u);
+            CHECK(folder_iso.find_file("hello.txt").has_value());
+        }
+
+        // Synthetic extracted PS1 disc tree opened via root folder and via its BIN/ subfolder.
+        {
+            const auto ext_dir = tmp_dir / "extracted_disc";
+            std::filesystem::create_directories(ext_dir / "BIN" / "ETC");
+            foundation::host::replace_file((ext_dir / "SYSTEM.CNF").string(), "BOOT = cdrom:\\SLUS_004.22;1\r\n");
+            foundation::host::replace_file((ext_dir / "SLUS_004.22").string(), "PS-X EXE");
+            foundation::host::replace_file((ext_dir / "BIN" / "ETC" / "TEST.EMI").string(), "01234567MATH_TBL");
+
+            DiscCueReader ext_disc;
+            REQUIRE(ext_disc.open(ext_dir.string() + "/").has_value());
+            CHECK(ext_disc.is_directory());
+            CHECK(ext_disc.has_host_files());
+            const auto full = ext_disc.read_file("bin/etc/test.emi");
+            REQUIRE(full.has_value());
+            REQUIRE(full->size() == 16u);
+            CHECK(std::memcmp(full->data() + 8u, "MATH_TBL", 8u) == 0);
+            const auto pref = ext_disc.read_file_prefix("bin/etc/test.emi", 8u);
+            REQUIRE(pref.has_value());
+            REQUIRE(pref->size() == 8u);
+            CHECK(std::memcmp(pref->data(), "01234567", 8u) == 0);
+
+            DiscCueReader via_bin;
+            REQUIRE(via_bin.open((ext_dir / "BIN").string() + "/").has_value());
+            CHECK(via_bin.is_directory());
+            CHECK(via_bin.find_file("slus_004.22").has_value());
+            CHECK(via_bin.find_file("bin/etc/test.emi").has_value());
+        }
+
         std::filesystem::remove_all(tmp_dir);
     }
     {
@@ -273,6 +375,18 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
     // Every one of the 887 files on disc maps to a known retail consumer family.
     const auto files = disc.list_files();
     REQUIRE(files.size() == 887u);
+
+    // Opening the enclosing folder (with trailing slash) and raw Track 1 .bin directly match the .cue.
+    {
+        DiscCueReader from_folder;
+        const auto folder_path = std::filesystem::path(source).parent_path().string() + "/";
+        REQUIRE(from_folder.open(folder_path).has_value());
+        CHECK(from_folder.list_files().size() == files.size());
+
+        DiscCueReader from_bin;
+        REQUIRE(from_bin.open(disc.bin_path().string()).has_value());
+        CHECK(from_bin.list_files().size() == files.size());
+    }
     std::map<StrView, usize> consumers;
     for (const auto& f : files) {
         if (f.path.starts_with("bin/world"))

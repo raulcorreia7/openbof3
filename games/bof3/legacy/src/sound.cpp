@@ -41,10 +41,22 @@ Sample decode_sample(Span<AdpcmFrame> blocks) {
     return out;
 }
 
+constexpr u32 kVabProgramBlockBytes = 0x200u;
+constexpr u32 kVabToneBytes = 0x20u;
+constexpr usize kVabMaxTonesPerProgram = 16u;
+
+// Validated retail VAB program-to-tone-block offset entry (matching 0x200 program / 0x20 tone strides).
+struct ProgramToneLayout {
+    usize block_index = 0;
+    u32 byte_offset = 0;
+    u8 tone_count = 0;
+    bool valid = false;
+};
+
 struct Bank {
     VabHeader header;
     std::vector<Sample> samples;
-    std::array<usize, 128> block_by_program{};
+    std::array<ProgramToneLayout, 128> program_offsets{};
 
     Bank(const EmiArchive& archive, u32 address) : header(parse_vab_header(entry(archive, address, 6))) {
         const auto body = parse_vab_body(entry(archive, address, 7));
@@ -53,13 +65,43 @@ struct Bank {
         samples.resize(static_cast<usize>(header.sample_count) + 1);
         for (usize i = 1; i < samples.size(); ++i) {
             const usize count = header.sample_sizes[i] / 2;
+            if (count > blocks.size()) throw std::runtime_error("VAB sample block exceeds body bounds");
             samples[i] = decode_sample(blocks.first(count));
             blocks = blocks.subspan(count);
         }
+
+        const usize total_tone_bytes = header.blocks.size() * kVabProgramBlockBytes;
         usize block = 0;
+        usize total_tones = 0;
         for (usize i = 0; i < header.programs.size(); ++i) {
-            if (header.programs[i].tones != 0) block_by_program[i] = block++;
+            const u8 tone_count = header.programs[i].tones;
+            if (tone_count == 0u) continue;
+            if (tone_count > kVabMaxTonesPerProgram) throw std::runtime_error("VAB program tone count exceeds 16");
+            if (block >= header.blocks.size()) throw std::runtime_error("VAB program block offset out of bounds");
+            const u32 byte_offset = static_cast<u32>(block) * kVabProgramBlockBytes;
+            if (static_cast<usize>(byte_offset) + static_cast<usize>(tone_count) * kVabToneBytes > total_tone_bytes) {
+                throw std::runtime_error("VAB program tone byte span exceeds block table");
+            }
+            for (usize t = 0; t < tone_count; ++t) {
+                if (header.blocks[block][t].program != i) {
+                    throw std::runtime_error("VAB tone block program ownership mismatch");
+                }
+            }
+            program_offsets[i] = ProgramToneLayout{block, byte_offset, tone_count, true};
+            total_tones += tone_count;
+            ++block;
         }
+        if (block != header.blocks.size() || total_tones != header.tone_count) {
+            throw std::runtime_error("VAB program offset table does not match header tone counts");
+        }
+    }
+
+    [[nodiscard]] Span<const VabTone> program_tones(usize program_index) const noexcept {
+        if (program_index >= program_offsets.size()) return {};
+        const auto& layout = program_offsets[program_index];
+        if (!layout.valid || layout.block_index >= header.blocks.size()) return {};
+        const usize count = std::min<usize>(layout.tone_count, header.blocks[layout.block_index].size());
+        return {header.blocks[layout.block_index].data(), count};
     }
 };
 
@@ -67,18 +109,60 @@ struct Channel {
     u8 program = 0;
     u8 volume = 127;
     u8 pan = 64;
+    u8 reverb = 0;
     f32 bend = 0.0f;
 };
 
 struct Voice {
-    const Sample* sample;
-    u8 channel, key;
-    f32 pitch, left, right;
-    f64 cursor = 0;
+    const Sample* sample = nullptr;
+    u8 channel = 0;
+    u8 key = 0;
+    f32 pitch = 1.0f;
+    f32 base_gain = 1.0f;
+    f32 tone_pan = 64.0f;
+    f32 left = 1.0f;
+    f32 right = 1.0f;
+    f32 reverb_send = 0.0f;
+    f64 cursor = 0.0;
     f32 env = 1.0f;
     f32 release_step = 0.01f;
     bool release_exp = false;
     bool releasing = false;
+    bool dynamic_cc = false;
+};
+
+// Fixed-size damped stereo feedback comb reverb for MIDI CC 91 sends during offline BGM synthesis.
+struct SeqReverb {
+    static constexpr usize kBufFrames = 2048u;
+    static constexpr usize kMask = kBufFrames - 1u;
+    static constexpr usize kDelayL = 1559u;
+    static constexpr usize kDelayR = 1777u;
+
+    std::array<f32, kBufFrames> delay_l{};
+    std::array<f32, kBufFrames> delay_r{};
+    usize cursor = 0;
+    f32 lp_l = 0.0f;
+    f32 lp_r = 0.0f;
+
+    void process(MutSpan<f32> output, Span<const f32> send_bus) noexcept {
+        constexpr f32 kWet = 0.35f;
+        constexpr f32 kFeedback = 0.50f;
+        constexpr f32 kDamp = 0.30f;
+        for (usize i = 0; i < output.size(); i += 2u) {
+            const usize idx = cursor;
+            const f32 delayed_l = delay_l[(idx + kBufFrames - kDelayL) & kMask];
+            const f32 delayed_r = delay_r[(idx + kBufFrames - kDelayR) & kMask];
+            lp_l = delayed_l * (1.0f - kDamp) + lp_l * kDamp;
+            lp_r = delayed_r * (1.0f - kDamp) + lp_r * kDamp;
+            if (std::abs(lp_l) < 1e-15f) lp_l = 0.0f;
+            if (std::abs(lp_r) < 1e-15f) lp_r = 0.0f;
+            delay_l[idx] = send_bus[i] + lp_l * kFeedback;
+            delay_r[idx] = send_bus[i + 1u] + lp_r * kFeedback;
+            output[i] += delayed_l * kWet;
+            output[i + 1u] += delayed_r * kWet;
+            cursor = (idx + 1u) & kMask;
+        }
+    }
 };
 
 constexpr u32 kRate = 48000;
@@ -92,42 +176,81 @@ f32 spu_release_step(u16 adsr2) noexcept {
 }
 
 void play_note(std::vector<Voice>& voices, const Bank& bank, Channel controls, u8 channel, u8 key, u8 velocity) {
+    if (controls.program >= bank.header.programs.size()) return;
+    const auto tones = bank.program_tones(controls.program);
+    if (tones.empty()) return;
     const auto& program = bank.header.programs[controls.program];
-    if (program.tones == 0) return;
-    const auto& block = bank.header.blocks[bank.block_by_program[controls.program]];
-    for (usize i = 0; i < program.tones; ++i) {
-        const auto& tone = block[i];
+    for (const auto& tone : tones) {
         if (key < tone.low || key > tone.high || tone.sample >= bank.samples.size()) continue;
         const auto& sample = bank.samples[tone.sample];
         if (sample.pcm.empty()) continue;
         const f32 semitones = static_cast<f32>(key - tone.center) + static_cast<f32>(tone.shift) / 128.0f;
         const f32 pitch = (44100.0f / kRate) * std::exp2(semitones / 12.0f);
+        const f32 base_gain = (static_cast<f32>(velocity) / 127.0f) * (static_cast<f32>(tone.volume) / 127.0f) *
+                              (static_cast<f32>(program.volume) / 127.0f);
         const f32 pan = std::clamp(static_cast<f32>(controls.pan + tone.pan - 64) / 127.0f, 0.0f, 1.0f);
-        const f32 gain = (static_cast<f32>(velocity) / 127.0f) * (static_cast<f32>(tone.volume) / 127.0f) *
-                         (static_cast<f32>(controls.volume) / 127.0f) * (static_cast<f32>(program.volume) / 127.0f);
+        const f32 gain = base_gain * (static_cast<f32>(controls.volume) / 127.0f);
+        const f32 reverb_send = static_cast<f32>(controls.reverb) / 127.0f;
         const bool exp_mode = ((tone.adsr2 >> 5u) & 1u) != 0u;
-        voices.push_back({&sample, channel, key, pitch, gain * (1.0f - pan), gain * pan, 0.0, 1.0f,
-                          spu_release_step(tone.adsr2), exp_mode, false});
+        Voice v{};
+        v.sample = &sample;
+        v.channel = channel;
+        v.key = key;
+        v.pitch = pitch;
+        v.base_gain = base_gain;
+        v.tone_pan = static_cast<f32>(tone.pan);
+        v.left = gain * (1.0f - pan);
+        v.right = gain * pan;
+        v.reverb_send = reverb_send;
+        v.release_step = spu_release_step(tone.adsr2);
+        v.release_exp = exp_mode;
+        v.dynamic_cc = true;
+        voices.push_back(v);
     }
 }
 
-// Mix a run between two sequence events. Preserve waveform loop points while a key is held.
-bool mix_voice(Voice& voice, MutSpan<f32> output, f32 bend) {
+// Mix a run between two sequence events, smoothing live CC 7/10/91 sweeps and preserving waveform loop points.
+bool mix_voice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus = {}) {
     const auto& sample = *voice.sample;
-    const f64 pitch = voice.pitch * std::exp2(bend / 12.0f);
+    const f64 pitch = voice.pitch * std::exp2(controls.bend / 12.0f);
     const auto length = static_cast<f64>(sample.pcm.size());
     const auto loop = static_cast<f64>(sample.loop);
+
+    constexpr f32 kCcSmoothAlpha = 1.0f / 240.0f;
+    f32 target_l = voice.left;
+    f32 target_r = voice.right;
+    f32 target_rev = voice.reverb_send;
+    if (voice.dynamic_cc) {
+        const f32 pan = std::clamp((static_cast<f32>(controls.pan) + voice.tone_pan - 64.0f) / 127.0f, 0.0f, 1.0f);
+        const f32 gain = voice.base_gain * (static_cast<f32>(controls.volume) / 127.0f);
+        target_l = gain * (1.0f - pan);
+        target_r = gain * pan;
+        target_rev = static_cast<f32>(controls.reverb) / 127.0f;
+    }
+
+    const bool write_reverb = reverb_bus.size() == output.size();
     for (usize i = 0; i < output.size(); i += 2) {
         if (voice.cursor >= length) {
             if (!sample.repeats) return false;
             voice.cursor = loop + std::fmod(voice.cursor - length, length - loop);
         }
+        if (voice.dynamic_cc) {
+            voice.left += (target_l - voice.left) * kCcSmoothAlpha;
+            voice.right += (target_r - voice.right) * kCcSmoothAlpha;
+            voice.reverb_send += (target_rev - voice.reverb_send) * kCcSmoothAlpha;
+        }
         const auto index = static_cast<usize>(voice.cursor);
         const f32 a = sample.pcm[index];
         const f32 b = index + 1 < sample.pcm.size() ? sample.pcm[index + 1] : a;
         const f32 value = std::lerp(a, b, static_cast<f32>(voice.cursor - static_cast<f64>(index))) * voice.env;
-        output[i] += value * voice.left;
-        output[i + 1] += value * voice.right;
+        const f32 sample_l = value * voice.left;
+        const f32 sample_r = value * voice.right;
+        output[i] += sample_l;
+        output[i + 1] += sample_r;
+        if (write_reverb && voice.reverb_send > 1e-5f) {
+            reverb_bus[i] += sample_l * voice.reverb_send;
+            reverb_bus[i + 1] += sample_r * voice.reverb_send;
+        }
         voice.cursor += pitch;
         if (voice.releasing) {
             if (voice.release_exp) {
@@ -178,6 +301,7 @@ struct Sequencer {
     u8 status = 0;
 
     bool has_notes = false;
+    bool reverb_used = false;
 
     bool event(const Bank* bank, ScoreReader& reader) {
         u8 arg = reader.next();
@@ -210,6 +334,10 @@ struct Sequencer {
         case 11:
             if (arg == 7) controls.volume = value;
             if (arg == 10) controls.pan = value;
+            if (arg == 91) {
+                controls.reverb = value;
+                if (value != 0u) reverb_used = true;
+            }
             break;
         case 14:
             controls.bend = static_cast<f32>(value * 128 + arg - 8192) / 4096.0f;
@@ -233,6 +361,8 @@ AudioClip render_music(const DiscCueReader& disc, StrView path, u32 index) {
         static_cast<f64>(song.microseconds_per_quarter) * kRate / (1e6 * song.ticks_per_quarter);
     ScoreReader reader(song.score);
     Sequencer sequencer;
+    SeqReverb reverb;
+    std::vector<f32> reverb_bus;
     AudioClip music;
     auto& out = music.pcm_interleaved;
     f64 frame = 0;
@@ -244,9 +374,15 @@ AudioClip render_music(const DiscCueReader& disc, StrView path, u32 index) {
         out.resize(2 * static_cast<usize>(frame));
         if (out.size() == offset) continue;
         const auto segment = MutSpan<f32>(out).subspan(offset);
-        for (auto& voice : sequencer.voices) {
-            if (!mix_voice(voice, segment, sequencer.channels[voice.channel].bend)) voice.sample = nullptr;
+        MutSpan<f32> reverb_span{};
+        if (sequencer.reverb_used) {
+            reverb_bus.assign(segment.size(), 0.0f);
+            reverb_span = MutSpan<f32>(reverb_bus);
         }
+        for (auto& voice : sequencer.voices) {
+            if (!mix_voice(voice, segment, sequencer.channels[voice.channel], reverb_span)) voice.sample = nullptr;
+        }
+        if (sequencer.reverb_used) reverb.process(segment, reverb_bus);
         std::erase_if(sequencer.voices, [](const Voice& voice) { return !voice.sample; });
     } while (sequencer.event(&bank, reader));
     if (out.empty()) throw std::runtime_error("empty music sequence");
@@ -261,33 +397,45 @@ AudioClip render_effect(const Sample& sample) {
     AudioClip clip;
     const usize frames = sample.pcm.size() * kRate / 44100;
     clip.pcm_interleaved.resize(2 * frames);
-    Voice voice{&sample, 0, 0, 44100.0f / kRate, 1.0f, 1.0f};
-    mix_voice(voice, clip.pcm_interleaved, 0);
+    Voice voice{};
+    voice.sample = &sample;
+    voice.pitch = 44100.0f / kRate;
+    voice.left = 1.0f;
+    voice.right = 1.0f;
+    const Channel neutral{};
+    mix_voice(voice, clip.pcm_interleaved, neutral);
     return clip;
 }
 
 // A type-8 cue selects one or more adjacent VAB tones. Its low key is
 // the played note. Preserve the relative pitch, volume and pan of each layer.
 AudioClip render_cue(const Bank& bank, const Cue& cue) {
-    const auto& program = bank.header.programs[cue.program];
-    const auto& tones = bank.header.blocks.at(bank.block_by_program[cue.program]);
+    const auto tones = bank.program_tones(cue.program);
+    if (tones.empty()) throw std::runtime_error("invalid effect program");
     std::vector<Voice> voices;
     usize frames = 0;
     for (usize index = cue.tone; index <= usize{cue.tone} + cue.layers; ++index) {
-        if (index >= program.tones) throw std::runtime_error("invalid effect layer");
-        const auto& tone = tones.at(index);
+        if (index >= tones.size()) throw std::runtime_error("invalid effect layer");
+        const auto& tone = tones[index];
         const auto& sample = bank.samples.at(tone.sample);
         const auto pitch =
             (44100.0f / kRate) *
             std::exp2((static_cast<f32>(tone.low - tone.center) + static_cast<f32>(tone.shift) / 128.0f) / 12.0f);
         const f32 pan = static_cast<f32>(tone.pan) / 127.0f;
         const f32 gain = static_cast<f32>(tone.volume) / 127.0f;
-        voices.push_back({&sample, 0, tone.low, pitch, gain * (1.0f - pan), gain * pan});
+        Voice v{};
+        v.sample = &sample;
+        v.key = tone.low;
+        v.pitch = pitch;
+        v.left = gain * (1.0f - pan);
+        v.right = gain * pan;
+        voices.push_back(v);
         frames = std::max(frames, static_cast<usize>(std::ceil(static_cast<f64>(sample.pcm.size()) / pitch)));
     }
     AudioClip clip;
     clip.pcm_interleaved.resize(2 * frames);
-    for (auto& voice : voices) mix_voice(voice, clip.pcm_interleaved, 0);
+    const Channel neutral{};
+    for (auto& voice : voices) mix_voice(voice, clip.pcm_interleaved, neutral);
     return clip;
 }
 

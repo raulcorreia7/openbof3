@@ -19,3 +19,4 @@ rules.add("bof3.party_limit", "vanilla_caps_party", "after", 100, make_cap_rule(
 rules.add("bof3.gear_slot_limit", "vanilla_caps_gear", "after", 100, make_cap_rule(6))
 rules.add("bof3.stack_limit", "vanilla_caps_stack", "after", 100, make_cap_rule(99))
 rules.add("bof3.zenny_limit", "vanilla_caps_zenny", "after", 100, make_cap_rule(9999999))
+rules.add("bof3.village_food_limit", "vanilla_caps_village_food", "after", 100, make_cap_rule(99))

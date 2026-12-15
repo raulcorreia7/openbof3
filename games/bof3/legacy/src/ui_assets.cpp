@@ -251,6 +251,102 @@ RenderImage model(const EmiArchive& area, usize offset, usize count, bool front_
     });
 }
 
+void menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const WordGrid& font, Span<u16> text_colors,
+                 Span<u16> frame_colors, Span<u16> face_colors) {
+    // UI_WindowDraw tiles the 16x16 stone swatch at (0, 240) of FONT_TPAGE using opaque 4-bit CLUTs
+    // (style * 2) in palette row 1 (0x80033a00) for retail styles 0..3; style 4 reuses CLUT 2 so it
+    // never samples the unrelated icon palette at CLUT 8.
+    art[std::to_underlying(UiArt::Window)] = decode(80, 16, [&](u32 x, u32 y) {
+        const u32 style = x / 16u;
+        const u32 clut = style < 4u ? style * 2u : 2u;
+        return Sheet{font, frame_colors, 4}.sample(x % 16u, 240u + y, clut);
+    });
+
+    // UI_WindowDrawFrame/UI_WindowDrawOutline read UI_WINDOW_COLOR((style << 6) | 0x20) from
+    // g_AreaPaletteArena[1][4] (0x80033a00, entry 4 of CLUT style * 2 + 1) for the 3D bevel color.
+    art[std::to_underlying(UiArt::StyleColors)] = decode(5, 1, [&](u32 x, u32) -> u16 {
+        const u32 idx = x < 4u ? (x * 2u + 1u) * 16u + 4u : 2u * 16u + 4u;
+        return idx < frame_colors.size() ? frame_colors[idx] : u16{0};
+    });
+
+    // UI_IconDraw reads 8x8 UI icons along row 248 of FONT_TPAGE starting at x = 56, using CLUT 14
+    // (224, STAGE_PALETTE_Y) for icon IDs 1, 3, 15 and CLUT 12 (192, STAGE_PALETTE_Y) otherwise.
+    const Sheet font_sheet{font, text_colors, 4};
+    for (u32 i = 0; i < 16u; ++i) {
+        const u32 clut = (i == 1u || i == 3u || i == 15u) ? 14u : 12u;
+        art[std::to_underlying(UiArt::Icons8) + i] = region(font_sheet, clut, 56u + i * 8u, 248u, 8u, 8u);
+    }
+
+    // Menu_DrawWindowFrame and Menu_DrawClutStrip source from VRAM page (832, 256) uploaded by
+    // start.emi at 0x1a080200, paired with CLUT 11 of 0x80033a00 for ornate frames and CLUTs 3/5/4/6
+    // of 0x80033c00 for the four full-height menu tapestry backdrops.
+    const auto menu_page = texture(start, 0x1a080200);
+    const Sheet frame_sheet{menu_page, frame_colors, 4};
+    const auto corners = std::to_underlying(UiArt::FrameCorners);
+    art[corners + 0u] = region(frame_sheet, 11u, 96u, 152u, 16u, 16u);
+    art[corners + 1u] = region(frame_sheet, 11u, 120u, 152u, 16u, 16u);
+    art[corners + 2u] = region(frame_sheet, 11u, 136u, 152u, 16u, 16u);
+    art[corners + 3u] = region(frame_sheet, 11u, 160u, 152u, 16u, 16u);
+
+    const auto edges = std::to_underlying(UiArt::FrameEdges);
+    art[edges + 0u] = region(frame_sheet, 11u, 112u, 152u, 8u, 8u);
+    art[edges + 1u] = region(frame_sheet, 11u, 152u, 160u, 8u, 8u);
+    art[edges + 2u] = region(frame_sheet, 11u, 176u, 152u, 8u, 8u);
+    art[edges + 3u] = region(frame_sheet, 11u, 176u, 160u, 8u, 8u);
+
+    struct Cell {
+        u8 u, v, w, h;
+    };
+    constexpr std::array<Cell, 43> strip_cells{{
+        {0x00, 0x00, 0x20, 0x10}, {0x00, 0x10, 0x20, 0x10}, {0x00, 0x20, 0x20, 0x10}, {0x00, 0x30, 0x20, 0x10},
+        {0x00, 0x40, 0x20, 0x20}, {0x00, 0x60, 0x20, 0x20}, {0x20, 0x00, 0x20, 0x10}, {0x20, 0x10, 0x20, 0x10},
+        {0x20, 0x20, 0x20, 0x10}, {0x20, 0x30, 0x20, 0x10}, {0x20, 0x40, 0x20, 0x20}, {0x20, 0x60, 0x20, 0x10},
+        {0x20, 0x70, 0x20, 0x10}, {0x40, 0x00, 0x20, 0x10}, {0x40, 0x10, 0x20, 0x10}, {0x40, 0x20, 0x20, 0x10},
+        {0x40, 0x30, 0x20, 0x10}, {0x40, 0x40, 0x20, 0x20}, {0x40, 0x60, 0x20, 0x20}, {0x60, 0x00, 0x20, 0x20},
+        {0x60, 0x20, 0x20, 0x20}, {0x60, 0x40, 0x20, 0x20}, {0x60, 0x60, 0x20, 0x10}, {0x60, 0x70, 0x20, 0x10},
+        {0x80, 0x00, 0x20, 0x10}, {0x80, 0x10, 0x20, 0x10}, {0x80, 0x20, 0x20, 0x20}, {0x80, 0x40, 0x20, 0x20},
+        {0x80, 0x60, 0x20, 0x20}, {0xA0, 0x00, 0x20, 0x20}, {0xA0, 0x20, 0x20, 0x20}, {0xA0, 0x40, 0x20, 0x20},
+        {0xA0, 0x60, 0x20, 0x10}, {0xA0, 0x70, 0x20, 0x10}, {0xC0, 0x00, 0x20, 0x20}, {0xC0, 0x20, 0x20, 0x20},
+        {0xC0, 0x40, 0x20, 0x20}, {0xC0, 0x60, 0x20, 0x20}, {0xE0, 0x00, 0x20, 0x20}, {0xE0, 0x20, 0x20, 0x20},
+        {0xE0, 0x40, 0x20, 0x20}, {0xE0, 0x60, 0x20, 0x10}, {0xE0, 0x70, 0x20, 0x10},
+    }};
+    constexpr std::array<u8, 76> strip_entries{{
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x04, 0x05, 0x06, 0x07, 0x08, 0x01, 0x0B, 0x03, 0x04, 0x05,
+        0x0A, 0x05, 0x0C, 0x07, 0x08, 0x09, 0x0D, 0x0E, 0x0D, 0x0E, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+        0x0F, 0x10, 0x0E, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x19, 0x18, 0x19, 0x1A, 0x1B, 0x1C,
+        0x1D, 0x1E, 0x20, 0x21, 0x1A, 0x1B, 0x1F, 0x1A, 0x1B, 0x1C, 0x1E, 0x20, 0x29, 0x22, 0x23, 0x24,
+        0x25, 0x26, 0x27, 0x28, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2A,
+    }};
+    constexpr std::array<u8, 4> strip_starts{{0x00, 0x16, 0x2A, 0x3C}};
+    constexpr std::array<u32, 4> strip_cluts{{3u, 5u, 4u, 6u}};
+    const Sheet backdrop_sheet{menu_page, face_colors, 4};
+    for (u32 style = 0; style < 4u; ++style) {
+        RenderImage strip{};
+        strip.width = 64u;
+        strip.height = 240u;
+        strip.rgba.resize(usize{64u} * 240u * 4u);
+        usize pos = strip_starts[style];
+        for (u32 pair = 0; pair < 2u; ++pair) {
+            u32 y = 0u;
+            while (y < 240u && pos < strip_entries.size()) {
+                const auto& cell = strip_cells[strip_entries[pos++]];
+                for (u32 dy = 0; dy < cell.h && y + dy < 240u; ++dy) {
+                    for (u32 dx = 0; dx < cell.w; ++dx) {
+                        const u32 color = backdrop_sheet.sample(cell.u + dx, cell.v + dy, strip_cluts[style]);
+                        if (color == 0u) continue;
+                        const usize dst = (usize{y + dy} * 64u + pair * 32u + dx) * 4u;
+                        for (u32 k = 0; k < 3u; ++k)
+                            strip.rgba[dst + k] = static_cast<byte>(((color >> (k * 5u)) & 31u) * 255u / 31u);
+                        strip.rgba[dst + 3u] = byte{255};
+                    }
+                }
+                y += cell.h;
+            }
+        }
+        art[std::to_underlying(UiArt::MenuBackdrop) + style] = std::move(strip);
+    }
+}
+
 std::vector<RenderImage> load_art(const DiscCueReader& disc) {
     std::vector<RenderImage> art(std::to_underlying(UiArt::Count));
     title(art, disc);
@@ -273,16 +369,10 @@ std::vector<RenderImage> load_art(const DiscCueReader& disc) {
         art[std::to_underlying(UiArt::Commands) + i] =
             region({commands, text_colors, 4}, 8 + i / 7, i % 7 * 24, 0, 24, 24);
 
-    // UI_WindowDrawPanelBox tiles the 16x16 swatch at (0, 240) of FONT_TPAGE across the 5 window styles
-    // using 4-bit CLUTs (style * 2 + 1) in the second palette row (0x80033a00). Pack all 5 side-by-side (80x16).
     const auto frame_colors = palette(first, 0x80033a00);
-    art[std::to_underlying(UiArt::Window)] = decode(80, 16, [&](u32 x, u32 y) {
-        const u32 style = x / 16u;
-        return Sheet{font, frame_colors, 4}.sample(x % 16u, 240u + y, style * 2u + 1u);
-    });
-
     const auto faces = texture(first, 0x1c080200);
     const auto face_colors = palette(first, 0x80033c00);
+    menu_chrome(art, start, font, text_colors, frame_colors, face_colors);
     // Stored in actor_index order: Ryu, Nina, Rei, Teepo, Momo, Peco, Garr.
     struct Face {
         u32 slot;

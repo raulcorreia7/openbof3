@@ -46,6 +46,16 @@ struct FishingSession {
     [[nodiscard]] Opt<FishingCatch> step_reel(f32 reel_input, f32 dt);
 };
 
+struct FishingJigResult {
+    bool tech_triggered = false;
+    f32 aim = 0.5f;
+    f32 tension_delta = 0.0f;
+    f32 bite_bonus = 0.0f;
+};
+
+[[nodiscard]] FishingJigResult step_fishing_jig(f32& aim, u32& tech_count, i32 lateral_input, f32 dt) noexcept;
+[[nodiscard]] StrView fishing_rank_label(u32 points) noexcept;
+
 // --- RW-46: Fairy Village (commu00..05) ---
 
 enum class FairyJob : u8 {
@@ -100,6 +110,16 @@ struct FairyVillageState {
     [[nodiscard]] usize built_room_count() const noexcept;
 };
 
+// Retail COMMU00 s_FairyConstructionThresholds (game/00/s_FairyConstructionThresholds.c).
+inline constexpr std::array<u8, 12> kFairyConstructionThresholds{
+    0x14u, 0x14u, 0x14u, 0x28u, 0x14u, 0x14u, 0x3Cu, 0x14u, 0x14u, 0x14u, 0x0Du, 0x00u,
+};
+
+[[nodiscard]] u32 fairy_construction_threshold(u32 room_index) noexcept;
+[[nodiscard]] u32 fairy_village_stage(const FairyVillageState& village) noexcept;
+[[nodiscard]] StrView fairy_village_stage_id(u32 stage) noexcept;
+[[nodiscard]] bool fairy_room_unlocked(const FairyVillageState& village, FairyJob specialty) noexcept;
+
 // --- RW-47: Desert of Death, Shisu & Field Minigames ---
 
 struct DesertNavigation {
@@ -118,7 +138,18 @@ struct ShisuRecipe {
     std::array<u32, 4> portions{};
     u32 kneads = 0;
     [[nodiscard]] bool knead() noexcept;
+    [[nodiscard]] i64 score() const noexcept;
     [[nodiscard]] bool balanced() const noexcept;
+};
+
+[[nodiscard]] StrView shisu_grade_label(const ShisuRecipe& recipe) noexcept;
+
+inline constexpr usize kNumbersCodeLength = 3u;
+
+struct NumbersGuessRecord {
+    std::array<u32, kNumbersCodeLength> digits{};
+    u32 hits = 0;
+    u32 blows = 0;
 };
 
 struct VillageCasino {
@@ -130,6 +161,7 @@ struct VillageCasino {
     i64 stake = 1;
     i64 pot = 0;
     engine::core::RngHub rng;
+    std::vector<NumbersGuessRecord> history;
     void shuffle();
     [[nodiscard]] std::pair<u32, u32> compare_digits() const noexcept;
 };

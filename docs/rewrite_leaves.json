@@ -3,7 +3,7 @@
   "families": 50,
   "total_leaves": 974,
   "unit_done_leaves": 974,
-  "interactive_done_leaves": 678,
+  "interactive_done_leaves": 753,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -5873,7 +5873,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.004",
@@ -5883,7 +5883,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.005",
@@ -5893,7 +5893,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.006",
@@ -5913,7 +5913,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.008",
@@ -5923,7 +5923,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.009",
@@ -5933,7 +5933,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.010",
@@ -5943,7 +5943,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.011",
@@ -5953,7 +5953,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.012",
@@ -5963,7 +5963,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.013",
@@ -5973,7 +5973,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.014",
@@ -6003,7 +6003,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.017",
@@ -6033,7 +6033,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.020",
@@ -6043,7 +6043,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.021",
@@ -6053,7 +6053,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.022",
@@ -6063,7 +6063,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.023",
@@ -6073,7 +6073,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.024",
@@ -6083,7 +6083,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.025",
@@ -6123,7 +6123,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.029",
@@ -6153,7 +6153,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.032",
@@ -6163,7 +6163,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.033",
@@ -6173,7 +6173,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.034",
@@ -6183,7 +6183,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.035",
@@ -6193,7 +6193,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.036",
@@ -6213,7 +6213,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.038",
@@ -6233,7 +6233,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-32.040",
@@ -6243,7 +6243,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_main_menu_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.001",
@@ -6253,7 +6253,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.002",
@@ -6263,7 +6263,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.003",
@@ -6273,7 +6273,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.004",
@@ -6283,7 +6283,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.005",
@@ -6303,7 +6303,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.007",
@@ -6313,7 +6313,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.008",
@@ -6323,7 +6323,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.009",
@@ -6333,7 +6333,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.010",
@@ -6343,7 +6343,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.011",
@@ -6363,7 +6363,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.013",
@@ -6373,7 +6373,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.014",
@@ -6383,7 +6383,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.015",
@@ -6403,7 +6403,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-33.017",
@@ -6413,7 +6413,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_playable_slice_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-34.001",
@@ -8963,7 +8963,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.004",
@@ -8973,7 +8973,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.005",
@@ -8983,7 +8983,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.006",
@@ -8993,7 +8993,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.007",
@@ -9003,7 +9003,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.008",
@@ -9013,7 +9013,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.009",
@@ -9023,7 +9023,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.010",
@@ -9033,7 +9033,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.011",
@@ -9043,7 +9043,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.012",
@@ -9053,7 +9053,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.013",
@@ -9063,7 +9063,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-45.014",
@@ -9073,7 +9073,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fishing_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-46.001",
@@ -9083,7 +9083,7 @@
       "note": "Fairy Village scene overlay",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fairy_village_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-46.002",
@@ -9093,7 +9093,7 @@
       "note": "Fairy Village scene overlay",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fairy_village_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-46.003",
@@ -9103,7 +9103,7 @@
       "note": "Fairy Village scene overlay",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fairy_village_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-46.004",
@@ -9113,7 +9113,7 @@
       "note": "Fairy Village scene overlay",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fairy_village_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-46.005",
@@ -9123,7 +9123,7 @@
       "note": "Fairy Village scene overlay",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fairy_village_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-46.006",
@@ -9133,7 +9133,7 @@
       "note": "Fairy Village scene overlay",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fairy_village_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-46.007",
@@ -9143,7 +9143,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_fairy_village_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.001",
@@ -9153,7 +9153,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.002",
@@ -9163,7 +9163,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.003",
@@ -9173,7 +9173,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.004",
@@ -9183,7 +9183,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.005",
@@ -9193,7 +9193,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.006",
@@ -9203,7 +9203,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.007",
@@ -9213,7 +9213,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.008",
@@ -9223,7 +9223,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.009",
@@ -9233,7 +9233,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.010",
@@ -9243,7 +9243,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.011",
@@ -9263,7 +9263,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.013",
@@ -9273,7 +9273,7 @@
       "note": "Menu/shop/master/minigame/save screen unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "bof3_minigames_parity_test",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-47.014",
@@ -9573,7 +9573,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-49.005",
@@ -9583,7 +9583,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-49.006",
@@ -9593,7 +9593,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-49.007",
@@ -9613,7 +9613,7 @@
       "note": "Core behavioral unit",
       "status": "Unit/Decoder Tested",
       "parity_test": "engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity",
-      "interactive_status": "Not Yet Wired"
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-49.009",

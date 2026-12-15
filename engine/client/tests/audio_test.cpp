@@ -112,14 +112,22 @@ TEST_CASE("audio_test: test_wav_decode_and_10s_lock_free_mix") {
     synth.render_fn = &sine_synth_render;
 
     REQUIRE_MESSAGE(engine.attach_synth_node(synth), "attach_synth_node failed");
-    REQUIRE_MESSAGE(engine.play_clip(&(*decoded), Vec3{2.0f, 0.0f, 1.0f}, 0.8f, true), "play_clip failed");
+    const VoiceHandle bg_voice = engine.play_voice(&(*decoded), Vec3{2.0f, 0.0f, 1.0f}, 0.8f, true);
+    REQUIRE_MESSAGE(bg_voice.valid(), "play_voice failed");
 
     std::atomic<bool> stop_producer{false};
     std::thread producer([&] {
         f32 x = 0.0f;
+        u32 iter = 0u;
         while (!stop_producer.load(std::memory_order_acquire)) {
             x += 0.1f;
+            ++iter;
             (void)engine.set_listener(Vec3{std::sin(x), 0.0f, 0.0f}, Vec3{1.0f, 0.0f, 0.0f});
+            if ((iter & 31u) == 0u) {
+                (void)engine.set_voice_auto_vol(bg_voice, 0.6f + 0.2f * std::sin(x), 0.02f);
+                (void)engine.set_voice_auto_pan(bg_voice, std::sin(x), 0.02f);
+                engine.set_reverb_enabled(((iter >> 5u) & 1u) != 0u);
+            }
             std::this_thread::yield();
         }
     });
@@ -152,6 +160,114 @@ TEST_CASE("audio_test: test_wav_decode_and_10s_lock_free_mix") {
     REQUIRE_MESSAGE(engine.rendered_frames() == kTotalFrames, "rendered_frames count mismatch");
     REQUIRE_MESSAGE(engine.xrun_count() == 0u, "audio xruns detected");
     REQUIRE_MESSAGE(energy > 10.0, "mixed audio output was silent");
+
+    // 3. Zero-alloc behavioral verification of AutoVol, AutoPan, and Reverb enable/disable.
+    AudioClip dc_clip{};
+    dc_clip.sample_rate = 48000u;
+    dc_clip.channels = 1u;
+    dc_clip.pcm_interleaved.assign(4800u, 1.0f);
+
+    AudioClip burst_clip{};
+    burst_clip.sample_rate = 48000u;
+    burst_clip.channels = 1u;
+    burst_clip.pcm_interleaved.assign(256u, 1.0f);
+
+    std::vector<f32> ramp_buf(2400u * 2u, 0.0f);
+    std::vector<f32> hold_buf(64u * 2u, 0.0f);
+    std::vector<f32> dry_buf(256u * 2u, 0.0f);
+    std::vector<f32> tail_buf(1024u * 2u, 0.0f);
+    const f32 kCenterGain = std::sqrt(0.5f);
+
+    // 3a. AutoVol: smooth linear ramp from 1.0 down to 0.2 over 0.05s (2400 frames).
+    AudioEngine vol_eng{48000u, 2u, 16u, 512u};
+    CHECK_FALSE(vol_eng.set_voice_auto_vol(VoiceHandle{}, 0.5f, 0.05f));
+    const VoiceHandle vh = vol_eng.play_voice(&dc_clip, Vec3{0.0f}, 1.0f, false);
+    REQUIRE(vh.valid());
+    REQUIRE(vol_eng.set_voice_auto_vol(vh, 0.2f, 0.05f));
+
+    // 3b. AutoPan: smooth stereo sweep from hard-left (-1.0) to hard-right (+1.0) over 0.05s.
+    AudioEngine pan_eng{48000u, 2u, 16u, 512u};
+    CHECK_FALSE(pan_eng.set_voice_auto_pan(VoiceHandle{}, 0.0f, 0.05f));
+    const VoiceHandle ph = pan_eng.play_voice(&dc_clip, Vec3{0.0f}, 1.0f, false);
+    REQUIRE(ph.valid());
+    REQUIRE(pan_eng.set_voice_auto_pan(ph, -1.0f, 0.0f));
+    REQUIRE(pan_eng.set_voice_auto_pan(ph, 1.0f, 0.05f));
+
+    // 3c. Reverb: stereo comb tail when enabled vs silence when disabled.
+    AudioEngine rev_off_eng{48000u, 2u, 16u, 512u};
+    CHECK_FALSE(rev_off_eng.reverb_enabled());
+    REQUIRE(rev_off_eng.play_clip(&burst_clip, Vec3{0.0f}, 1.0f, false));
+
+    AudioEngine rev_on_eng{48000u, 2u, 16u, 512u};
+    rev_on_eng.set_reverb_enabled(true);
+    CHECK(rev_on_eng.reverb_enabled());
+    REQUIRE(rev_on_eng.play_clip(&burst_clip, Vec3{0.0f}, 1.0f, false));
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_rt_allocs.store(0, std::memory_order_release);
+    g_in_rt_audio = true;
+#endif
+
+    vol_eng.render_audio_frames(ramp_buf.data(), 2400u, 2u);
+    vol_eng.render_audio_frames(hold_buf.data(), 64u, 2u);
+    const f32 vol_start = ramp_buf[0];
+    const f32 vol_mid = ramp_buf[1200u * 2u];
+    const f32 vol_end = ramp_buf[2399u * 2u];
+    const f32 vol_hold = hold_buf[0];
+
+    pan_eng.render_audio_frames(ramp_buf.data(), 2400u, 2u);
+    pan_eng.render_audio_frames(hold_buf.data(), 64u, 2u);
+    const f32 pan_start_l = ramp_buf[0];
+    const f32 pan_start_r = ramp_buf[1];
+    const f32 pan_mid_l = ramp_buf[1200u * 2u];
+    const f32 pan_mid_r = ramp_buf[1200u * 2u + 1u];
+    const f32 pan_end_l = hold_buf[0];
+    const f32 pan_end_r = hold_buf[1];
+
+    rev_off_eng.render_audio_frames(dry_buf.data(), 256u, 2u);
+    rev_off_eng.render_audio_frames(tail_buf.data(), 1024u, 2u);
+    f32 rev_off_tail_peak = 0.0f;
+    for (const f32 s : tail_buf) rev_off_tail_peak = std::max(rev_off_tail_peak, std::abs(s));
+
+    rev_on_eng.render_audio_frames(dry_buf.data(), 256u, 2u);
+    rev_on_eng.render_audio_frames(tail_buf.data(), 1024u, 2u);
+    f32 rev_on_tail_l = 0.0f;
+    f32 rev_on_tail_r = 0.0f;
+    for (usize i = 0; i < tail_buf.size(); i += 2u) {
+        rev_on_tail_l = std::max(rev_on_tail_l, std::abs(tail_buf[i]));
+        rev_on_tail_r = std::max(rev_on_tail_r, std::abs(tail_buf[i + 1u]));
+    }
+
+    rev_on_eng.set_reverb_enabled(false);
+    rev_on_eng.render_audio_frames(tail_buf.data(), 1024u, 2u); // smooth ramp-down to 0
+    rev_on_eng.render_audio_frames(tail_buf.data(), 1024u, 2u); // post-disable silence
+    f32 rev_post_disable_peak = 0.0f;
+    for (const f32 s : tail_buf) rev_post_disable_peak = std::max(rev_post_disable_peak, std::abs(s));
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_in_rt_audio = false;
+    REQUIRE_MESSAGE(g_rt_allocs.load(std::memory_order_acquire) == 0u,
+                    "AutoVol/AutoPan/Reverb performed RT heap allocations!");
+#endif
+
+    CHECK(std::abs(vol_start - kCenterGain) < 1e-3f);
+    CHECK(std::abs(vol_mid - (0.6f * kCenterGain)) < 2e-3f);
+    CHECK(std::abs(vol_end - (0.2f * kCenterGain)) < 2e-3f);
+    CHECK(std::abs(vol_hold - (0.2f * kCenterGain)) < 1e-3f);
+    CHECK(vol_start > vol_mid);
+    CHECK(vol_mid > vol_end);
+
+    CHECK(pan_start_l > 0.99f);
+    CHECK(std::abs(pan_start_r) < 1e-3f);
+    CHECK(std::abs(pan_mid_l - pan_mid_r) < 1e-2f);
+    CHECK(std::abs(pan_end_l) < 1e-3f);
+    CHECK(pan_end_r > 0.99f);
+
+    CHECK_FALSE(rev_on_eng.reverb_enabled());
+    CHECK(rev_off_tail_peak < 1e-6f);
+    CHECK(rev_on_tail_l > 0.05f);
+    CHECK(rev_on_tail_r > 0.05f);
+    CHECK(rev_post_disable_peak < 1e-6f);
 }
 
 TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {

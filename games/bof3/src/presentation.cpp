@@ -16,14 +16,51 @@ namespace {
 constexpr Vec4 gold{1, .8f, .42f, 1};
 constexpr Vec4 ivory{1, .965f, .86f, 1};
 constexpr Vec4 green{.45f, .93f, .83f, 1};
-constexpr Vec4 blue{.03f, .075f, .15f, .97f};
+constexpr Vec4 hp_green{.30f, .88f, .46f, 1};
+constexpr Vec4 hp_amber{.96f, .76f, .24f, 1};
+constexpr Vec4 hp_red{.94f, .28f, .26f, 1};
+constexpr Vec4 ap_cyan{.34f, .76f, .98f, 1};
+constexpr Vec4 royal_sel{.22f, .42f, .72f, .42f};
 
-void selection(RenderFrameOutput& frame, f32 x, f32 y, f32 width, f32 height, StrView text, bool current) {
+f32 fit_text_height(f32 desired, f32 aspect, f32 width_budget, usize chars) {
+    const f32 limit = aspect * width_budget / (0.68f * static_cast<f32>(std::max<usize>(1u, chars)));
+    return std::min(desired, limit);
+}
+
+Vec4 hp_gauge_color(f32 ratio) noexcept {
+    if (ratio < 0.25f) return hp_red;
+    if (ratio < 0.50f) return hp_amber;
+    return hp_green;
+}
+
+Str menu_status_badges(const CharacterProgression* prog) {
+    if (!prog) return {};
+    Str out;
+    const auto add = [&](bool active, StrView tag) {
+        if (!active) return;
+        if (!out.empty()) out += ' ';
+        out += tag;
+    };
+    add(prog->poisoned, "PSN");
+    add(prog->blind, "BLD");
+    add(prog->confused, "CNF");
+    add(prog->asleep, "SLP");
+    add(prog->egg, "EGG");
+    add(prog->berserk, "BSK");
+    return out;
+}
+
+void selection(HostBridge& host, f32 x, f32 y, f32 width, f32 height, StrView text, bool current,
+               f32 row_height = .054f) {
+    auto& frame = host.frame;
+    const f32 aspect = static_cast<f32>(host.width) / static_cast<f32>(std::max<u32>(host.height, 1u));
+    const f32 cur_h = std::clamp(height * 1.15f, .024f, .036f);
     if (current) {
-        rect(frame, x, y, width, .056f, {.095f, .28f, .36f, 1}, 12);
-        rect(frame, x, y, .004f, .056f, gold, 13);
+        rect(frame, x, y, width, row_height, royal_sel, 12);
+        draw_cursor(host, x + .004f, y + (row_height - cur_h) * 0.5f, cur_h, 16);
     }
-    label(frame, x + .017f, y + .009f, height, text, current ? gold : ivory);
+    const f32 text_x = x + .008f + (2.0f * cur_h) / aspect;
+    label(frame, text_x, y + (row_height - height) * 0.45f, height, text, current ? gold : ivory);
 }
 
 void panel(HostBridge& host, StrView title, f32 scale) {
@@ -108,7 +145,7 @@ void Adventure::render(f32 alpha) {
         else if (scenario.active())
             mode = FieldView::Dialogue;
         const Vec2 player = draw_field(field, game.world, game.area, game.roster, f, {host.width, host.height}, mode,
-                                       game.clock.total_seconds, alpha);
+                                       game.clock.total_seconds, alpha, content.art);
         if (awakening) {
             const float size = .35f * scale;
             const auto base = player.y + size * .47f;
@@ -139,11 +176,6 @@ void Adventure::render(f32 alpha) {
         }
         if (message_time > 0) break;
         if (field.message_timer > 0) f.status_banner = field.message;
-        rect(f, 0, .936f, 1, .064f, blue);
-        label(f, .025f, .951f, .025f * scale,
-              "WASD Move   Q/E Turn   F Action   L Lead   Enter Talk   Tab Menu   B Battle   H Shop   F5 "
-              "/ F9   Diary",
-              ivory);
         break;
     case Page::Menu: {
         f.active_mode = "Menu";
@@ -151,22 +183,78 @@ void Adventure::render(f32 alpha) {
         StrView menu_title = "Party menu";
         if (game.grid == &gym)
             menu_title = "Developer Test Area";
-        else if (game.grid && game.grid->is_mod_area && !game.grid->display_name.empty())
+        else if (game.grid && !game.grid->display_name.empty())
             menu_title = game.grid->display_name;
-        panel(host, menu_title, scale);
-        label(f, .655f, .12f, .034f * scale, std::format("{} Zenny", game.inventory.zenny), green);
-        if (!content.art.empty() && !is_whelp(game)) {
-            const auto& reg = game.world.registry();
-            for (usize i = 0; i < std::min<usize>(3, game.roster.active.size()); ++i) {
-                const auto& who = reg.get<MemberName>(game.roster.active[i]);
-                draw_portrait(host, actor_index(who.name, static_cast<u32>(i)), .438f + .067f * static_cast<f32>(i),
-                              .10f, .075f * scale);
+        else if (!game.area.area_id.empty())
+            menu_title = game.area.area_id;
+
+        draw_menu_backdrop(host, 9);
+        draw_window(host, 0.04f, 0.06f, 0.46f, 0.76f, true);
+        draw_window(host, 0.04f, 0.84f, 0.46f, 0.11f, true);
+        draw_window(host, 0.52f, 0.06f, 0.44f, 0.89f, true);
+
+        // Left party cards window: up to four active party members with portraits and HP/AP gauges.
+        const auto& reg = game.world.registry();
+        const bool show_portraits = !content.art.empty() && !is_whelp(game);
+        const usize shown = std::min<usize>(4u, game.roster.active.size());
+        for (usize i = 0; i < shown; ++i) {
+            const auto entity = game.roster.active[i];
+            const auto* who = reg.try_get<MemberName>(entity);
+            const auto* stats = reg.try_get<ActorStats>(entity);
+            if (!stats) continue;
+            const auto eff = compute_effective_stats(game.world, entity, game.items, game.roster.formation, i);
+            const auto* prog = reg.try_get<CharacterProgression>(entity);
+            const Str badges = menu_status_badges(prog);
+            const Str name = who ? who->display() : std::format("Ally {}", i + 1u);
+
+            const f32 cx = 0.056f;
+            const f32 cy = 0.082f + 0.178f * static_cast<f32>(i);
+            const f32 cw = 0.428f;
+            const f32 ch = 0.166f;
+            rect(f, cx, cy, cw, ch, {0.06f, 0.11f, 0.22f, 0.36f}, 12);
+
+            f32 portrait_advance = 0.008f;
+            if (show_portraits && who) {
+                constexpr f32 portrait_h = 0.138f;
+                draw_portrait(host, actor_index(who->name, static_cast<u32>(i)), cx + 0.008f, cy + 0.014f, portrait_h,
+                              15);
+                portrait_advance = portrait_h * (40.0f / 48.0f) / aspect + 0.018f;
             }
+            const f32 info_x = cx + portrait_advance;
+            const f32 info_w = cx + cw - 0.012f - info_x;
+
+            label(f, info_x, cy + 0.010f, fit_text_height(0.029f * scale, aspect, info_w * 0.55f, name.size()), name,
+                  stats->hp > 0 ? ivory : hp_red);
+            if (!badges.empty()) {
+                label(f, info_x + info_w * 0.46f, cy + 0.013f, 0.021f * scale, badges, hp_amber);
+            }
+            label(f, cx + cw - 0.095f, cy + 0.012f, 0.025f * scale, std::format("Lv {}", stats->level), gold);
+
+            const i64 max_hp = std::max<i64>(1, eff.max_hp);
+            const i64 max_ap = std::max<i64>(0, eff.max_ap);
+            const f32 hp_ratio = std::clamp(static_cast<f32>(stats->hp) / static_cast<f32>(max_hp), 0.0f, 1.0f);
+            const f32 ap_ratio =
+                max_ap > 0 ? std::clamp(static_cast<f32>(stats->ap) / static_cast<f32>(max_ap), 0.0f, 1.0f) : 0.0f;
+
+            label(f, info_x, cy + 0.050f, 0.023f * scale, std::format("HP  {} / {}", stats->hp, max_hp), ivory);
+            draw_gauge(f, info_x, cy + 0.082f, info_w, 0.013f, hp_ratio, hp_gauge_color(hp_ratio), 14);
+            label(f, info_x, cy + 0.104f, 0.023f * scale, std::format("AP  {} / {}", stats->ap, max_ap), green);
+            draw_gauge(f, info_x, cy + 0.136f, info_w, 0.013f, ap_ratio, ap_cyan, 14);
         }
+
+        // Bottom-left location, playtime, and Zenny summary window.
+        label(f, 0.058f, 0.854f, fit_text_height(0.028f * scale, aspect, 0.42f, menu_title.size()), menu_title, gold);
+        const auto total_sec = static_cast<u64>(std::max(0.0, game.clock.total_seconds));
+        label(f, 0.058f, 0.900f, 0.025f * scale, std::format("{:02}:{:02}", total_sec / 60u, total_sec % 60u), ivory);
+        label(f, 0.255f, 0.900f, 0.026f * scale, std::format("{} Zenny", game.inventory.zenny), green);
+
+        // Right two-column command menu with pointing-hand cursor.
         constexpr usize column_rows = 12;
-        for (usize i = 0; i < menu_rows.size(); ++i)
-            selection(f, i < column_rows ? .14f : .51f, .193f + .058f * static_cast<f32>(i % column_rows), .35f,
-                      .029f * scale, menu_rows[i].title, i == menu_cursor);
+        for (usize i = 0; i < menu_rows.size(); ++i) {
+            const f32 col_x = i < column_rows ? 0.538f : 0.746f;
+            const f32 row_y = 0.092f + 0.068f * static_cast<f32>(i % column_rows);
+            selection(host, col_x, row_y, 0.200f, 0.025f * scale, menu_rows[i].title, i == menu_cursor, 0.056f);
+        }
         break;
     }
     case Page::Mods:
@@ -222,7 +310,7 @@ void Adventure::render(f32 alpha) {
                 const auto& foe = opponents[i];
                 row = std::format("{}     {}     {} HP", foe.origin, foe.unit->name, foe.unit->hp);
             }
-            selection(f, .14f, .20f + .07f * static_cast<f32>(i - first), .72f, .032f * scale, row, current == i);
+            selection(host, .14f, .20f + .07f * static_cast<f32>(i - first), .72f, .032f * scale, row, current == i);
         }
         if (page == Page::Media) {
             f.counters.emplace_back("track", current + 1);
@@ -258,7 +346,7 @@ void Adventure::render(f32 alpha) {
         for (usize i = first; i < end; ++i) {
             const auto& row = menu.rows[i];
             const f32 y = .22f + .078f * static_cast<f32>(i - first);
-            selection(f, .14f, y, .72f, .033f * scale, row.label, menu.cursor == i);
+            selection(host, .14f, y, .72f, .033f * scale, row.label, menu.cursor == i);
             const auto val = menu.is_editing_row(i) ? row.draft_value : row.value;
             Str value = val ? "On" : "Off";
             if (row.id == "unlock"_id) value = val ? "Apply" : "Ready";
@@ -309,7 +397,7 @@ void Adventure::draw_chapters(f32 scale) {
     panel(host, "Chapters", scale);
     const auto start = chapter_index > 4 ? chapter_index - 4 : 0;
     for (usize i = start; i < std::min(start + 9, chapters.size()); ++i) {
-        selection(frame, .14f, .22f + .067f * static_cast<f32>(i - start), .31f, .031f * scale,
+        selection(host, .14f, .22f + .067f * static_cast<f32>(i - start), .31f, .031f * scale,
                   std::format("Chapter {:02}", i + 1), chapter_index == i);
     }
     label(frame, .5f, .24f, .033f * scale, selected.id, gold);
@@ -356,7 +444,7 @@ void Adventure::draw_save_slots(f32 scale) {
                                s.leader_name.empty() ? StrView{"Ryu"} : StrView{s.leader_name}, s.leader_level,
                                s.chapter + 1u, s.area_id, s.zenny, mins, secs);
         }
-        selection(frame, .14f, .20f + .068f * static_cast<f32>(i - first), .72f, .026f * scale, text, i == save_slot_);
+        selection(host, .14f, .20f + .068f * static_cast<f32>(i - first), .72f, .026f * scale, text, i == save_slot_);
     }
     StrView hint = "← → Card    ↑ ↓ Slot    Enter Select    B Delete    Esc Back";
     if (save_confirm_overwrite_)
@@ -422,11 +510,11 @@ void Adventure::draw_controls(f32 scale) {
         if (i < host.action_binding_labels.size()) {
             const auto& [bit, keys_text] = host.action_binding_labels[i];
             const bool waiting = host.rebind_action_bit == bit;
-            selection(frame, .14f, y, .72f, .029f * scale, action_label(bit), i == controls_cursor_);
+            selection(host, .14f, y, .72f, .029f * scale, action_label(bit), i == controls_cursor_);
             label(frame, .56f, y + .01f, .028f * scale, waiting ? StrView{"Press key..."} : StrView{keys_text},
                   waiting ? gold : green);
         } else {
-            selection(frame, .14f, y, .72f, .029f * scale, "Reset to defaults", i == controls_cursor_);
+            selection(host, .14f, y, .72f, .029f * scale, "Reset to defaults", i == controls_cursor_);
         }
     }
     label(frame, .14f, .83f, .026f * scale,

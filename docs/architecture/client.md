@@ -4,7 +4,7 @@ These instructions cover the native game. For the original software, see [disc p
 
 ## Start in Dauna Mine
 
-Follow the [Linux build instructions](../../README.md). Keep your USA CUE file and its referenced BIN tracks together. Pass the disc explicitly via `openbof [options] [DISC]` or `--disc PATH` (no auto-search or offline fallback; see `--help` and `--help-all`). Use `--config` or `--profile` for a separate save directory. The default profile for the Linux game module is `~/.local/share/libbof3_game`.
+Follow the [Linux build instructions](../../README.md). Keep your USA CUE file and its referenced BIN tracks together. Pass the disc explicitly via `openbof [options] [DISC]`, `--disc PATH`, or `--disc=PATH` — accepting a `.cue`, raw `.bin`/`.img`, cooked `.iso` (no XA/STR streams), a folder containing one, or an extracted PS1 disc folder (including its `BIN/` subfolder; no auto-search or offline fallback, see `--help` and `--help-all`). Use `--config` or `--profile` for a separate save directory. The default profile for the Linux game module is `~/.local/share/libbof3_game`.
 
 Choose **New Game**. Confirm reveals the rest of a line, then advances the scene. The opening traverses the mine with the Whelp. In the first battle against Gary and Mogu, choose **Ability** and **Whelp Breath**. Confirm the result to return to the field. Cancel during dialogue leaves the current scene. Whelp starts with 0 Zenny and no items. The shortcut out of the mine supplies practice equipment and 1,500 Zenny.
 
