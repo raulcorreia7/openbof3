@@ -13,6 +13,7 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/physics.hpp>
 #include <engine/sim/world.hpp>
+#include <foundation/base/hash.hpp>
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/host/zip_mount.hpp>
 #include <openbof3/sdk/pack.hpp>
@@ -32,7 +33,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <vector>
-#include <zlib.h>
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 namespace {
@@ -92,8 +92,7 @@ void write_pk4_archive(const std::filesystem::path& pk4_path, Span<const std::pa
     std::vector<u8> cd;
     for (const auto& [name, data] : files) {
         const u32 local_off = static_cast<u32>(out.size());
-        const u32 crc =
-            static_cast<u32>(::crc32(0u, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size())));
+        const u32 crc = foundation::base::crc32(data);
         const u32 sz = static_cast<u32>(data.size());
         const u16 nlen = static_cast<u16>(name.size());
         push32(out, 0x04034B50u);

@@ -1,27 +1,33 @@
 #include <engine/slang/shader_compiler.hpp>
 #include <foundation/base/hash.hpp>
 
+#include <array>
+#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <shaderc/shaderc.hpp>
-#include <sstream>
 
 namespace engine::slang {
 
 namespace {
 
 constexpr u32 kSpirvMagic = 0x07230203u;
+constexpr u32 kShaderCacheFormatVersion = 2u;
+std::atomic<u64> g_tmp_counter{1u};
 
 constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     h = foundation::base::fnv1a64_mix_u64(h, v);
 }
 
 [[nodiscard]] Str hash_to_hex(u64 h) {
-    std::ostringstream oss;
-    oss << std::hex << std::setfill('0') << std::setw(16) << h;
-    return oss.str();
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::array<char, 16> buf{};
+    for (usize i = 0; i < 16u; ++i) {
+        buf[15u - i] = kHex[h & 0xFu];
+        h >>= 4u;
+    }
+    return Str(buf.data(), buf.size());
 }
 
 [[nodiscard]] shaderc_shader_kind to_shaderc_kind(ShaderStage stage) noexcept {
@@ -36,8 +42,8 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     return shaderc_vertex_shader;
 }
 
-[[nodiscard]] Expected<std::vector<byte>, Str> compile_glsl_to_spirv(const ShaderCompileRequest& req) {
-    shaderc::Compiler compiler;
+[[nodiscard]] Expected<std::vector<byte>, Str> compile_glsl_to_spirv(shaderc::Compiler& compiler,
+                                                                     const ShaderCompileRequest& req) {
     if (!compiler.IsValid()) {
         return std::unexpected(Str("shaderc::Compiler failed to initialize"));
     }
@@ -103,6 +109,10 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
 
 } // namespace
 
+struct ShaderCache::CompilerState {
+    shaderc::Compiler compiler;
+};
+
 ShaderCache::ShaderCache(Str cache_dir) : cache_dir_(std::move(cache_dir)) {
     if (!cache_dir_.empty()) {
         std::error_code ec;
@@ -110,13 +120,26 @@ ShaderCache::ShaderCache(Str cache_dir) : cache_dir_(std::move(cache_dir)) {
     }
 }
 
+ShaderCache::~ShaderCache() = default;
+ShaderCache::ShaderCache(ShaderCache&&) noexcept = default;
+ShaderCache& ShaderCache::operator=(ShaderCache&&) noexcept = default;
+
 u64 ShaderCache::compute_content_hash(const ShaderCompileRequest& req) noexcept {
+    unsigned int spv_version = 0;
+    unsigned int spv_revision = 0;
+    shaderc_get_spv_version(&spv_version, &spv_revision);
+
     u64 h = foundation::base::fnv1a64_offset_basis;
+    fnv_mix_u64(h, kShaderCacheFormatVersion);
     fnv_mix_u64(h, req.shader_id.hash);
     fnv_mix_u64(h, core::hash_str64(req.entry_point));
     fnv_mix_u64(h, core::hash_str64(req.source_code));
     fnv_mix_u64(h, static_cast<u64>(req.target));
     fnv_mix_u64(h, static_cast<u64>(req.stage));
+    fnv_mix_u64(h, static_cast<u64>(shaderc_target_env_vulkan));
+    fnv_mix_u64(h, static_cast<u64>(shaderc_env_version_vulkan_1_2));
+    fnv_mix_u64(h, static_cast<u64>(shaderc_optimization_level_performance));
+    fnv_mix_u64(h, (static_cast<u64>(spv_version) << 32u) | static_cast<u64>(spv_revision));
     return h;
 }
 
@@ -163,10 +186,13 @@ Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRe
         }
     }
 
-    // 3. Cache miss -> compile requested target and persist to disk cache
+    // 3. Cache miss -> compile requested target and persist atomically to disk cache
     std::vector<byte> blob;
     if (req.target == ShaderTarget::SpirV) {
-        auto compiled = compile_glsl_to_spirv(req);
+        if (!compiler_) {
+            compiler_ = std::make_unique<CompilerState>();
+        }
+        auto compiled = compile_glsl_to_spirv(compiler_->compiler, req);
         if (!compiled.has_value()) {
             return std::unexpected(compiled.error());
         }
@@ -177,10 +203,28 @@ Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRe
     ++compile_count_;
 
     if (!cache_dir_.empty()) {
-        const std::filesystem::path pso_path = std::filesystem::path(cache_dir_) / (hash_to_hex(hash) + ".pso");
-        std::ofstream ofs(pso_path, std::ios::binary | std::ios::trunc);
-        if (ofs) {
-            ofs.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
+        const Str hex = hash_to_hex(hash);
+        const std::filesystem::path pso_path = std::filesystem::path(cache_dir_) / (hex + ".pso");
+        const u64 seq = g_tmp_counter.fetch_add(1u, std::memory_order_relaxed);
+        const std::filesystem::path tmp_path =
+            std::filesystem::path(cache_dir_) / (hex + ".pso.tmp." + std::to_string(seq));
+        bool wrote = false;
+        {
+            std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
+            if (ofs) {
+                ofs.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
+                ofs.flush();
+                wrote = static_cast<bool>(ofs);
+            }
+        }
+        std::error_code ec;
+        if (wrote) {
+            std::filesystem::rename(tmp_path, pso_path, ec);
+            if (ec) {
+                std::filesystem::remove(tmp_path, ec);
+            }
+        } else {
+            std::filesystem::remove(tmp_path, ec);
         }
     }
 

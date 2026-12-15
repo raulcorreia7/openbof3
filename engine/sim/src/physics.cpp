@@ -3,10 +3,10 @@
 #include <foundation/base/hash.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <unordered_map>
 
 #if defined(ENGINE_HAS_BOX3D)
 #if defined(__GNUC__) || defined(__clang__)
@@ -95,7 +95,7 @@ struct FallbackBody {
 struct PhysicsWorld::Impl {
 #if defined(ENGINE_HAS_BOX3D)
     b3WorldId world = b3_nullWorldId;
-    std::unordered_map<u32, b3BodyId> bodies;
+    ankerl::unordered_dense::map<u32, b3BodyId> bodies;
     b3BodyId heightfield_body = b3_nullBodyId;
     b3HeightFieldData* heightfield_data = nullptr;
 
@@ -119,7 +119,7 @@ struct PhysicsWorld::Impl {
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
 #else
-    std::unordered_map<u32, FallbackBody> bodies;
+    ankerl::unordered_dense::map<u32, FallbackBody> bodies;
 #endif
 };
 

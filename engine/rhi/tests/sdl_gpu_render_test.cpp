@@ -160,4 +160,50 @@ void main() {
     device.destroy_texture(rt);
 }
 
+TEST_CASE("rhi_sdl_gpu: direct_mapped_upload_batch_dedup_and_reused_readback") {
+    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
+    Device device;
+    REQUIRE_MESSAGE(device.is_ready(), "SDL_CreateGPUDevice failed on this host");
+
+    const TextureHandle tex = device.create_texture({16u, 16u, 1u, TextureFormat::RGBA8Unorm, "batch_tex", true, true});
+    const BufferHandle vb = device.create_buffer({1024u, 16u, "batch_vb", BufferUsage::Vertex});
+    REQUIRE(device.valid(tex));
+    REQUIRE(device.valid(vb));
+
+    std::vector<byte> pixels(16u * 16u * 4u, byte{0x5Au});
+    std::vector<byte> verts(512u, byte{0xA5u});
+
+    device.reset_upload_stats();
+    device.begin_upload_batch();
+    REQUIRE(device.upload_texture_rgba8(tex, ByteSpan{pixels}));
+    REQUIRE(device.upload_buffer(vb, ByteSpan{verts}));
+    REQUIRE(device.end_upload_batch());
+
+    const auto st1 = device.upload_stats();
+    CHECK(st1.texture_uploads == 1u);
+    CHECK(st1.buffer_uploads == 1u);
+    CHECK(st1.staging_submits == 1u);
+    CHECK(st1.bytes_uploaded == pixels.size() + verts.size());
+
+    // Identical uploads in a second batch must deduplicate without any GPU submit.
+    device.begin_upload_batch();
+    REQUIRE(device.upload_texture_rgba8(tex, ByteSpan{pixels}));
+    REQUIRE(device.upload_buffer(vb, ByteSpan{verts}));
+    REQUIRE(device.end_upload_batch());
+    const auto st2 = device.upload_stats();
+    CHECK(st2.staging_submits == 1u);
+    CHECK(st2.uploads_skipped_dedup == 2u);
+
+    // Repeated readbacks reuse the cached download transfer buffer cleanly.
+    std::vector<byte> out1;
+    std::vector<byte> out2;
+    REQUIRE(device.download_texture_rgba8(tex, out1));
+    REQUIRE(device.download_texture_rgba8(tex, out2));
+    CHECK(out1 == pixels);
+    CHECK(out2 == pixels);
+
+    device.destroy_buffer(vb);
+    device.destroy_texture(tex);
+}
+
 } // namespace

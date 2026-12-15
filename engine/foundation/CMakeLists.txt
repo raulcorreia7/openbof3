@@ -64,7 +64,7 @@ if(FOUNDATION_ZIP)
 			FILES
 				include/foundation/host/zip_mount.hpp
 	)
-	target_link_libraries(foundation_host PRIVATE PhysFS::PhysFS ZLIB::ZLIB)
+	target_link_libraries(foundation_host PRIVATE PhysFS::PhysFS)
 endif()
 
 if(BUILD_TESTING)
@@ -81,6 +81,7 @@ if(BUILD_TESTING)
 		add_doctest_source(foundation_host_tests foundation_host_${name} tests/host/${name}.cpp)
 	endforeach()
 	if(FOUNDATION_ZIP)
+		find_package(ZLIB REQUIRED)
 		add_doctest_source(foundation_host_tests foundation_host_zip_mount tests/host/zip_mount.cpp)
 		target_link_libraries(foundation_host_tests PRIVATE ZLIB::ZLIB)
 	endif()

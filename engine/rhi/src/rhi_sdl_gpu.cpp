@@ -153,23 +153,37 @@ struct Device::Impl {
     std::vector<u64> bindless_table;
     ankerl::unordered_dense::map<u64, std::vector<byte>> pso_cache;
 
-    // Persistent reusable staging buffer + coalesced batch upload queue.
+    // Persistent reusable staging buffer + coalesced batch upload queue (direct mapped, single CPU copy).
+    static constexpr u32 kMinStagingBytes = 256u * 1024u;
+    static constexpr u32 kMaxRetainedStagingBytes = 16u * 1024u * 1024u;
+
     SDL_GPUTransferBuffer* staging_buf = nullptr;
     u32 staging_cap = 0;
+    byte* staging_mapped = nullptr;
+    u32 staging_cursor = 0;
     bool upload_batch_active = false;
-    std::vector<byte> staging_cpu;
     std::vector<PendingUpload> pending_uploads;
     UploadStats upload_stats{};
+
+    // Persistent reusable download transfer buffer for offscreen readback/captures.
+    SDL_GPUTransferBuffer* readback_buf = nullptr;
+    u32 readback_cap = 0;
 
     bool ensure_staging_capacity(u32 needed) {
         if (needed == 0u) return true;
         if (staging_buf != nullptr && staging_cap >= needed) return true;
         if (staging_buf != nullptr) {
+            if (staging_mapped != nullptr) {
+                SDL_UnmapGPUTransferBuffer(gpu, staging_buf);
+                staging_mapped = nullptr;
+            }
             SDL_ReleaseGPUTransferBuffer(gpu, staging_buf);
             staging_buf = nullptr;
             staging_cap = 0;
         }
-        const u32 alloc_size = std::max<u32>(65536u, static_cast<u32>(std::bit_ceil(needed)));
+        const u64 ceil_sz = std::bit_ceil(static_cast<u64>(needed));
+        const u32 alloc_size = static_cast<u32>(std::clamp<u64>(ceil_sz, static_cast<u64>(kMinStagingBytes),
+                                                                static_cast<u64>(std::numeric_limits<Uint32>::max())));
         SDL_GPUTransferBufferCreateInfo tb_info{};
         tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
         tb_info.size = alloc_size;
@@ -179,42 +193,74 @@ struct Device::Impl {
         return true;
     }
 
-    u32 append_staging_bytes(ByteSpan data) {
-        const usize aligned_off = (staging_cpu.size() + 15u) & ~usize{15u};
-        staging_cpu.resize(aligned_off + data.size());
-        std::memcpy(staging_cpu.data() + aligned_off, data.data(), data.size());
-        return static_cast<u32>(aligned_off);
+    bool ensure_readback_capacity(u32 needed) {
+        if (needed == 0u) return true;
+        if (readback_buf != nullptr && readback_cap >= needed) return true;
+        if (readback_buf != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(gpu, readback_buf);
+            readback_buf = nullptr;
+            readback_cap = 0;
+        }
+        const u64 ceil_sz = std::bit_ceil(static_cast<u64>(needed));
+        const u32 alloc_size =
+            static_cast<u32>(std::clamp<u64>(ceil_sz, 65536ull, static_cast<u64>(std::numeric_limits<Uint32>::max())));
+        SDL_GPUTransferBufferCreateInfo tb_info{};
+        tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+        tb_info.size = alloc_size;
+        readback_buf = SDL_CreateGPUTransferBuffer(gpu, &tb_info);
+        if (readback_buf == nullptr) return false;
+        readback_cap = alloc_size;
+        return true;
+    }
+
+    bool append_staging_bytes(ByteSpan data, u32& out_offset) {
+        if (gpu == nullptr || data.size() > std::numeric_limits<Uint32>::max()) return false;
+        const u32 data_len = static_cast<u32>(data.size());
+        u64 aligned_off = (static_cast<u64>(staging_cursor) + 15ull) & ~15ull;
+
+        if (staging_buf == nullptr || aligned_off + data_len > staging_cap) {
+            u64 target_cap = data_len;
+            if (!pending_uploads.empty()) {
+                // Flush queued uploads first, then grow so subsequent frames coalesce into a single copy pass.
+                target_cap = std::max<u64>(data_len, std::min<u64>(aligned_off + data_len, kMaxRetainedStagingBytes));
+                if (!flush_uploads()) return false;
+                aligned_off = 0u;
+            }
+            const u32 capped =
+                static_cast<u32>(std::min<u64>(target_cap, static_cast<u64>(std::numeric_limits<Uint32>::max())));
+            if (!ensure_staging_capacity(capped)) return false;
+        }
+
+        if (staging_mapped == nullptr) {
+            staging_mapped = static_cast<byte*>(SDL_MapGPUTransferBuffer(gpu, staging_buf, true));
+            if (staging_mapped == nullptr) return false;
+        }
+
+        std::memcpy(staging_mapped + aligned_off, data.data(), data_len);
+        out_offset = static_cast<u32>(aligned_off);
+        staging_cursor = static_cast<u32>(aligned_off + data_len);
+        return true;
     }
 
     bool flush_uploads() {
+        if (staging_mapped != nullptr && gpu != nullptr && staging_buf != nullptr) {
+            SDL_UnmapGPUTransferBuffer(gpu, staging_buf);
+            staging_mapped = nullptr;
+        }
         if (pending_uploads.empty()) {
-            staging_cpu.clear();
+            staging_cursor = 0;
             return true;
         }
-        if (gpu == nullptr || staging_cpu.size() > std::numeric_limits<Uint32>::max()) {
+        if (gpu == nullptr || staging_buf == nullptr) {
             pending_uploads.clear();
-            staging_cpu.clear();
+            staging_cursor = 0;
             return false;
         }
-        const u32 total_bytes = static_cast<u32>(staging_cpu.size());
-        if (!ensure_staging_capacity(total_bytes)) {
-            pending_uploads.clear();
-            staging_cpu.clear();
-            return false;
-        }
-        void* mapped = SDL_MapGPUTransferBuffer(gpu, staging_buf, true);
-        if (mapped == nullptr) {
-            pending_uploads.clear();
-            staging_cpu.clear();
-            return false;
-        }
-        std::memcpy(mapped, staging_cpu.data(), total_bytes);
-        SDL_UnmapGPUTransferBuffer(gpu, staging_buf);
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(gpu);
         if (cmd == nullptr) {
             pending_uploads.clear();
-            staging_cpu.clear();
+            staging_cursor = 0;
             return false;
         }
         SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
@@ -251,7 +297,14 @@ struct Device::Impl {
         const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
         if (submitted) ++upload_stats.staging_submits;
         pending_uploads.clear();
-        staging_cpu.clear();
+        staging_cursor = 0;
+
+        // Reclaim oversized one-shot loading spikes (> 16 MiB) once submitted.
+        if (staging_cap > kMaxRetainedStagingBytes && staging_buf != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(gpu, staging_buf);
+            staging_buf = nullptr;
+            staging_cap = 0;
+        }
         return submitted;
     }
 };
@@ -271,9 +324,18 @@ Device::~Device() {
     if (impl_ == nullptr) return;
     if (impl_->gpu != nullptr) {
         if (impl_->staging_buf != nullptr) {
+            if (impl_->staging_mapped != nullptr) {
+                SDL_UnmapGPUTransferBuffer(impl_->gpu, impl_->staging_buf);
+                impl_->staging_mapped = nullptr;
+            }
             SDL_ReleaseGPUTransferBuffer(impl_->gpu, impl_->staging_buf);
             impl_->staging_buf = nullptr;
             impl_->staging_cap = 0;
+        }
+        if (impl_->readback_buf != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(impl_->gpu, impl_->readback_buf);
+            impl_->readback_buf = nullptr;
+            impl_->readback_cap = 0;
         }
         while (!impl_->live_pipelines.empty()) destroy_pipeline(impl_->live_pipelines.back());
         while (!impl_->live_samplers.empty()) destroy_sampler(impl_->live_samplers.back());
@@ -362,11 +424,12 @@ bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
         return true;
     }
 
+    u32 off = 0u;
+    if (!impl_->append_staging_bytes(data, off)) return false;
     rec->content_hash = hash;
     rec->content_size = data.size();
     rec->has_content = true;
 
-    const u32 off = impl_->append_staging_bytes(data);
     impl_->pending_uploads.push_back(
         PendingUpload{false, h, {}, off, static_cast<u32>(data.size()), 0u, 0u, data.size() == rec->desc.size});
     if (impl_->upload_batch_active) return true;
@@ -465,11 +528,12 @@ bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
         return true;
     }
 
+    u32 off = 0u;
+    if (!impl_->append_staging_bytes(rgba_bytes, off)) return false;
     rec->content_hash = hash;
     rec->content_size = expected;
     rec->has_content = true;
 
-    const u32 off = impl_->append_staging_bytes(rgba_bytes);
     impl_->pending_uploads.push_back(PendingUpload{
         true, {}, h, off, static_cast<u32>(expected), rec->desc.width, rec->desc.height, rec->desc.mip_levels == 1u});
     if (impl_->upload_batch_active) return true;
@@ -483,17 +547,11 @@ bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba
     const usize byte_size = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
     if (byte_size == 0u || byte_size > std::numeric_limits<Uint32>::max()) return false;
 
-    SDL_GPUTransferBufferCreateInfo tb_info{};
-    tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-    tb_info.size = static_cast<Uint32>(byte_size);
-    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(impl_->gpu, &tb_info);
-    if (transfer == nullptr) return false;
+    if (!impl_->ensure_readback_capacity(static_cast<u32>(byte_size))) return false;
+    SDL_GPUTransferBuffer* transfer = impl_->readback_buf;
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(impl_->gpu);
-    if (cmd == nullptr) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-        return false;
-    }
+    if (cmd == nullptr) return false;
     SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTextureRegion src{};
     src.texture = rec->gpu_tex;
@@ -509,26 +567,22 @@ bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba
     SDL_EndGPUCopyPass(copy_pass);
 
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    if (fence == nullptr) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-        return false;
-    }
+    if (fence == nullptr) return false;
     const bool waited = SDL_WaitForGPUFences(impl_->gpu, true, &fence, 1u);
     SDL_ReleaseGPUFence(impl_->gpu, fence);
-    if (!waited) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-        return false;
-    }
+    if (!waited) return false;
 
     const void* mapped = SDL_MapGPUTransferBuffer(impl_->gpu, transfer, false);
-    if (mapped == nullptr) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
-        return false;
-    }
+    if (mapped == nullptr) return false;
     out_rgba.resize(byte_size);
     std::memcpy(out_rgba.data(), mapped, byte_size);
     SDL_UnmapGPUTransferBuffer(impl_->gpu, transfer);
-    SDL_ReleaseGPUTransferBuffer(impl_->gpu, transfer);
+
+    if (impl_->readback_cap > Impl::kMaxRetainedStagingBytes && impl_->readback_buf != nullptr) {
+        SDL_ReleaseGPUTransferBuffer(impl_->gpu, impl_->readback_buf);
+        impl_->readback_buf = nullptr;
+        impl_->readback_cap = 0;
+    }
     return true;
 }
 

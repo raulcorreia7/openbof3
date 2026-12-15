@@ -25,6 +25,17 @@ TEST_CASE("platform: fixed simulation deadlines preserve phase and bound stalls"
     FrameSchedule pal(start, std::chrono::milliseconds{20});
     CHECK(pal.advance(start + std::chrono::milliseconds{79}) == 4);
     CHECK(pal.deadline() == start + std::chrono::milliseconds{80});
+    CHECK(pal.sleep_duration(start + std::chrono::milliseconds{75}) == std::chrono::milliseconds{5});
+    CHECK(pal.sleep_duration(start + std::chrono::milliseconds{80}) == std::chrono::nanoseconds{0});
+    CHECK(pal.sleep_duration(start + std::chrono::milliseconds{95}) == std::chrono::nanoseconds{0});
+}
+
+TEST_CASE("platform: query_system_ram_mb reports positive RAM when SDL3 is enabled") {
+#if defined(ENGINE_HAS_SDL3)
+    CHECK(query_system_ram_mb() > 0u);
+#else
+    CHECK(query_system_ram_mb() == 0u);
+#endif
 }
 
 TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {

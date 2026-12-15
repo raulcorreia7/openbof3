@@ -2,7 +2,7 @@
 
 // Lock-free 3D audio mixer, SPSC command ring buffer (zero RT-thread allocations/mutexes),
 // C-ABI AudioSynthNode custom DSP hook, WAV/FLAC/OGG decoding via miniaudio,
-// Google Highway SIMD mixing, and optional SDL_AudioStream output seam.
+// portable auto-vectorized stereo mixing, and optional SDL_AudioStream output seam.
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -64,6 +64,14 @@ public:
         read_.store((r + 1u) & (Capacity - 1u), std::memory_order_release);
         return true;
     }
+
+    [[nodiscard]] usize size() const noexcept {
+        const usize w = write_.load(std::memory_order_acquire);
+        const usize r = read_.load(std::memory_order_acquire);
+        return (w - r) & (Capacity - 1u);
+    }
+
+    [[nodiscard]] usize free_space() const noexcept { return (Capacity - 1u) - size(); }
 
 private:
     alignas(64) std::atomic<usize> write_{0};

@@ -55,6 +55,8 @@ if(GLM_INCLUDE_DIR)
 endif()
 
 if(ENABLE_TRACY)
+	find_package(Tracy REQUIRED)
+	target_link_libraries(engine_core PUBLIC Tracy::TracyClient)
 	target_compile_definitions(engine_core PUBLIC ENGINE_ENABLE_TRACY=1)
 endif()
 
@@ -74,25 +76,16 @@ target_link_libraries(engine_core
 		PkgConfig::OPENBOF3_ZSTD
 		PkgConfig::OPENBOF3_DAV1D
 		PkgConfig::OPENBOF3_OPUS
-		stb::stb
 		cgltf::cgltf
-		PhysFS::PhysFS
+		wuffs::wuffs
 		spdlog::spdlog
-		ZLIB::ZLIB
 		${CMAKE_DL_LIBS}
 )
-if(TARGET wuffs::wuffs)
-	target_link_libraries(engine_core PRIVATE wuffs::wuffs)
-	target_compile_definitions(engine_core PRIVATE ENGINE_HAS_WUFFS=1)
-endif()
-if(ENGINE_FASTGLTF_FOUND AND TARGET fastgltf::fastgltf)
-	target_link_libraries(engine_core PRIVATE fastgltf::fastgltf)
-	target_compile_definitions(engine_core PRIVATE ENGINE_HAS_FASTGLTF=1)
-endif()
+target_compile_definitions(engine_core PRIVATE ENGINE_HAS_WUFFS=1)
 
 if(BUILD_TESTING)
 	add_executable(engine_core_tests)
-	target_link_libraries(engine_core_tests PRIVATE engine::core openbof3::test_main openbof3::warnings)
+	target_link_libraries(engine_core_tests PRIVATE engine::core foundation::host openbof3::test_main openbof3::warnings)
 	foreach(name IN ITEMS clock types_strings arena rng jobs vfs_assets format_adapters logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()

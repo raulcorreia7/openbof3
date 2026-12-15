@@ -180,4 +180,34 @@ TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
     CHECK(!engine.is_sdl_stream_open());
 }
 
+TEST_CASE("audio_test: constant_power_panning_and_mono_spatialization") {
+    AudioClip mono{};
+    mono.sample_rate = 48000u;
+    mono.channels = 1u;
+    mono.pcm_interleaved.assign(64u, 1.0f);
+
+    // Center pan: constant-power cos(pi/4) = sin(pi/4) ~= 0.7071 (zero -3 dB dip).
+    {
+        AudioEngine eng{48000u, 2u, 16u, 128u};
+        REQUIRE(eng.set_listener(Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}));
+        REQUIRE(eng.play_clip(&mono, Vec3{0.0f}, 1.0f, false));
+        std::vector<f32> out(64u * 2u, 0.0f);
+        eng.render_audio_frames(out.data(), 64u, 2u);
+        const f32 expected = std::sqrt(0.5f);
+        CHECK(std::abs(out[0] - expected) < 1e-4f);
+        CHECK(std::abs(out[1] - expected) < 1e-4f);
+    }
+
+    // Hard-right mono voice: right channel carries energy while left channel is silent.
+    {
+        AudioEngine eng{48000u, 2u, 16u, 128u};
+        REQUIRE(eng.set_listener(Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}));
+        REQUIRE(eng.play_clip(&mono, Vec3{10.0f, 0.0f, 0.0f}, 1.0f, false));
+        std::vector<f32> out(64u * 2u, 0.0f);
+        eng.render_audio_frames(out.data(), 64u, 2u);
+        CHECK(std::abs(out[0]) < 1e-4f);
+        CHECK(out[1] > 0.45f);
+    }
+}
+
 } // namespace

@@ -1,6 +1,7 @@
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/lru_cache.hpp>
 #include <engine/core/vfs.hpp>
+#include <foundation/base/bytes.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -26,14 +27,6 @@
 #endif
 
 #ifndef __clang_analyzer__
-#define STB_IMAGE_IMPLEMENTATION
-#endif
-#define STBI_ONLY_PNG
-#define STBI_NO_STDIO
-#include <stb_image.h>
-
-#if defined(ENGINE_HAS_WUFFS)
-#ifndef __clang_analyzer__
 #define WUFFS_IMPLEMENTATION
 #endif
 #define WUFFS_CONFIG__STATIC_FUNCTIONS
@@ -45,12 +38,6 @@
 #define WUFFS_CONFIG__MODULE__ZLIB
 #define WUFFS_CONFIG__MODULE__PNG
 #include <wuffs-v0.4.c>
-#endif
-
-#if defined(ENGINE_HAS_FASTGLTF)
-#include <fastgltf/core.hpp>
-#include <fastgltf/types.hpp>
-#endif
 
 #ifndef __clang_analyzer__
 #define CGLTF_IMPLEMENTATION
@@ -480,21 +467,23 @@ constexpr u64 kMaxPngPixels = u64{64} * 1024u * 1024u; // 64M pixels (256 MiB RG
     return w <= (kMaxPngPixels / h);
 }
 
-[[nodiscard]] bool has_png_signature(ByteSpan raw) noexcept {
-    static constexpr u8 kPngSig[8] = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
-    return raw.size() >= sizeof(kPngSig) && std::memcmp(raw.data(), kPngSig, sizeof(kPngSig)) == 0;
-}
+constexpr usize kMaxRetainedWuffsWorkbufBytes = usize{4} * 1024u * 1024u;
 
-#if defined(ENGINE_HAS_WUFFS)
 Expected<std::shared_ptr<DecodedImage>, AssetError> decode_png_wuffs(ByteSpan raw) {
-    auto dec = std::make_unique<wuffs_png__decoder>();
-    wuffs_base__status status = wuffs_png__decoder__initialize(dec.get(), sizeof(*dec), WUFFS_VERSION, 0);
+    struct ThreadWuffsScratch {
+        std::unique_ptr<wuffs_png__decoder> dec;
+        std::vector<uint8_t> workbuf;
+    };
+    thread_local ThreadWuffsScratch tls{};
+    if (!tls.dec) tls.dec = std::make_unique<wuffs_png__decoder>();
+
+    wuffs_base__status status = wuffs_png__decoder__initialize(tls.dec.get(), sizeof(*tls.dec), WUFFS_VERSION, 0);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     wuffs_base__io_buffer src = wuffs_base__ptr_u8__reader(
         const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(raw.data())), raw.size(), true);
     wuffs_base__image_config imgcfg{};
-    status = wuffs_png__decoder__decode_image_config(dec.get(), &imgcfg, &src);
+    status = wuffs_png__decoder__decode_image_config(tls.dec.get(), &imgcfg, &src);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     const u32 w = wuffs_base__pixel_config__width(&imgcfg.pixcfg);
@@ -504,9 +493,9 @@ Expected<std::shared_ptr<DecodedImage>, AssetError> decode_png_wuffs(ByteSpan ra
     wuffs_base__pixel_config__set(&imgcfg.pixcfg, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL,
                                   WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, w, h);
 
-    const u64 workbuf_len = wuffs_png__decoder__workbuf_len(dec.get()).max_incl;
+    const u64 workbuf_len = wuffs_png__decoder__workbuf_len(tls.dec.get()).max_incl;
     if (workbuf_len > u64{64} * 1024 * 1024) return std::unexpected(AssetError::DecodeFailed);
-    std::vector<uint8_t> workbuf(static_cast<usize>(workbuf_len));
+    tls.workbuf.resize(static_cast<usize>(workbuf_len));
 
     auto img = std::make_shared<DecodedImage>();
     img->width = w;
@@ -521,68 +510,29 @@ Expected<std::shared_ptr<DecodedImage>, AssetError> decode_png_wuffs(ByteSpan ra
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     wuffs_base__frame_config frame_cfg{};
-    status = wuffs_png__decoder__decode_frame_config(dec.get(), &frame_cfg, &src);
+    status = wuffs_png__decoder__decode_frame_config(tls.dec.get(), &frame_cfg, &src);
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
-    status = wuffs_png__decoder__decode_frame(dec.get(), &pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
-                                              wuffs_base__make_slice_u8(workbuf.data(), workbuf.size()), nullptr);
+    status =
+        wuffs_png__decoder__decode_frame(tls.dec.get(), &pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
+                                         wuffs_base__make_slice_u8(tls.workbuf.data(), tls.workbuf.size()), nullptr);
+    if (tls.workbuf.capacity() > kMaxRetainedWuffsWorkbufBytes) {
+        std::vector<uint8_t>{}.swap(tls.workbuf);
+    }
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     return img;
 }
-#endif
 
 Expected<AssetPayload, AssetError> decode_png(ByteSpan raw) {
     if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
-
-#if defined(ENGINE_HAS_WUFFS)
-    if (auto wuffs_img = decode_png_wuffs(raw); wuffs_img.has_value()) {
-        AssetPayload out{};
-        out.format = kFormatPng;
-        out.custom = std::move(*wuffs_img);
-        return out;
+    auto wuffs_img = decode_png_wuffs(raw);
+    if (!wuffs_img.has_value()) {
+        return std::unexpected(wuffs_img.error());
     }
-    // Never fall through to stb_image when Wuffs rejects an oversized, corrupt, or malicious PNG.
-    if (has_png_signature(raw)) {
-        return std::unexpected(AssetError::DecodeFailed);
-    }
-#endif
-
-    // Guarded fallback to stb_image (strictly bounded by INT_MAX and stbi_info_from_memory dimension/pixel cap).
-    if (raw.size() > static_cast<usize>(std::numeric_limits<int>::max())) {
-        return std::unexpected(AssetError::DecodeFailed);
-    }
-    const auto raw_len = static_cast<int>(raw.size());
-    int info_w = 0;
-    int info_h = 0;
-    int info_comp = 0;
-    if (stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(raw.data()), raw_len, &info_w, &info_h, &info_comp) ==
-            0 ||
-        info_w <= 0 || info_h <= 0 || !png_dimensions_allowed(static_cast<u64>(info_w), static_cast<u64>(info_h))) {
-        return std::unexpected(AssetError::DecodeFailed);
-    }
-
-    int w = 0;
-    int h = 0;
-    int comp = 0;
-    stbi_uc* pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(raw.data()), raw_len, &w, &h, &comp, 4);
-    if (pixels == nullptr || w <= 0 || h <= 0 || !png_dimensions_allowed(static_cast<u64>(w), static_cast<u64>(h))) {
-        if (pixels != nullptr) stbi_image_free(pixels);
-        return std::unexpected(AssetError::DecodeFailed);
-    }
-
-    auto img = std::make_shared<DecodedImage>();
-    img->width = static_cast<u32>(w);
-    img->height = static_cast<u32>(h);
-    img->channels = 4;
-    const usize byte_count = static_cast<usize>(w) * static_cast<usize>(h) * 4u;
-    img->rgba8.resize(byte_count);
-    std::memcpy(img->rgba8.data(), pixels, byte_count);
-    stbi_image_free(pixels);
-
     AssetPayload out{};
     out.format = kFormatPng;
-    out.custom = std::move(img);
+    out.custom = std::move(*wuffs_img);
     return out;
 }
 
@@ -592,16 +542,8 @@ Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw) {
         return std::unexpected(AssetError::DecodeFailed);
     }
 
-    auto read_u32 = [&](usize off) -> u32 {
-        u32 v = 0;
-        std::memcpy(&v, raw.data() + off, sizeof(u32));
-        return v;
-    };
-    auto read_u64 = [&](usize off) -> u64 {
-        u64 v = 0;
-        std::memcpy(&v, raw.data() + off, sizeof(u64));
-        return v;
-    };
+    auto read_u32 = [&](usize off) noexcept -> u32 { return foundation::base::load_le<u32>(raw.data() + off); };
+    auto read_u64 = [&](usize off) noexcept -> u64 { return foundation::base::load_le<u64>(raw.data() + off); };
 
     auto hdr = std::make_shared<DecodedKtx2Header>();
     hdr->vk_format = read_u32(12);
@@ -652,33 +594,16 @@ Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw) {
 
     AssetPayload out{};
     out.format = kFormatKtx2;
-    out.bytes.assign(raw.begin(), raw.end());
+    // Avoid duplicating uncompressed/decoded RGBA8 bytes in both out.bytes and hdr->rgba8_level0.
+    if (hdr->rgba8_level0.empty()) {
+        out.bytes.assign(raw.begin(), raw.end());
+    }
     out.custom = std::move(hdr);
     return out;
 }
 
 Expected<AssetPayload, AssetError> decode_gltf(ByteSpan raw) {
     if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
-
-#if defined(ENGINE_HAS_FASTGLTF)
-    {
-        fastgltf::Parser parser{};
-        auto buf = fastgltf::GltfDataBuffer::FromBytes(raw.data(), raw.size());
-        if (buf.error() == fastgltf::Error::None) {
-            auto asset = parser.loadGltf(buf.get(), {}, fastgltf::Options::None);
-            if (asset.error() == fastgltf::Error::None) {
-                auto summary = std::make_shared<DecodedModelSummary>();
-                summary->mesh_count = asset->meshes.size();
-                summary->node_count = asset->nodes.size();
-                summary->material_count = asset->materials.size();
-                AssetPayload out{};
-                out.format = kFormatGltf;
-                out.custom = std::move(summary);
-                return out;
-            }
-        }
-    }
-#endif
 
     cgltf_options options{};
     cgltf_data* data = nullptr;
@@ -733,19 +658,25 @@ Expected<AssetPayload, AssetError> decode_csv(ByteSpan raw) {
 Expected<AssetPayload, AssetError> decode_text_passthrough(StrId fmt, ByteSpan raw) {
     AssetPayload out{};
     out.format = fmt;
-    out.bytes.assign(raw.begin(), raw.end());
     out.text.resize(raw.size());
     if (!raw.empty()) std::memcpy(out.text.data(), raw.data(), raw.size());
     return out;
 }
 
-} // namespace
-
-namespace {
-
-Expected<std::unique_ptr<IMovieSource>, AssetError> open_webm_impl(ByteSpan bytes) {
+Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan raw) {
     WebmParsed parsed{};
-    if (!parse_webm_container(bytes, parsed)) {
+    if (!parse_webm_container(raw, parsed)) {
+        return std::unexpected(AssetError::DecodeFailed);
+    }
+    AssetPayload out{};
+    out.format = kFormatWebm;
+    out.bytes.assign(raw.begin(), raw.end());
+    return out;
+}
+
+Expected<std::unique_ptr<IMovieSource>, AssetError> open_webm_impl(std::vector<byte> owned) {
+    WebmParsed parsed{};
+    if (!parse_webm_container(ByteSpan{owned}, parsed)) {
         return std::unexpected(AssetError::DecodeFailed);
     }
 
@@ -767,44 +698,27 @@ Expected<std::unique_ptr<IMovieSource>, AssetError> open_webm_impl(ByteSpan byte
         }
     }
 
-    std::vector<byte> owned(bytes.begin(), bytes.end());
     return std::make_unique<WebmAv1MovieSource>(std::move(owned), std::move(parsed), dav1d, opus);
+}
+
+template <class Target> void register_standard_adapters_impl(Target& target) {
+    target.register_adapter(kFormatPng, &decode_png);
+    target.register_adapter(kFormatKtx2, &decode_ktx2);
+    target.register_adapter(kFormatGltf, &decode_gltf);
+    target.register_adapter(kFormatWebm, &decode_webm_container);
+    target.register_adapter(kFormatToml, [](ByteSpan raw) { return decode_text_passthrough(kFormatToml, raw); });
+    target.register_adapter(kFormatJson, [](ByteSpan raw) { return decode_text_passthrough(kFormatJson, raw); });
+    target.register_adapter(kFormatCsv, &decode_csv);
 }
 
 } // namespace
 
 void register_standard_format_adapters(FormatAdapterRegistry& registry) {
-    registry.register_adapter(kFormatPng, &decode_png);
-    registry.register_adapter(kFormatKtx2, &decode_ktx2);
-    registry.register_adapter(kFormatGltf, &decode_gltf);
-    registry.register_adapter(kFormatWebm, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
-        auto mv = engine::media::open_movie(raw);
-        if (!mv) return std::unexpected(mv.error());
-        AssetPayload out{};
-        out.format = kFormatWebm;
-        out.bytes.assign(raw.begin(), raw.end());
-        return out;
-    });
-    registry.register_adapter(kFormatToml, [](ByteSpan raw) { return decode_text_passthrough(kFormatToml, raw); });
-    registry.register_adapter(kFormatJson, [](ByteSpan raw) { return decode_text_passthrough(kFormatJson, raw); });
-    registry.register_adapter(kFormatCsv, &decode_csv);
+    register_standard_adapters_impl(registry);
 }
 
 void register_standard_format_adapters(AssetStore& store) {
-    store.register_adapter(kFormatPng, &decode_png);
-    store.register_adapter(kFormatKtx2, &decode_ktx2);
-    store.register_adapter(kFormatGltf, &decode_gltf);
-    store.register_adapter(kFormatWebm, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
-        auto mv = engine::media::open_movie(raw);
-        if (!mv) return std::unexpected(mv.error());
-        AssetPayload out{};
-        out.format = kFormatWebm;
-        out.bytes.assign(raw.begin(), raw.end());
-        return out;
-    });
-    store.register_adapter(kFormatToml, [](ByteSpan raw) { return decode_text_passthrough(kFormatToml, raw); });
-    store.register_adapter(kFormatJson, [](ByteSpan raw) { return decode_text_passthrough(kFormatJson, raw); });
-    store.register_adapter(kFormatCsv, &decode_csv);
+    register_standard_adapters_impl(store);
 }
 
 struct AsyncTextureDecoder::Impl {
@@ -908,23 +822,19 @@ AsyncTextureCacheStats AsyncTextureDecoder::stats() const {
 namespace engine::media {
 
 Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(ByteSpan bytes) {
-    return engine::core::open_webm_impl(bytes);
+    return engine::core::open_webm_impl(std::vector<byte>(bytes.begin(), bytes.end()));
+}
+
+Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(std::vector<byte> owned_bytes) {
+    return engine::core::open_webm_impl(std::move(owned_bytes));
 }
 
 cstr image_decoder_backend_name() noexcept {
-#if defined(ENGINE_HAS_WUFFS)
-    return "wuffs+stb";
-#else
-    return "stb";
-#endif
+    return "wuffs";
 }
 
 cstr mesh_decoder_backend_name() noexcept {
-#if defined(ENGINE_HAS_FASTGLTF)
-    return "fastgltf";
-#else
     return "cgltf";
-#endif
 }
 
 cstr ktx2_decoder_backend_name() noexcept {

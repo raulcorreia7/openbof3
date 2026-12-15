@@ -60,4 +60,41 @@ template <std::integral T, std::size_t E>
     return hash;
 }
 
+namespace detail {
+
+[[nodiscard]] consteval std::array<std::uint32_t, 256> make_crc32_table() noexcept {
+    std::array<std::uint32_t, 256> table{};
+    for (std::uint32_t i = 0; i < 256u; ++i) {
+        std::uint32_t c = i;
+        for (unsigned bit = 0; bit < 8u; ++bit) {
+            c = (c & 1u) != 0u ? ((c >> 1u) ^ 0xEDB88320u) : (c >> 1u);
+        }
+        table[i] = c;
+    }
+    return table;
+}
+
+inline constexpr std::array<std::uint32_t, 256> crc32_table = make_crc32_table();
+
+} // namespace detail
+
+// IEEE 802.3 CRC-32 (ZIP / PNG / PK4 standard, zero external zlib dependency).
+template <byte_like B, std::size_t E>
+[[nodiscard]] constexpr std::uint32_t crc32_update(std::uint32_t previous_crc, std::span<B, E> bytes) noexcept {
+    std::uint32_t crc = ~previous_crc;
+    for (const auto b : bytes) {
+        crc = detail::crc32_table[(crc ^ detail::octet(b)) & 0xFFu] ^ (crc >> 8u);
+    }
+    return ~crc;
+}
+
+template <byte_like B, std::size_t E>
+[[nodiscard]] constexpr std::uint32_t crc32(std::span<B, E> bytes) noexcept {
+    return crc32_update(0u, bytes);
+}
+
+[[nodiscard]] constexpr std::uint32_t crc32_str(std::string_view text) noexcept {
+    return crc32(std::span<const char>{text.data(), text.size()});
+}
+
 }

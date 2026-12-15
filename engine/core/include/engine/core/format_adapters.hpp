@@ -1,7 +1,7 @@
 #pragma once
 
 // Standard modder-first & 100% permissive FormatAdapters:
-//   - Textures: PNG (stb_image), KTX2 (GPU-ready container + level index + RGBA8 decode)
+//   - Textures: PNG (Wuffs memory-safe decoder), KTX2 (GPU-ready container + level index + RGBA8 decode)
 //   - Models:   glTF 2.0 (.glb / .gltf via cgltf)
 //   - Video:    IMovieSource (WebM AV1+Opus via system dav1d + libopus; alongside adapter streams)
 //   - Data:     TOML, JSON, CSV
@@ -92,9 +92,15 @@ public:
 };
 
 // Opens a movie container from in-memory bytes (WebM AV1+Opus backend hidden in format_adapters.cpp).
+// Prefer the std::vector<byte> overload to avoid copying the container buffer.
 [[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(ByteSpan bytes);
+[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(std::vector<byte> owned_bytes);
 [[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError> open_webm_av1_movie(ByteSpan bytes) {
     return open_movie(bytes);
+}
+[[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError>
+open_webm_av1_movie(std::vector<byte> owned_bytes) {
+    return open_movie(std::move(owned_bytes));
 }
 
 // Active link-time backend identifiers (for diagnostics and tests).
@@ -115,7 +121,7 @@ using engine::media::open_webm_av1_movie;
 void register_standard_format_adapters(FormatAdapterRegistry& registry);
 void register_standard_format_adapters(AssetStore& store);
 
-// Off-thread Wuffs (primary) / stb_image (fallback) texture decoder with a bounded O(1) LRU cache
+// Off-thread Wuffs PNG texture decoder with a bounded O(1) LRU cache
 // and in-flight request deduplication.
 struct AsyncTextureCacheStats {
     usize cached_textures = 0;

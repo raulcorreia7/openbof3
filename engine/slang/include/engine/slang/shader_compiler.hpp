@@ -10,6 +10,7 @@
 #include <engine/core/vfs.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <memory>
 #include <vector>
 
 namespace engine::slang {
@@ -52,6 +53,12 @@ struct CompiledShader {
 class ShaderCache {
 public:
     explicit ShaderCache(Str cache_dir = {});
+    ~ShaderCache();
+
+    ShaderCache(const ShaderCache&) = delete;
+    ShaderCache& operator=(const ShaderCache&) = delete;
+    ShaderCache(ShaderCache&&) noexcept;
+    ShaderCache& operator=(ShaderCache&&) noexcept;
 
     [[nodiscard]] static u64 compute_content_hash(const ShaderCompileRequest& req) noexcept;
 
@@ -66,8 +73,10 @@ public:
     [[nodiscard]] u64 cache_hit_count() const noexcept { return cache_hit_count_; }
 
 private:
+    struct CompilerState;
     Str cache_dir_;
     core::IFileWatcher* watcher_ = nullptr;
+    std::unique_ptr<CompilerState> compiler_;
     ankerl::unordered_dense::map<u64, CompiledShader> memory_cache_;
     ankerl::unordered_dense::map<Str, std::vector<u64>> hashes_by_path_;
     u64 compile_count_ = 0;

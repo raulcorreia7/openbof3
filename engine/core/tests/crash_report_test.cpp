@@ -1,5 +1,6 @@
 #include <engine/core/crash_report.hpp>
-#include <engine/core/vfs.hpp>
+#include <foundation/host/zip_mount.hpp>
+#include <foundation/io/vfs.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -15,10 +16,15 @@ namespace {
 
 using namespace engine::core;
 
-Str read_zip_entry(const engine::vfs::UnionVfs& vfs, StrView name) {
-    auto bytes = vfs.read_file(name);
-    REQUIRE_MESSAGE(bytes.has_value(), "expected zip entry missing");
-    return Str(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+Str read_zip_entry(const foundation::io::vfs& vfs, StrView name) {
+    auto src = vfs.open(name);
+    REQUIRE_MESSAGE(src.has_value(), "expected zip entry missing");
+    Str out(static_cast<usize>((*src)->size()), '\0');
+    if (!out.empty()) {
+        const auto got = (*src)->read_at(0u, std::as_writable_bytes(std::span{out}));
+        REQUIRE_MESSAGE((got.has_value() && *got == out.size()), "short zip entry read");
+    }
+    return out;
 }
 
 void assert_no_leaks(StrView text, const char* where) {
@@ -70,9 +76,11 @@ TEST_CASE("crash_report_test: test_sanitized_bundle_and_forbidden_attachments") 
     assert_no_leaks(built->issue_markdown, "issue_markdown");
     assert_no_leaks(built->github_issue_url, "github_issue_url");
 
-    engine::vfs::UnionVfs vfs;
-    REQUIRE_MESSAGE(vfs.mount(built->share_zip_path).has_value(), "failed to mount share.zip via UnionVfs");
-    const auto entries = vfs.list_dir();
+    auto zip = foundation::host::make_zip_mount(built->share_zip_path);
+    REQUIRE_MESSAGE(zip.has_value(), "failed to mount share.zip via foundation::host::make_zip_mount");
+    foundation::io::vfs vfs;
+    vfs.add(*zip);
+    const auto entries = vfs.list("");
     REQUIRE_MESSAGE((entries.has_value() && entries->size() == 4u), "expected exactly 4 safe entries in share.zip");
 
     const Str issue_md = read_zip_entry(vfs, "ISSUE.md");
@@ -160,8 +168,10 @@ TEST_CASE("crash_report: rejects_traversal_bundle_id_and_scrubs_space_usernames"
     CHECK(!res->github_issue_url.contains("John"));
     CHECK(!res->github_issue_url.contains("Jane"));
 
-    engine::vfs::UnionVfs vfs;
-    REQUIRE(vfs.mount(res->share_zip_path).has_value());
+    auto zip = foundation::host::make_zip_mount(res->share_zip_path);
+    REQUIRE(zip.has_value());
+    foundation::io::vfs vfs;
+    vfs.add(*zip);
     const Str log_txt = read_zip_entry(vfs, "sanitized.log");
     CHECK(!log_txt.contains("John Doe"));
     CHECK(!log_txt.contains("Jane Smith"));

@@ -29,6 +29,10 @@ public:
         : next_(start), period_(period.count() > 0 ? period : interval) {}
     [[nodiscard]] Clock::time_point deadline() const noexcept { return next_; }
 
+    [[nodiscard]] std::chrono::nanoseconds sleep_duration(Clock::time_point now) const noexcept {
+        return now < next_ ? (next_ - now) : std::chrono::nanoseconds{0};
+    }
+
     [[nodiscard]] u32 advance(Clock::time_point now) noexcept {
         if (now < next_) return 0;
         const auto behind = (now - next_) / period_;

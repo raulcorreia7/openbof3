@@ -1,4 +1,6 @@
+#include <foundation/base/bytes.hpp>
 #include <foundation/base/checked.hpp>
+#include <foundation/base/hash.hpp>
 #include <foundation/host/zip_mount.hpp>
 #include <foundation/io/name_table.hpp>
 
@@ -11,7 +13,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <zlib.h>
 
 namespace foundation::host {
 namespace {
@@ -47,15 +48,6 @@ struct entry {
     std::uint64_t size = 0;
     std::uint32_t crc32 = 0;
 };
-
-[[nodiscard]] std::uint16_t rd16(const std::uint8_t* p) noexcept {
-    return static_cast<std::uint16_t>(p[0] | (static_cast<std::uint16_t>(p[1]) << 8u));
-}
-
-[[nodiscard]] std::uint32_t rd32(const std::uint8_t* p) noexcept {
-    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8u) |
-           (static_cast<std::uint32_t>(p[2]) << 16u) | (static_cast<std::uint32_t>(p[3]) << 24u);
-}
 
 class zip_mount final : public io::mount {
 public:
@@ -99,8 +91,7 @@ public:
             if (extra_got != 0) return std::unexpected(vfs_error::corrupt);
         }
 
-        const std::uint32_t actual_crc = static_cast<std::uint32_t>(
-            ::crc32(0u, reinterpret_cast<const Bytef*>(bytes.data()), static_cast<uInt>(bytes.size())));
+        const std::uint32_t actual_crc = base::crc32(std::span<const std::byte>{bytes});
         if (actual_crc != found.crc32) return std::unexpected(vfs_error::corrupt);
 
         return std::make_unique<io::memory_source>(std::move(bytes));
@@ -147,8 +138,8 @@ std::expected<void, vfs_error> read_and_parse_central_directory(const std::files
 
     std::size_t eocd_rel = std::string::npos;
     for (std::size_t i = tail.size() - 22u;; --i) {
-        if (rd32(tail.data() + i) == 0x06054B50u) {
-            const std::uint16_t comment_len = rd16(tail.data() + i + 20u);
+        if (base::load_le<std::uint32_t>(tail.data() + i) == 0x06054B50u) {
+            const std::uint16_t comment_len = base::load_le<std::uint16_t>(tail.data() + i + 20u);
             if (i + 22u + comment_len == tail.size()) {
                 eocd_rel = i;
                 break;
@@ -159,9 +150,9 @@ std::expected<void, vfs_error> read_and_parse_central_directory(const std::files
     if (eocd_rel == std::string::npos) return std::unexpected(vfs_error::corrupt);
 
     const std::uint64_t eocd_offset = tail_offset + static_cast<std::uint64_t>(eocd_rel);
-    const std::uint16_t total_entries = rd16(tail.data() + eocd_rel + 10u);
-    const std::uint32_t cd_size = rd32(tail.data() + eocd_rel + 12u);
-    const std::uint32_t cd_offset = rd32(tail.data() + eocd_rel + 16u);
+    const std::uint16_t total_entries = base::load_le<std::uint16_t>(tail.data() + eocd_rel + 10u);
+    const std::uint32_t cd_size = base::load_le<std::uint32_t>(tail.data() + eocd_rel + 12u);
+    const std::uint32_t cd_offset = base::load_le<std::uint32_t>(tail.data() + eocd_rel + 16u);
     if (static_cast<std::uint64_t>(cd_offset) + static_cast<std::uint64_t>(cd_size) > eocd_offset) {
         return std::unexpected(vfs_error::corrupt);
     }
@@ -183,18 +174,18 @@ std::expected<void, vfs_error> read_and_parse_central_directory(const std::files
     std::uint64_t total_uncompressed = 0;
 
     for (std::uint16_t i = 0; i < total_entries; ++i) {
-        if (pos + 46u > cd_end || rd32(cd.data() + pos) != 0x02014B50u) {
+        if (pos + 46u > cd_end || base::load_le<std::uint32_t>(cd.data() + pos) != 0x02014B50u) {
             return std::unexpected(vfs_error::corrupt);
         }
-        const std::uint16_t flags = rd16(cd.data() + pos + 8u);
-        const std::uint16_t method = rd16(cd.data() + pos + 10u);
-        const std::uint32_t crc = rd32(cd.data() + pos + 16u);
-        const std::uint32_t comp_size = rd32(cd.data() + pos + 20u);
-        const std::uint32_t uncomp_size = rd32(cd.data() + pos + 24u);
-        const std::uint16_t name_len = rd16(cd.data() + pos + 28u);
-        const std::uint16_t extra_len = rd16(cd.data() + pos + 30u);
-        const std::uint16_t comment_len = rd16(cd.data() + pos + 32u);
-        const std::uint32_t local_off = rd32(cd.data() + pos + 42u);
+        const std::uint16_t flags = base::load_le<std::uint16_t>(cd.data() + pos + 8u);
+        const std::uint16_t method = base::load_le<std::uint16_t>(cd.data() + pos + 10u);
+        const std::uint32_t crc = base::load_le<std::uint32_t>(cd.data() + pos + 16u);
+        const std::uint32_t comp_size = base::load_le<std::uint32_t>(cd.data() + pos + 20u);
+        const std::uint32_t uncomp_size = base::load_le<std::uint32_t>(cd.data() + pos + 24u);
+        const std::uint16_t name_len = base::load_le<std::uint16_t>(cd.data() + pos + 28u);
+        const std::uint16_t extra_len = base::load_le<std::uint16_t>(cd.data() + pos + 30u);
+        const std::uint16_t comment_len = base::load_le<std::uint16_t>(cd.data() + pos + 32u);
+        const std::uint32_t local_off = base::load_le<std::uint32_t>(cd.data() + pos + 42u);
 
         const std::size_t next_pos = pos + 46u + name_len + extra_len + comment_len;
         if (next_pos > cd_end) return std::unexpected(vfs_error::corrupt);

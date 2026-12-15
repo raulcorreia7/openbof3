@@ -45,6 +45,9 @@ enum InputKeyBits : u32 {
 
 [[nodiscard]] bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);
 
+// Returns detected physical system RAM in MiB via SDL_GetSystemRAM() (0 when unavailable).
+[[nodiscard]] u64 query_system_ram_mb() noexcept;
+
 struct WindowDesc {
     Str title = "Engine";
     u32 width = 1280;
@@ -88,6 +91,8 @@ public:
 
     bool initialize(const WindowDesc& desc) override;
     void poll_events() override;
+    // Blocks in the OS event queue for up to timeout_ms (zero spin-wait when minimized/idle), then processes events.
+    void wait_event_timeout_ms(i32 timeout_ms);
     [[nodiscard]] bool should_close() const noexcept override { return should_close_; }
     [[nodiscard]] UVec2 framebuffer_size() const noexcept override { return size_; }
     void shutdown() override;
