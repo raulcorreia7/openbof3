@@ -133,6 +133,22 @@ TEST_CASE("logging_memory: structured_channels_and_runtime_filtering") {
     CHECK_FALSE(get_channel_log_level(LogChannel::HotReload).has_value());
     CHECK(effective_log_level(LogChannel::HotReload) == LogLevel::Warn);
     CHECK_FALSE(should_log(LogChannel::HotReload, LogLevel::Info));
+
+    // Verify spdlog file sink writes structured records and closes cleanly.
+    set_structured_log_sink(nullptr, nullptr);
+    reset_log_levels();
+    const std::filesystem::path log_path = std::filesystem::temp_directory_path() / "engine_spdlog_test.log";
+    std::error_code ec;
+    std::filesystem::remove(log_path, ec);
+    REQUIRE(set_log_file(log_path.string()));
+    ENGINE_LOG_CH_INFO(LogChannel::Engine, "spdlog_file_probe");
+    close_log_file();
+    {
+        std::ifstream ifs(log_path);
+        const Str contents((std::istreambuf_iterator<char>(ifs)), {});
+        CHECK(contents.contains("[engine] spdlog_file_probe"));
+    }
+    std::filesystem::remove(log_path, ec);
 }
 
 TEST_CASE("logging_memory: cross_platform_module_naming") {

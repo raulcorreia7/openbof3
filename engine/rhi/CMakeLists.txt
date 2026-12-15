@@ -25,15 +25,15 @@ target_sources(engine_rhi PUBLIC
 		include/engine/rhi/rhi.hpp
 )
 
-if(OPENBOF3_RHI_BACKEND STREQUAL "null")
+if(ENGINE_RHI_BACKEND STREQUAL "null")
 	target_sources(engine_rhi PRIVATE src/rhi_null.cpp)
-elseif(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
+elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	find_package(PkgConfig REQUIRED)
-	pkg_check_modules(OPENBOF3_SDL3 REQUIRED IMPORTED_TARGET sdl3)
+	pkg_check_modules(ENGINE_SDL3 REQUIRED IMPORTED_TARGET sdl3)
 	target_sources(engine_rhi PRIVATE src/rhi_sdl_gpu.cpp)
-	target_link_libraries(engine_rhi PRIVATE PkgConfig::OPENBOF3_SDL3)
+	target_link_libraries(engine_rhi PRIVATE PkgConfig::ENGINE_SDL3)
 else()
-	message(FATAL_ERROR "engine_rhi: unsupported OPENBOF3_RHI_BACKEND='${OPENBOF3_RHI_BACKEND}'. Supported: null, sdl_gpu.")
+	message(FATAL_ERROR "engine_rhi: unsupported ENGINE_RHI_BACKEND='${ENGINE_RHI_BACKEND}'. Supported: null, sdl_gpu.")
 endif()
 
 target_link_libraries(engine_rhi
@@ -43,7 +43,7 @@ target_link_libraries(engine_rhi
 		openbof3::warnings
 )
 
-if(BUILD_TESTING AND OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
+if(BUILD_TESTING AND ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	add_executable(engine_rhi_sdl_gpu_render_test tests/sdl_gpu_render_test.cpp)
 	target_link_libraries(engine_rhi_sdl_gpu_render_test PRIVATE engine::rhi engine::slang openbof3::test_main openbof3::warnings)
 	add_test(NAME engine_rhi_sdl_gpu_render COMMAND engine_rhi_sdl_gpu_render_test)

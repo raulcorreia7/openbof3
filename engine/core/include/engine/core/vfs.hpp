@@ -1,7 +1,10 @@
 #pragma once
 
-// Async Virtual File System wrapper over foundation::io::vfs + engine::core::JobSystem,
-// Zstd compression/decompression helpers, and OS-agnostic IFileWatcher contract.
+// Caller-agnostic Virtual File System (engine::vfs):
+//   - UnionVfs: union mounting of .pk4/.zip archives + loose /mods/ overrides + write sandbox + path-traversal blocking
+//   - AsyncVfs: worker-thread async reads/streaming over foundation::io::vfs + engine::core::JobSystem
+//   - Zstd compression/decompression helpers and OS-agnostic IFileWatcher contract.
+// Backend implementation details are isolated strictly in vfs.cpp.
 
 #include <engine/core/jobs.hpp>
 #include <engine/core/strings.hpp>
@@ -16,9 +19,12 @@
 #include <shared_mutex>
 #include <vector>
 
-namespace engine::core {
+namespace engine::vfs {
 
 using namespace engine::types;
+using engine::core::JobSystem;
+using engine::core::Str;
+using engine::core::StrView;
 
 enum class ZstdError : u8 {
     InvalidInput = 0,
@@ -104,4 +110,59 @@ private:
     u64 in_flight_ = 0;
 };
 
+enum class VfsError : u8 {
+    NotInitialized = 0,
+    InvalidPath,
+    NotFound,
+    NoWriteDir,
+    MountFailed,
+    IoError,
+};
+
+// Caller-agnostic union Virtual File System.
+// Supports mounting .pk4/.zip archives and loose /mods/ override directories, a confined write sandbox,
+// strict path-traversal rejection, and symlink blocking.
+class UnionVfs {
+public:
+    explicit UnionVfs(cstr argv0 = nullptr);
+    ~UnionVfs();
+
+    UnionVfs(const UnionVfs&) = delete;
+    UnionVfs& operator=(const UnionVfs&) = delete;
+
+    // Rejects empty paths, leading '/', '..', '\\', ':', NUL bytes, and ASCII control characters.
+    [[nodiscard]] static bool is_safe_path(StrView virtual_path) noexcept;
+    [[nodiscard]] static bool is_safe_dir_path(StrView virtual_dir) noexcept;
+
+    [[nodiscard]] bool is_initialized() const noexcept { return initialized_; }
+
+    // Mounts a .pk4/.zip archive or loose host directory into the union search path.
+    // prepend=true places the mount ahead of existing mounts (ideal for /mods/ overrides).
+    [[nodiscard]] Expected<void, VfsError> mount(StrView host_path, StrView mount_point = {}, bool prepend = true);
+    [[nodiscard]] bool unmount(StrView host_path);
+
+    // Configures the confined write sandbox directory (all writes are restricted strictly inside host_dir).
+    [[nodiscard]] Expected<void, VfsError> set_write_dir(StrView host_dir);
+    [[nodiscard]] Expected<void, VfsError> write_file(StrView virtual_path, ByteSpan data);
+    [[nodiscard]] Expected<void, VfsError> mkdir(StrView virtual_path);
+    [[nodiscard]] Expected<void, VfsError> remove_file(StrView virtual_path);
+
+    [[nodiscard]] bool exists(StrView virtual_path) const;
+    [[nodiscard]] Expected<std::vector<byte>, VfsError> read_file(StrView virtual_path) const;
+    [[nodiscard]] Expected<std::vector<Str>, VfsError> list_dir(StrView virtual_dir = {}) const;
+    [[nodiscard]] Opt<Str> real_dir(StrView virtual_path) const;
+
+    // Exposes this union VFS as a foundation::io::mount for AsyncVfs worker-thread reads.
+    [[nodiscard]] std::shared_ptr<const foundation::io::mount> as_mount() const;
+
+private:
+    bool initialized_ = false;
+    bool owns_write_dir_ = false;
+    std::vector<Str> mounted_paths_;
+};
+
+} // namespace engine::vfs
+
+namespace engine::core {
+using namespace engine::vfs;
 } // namespace engine::core

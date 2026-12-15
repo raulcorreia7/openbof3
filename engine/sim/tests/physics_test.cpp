@@ -1,5 +1,7 @@
+#include <engine/core/strings.hpp>
 #include <engine/sim/physics.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
@@ -78,6 +80,43 @@ TEST_CASE("physics_test: test_deterministic_replay_and_snapshot") {
         w2.step(kDt, frame_in2);
     }
     REQUIRE_MESSAGE(w1.state_hash() == w2.state_hash(), "snapshot/restore mid-run replay diverged!");
+}
+
+TEST_CASE("physics_test: engine_physics_box3d_rigid_bodies_raycast_and_overlap") {
+    engine::physics::PhysicsWorld world;
+    CHECK(engine::core::StrView(engine::physics::PhysicsWorld::backend_name()) == "box3d");
+
+    // Static floor slab at y in [-1, 0]
+    const u32 floor_id = world.add_static_box(engine::physics::Aabb{{-10.0f, -1.0f, -10.0f}, {10.0f, 0.0f, 10.0f}});
+    CHECK(floor_id > 0u);
+
+    // Dynamic sphere dropped from y = 5.0 onto the floor
+    engine::physics::RigidBodyDesc ball_desc{};
+    ball_desc.kind = engine::physics::BodyKind::Dynamic;
+    ball_desc.shape = engine::physics::ShapeKind::Sphere;
+    ball_desc.position = {0.0f, 5.0f, 0.0f};
+    ball_desc.radius = 0.5f;
+    const u32 ball_id = world.create_rigid_body(ball_desc);
+    REQUIRE(ball_id > 0u);
+
+    // Raycast straight down from y = 10 should hit the sphere at y ~ 5.5
+    const auto hit = world.raycast({0.0f, 10.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 20.0f);
+    REQUIRE(hit.hit);
+    CHECK(hit.body_id == ball_id);
+    CHECK(hit.point.y > 5.0f);
+
+    // Overlap AABB around the sphere should return ball_id
+    const auto overlaps = world.overlap_aabb(engine::physics::Aabb{{-1.0f, 4.0f, -1.0f}, {1.0f, 6.0f, 1.0f}});
+    CHECK(std::ranges::find(overlaps, ball_id) != overlaps.end());
+
+    // Step simulation: sphere falls under gravity and lands on the static floor (resting around y ~= 0.5)
+    for (int i = 0; i < 120; ++i) {
+        world.step(1.0f / 60.0f);
+    }
+    const auto final_pos = world.body_position(ball_id);
+    REQUIRE(final_pos.has_value());
+    CHECK(final_pos->y < 1.5f);
+    CHECK(final_pos->y > 0.2f);
 }
 
 } // namespace

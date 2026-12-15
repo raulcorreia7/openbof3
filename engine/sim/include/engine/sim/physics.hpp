@@ -1,14 +1,19 @@
 #pragma once
 
-// Deterministic 3D rigid/kinematic physics, swept capsule CharacterController,
-// heightfield/walkmesh terrain collision, and bit-exact snapshot/restore.
+// Caller-agnostic 3D physics interface (engine::physics):
+//   - Deterministic swept-capsule CharacterController + heightfield terrain collision
+//   - 3D rigid bodies (static/kinematic/dynamic spheres, capsules, boxes)
+//   - Raycast and AABB overlap queries
+//   - Bit-exact snapshot/restore
+// Backend implementation (Box3D or fallback) is strictly hidden inside physics.cpp.
 
 #include <engine/core/types.hpp>
 
+#include <memory>
 #include <utility>
 #include <vector>
 
-namespace engine::sim {
+namespace engine::physics {
 
 using namespace engine::types;
 
@@ -37,6 +42,37 @@ struct StaticCollider {
     u32 layer = 1;
 };
 
+enum class BodyKind : u8 {
+    Static = 0,
+    Kinematic,
+    Dynamic,
+};
+
+enum class ShapeKind : u8 {
+    Box = 0,
+    Sphere,
+    Capsule,
+};
+
+struct RigidBodyDesc {
+    BodyKind kind = BodyKind::Dynamic;
+    ShapeKind shape = ShapeKind::Sphere;
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    Vec3 half_extents{0.5f, 0.5f, 0.5f}; // Box
+    f32 radius = 0.5f;                   // Sphere / Capsule
+    f32 half_height = 0.5f;              // Capsule
+    f32 density = 1.0f;
+    u32 layer = 1;
+};
+
+struct RayHit {
+    bool hit = false;
+    u32 body_id = 0;
+    f32 fraction = 1.0f;
+    Vec3 point{0.0f, 0.0f, 0.0f};
+    Vec3 normal{0.0f, 1.0f, 0.0f};
+};
+
 struct CharacterBody {
     u32 id = 0;
     Vec3 position{0.0f, 0.0f, 0.0f};
@@ -62,14 +98,27 @@ struct PhysicsSnapshot {
 
 class PhysicsWorld {
 public:
-    PhysicsWorld() = default;
+    PhysicsWorld();
+    ~PhysicsWorld();
+
+    PhysicsWorld(const PhysicsWorld&) = delete;
+    PhysicsWorld& operator=(const PhysicsWorld&) = delete;
+    PhysicsWorld(PhysicsWorld&&) noexcept;
+    PhysicsWorld& operator=(PhysicsWorld&&) noexcept;
+
+    [[nodiscard]] static cstr backend_name() noexcept;
 
     void set_heightfield(Heightfield hf);
     [[nodiscard]] u32 add_static_box(const Aabb& bounds, u32 layer = 1);
-    [[nodiscard]] u32 create_character(const CharacterBody& initial);
+    [[nodiscard]] u32 create_rigid_body(const RigidBodyDesc& desc);
+    [[nodiscard]] Opt<Vec3> body_position(u32 body_id) const noexcept;
 
+    [[nodiscard]] u32 create_character(const CharacterBody& initial);
     [[nodiscard]] CharacterBody* character(u32 id) noexcept;
     [[nodiscard]] const CharacterBody* character(u32 id) const noexcept;
+
+    [[nodiscard]] RayHit raycast(Vec3 origin, Vec3 direction, f32 max_distance) const;
+    [[nodiscard]] std::vector<u32> overlap_aabb(const Aabb& query) const;
 
     void step(f32 dt, Span<const std::pair<u32, CharacterInput>> inputs = {});
 
@@ -80,8 +129,11 @@ public:
     [[nodiscard]] u64 state_hash() const noexcept;
 
 private:
+    struct Impl;
+
     void resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) const noexcept;
 
+    std::unique_ptr<Impl> impl_;
     Heightfield heightfield_{};
     std::vector<StaticCollider> static_boxes_;
     std::vector<CharacterBody> characters_;
@@ -90,4 +142,8 @@ private:
     u64 tick_index_ = 0;
 };
 
+} // namespace engine::physics
+
+namespace engine::sim {
+using namespace engine::physics;
 } // namespace engine::sim

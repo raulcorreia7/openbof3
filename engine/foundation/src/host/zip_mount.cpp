@@ -2,27 +2,60 @@
 #include <foundation/host/zip_mount.hpp>
 #include <foundation/io/name_table.hpp>
 
+#include <atomic>
 #include <cerrno>
+#include <cstring>
+#include <fstream>
 #include <mutex>
+#include <physfs.h>
 #include <string>
 #include <utility>
 #include <vector>
-#include <zip.h>
+#include <zlib.h>
 
 namespace foundation::host {
 namespace {
 using io::vfs_error;
 
+std::mutex g_physfs_zip_mutex;
+std::atomic<std::uint64_t> g_mount_counter{1};
+
+bool ensure_physfs_init() {
+    std::scoped_lock lock(g_physfs_zip_mutex);
+    if (PHYSFS_isInit() == 0) {
+        if (PHYSFS_init(nullptr) == 0) return false;
+        PHYSFS_permitSymbolicLinks(0);
+    }
+    return true;
+}
+
 struct entry {
-    zip_uint64_t index;
-    std::uint64_t size;
+    std::string raw_name;
+    std::uint64_t size = 0;
+    std::uint32_t crc32 = 0;
 };
+
+[[nodiscard]] std::uint16_t rd16(const std::uint8_t* p) noexcept {
+    return static_cast<std::uint16_t>(p[0] | (static_cast<std::uint16_t>(p[1]) << 8u));
+}
+
+[[nodiscard]] std::uint32_t rd32(const std::uint8_t* p) noexcept {
+    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8u) |
+           (static_cast<std::uint32_t>(p[2]) << 16u) | (static_cast<std::uint32_t>(p[3]) << 24u);
+}
 
 class zip_mount final : public io::mount {
 public:
-    zip_mount(zip_t* archive, io::name_table names, std::vector<entry> entries)
-        : archive_(archive), names_(std::move(names)), entries_(std::move(entries)) {}
-    ~zip_mount() override { zip_discard(archive_); }
+    zip_mount(std::string archive_path, std::string mount_point, io::name_table names, std::vector<entry> entries)
+        : archive_path_(std::move(archive_path)),
+          mount_point_(std::move(mount_point)),
+          names_(std::move(names)),
+          entries_(std::move(entries)) {}
+
+    ~zip_mount() override {
+        std::scoped_lock lock(g_physfs_zip_mutex);
+        (void)PHYSFS_unmount(archive_path_.c_str());
+    }
 
     std::expected<io::entry_info, vfs_error> stat(std::string_view path) const override {
         if (const auto index = names_.find(path)) return io::entry_info{entries_[*index].size, false};
@@ -35,15 +68,28 @@ public:
         if (!index) return std::unexpected(vfs_error::not_found);
         const auto& found = entries_[*index];
 
-        const std::scoped_lock lock(mutex_); // a libzip archive handle is not thread safe
-        const std::unique_ptr<zip_file_t, int (*)(zip_file_t*)> file(zip_fopen_index(archive_, found.index, 0), zip_fclose);
-        if (!file) return std::unexpected(vfs_error::corrupt);
+        const std::string vpath = mount_point_ + "/" + found.raw_name;
+        const std::scoped_lock lock(g_physfs_zip_mutex);
+        PHYSFS_File* file = PHYSFS_openRead(vpath.c_str());
+        if (file == nullptr) return std::unexpected(vfs_error::corrupt);
+
         std::vector<std::byte> bytes(static_cast<std::size_t>(found.size));
-        // Reading one byte past the promised size proves the length; libzip checks the CRC at the end.
+        if (found.size > 0) {
+            const PHYSFS_sint64 got = PHYSFS_readBytes(file, bytes.data(), static_cast<PHYSFS_uint64>(found.size));
+            if (got != static_cast<PHYSFS_sint64>(found.size)) {
+                PHYSFS_close(file);
+                return std::unexpected(vfs_error::corrupt);
+            }
+        }
         std::byte extra{};
-        if (zip_fread(file.get(), bytes.data(), bytes.size()) != static_cast<zip_int64_t>(bytes.size()) ||
-            zip_fread(file.get(), &extra, 1) != 0)
-            return std::unexpected(vfs_error::corrupt);
+        const PHYSFS_sint64 extra_got = PHYSFS_readBytes(file, &extra, 1);
+        PHYSFS_close(file);
+        if (extra_got != 0) return std::unexpected(vfs_error::corrupt);
+
+        const std::uint32_t actual_crc = static_cast<std::uint32_t>(
+            ::crc32(0u, reinterpret_cast<const Bytef*>(bytes.data()), static_cast<uInt>(bytes.size())));
+        if (actual_crc != found.crc32) return std::unexpected(vfs_error::corrupt);
+
         return std::make_unique<io::memory_source>(std::move(bytes));
     }
 
@@ -52,85 +98,133 @@ public:
     }
 
 private:
-    zip_t* archive_;
+    std::string archive_path_;
+    std::string mount_point_;
     io::name_table names_;
     std::vector<entry> entries_;
-    mutable std::mutex mutex_;
 };
 
-// libzip's file source takes UTF-8 on Windows and opens close-on-exec on POSIX.
-std::expected<zip_t*, vfs_error> open_archive(const std::filesystem::path& archive) {
-    const auto name = archive.u8string();
-    zip_error_t error;
-    zip_error_init(&error);
-    const std::unique_ptr<zip_error_t, void (*)(zip_error_t*)> cleanup(&error, zip_error_fini);
-    zip_source_t* source = zip_source_file_create(reinterpret_cast<const char*>(name.c_str()), 0, -1, &error);
-    zip_t* opened = source ? zip_open_from_source(source, ZIP_RDONLY | ZIP_CHECKCONS, &error) : nullptr;
-    if (opened) return opened;
-    if (source) zip_source_free(source);
-    switch (zip_error_code_zip(&error)) {
-    case ZIP_ER_NOENT: return std::unexpected(vfs_error::not_found);
-    case ZIP_ER_OPEN: {
-        const int system = zip_error_code_system(&error);
-        return std::unexpected(system == EACCES || system == EPERM ? vfs_error::denied : vfs_error::io);
+std::expected<std::vector<std::uint8_t>, vfs_error> read_archive_bytes(const std::filesystem::path& archive) {
+    errno = 0;
+    std::ifstream in(archive, std::ios::binary | std::ios::ate);
+    if (!in) {
+        const int err = errno;
+        if (err == ENOENT) return std::unexpected(vfs_error::not_found);
+        if (err == EACCES || err == EPERM) return std::unexpected(vfs_error::denied);
+        return std::unexpected(vfs_error::io);
     }
-    case ZIP_ER_READ: case ZIP_ER_SEEK: case ZIP_ER_MEMORY: return std::unexpected(vfs_error::io);
-    default: return std::unexpected(vfs_error::corrupt);
+    const auto sz = in.tellg();
+    if (sz < 0) return std::unexpected(vfs_error::io);
+    std::vector<std::uint8_t> buf(static_cast<std::size_t>(sz));
+    in.seekg(0, std::ios::beg);
+    if (!buf.empty() && !in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()))) {
+        return std::unexpected(vfs_error::io);
     }
+    return buf;
 }
 
-// Reads the central directory into names and sizes, enforcing the limits before anything is exposed.
-std::expected<void, vfs_error> index_entries(zip_t* archive, const zip_limits& limits, std::vector<std::string>& names,
-                                             std::vector<entry>& entries) {
-    const auto count = zip_get_num_entries(archive, 0);
-    if (count < 0) return std::unexpected(vfs_error::corrupt);
-    if (static_cast<std::uint64_t>(count) > limits.max_entries) return std::unexpected(vfs_error::too_large);
+std::expected<void, vfs_error> parse_central_directory(const std::vector<std::uint8_t>& buf, const zip_limits& limits,
+                                                       std::vector<std::string>& names, std::vector<entry>& entries) {
+    if (buf.size() < 22u) return std::unexpected(vfs_error::corrupt);
 
-    std::uint64_t total = 0;
-    for (zip_uint64_t i = 0; i < static_cast<zip_uint64_t>(count); ++i) {
-        zip_stat_t status;
-        zip_stat_init(&status);
-        constexpr auto required = ZIP_STAT_NAME | ZIP_STAT_SIZE | ZIP_STAT_COMP_SIZE | ZIP_STAT_COMP_METHOD |
-                                  ZIP_STAT_ENCRYPTION_METHOD;
-        if (zip_stat_index(archive, i, 0, &status) != 0 || (status.valid & required) != required)
+    const std::size_t min_eocd = buf.size() > 65557u ? buf.size() - 65557u : 0u;
+    std::size_t eocd = std::string::npos;
+    for (std::size_t i = buf.size() - 22u;; --i) {
+        if (rd32(buf.data() + i) == 0x06054B50u) {
+            const std::uint16_t comment_len = rd16(buf.data() + i + 20u);
+            if (i + 22u + comment_len == buf.size()) {
+                eocd = i;
+                break;
+            }
+        }
+        if (i == min_eocd) break;
+    }
+    if (eocd == std::string::npos) return std::unexpected(vfs_error::corrupt);
+
+    const std::uint16_t total_entries = rd16(buf.data() + eocd + 10u);
+    const std::uint32_t cd_size = rd32(buf.data() + eocd + 12u);
+    const std::uint32_t cd_offset = rd32(buf.data() + eocd + 16u);
+    if (static_cast<std::uint64_t>(cd_offset) + static_cast<std::uint64_t>(cd_size) > eocd) {
+        return std::unexpected(vfs_error::corrupt);
+    }
+    if (total_entries > limits.max_entries) return std::unexpected(vfs_error::too_large);
+
+    std::size_t pos = cd_offset;
+    const std::size_t cd_end = static_cast<std::size_t>(cd_offset) + static_cast<std::size_t>(cd_size);
+    std::uint64_t total_uncompressed = 0;
+
+    for (std::uint16_t i = 0; i < total_entries; ++i) {
+        if (pos + 46u > cd_end || rd32(buf.data() + pos) != 0x02014B50u) {
             return std::unexpected(vfs_error::corrupt);
-        const std::string_view name = status.name;
-        if (name.ends_with('/')) continue; // directories are implied by file names
+        }
+        const std::uint16_t flags = rd16(buf.data() + pos + 8u);
+        const std::uint16_t method = rd16(buf.data() + pos + 10u);
+        const std::uint32_t crc = rd32(buf.data() + pos + 16u);
+        const std::uint32_t comp_size = rd32(buf.data() + pos + 20u);
+        const std::uint32_t uncomp_size = rd32(buf.data() + pos + 24u);
+        const std::uint16_t name_len = rd16(buf.data() + pos + 28u);
+        const std::uint16_t extra_len = rd16(buf.data() + pos + 30u);
+        const std::uint16_t comment_len = rd16(buf.data() + pos + 32u);
+        const std::uint32_t local_off = rd32(buf.data() + pos + 42u);
 
-        if (status.encryption_method != ZIP_EM_NONE) return std::unexpected(vfs_error::denied);
-        if (!zip_compression_method_supported(status.comp_method, 0)) return std::unexpected(vfs_error::corrupt);
-        // A tiny compressed size that inflates hugely is a zip bomb, whatever the absolute size.
-        // size / comp_size > max_ratio, exactly and without overflow: (size - 1) / comp_size >= max_ratio.
+        const std::size_t next_pos = pos + 46u + name_len + extra_len + comment_len;
+        if (next_pos > cd_end) return std::unexpected(vfs_error::corrupt);
+        if (static_cast<std::uint64_t>(local_off) + 30u > cd_offset || rd32(buf.data() + local_off) != 0x04034B50u) {
+            return std::unexpected(vfs_error::corrupt);
+        }
+
+        const std::string_view name(reinterpret_cast<const char*>(buf.data() + pos + 46u), name_len);
+        pos = next_pos;
+        if (name.ends_with('/')) continue;
+
+        if ((flags & 1u) != 0u) return std::unexpected(vfs_error::denied);
+        if (method != 0u && method != 8u) return std::unexpected(vfs_error::corrupt);
+
         const bool too_dense =
-            status.size > 0 && (status.comp_size == 0 || (status.size - 1) / status.comp_size >= limits.max_ratio);
-        const auto next_total = base::checked_add<std::uint64_t>(total, status.size);
-        if (status.size > limits.max_file_size || too_dense || !next_total || *next_total > limits.max_total_size)
+            uncomp_size > 0 && (comp_size == 0 || (uncomp_size - 1u) / comp_size >= limits.max_ratio);
+        const auto next_total = base::checked_add<std::uint64_t>(total_uncompressed, uncomp_size);
+        if (uncomp_size > limits.max_file_size || too_dense || !next_total || *next_total > limits.max_total_size) {
             return std::unexpected(vfs_error::too_large);
-        total = *next_total;
+        }
+        total_uncompressed = *next_total;
 
         names.emplace_back(name);
-        entries.push_back({i, status.size});
+        entries.push_back(entry{std::string(name), uncomp_size, crc});
     }
     return {};
 }
 
-}
+} // namespace
 
-std::expected<std::shared_ptr<const io::mount>, vfs_error> make_zip_mount(const std::filesystem::path& archive, zip_limits limits) {
-    auto opened_archive = open_archive(archive);
-    if (!opened_archive) return std::unexpected(opened_archive.error());
-    zip_t* opened = *opened_archive;
-    std::unique_ptr<zip_t, void (*)(zip_t*)> guard(opened, zip_discard);
+std::expected<std::shared_ptr<const io::mount>, vfs_error> make_zip_mount(const std::filesystem::path& archive,
+                                                                          zip_limits limits) {
+    auto bytes = read_archive_bytes(archive);
+    if (!bytes) return std::unexpected(bytes.error());
 
     std::vector<std::string> names;
     std::vector<entry> entries;
-    if (auto indexed = index_entries(opened, limits, names, entries); !indexed) return std::unexpected(indexed.error());
+    if (auto parsed = parse_central_directory(*bytes, limits, names, entries); !parsed) {
+        return std::unexpected(parsed.error());
+    }
+
     const std::vector<std::string_view> raw(names.begin(), names.end());
     auto table = io::name_table::build(raw);
     if (!table) return std::unexpected(table.error());
-    auto mount = std::make_shared<const zip_mount>(opened, std::move(*table), std::move(entries));
-    (void)guard.release(); // the mount owns the archive now
-    return mount;
+
+    if (!ensure_physfs_init()) return std::unexpected(vfs_error::io);
+    const auto u8path = archive.u8string();
+    std::string archive_str(reinterpret_cast<const char*>(u8path.data()), u8path.size());
+    std::string mount_point = "__zip_mount_" + std::to_string(g_mount_counter.fetch_add(1, std::memory_order_relaxed));
+
+    {
+        std::scoped_lock lock(g_physfs_zip_mutex);
+        if (PHYSFS_mount(archive_str.c_str(), mount_point.c_str(), 1) == 0) {
+            return std::unexpected(vfs_error::corrupt);
+        }
+    }
+
+    return std::make_shared<const zip_mount>(std::move(archive_str), std::move(mount_point), std::move(*table),
+                                             std::move(entries));
 }
 
-}
+} // namespace foundation::host

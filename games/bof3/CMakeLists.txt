@@ -77,7 +77,7 @@ if(BUILD_TESTING)
 			openbof3::sdk_pack
 			openbof3::sdk_client
 			foundation::host
-			zip
+			ZLIB::ZLIB
 			openbof3::test_main
 			openbof3::warnings
 	)

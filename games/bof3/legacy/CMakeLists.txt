@@ -43,12 +43,8 @@ target_link_libraries(bof3_legacy
 		openbof3::warnings
 )
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(OPENBOF3_MOVIE QUIET IMPORTED_TARGET libavcodec libswscale>=9 libavutil)
-if(OPENBOF3_MOVIE_FOUND)
-	target_link_libraries(bof3_legacy PRIVATE PkgConfig::OPENBOF3_MOVIE)
-	target_compile_definitions(bof3_legacy PRIVATE OPENBOF3_HAS_MOVIE=1)
-endif()
+# Built-in 100% permissive PS1 STR/MDEC decoder is always available (zero external codec deps).
+set(OPENBOF3_MOVIE_FOUND TRUE PARENT_SCOPE)
 
 if(BUILD_TESTING)
 	add_executable(games_bof3_legacy_tests)

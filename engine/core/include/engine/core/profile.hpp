@@ -1,6 +1,7 @@
 #pragma once
 
-// Optional compile-time profiler instrumentation seam (zero-cost no-ops when ENGINE_ENABLE_TRACY is OFF).
+// Optional compile-time Tracy profiler instrumentation seam.
+// Zero-cost no-ops when ENGINE_ENABLE_TRACY is OFF.
 
 #if defined(ENGINE_ENABLE_TRACY) && ENGINE_ENABLE_TRACY
 #include <tracy/Tracy.hpp>

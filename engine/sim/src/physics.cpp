@@ -1,11 +1,27 @@
+#include <engine/core/profile.hpp>
 #include <engine/sim/physics.hpp>
 #include <foundation/base/hash.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
+#include <unordered_map>
 
-namespace engine::sim {
+#if defined(ENGINE_HAS_BOX3D)
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#endif
+#include <box3d/box3d.h>
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#endif
+
+namespace engine::physics {
 
 namespace {
 
@@ -25,7 +41,100 @@ void fnv_mix_bytes(u64& h, const void* ptr, usize len) noexcept {
     return (dx * dx + dz * dz) < (ch.radius * ch.radius);
 }
 
+#if !defined(ENGINE_HAS_BOX3D)
+struct FallbackBody {
+    RigidBodyDesc desc;
+    Vec3 position;
+    Vec3 velocity{0.0f, 0.0f, 0.0f};
+};
+
+[[nodiscard]] bool aabb_overlaps(const Aabb& a, const Aabb& b) noexcept {
+    return a.min.x <= b.max.x && a.max.x >= b.min.x && a.min.y <= b.max.y && a.max.y >= b.min.y && a.min.z <= b.max.z &&
+           a.max.z >= b.min.z;
+}
+
+[[nodiscard]] bool ray_hits_aabb(Vec3 origin, Vec3 dir, f32 max_dist, const Aabb& box, f32& out_t,
+                                 Vec3& out_normal) noexcept {
+    f32 tmin = 0.0f;
+    f32 tmax = max_dist;
+    Vec3 hit_n{0.0f, 1.0f, 0.0f};
+
+    const f32 o[3] = {origin.x, origin.y, origin.z};
+    const f32 d[3] = {dir.x, dir.y, dir.z};
+    const f32 bmin[3] = {box.min.x, box.min.y, box.min.z};
+    const f32 bmax[3] = {box.max.x, box.max.y, box.max.z};
+
+    for (int axis = 0; axis < 3; ++axis) {
+        if (std::abs(d[axis]) < 1e-8f) {
+            if (o[axis] < bmin[axis] || o[axis] > bmax[axis]) return false;
+            continue;
+        }
+        f32 inv = 1.0f / d[axis];
+        f32 t1 = (bmin[axis] - o[axis]) * inv;
+        f32 t2 = (bmax[axis] - o[axis]) * inv;
+        f32 sign = -1.0f;
+        if (t1 > t2) {
+            std::swap(t1, t2);
+            sign = 1.0f;
+        }
+        if (t1 > tmin) {
+            tmin = t1;
+            hit_n = Vec3{axis == 0 ? sign : 0.0f, axis == 1 ? sign : 0.0f, axis == 2 ? sign : 0.0f};
+        }
+        tmax = std::min(tmax, t2);
+        if (tmin > tmax) return false;
+    }
+    out_t = tmin;
+    out_normal = hit_n;
+    return true;
+}
+#endif
+
 } // namespace
+
+struct PhysicsWorld::Impl {
+#if defined(ENGINE_HAS_BOX3D)
+    b3WorldId world = b3_nullWorldId;
+    std::unordered_map<u32, b3BodyId> bodies;
+    b3BodyId heightfield_body = b3_nullBodyId;
+    b3HeightFieldData* heightfield_data = nullptr;
+
+    Impl() {
+        b3WorldDef def = b3DefaultWorldDef();
+        def.gravity = {0.0f, -20.0f, 0.0f};
+        def.workerCount = 1;
+        world = b3CreateWorld(&def);
+    }
+
+    ~Impl() {
+        if (b3World_IsValid(world)) {
+            b3DestroyWorld(world);
+        }
+        if (heightfield_data != nullptr) {
+            b3DestroyHeightField(heightfield_data);
+            heightfield_data = nullptr;
+        }
+    }
+
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+#else
+    std::unordered_map<u32, FallbackBody> bodies;
+#endif
+};
+
+PhysicsWorld::PhysicsWorld() : impl_(std::make_unique<Impl>()) {}
+PhysicsWorld::~PhysicsWorld() = default;
+PhysicsWorld::PhysicsWorld(PhysicsWorld&&) noexcept = default;
+PhysicsWorld& PhysicsWorld::operator=(PhysicsWorld&&) noexcept = default;
+
+cstr PhysicsWorld::backend_name() noexcept {
+#if defined(ENGINE_HAS_BOX3D)
+    return "box3d";
+#else
+    return "fallback";
+#endif
+}
 
 f32 Heightfield::sample_height(f32 x, f32 z) const noexcept {
     if (!valid()) return 0.0f;
@@ -65,12 +174,186 @@ Vec3 Heightfield::sample_normal(f32 x, f32 z) const noexcept {
 
 void PhysicsWorld::set_heightfield(Heightfield hf) {
     heightfield_ = std::move(hf);
+#if defined(ENGINE_HAS_BOX3D)
+    if (!impl_ || !b3World_IsValid(impl_->world)) return;
+    if (b3Body_IsValid(impl_->heightfield_body)) {
+        b3DestroyBody(impl_->heightfield_body);
+        impl_->heightfield_body = b3_nullBodyId;
+    }
+    if (impl_->heightfield_data != nullptr) {
+        b3DestroyHeightField(impl_->heightfield_data);
+        impl_->heightfield_data = nullptr;
+    }
+    if (!heightfield_.valid()) return;
+
+    auto [min_it, max_it] = std::minmax_element(heightfield_.heights.begin(), heightfield_.heights.end());
+    f32 min_h = *min_it;
+    f32 max_h = *max_it;
+    if (max_h <= min_h) max_h = min_h + 1.0f;
+
+    std::vector<f32> hcopy = heightfield_.heights;
+    b3HeightFieldDef hf_def{};
+    hf_def.heights = hcopy.data();
+    hf_def.materialIndices = nullptr;
+    hf_def.scale = {heightfield_.cell_size, 1.0f, heightfield_.cell_size};
+    hf_def.countX = static_cast<int>(heightfield_.width);
+    hf_def.countZ = static_cast<int>(heightfield_.depth);
+    hf_def.globalMinimumHeight = min_h;
+    hf_def.globalMaximumHeight = max_h;
+    hf_def.clockwiseWinding = false;
+
+    impl_->heightfield_data = b3CreateHeightField(&hf_def);
+    if (impl_->heightfield_data != nullptr) {
+        b3BodyDef bdef = b3DefaultBodyDef();
+        bdef.type = b3_staticBody;
+        bdef.position = {heightfield_.origin.x, heightfield_.origin.y, heightfield_.origin.z};
+        impl_->heightfield_body = b3CreateBody(impl_->world, &bdef);
+        b3ShapeDef sdef = b3DefaultShapeDef();
+        (void)b3CreateHeightFieldShape(impl_->heightfield_body, &sdef, impl_->heightfield_data);
+    }
+#endif
 }
 
 u32 PhysicsWorld::add_static_box(const Aabb& bounds, u32 layer) {
     const u32 id = next_box_id_++;
     static_boxes_.push_back(StaticCollider{id, bounds, layer});
+
+#if defined(ENGINE_HAS_BOX3D)
+    if (impl_ && b3World_IsValid(impl_->world)) {
+        const Vec3 center = (bounds.min + bounds.max) * 0.5f;
+        const Vec3 half = (bounds.max - bounds.min) * 0.5f;
+        if (half.x > 1e-4f && half.y > 1e-4f && half.z > 1e-4f) {
+            b3BodyDef bdef = b3DefaultBodyDef();
+            bdef.type = b3_staticBody;
+            bdef.position = {center.x, center.y, center.z};
+            bdef.userData = reinterpret_cast<void*>(static_cast<std::uintptr_t>(id));
+            const b3BodyId bid = b3CreateBody(impl_->world, &bdef);
+            const b3BoxHull box = b3MakeBoxHull(half.x, half.y, half.z);
+            b3ShapeDef sdef = b3DefaultShapeDef();
+            (void)b3CreateHullShape(bid, &sdef, &box.base);
+            impl_->bodies[id] = bid;
+        }
+    }
+#endif
     return id;
+}
+
+u32 PhysicsWorld::create_rigid_body(const RigidBodyDesc& desc) {
+    const u32 id = next_box_id_++;
+#if defined(ENGINE_HAS_BOX3D)
+    if (impl_ && b3World_IsValid(impl_->world)) {
+        b3BodyDef bdef = b3DefaultBodyDef();
+        bdef.type = desc.kind == BodyKind::Static      ? b3_staticBody
+                    : desc.kind == BodyKind::Kinematic ? b3_kinematicBody
+                                                       : b3_dynamicBody;
+        bdef.position = {desc.position.x, desc.position.y, desc.position.z};
+        bdef.userData = reinterpret_cast<void*>(static_cast<std::uintptr_t>(id));
+        const b3BodyId bid = b3CreateBody(impl_->world, &bdef);
+
+        b3ShapeDef sdef = b3DefaultShapeDef();
+        sdef.density = desc.density;
+        if (desc.shape == ShapeKind::Sphere) {
+            const b3Sphere sphere{{0.0f, 0.0f, 0.0f}, std::max(desc.radius, 0.01f)};
+            (void)b3CreateSphereShape(bid, &sdef, &sphere);
+        } else if (desc.shape == ShapeKind::Capsule) {
+            const f32 hh = std::max(desc.half_height, 0.01f);
+            const b3Capsule cap{{0.0f, -hh, 0.0f}, {0.0f, hh, 0.0f}, std::max(desc.radius, 0.01f)};
+            (void)b3CreateCapsuleShape(bid, &sdef, &cap);
+        } else {
+            const b3BoxHull box =
+                b3MakeBoxHull(std::max(desc.half_extents.x, 0.01f), std::max(desc.half_extents.y, 0.01f),
+                              std::max(desc.half_extents.z, 0.01f));
+            (void)b3CreateHullShape(bid, &sdef, &box.base);
+        }
+        impl_->bodies[id] = bid;
+    }
+#else
+    if (impl_) {
+        impl_->bodies[id] = FallbackBody{desc, desc.position, Vec3{0.0f, 0.0f, 0.0f}};
+    }
+#endif
+    return id;
+}
+
+Opt<Vec3> PhysicsWorld::body_position(u32 body_id) const noexcept {
+    if (!impl_) return std::nullopt;
+#if defined(ENGINE_HAS_BOX3D)
+    const auto it = impl_->bodies.find(body_id);
+    if (it == impl_->bodies.end() || !b3Body_IsValid(it->second)) return std::nullopt;
+    const b3Pos p = b3Body_GetPosition(it->second);
+    return Vec3{static_cast<f32>(p.x), static_cast<f32>(p.y), static_cast<f32>(p.z)};
+#else
+    const auto it = impl_->bodies.find(body_id);
+    if (it == impl_->bodies.end()) return std::nullopt;
+    return it->second.position;
+#endif
+}
+
+RayHit PhysicsWorld::raycast(Vec3 origin, Vec3 direction, f32 max_distance) const {
+    RayHit out{};
+    if (max_distance <= 0.0f) return out;
+    const f32 len = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
+    if (len < 1e-6f) return out;
+    const Vec3 unit = direction / len;
+
+#if defined(ENGINE_HAS_BOX3D)
+    if (impl_ && b3World_IsValid(impl_->world)) {
+        const b3Pos o{origin.x, origin.y, origin.z};
+        const b3Vec3 tr{unit.x * max_distance, unit.y * max_distance, unit.z * max_distance};
+        const b3QueryFilter filter = b3DefaultQueryFilter();
+        const b3RayResult res = b3World_CastRayClosest(impl_->world, o, tr, filter);
+        if (res.hit) {
+            out.hit = true;
+            out.fraction = res.fraction;
+            out.point =
+                Vec3{static_cast<f32>(res.point.x), static_cast<f32>(res.point.y), static_cast<f32>(res.point.z)};
+            out.normal = Vec3{res.normal.x, res.normal.y, res.normal.z};
+            const b3BodyId bid = b3Shape_GetBody(res.shapeId);
+            out.body_id = static_cast<u32>(reinterpret_cast<std::uintptr_t>(b3Body_GetUserData(bid)));
+        }
+    }
+#else
+    f32 best_t = max_distance + 1.0f;
+    for (const StaticCollider& col : static_boxes_) {
+        f32 t = 0.0f;
+        Vec3 n{};
+        if (ray_hits_aabb(origin, unit, max_distance, col.bounds, t, n) && t < best_t) {
+            best_t = t;
+            out.hit = true;
+            out.body_id = col.id;
+            out.fraction = t / max_distance;
+            out.point = origin + unit * t;
+            out.normal = n;
+        }
+    }
+#endif
+    return out;
+}
+
+std::vector<u32> PhysicsWorld::overlap_aabb(const Aabb& query) const {
+    std::vector<u32> hits;
+#if defined(ENGINE_HAS_BOX3D)
+    if (impl_ && b3World_IsValid(impl_->world)) {
+        const b3AABB aabb{{query.min.x, query.min.y, query.min.z}, {query.max.x, query.max.y, query.max.z}};
+        const b3QueryFilter filter = b3DefaultQueryFilter();
+        auto cb = [](b3ShapeId shape_id, void* ctx) -> bool {
+            auto* out_vec = static_cast<std::vector<u32>*>(ctx);
+            const b3BodyId bid = b3Shape_GetBody(shape_id);
+            const u32 id = static_cast<u32>(reinterpret_cast<std::uintptr_t>(b3Body_GetUserData(bid)));
+            if (id != 0u && std::ranges::find(*out_vec, id) == out_vec->end()) {
+                out_vec->push_back(id);
+            }
+            return true;
+        };
+        (void)b3World_OverlapAABB(impl_->world, aabb, filter, cb, &hits);
+    }
+#else
+    for (const StaticCollider& col : static_boxes_) {
+        if (aabb_overlaps(query, col.bounds)) hits.push_back(col.id);
+    }
+#endif
+    std::ranges::sort(hits);
+    return hits;
 }
 
 u32 PhysicsWorld::create_character(const CharacterBody& initial) {
@@ -100,7 +383,6 @@ void PhysicsWorld::resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) c
     for (const StaticCollider& col : static_boxes_) {
         if (!capsule_overlaps_aabb(ch, target, col.bounds)) continue;
 
-        // Check if obstacle is a climbable step within step_height
         const f32 feet_y = target.y - ch.half_height;
         const f32 step_rise = col.bounds.max.y - feet_y;
         if (step_rise > 0.0f && step_rise <= ch.step_height) {
@@ -113,7 +395,6 @@ void PhysicsWorld::resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) c
             }
         }
 
-        // Otherwise wall-slide along closest horizontal face
         const f32 cx = std::clamp(target.x, col.bounds.min.x, col.bounds.max.x);
         const f32 cz = std::clamp(target.z, col.bounds.min.z, col.bounds.max.z);
         f32 dx = target.x - cx;
@@ -132,7 +413,6 @@ void PhysicsWorld::resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) c
                 ch.velocity.z -= vn * nz;
             }
         } else {
-            // Center inside AABB XZ footprint: push out along minimum penetration axis
             const f32 pen_left = std::abs(target.x - col.bounds.min.x);
             const f32 pen_right = std::abs(col.bounds.max.x - target.x);
             const f32 pen_back = std::abs(target.z - col.bounds.min.z);
@@ -158,7 +438,23 @@ void PhysicsWorld::resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) c
 }
 
 void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> inputs) {
+    ENGINE_PROFILE_ZONE_NAMED("physics_step");
     if (dt <= 0.0f) return;
+
+#if defined(ENGINE_HAS_BOX3D)
+    if (impl_ && b3World_IsValid(impl_->world)) {
+        b3World_Step(impl_->world, dt, 4);
+    }
+#else
+    if (impl_) {
+        for (auto& [id, body] : impl_->bodies) {
+            if (body.desc.kind == BodyKind::Dynamic) {
+                body.velocity.y += -20.0f * dt;
+                body.position += body.velocity * dt;
+            }
+        }
+    }
+#endif
 
     for (CharacterBody& ch : characters_) {
         CharacterInput in{};
@@ -179,14 +475,11 @@ void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
             ch.velocity.y += ch.gravity * dt;
         }
 
-        // Horizontal swept move with step-up & wall-slide
         resolve_character_boxes(ch, Vec3{ch.velocity.x * dt, 0.0f, ch.velocity.z * dt});
 
-        // Vertical integration
         ch.position.y += ch.velocity.y * dt;
         ch.grounded = false;
 
-        // Check standing on top of any static box
         for (const StaticCollider& col : static_boxes_) {
             const f32 cx = std::clamp(ch.position.x, col.bounds.min.x, col.bounds.max.x);
             const f32 cz = std::clamp(ch.position.z, col.bounds.min.z, col.bounds.max.z);
@@ -203,7 +496,6 @@ void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
             }
         }
 
-        // Heightfield ground & slope slide
         if (heightfield_.valid()) {
             const f32 ground_y = heightfield_.sample_height(ch.position.x, ch.position.z);
             const f32 min_center_y = ground_y + ch.half_height;
@@ -214,7 +506,6 @@ void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
                     ch.velocity.y = std::max(ch.velocity.y, 0.0f);
                     ch.grounded = true;
                 } else {
-                    // Steep slope: slide downhill deterministically
                     ch.position.x += normal.x * (std::abs(ch.gravity) * dt * dt * 2.0f);
                     ch.position.z += normal.z * (std::abs(ch.gravity) * dt * dt * 2.0f);
                     ch.velocity.y = 0.0f;
@@ -249,4 +540,4 @@ u64 PhysicsWorld::state_hash() const noexcept {
     return h;
 }
 
-} // namespace engine::sim
+} // namespace engine::physics

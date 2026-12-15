@@ -3,10 +3,11 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <physfs.h>
 #include <utility>
 #include <zstd.h>
 
-namespace engine::core {
+namespace engine::vfs {
 
 Expected<std::vector<byte>, ZstdError> zstd_compress(ByteSpan input, i32 level) {
     const usize bound = ZSTD_compressBound(input.size());
@@ -238,4 +239,290 @@ void AsyncVfs::wait_all() {
     flight_cv_.wait(lock, [this] { return in_flight_ == 0; });
 }
 
-} // namespace engine::core
+namespace {
+
+std::mutex g_physfs_mutex;
+u32 g_physfs_refs = 0;
+
+bool physfs_acquire(cstr argv0) {
+    std::scoped_lock lock(g_physfs_mutex);
+    if (PHYSFS_isInit() == 0) {
+        if (PHYSFS_init(argv0) == 0) {
+            return false;
+        }
+        PHYSFS_permitSymbolicLinks(0);
+    }
+    ++g_physfs_refs;
+    return true;
+}
+
+void physfs_release() noexcept {
+    std::scoped_lock lock(g_physfs_mutex);
+    if (g_physfs_refs > 0u) {
+        --g_physfs_refs;
+    }
+    // Keep PhysFS initialized if other subsystems (e.g. foundation::host zip_mount) are still using it.
+}
+
+[[nodiscard]] bool validate_segments(StrView path, bool allow_empty) noexcept {
+    if (path.empty()) return allow_empty;
+    if (path.front() == '/' || path.back() == '/') return false;
+    usize pos = 0;
+    while (pos < path.size()) {
+        const usize slash = path.find('/', pos);
+        const StrView seg = slash == StrView::npos ? path.substr(pos) : path.substr(pos, slash - pos);
+        if (seg.empty() || seg == "." || seg == "..") return false;
+        for (const char ch : seg) {
+            const auto u = static_cast<unsigned char>(ch);
+            if (u < 0x20u || ch == '\\' || ch == ':') return false;
+        }
+        if (slash == StrView::npos) break;
+        pos = slash + 1u;
+    }
+    return true;
+}
+
+class PhysfsMountAdapter final : public foundation::io::mount {
+public:
+    [[nodiscard]] std::expected<foundation::io::entry_info, foundation::io::vfs_error>
+    stat(std::string_view path) const override {
+        if (!UnionVfs::is_safe_dir_path(path)) {
+            return std::unexpected(foundation::io::vfs_error::invalid_path);
+        }
+        const Str p(path);
+        PHYSFS_Stat st{};
+        if (PHYSFS_stat(p.c_str(), &st) == 0) {
+            return std::unexpected(foundation::io::vfs_error::not_found);
+        }
+        const bool is_dir = st.filetype == PHYSFS_FILETYPE_DIRECTORY;
+        const u64 sz = st.filesize > 0 ? static_cast<u64>(st.filesize) : 0u;
+        return foundation::io::entry_info{sz, is_dir};
+    }
+
+    [[nodiscard]] std::expected<std::unique_ptr<foundation::io::byte_source>, foundation::io::vfs_error>
+    open(std::string_view path) const override {
+        if (!UnionVfs::is_safe_path(path)) {
+            return std::unexpected(foundation::io::vfs_error::invalid_path);
+        }
+        const Str p(path);
+        PHYSFS_File* f = PHYSFS_openRead(p.c_str());
+        if (f == nullptr) {
+            return std::unexpected(foundation::io::vfs_error::not_found);
+        }
+        const PHYSFS_sint64 len = PHYSFS_fileLength(f);
+        if (len < 0) {
+            PHYSFS_close(f);
+            return std::unexpected(foundation::io::vfs_error::io);
+        }
+        std::vector<byte> data(static_cast<usize>(len));
+        if (len > 0) {
+            const PHYSFS_sint64 got = PHYSFS_readBytes(f, data.data(), static_cast<PHYSFS_uint64>(len));
+            if (got != len) {
+                PHYSFS_close(f);
+                return std::unexpected(foundation::io::vfs_error::io);
+            }
+        }
+        PHYSFS_close(f);
+        return std::make_unique<foundation::io::memory_source>(std::move(data));
+    }
+
+    [[nodiscard]] std::expected<std::vector<foundation::io::dir_entry>, foundation::io::vfs_error>
+    list(std::string_view directory) const override {
+        if (!UnionVfs::is_safe_dir_path(directory)) {
+            return std::unexpected(foundation::io::vfs_error::invalid_path);
+        }
+        const Str dir(directory);
+        char** entries = PHYSFS_enumerateFiles(dir.c_str());
+        if (entries == nullptr) {
+            return std::unexpected(foundation::io::vfs_error::not_found);
+        }
+        std::vector<foundation::io::dir_entry> out;
+        for (char** it = entries; *it != nullptr; ++it) {
+            const Str child = dir.empty() ? Str(*it) : (dir + "/" + *it);
+            PHYSFS_Stat st{};
+            const bool is_dir = PHYSFS_stat(child.c_str(), &st) != 0 && st.filetype == PHYSFS_FILETYPE_DIRECTORY;
+            out.push_back(foundation::io::dir_entry{Str(*it), is_dir});
+        }
+        PHYSFS_freeList(entries);
+        std::ranges::sort(out, [](const auto& a, const auto& b) { return a.name < b.name; });
+        return out;
+    }
+};
+
+} // namespace
+
+bool UnionVfs::is_safe_path(StrView virtual_path) noexcept {
+    return validate_segments(virtual_path, false);
+}
+
+bool UnionVfs::is_safe_dir_path(StrView virtual_dir) noexcept {
+    return validate_segments(virtual_dir, true);
+}
+
+UnionVfs::UnionVfs(cstr argv0) {
+    initialized_ = physfs_acquire(argv0);
+}
+
+UnionVfs::~UnionVfs() {
+    if (!initialized_) return;
+    {
+        std::scoped_lock lock(g_physfs_mutex);
+        for (auto it = mounted_paths_.rbegin(); it != mounted_paths_.rend(); ++it) {
+            (void)PHYSFS_unmount(it->c_str());
+        }
+        mounted_paths_.clear();
+        if (owns_write_dir_) {
+            (void)PHYSFS_setWriteDir(nullptr);
+            owns_write_dir_ = false;
+        }
+    }
+    physfs_release();
+    initialized_ = false;
+}
+
+Expected<void, VfsError> UnionVfs::mount(StrView host_path, StrView mount_point, bool prepend) {
+    if (!initialized_) return std::unexpected(VfsError::NotInitialized);
+    if (host_path.empty()) return std::unexpected(VfsError::InvalidPath);
+    if (!mount_point.empty() && !is_safe_dir_path(mount_point)) {
+        return std::unexpected(VfsError::InvalidPath);
+    }
+
+    const Str hp(host_path);
+    const Str mp(mount_point);
+    std::scoped_lock lock(g_physfs_mutex);
+    if (PHYSFS_mount(hp.c_str(), mp.empty() ? nullptr : mp.c_str(), prepend ? 0 : 1) == 0) {
+        return std::unexpected(VfsError::MountFailed);
+    }
+    mounted_paths_.push_back(hp);
+    return {};
+}
+
+bool UnionVfs::unmount(StrView host_path) {
+    if (!initialized_ || host_path.empty()) return false;
+    const Str hp(host_path);
+    std::scoped_lock lock(g_physfs_mutex);
+    if (PHYSFS_unmount(hp.c_str()) == 0) return false;
+    std::erase(mounted_paths_, hp);
+    return true;
+}
+
+Expected<void, VfsError> UnionVfs::set_write_dir(StrView host_dir) {
+    if (!initialized_) return std::unexpected(VfsError::NotInitialized);
+    if (host_dir.empty()) return std::unexpected(VfsError::InvalidPath);
+    const Str hd(host_dir);
+    std::scoped_lock lock(g_physfs_mutex);
+    if (PHYSFS_setWriteDir(hd.c_str()) == 0) {
+        return std::unexpected(VfsError::IoError);
+    }
+    owns_write_dir_ = true;
+    return {};
+}
+
+Expected<void, VfsError> UnionVfs::write_file(StrView virtual_path, ByteSpan data) {
+    if (!initialized_) return std::unexpected(VfsError::NotInitialized);
+    if (!is_safe_path(virtual_path)) return std::unexpected(VfsError::InvalidPath);
+    if (PHYSFS_getWriteDir() == nullptr) return std::unexpected(VfsError::NoWriteDir);
+
+    const Str vp(virtual_path);
+    PHYSFS_File* f = PHYSFS_openWrite(vp.c_str());
+    if (f == nullptr) {
+        return std::unexpected(VfsError::IoError);
+    }
+    if (!data.empty()) {
+        const PHYSFS_sint64 written = PHYSFS_writeBytes(f, data.data(), static_cast<PHYSFS_uint64>(data.size()));
+        if (written < 0 || static_cast<usize>(written) != data.size()) {
+            PHYSFS_close(f);
+            return std::unexpected(VfsError::IoError);
+        }
+    }
+    if (PHYSFS_close(f) == 0) {
+        return std::unexpected(VfsError::IoError);
+    }
+    return {};
+}
+
+Expected<void, VfsError> UnionVfs::mkdir(StrView virtual_path) {
+    if (!initialized_) return std::unexpected(VfsError::NotInitialized);
+    if (!is_safe_path(virtual_path)) return std::unexpected(VfsError::InvalidPath);
+    if (PHYSFS_getWriteDir() == nullptr) return std::unexpected(VfsError::NoWriteDir);
+    const Str vp(virtual_path);
+    if (PHYSFS_mkdir(vp.c_str()) == 0) {
+        return std::unexpected(VfsError::IoError);
+    }
+    return {};
+}
+
+Expected<void, VfsError> UnionVfs::remove_file(StrView virtual_path) {
+    if (!initialized_) return std::unexpected(VfsError::NotInitialized);
+    if (!is_safe_path(virtual_path)) return std::unexpected(VfsError::InvalidPath);
+    if (PHYSFS_getWriteDir() == nullptr) return std::unexpected(VfsError::NoWriteDir);
+    const Str vp(virtual_path);
+    if (PHYSFS_delete(vp.c_str()) == 0) {
+        return std::unexpected(VfsError::IoError);
+    }
+    return {};
+}
+
+bool UnionVfs::exists(StrView virtual_path) const {
+    if (!initialized_ || !is_safe_path(virtual_path)) return false;
+    const Str vp(virtual_path);
+    return PHYSFS_exists(vp.c_str()) != 0;
+}
+
+Expected<std::vector<byte>, VfsError> UnionVfs::read_file(StrView virtual_path) const {
+    if (!initialized_) return std::unexpected(VfsError::NotInitialized);
+    if (!is_safe_path(virtual_path)) return std::unexpected(VfsError::InvalidPath);
+
+    const Str vp(virtual_path);
+    PHYSFS_File* f = PHYSFS_openRead(vp.c_str());
+    if (f == nullptr) {
+        return std::unexpected(VfsError::NotFound);
+    }
+    const PHYSFS_sint64 len = PHYSFS_fileLength(f);
+    if (len < 0) {
+        PHYSFS_close(f);
+        return std::unexpected(VfsError::IoError);
+    }
+    std::vector<byte> out(static_cast<usize>(len));
+    if (len > 0) {
+        const PHYSFS_sint64 got = PHYSFS_readBytes(f, out.data(), static_cast<PHYSFS_uint64>(len));
+        if (got != len) {
+            PHYSFS_close(f);
+            return std::unexpected(VfsError::IoError);
+        }
+    }
+    PHYSFS_close(f);
+    return out;
+}
+
+Expected<std::vector<Str>, VfsError> UnionVfs::list_dir(StrView virtual_dir) const {
+    if (!initialized_) return std::unexpected(VfsError::NotInitialized);
+    if (!is_safe_dir_path(virtual_dir)) return std::unexpected(VfsError::InvalidPath);
+
+    const Str vd(virtual_dir);
+    char** entries = PHYSFS_enumerateFiles(vd.c_str());
+    if (entries == nullptr) {
+        return std::unexpected(VfsError::NotFound);
+    }
+    std::vector<Str> out;
+    for (char** it = entries; *it != nullptr; ++it) {
+        out.emplace_back(*it);
+    }
+    PHYSFS_freeList(entries);
+    std::ranges::sort(out);
+    return out;
+}
+
+Opt<Str> UnionVfs::real_dir(StrView virtual_path) const {
+    if (!initialized_ || !is_safe_path(virtual_path)) return std::nullopt;
+    const Str vp(virtual_path);
+    const char* rd = PHYSFS_getRealDir(vp.c_str());
+    if (rd == nullptr) return std::nullopt;
+    return Str(rd);
+}
+
+std::shared_ptr<const foundation::io::mount> UnionVfs::as_mount() const {
+    return std::make_shared<const PhysfsMountAdapter>();
+}
+
+} // namespace engine::vfs

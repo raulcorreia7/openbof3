@@ -39,6 +39,18 @@ def make_valid_png(width: int = 2, height: int = 2) -> bytes:
     )
 
 
+def make_valid_ktx2(width: int = 4, height: int = 4) -> bytes:
+    """Builds a minimal valid uncompressed RGBA8 KTX2 texture."""
+    pixels = b"\xff\x00\x80\xff" * (width * height)
+    header = (
+        cooker.KTX2_SIGNATURE
+        + struct.pack("<IIIIIIIII", 37, 1, width, height, 0, 0, 1, 1, 0)
+        + b"\x00" * 32
+    )
+    level_index = struct.pack("<QQQ", 80 + 24, len(pixels), len(pixels))
+    return header + level_index + pixels
+
+
 def make_valid_wav(
     sample_rate: int = 22050, channels: int = 1, frames: int = 32
 ) -> bytes:
@@ -138,6 +150,7 @@ result_count = 1
         '[ui]\ngreeting = "Welcome"\n', encoding="utf-8"
     )
     (root / "assets" / "textures" / "hero.png").write_bytes(make_valid_png(4, 4))
+    (root / "assets" / "textures" / "hero.ktx2").write_bytes(make_valid_ktx2(4, 4))
     (root / "assets" / "audio" / "hit.wav").write_bytes(make_valid_wav())
     (root / "assets" / "audio" / "bgm.ogg").write_bytes(make_valid_ogg())
     (root / "scripts" / "data.luau").write_text(
@@ -183,6 +196,13 @@ class TestOpenBofCook(unittest.TestCase):
                 by_path["assets/textures/hero.png"]["compression"], "store"
             )
             self.assertEqual(by_path["assets/textures/hero.png"]["meta"]["width"], 4)
+            self.assertEqual(
+                by_path["assets/textures/hero.ktx2"]["compression"], "store"
+            )
+            self.assertEqual(by_path["assets/textures/hero.ktx2"]["meta"]["width"], 4)
+            self.assertEqual(
+                by_path["assets/textures/hero.ktx2"]["meta"]["vk_format"], 37
+            )
             self.assertEqual(by_path["assets/audio/bgm.ogg"]["compression"], "store")
             self.assertEqual(by_path["assets/audio/bgm.ogg"]["meta"]["codec"], "vorbis")
             self.assertEqual(by_path["assets/audio/hit.wav"]["compression"], "deflate")
@@ -282,6 +302,14 @@ class TestOpenBofCook(unittest.TestCase):
             with self.assertRaises(cooker.CookError) as ctx5:
                 cooker.cook_pack(src_luau, validate_only=True)
             self.assertIn("path traversal", str(ctx5.exception))
+
+            # 6. Invalid KTX2 rejected
+            src_ktx2 = tmp_path / "bad_ktx2"
+            build_sample_mod(src_ktx2)
+            (src_ktx2 / "assets" / "textures" / "hero.ktx2").write_bytes(b"NOT_KTX2")
+            with self.assertRaises(cooker.CookError) as ctx6:
+                cooker.cook_pack(src_ktx2, validate_only=True)
+            self.assertIn("KTX2", str(ctx6.exception))
 
     def test_cli_end_to_end_and_mod_toml_normalization(self) -> None:
         with tempfile.TemporaryDirectory(prefix="openbof_cook_cli_") as tmp:

@@ -34,7 +34,7 @@ typedef struct AudioSynthNode {
 }
 #endif
 
-namespace engine::client {
+namespace engine::audio {
 
 using namespace engine::types;
 using engine::core::Str;
@@ -163,4 +163,8 @@ private:
     bool has_synth_ = false;
 };
 
+} // namespace engine::audio
+
+namespace engine::client {
+using namespace engine::audio;
 } // namespace engine::client

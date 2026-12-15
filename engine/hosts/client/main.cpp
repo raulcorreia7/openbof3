@@ -4,6 +4,7 @@
 #include <engine/core/crash_report.hpp>
 #include <engine/core/dynlib.hpp>
 #include <engine/core/log.hpp>
+#include <engine/core/profile.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -255,6 +256,7 @@ public:
         if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
         constexpr f64 dt = FrameSchedule::seconds;
         for (u32 i = 0; i < cmd.frames; ++i) {
+            ENGINE_PROFILE_ZONE_NAMED("client_frame");
             if (media.should_skip(cmd.input)) {
                 media.skip_movie();
                 cmd.input = {};
@@ -276,6 +278,7 @@ public:
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
                                i + 1 == cmd.frames && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr))
                 throw std::runtime_error("GPU draw or capture failed");
+            ENGINE_PROFILE_FRAME_MARK();
         }
     }
 

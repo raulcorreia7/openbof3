@@ -3,9 +3,15 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <memory>
 #include <mutex>
+#include <spdlog/logger.h>
+#include <spdlog/sinks/basic_file_sink.h>
+#include <spdlog/sinks/stdout_color_sinks.h>
+#include <spdlog/spdlog.h>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace engine::core {
 
@@ -31,8 +37,43 @@ StructuredLogSink g_structured_sink = nullptr;
 void* g_structured_sink_ud = nullptr;
 std::atomic<bool> g_has_structured_sink{false};
 
-std::mutex g_file_mutex;
-std::FILE* g_log_file = nullptr;
+std::mutex g_spdlog_mutex;
+spdlog::sink_ptr g_stderr_sink;
+spdlog::sink_ptr g_file_sink;
+std::shared_ptr<spdlog::logger> g_logger;
+
+spdlog::level::level_enum to_spdlog_level(LogLevel level) noexcept {
+    switch (level) {
+    case LogLevel::Trace:
+        return spdlog::level::trace;
+    case LogLevel::Debug:
+        return spdlog::level::debug;
+    case LogLevel::Info:
+        return spdlog::level::info;
+    case LogLevel::Warn:
+        return spdlog::level::warn;
+    case LogLevel::Error:
+        return spdlog::level::err;
+    case LogLevel::Off:
+        return spdlog::level::off;
+    }
+    return spdlog::level::info;
+}
+
+std::shared_ptr<spdlog::logger> ensure_logger_locked() {
+    if (!g_stderr_sink) {
+        g_stderr_sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
+    }
+    if (!g_logger) {
+        std::vector<spdlog::sink_ptr> sinks{g_stderr_sink};
+        if (g_file_sink) sinks.push_back(g_file_sink);
+        g_logger = std::make_shared<spdlog::logger>("openbof", sinks.begin(), sinks.end());
+        g_logger->set_level(spdlog::level::trace);
+        g_logger->set_pattern("[%l] %v");
+        g_logger->flush_on(spdlog::level::trace);
+    }
+    return g_logger;
+}
 
 [[nodiscard]] bool ascii_iequals(StrView a, StrView b) noexcept {
     if (a.size() != b.size()) return false;
@@ -64,17 +105,20 @@ std::FILE* g_log_file = nullptr;
 
 void write_to_file_and_stderr(const LogRecord& rec, ZStrView category_override) noexcept {
     const ZStrView cat = category_override.empty() ? rec.channel_name : category_override;
-    {
-        std::lock_guard lock(g_file_mutex);
-        if (g_log_file != nullptr) {
-            std::fprintf(g_log_file, "[%.*s] [%.*s] %.*s\n", static_cast<int>(rec.level_name.size()),
-                         rec.level_name.data(), static_cast<int>(cat.size()), cat.data(),
-                         static_cast<int>(rec.message.size()), rec.message.data());
-            std::fflush(g_log_file);
+    try {
+        std::shared_ptr<spdlog::logger> logger;
+        {
+            std::lock_guard lock(g_spdlog_mutex);
+            logger = ensure_logger_locked();
         }
+        if (logger) {
+            logger->log(to_spdlog_level(rec.level), "[{}] {}", cat.view(), rec.message.view());
+        }
+    } catch (...) {
+        std::fprintf(stderr, "[%.*s] [%.*s] %.*s\n", static_cast<int>(rec.level_name.size()), rec.level_name.data(),
+                     static_cast<int>(cat.size()), cat.data(), static_cast<int>(rec.message.size()),
+                     rec.message.data());
     }
-    std::fprintf(stderr, "[%.*s] [%.*s] %.*s\n", static_cast<int>(rec.level_name.size()), rec.level_name.data(),
-                 static_cast<int>(cat.size()), cat.data(), static_cast<int>(rec.message.size()), rec.message.data());
 }
 
 void dispatch_record(LogChannel channel, LogLevel level, ZStrView category_override, ZStrView zmsg, cstr file,
@@ -191,27 +235,26 @@ void set_structured_log_sink(StructuredLogSink sink, void* user_data) noexcept {
 }
 
 bool set_log_file(StrView path) noexcept {
-    std::lock_guard lock(g_file_mutex);
-    if (g_log_file != nullptr) {
-        std::fclose(g_log_file);
-        g_log_file = nullptr;
-    }
+    std::lock_guard lock(g_spdlog_mutex);
+    g_file_sink.reset();
+    g_logger.reset();
     if (path.empty()) return true;
     try {
         const Str path_str(path);
-        g_log_file = std::fopen(path_str.c_str(), "a");
-        return g_log_file != nullptr;
+        g_file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path_str, false);
+        (void)ensure_logger_locked();
+        return true;
     } catch (...) {
+        g_file_sink.reset();
         return false;
     }
 }
 
 void close_log_file() noexcept {
-    std::lock_guard lock(g_file_mutex);
-    if (g_log_file != nullptr) {
-        std::fclose(g_log_file);
-        g_log_file = nullptr;
-    }
+    std::lock_guard lock(g_spdlog_mutex);
+    if (g_logger) g_logger->flush();
+    g_file_sink.reset();
+    g_logger.reset();
 }
 
 void set_log_level(LogLevel min_level) noexcept {

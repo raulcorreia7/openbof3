@@ -1,6 +1,9 @@
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(OPENBOF3_ZSTD REQUIRED IMPORTED_TARGET libzstd)
+pkg_check_modules(OPENBOF3_DAV1D REQUIRED IMPORTED_TARGET dav1d)
+pkg_check_modules(OPENBOF3_OPUS REQUIRED IMPORTED_TARGET opus)
+pkg_check_modules(OPENBOF3_OPUSFILE REQUIRED IMPORTED_TARGET opusfile)
 find_path(GLM_INCLUDE_DIR glm/glm.hpp)
 
 add_library(engine_core SHARED
@@ -50,7 +53,7 @@ if(GLM_INCLUDE_DIR)
 	target_include_directories(engine_core SYSTEM PUBLIC ${GLM_INCLUDE_DIR})
 endif()
 
-if(OPENBOF3_TRACY)
+if(ENABLE_TRACY)
 	target_compile_definitions(engine_core PUBLIC ENGINE_ENABLE_TRACY=1)
 endif()
 
@@ -68,17 +71,32 @@ target_link_libraries(engine_core
 	PRIVATE
 		openbof3::warnings
 		PkgConfig::OPENBOF3_ZSTD
+		PkgConfig::OPENBOF3_DAV1D
+		PkgConfig::OPENBOF3_OPUS
+		PkgConfig::OPENBOF3_OPUSFILE
 		stb::stb
-		qoi::qoi
 		cgltf::cgltf
-		pl_mpeg::pl_mpeg
-		zip
+		PhysFS::PhysFS
+		spdlog::spdlog
+		ZLIB::ZLIB
 		${CMAKE_DL_LIBS}
 )
+if(TARGET wuffs::wuffs)
+	target_link_libraries(engine_core PRIVATE wuffs::wuffs)
+	target_compile_definitions(engine_core PRIVATE ENGINE_HAS_WUFFS=1)
+endif()
+if(ENGINE_FASTGLTF_FOUND AND TARGET fastgltf::fastgltf)
+	target_link_libraries(engine_core PRIVATE fastgltf::fastgltf)
+	target_compile_definitions(engine_core PRIVATE ENGINE_HAS_FASTGLTF=1)
+endif()
+if(ENGINE_KTX_FOUND AND TARGET KTX::ktx)
+	target_link_libraries(engine_core PRIVATE KTX::ktx)
+	target_compile_definitions(engine_core PRIVATE ENGINE_HAS_KTX=1)
+endif()
 
 if(BUILD_TESTING)
 	add_executable(engine_core_tests)
-	target_link_libraries(engine_core_tests PRIVATE engine::core zip openbof3::test_main openbof3::warnings)
+	target_link_libraries(engine_core_tests PRIVATE engine::core openbof3::test_main openbof3::warnings)
 	foreach(name IN ITEMS clock types_strings arena rng jobs vfs_assets format_adapters logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()

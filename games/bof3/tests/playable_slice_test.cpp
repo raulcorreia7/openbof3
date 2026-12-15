@@ -32,7 +32,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <vector>
-#include <zip.h>
+#include <zlib.h>
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 namespace {
@@ -78,17 +78,73 @@ Str read_file_str(const std::filesystem::path& path) {
 }
 
 void write_pk4_archive(const std::filesystem::path& pk4_path, Span<const std::pair<StrView, ByteSpan>> files) {
-    int err = 0;
-    zip_t* za = zip_open(pk4_path.c_str(), ZIP_CREATE | ZIP_TRUNCATE, &err);
-    REQUIRE_MESSAGE(za != nullptr, "zip_open failed while creating test .pk4");
+    auto push16 = [](std::vector<u8>& buf, u16 v) {
+        buf.push_back(static_cast<u8>(v & 0xFFu));
+        buf.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+    };
+    auto push32 = [](std::vector<u8>& buf, u32 v) {
+        buf.push_back(static_cast<u8>(v & 0xFFu));
+        buf.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+        buf.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
+        buf.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
+    };
+    std::vector<u8> out;
+    std::vector<u8> cd;
     for (const auto& [name, data] : files) {
-        zip_source_t* src = zip_source_buffer(za, data.data(), data.size(), 0);
-        REQUIRE_MESSAGE(src != nullptr, "zip_source_buffer failed");
-        const Str name_str(name);
-        REQUIRE_MESSAGE(zip_file_add(za, name_str.c_str(), src, ZIP_FL_OVERWRITE | ZIP_FL_ENC_UTF_8) >= 0,
-                        "zip_file_add failed");
+        const u32 local_off = static_cast<u32>(out.size());
+        const u32 crc =
+            static_cast<u32>(::crc32(0u, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size())));
+        const u32 sz = static_cast<u32>(data.size());
+        const u16 nlen = static_cast<u16>(name.size());
+        push32(out, 0x04034B50u);
+        push16(out, 20u);
+        push16(out, 0x0800u);
+        push16(out, 0u);
+        push16(out, 0u);
+        push16(out, 0x0021u);
+        push32(out, crc);
+        push32(out, sz);
+        push32(out, sz);
+        push16(out, nlen);
+        push16(out, 0u);
+        out.insert(out.end(), name.begin(), name.end());
+        const auto* raw = reinterpret_cast<const u8*>(data.data());
+        out.insert(out.end(), raw, raw + data.size());
+
+        push32(cd, 0x02014B50u);
+        push16(cd, 20u);
+        push16(cd, 20u);
+        push16(cd, 0x0800u);
+        push16(cd, 0u);
+        push16(cd, 0u);
+        push16(cd, 0x0021u);
+        push32(cd, crc);
+        push32(cd, sz);
+        push32(cd, sz);
+        push16(cd, nlen);
+        push16(cd, 0u);
+        push16(cd, 0u);
+        push16(cd, 0u);
+        push16(cd, 0u);
+        push32(cd, 0u);
+        push32(cd, local_off);
+        cd.insert(cd.end(), name.begin(), name.end());
     }
-    REQUIRE_MESSAGE(zip_close(za) == 0, "zip_close failed");
+    const u32 cd_off = static_cast<u32>(out.size());
+    const u32 cd_sz = static_cast<u32>(cd.size());
+    out.insert(out.end(), cd.begin(), cd.end());
+    push32(out, 0x06054B50u);
+    push16(out, 0u);
+    push16(out, 0u);
+    push16(out, static_cast<u16>(files.size()));
+    push16(out, static_cast<u16>(files.size()));
+    push32(out, cd_sz);
+    push32(out, cd_off);
+    push16(out, 0u);
+    std::ofstream ofs(pk4_path, std::ios::binary | std::ios::trunc);
+    REQUIRE_MESSAGE(static_cast<bool>(ofs), "failed to create test .pk4");
+    ofs.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    REQUIRE_MESSAGE(static_cast<bool>(ofs), "failed to write test .pk4");
 }
 
 TEST_CASE("game rejects a mismatched content schema before reading adapter data") {
@@ -211,16 +267,17 @@ TEST_CASE("playable_slice_test: test_mixed_pk4_live_mod_and_hot_reloads") {
     std::filesystem::remove_all(tmp);
     std::filesystem::create_directories(tmp / "loose_override/assets/textures");
 
-    // Minimal valid 1x1 QOI texture
-    const std::array<u8, 27> qoi_pk4 = {
-        'q', 'o', 'i', 'f', 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0xFF, 0xAA, 0x20, 0x10, 0xFF, 0, 0, 0, 0, 0, 0, 0, 1,
-    };
-    const std::array<u8, 27> qoi_loose = {
-        'q', 'o', 'i', 'f', 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0xFF, 0x10, 0xEE, 0x30, 0xFF, 0, 0, 0, 0, 0, 0, 0, 1,
-    };
+    // Minimal valid 1x1 RGBA PNG texture
+    const auto png_pk4 = std::to_array<u8>({
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF,
+        0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    });
+    const auto png_loose = png_pk4;
     {
-        std::ofstream out(tmp / "loose_override/assets/textures/hero.qoi", std::ios::binary);
-        out.write(reinterpret_cast<const char*>(qoi_loose.data()), static_cast<std::streamsize>(qoi_loose.size()));
+        std::ofstream out(tmp / "loose_override/assets/textures/hero.png", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(png_loose.data()), static_cast<std::streamsize>(png_loose.size()));
     }
 
     const Str pk4_manifest = R"(
@@ -249,7 +306,7 @@ end)
     const auto as_span = [](StrView s) { return ByteSpan{reinterpret_cast<const byte*>(s.data()), s.size()}; };
     const std::array<std::pair<StrView, ByteSpan>, 5> pk4_files{{
         {"pack.toml", as_span(pk4_manifest)},
-        {"assets/textures/hero.qoi", ByteSpan{reinterpret_cast<const byte*>(qoi_pk4.data()), qoi_pk4.size()}},
+        {"assets/textures/hero.png", ByteSpan{reinterpret_cast<const byte*>(png_pk4.data()), png_pk4.size()}},
         {"locales/en.toml", as_span(pk4_locale)},
         {"scripts/data.luau", as_span(pk4_data_luau)},
         {"scripts/control.luau", as_span(pk4_control_v1)},
@@ -266,19 +323,19 @@ end)
     vfs.add_mount(std::move(*m_pk4), 50, "mod.hyper_slice");
     vfs.add_mount(std::move(*m_loose), 100, "dev.loose_override");
 
-    // Deterministic VFS provenance + QOI FormatAdapter decode
-    const auto hero_prov = vfs.resolve_provenance("assets/textures/hero.qoi");
+    // Deterministic VFS provenance + PNG FormatAdapter decode
+    const auto hero_prov = vfs.resolve_provenance("assets/textures/hero.png");
     const auto loc_prov = vfs.resolve_provenance("locales/en.toml");
     REQUIRE_MESSAGE((hero_prov.has_value() && *hero_prov == "dev.loose_override"),
-                    "expected loose folder provenance for hero.qoi");
+                    "expected loose folder provenance for hero.png");
     REQUIRE_MESSAGE((loc_prov.has_value() && *loc_prov == "mod.hyper_slice"),
                     "expected .pk4 provenance for locales/en.toml");
 
     FormatAdapterRegistry adapters;
     register_standard_format_adapters(adapters);
-    auto qoi_decoded =
-        adapters.decode(kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(qoi_loose.data()), qoi_loose.size()});
-    REQUIRE_MESSAGE(qoi_decoded.has_value(), "QOI override decode failed");
+    auto png_decoded =
+        adapters.decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(png_loose.data()), png_loose.size()});
+    REQUIRE_MESSAGE(png_decoded.has_value(), "PNG override decode failed");
 
     // Key-level TOML deep merge preserving untouched base keys
     const StrView base_locale = "[ui]\ntitle = \"Base BOF3\"\nstart = \"New Game\"\n";

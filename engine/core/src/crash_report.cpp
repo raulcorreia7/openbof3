@@ -8,7 +8,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
-#include <zip.h>
+#include <zlib.h>
 
 namespace engine::core {
 
@@ -103,14 +103,88 @@ void scrub_windows_users_paths(Str& text) {
     return static_cast<bool>(ofs);
 }
 
-[[nodiscard]] bool add_zip_text_entry(zip_t* archive, const char* name, const Str& content) {
-    zip_source_t* src = zip_source_buffer(archive, content.data(), content.size(), 0);
-    if (src == nullptr) return false;
-    if (zip_file_add(archive, name, src, ZIP_FL_OVERWRITE | ZIP_FL_ENC_UTF_8) < 0) {
-        zip_source_free(src);
-        return false;
+struct ZipEntrySpec {
+    Str name;
+    Str content;
+};
+
+void append_u16_le(std::vector<u8>& out, u16 v) {
+    out.push_back(static_cast<u8>(v & 0xFFu));
+    out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+}
+
+void append_u32_le(std::vector<u8>& out, u32 v) {
+    out.push_back(static_cast<u8>(v & 0xFFu));
+    out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+    out.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
+    out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
+}
+
+[[nodiscard]] bool write_store_zip(const std::filesystem::path& path, const std::vector<ZipEntrySpec>& entries) {
+    std::vector<u8> out;
+    std::vector<u8> central;
+    for (const auto& entry : entries) {
+        if (entry.name.size() > 0xFFFFu || entry.content.size() > 0xFFFFFFFFu) return false;
+        const u32 local_offset = static_cast<u32>(out.size());
+        const u32 crc = static_cast<u32>(
+            ::crc32(0u, reinterpret_cast<const Bytef*>(entry.content.data()), static_cast<uInt>(entry.content.size())));
+        const u32 sz = static_cast<u32>(entry.content.size());
+        const u16 name_len = static_cast<u16>(entry.name.size());
+
+        // Local file header (PK\x03\x04)
+        append_u32_le(out, 0x04034B50u);
+        append_u16_le(out, 20u);     // version needed
+        append_u16_le(out, 0x0800u); // UTF-8 filename flag
+        append_u16_le(out, 0u);      // compression: store
+        append_u16_le(out, 0u);      // mod time
+        append_u16_le(out, 0x0021u); // mod date (1980-01-01)
+        append_u32_le(out, crc);
+        append_u32_le(out, sz);
+        append_u32_le(out, sz);
+        append_u16_le(out, name_len);
+        append_u16_le(out, 0u); // extra len
+        out.insert(out.end(), entry.name.begin(), entry.name.end());
+        out.insert(out.end(), entry.content.begin(), entry.content.end());
+
+        // Central directory header (PK\x01\x02)
+        append_u32_le(central, 0x02014B50u);
+        append_u16_le(central, 20u); // version made by
+        append_u16_le(central, 20u); // version needed
+        append_u16_le(central, 0x0800u);
+        append_u16_le(central, 0u);
+        append_u16_le(central, 0u);
+        append_u16_le(central, 0x0021u);
+        append_u32_le(central, crc);
+        append_u32_le(central, sz);
+        append_u32_le(central, sz);
+        append_u16_le(central, name_len);
+        append_u16_le(central, 0u); // extra
+        append_u16_le(central, 0u); // comment
+        append_u16_le(central, 0u); // disk start
+        append_u16_le(central, 0u); // internal attr
+        append_u32_le(central, 0u); // external attr
+        append_u32_le(central, local_offset);
+        central.insert(central.end(), entry.name.begin(), entry.name.end());
     }
-    return true;
+
+    const u32 cd_offset = static_cast<u32>(out.size());
+    const u32 cd_size = static_cast<u32>(central.size());
+    out.insert(out.end(), central.begin(), central.end());
+
+    // End of central directory record (PK\x05\x06)
+    append_u32_le(out, 0x06054B50u);
+    append_u16_le(out, 0u);
+    append_u16_le(out, 0u);
+    append_u16_le(out, static_cast<u16>(entries.size()));
+    append_u16_le(out, static_cast<u16>(entries.size()));
+    append_u32_le(out, cd_size);
+    append_u32_le(out, cd_offset);
+    append_u16_le(out, 0u);
+
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs) return false;
+    ofs.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    return static_cast<bool>(ofs);
 }
 
 } // namespace
@@ -289,27 +363,17 @@ Expected<CrashBundleResult, Str> create_crash_bundle(StrView crash_dir, const Cr
     const fs::path zip_path = dir / (bundle_id + ".share.zip");
     const fs::path md_path = dir / (bundle_id + ".ISSUE.md");
 
-    int zip_err = 0;
-    zip_t* za = zip_open(zip_path.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
-    if (za == nullptr) {
-        return std::unexpected(Str("libzip failed to create share archive (err=") + std::to_string(zip_err) + ")");
-    }
-
-    bool zip_ok = add_zip_text_entry(za, "ISSUE.md", issue_md) &&
-                  add_zip_text_entry(za, "crash_meta.toml", meta_toml) &&
-                  add_zip_text_entry(za, "sanitized.log", clean_log);
+    std::vector<ZipEntrySpec> zip_entries;
+    zip_entries.reserve(3u + safe_attachments.size());
+    zip_entries.push_back({"ISSUE.md", issue_md});
+    zip_entries.push_back({"crash_meta.toml", meta_toml});
+    zip_entries.push_back({"sanitized.log", clean_log});
     for (const CrashAttachment& att : safe_attachments) {
-        if (!zip_ok) break;
-        zip_ok = add_zip_text_entry(za, att.filename.c_str(), att.text_content);
+        zip_entries.push_back({att.filename, att.text_content});
     }
 
-    if (!zip_ok) {
-        zip_discard(za);
-        return std::unexpected(Str("libzip failed to add sanitized entries"));
-    }
-    if (zip_close(za) != 0) {
-        zip_discard(za);
-        return std::unexpected(Str("libzip failed to finalize share archive"));
+    if (!write_store_zip(zip_path, zip_entries)) {
+        return std::unexpected(Str("failed to write crash share zip archive"));
     }
 
     if (!write_text_file(md_path, issue_md)) {

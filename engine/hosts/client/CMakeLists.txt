@@ -2,7 +2,7 @@ if(NOT TARGET engine::slang)
 	message(FATAL_ERROR "The SDL GPU client requires shader compilation")
 endif()
 add_executable(openbof3_client main.cpp renderer.cpp media.cpp retro.cpp)
-target_link_libraries(openbof3_client PRIVATE foundation::host engine::client pl_mpeg::pl_mpeg openbof3::warnings)
+target_link_libraries(openbof3_client PRIVATE foundation::host engine::client openbof3::warnings)
 set_target_properties(openbof3_client PROPERTIES
 	OUTPUT_NAME openbof
 )

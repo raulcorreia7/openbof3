@@ -90,15 +90,15 @@ Modders edit open file formats directly instead of proprietary binary containers
 
 Registered in [`engine/core/include/engine/core/format_adapters.hpp`](../../engine/core/include/engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVfs`:
 
-| Asset Class | Authoring Formats             | Engine Decoder (`engine/core` or `engine/client`) |
-| ----------- | ----------------------------- | ------------------------------------------------- |
-| Textures    | PNG, QOI, KTX2                | `stb_image`, `qoi.h`, KTX2 header/GPU upload      |
-| Audio       | WAV, FLAC, OGG Vorbis, MP3    | `miniaudio` → float32 PCM (`AudioEngine`)         |
-| 3D Models   | glTF 2.0 (`.glb`, `.gltf`)    | `cgltf`                                           |
-| Video       | MPEG-1 (`.mpg`), optional VP9 | `pl_mpeg` (`IMovieSource`)                        |
-| Fonts       | TTF, OTF, bitmap PNG          | FreeType + HarfBuzz (13-language shaping)         |
-| Data & i18n | TOML, JSON, CSV               | `toml++`, JSON/CSV adapters + TOML deep merge     |
-| Scripts     | Luau `.luau`                  | Luau `0.750` compiler/AST + sandboxed VM          |
+| Asset Class | Authoring Formats           | Engine Decoder (`engine/core` or `engine/client`) |
+| ----------- | --------------------------- | ------------------------------------------------- |
+| Textures    | PNG, KTX2                   | `stb_image`, KTX2 header + level-0 RGBA8/Zstd     |
+| Audio       | WAV, FLAC, OGG Vorbis/Opus  | system `miniaudio` + `vorbisfile`/`opusfile`      |
+| 3D Models   | glTF 2.0 (`.glb`, `.gltf`)  | `cgltf`                                           |
+| Video       | WebM (AV1+Opus), retail STR | system `dav1d` + `libopus` (`IMovieSource`), MDEC |
+| Fonts       | TTF, OTF, bitmap PNG        | FreeType + HarfBuzz (13-language shaping)         |
+| Data & i18n | TOML, JSON, CSV             | `toml++`, JSON/CSV adapters + TOML deep merge     |
+| Scripts     | Luau `.luau`                | Luau `0.750` compiler/AST + sandboxed VM          |
 
 ### Target Offline Cooker Pipeline (`openbof_cook`)
 
