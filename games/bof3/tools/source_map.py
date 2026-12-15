@@ -405,6 +405,48 @@ record_ports(
         "Battle_RebuildFormBattler": "Restore Form (0xD9) human template HP/skills/resistances restoration with AP and status carryover",
     },
 )
+record_ports(
+    EXE,
+    "compat/include/bof3/compat/progression.hpp",
+    "compat/progression_test.cpp",
+    {
+        "Char_AddResistance": "Bounded resistance rank delta (cap 6, floor 0, zero sets 7 absorb), verified against native decomp",
+        "Char_AddPercent": "Bounded 0..100 stat percentage delta, verified against native decomp",
+        "Char_AbilityGetCost": "Spirit Ring (1/2 rounded up) and Shaman's Ring (3/4 rounded up) AP cost scaling, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/etc/shop/00",
+    "compat/include/bof3/compat/progression.hpp",
+    "compat/progression_test.cpp",
+    {
+        "Char_GetExpForLevel": "Cumulative EXP threshold table lookup up to level 99, verified against native decomp",
+    },
+)
+record_ports(
+    GAME,
+    "src/rpg_systems.cpp",
+    "tests/progression_shops_camp.py",
+    {
+        "Char_ApplyLevelUps": "EXP curve level-ups with master modifiers, clamped gains, preserved spent HP/AP, and milestone lessons",
+    },
+)
+record_ports(
+    EXE,
+    "src/activities.cpp",
+    "tests/progression_shops_camp.py",
+    {
+        "Char_PreviewEquipStats": "Equipment PWR/DEF/AGL stat delta preview and eligibility enforcement",
+    },
+)
+record_ports(
+    "emi/etc/shop/00",
+    "src/activities.cpp",
+    "tests/progression_shops_camp.py",
+    {
+        "Menu_UpdateSkillInk": "Skill Ink recording and Skill Notes transfer/inoculation across party members",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

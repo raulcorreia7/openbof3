@@ -61,14 +61,22 @@ void Adventure::render() {
     f.counters.emplace_back("placements", game.grid ? game.grid->placements.size() : 0);
     f.counters.emplace_back("speed", settings.rows.front().value);
     f.counters.emplace_back("currency", game.inventory.zenny);
+    f.counters.emplace_back("notes", game.notes.stored_skills.size());
+    f.counters.emplace_back("inn_rests", game.dispatch.inn_rests);
     f.counters.emplace_back("party", game.roster.active.size());
     if (!game.roster.active.empty()) {
-        const auto& stats = game.world.registry().get<ActorStats>(game.roster.active.front());
+        const auto leader = game.roster.active.front();
+        const auto& stats = game.world.registry().get<ActorStats>(leader);
         if (page != Page::Battle) f.counters.emplace_back("hp", stats.hp);
         f.counters.emplace_back("level", stats.level);
+        f.counters.emplace_back("equipped", stats.equipment.size());
+        const auto* app = game.world.registry().try_get<Apprenticeship>(leader);
+        f.counters.emplace_back("apprentice_levels", app ? app->levels_gained : 0u);
     } else {
         f.counters.emplace_back("hp", 0);
         f.counters.emplace_back("level", 0);
+        f.counters.emplace_back("equipped", 0);
+        f.counters.emplace_back("apprentice_levels", 0);
     }
 
     if (page == Page::Title ||

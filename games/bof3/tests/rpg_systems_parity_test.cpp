@@ -1,3 +1,4 @@
+#include <bof3/compat/progression.hpp>
 #include <bof3/rpg_systems.hpp>
 #include <engine/sim/luau_host.hpp>
 
@@ -713,6 +714,172 @@ TEST_CASE("Activity controls commit drafts explicitly and run transactions again
         CHECK(game.inventory.zenny > 100);
         CHECK(render().status_banner.contains("points"));
     }
+}
+
+TEST_CASE("rpg_systems_parity_test: priority_05_progression_shop_master_skill_ink_camp_and_reload") {
+    // End-to-end deterministic check of Priority 05:
+    // join -> equip (+ preview + Spirit/Shaman's Ring AP discount) -> buy/sell (Standard/Coupons/Flier/Antiques)
+    // -> apprentice -> earn XP & Master lesson -> record with Skill Ink -> transfer to ally -> rest (Inn/Camp) ->
+    // reload.
+    SimWorld world;
+    register_rpg_pipelines(world);
+
+    ItemCatalog catalog;
+    const u64 kSword = item_id(2, 1);
+    const u64 kShield = item_id(3, 1);
+    const u64 kSpiritRing = item_id(3, compat::kAccessorySpiritRing);
+    const u64 kShamansRing = item_id(3, compat::kAccessoryShamansRing);
+    const u64 kCoupons = item_id(3, 27);
+    const u64 kHerbItem = item_id(1, 1);
+    const u64 kInkItem = item_id(1, 20);
+    catalog.add(ItemDef{kSword, "BroadSword", ItemCategory::Weapon, 160, 0, 12, 0, -2, 0, 0xFFu});
+    catalog.add(ItemDef{kShield, "Buckler", ItemCategory::Armor, 120, 0, 0, 8, -1, 0, 0xFFu});
+    catalog.add(ItemDef{kSpiritRing, "Spirit Ring", ItemCategory::Accessory, 1000, 0, 0, 2, 0, 0, 0xFFu});
+    catalog.add(ItemDef{kShamansRing, "Shaman's Ring", ItemCategory::Accessory, 800, 0, 0, 1, 0, 0, 0xFFu});
+    catalog.add(ItemDef{kCoupons, "Coupons", ItemCategory::Accessory, 10, 0, 0, 0, 0, 0, 0xFFu});
+    catalog.add(ItemDef{kHerbItem, "Herb", ItemCategory::Consumable, 16, 0, 0, 0, 0, 0, 0xFFu});
+    catalog.add(ItemDef{kInkItem, "Skill Ink", ItemCategory::Consumable, 50, 0, 0, 0, 0, 0, 0xFFu});
+
+    PartyRoster roster;
+    const auto ryu = world.registry().create();
+    world.registry().emplace<MemberName>(ryu, "Ryu");
+    auto& ryu_st = world.registry().emplace<ActorStats>(ryu);
+    ryu_st.level = 1u;
+    ryu_st.hp = 14;
+    ryu_st.max_hp = 20;
+    ryu_st.ap = 6;
+    ryu_st.max_ap = 12;
+    ryu_st.pwr = 10;
+    ryu_st.def = 8;
+    ryu_st.agl = 9;
+    ryu_st.intel = 7;
+    world.registry().emplace<CharacterProgression>(ryu);
+    auto& ryu_book = world.registry().emplace<AbilityBook>(ryu);
+    party_add_member(world, roster, ryu, true);
+
+    const auto nina = world.registry().create();
+    world.registry().emplace<MemberName>(nina, "Nina");
+    auto& nina_st = world.registry().emplace<ActorStats>(nina);
+    nina_st.level = 1u;
+    nina_st.hp = 10;
+    nina_st.max_hp = 16;
+    nina_st.ap = 8;
+    nina_st.max_ap = 18;
+    nina_st.pwr = 6;
+    nina_st.def = 6;
+    nina_st.agl = 11;
+    nina_st.intel = 14;
+    world.registry().emplace<CharacterProgression>(nina);
+    auto& nina_book = world.registry().emplace<AbilityBook>(nina);
+    party_add_member(world, roster, nina, true);
+
+    Inventory inv;
+    inv.zenny = 1000;
+    inv.items[kInkItem] = 2;
+    inv.items[kSpiritRing] = 1;
+    inv.items[kShamansRing] = 1;
+
+    // 1. Shop Buy & Sell with exact Standard/Coupons/Flier/Antiques deltas.
+    ShopStock shop{"mcneil.shop"_id, {{kSword, 160, 5}, {kShield, 120, 5}, {kHerbItem, 16, 20}}};
+    REQUIRE(shop_buy_item(world, inv, shop, kSword, 1, ShopRate::Standard));
+    CHECK(inv.zenny == 840);
+    CHECK(inv.items[kSword] == 1);
+    REQUIRE(shop_buy_item(world, inv, shop, kShield, 1, ShopRate::Coupons)); // 80% of 120 = 96
+    CHECK(inv.zenny == 744);
+    CHECK(inv.items[kShield] == 1);
+    REQUIRE(shop_buy_item(world, inv, shop, kHerbItem, 2, ShopRate::Flier)); // 70% of 16 = 11 * 2 = 22
+    CHECK(inv.zenny == 722);
+    CHECK(inv.items[kHerbItem] == 2);
+    REQUIRE(shop_sell_item(world, inv, kHerbItem, 1, 16, ShopRate::Standard)); // 50% of 16 = 8
+    CHECK(inv.zenny == 730);
+    CHECK(inv.items[kHerbItem] == 1);
+
+    // 2. Equip + preview + Spirit Ring / Shaman's Ring AP cost reduction.
+    const auto preview = preview_equip_stats(world, ryu, "weapon"_id, kSword, catalog);
+    CHECK(preview.delta_pwr == 12);
+    CHECK(preview.delta_agl == -2);
+    REQUIRE(equip_item(world, ryu, "weapon"_id, kSword, inv, catalog));
+    REQUIRE(equip_item(world, ryu, "shield"_id, kShield, inv, catalog));
+    REQUIRE(equip_item(world, ryu, StrId{"Spirit Ring"}, kSpiritRing, inv, catalog));
+    REQUIRE(equip_item(world, nina, StrId{"Shaman's Ring"}, kShamansRing, inv, catalog));
+    CHECK_FALSE(inv.items.contains(kSword));
+    const auto eff = compute_effective_stats(world, ryu, catalog, FormationKind::Default, 0);
+    CHECK(eff.pwr == 22);
+    CHECK(eff.def == 18);                                  // 8 + 8 (shield) + 2 (Spirit Ring)
+    CHECK(eff.agl == 6);                                   // 9 - 2 (sword) - 1 (shield)
+    CHECK(compat::ability_ap_cost(7u, true, false) == 4u); // Spirit Ring: (7+1)/2 = 4
+    CHECK(compat::ability_ap_cost(7u, false, true) == 6u); // Shaman's Ring: ceil(21/4) = 6
+
+    // 3. Apprentice to Bunyan (+2 HP, -2 AP, +2 PWR, +1 DEF, 0 AGL, -2 INT, lesson 2001 at 2 levels)
+    MasterCatalog masters;
+    masters.register_defaults();
+    const auto mentor = world.registry().create();
+    apprentice_to_master(world, ryu, mentor, "bunyan");
+    const GrowthProfile growth{4, 2, 2, 1, 1, 1, 100};
+    const i64 spent_hp_before = ryu_st.hp;
+    const i64 spent_ap_before = ryu_st.ap;
+    const u32 gained = grant_experience(world, ryu, 300, growth, masters); // Lv 1 -> Lv 3 (+2 levels)
+    CHECK(gained == 2u);
+    CHECK(ryu_st.level == 3u);
+    CHECK(ryu_st.max_hp == 20 + 2 * (4 + 2)); // 32
+    CHECK(ryu_st.max_ap == 12 + 2 * 0);       // 2 - 2 = 0 clamped
+    CHECK(ryu_st.pwr == 10 + 2 * (2 + 2));    // 18
+    CHECK(ryu_st.def == 8 + 2 * (1 + 1));     // 12
+    CHECK(ryu_st.intel == 7 + 2 * 0);         // 1 - 2 = -1 -> 0 clamped
+    // Char_ApplyLevelUps raises max capacity without restoring spent HP/AP.
+    CHECK(ryu_st.hp == spent_hp_before);
+    CHECK(ryu_st.ap == spent_ap_before);
+    CHECK(has_ability(ryu_book, 2001u)); // Bunyan milestone lesson claimed!
+
+    // 4. Transfer learned lesson skill from Ryu to Nina using Skill Ink.
+    SkillInkBank notes;
+    REQUIRE(record_skill_with_ink(ryu_book, notes, inv, 2001u, kInkItem));
+    CHECK(inv.items[kInkItem] == 1);
+    CHECK(notes.stored_skills.contains(2001u));
+    REQUIRE(inoculate_skill(nina_book, notes, 2001u));
+    CHECK(has_ability(nina_book, 2001u));
+
+    // 5. Inn Rest (deducts Zenny, restores HP/AP) & Camp Rest/Talk (free).
+    REQUIRE(inn_rest_for_total(world, roster, inv, 40));
+    CHECK(inv.zenny == 690);
+    CHECK(ryu_st.hp == ryu_st.max_hp);
+    CHECK(ryu_st.ap == ryu_st.max_ap);
+    CHECK(nina_st.hp == nina_st.max_hp);
+    CampSession camp;
+    FieldArea area{"area024", 40, 40, Vec3{10.f, 0.f, 10.f}};
+    enter_camp(camp, area);
+    ryu_st.hp = 5;
+    camp_rest_and_talk(world, camp, roster, "Nina"_id);
+    CHECK(ryu_st.hp == ryu_st.max_hp);
+    CHECK(camp.active);
+    exit_camp(camp, area);
+    CHECK_FALSE(camp.active);
+
+    // 6. SaveDiary capture & fresh-world reload preserves every delta.
+    DragonGeneBank genes;
+    const SaveDiary saved = capture_save_diary(world, area, roster, inv, notes, genes);
+    SimWorld reloaded_world;
+    FieldArea reloaded_area{};
+    PartyRoster reloaded_roster{};
+    Inventory reloaded_inv{};
+    SkillInkBank reloaded_notes{};
+    DragonGeneBank reloaded_genes{};
+    REQUIRE(restore_save_diary(reloaded_world, saved, reloaded_area, reloaded_roster, reloaded_inv, reloaded_notes,
+                               reloaded_genes));
+    CHECK(reloaded_inv.zenny == 690);
+    CHECK(reloaded_inv.items.at(kInkItem) == 1);
+    CHECK(reloaded_inv.items.at(kHerbItem) == 1);
+    CHECK(reloaded_notes.stored_skills.contains(2001u));
+    REQUIRE(reloaded_roster.active.size() == 2u);
+    const auto& r_ryu = reloaded_world.registry().get<ActorStats>(reloaded_roster.active[0]);
+    CHECK(r_ryu.level == 3u);
+    CHECK(r_ryu.max_hp == 32);
+    CHECK(r_ryu.equipment.size() == 3u);
+    const auto* r_app = reloaded_world.registry().try_get<Apprenticeship>(reloaded_roster.active[0]);
+    REQUIRE(r_app != nullptr);
+    CHECK(r_app->master_id == "bunyan");
+    CHECK(r_app->levels_gained == 2u);
+    CHECK(std::ranges::contains(r_app->claimed_skills, 2001u));
 }
 
 } // namespace

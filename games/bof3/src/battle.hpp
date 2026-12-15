@@ -64,6 +64,7 @@ private:
     std::vector<Opponent> opponents_;
     std::vector<std::array<u8, 9>> party_resistances_;
     std::vector<Str> party_splices_;
+    std::vector<std::pair<bool, bool>> party_ap_rings_;
     SpellEffectGraph training_spells_;
     bool training_ = true;
     std::vector<BossPhaseDef> phases_;

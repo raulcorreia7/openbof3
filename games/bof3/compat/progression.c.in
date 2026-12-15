@@ -1,0 +1,89 @@
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef uint8_t u8;
+typedef int8_t s8;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef uint32_t u32;
+typedef int32_t s32;
+
+#define BYTE_MASK 0xFFu
+#define ACCESSORY_SHAMANS_RING 0x19u
+#define ACCESSORY_SPIRIT_RING 0x1Au
+#define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define HOOK_VALUE(id, val, ...) (val)
+#define AVOID_UB 1
+
+typedef struct {
+    u16 exp;
+    u8 hp;
+    u8 ap;
+    u8 power_defense;
+    u8 agility_intelligence;
+    u8 ability;
+    u8 extra_ability;
+} LevelGrowth;
+
+typedef struct {
+    u8 cost;
+} Ability;
+
+typedef struct {
+    u8 accessories[2];
+} Equip;
+
+typedef struct {
+    Equip equip;
+} Character;
+
+typedef struct {
+    Character chr;
+} PartyMember;
+
+typedef struct {
+    Character characters[8];
+} SaveData;
+
+typedef struct {
+    PartyMember members[3];
+} GameState;
+
+static LevelGrowth g_LevelGrowth[2][99];
+static Ability g_Abilities[256];
+static SaveData g_SaveData;
+static GameState g_Game;
+
+#define MATCH static
+
+@get_exp_for_level@
+
+@add_resistance@
+
+@add_percent@
+
+@ability_get_cost@
+
+s32 bof3_native_exp_for_level(const u16* intervals, u8 count, u8 level) {
+    for (u8 i = 0; i < 99u; ++i) {
+        g_LevelGrowth[0][i].exp = i < count ? intervals[i] : 0u;
+    }
+    return Char_GetExpForLevel(0, level);
+}
+
+s32 bof3_native_add_resistance(u8* counter, s32 delta) {
+    return Char_AddResistance(counter, delta);
+}
+
+u32 bof3_native_add_percent(u8* value, u8 delta) {
+    return Char_AddPercent(value, delta);
+}
+
+s32 bof3_native_ability_get_cost(u8 base_cost, u8 acc0, u8 acc1, u8 mode) {
+    g_Abilities[1].cost = base_cost;
+    g_SaveData.characters[0].equip.accessories[0] = acc0;
+    g_SaveData.characters[0].equip.accessories[1] = acc1;
+    g_Game.members[0].chr.equip.accessories[0] = acc0;
+    g_Game.members[0].chr.equip.accessories[1] = acc1;
+    return Char_AbilityGetCost(0u, 1u, mode);
+}

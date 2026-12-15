@@ -516,7 +516,9 @@ void Activities::roster_rows(Session& game) {
                 continue;
             }
             const auto diff = preview_equip_stats(game.world, actor, gear_slot(game, *def), id, game.items);
-            row(Command::Equip, std::format("Equip {}    PWR {:+}   DEF {:+}", def->id, diff.delta_pwr, diff.delta_def),
+            row(Command::Equip,
+                std::format("Equip {}    PWR {:+}   DEF {:+}   AGL {:+}", def->id, diff.delta_pwr, diff.delta_def,
+                            diff.delta_agl),
                 id);
         }
     }
@@ -650,6 +652,8 @@ void Activities::apply(Session& game, const Entry& entry, usize value) {
         } else if (!inn_rest_for_total(world, roster, inv, inn_price(game, service_))) {
             message_ = "Not enough Zenny.";
             return;
+        } else {
+            ++game.dispatch.inn_rests;
         }
         message_ = "Everyone is rested. HP and AP restored.";
         break;

@@ -1,6 +1,7 @@
 #include "battle.hpp"
 
 #include <bof3/compat/dragon.hpp>
+#include <bof3/compat/progression.hpp>
 
 #include "draw.hpp"
 #include "party_catalog.hpp"
@@ -272,10 +273,18 @@ void Combat::start(Session& game, u64 seed, bool boss, const Enemy* opponent, co
     party_size_ = game.roster.active.size();
     party_resistances_.resize(party_size_);
     party_splices_.assign(party_size_, {});
+    party_ap_rings_.assign(party_size_, {false, false});
     std::vector<BattleUnit> units;
     units.reserve(party_size_ + (boss || !game.grid ? 1 : game.grid->units.size()));
     for (usize i = 0; i < party_size_; ++i) {
         game.world.registry().remove<DragonTemplate>(game.roster.active[i]);
+        if (const auto* st = game.world.registry().try_get<ActorStats>(game.roster.active[i])) {
+            const bool spirit = std::ranges::contains(st->equipment, item_id(3, compat::kAccessorySpiritRing),
+                                                      &EquipmentSlot::item_proto_id);
+            const bool shaman = std::ranges::contains(st->equipment, item_id(3, compat::kAccessoryShamansRing),
+                                                      &EquipmentSlot::item_proto_id);
+            party_ap_rings_[i] = {spirit, shaman};
+        }
         auto unit = party_unit(game, i);
         auto id = unit.name;
         for (auto& ch : id) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -569,8 +578,12 @@ u32 strikes(BattleSession& battle, StrView name) {
 
 bool Combat::cast(Session& game, BattleCommand cmd, const Ability& skill) {
     auto& actor = battle_.combatants[cmd.actor_id - 1];
-    if (std::cmp_less(actor.ap, skill.cost) ||
-        ((skill.ability_flags & 4u) && actor.statuses.has("status.silence"_id))) {
+    u32 ap_cost = skill.cost;
+    if (actor.is_party && actor.id >= 1u && actor.id - 1u < party_ap_rings_.size()) {
+        const auto [spirit, shaman] = party_ap_rings_[actor.id - 1u];
+        ap_cost = compat::ability_ap_cost(skill.cost, spirit, shaman);
+    }
+    if (std::cmp_less(actor.ap, ap_cost) || ((skill.ability_flags & 4u) && actor.statuses.has("status.silence"_id))) {
         if (actor.is_party) log_ = actor.statuses.has("status.silence"_id) ? "Silenced" : "Not enough AP";
         return false;
     }
@@ -579,7 +592,7 @@ bool Combat::cast(Session& game, BattleCommand cmd, const Ability& skill) {
             log_ = "Already in human form";
             return false;
         }
-        actor.ap -= skill.cost;
+        actor.ap -= ap_cost;
         log_ = actor.display() + " used " + skill.name;
         return true;
     }
@@ -654,7 +667,7 @@ bool Combat::cast(Session& game, BattleCommand cmd, const Ability& skill) {
         return false;
     }
     attack_start_[actor.id - 1] = time_;
-    actor.ap -= skill.cost;
+    actor.ap -= ap_cost;
     actor.defending = false;
     if (actor.is_party) log_ = actor.display() + " used " + skill.name;
     return true;
@@ -1266,8 +1279,14 @@ void Combat::draw_commands(RenderFrameOutput& frame, const BattleUnit& actor, f3
             title = i == available_genes_.size() ? "Fuse" : gene_titles_[i];
             if (std::ranges::contains(selected_genes_, i)) title.insert(0, "+ ");
         } else if (skill_cursor_) {
-            if (const auto* skill = ability(actor.known_skills[i]))
-                title = skill->name + "  " + to_string(skill->cost) + " AP";
+            if (const auto* skill = ability(actor.known_skills[i])) {
+                u32 cost = skill->cost;
+                if (actor.is_party && actor.id >= 1u && actor.id - 1u < party_ap_rings_.size()) {
+                    const auto [spirit, shaman] = party_ap_rings_[actor.id - 1u];
+                    cost = compat::ability_ap_cost(skill->cost, spirit, shaman);
+                }
+                title = skill->name + "  " + to_string(cost) + " AP";
+            }
         } else if (i == static_cast<usize>(Action::Ability) && training_) {
             const auto& spell = ability_for(training_spells_, actor);
             title = StrId{spell.id} == venom ? "Venom" : "Flare";
