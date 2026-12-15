@@ -26,7 +26,7 @@ u32 gene_duration(const DiscCueReader& disc, const DiscFileEntry& file) {
     if (!exe) throw std::runtime_error(exe.error());
     const ByteSpan data{*exe};
     const auto number = read_le<u32>(data, 0xed230);
-    if (!number || read_le<u32>(data, 0xec444 + usize{*number} * 4) != file.lba)
+    if (!number || (file.lba != 0u && read_le<u32>(data, 0xec444 + usize{*number} * 4) != file.lba))
         throw std::runtime_error("scenario XA file mismatch");
     usize offset = 0xed9c4;
     u32 channel = 0;

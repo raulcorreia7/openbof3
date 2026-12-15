@@ -1,6 +1,6 @@
 # OpenBOF Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 678 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 753 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
@@ -805,74 +805,74 @@
 
 ## RW-32
 
-**Main menu (Items, Skills, Equip, Status, Formation, Config)** — Unit/Decoder: `40 / 40` · Interactive Playable: `14 / 40` · Closure: `Individual` · Parity test: `bof3_main_menu_parity_test`
+**Main menu (Items, Skills, Equip, Status, Formation, Config)** — Unit/Decoder: `40 / 40` · Interactive Playable: `40 / 40` · Closure: `Individual` · Parity test: `bof3_main_menu_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-32.001` | `engine_module` | `decomp/src/engine/state/mode/game_menus.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.002` | `engine_module` | `decomp/src/engine/ui/menu/menu_panel.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
-| `RW-32.003` | `engine_module` | `decomp/src/engine/ui/menu/ui_cursor_draw.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.004` | `engine_module` | `decomp/src/engine/ui/menu/ui_cursor_name.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.005` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_mode.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
+| `RW-32.003` | `engine_module` | `decomp/src/engine/ui/menu/ui_cursor_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.004` | `engine_module` | `decomp/src/engine/ui/menu/ui_cursor_name.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.005` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_mode.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.006` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_open_master.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
-| `RW-32.007` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_slide.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.008` | `engine_module` | `decomp/src/engine/ui/menu/ui_scroll_list.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.009` | `engine_module` | `decomp/src/engine/ui/menu/ui_window_wait_effect.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.010` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawAbilityList.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.011` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCharacterWindow.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.012` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCommandWindows.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.013` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCursorFrame.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
+| `RW-32.007` | `engine_module` | `decomp/src/engine/ui/menu/ui_panel_slide.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.008` | `engine_module` | `decomp/src/engine/ui/menu/ui_scroll_list.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.009` | `engine_module` | `decomp/src/engine/ui/menu/ui_window_wait_effect.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.010` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawAbilityList.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.011` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCharacterWindow.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.012` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCommandWindows.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.013` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawCursorFrame.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.014` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipChoiceWindow.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.015` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipCompare.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
-| `RW-32.016` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipStatWindow.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
+| `RW-32.016` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipStatWindow.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.017` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawEquipmentRows.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.018` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawInventoryWindow.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
-| `RW-32.019` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawPanelFrame.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.020` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawPortraitLine.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.021` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawStatPanels.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.022` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawWindowFrames.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.023` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_SwapBytes.inc.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.024` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_ability_use.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
+| `RW-32.019` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawPanelFrame.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.020` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawPortraitLine.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.021` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawStatPanels.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.022` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_DrawWindowFrames.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.023` | `menu_module` | `decomp/src/overlays/menu/shared/Menu_SwapBytes.inc.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.024` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_ability_use.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.025` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_config.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.026` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_config_window.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.027` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_equip_windows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
-| `RW-32.028` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_glyphs.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
+| `RW-32.028` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_glyphs.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.029` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_inventory_count_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.030` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_inventory_windows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
-| `RW-32.031` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_item_use.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.032` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.033` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_cursor_reset.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.034` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_items.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.035` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_panels.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
+| `RW-32.031` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_item_use.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.032` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.033` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_cursor_reset.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.034` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_items.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.035` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_panels.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.036` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_party.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
-| `RW-32.037` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_party_cards.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
+| `RW-32.037` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_party_cards.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 | `RW-32.038` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_start_skills.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
-| `RW-32.039` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_stat_format.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
-| `RW-32.040` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_windows.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_main_menu_parity_test` |
+| `RW-32.039` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_stat_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
+| `RW-32.040` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_windows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_main_menu_parity_test` |
 
 ## RW-33
 
-**Shops (Buy, Sell, Sell-Only) & Inns (Rest, Save, Party Swap)** — Unit/Decoder: `17 / 17` · Interactive Playable: `3 / 17` · Closure: `Bulk Enumerating` · Parity test: `bof3_playable_slice_test`
+**Shops (Buy, Sell, Sell-Only) & Inns (Rest, Save, Party Swap)** — Unit/Decoder: `17 / 17` · Interactive Playable: `17 / 17` · Closure: `Bulk Enumerating` · Parity test: `bof3_playable_slice_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-33.001` | `menu_module` | `decomp/src/overlays/menu/shop/00/inn_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.002` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_clut_strip_cells.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.003` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_equip_choice_ids.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.004` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_equip_windows.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
+| `RW-33.001` | `menu_module` | `decomp/src/overlays/menu/shop/00/inn_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.002` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_clut_strip_cells.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.003` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_equip_choice_ids.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.004` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_equip_windows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-33.005` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inn_rest.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
-| `RW-33.006` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inn_save.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.007` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inventory_count_format.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.008` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inventory_windows.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.009` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_party_swap.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.010` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_windows.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
+| `RW-33.006` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inn_save.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.007` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inventory_count_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.008` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_inventory_windows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.009` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_party_swap.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.010` | `menu_module` | `decomp/src/overlays/menu/shop/00/menu_windows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-33.011` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
-| `RW-33.012` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_category_labels.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.013` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_data_2.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.014` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_message_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
+| `RW-33.012` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_category_labels.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.013` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_data_2.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.014` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_message_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 | `RW-33.015` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_panels.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
-| `RW-33.016` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_sell_only_sell_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
-| `RW-33.017` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_step9.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_playable_slice_test` |
+| `RW-33.016` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_sell_only_sell_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
+| `RW-33.017` | `menu_module` | `decomp/src/overlays/menu/shop/00/shop_step9.c` | Unit/Decoder Tested | Interactive Playable | `bof3_playable_slice_test` |
 
 ## RW-34
 
@@ -1205,58 +1205,58 @@
 
 ## RW-45
 
-**Fishing minigame (rods, lures/bait, spots, casting, reeling, scoring)** — Unit/Decoder: `14 / 14` · Interactive Playable: `2 / 14` · Closure: `Bulk Enumerating` · Parity test: `bof3_fishing_parity_test`
+**Fishing minigame (rods, lures/bait, spots, casting, reeling, scoring)** — Unit/Decoder: `14 / 14` · Interactive Playable: `14 / 14` · Closure: `Bulk Enumerating` · Parity test: `bof3_fishing_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-45.001` | `area_overlay` | `decomp/src/overlays/area/area016/` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
 | `RW-45.002` | `area_overlay` | `decomp/src/overlays/area/area030/` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
-| `RW-45.003` | `menu_module` | `decomp/src/overlays/menu/bate/00/bate_screen.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.004` | `menu_module` | `decomp/src/overlays/menu/bate/00/equip_windows.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.005` | `menu_module` | `decomp/src/overlays/menu/bate/00/menu_bate_step3_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.006` | `menu_module` | `decomp/src/overlays/menu/bate/00/menu_bate_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.007` | `menu_module` | `decomp/src/overlays/menu/bate/00/menu_command_labels.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.008` | `menu_module` | `decomp/src/overlays/menu/bate/00/menu_inventory_titles.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.009` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_data_1.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.010` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_data_2.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.011` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_data_3.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.012` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_data_4.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.013` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_header.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
-| `RW-45.014` | `menu_module` | `decomp/src/overlays/menu/bate/00/save_slot_level_format.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fishing_parity_test` |
+| `RW-45.003` | `menu_module` | `decomp/src/overlays/menu/bate/00/bate_screen.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.004` | `menu_module` | `decomp/src/overlays/menu/bate/00/equip_windows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.005` | `menu_module` | `decomp/src/overlays/menu/bate/00/menu_bate_step3_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.006` | `menu_module` | `decomp/src/overlays/menu/bate/00/menu_bate_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.007` | `menu_module` | `decomp/src/overlays/menu/bate/00/menu_command_labels.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.008` | `menu_module` | `decomp/src/overlays/menu/bate/00/menu_inventory_titles.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.009` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_data_1.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.010` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_data_2.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.011` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_data_3.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.012` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_data_4.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.013` | `menu_module` | `decomp/src/overlays/menu/bate/00/overlay_header.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
+| `RW-45.014` | `menu_module` | `decomp/src/overlays/menu/bate/00/save_slot_level_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fishing_parity_test` |
 
 ## RW-46
 
-**Fairy Village (`commu00..05`: jobs, construction, shops, expeditions, copy shop)** — Unit/Decoder: `7 / 7` · Interactive Playable: `0 / 7` · Closure: `Bulk Enumerating` · Parity test: `bof3_fairy_village_parity_test`
+**Fairy Village (`commu00..05`: jobs, construction, shops, expeditions, copy shop)** — Unit/Decoder: `7 / 7` · Interactive Playable: `7 / 7` · Closure: `Bulk Enumerating` · Parity test: `bof3_fairy_village_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-46.001` | `commu_overlay` | `decomp/src/overlays/commu/commu00/` | Unit/Decoder Tested | Not Yet Wired | `bof3_fairy_village_parity_test` |
-| `RW-46.002` | `commu_overlay` | `decomp/src/overlays/commu/commu01/` | Unit/Decoder Tested | Not Yet Wired | `bof3_fairy_village_parity_test` |
-| `RW-46.003` | `commu_overlay` | `decomp/src/overlays/commu/commu02/` | Unit/Decoder Tested | Not Yet Wired | `bof3_fairy_village_parity_test` |
-| `RW-46.004` | `commu_overlay` | `decomp/src/overlays/commu/commu03/` | Unit/Decoder Tested | Not Yet Wired | `bof3_fairy_village_parity_test` |
-| `RW-46.005` | `commu_overlay` | `decomp/src/overlays/commu/commu04/` | Unit/Decoder Tested | Not Yet Wired | `bof3_fairy_village_parity_test` |
-| `RW-46.006` | `commu_overlay` | `decomp/src/overlays/commu/commu05/` | Unit/Decoder Tested | Not Yet Wired | `bof3_fairy_village_parity_test` |
-| `RW-46.007` | `engine_module` | `decomp/src/engine/game/00/s_FairyConstructionThresholds.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_fairy_village_parity_test` |
+| `RW-46.001` | `commu_overlay` | `decomp/src/overlays/commu/commu00/` | Unit/Decoder Tested | Interactive Playable | `bof3_fairy_village_parity_test` |
+| `RW-46.002` | `commu_overlay` | `decomp/src/overlays/commu/commu01/` | Unit/Decoder Tested | Interactive Playable | `bof3_fairy_village_parity_test` |
+| `RW-46.003` | `commu_overlay` | `decomp/src/overlays/commu/commu02/` | Unit/Decoder Tested | Interactive Playable | `bof3_fairy_village_parity_test` |
+| `RW-46.004` | `commu_overlay` | `decomp/src/overlays/commu/commu03/` | Unit/Decoder Tested | Interactive Playable | `bof3_fairy_village_parity_test` |
+| `RW-46.005` | `commu_overlay` | `decomp/src/overlays/commu/commu04/` | Unit/Decoder Tested | Interactive Playable | `bof3_fairy_village_parity_test` |
+| `RW-46.006` | `commu_overlay` | `decomp/src/overlays/commu/commu05/` | Unit/Decoder Tested | Interactive Playable | `bof3_fairy_village_parity_test` |
+| `RW-46.007` | `engine_module` | `decomp/src/engine/game/00/s_FairyConstructionThresholds.c` | Unit/Decoder Tested | Interactive Playable | `bof3_fairy_village_parity_test` |
 
 ## RW-47
 
-**Desert of Death, Shisu/Sushi minigame & scenario field minigames** — Unit/Decoder: `17 / 17` · Interactive Playable: `1 / 17` · Closure: `Individual` · Parity test: `bof3_minigames_parity_test`
+**Desert of Death, Shisu/Sushi minigame & scenario field minigames** — Unit/Decoder: `17 / 17` · Interactive Playable: `13 / 17` · Closure: `Individual` · Parity test: `bof3_minigames_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-47.001` | `menu_module` | `decomp/src/overlays/menu/shisu/00/menu_command_labels.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.002` | `menu_module` | `decomp/src/overlays/menu/shisu/00/menu_inventory_titles.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.003` | `menu_module` | `decomp/src/overlays/menu/shisu/00/menu_stat_format.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.004` | `menu_module` | `decomp/src/overlays/menu/shisu/00/menu_windows.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.005` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_data_1.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.006` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_data_2.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.007` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_data_3.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.008` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_data_4.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.009` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_header.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.010` | `menu_module` | `decomp/src/overlays/menu/shisu/00/save_slot_level_format.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
+| `RW-47.001` | `menu_module` | `decomp/src/overlays/menu/shisu/00/menu_command_labels.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.002` | `menu_module` | `decomp/src/overlays/menu/shisu/00/menu_inventory_titles.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.003` | `menu_module` | `decomp/src/overlays/menu/shisu/00/menu_stat_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.004` | `menu_module` | `decomp/src/overlays/menu/shisu/00/menu_windows.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.005` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_data_1.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.006` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_data_2.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.007` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_data_3.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.008` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_data_4.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.009` | `menu_module` | `decomp/src/overlays/menu/shisu/00/overlay_header.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.010` | `menu_module` | `decomp/src/overlays/menu/shisu/00/save_slot_level_format.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
 | `RW-47.011` | `menu_module` | `decomp/src/overlays/menu/shisu/00/shisu_screen.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
-| `RW-47.012` | `menu_module` | `decomp/src/overlays/menu/shisu/00/shisu_step_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
-| `RW-47.013` | `menu_module` | `decomp/src/overlays/menu/shisu/00/shisu_toppings.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
+| `RW-47.012` | `menu_module` | `decomp/src/overlays/menu/shisu/00/shisu_step_handlers.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
+| `RW-47.013` | `menu_module` | `decomp/src/overlays/menu/shisu/00/shisu_toppings.c` | Unit/Decoder Tested | Interactive Playable | `bof3_minigames_parity_test` |
 | `RW-47.014` | `scenario_overlay` | `decomp/src/overlays/scenario/scena05/` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
 | `RW-47.015` | `scenario_overlay` | `decomp/src/overlays/scenario/scena06/` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
 | `RW-47.016` | `scenario_overlay` | `decomp/src/overlays/scenario/scena11/` | Unit/Decoder Tested | Not Yet Wired | `bof3_minigames_parity_test` |
@@ -1293,18 +1293,18 @@
 
 ## RW-49
 
-**Sound effects, proximity SE, VAB/SEP music & XA streaming audio** — Unit/Decoder: `12 / 12` · Interactive Playable: `8 / 12` · Closure: `Individual` · Parity test: `bof3_audio_parity_test`
+**Sound effects, proximity SE, VAB/SEP music & XA streaming audio** — Unit/Decoder: `12 / 12` · Interactive Playable: `12 / 12` · Closure: `Individual` · Parity test: `bof3_audio_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-49.001` | `engine_module` | `decomp/src/engine/sdk/SpuGetKeyStatus.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
 | `RW-49.002` | `engine_module` | `decomp/src/engine/sdk/SpuInit.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
 | `RW-49.003` | `engine_module` | `decomp/src/engine/sdk/SsSetAutoKeyOffMode.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
-| `RW-49.004` | `engine_module` | `decomp/src/engine/sdk/SsUtAutoPan.c` | Unit/Decoder Tested | Not Yet Wired | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
-| `RW-49.005` | `engine_module` | `decomp/src/engine/sdk/SsUtAutoVol.c` | Unit/Decoder Tested | Not Yet Wired | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
-| `RW-49.006` | `engine_module` | `decomp/src/engine/sdk/SsUtReverbOff.c` | Unit/Decoder Tested | Not Yet Wired | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
+| `RW-49.004` | `engine_module` | `decomp/src/engine/sdk/SsUtAutoPan.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
+| `RW-49.005` | `engine_module` | `decomp/src/engine/sdk/SsUtAutoVol.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
+| `RW-49.006` | `engine_module` | `decomp/src/engine/sdk/SsUtReverbOff.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
 | `RW-49.007` | `engine_module` | `decomp/src/engine/sdk/stup2.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
-| `RW-49.008` | `engine_module` | `decomp/src/engine/slus/vab_program_offsets.c` | Unit/Decoder Tested | Not Yet Wired | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
+| `RW-49.008` | `engine_module` | `decomp/src/engine/slus/vab_program_offsets.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
 | `RW-49.009` | `engine_module` | `decomp/src/engine/sound/se/snd_se_queue_proximity.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
 | `RW-49.010` | `engine_module` | `decomp/src/engine/sound/sound.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |
 | `RW-49.011` | `engine_module` | `decomp/src/engine/sound/vab/snd_quit_spu.c` | Unit/Decoder Tested | Interactive Playable | `engine_client_audio + games_bof3_media_overlays_parity + bof3_client_rendering_media_parity` |

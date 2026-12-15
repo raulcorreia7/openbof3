@@ -147,6 +147,7 @@ enum class FieldView : u8 { Play, Dialogue, Awakening, Background };
 // Return the projected scene anchor so scene actors and overlays share one camera.
 Vec2 draw_field(const Exploration& field, engine::sim::SimWorld& world, const FieldArea& area,
                 const PartyRoster& roster, engine::sim::RenderFrameOutput& frame, ViewportRect viewport,
-                FieldView mode = FieldView::Play, f64 elapsed_seconds = 0.0, f32 alpha = 1.0f);
+                FieldView mode = FieldView::Play, f64 elapsed_seconds = 0.0, f32 alpha = 1.0f,
+                Span<const engine::sim::RenderImage> ui_art = {});
 
 } // namespace bof3

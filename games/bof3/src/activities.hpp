@@ -15,6 +15,7 @@ class Activities {
 public:
     void set_keep_lures(bool enabled) { keep_lures_ = enabled; }
     void open(Session& game, Activity activity, Opt<u32> service = std::nullopt);
+    void on_battle_victory(Session& game);
     [[nodiscard]] bool update(Session& game, u32 pressed, f32 dt);
     void draw(Session& game, engine::sim::RenderFrameOutput& frame, f32 aspect = 16.0f / 9.0f,
               engine::sim::HostBridge* host = nullptr) const;
@@ -96,7 +97,8 @@ private:
         Expedition,
         Ingredients,
         Well,
-        Album
+        Album,
+        Jukebox
     };
     struct Well {
         u32 depth = 0, lowered = 0, turns = 0;
@@ -146,6 +148,17 @@ private:
     ShisuRecipe shisu_;
     VillageCasino casino_;
     DesertNavigation desert_;
+    u32 shop_qty_ = 1u;
+    u8 item_tab_ = 0u;
+    bool status_detail_ = false;
+    bool sell_only_shop_ = false;
+    usize jukebox_track_ = 0u;
+    f32 fishing_aim_ = 0.5f;
+    f32 fishing_tension_ = 0.0f;
+    u32 fishing_tech_ = 0u;
+    bool desert_night_ = true;
+    u32 desert_water_ = 100u;
+    u32 village_battle_wins_ = 0u;
 };
 
 } // namespace bof3

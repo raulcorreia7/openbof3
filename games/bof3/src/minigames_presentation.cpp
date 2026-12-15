@@ -41,6 +41,36 @@ Opt<FishingCatch> FishingSession::step_reel(f32 reel_input, f32 dt) {
     return std::nullopt;
 }
 
+FishingJigResult step_fishing_jig(f32& aim, u32& tech_count, i32 lateral_input, f32 dt) noexcept {
+    FishingJigResult result{};
+    const f32 step = std::clamp(dt, 0.0f, 0.25f);
+    if (lateral_input != 0) {
+        const f32 dir = lateral_input < 0 ? -1.0f : 1.0f;
+        aim = std::clamp(aim + dir * std::max(0.08f, 0.75f * step), 0.05f, 0.95f);
+        ++tech_count;
+        result.tech_triggered = true;
+        result.tension_delta = -3.0f;
+    } else if (step > 0.0f) {
+        // Drift aim gently back toward center when the angler holds neutral rod position.
+        const f32 delta = 0.5f - aim;
+        aim = std::clamp(aim + delta * std::min(1.0f, step * 1.5f), 0.05f, 0.95f);
+    }
+    result.aim = aim;
+    result.bite_bonus = std::min(0.75f, static_cast<f32>(tech_count) * 0.12f);
+    return result;
+}
+
+StrView fishing_rank_label(u32 points) noexcept {
+    // AREA030 g_FishingRankThresholds: 12 score thresholds selecting 13 angler ranks.
+    static constexpr std::array<u32, 12> kThresholds{100u,  300u,  500u,  1000u, 1500u, 2000u,
+                                                     3000u, 4000u, 5000u, 7000u, 9000u, 9500u};
+    static constexpr std::array<StrView, 13> kRanks{
+        "Beginner", "Beginner+", "Beginner++",       "Rod", "Rod+", "Rod++", "Rod2", "Rod2+", "Rod2++", "Master",
+        "Master+",  "Master++",  "Master of Fishing"};
+    const auto index = static_cast<usize>(std::ranges::upper_bound(kThresholds, points) - kThresholds.begin());
+    return kRanks[std::min(index, kRanks.size() - 1u)];
+}
+
 // --- RW-46: Fairy Village (commu00..05) ---
 
 void FairyVillageState::init_default_commu_scenes() {
@@ -83,6 +113,49 @@ usize FairyVillageState::built_room_count() const noexcept {
     return static_cast<usize>(std::ranges::count_if(rooms, [](const FairyRoom& r) { return r.built; }));
 }
 
+u32 fairy_construction_threshold(u32 room_index) noexcept {
+    if (room_index >= kFairyConstructionThresholds.size()) return 0u;
+    return kFairyConstructionThresholds[room_index];
+}
+
+u32 fairy_village_stage(const FairyVillageState& village) noexcept {
+    const u32 rooms = static_cast<u32>(village.built_room_count());
+    const u32 pop = static_cast<u32>(village.fairies.size());
+    const u32 pop_stage = pop >= 3u ? (pop - 2u) / 3u : 0u;
+    return std::min<u32>(5u, std::max(rooms, pop_stage));
+}
+
+StrView fairy_village_stage_id(u32 stage) noexcept {
+    static constexpr auto kStages =
+        std::to_array<StrView>({"commu00", "commu01", "commu02", "commu03", "commu04", "commu05"});
+    return kStages[std::min<usize>(stage, kStages.size() - 1u)];
+}
+
+bool fairy_room_unlocked(const FairyVillageState& village, FairyJob specialty) noexcept {
+    const u32 stage = fairy_village_stage(village);
+    for (const FairyRoom& room : village.rooms) {
+        if (room.specialty == specialty && room.built) return true;
+    }
+    switch (specialty) {
+    case FairyJob::Shop:
+    case FairyJob::Gift:
+        return stage >= 1u;
+    case FairyJob::Inn:
+    case FairyJob::Expedition:
+        return stage >= 2u;
+    case FairyJob::CopyShop:
+    case FairyJob::Antiques:
+        return stage >= 3u;
+    case FairyJob::Music:
+    case FairyJob::Fortune:
+        return stage >= 4u;
+    case FairyJob::Casino:
+        return stage >= 5u;
+    default:
+        return true;
+    }
+}
+
 // --- RW-47: Desert of Death & Shisu ---
 
 void DesertNavigation::steer_toward_north_star(f32 step_distance) noexcept {
@@ -111,9 +184,9 @@ bool ShisuRecipe::knead() noexcept {
     return true;
 }
 
-bool ShisuRecipe::balanced() const noexcept {
+i64 ShisuRecipe::score() const noexcept {
     // Shisu_ScoreDish uses the original seed count for vinegar, but subtracts kneads for texture.
-    if (!kneads || kneads > 8 || !portions[0] || !portions[1]) return false;
+    if (!kneads || kneads > 8 || !portions[0] || !portions[1]) return 0;
     const auto ratio = [](i64 amount, i64 ideal) {
         const auto percent = amount * 100 / ideal;
         return std::max<i64>(0, amount < ideal ? percent : 200 - percent);
@@ -126,8 +199,22 @@ bool ShisuRecipe::balanced() const noexcept {
     const auto acidity = ratio(vinegar * 4, seeds);
     const auto texture = std::max<i64>(0, 100 - 25 * std::abs(static_cast<i64>(kneads) - 2));
     const auto balance = ratio(seeds - kneads + root, fish + vinegar);
-    const auto score = (fish * 10 * base + seeds * (acidity * texture / 100) + balance * 16) / 100;
-    return score >= 51;
+    return (fish * 10 * base + seeds * (acidity * texture / 100) + balance * 16) / 100;
+}
+
+bool ShisuRecipe::balanced() const noexcept {
+    return score() >= 51;
+}
+
+StrView shisu_grade_label(const ShisuRecipe& recipe) noexcept {
+    if (!recipe.portions[0] || !recipe.portions[1]) return "Prep";
+    if (!recipe.kneads) return "Unkneaded";
+    const i64 points = recipe.score();
+    if (points >= 85) return "Masterwork";
+    if (points >= 68) return "Savory";
+    if (points >= 51) return "Passable";
+    if (points >= 30) return "Unbalanced";
+    return "Ruined";
 }
 
 void VillageCasino::shuffle() {
@@ -135,6 +222,7 @@ void VillageCasino::shuffle() {
     for (usize i = deck.size() - 1; i; --i) std::swap(deck[i], deck[rng.minigame().range(0, i)]);
     attempts = 0;
     turned = 0;
+    history.clear();
 }
 
 std::pair<u32, u32> VillageCasino::compare_digits() const noexcept {

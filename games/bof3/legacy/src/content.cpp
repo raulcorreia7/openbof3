@@ -9,26 +9,18 @@
 #include <charconv>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <stdexcept>
 
 namespace bof3::legacy {
 namespace {
 
-constexpr u64 kMode2SectorSize = 2352u;
-constexpr u64 kMode2DataOffset = 24u;
-constexpr usize kIsoSectorDataSize = 2048u;
 constexpr usize kMaxEmiEntries = 127u;
 
-[[nodiscard]] bool read_emi_entry_count(std::ifstream& bin_in, u32 lba, u32& out_count) {
-    std::array<byte, kIsoSectorDataSize> sector{};
-    const u64 offset = static_cast<u64>(lba) * kMode2SectorSize + kMode2DataOffset;
-    bin_in.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
-    if (!bin_in) return false;
-    bin_in.read(reinterpret_cast<char*>(sector.data()), static_cast<std::streamsize>(sector.size()));
-    if (!std::cmp_equal(bin_in.gcount(), sector.size())) return false;
-    if (std::memcmp(sector.data() + 8u, "MATH_TBL", 8u) != 0) return false;
-    const u32 count = foundation::base::load_le<u32>(sector.data());
+[[nodiscard]] bool read_emi_entry_count(const DiscCueReader& disc, StrView path, u32& out_count) {
+    const auto header = disc.read_file_prefix(path, 16u);
+    if (!header || header->size() < 16u) return false;
+    if (std::memcmp(header->data() + 8u, "MATH_TBL", 8u) != 0) return false;
+    const u32 count = foundation::base::load_le<u32>(header->data());
     if (count == 0u || count > kMaxEmiEntries) return false;
     out_count = count;
     return true;
@@ -117,9 +109,6 @@ void load_boss_overlays(const DiscCueReader& disc, GameContent& content) {
     content.boss_overlays.clear();
     if (!disc.is_open()) return;
 
-    std::ifstream bin_in(disc.bin_path(), std::ios::binary);
-    if (!bin_in) throw std::runtime_error("cannot open disc bin for boss overlay scan");
-
     // Map each boss archive LBA to its first retail scripted-encounter index from GAME.EMI + SLUS_004.22.
     ankerl::unordered_dense::map<u32, u32> lba_to_special;
     try {
@@ -151,12 +140,14 @@ void load_boss_overlays(const DiscCueReader& disc, GameContent& content) {
     content.boss_overlays.reserve(files.size());
     for (const auto& f : files) {
         u32 entry_count = 0u;
-        if (!read_emi_entry_count(bin_in, f.lba, entry_count)) continue;
+        if (!read_emi_entry_count(disc, f.path, entry_count)) continue;
         const Str stem = std::filesystem::path(f.path).stem().string();
         const u32 id = parse_trailing_number(stem, "boss").value_or(static_cast<u32>(content.boss_overlays.size() + 1));
         u32 special_id = id;
-        if (const auto it = lba_to_special.find(f.lba); it != lba_to_special.end() && it->second != 0u) {
-            special_id = it->second;
+        if (f.lba != 0u) {
+            if (const auto it = lba_to_special.find(f.lba); it != lba_to_special.end() && it->second != 0u) {
+                special_id = it->second;
+            }
         }
         content.boss_overlays.push_back(BossOverlayRecord{
             .id = id,
@@ -172,9 +163,6 @@ void load_spell_effects(const DiscCueReader& disc, GameContent& content) {
     content.spell_effects.clear();
     if (!disc.is_open()) return;
 
-    std::ifstream bin_in(disc.bin_path(), std::ios::binary);
-    if (!bin_in) throw std::runtime_error("cannot open disc bin for spell effect scan");
-
     auto files = disc.list_files(".emi");
     std::erase_if(files, [](const DiscFileEntry& f) { return !f.path.starts_with("bin/bmagic/"); });
     std::ranges::sort(files, {}, &DiscFileEntry::path);
@@ -182,7 +170,7 @@ void load_spell_effects(const DiscCueReader& disc, GameContent& content) {
     content.spell_effects.reserve(files.size());
     for (const auto& f : files) {
         u32 entry_count = 0u;
-        if (!read_emi_entry_count(bin_in, f.lba, entry_count)) continue;
+        if (!read_emi_entry_count(disc, f.path, entry_count)) continue;
         const Str stem = std::filesystem::path(f.path).stem().string();
         SpellEffectRecord rec{};
         rec.file = f.path;

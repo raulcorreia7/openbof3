@@ -4,6 +4,7 @@
 #include "../../src/ui_assets.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <memory>
@@ -69,6 +70,94 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
         CHECK(pose.view.data() == art[std::to_underlying(UiArt::Well) + turns].rgba.data());
         CHECK(pose.x + pose.w == doctest::Approx(.50f));
     }
+
+    // Verify authentic retail menu chrome: ornate 9-slice frames, full-height tapestry strips,
+    // 8x8 UI icons, style bevel colors, and zero-magenta window swatches.
+    for (u32 i = 0; i < 4u; ++i) {
+        const auto& corner = art[std::to_underlying(UiArt::FrameCorners) + i];
+        CHECK(corner.width == 16u);
+        CHECK(corner.height == 16u);
+        const auto& edge = art[std::to_underlying(UiArt::FrameEdges) + i];
+        CHECK(edge.width == 8u);
+        CHECK(edge.height == 8u);
+        const auto& strip = art[std::to_underlying(UiArt::MenuBackdrop) + i];
+        CHECK(strip.width == 64u);
+        CHECK(strip.height == 240u);
+    }
+    for (u32 i = 0; i < 16u; ++i) {
+        const auto& icon = art[std::to_underlying(UiArt::Icons8) + i];
+        CHECK(icon.width == 8u);
+        CHECK(icon.height == 8u);
+    }
+
+    const auto& style_colors = art[std::to_underlying(UiArt::StyleColors)];
+    REQUIRE(style_colors.width == 5u);
+    REQUIRE(style_colors.height == 1u);
+    for (u32 s = 0; s < 5u; ++s) {
+        const u32 r = std::to_integer<u32>(style_colors.rgba[usize{s} * 4u + 0u]);
+        const u32 g = std::to_integer<u32>(style_colors.rgba[usize{s} * 4u + 1u]);
+        const u32 b = std::to_integer<u32>(style_colors.rgba[usize{s} * 4u + 2u]);
+        const u32 a = std::to_integer<u32>(style_colors.rgba[usize{s} * 4u + 3u]);
+        CHECK(a == 255u);
+        CHECK(std::max({r, g, b}) >= 32u);
+    }
+    CHECK(std::to_integer<u32>(style_colors.rgba[1u * 4u + 2u]) >
+          std::to_integer<u32>(style_colors.rgba[1u * 4u + 0u]));
+    CHECK(std::to_integer<u32>(style_colors.rgba[2u * 4u + 1u]) >
+          std::to_integer<u32>(style_colors.rgba[2u * 4u + 0u]));
+
+    const auto& win = art[std::to_underlying(UiArt::Window)];
+    REQUIRE(win.width == 80u);
+    REQUIRE(win.height == 16u);
+    std::array<u32, 5> avg_r{};
+    std::array<u32, 5> avg_g{};
+    std::array<u32, 5> avg_b{};
+    for (u32 s = 0; s < 5u; ++s) {
+        u32 sr = 0u;
+        u32 sg = 0u;
+        u32 sb = 0u;
+        u32 magenta = 0u;
+        for (u32 y = 0; y < 16u; ++y) {
+            for (u32 x = 0; x < 16u; ++x) {
+                const usize off = (usize{y} * win.width + s * 16u + x) * 4u;
+                const u32 r = std::to_integer<u32>(win.rgba[off + 0u]);
+                const u32 g = std::to_integer<u32>(win.rgba[off + 1u]);
+                const u32 b = std::to_integer<u32>(win.rgba[off + 2u]);
+                sr += r;
+                sg += g;
+                sb += b;
+                if (r > 180u && g < 80u && b > 160u) ++magenta;
+            }
+        }
+        avg_r[s] = sr / 256u;
+        avg_g[s] = sg / 256u;
+        avg_b[s] = sb / 256u;
+        CHECK(magenta == 0u);
+        CHECK(std::max({avg_r[s], avg_g[s], avg_b[s]}) >= 30u);
+    }
+    CHECK(avg_g[2] > avg_r[2]);
+    CHECK(avg_g[2] > avg_b[2]);
+    CHECK(avg_r[3] > avg_b[3]);
+
+    // Verify rendering helpers emit ornate 9-slice frames, additive/subtractive bevels, backdrop,
+    // gauges, 8x8 icons, and portraits cleanly.
+    host.frame = {};
+    draw_menu_backdrop(host, 9u);
+    draw_window(host, 0.10f, 0.10f, 0.50f, 0.40f, true);
+    draw_gauge(host.frame, 0.14f, 0.20f, 0.24f, 0.016f, 0.65f, {0.20f, 0.85f, 0.35f, 1.0f}, 14u);
+    draw_icon8_art(host.frame, art, 16.0f / 9.0f, 1u, 0.14f, 0.26f, 0.03f, 15u);
+    draw_portrait_art(host.frame, art, 16.0f / 9.0f, 0u, 0.18f, 0.26f, 0.10f, 15u);
+    CHECK_FALSE(host.frame.triangles.empty());
+    CHECK(std::ranges::any_of(host.frame.quads,
+                              [](const auto& q) { return q.blend == engine::sim::BlendMode::Additive; }));
+    CHECK(std::ranges::any_of(host.frame.quads,
+                              [](const auto& q) { return q.blend == engine::sim::BlendMode::Subtractive; }));
+    CHECK(std::ranges::any_of(host.frame.images, [&](const auto& img) {
+        return img.view.data() == art[std::to_underlying(UiArt::Icons8) + 1u].rgba.data();
+    }));
+    CHECK(std::ranges::any_of(host.frame.images, [&](const auto& img) {
+        return img.view.data() == art[std::to_underlying(UiArt::Portraits)].rgba.data();
+    }));
 }
 } // namespace
 } // namespace bof3

@@ -43,8 +43,8 @@ struct DiscFileEntry {
     u32 size = 0; // byte size
 };
 
-// Direct concrete read-only PS1 MODE2/2352 .cue/.bin ISO-9660 reader with a bounded O(1) LRU cache
-// and predictive background doorway/area prefetch.
+// Read-only retail disc source supporting .cue/.bin/.iso/.img images, image folders,
+// extracted PS1 disc trees, and mixed overlay folders with a bounded O(1) LRU cache.
 class DiscCueReader {
 public:
     DiscCueReader();
@@ -55,13 +55,24 @@ public:
     DiscCueReader(DiscCueReader&&) noexcept;
     DiscCueReader& operator=(DiscCueReader&&) noexcept;
 
-    [[nodiscard]] Expected<void, Str> open(StrView cue_path);
+    [[nodiscard]] Expected<void, Str> open(StrView source_path);
     [[nodiscard]] const std::filesystem::path& bin_path() const noexcept { return bin_path_; }
     [[nodiscard]] bool is_open() const noexcept { return !bin_path_.empty(); }
+    [[nodiscard]] bool is_directory() const noexcept { return is_directory_; }
+    [[nodiscard]] bool has_image() const noexcept { return sector_size_ != 0u; }
+    [[nodiscard]] bool has_host_files() const noexcept { return has_host_files_; }
+    [[nodiscard]] u32 sector_size() const noexcept { return static_cast<u32>(sector_size_); }
+    [[nodiscard]] u32 sector_data_offset() const noexcept { return static_cast<u32>(sector_data_offset_); }
+    [[nodiscard]] bool has_raw_xa_sectors() const noexcept {
+        return (sector_size_ == 2352u && sector_data_offset_ == 24u) ||
+               (sector_size_ == 2336u && sector_data_offset_ == 8u);
+    }
 
     [[nodiscard]] std::vector<DiscFileEntry> list_files(StrView suffix_filter = {}) const;
     [[nodiscard]] Opt<DiscFileEntry> find_file(StrView normalized_path) const;
     [[nodiscard]] Expected<std::vector<byte>, Str> read_file(StrView normalized_path) const;
+    [[nodiscard]] Expected<std::vector<byte>, Str> read_file_prefix(StrView normalized_path, usize max_bytes) const;
+    [[nodiscard]] Opt<std::filesystem::path> host_path(StrView normalized_path) const;
 
     void read_file_async(StrView normalized_path, engine::core::JobSystem& jobs,
                          std::function<void(Expected<std::vector<byte>, Str>)> on_done) const;
@@ -78,6 +89,10 @@ private:
     struct CacheImpl;
     std::filesystem::path bin_path_;
     std::vector<DiscFileEntry> entries_;
+    u64 sector_size_ = 0u;
+    u64 sector_data_offset_ = 0u;
+    bool is_directory_ = false;
+    bool has_host_files_ = false;
     std::unique_ptr<CacheImpl> cache_;
 };
 

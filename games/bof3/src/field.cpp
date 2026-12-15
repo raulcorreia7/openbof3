@@ -8,6 +8,7 @@
 #include "draw.hpp"
 #include "session.hpp"
 #include "sprite.hpp"
+#include "ui_assets.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -26,7 +27,6 @@ using engine::sim::Transform;
 
 constexpr Vec4 ink{0.047f, 0.091f, 0.17f, 0.96f};
 constexpr Vec4 gold{1.0f, 0.815f, 0.443f, 1.0f};
-constexpr Vec4 cream{1.0f, 0.962f, 0.819f, 1.0f};
 constexpr Vec4 jade{0.43f, 0.96f, 0.83f, 1.0f};
 constexpr f32 diagonal = std::numbers::sqrt2_v<f32> * 0.5f;
 
@@ -1746,38 +1746,21 @@ void draw_popups(const Exploration& field, const Projection& camera, RenderFrame
         const Vec2 p = camera.project(popup.world_pos + Vec3{0.0f, 0.55f + 0.65f * frac, 0.0f});
         if (p.x < 0.02f || p.x > 0.98f || p.y < 0.02f || p.y > 0.95f) continue;
         const f32 h = std::clamp(camera.dy * 0.34f, 0.024f, 0.045f);
-        const f32 w = (0.14f + 0.17f * static_cast<f32>(popup.text.size())) * camera.dx;
-        Vec4 bg = ink;
-        bg.a *= fade * 0.85f;
+        const f32 half_w = 0.085f * static_cast<f32>(popup.text.size()) * camera.dx;
+        const f32 tx = p.x - half_w;
+        const f32 ty = p.y - h;
+        const Vec4 shadow_col{0.02f, 0.03f, 0.06f, 0.88f * fade};
         Vec4 fg = popup.color;
         fg.a *= fade;
-        rect(frame, p.x - w * 0.5f, p.y - h * 1.1f, w, h * 1.35f, bg, 8);
-        label(frame, p.x - w * 0.42f, p.y - h * 0.92f, h, popup.text, fg, 9);
+        label(frame, tx + 0.002f, ty + 0.003f, h, popup.text, shadow_col, 8);
+        label(frame, tx, ty, h, popup.text, fg, 9);
     }
 }
 
+// Render only contextual field prompts and notices over an unobstructed 3D viewport.
 void draw_hud(const Exploration& field, const SimWorld& world, const FieldArea& area, const PartyRoster& roster,
-              RenderFrameOutput& frame, f32 aspect) {
+              RenderFrameOutput& frame, f32 aspect, Span<const engine::sim::RenderImage> ui_art) {
     const f32 unit = std::min(1.0f, aspect / 1.38f);
-    const f32 w = 0.31f * unit / aspect;
-    rect(frame, 0.022f, 0.03f, w, 0.102f * unit, ink, 6);
-    rect(frame, 0.022f, 0.03f, w * 0.018f, 0.102f * unit, gold, 7);
-    label(frame, 0.022f + w * 0.09f, 0.03f + 0.009f * unit, 0.038f * unit, area.area_id, cream, 8);
-    label(
-        frame, 0.022f + w * 0.09f, 0.03f + 0.055f * unit, 0.023f * unit,
-        std::format("{} × {}   /   {:02.0f}, {:02.0f}", area.width, area.height, area.player_pos.x, area.player_pos.z),
-        jade, 8);
-    if (!roster.active.empty() && !field.preview) {
-        const auto* stats = world.registry().try_get<ActorStats>(roster.active.front());
-        if (stats) {
-            const f32 x = 0.978f - w * 1.4f;
-            rect(frame, x, 0.03f, w * 1.4f, 0.102f * unit, ink, 6);
-            label(frame, x + w * 0.08f, 0.03f + 0.01f * unit, 0.031f * unit,
-                  std::format("HP   {} / {}", stats->hp, stats->max_hp), cream, 8);
-            label(frame, x + w * 0.08f, 0.03f + 0.055f * unit, 0.028f * unit,
-                  std::format("AP   {} / {}", stats->ap, stats->max_ap), jade, 8);
-        }
-    }
     Str prompt;
     if (field.preview) {
         prompt = "Map preview    /    Confirm to warp";
@@ -1805,15 +1788,16 @@ void draw_hud(const Exploration& field, const SimWorld& world, const FieldArea& 
         prompt = std::format("F    /    {}    /    {}", action->label,
                              target_name(world.registry().get<FieldActionTarget>(target).kind));
     }
-    const f32 half = std::min(0.48f, (0.048f + static_cast<f32>(prompt.size()) * 0.0115f) * unit / aspect);
-    rect(frame, 0.5f - half, 0.84f, 2 * half, 0.064f * unit, ink, 7);
-    label(frame, 0.5f - half + 0.038f * unit / aspect, 0.84f + 0.013f * unit, 0.029f * unit, prompt, gold, 8);
+    const f32 half = std::min(0.46f, (0.048f + static_cast<f32>(prompt.size()) * 0.0115f) * unit / aspect);
+    draw_window_art(frame, ui_art, aspect, 0.5f - half, 0.855f, 2 * half, 0.062f * unit, 7, false);
+    label(frame, 0.5f - half + 0.038f * unit / aspect, 0.855f + 0.013f * unit, 0.029f * unit, prompt, gold, 10);
 }
 
 } // namespace
 
 Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area, const PartyRoster& roster,
-                RenderFrameOutput& frame, ViewportRect viewport, FieldView mode, f64 elapsed_seconds, f32 alpha) {
+                RenderFrameOutput& frame, ViewportRect viewport, FieldView mode, f64 elapsed_seconds, f32 alpha,
+                Span<const engine::sim::RenderImage> ui_art) {
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
     Vec3 player_world = area.player_pos;
     if (clamped_alpha < 0.999f && !roster.active.empty() && world.registry().all_of<Transform>(roster.active.front())) {
@@ -1854,7 +1838,7 @@ Vec2 draw_field(const Exploration& field, SimWorld& world, const FieldArea& area
     if (!field.preview && mode != FieldView::Awakening) draw_party(field, world, roster, camera, frame, clamped_alpha);
     if (mode == FieldView::Play) {
         draw_popups(field, camera, frame);
-        draw_hud(field, world, area, roster, frame, view.aspect);
+        draw_hud(field, world, area, roster, frame, view.aspect, ui_art);
         const i64 deg = std::llround(field.camera.yaw_rad * (180.0f / std::numbers::pi_v<f32>));
         const u64 yaw_deg = static_cast<u64>(((deg % 360) + 360) % 360);
         const u64 elev = static_cast<u64>(std::max<i64>(0, std::llround(area.player_pos.y * 16.0f)));

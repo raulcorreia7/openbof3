@@ -12,7 +12,7 @@ Use a C++23 toolchain, CMake 3.24 or newer, Ninja, pkg-config, PhysFS, spdlog, G
 make run DISC="/path/to/Breath of Fire III (USA).cue"
 ```
 
-Pass your own local disc path, extracted folder, or URL via `DISC=...` (or `BOF3_DISC=...`). The playable executable is **`build/linux-sdl-gpu/bin/openbof`** (with shared modules in `build/linux-sdl-gpu/lib/`). Run it with `--help` for options. Test captures go to `build/linux-sdl-gpu/captures/`. The debug and sanitizer presets build the headless test targets.
+Pass your own local disc image (`.cue`, raw `.bin`/`.img`, or `.iso`), folder containing an image, or extracted PS1 disc folder (including its `BIN/` subfolder) via `DISC=...` (or `BOF3_DISC=...`). The playable executable is **`build/linux-sdl-gpu/bin/openbof`** (with shared modules in `build/linux-sdl-gpu/lib/`). Run it with `--help` for options. Test captures go to `build/linux-sdl-gpu/captures/`. The debug and sanitizer presets build the headless test targets.
 
 Press Tab to skip the disc opening. Choose **New Game** for the opening in Dauna Mine. Choose **Developer Test Area** with a disc to unlock all seven characters, equipment, abilities, Masters and genes. Without a disc this area runs in a limited diagnostic mode. Move with WASD, turn with Q and E, interact with Enter and open the menu with Tab. B starts an encounter or opens enemy selection in the gym. F5 saves the field and F9 restores it.
 

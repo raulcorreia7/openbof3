@@ -52,6 +52,8 @@ void register_game_pipelines(SimWorld& world) {
     (void)world.rules().get_or_create<LuauRuleContext>("bof3.gear_slot_limit"_id);
     (void)world.rules().get_or_create<LuauRuleContext>("bof3.stack_limit"_id);
     (void)world.rules().get_or_create<LuauRuleContext>("bof3.zenny_limit"_id);
+    (void)world.rules().get_or_create<LuauRuleContext>("bof3.village_food_limit"_id);
+    (void)world.rules().get_or_create<LuauRuleContext>("bof3.gene_limit"_id);
     (void)world.rules().get_or_create<LuauRuleContext>("bof3.luau_damage_mod"_id);
 }
 

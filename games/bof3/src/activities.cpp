@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -107,69 +108,155 @@ bool can_equip(const Session& game, entt::entity actor, u64 item) {
     return (record->eligible & (1u << *member)) != 0;
 }
 
+constexpr auto formation_names =
+    std::to_array<StrView>({"Default", "Attack", "Defense", "Chain", "Refuge", "Magic", "Custom"});
+
+constexpr auto item_tab_names = std::to_array<StrView>({"All", "Consumables", "Gear", "Vital Items"});
+
+constexpr auto shop_category_names =
+    std::to_array<StrView>({"Consumable", "Weapon", "Armor", "Accessory", "Vital Item"});
+
+constexpr auto resistance_labels = std::to_array<StrView>({"Wk!", "Wk", "--", "25%", "50%", "75%", "Nul", "Abs"});
+
+StrView formation_label(FormationKind kind) noexcept {
+    const auto idx = static_cast<usize>(kind);
+    return idx < formation_names.size() ? formation_names[idx] : "Default";
+}
+
+StrView shop_category_label(ItemCategory category) noexcept {
+    const auto idx = static_cast<usize>(category);
+    return idx < shop_category_names.size() ? shop_category_names[idx] : "Item";
+}
+
+bool item_tab_matches(u8 tab, const ItemDef* def) noexcept {
+    switch (tab) {
+    case 1u:
+        return def && def->category == ItemCategory::Consumable;
+    case 2u:
+        return def && (def->category == ItemCategory::Weapon || def->category == ItemCategory::Armor ||
+                       def->category == ItemCategory::Accessory);
+    case 3u:
+        return def && def->category == ItemCategory::KeyItem;
+    default:
+        return true;
+    }
+}
+
+u32 cycle_shop_qty(u32 current, bool forward) noexcept {
+    if (forward) {
+        if (current == 1u) return 5u;
+        if (current == 5u) return 10u;
+        return 1u;
+    }
+    if (current == 1u) return 10u;
+    if (current == 10u) return 5u;
+    return 1u;
+}
+
+bool has_any_status(const CharacterProgression* state) noexcept {
+    return state &&
+           (state->poisoned || state->confused || state->blind || state->asleep || state->egg || state->berserk);
+}
+
+Str status_badges(const CharacterProgression* state) {
+    if (!state) return {};
+    Str out;
+    const auto add = [&](bool active, StrView tag) {
+        if (!active) return;
+        if (!out.empty()) out += ' ';
+        out += tag;
+    };
+    add(state->poisoned, "PSN");
+    add(state->blind, "BLD");
+    add(state->confused, "CNF");
+    add(state->asleep, "SLP");
+    add(state->egg, "EGG");
+    add(state->berserk, "BSK");
+    return out;
+}
+
+bool is_named_status_cure(const Item* record) noexcept {
+    if (!record) return false;
+    const StrView name = record->name;
+    return name == "Panacea" || name == "Eye Drops" || name == "Smelling Salts" || name == "Remedy";
+}
+
 bool recover(i64& value, i64 maximum, i64 amount) {
     if (value < 0 || value >= maximum) return false;
     value += std::min(amount, maximum - value);
     return true;
 }
 
-bool use_medicine(Session& game, entt::entity actor, u32 effect) {
+bool use_medicine(Session& game, entt::entity actor, usize slot, u32 effect, const Item* record) {
     auto& registry = game.world.registry();
     auto* st = registry.try_get<ActorStats>(actor);
     if (!st) return false;
-    if (effect == 13 && st->hp == 0) return recover(st->hp, st->max_hp, 1);
+    const ActorStats eff = compute_effective_stats(game.world, actor, game.items, game.roster.formation, slot);
+    const i64 max_hp = std::max<i64>(1, eff.max_hp);
+    const i64 max_ap = std::max<i64>(0, eff.max_ap);
+    if (effect == 13 && st->hp == 0) return recover(st->hp, max_hp, 1);
     if (st->hp <= 0) return false;
     auto* state = registry.try_get<CharacterProgression>(actor);
     const auto purge = [&] {
-        if (!state || (!state->confused && !state->poisoned)) return false;
-        state->poisoned = state->confused = false;
+        if (!has_any_status(state)) return false;
+        char_clear_status(state, true);
         return true;
     };
     // These are FIRST.EMI help references. Only apply the field effects described by the item.
     switch (effect) {
     case 416:
     case 426:
-        return recover(st->hp, st->max_hp, 1);
+        return recover(st->hp, max_hp, 1);
     case 369:
-        return recover(st->hp, st->max_hp, 5);
+        return recover(st->hp, max_hp, 5);
     case 1:
     case 417:
     case 427:
-        return recover(st->hp, st->max_hp, 20);
+        return recover(st->hp, max_hp, 20);
     case 2:
     case 419:
-        return recover(st->hp, st->max_hp, 40);
+        return recover(st->hp, max_hp, 40);
     case 422:
     case 424:
     case 430:
-        return recover(st->hp, st->max_hp, 80);
+        return recover(st->hp, max_hp, 80);
     case 3:
     case 5:
-        return recover(st->hp, st->max_hp, 100);
+        return recover(st->hp, max_hp, 100);
     case 425:
     case 435:
-        return recover(st->hp, st->max_hp, 240);
+        return recover(st->hp, max_hp, 240);
     case 4:
-        return recover(st->hp, st->max_hp, st->max_hp);
+        return recover(st->hp, max_hp, max_hp);
     case 420:
     case 429:
-        return recover(st->ap, st->max_ap, 5);
+        return recover(st->ap, max_ap, 5);
     case 6:
     case 431:
-        return recover(st->ap, st->max_ap, 20);
+        return recover(st->ap, max_ap, 20);
     case 7:
-        return recover(st->ap, st->max_ap, 100);
+        return recover(st->ap, max_ap, 100);
     case 9:
     case 428:
-        return state && std::exchange(state->poisoned, false);
+        if (!state || !state->poisoned) return false;
+        char_clear_status(state, true);
+        return true;
+    case 10:
+    case 11:
     case 12:
         return purge();
     case 14:
     case 436: {
         const bool changed = purge();
-        return recover(st->hp, st->max_hp, st->max_hp) || changed;
+        return recover(st->hp, max_hp, max_hp) || changed;
     }
     default:
+        if (record && record->name == "Antidote") {
+            if (!state || !state->poisoned) return false;
+            char_clear_status(state, true);
+            return true;
+        }
+        if (is_named_status_cure(record)) return purge();
         return false;
     }
 }
@@ -269,11 +356,16 @@ void Activities::open(Session& game, Activity activity, Opt<u32> service) {
     page_ = Page::Home;
     caught_ = 0;
     elapsed_ = 0;
+    shop_qty_ = 1u;
+    item_tab_ = 0u;
+    status_detail_ = false;
+    sell_only_shop_ = false;
     message_.clear();
     switch (activity_) {
     case Activity::Shop:
         store_ = service.value_or(game.stores.size() > 1 ? 1u : 0u);
         store_ = std::min(store_, game.stores.size());
+        sell_only_shop_ = !game.stores.empty() && store_ == game.stores.size();
         break;
     case Activity::Camp:
         camp_ = {};
@@ -417,29 +509,39 @@ void Activities::village_rows(Session& game) {
 void Activities::shop_rows(Session& game) {
     const auto rate = shop_rate(game, store_);
     const auto quote = [&](const ShopEntry& entry, bool sell) { return shop_price(game.world, entry, sell, rate); };
+    const i64 batch = static_cast<i64>(std::max(1u, shop_qty_));
+    const bool sell_only = sell_only_shop_ || (!game.stores.empty() && store_ == game.stores.size());
     const auto offer = [&](const ShopEntry& entry) {
         const auto id = entry.proto_id;
         const auto* item = game.items.find(id);
         if (item && (item->category == ItemCategory::KeyItem || item->price == 0)) return;
-        row(Command::Buy,
-            std::format("Buy {}    {} Z    ({} owned)", item_name(game, id), quote(entry, false), quantity(game, id)),
-            id);
+        const i64 unit_cost = quote(entry, false);
+        const Str label_text = batch > 1
+                                   ? std::format("Buy {} x{}  {} Z", item_name(game, id), batch, unit_cost * batch)
+                                   : std::format("Buy {}  {} Z", item_name(game, id), unit_cost);
+        row(Command::Buy, label_text, id);
     };
-    if (store_ < game.stores.size()) {
-        for (const auto& [category, index] : game.stores[store_].slots) {
-            const auto it = std::ranges::find(game.shop.entries, item_id(category, index), &ShopEntry::proto_id);
-            if (it != game.shop.entries.end()) offer(*it);
+    if (!sell_only) {
+        if (store_ < game.stores.size()) {
+            for (const auto& [category, index] : game.stores[store_].slots) {
+                const auto it = std::ranges::find(game.shop.entries, item_id(category, index), &ShopEntry::proto_id);
+                if (it != game.shop.entries.end()) offer(*it);
+            }
+        } else if (game.stores.empty() || store_ > game.stores.size()) {
+            for (const auto& entry : game.shop.entries) offer(entry);
         }
-    } else if (game.stores.empty() || store_ > game.stores.size()) {
-        for (const auto& entry : game.shop.entries) offer(entry);
     }
     for (const auto& entry : game.shop.entries) {
         const auto id = entry.proto_id;
         const auto qty = quantity(game, id);
         const auto* item = game.items.find(id);
         if (qty <= 0 || (item && (item->category == ItemCategory::KeyItem || item->price == 0))) continue;
-        row(Command::Sell, std::format("Sell {}    {} Z    ({} owned)", item_name(game, id), quote(entry, true), qty),
-            id);
+        const i64 sell_count = std::min(batch, qty);
+        const i64 unit_val = quote(entry, true);
+        const Str label_text =
+            batch > 1 ? std::format("Sell {} x{}  {} Z", item_name(game, id), sell_count, unit_val * sell_count)
+                      : std::format("Sell {}  {} Z", item_name(game, id), unit_val);
+        row(Command::Sell, label_text, id);
     }
     if (game.stores.empty() || service_ || page_ == Page::Store) return;
     std::vector<Str> merchants;
@@ -551,17 +653,14 @@ void Activities::roster_rows(Session& game) {
     for (const auto id : ids) {
         const auto* def = game.items.find(id);
         if (activity_ == Activity::Items) {
+            if (!item_tab_matches(item_tab_, def)) continue;
             row(Command::Use, std::format("{}    x{}", item_name(game, id), quantity(game, id)), id);
         } else if (def && gear_slot(game, *def)) {
             if (!can_equip(game, actor, id)) {
-                row(Command::Equip, std::format("{}    (not eligible)", def->id), id);
+                row(Command::Equip, std::format("{}  (locked)", def->id), id);
                 continue;
             }
-            const auto diff = preview_equip_stats(game.world, actor, gear_slot(game, *def), id, game.items);
-            row(Command::Equip,
-                std::format("Equip {}    PWR {:+}   DEF {:+}   AGL {:+}", def->id, diff.delta_pwr, diff.delta_def,
-                            diff.delta_agl),
-                id);
+            row(Command::Equip, std::format("Equip {}", def->id), id);
         }
     }
     const auto* stats = registry.try_get<ActorStats>(actor);
@@ -581,12 +680,16 @@ void Activities::use_item(Session& game, const Entry& entry) {
         const auto* def = game.items.find(id);
         const bool ok = def && can_equip(game, actor, id) &&
                         equip_item(world, actor, gear_slot(game, *def), id, inventory, game.items);
+        if (ok) char_rebuild_stats(world, actor, game.items, game.roster.formation, member_);
         message_ = ok ? "Equipped " + def->id : "Cannot equip that item.";
         break;
     }
-    case Command::Remove:
-        message_ = unequip_item(world, actor, StrId{id}, inventory) ? "Returned to inventory." : "Slot is empty.";
+    case Command::Remove: {
+        const bool ok = unequip_item(world, actor, StrId{id}, inventory);
+        if (ok) char_rebuild_stats(world, actor, game.items, game.roster.formation, member_);
+        message_ = ok ? "Returned to inventory." : "Slot is empty.";
         break;
+    }
     case Command::Record: {
         const AbilityBook book{available_abilities(game, actor)};
         const bool ok = record_skill_with_ink(book, game.notes, inventory, id, kSkillInk);
@@ -610,8 +713,9 @@ void Activities::use_item(Session& game, const Entry& entry) {
         const bool all = effect == 5 || effect == 14 || effect == 424 || effect == 425 || effect == 428 ||
                          effect == 435 || effect == 436;
         bool used = false;
-        for (const auto target : game.roster.active) {
-            if (all || target == actor) used |= use_medicine(game, target, effect);
+        for (usize slot = 0; slot < game.roster.active.size(); ++slot) {
+            const auto target = game.roster.active[slot];
+            if (all || target == actor) used |= use_medicine(game, target, slot, effect, record);
         }
         if (!used) {
             message_ = id == kSkillInk ? "Record a skill in Skills." : "No effect here.";
@@ -651,6 +755,7 @@ void Activities::apply(Session& game, const Entry& entry, usize value) {
         break;
     case Command::Store:
         store_ = value;
+        sell_only_shop_ = !game.stores.empty() && store_ == game.stores.size();
         menu_.cursor = 0;
         break;
     case Command::AdvanceDay:
@@ -674,18 +779,54 @@ void Activities::apply(Session& game, const Entry& entry, usize value) {
         if (activity_ == Activity::FairyVillage) save_village(game, village_);
         break;
     case Command::Buy: {
-        const bool ok = shop_buy_item(world, inv, game.shop, id, 1, shop_rate(game, store_));
+        if (sell_only_shop_) {
+            message_ = "This merchant only buys items.";
+            break;
+        }
+        const auto it = std::ranges::find(game.shop.entries, id, &ShopEntry::proto_id);
+        const auto rate = shop_rate(game, store_);
+        const i64 requested = static_cast<i64>(std::max(1u, shop_qty_));
+        i64 buy_qty = requested;
+        if (it != game.shop.entries.end()) {
+            const i64 unit_cost = shop_price(world, *it, false, rate);
+            if (unit_cost > 0 && inv.zenny >= unit_cost) {
+                buy_qty = std::min(buy_qty, inv.zenny / unit_cost);
+            } else if (unit_cost > 0) {
+                buy_qty = 1;
+            }
+            if (store_ >= game.stores.size() && it->stock > 0) {
+                buy_qty = std::min(buy_qty, it->stock);
+            }
+            buy_qty = std::max<i64>(1, buy_qty);
+        }
+        const bool ok = shop_buy_item(world, inv, game.shop, id, buy_qty, rate);
         // GAME records are permanent offers. Only native finite stock tracks depletion.
-        if (ok && store_ < game.stores.size()) ++std::ranges::find(game.shop.entries, id, &ShopEntry::proto_id)->stock;
-        message_ = ok ? std::format("Bought {}    Now carrying {}", item_name(game, id), quantity(game, id))
-                      : "Out of stock or short of Zenny.";
+        if (ok && store_ < game.stores.size()) {
+            std::ranges::find(game.shop.entries, id, &ShopEntry::proto_id)->stock += buy_qty;
+        }
+        if (!ok) {
+            message_ = "Out of stock or short of Zenny.";
+        } else if (buy_qty > 1) {
+            message_ =
+                std::format("Bought {} x{}    Now carrying {}", item_name(game, id), buy_qty, quantity(game, id));
+        } else {
+            message_ = std::format("Bought {}    Now carrying {}", item_name(game, id), quantity(game, id));
+        }
         break;
     }
     case Command::Sell: {
         const auto it = std::ranges::find(game.shop.entries, id, &ShopEntry::proto_id);
         const auto rate = page_ == Page::Antiques ? ShopRate::Antiques : ShopRate::Standard;
-        const bool ok = it != game.shop.entries.end() && shop_sell_item(world, inv, id, 1, it->base_price, rate);
-        message_ = ok ? "Sold " + item_name(game, id) : "No stock to sell.";
+        const i64 owned = quantity(game, id);
+        const i64 sell_qty = std::clamp<i64>(static_cast<i64>(std::max(1u, shop_qty_)), 1, std::max<i64>(1, owned));
+        const bool ok = it != game.shop.entries.end() && shop_sell_item(world, inv, id, sell_qty, it->base_price, rate);
+        if (!ok) {
+            message_ = "No stock to sell.";
+        } else if (sell_qty > 1) {
+            message_ = std::format("Sold {} x{}", item_name(game, id), sell_qty);
+        } else {
+            message_ = "Sold " + item_name(game, id);
+        }
         break;
     }
     case Command::Rest:
@@ -921,10 +1062,49 @@ bool Activities::update(Session& game, u32 pressed, f32 dt) {
         reel(game, pressed, dt);
         return false;
     }
+    const bool in_shop = activity_ == Activity::Shop || page_ == Page::Store;
+    const bool next_pressed = (pressed & HostInputNext) != 0;
+    const bool prev_pressed = (pressed & HostInputPrevious) != 0;
+    if (!editing() && (next_pressed || prev_pressed)) {
+        if (activity_ == Activity::Party) {
+            status_detail_ = !status_detail_;
+            return false;
+        }
+        if (activity_ == Activity::Items) {
+            item_tab_ = static_cast<u8>((item_tab_ + (next_pressed ? 1u : 3u)) % item_tab_names.size());
+            menu_.cursor = 0;
+            message_.clear();
+            refresh(game);
+            return false;
+        }
+        if (in_shop) {
+            shop_qty_ = cycle_shop_qty(shop_qty_, next_pressed);
+            refresh(game);
+            return false;
+        }
+    }
     if (entries_.empty()) return false;
+    if (activity_ == Activity::Items && !editing() && (pressed & HostInputAuxWest) != 0) {
+        const auto& selected = entries_[menu_.cursor];
+        if (selected.command == Command::Use) {
+            const auto* def = game.items.find(selected.id);
+            if (def && def->category == ItemCategory::KeyItem) {
+                message_ = "Cannot drop a vital item.";
+            } else {
+                const auto it = game.inventory.items.find(selected.id);
+                if (it != game.inventory.items.end() && it->second > 0) {
+                    const Str dropped = item_name(game, selected.id);
+                    if (--it->second == 0) game.inventory.items.erase(it);
+                    message_ = "Dropped " + dropped;
+                    refresh(game);
+                }
+            }
+        }
+        return false;
+    }
     const usize previous = menu_.cursor;
-    if ((pressed & HostInputPrevious) != 0) menu_.move_vertical(-static_cast<i32>(page_size()));
-    if ((pressed & HostInputNext) != 0) menu_.move_vertical(static_cast<i32>(page_size()));
+    if (prev_pressed) menu_.move_vertical(-static_cast<i32>(page_size()));
+    if (next_pressed) menu_.move_vertical(static_cast<i32>(page_size()));
     if ((pressed & HostInputUp) != 0) menu_.move_vertical(-1);
     if ((pressed & HostInputDown) != 0) menu_.move_vertical(1);
     if (menu_.cursor != previous) message_.clear();
@@ -946,19 +1126,379 @@ bool Activities::update(Session& game, u32 pressed, f32 dt) {
 }
 
 namespace {
-constexpr Vec4 navy{0.04f, 0.07f, 0.15f, 1.0f};
-constexpr Vec4 slate{0.09f, 0.16f, 0.26f, 1.0f};
 constexpr Vec4 teal{0.45f, 0.92f, 0.82f, 1.0f};
 constexpr Vec4 gold{1.0f, 0.79f, 0.42f, 1.0f};
 constexpr Vec4 paper{1.0f, 0.96f, 0.84f, 1.0f};
+constexpr Vec4 good_green{0.35f, 0.95f, 0.50f, 1.0f};
+constexpr Vec4 bad_red{1.0f, 0.36f, 0.32f, 1.0f};
+constexpr Vec4 muted{0.62f, 0.68f, 0.78f, 1.0f};
+constexpr Vec4 panel_border{0.35f, 0.52f, 0.72f, 0.85f};
+constexpr Vec4 hp_green{0.30f, 0.88f, 0.46f, 1.0f};
+constexpr Vec4 hp_amber{0.96f, 0.76f, 0.24f, 1.0f};
+constexpr Vec4 ap_cyan{0.34f, 0.76f, 0.98f, 1.0f};
+constexpr Vec4 row_bg{0.05f, 0.10f, 0.20f, 0.44f};
+constexpr Vec4 row_sel{0.22f, 0.42f, 0.72f, 0.48f};
+constexpr Vec4 row_edit{0.16f, 0.46f, 0.62f, 0.54f};
+
+Vec4 activity_hp_color(f32 ratio) noexcept {
+    if (ratio < 0.25f) return bad_red;
+    if (ratio < 0.50f) return hp_amber;
+    return hp_green;
+}
 
 void draw_fishing(RenderFrameOutput& frame, const FishingSession& fishing, f32 elapsed, f32 scale) {
     const f32 power = .65f + .35f * std::sin(elapsed * 3.0f);
     const f32 tension = fishing.line_tension / fishing.tackle.line_strength;
     label(frame, .092f, .63f, .033f * scale, fishing.hooked ? "Line tension" : "Cast power", paper);
-    rect(frame, .33f, .643f, .56f, .018f, slate);
     const bool warn = fishing.hooked && tension > .76f;
-    rect(frame, .33f, .643f, .56f * (fishing.hooked ? tension : power), .018f, warn ? Vec4{1, .32f, .22f, 1} : teal);
+    draw_gauge(frame, .33f, .641f, .56f, .020f, std::clamp(fishing.hooked ? tension : power, 0.0f, 1.0f),
+               warn ? Vec4{1, .32f, .22f, 1} : teal, 14u);
+}
+
+void draw_panel_box(RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 aspect, f32 x, f32 y, f32 w,
+                    f32 h) {
+    draw_window_art(frame, art, aspect, x, y, w, h, 12u, false);
+}
+
+f32 fit_height(f32 desired, f32 aspect, f32 width_budget, usize chars) {
+    const f32 limit = aspect * width_budget / static_cast<f32>(std::max<usize>(1u, chars));
+    return std::min(desired, limit);
+}
+
+i64 equipment_weight(const Session& game, const ActorStats& stats) {
+    i64 total = 0;
+    for (const auto& slot : stats.equipment) {
+        if (const auto* def = game.items.find(slot.item_proto_id); def && def->agl_bonus < 0) {
+            total += -def->agl_bonus;
+        }
+    }
+    return total;
+}
+
+Str lowercase_id(StrView text) {
+    Str out;
+    out.reserve(text.size());
+    for (const char ch : text) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    return out;
+}
+
+std::array<u8, 9> actor_resistances(const Session& game, entt::entity actor) {
+    std::array<u8, 9> ranks{2u, 2u, 2u, 2u, 2u, 5u, 2u, 2u, 2u};
+    const auto& registry = game.world.registry();
+    if (const auto* who = registry.try_get<MemberName>(actor); who && game.prototypes) {
+        if (const auto* def = game.prototypes->find("character", lowercase_id(who->name))) {
+            for (usize i = 0; i < ranks.size(); ++i) {
+                const auto it = def->numbers.find("resistance_" + std::to_string(i));
+                if (it != def->numbers.end() && it->second >= 0.0 && it->second <= 7.0) {
+                    ranks[i] = static_cast<u8>(it->second);
+                }
+            }
+        }
+    }
+    if (const auto* stats = registry.try_get<ActorStats>(actor)) {
+        for (const auto& slot : stats->equipment) {
+            const auto* rec = catalog_item(game, slot.item_proto_id);
+            if (!rec || rec->category == static_cast<u32>(ItemCategory::Weapon) || rec->elements == 0u) continue;
+            for (usize i = 0; i < ranks.size(); ++i) {
+                if ((rec->elements & (1u << i)) != 0u && ranks[i] < 6u) ++ranks[i];
+            }
+        }
+    }
+    return ranks;
+}
+
+StrView slot_tag(StrId slot_id) noexcept {
+    if (slot_id == "weapon"_id) return "WPN";
+    if (slot_id == "shield"_id) return "SHD";
+    if (slot_id == "head"_id) return "HD ";
+    if (slot_id == "armor"_id) return "ARM";
+    return "ACC";
+}
+
+Str item_bonus_tag(const ItemDef& def) {
+    Str out;
+    const auto add = [&](i64 val, StrView suffix) {
+        if (val == 0) return;
+        if (!out.empty()) out += ' ';
+        out += std::format("{:+}{}", val, suffix);
+    };
+    add(def.pwr_bonus, "P");
+    add(def.def_bonus, "D");
+    add(def.intel_bonus, "I");
+    add(def.agl_bonus, "A");
+    return out;
+}
+
+void draw_stat_cell(RenderFrameOutput& frame, f32 x, f32 y, f32 h, StrView name, i64 value, i64 delta) {
+    label(frame, x, y, h, std::format("{} {}", name, value), paper, 20u);
+    if (delta != 0) {
+        label(frame, x + 0.095f, y, h, std::format("{:+}", delta), delta > 0 ? good_green : bad_red, 20u);
+    }
+}
+
+void draw_status_panel(Session& game, RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art,
+                       usize active_idx, Activity activity, bool detail_page, const Opt<EquipStatDiff>& equip_diff,
+                       f32 scale, f32 aspect) {
+    if (active_idx >= game.roster.active.size()) return;
+    const auto actor = game.roster.active[active_idx];
+    const auto& registry = game.world.registry();
+    const auto* base = registry.try_get<ActorStats>(actor);
+    if (!base) return;
+
+    draw_panel_box(frame, art, aspect, 0.558f, 0.195f, 0.357f, 0.488f);
+    const ActorStats eff = compute_effective_stats(game.world, actor, game.items, game.roster.formation, active_idx);
+    const ExpProgress exp = char_get_exp_progress(game.world, actor, game.prototypes);
+    const auto* prog = registry.try_get<CharacterProgression>(actor);
+    const Str badges = status_badges(prog);
+
+    const Str header = std::format("{}  Lv {}", member_name(game, actor), base->level);
+    label(frame, 0.574f, 0.203f, fit_height(0.028f * scale, aspect, 0.36f, header.size()), header, gold, 20u);
+    label(frame, 0.790f, 0.205f, 0.024f * scale, badges.empty() ? "OK" : StrView{badges},
+          badges.empty() ? teal : bad_red, 20u);
+
+    const i64 max_hp = std::max<i64>(1, eff.max_hp);
+    const i64 max_ap = std::max<i64>(0, eff.max_ap);
+    const f32 hp_ratio = std::clamp(static_cast<f32>(base->hp) / static_cast<f32>(max_hp), 0.0f, 1.0f);
+    const f32 ap_ratio =
+        max_ap > 0 ? std::clamp(static_cast<f32>(base->ap) / static_cast<f32>(max_ap), 0.0f, 1.0f) : 0.0f;
+    label(frame, 0.574f, 0.233f, 0.024f * scale, std::format("HP {}/{}", base->hp, eff.max_hp), paper, 20u);
+    label(frame, 0.745f, 0.233f, 0.024f * scale, std::format("AP {}/{}", base->ap, eff.max_ap), paper, 20u);
+    draw_gauge(frame, 0.574f, 0.258f, 0.155f, 0.011f, hp_ratio, activity_hp_color(hp_ratio), 14u);
+    draw_gauge(frame, 0.745f, 0.258f, 0.155f, 0.011f, ap_ratio, ap_cyan, 14u);
+
+    // Retail Menu_DrawExperienceWindow readout and progress bar.
+    label(frame, 0.574f, 0.276f, 0.023f * scale, std::format("EXP {} / {}", exp.current_exp, exp.next_level_exp), teal,
+          20u);
+    draw_gauge(frame, 0.574f, 0.302f, 0.326f, 0.012f, std::clamp(exp.ratio, 0.0f, 1.0f), gold, 14u);
+
+    const f32 stat_h = 0.025f * scale;
+    draw_stat_cell(frame, 0.574f, 0.323f, stat_h, "PWR", eff.pwr, equip_diff ? equip_diff->delta_pwr : 0);
+    draw_stat_cell(frame, 0.742f, 0.323f, stat_h, "DEF", eff.def, equip_diff ? equip_diff->delta_def : 0);
+    draw_stat_cell(frame, 0.574f, 0.353f, stat_h, "AGL", eff.agl, equip_diff ? equip_diff->delta_agl : 0);
+    draw_stat_cell(frame, 0.742f, 0.353f, stat_h, "INT", eff.intel, equip_diff ? equip_diff->delta_intel : 0);
+    label(frame, 0.574f, 0.384f, 0.023f * scale,
+          std::format("WT {}   Form {}", equipment_weight(game, *base), formation_label(game.roster.formation)), muted,
+          20u);
+
+    rect(frame, 0.574f, 0.415f, 0.326f, 0.002f, panel_border, 15u);
+
+    const usize known_skills = available_abilities(game, actor).size();
+    const auto* pupil = registry.try_get<Apprenticeship>(actor);
+    Str master_line = "Master: Independent";
+    if (pupil && !pupil->master_id.empty()) {
+        Str display = master_text(game, pupil->master_id, "name");
+        if (display.empty()) display = pupil->master_id;
+        master_line = std::format("Master: {} (+{} Lv)", display, pupil->levels_gained);
+    }
+
+    if (activity == Activity::Party && detail_page) {
+        const auto ranks = actor_resistances(game, actor);
+        const auto r = [&](usize idx) { return resistance_labels[std::min<usize>(ranks[idx], 7u)]; };
+        label(frame, 0.574f, 0.425f, 0.024f * scale, "ELEMENTAL AFFINITIES", gold, 20u);
+        label(frame, 0.574f, 0.455f, 0.023f * scale, std::format("Fire {}  Ice {}  Elec {}", r(0), r(1), r(2)), paper,
+              20u);
+        label(frame, 0.574f, 0.485f, 0.023f * scale, std::format("Erth {}  Wind {}  Holy {}", r(3), r(4), r(5)), paper,
+              20u);
+        label(frame, 0.574f, 0.515f, 0.023f * scale, std::format("Psi  {}  Stat {}  Dth  {}", r(6), r(7), r(8)), paper,
+              20u);
+        label(frame, 0.574f, 0.551f, 0.024f * scale, std::format("Known Skills: {}", known_skills), teal, 20u);
+        label(frame, 0.574f, 0.583f, fit_height(0.024f * scale, aspect, 0.54f, master_line.size()), master_line, paper,
+              20u);
+        label(frame, 0.574f, 0.616f, 0.023f * scale,
+              std::format("Skill Notes Bank: {}", game.notes.stored_skills.size()), muted, 20u);
+        label(frame, 0.574f, 0.648f, 0.022f * scale, "Next / Prev: Equipment view", gold, 20u);
+        return;
+    }
+
+    label(frame, 0.574f, 0.425f, 0.024f * scale, "EQUIPPED", gold, 20u);
+    if (base->equipment.empty()) {
+        label(frame, 0.574f, 0.456f, 0.024f * scale, "No gear equipped", muted, 20u);
+    } else {
+        const usize shown = std::min<usize>(base->equipment.size(), 4u);
+        for (usize i = 0; i < shown; ++i) {
+            const auto& slot = base->equipment[i];
+            const auto* def = game.items.find(slot.item_proto_id);
+            const Str bonus = def ? item_bonus_tag(*def) : Str{};
+            const Str line =
+                bonus.empty()
+                    ? std::format("{} {}", slot_tag(slot.slot_id), item_name(game, slot.item_proto_id))
+                    : std::format("{} {} {}", slot_tag(slot.slot_id), item_name(game, slot.item_proto_id), bonus);
+            label(frame, 0.574f, 0.454f + 0.030f * static_cast<f32>(i),
+                  fit_height(0.023f * scale, aspect, 0.54f, line.size()), line, paper, 20u);
+        }
+    }
+
+    label(frame, 0.574f, 0.584f, fit_height(0.024f * scale, aspect, 0.54f, master_line.size()), master_line,
+          pupil && !pupil->master_id.empty() ? teal : paper, 20u);
+    label(frame, 0.574f, 0.616f, 0.024f * scale, std::format("Known Skills: {}", known_skills), paper, 20u);
+    if (activity == Activity::Party) {
+        label(frame, 0.574f, 0.648f, 0.022f * scale, "Next / Prev: Affinities & skills", gold, 20u);
+    } else if (activity == Activity::Equipment) {
+        label(frame, 0.574f, 0.648f, 0.022f * scale, "Confirm: Equip / Remove", gold, 20u);
+    } else if (activity == Activity::Skills) {
+        label(frame, 0.574f, 0.648f, 0.022f * scale,
+              std::format("Ink x{}   Notes: {}", quantity(game, kSkillInk), game.notes.stored_skills.size()), gold,
+              20u);
+    } else if (activity == Activity::Master) {
+        label(frame, 0.574f, 0.648f, 0.022f * scale, "Confirm: Change Master", gold, 20u);
+    }
+}
+
+void draw_shop_panel(Session& game, RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, bool has_item,
+                     bool is_sell, u64 item_proto_id, u32 shop_qty, usize store, bool sell_only, bool antiques,
+                     f32 scale, f32 aspect) {
+    draw_panel_box(frame, art, aspect, 0.558f, 0.195f, 0.357f, 0.488f);
+    const auto* def = has_item ? game.items.find(item_proto_id) : nullptr;
+    StrView category = sell_only ? "Sell Only" : "Merchant";
+    if (def) category = shop_category_label(def->category);
+    label(frame, 0.574f, 0.205f, 0.027f * scale, category, gold, 20u);
+    label(frame, 0.775f, 0.205f, 0.026f * scale, std::format("Qty x{}", std::max(1u, shop_qty)), teal, 20u);
+    if (sell_only) {
+        label(frame, 0.574f, 0.238f, 0.022f * scale, "SELL ONLY MODE", bad_red, 20u);
+    }
+    if (!has_item || !def) {
+        label(frame, 0.574f, 0.278f, 0.024f * scale, "Select an item to inspect.", paper, 20u);
+        label(frame, 0.574f, 0.314f, 0.022f * scale, "Next / Prev: Cycle Qty x1/x5/x10", muted, 20u);
+        return;
+    }
+
+    const f32 title_y = sell_only ? 0.266f : 0.242f;
+    label(frame, 0.574f, title_y, fit_height(0.026f * scale, aspect, 0.54f, def->id.size()), def->id, paper, 20u);
+
+    const i64 owned = quantity(game, item_proto_id);
+    const auto it = std::ranges::find(game.shop.entries, item_proto_id, &ShopEntry::proto_id);
+    ShopRate rate = shop_rate(game, store);
+    if (is_sell) rate = antiques ? ShopRate::Antiques : ShopRate::Standard;
+    const i64 unit_price = it != game.shop.entries.end() ? shop_price(game.world, *it, is_sell, rate) : def->price;
+    const i64 batch = is_sell ? std::clamp<i64>(static_cast<i64>(shop_qty), 1, std::max<i64>(1, owned))
+                              : static_cast<i64>(std::max(1u, shop_qty));
+
+    label(frame, 0.574f, title_y + 0.034f, 0.025f * scale, std::format("Owned: {}", owned), teal, 20u);
+    label(frame, 0.725f, title_y + 0.034f, 0.024f * scale,
+          batch > 1 ? std::format("x{}: {} Z", batch, unit_price * batch) : std::format("{} Z", unit_price), gold, 20u);
+
+    const StrId slot = gear_slot(game, *def);
+    if (slot) {
+        const Str stats_line = item_bonus_tag(*def);
+        if (!stats_line.empty()) {
+            label(frame, 0.574f, title_y + 0.068f, 0.023f * scale, "Gear: " + stats_line, muted, 20u);
+        }
+        rect(frame, 0.574f, title_y + 0.098f, 0.326f, 0.002f, panel_border, 15u);
+        label(frame, 0.574f, title_y + 0.108f, 0.024f * scale, "EQUIP PREVIEW", gold, 20u);
+
+        std::vector<entt::entity> members;
+        members.reserve(game.roster.active.size() + game.roster.reserve.size());
+        for (const auto a : game.roster.active) members.push_back(a);
+        for (const auto r : game.roster.reserve) members.push_back(r);
+        const usize shown = std::min<usize>(members.size(), 7u);
+        for (usize i = 0; i < shown; ++i) {
+            const auto actor = members[i];
+            const f32 row_y = title_y + 0.140f + 0.036f * static_cast<f32>(i);
+            const Str name = member_name(game, actor);
+            if (!can_equip(game, actor, item_proto_id)) {
+                label(frame, 0.574f, row_y, 0.023f * scale, name, muted, 20u);
+                label(frame, 0.675f, row_y, 0.023f * scale, "---", muted, 20u);
+                continue;
+            }
+            const auto diff = preview_equip_stats(game.world, actor, slot, item_proto_id, game.items);
+            label(frame, 0.574f, row_y, 0.023f * scale, name, paper, 20u);
+            f32 dx = 0.670f;
+            bool any_delta = false;
+            const auto emit = [&](StrView tag, i64 val) {
+                if (val == 0 || dx > 0.875f) return;
+                any_delta = true;
+                const Str tok = std::format("{}{:+}", tag, val);
+                label(frame, dx, row_y, 0.022f * scale, tok, val > 0 ? good_green : bad_red, 20u);
+                dx += 0.068f;
+            };
+            emit("P", diff.delta_pwr);
+            emit("D", diff.delta_def);
+            emit("A", diff.delta_agl);
+            emit("I", diff.delta_intel);
+            if (!any_delta) label(frame, 0.670f, row_y, 0.022f * scale, "Same", teal, 20u);
+        }
+        return;
+    }
+
+    rect(frame, 0.574f, title_y + 0.072f, 0.326f, 0.002f, panel_border, 15u);
+    label(frame, 0.574f, title_y + 0.084f, 0.024f * scale, "PARTY CONDITION", gold, 20u);
+    const usize shown = std::min<usize>(game.roster.active.size(), 4u);
+    for (usize i = 0; i < shown; ++i) {
+        const auto actor = game.roster.active[i];
+        const auto* st = game.world.registry().try_get<ActorStats>(actor);
+        if (!st) continue;
+        const auto eff = compute_effective_stats(game.world, actor, game.items, game.roster.formation, i);
+        const f32 row_y = title_y + 0.118f + 0.058f * static_cast<f32>(i);
+        label(frame, 0.574f, row_y, 0.023f * scale,
+              std::format("{}  HP {}/{}  AP {}/{}", member_name(game, actor), st->hp, eff.max_hp, st->ap, eff.max_ap),
+              paper, 20u);
+        const f32 hp_ratio =
+            eff.max_hp > 0 ? std::clamp(static_cast<f32>(st->hp) / static_cast<f32>(eff.max_hp), 0.0f, 1.0f) : 0.0f;
+        const f32 ap_ratio =
+            eff.max_ap > 0 ? std::clamp(static_cast<f32>(st->ap) / static_cast<f32>(eff.max_ap), 0.0f, 1.0f) : 0.0f;
+        draw_gauge(frame, 0.574f, row_y + 0.030f, 0.156f, 0.009f, hp_ratio, activity_hp_color(hp_ratio), 14u);
+        draw_gauge(frame, 0.744f, row_y + 0.030f, 0.156f, 0.009f, ap_ratio, ap_cyan, 14u);
+    }
+}
+
+void draw_camp_panel(Session& game, const CampSession& camp, RenderFrameOutput& frame,
+                     Span<const engine::sim::RenderImage> art, f32 scale, f32 aspect) {
+    draw_panel_box(frame, art, aspect, 0.558f, 0.195f, 0.357f, 0.488f);
+    label(frame, 0.574f, 0.205f, 0.027f * scale, "CAMP STATUS", gold, 20u);
+    const StrView area_label =
+        (game.grid && !game.grid->display_name.empty()) ? StrView{game.grid->display_name} : StrView{game.area.area_id};
+    const Str area_line = std::format("Area: {}", area_label);
+    label(frame, 0.574f, 0.240f, fit_height(0.024f * scale, aspect, 0.54f, area_line.size()), area_line, teal, 20u);
+
+    StrView ret_area = game.area.area_id;
+    if (!game.dispatch.return_stack.empty()) {
+        ret_area = game.dispatch.return_stack.back().area_id;
+    } else if (!camp.return_area_id.empty()) {
+        ret_area = camp.return_area_id;
+    }
+    const Str ret_line = std::format("Return: {}", ret_area);
+    label(frame, 0.574f, 0.271f, fit_height(0.023f * scale, aspect, 0.54f, ret_line.size()), ret_line, paper, 20u);
+    label(frame, 0.574f, 0.302f, 0.022f * scale,
+          std::format("Form: {}   Reserve: {}", formation_label(game.roster.formation), game.roster.reserve.size()),
+          muted, 20u);
+
+    rect(frame, 0.574f, 0.335f, 0.326f, 0.002f, panel_border, 15u);
+    label(frame, 0.574f, 0.347f, 0.024f * scale, "ACTIVE PARTY", gold, 20u);
+    const usize shown = std::min<usize>(game.roster.active.size(), 4u);
+    for (usize i = 0; i < shown; ++i) {
+        const auto actor = game.roster.active[i];
+        const auto* st = game.world.registry().try_get<ActorStats>(actor);
+        if (!st) continue;
+        const auto eff = compute_effective_stats(game.world, actor, game.items, game.roster.formation, i);
+        const auto* prog = game.world.registry().try_get<CharacterProgression>(actor);
+        const Str badges = status_badges(prog);
+        const f32 y = 0.380f + 0.074f * static_cast<f32>(i);
+        label(frame, 0.574f, y, 0.024f * scale, std::format("{}  Lv {}", member_name(game, actor), st->level), paper,
+              20u);
+        label(frame, 0.790f, y, 0.023f * scale, badges.empty() ? "OK" : StrView{badges},
+              badges.empty() ? teal : bad_red, 20u);
+        label(frame, 0.574f, y + 0.028f, 0.023f * scale,
+              std::format("HP {}/{}   AP {}/{}", st->hp, eff.max_hp, st->ap, eff.max_ap), muted, 20u);
+        const f32 hp_ratio =
+            eff.max_hp > 0 ? std::clamp(static_cast<f32>(st->hp) / static_cast<f32>(eff.max_hp), 0.0f, 1.0f) : 0.0f;
+        const f32 ap_ratio =
+            eff.max_ap > 0 ? std::clamp(static_cast<f32>(st->ap) / static_cast<f32>(eff.max_ap), 0.0f, 1.0f) : 0.0f;
+        draw_gauge(frame, 0.574f, y + 0.055f, 0.156f, 0.010f, hp_ratio, activity_hp_color(hp_ratio), 14u);
+        draw_gauge(frame, 0.744f, y + 0.055f, 0.156f, 0.010f, ap_ratio, ap_cyan, 14u);
+    }
+}
+
+void draw_item_tabs(RenderFrameOutput& frame, u8 active_tab, f32 scale) {
+    for (usize i = 0; i < item_tab_names.size(); ++i) {
+        const f32 x = 0.087f + 0.168f * static_cast<f32>(i);
+        const bool selected = i == active_tab;
+        rect(frame, x, 0.160f, 0.160f, 0.036f, selected ? row_sel : row_bg, 12u);
+        if (selected) {
+            rect(frame, x, 0.160f, 0.160f, 0.003f, gold, 13u);
+            rect(frame, x, 0.193f, 0.160f, 0.003f, gold, 13u);
+        }
+        label(frame, x + 0.012f, 0.167f, 0.022f * scale, item_tab_names[i], selected ? gold : paper, 20u);
+    }
 }
 } // namespace
 
@@ -1021,29 +1561,61 @@ void Activities::draw(Session& game, RenderFrameOutput& frame, f32 aspect, engin
     const f32 scale = std::clamp(aspect * .75f, .26f, 1.0f);
     frame.status_banner = message_;
     frame.menu_editing = editing();
+
+    const bool has_status_panel = activity_ == Activity::Party || activity_ == Activity::Equipment ||
+                                  activity_ == Activity::Master || activity_ == Activity::Skills;
+    const bool has_shop_panel = activity_ == Activity::Shop || page_ == Page::Store;
+    const bool has_camp_panel = activity_ == Activity::Camp;
+    const bool split_pane = has_status_panel || has_shop_panel || has_camp_panel;
+
+    usize viewed_member = member_;
+    if (has_status_panel && !entries_.empty() && menu_.cursor < entries_.size()) {
+        const auto& cur = entries_[menu_.cursor];
+        const auto& opt = menu_.rows[menu_.cursor];
+        if ((cur.command == Command::Member || cur.command == Command::Leader) && editing()) {
+            const auto draft_idx = static_cast<usize>(std::max(0, opt.draft_value));
+            if (draft_idx < game.roster.active.size()) viewed_member = draft_idx;
+        }
+    }
+    if (!game.roster.active.empty()) viewed_member = std::min(viewed_member, game.roster.active.size() - 1u);
+
+    const Span<const engine::sim::RenderImage> ui_art =
+        host ? Span<const engine::sim::RenderImage>{game_content(*host).art} : Span<const engine::sim::RenderImage>{};
     if (host) {
+        draw_menu_backdrop(*host, 9u);
         draw_window(*host, .05f, .06f, .90f, .88f);
-        if (member_ < game.roster.active.size()) {
-            const auto actor = game.roster.active[member_];
+        if (viewed_member < game.roster.active.size()) {
+            const auto actor = game.roster.active[viewed_member];
             const auto* who = game.world.registry().try_get<MemberName>(actor);
             if (who) draw_portrait(*host, actor_index(who->name, 0), .526f, .09f, .098f * scale);
         }
     }
     label(frame, .09f, .10f, .054f * scale, titles[static_cast<usize>(activity_)], paper);
     label(frame, .66f, .11f, .033f * scale, std::format("{} Zenny", game.inventory.zenny), gold);
-    if (host && !game_content(*host).art.empty()) draw_game(*host, std::min(1.0f, aspect));
+    if (activity_ == Activity::Items) draw_item_tabs(frame, item_tab_, scale);
+    if (host && !ui_art.empty()) draw_game(*host, std::min(1.0f, aspect));
+
+    const f32 row_w = split_pane ? 0.455f : 0.826f;
+    const f32 cur_h = .034f * scale;
+    const f32 label_x = .090f + (2.0f * cur_h) / aspect + .008f;
+    const f32 choice_x = split_pane ? 0.340f : 0.56f;
     const usize rows = page_size();
     const usize first = menu_.cursor / rows * rows;
     for (usize i = first; i < std::min(entries_.size(), first + rows); ++i) {
         const auto& option = menu_.rows[i];
         const f32 y = .21f + .076f * static_cast<f32>(i - first);
         const bool selected = i == menu_.cursor;
-        const Vec4 ink = selected ? navy : paper;
-        const Vec4 highlight = editing() ? teal : gold;
-        rect(frame, .087f, y, .826f, .066f, selected ? highlight : slate);
-        if (selected && host) draw_cursor(*host, .067f, y + .02f, .025f * scale);
+        Vec4 ink = paper;
+        if (selected) ink = editing() ? teal : gold;
+        const Vec4 highlight = editing() ? row_edit : row_sel;
+        rect(frame, .087f, y, row_w, .066f, selected ? highlight : row_bg, 12u);
+        if (selected && host) draw_cursor(*host, .090f, y + (.066f - cur_h) * 0.5f, cur_h, 16u);
         const bool reeling = entries_[i].command == Command::Cast && fishing_.hooked;
-        label(frame, .11f, y + .011f, .034f * scale, reeling ? "Reel in" : StrView{option.label}, ink);
+        const StrView row_text = reeling ? "Reel in" : StrView{option.label};
+        const f32 label_h = split_pane
+                                ? fit_height(.028f * scale, aspect, option.editable ? 0.31f : 0.62f, row_text.size())
+                                : .034f * scale;
+        label(frame, label_x, y + .013f, label_h, row_text, ink);
         if (!option.editable) continue;
         const bool draft = menu_.is_editing_row(i);
         auto choice = entries_[i].choices[static_cast<usize>(draft ? option.draft_value : option.value)];
@@ -1055,17 +1627,56 @@ void Activities::draw(Session& game, RenderFrameOutput& frame, f32 aspect, engin
             auto display = master_text(game, choice, "name");
             if (!display.empty()) choice = std::move(display);
         }
-        label(frame, .56f, y + .011f, .034f * scale, draft ? "<  " + choice + "  >" : choice, ink);
+        const Str shown_choice = draft ? "< " + choice + " >" : choice;
+        const f32 choice_h = split_pane ? fit_height(.027f * scale, aspect, 0.31f, shown_choice.size()) : .034f * scale;
+        label(frame, choice_x, y + .013f, choice_h, shown_choice, ink);
     }
     if (entries_.size() > rows) {
-        label(frame, .80f, .17f, .024f * scale, std::format("{} / {}", menu_.cursor + 1, entries_.size()), teal);
+        label(frame, split_pane ? .44f : .80f, .17f, .024f * scale,
+              std::format("{} / {}", menu_.cursor + 1, entries_.size()), teal);
+    }
+
+    if (has_status_panel && viewed_member < game.roster.active.size()) {
+        Opt<EquipStatDiff> equip_diff;
+        if (activity_ == Activity::Equipment && !entries_.empty() && menu_.cursor < entries_.size()) {
+            const auto actor = game.roster.active[viewed_member];
+            const auto& cur = entries_[menu_.cursor];
+            if (cur.command == Command::Equip) {
+                const auto* def = game.items.find(cur.id);
+                if (def && can_equip(game, actor, cur.id)) {
+                    equip_diff = preview_equip_stats(game.world, actor, gear_slot(game, *def), cur.id, game.items);
+                }
+            } else if (cur.command == Command::Remove) {
+                if (const auto* st = game.world.registry().try_get<ActorStats>(actor)) {
+                    const auto it = std::ranges::find(st->equipment, StrId{cur.id}, &EquipmentSlot::slot_id);
+                    if (it != st->equipment.end()) {
+                        if (const auto* cur_def = game.items.find(it->item_proto_id)) {
+                            equip_diff = EquipStatDiff{-cur_def->hp_bonus, -cur_def->pwr_bonus, -cur_def->def_bonus,
+                                                       -cur_def->agl_bonus, -cur_def->intel_bonus};
+                        }
+                    }
+                }
+            }
+        }
+        draw_status_panel(game, frame, ui_art, viewed_member, activity_, status_detail_, equip_diff, scale, aspect);
+    } else if (has_shop_panel) {
+        const bool has_cur = !entries_.empty() && menu_.cursor < entries_.size();
+        const bool is_buy = has_cur && entries_[menu_.cursor].command == Command::Buy;
+        const bool is_sell = has_cur && entries_[menu_.cursor].command == Command::Sell;
+        const bool sell_only = sell_only_shop_ || (!game.stores.empty() && store_ == game.stores.size());
+        draw_shop_panel(game, frame, ui_art, is_buy || is_sell, is_sell, has_cur ? entries_[menu_.cursor].id : 0u,
+                        shop_qty_, store_, sell_only, page_ == Page::Antiques, scale, aspect);
+    } else if (has_camp_panel) {
+        draw_camp_panel(game, camp_, frame, ui_art, scale, aspect);
     }
 
     Str detail;
     if (activity_ == Activity::Shop && !game.stores.empty()) {
-        detail = service_ ? std::format("Merchant {:02}", *service_)
-                          : std::format("{}    /    Up from the first row to change merchant",
-                                        entries_.back().choices[store_]);
+        const bool has_store_row =
+            !entries_.empty() && entries_.back().command == Command::Store && store_ < entries_.back().choices.size();
+        detail = service_ ? std::format("Merchant {:02}   Qty x{}", *service_, shop_qty_)
+                          : std::format("{}   Qty x{}   /   Up from first row for merchant",
+                                        has_store_row ? entries_.back().choices[store_] : Str{"Shop"}, shop_qty_);
     } else if (activity_ == Activity::Inn) {
         detail = "Restore the HP and AP of the entire party, including reserves.";
     } else if (activity_ == Activity::Master && entries_.size() > 1) {
@@ -1078,8 +1689,8 @@ void Activities::draw(Session& game, RenderFrameOutput& frame, f32 aspect, engin
                                  master->intel_mod);
             if (!master->milestone_skills.empty()) {
                 const auto& [levels, skill] = master->milestone_skills.front();
-                label(frame, .11f, .407f, .030f * scale,
-                      std::format("First lesson    {} after {} levels", skill_name(game, skill), levels), paper);
+                const Str lesson = std::format("First lesson: {} (+{} Lv)", skill_name(game, skill), levels);
+                label(frame, .105f, .407f, fit_height(.026f * scale, aspect, 0.64f, lesson.size()), lesson, paper);
             }
         } else {
             detail = "Choose a Master to change your growth on level up.";
@@ -1108,9 +1719,11 @@ void Activities::draw(Session& game, RenderFrameOutput& frame, f32 aspect, engin
         for (usize i = 0; i < village_.rooms.size(); ++i) {
             const auto& room = village_.rooms[i];
             const f32 x = .09f + .137f * static_cast<f32>(i);
-            rect(frame, x, .63f, .115f, .014f, slate);
-            rect(frame, x, .63f, .115f * static_cast<f32>(room.progress) / static_cast<f32>(room.build_threshold),
-                 .014f, teal);
+            const f32 ratio =
+                room.build_threshold > 0
+                    ? std::clamp(static_cast<f32>(room.progress) / static_cast<f32>(room.build_threshold), 0.0f, 1.0f)
+                    : 0.0f;
+            draw_gauge(frame, x, .63f, .115f, .015f, ratio, teal, 14u);
             label(frame, x, .58f, .023f * scale, jobs[static_cast<usize>(room.specialty)], room.built ? teal : paper);
         }
     } else if (activity_ == Activity::Minigame || activity_ == Activity::FairyVillage) {
@@ -1118,21 +1731,34 @@ void Activities::draw(Session& game, RenderFrameOutput& frame, f32 aspect, engin
     } else if (activity_ == Activity::Skills) {
         detail = std::format("Skill Ink    x{}     /     {} recorded", quantity(game, kSkillInk),
                              game.notes.stored_skills.size());
-    } else if (member_ < game.roster.active.size()) {
-        const auto actor = game.roster.active[member_];
+    } else if (activity_ == Activity::Items) {
+        detail = std::format("Tab: {}   /   Next/Prev: Category   AuxW: Drop",
+                             item_tab_names[std::min<usize>(item_tab_, item_tab_names.size() - 1u)]);
+    } else if (viewed_member < game.roster.active.size()) {
+        const auto actor = game.roster.active[viewed_member];
         const auto* stats = game.world.registry().try_get<ActorStats>(actor);
-        if (stats)
+        if (stats) {
+            const auto eff =
+                compute_effective_stats(game.world, actor, game.items, game.roster.formation, viewed_member);
             detail = std::format("{}    Lv {}    HP {} / {}    AP {} / {}", member_name(game, actor), stats->level,
-                                 stats->hp, stats->max_hp, stats->ap, stats->max_ap);
+                                 stats->hp, eff.max_hp, stats->ap, eff.max_ap);
+        }
     }
-    label(frame, .09f, .702f, .030f * scale, detail, teal);
+    label(frame, .09f, .702f, fit_height(.030f * scale, aspect, 1.35f, detail.size()), detail, teal);
     const Str help = message_.empty() ? selected_help(game) : message_;
     const f32 help_scale = std::min(.030f * scale, aspect * 1.35f / static_cast<f32>(std::max<usize>(1, help.size())));
     label(frame, .09f, .765f, help_scale, help, gold);
-    rect(frame, .09f, .84f, .82f, .003f, slate);
-    label(frame, .09f, .865f, .027f * scale,
-          editing() ? "Left / Right    Adjust     Confirm    Apply     Cancel    Revert"
-                    : "Up / Down    Browse     Confirm    Select     Cancel    Back",
-          paper);
+    rect(frame, .09f, .84f, .82f, .003f, panel_border, 14u);
+    StrView footer = "Up / Down    Browse     Confirm    Select     Cancel    Back";
+    if (editing()) {
+        footer = "Left / Right    Adjust     Confirm    Apply     Cancel    Revert";
+    } else if (activity_ == Activity::Party) {
+        footer = "Up / Down   Browse    Confirm   Select    Next / Prev   Affinities    Cancel   Back";
+    } else if (activity_ == Activity::Items) {
+        footer = "Up / Down   Browse    Confirm   Use    Next / Prev   Tab    AuxW   Drop    Cancel   Back";
+    } else if (has_shop_panel) {
+        footer = "Up / Down   Browse    Confirm   Buy/Sell    Next / Prev   Qty    Cancel   Back";
+    }
+    label(frame, .09f, .865f, fit_height(.027f * scale, aspect, 1.40f, footer.size()), footer, paper);
 }
 } // namespace bof3
