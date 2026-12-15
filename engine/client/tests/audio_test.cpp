@@ -17,11 +17,11 @@ thread_local bool g_in_rt_audio = false;
 std::atomic<std::uint64_t> g_rt_allocs{0};
 } // namespace
 
-#if defined(__GNUC__) || defined(__clang__)
-#define AUDIO_TEST_NOINLINE __attribute__((noinline))
-#else
-#define AUDIO_TEST_NOINLINE
-#endif
+#  if defined(__GNUC__) || defined(__clang__)
+#    define AUDIO_TEST_NOINLINE __attribute__((noinline))
+#  else
+#    define AUDIO_TEST_NOINLINE
+#  endif
 
 AUDIO_TEST_NOINLINE void* operator new(std::size_t size) {
     if (g_in_rt_audio) {

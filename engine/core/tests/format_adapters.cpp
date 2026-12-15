@@ -117,76 +117,32 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     // Minimal valid EBML + Segment + Tracks(V_AV1 320x240 + A_OPUS 48kHz stereo) container
     static constexpr u8 kMinimalWebm[] = {
         // EBML header (ID 0x1A45DFA3, size 5 -> 0x85)
-        0x1A,
-        0x45,
-        0xDF,
-        0xA3,
-        0x85,
-        0x42,
-        0x82,
-        0x82,
-        'w',
-        'm',
+        0x1A, 0x45, 0xDF, 0xA3, 0x85, 0x42, 0x82, 0x82, 'w', 'm',
         // Segment (ID 0x18538067, unknown size 0xFF)
-        0x18,
-        0x53,
-        0x80,
-        0x67,
-        0xFF,
+        0x18, 0x53, 0x80, 0x67, 0xFF,
         // Tracks (ID 0x1654AE6B, size 0x2F -> 0xAF)
-        0x16,
-        0x54,
-        0xAE,
-        0x6B,
-        0xAF,
+        0x16, 0x54, 0xAE, 0x6B, 0xAF,
         // TrackEntry #1 (AV1): ID 0xAE, size 0x1B (0x9B)
-        0xAE,
-        0x9B,
-        0xD7,
-        0x81,
+        0xAE, 0x9B, 0xD7, 0x81,
         0x01, // TrackNumber = 1 (3B)
-        0x86,
-        0x85,
-        'V',
-        '_',
-        'A',
-        'V',
+        0x86, 0x85, 'V', '_', 'A', 'V',
         '1', // CodecID = "V_AV1" (7B)
         0xE0,
         0x88, // Video (10B total)
-        0xB0,
-        0x82,
-        0x01,
+        0xB0, 0x82, 0x01,
         0x40, // PixelWidth = 320
-        0xBA,
-        0x82,
-        0x00,
+        0xBA, 0x82, 0x00,
         0xF0, // PixelHeight = 240
-        0x23,
-        0xE3,
-        0x83,
-        0x83,
-        0x01,
-        0xF4,
+        0x23, 0xE3, 0x83, 0x83, 0x01, 0xF4,
         0x00, // DefaultDuration (7B)
         // TrackEntry #2 (Opus): ID 0xAE, size 0x10 (0x90)
-        0xAE,
-        0x90,
-        0xD7,
-        0x81,
+        0xAE, 0x90, 0xD7, 0x81,
         0x02, // TrackNumber = 2 (3B)
-        0x86,
-        0x86,
-        'A',
-        '_',
-        'O',
-        'P',
-        'U',
+        0x86, 0x86, 'A', '_', 'O', 'P', 'U',
         'S', // CodecID = "A_OPUS" (8B)
         0xE1,
         0x83, // Audio (5B total)
-        0x9F,
-        0x81,
+        0x9F, 0x81,
         0x02, // Channels = 2
     };
     auto webm_mv = open_webm_av1_movie(ByteSpan{reinterpret_cast<const byte*>(kMinimalWebm), sizeof(kMinimalWebm)});

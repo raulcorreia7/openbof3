@@ -14,9 +14,9 @@
 #include <algorithm>
 
 #if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-#pragma GCC diagnostic ignored "-Wsign-conversion"
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Wconversion"
+#  pragma GCC diagnostic ignored "-Wsign-conversion"
 #endif
 
 #define ANKERL_NANOBENCH_IMPLEMENT
@@ -25,11 +25,11 @@
 #include <nanobench.h>
 
 #if defined(OPENBOF3_HAS_HWY)
-#include <hwy/highway.h>
+#  include <hwy/highway.h>
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
+#  pragma GCC diagnostic pop
 #endif
 
 #include <algorithm>
