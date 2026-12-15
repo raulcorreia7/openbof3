@@ -8,7 +8,7 @@ The windowed client plays the disc opening automatically using the built-in PS1 
 
 The [native boot loader](../../games/bof3/legacy/src/boot.cpp) reads the USA disc’s `SYSTEM.CNF` boot entry and maps the PS-X EXE text segments using their load addresses and sizes. It reads `g_LogoExePath` at `0x80149800` in the boot program. In the loaded `LOGO.EXE`, the scheduler word at `0x801d8bb0` selects physical sector 186252. This resolves to `logo/capcom30.str`. The loader treats both executables as data. It does not emulate the CD retry loop, MDEC buffer latency or hardware volume ramps.
 
-The opening draws through frame 220 per `Logo_DrawFrame`. The media browser retains the complete 231-frame stream. The [playthrough](../../games/bof3/tests/client_playthrough.py) checks that Confirm and Cancel leave the opening active, Start skips it and the title takes input after natural completion.
+The opening draws through frame 220 per `Logo_DrawFrame`. The media browser retains the complete 231-frame stream. The [retail boot E2E test](../../games/bof3/tests/retail_boot_and_dauna.py) verifies that `--movie disc` starts playback and `Start` skips it into the Title sequence.
 
 ## Catalog and decoding
 
@@ -29,13 +29,13 @@ The optional [disc adapter](../../games/bof3/legacy/src/sound.cpp) indexes the s
 
 The [field adapter](../../games/bof3/legacy/src/field_music.cpp) reads the USA executable’s room directory at file offset `0xeb164`. Its 666 rectangles span all 200 maps. The first matching rectangle supplies the room ID and either a direct music index or a flag-dependent selection. The adapter resolves the 165 score entries at `0xebeb8` through the disc sector table. For example, `area002` selects `bgm004` slot 1. An explicit silent entry stops music.
 
-The [game module](../../games/bof3/src/audio.cpp) requests score changes as the player moves, story flags change and encounters start or finish. The two tables in `game.emi` at offsets `0x37f8c` and `0x3806c` select encounter packages. Ordinary battles switch from `battle` to `battle2` at chapter 8. Slot 0 accompanies combat, slot 1 victory and slot 2 defeat. Eight encounter IDs retain the field score. The victory sequences for `boss052` and `boss055` contain no notes. The catalog preserves both as silence.
+The game module (audio routing being re-ported 1:1 in Pass 2B–3 per [`full-transparent-port.md`](../plans/full-transparent-port.md)) requests score changes as the player moves, story flags change and encounters start or finish. The two tables in `game.emi` at offsets `0x37f8c` and `0x3806c` select encounter packages. Ordinary battles switch from `battle` to `battle2` at chapter 8. Slot 0 accompanies combat, slot 1 victory and slot 2 defeat. Eight encounter IDs retain the field score. The victory sequences for `boss052` and `boss055` contain no notes. The catalog preserves both as silence.
 
 The title uses `demo.emi` slot 0. Menu actions and combat impacts play layered type-8 cues from the common and battle VAB banks. The impact cue is a game-side assignment. The module does not yet follow individual animation sound commands or every scripted audio change. The picker exposes the remaining catalog independently.
 
 ### Gene discovery
 
-The discovery scene in `game.emi` at offset `0x12c98` starts XA cue 9. The [game audio controller](../../games/bof3/src/audio.cpp) selects `XA  s_xa00 / 2` once. The [disc decoder](../../games/bof3/legacy/src/streams.cpp) checks the scenario file number and cue directory in `SLUS_004.22` at offsets `0xed230` and `0xed9c4`. Two channel changes precede cue 9. It starts at the first audio sector on channel 2 and has 90 interleaved groups of eight sectors.
+The discovery scene in `game.emi` at offset `0x12c98` starts XA cue 9 (`XA  s_xa00 / 2`). The [disc decoder](../../games/bof3/legacy/src/streams.cpp) checks the scenario file number and cue directory in `SLUS_004.22` at offsets `0xed230` and `0xed9c4`. Two channel changes precede cue 9. It starts at the first audio sector on channel 2 and has 90 interleaved groups of eight sectors.
 
 The disc player ends playback 150 physical sectors before the following group boundary. At double speed, the remaining 570 sectors last 3.8 seconds, or 228 simulation ticks. The mixer plays 182,400 stereo frames at 48 kHz, then continues the paused score at its next sample.
 

@@ -1,7 +1,8 @@
 #include <bof3/content.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
+#include <bof3/ui_art.hpp>
 
-#include "../../src/ui_assets.hpp"
+#include "../../src/ui/canvas.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,47 +30,11 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
         CHECK(std::ranges::any_of(image.rgba, [](byte value) { return value != byte{}; }));
     }
 
-    engine::sim::HostBridge host;
-    host.content = {GameContent::schema, content};
-    host.width = 640;
-    host.height = 360;
-    draw_chrysm(host, .5f, .55f, .37f, 5);
-    draw_car(host, .5f, .61f, .25f, 5);
-    draw_cage(host, .5f, .55f, .24f, 7);
-    REQUIRE(host.frame.images.size() == 3);
-    const auto& cage = host.frame.images.back();
-    CHECK(cage.x + cage.w * .5f == doctest::Approx(.5f));
-    CHECK(cage.y + cage.h == doctest::Approx(.55f));
-    REQUIRE(cage.width == 160);
-    REQUIRE(cage.height == 176);
-    // The whelp must remain visible through the gaps between solid bars.
-    usize opaque = 0;
-    for (usize x = 0; x < cage.width; ++x)
-        if (cage.view[(100 * cage.width + x) * 4 + 3] != byte{}) ++opaque;
-    CHECK(opaque > 0);
-    CHECK(opaque < cage.width);
     const auto& sky = art[std::to_underlying(UiArt::Night)];
     CHECK(sky.width == 256);
     CHECK(sky.height == 88);
     const auto first = std::to_underlying(UiArt::Traveler);
-    for (u32 tick = 0; tick <= 6; ++tick) {
-        CAPTURE(tick);
-        host.frame = {};
-        draw_activity_background(host, "desert", tick, .09f, .445f, .82f, .215f);
-        REQUIRE_FALSE(host.frame.images.empty());
-        CHECK(host.frame.images.front().view.data() == sky.rgba.data());
-        CHECK(host.frame.images.back().view.data() == art[first + tick % 6].rgba.data());
-    }
     CHECK(art[first].rgba != art[first + 1].rgba);
-    for (u32 turns = 0; turns <= 4; ++turns) {
-        CAPTURE(turns);
-        host.frame = {};
-        draw_activity_background(host, "well", turns, .09f, .445f, .82f, .215f);
-        REQUIRE_FALSE(host.frame.images.empty());
-        const auto& pose = host.frame.images.back();
-        CHECK(pose.view.data() == art[std::to_underlying(UiArt::Well) + turns].rgba.data());
-        CHECK(pose.x + pose.w == doctest::Approx(.50f));
-    }
 
     // Verify title screen sprites and pointing-hand cursor dimensions and palette fidelity.
     const auto check_art = [&](UiArt id, u32 width, u32 height) {
@@ -166,12 +131,17 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
 
     // Verify rendering helpers emit ornate 9-slice frames, additive/subtractive bevels, backdrop,
     // gauges, 8x8 icons, and portraits cleanly.
-    host.frame = {};
-    draw_menu_backdrop(host, 9u);
-    draw_window(host, 0.10f, 0.10f, 0.50f, 0.40f, true);
+    engine::sim::HostBridge host;
+    host.content = {GameContent::schema, content};
+    host.width = 640;
+    host.height = 360;
+    const f32 ratio = static_cast<f32>(host.width) / static_cast<f32>(host.height);
+    const Span<const engine::sim::RenderImage> art_span(art.data(), art.size());
+    draw_menu_backdrop(host.frame, art_span, ratio, 9u);
+    draw_window_art(host.frame, art_span, ratio, 0.10f, 0.10f, 0.50f, 0.40f, 10u, true);
     draw_gauge(host.frame, 0.14f, 0.20f, 0.24f, 0.016f, 0.65f, {0.20f, 0.85f, 0.35f, 1.0f}, 14u);
-    draw_icon8_art(host.frame, art, 16.0f / 9.0f, 1u, 0.14f, 0.26f, 0.03f, 15u);
-    draw_portrait_art(host.frame, art, 16.0f / 9.0f, 0u, 0.18f, 0.26f, 0.10f, 15u);
+    draw_icon8_art(host.frame, art_span, ratio, 1u, 0.14f, 0.26f, 0.03f, 15u);
+    draw_portrait_art(host.frame, art_span, ratio, 0u, 0.18f, 0.26f, 0.10f, 15u);
     CHECK_FALSE(host.frame.triangles.empty());
     CHECK(std::ranges::any_of(host.frame.quads,
                               [](const auto& q) { return q.blend == engine::sim::BlendMode::Additive; }));

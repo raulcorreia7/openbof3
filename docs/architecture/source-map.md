@@ -45,7 +45,7 @@ The last query lists reviewed examples with paths relative to `games/bof3/`. Rea
 
 ## Trace a gene discovery
 
-The [client test](../../games/bof3/tests/gene.py) walks to actor 633 at (16, 17) in AREA123. The spawn script contains `F1 10 0E`. Test 16 queries the found-genes mask, so the crystal appears when bit 14 is clear. The actor label `C000` selects a local condition list. Test 11 compares the leader's character ID. Nina sees message `20F8`. Young and adult Ryu see `20F9`, followed by `D0 08 80 26`.
+In retail `AREA123`, actor 633 sits at (16, 17). The spawn script contains `F1 10 0E`. Test 16 queries the found-genes mask, so the crystal appears when bit 14 is clear. The actor label `C000` selects a local condition list. Test 11 compares the leader's character ID. Nina sees message `20F8`. Young and adult Ryu see `20F9`, followed by `D0 08 80 26`.
 
 The [area importer](../../games/bof3/legacy/src/field_actors.cpp) verifies the guard against the scene object's selection. In the enhanced C source the `SCENE_HANDLERS` macro supplies 66 addresses. The scanner preserves those in `constants` by slot. Restrict the address lookup to the loaded area image.
 
@@ -80,7 +80,7 @@ Slots `25`, `26` and `2A` in hexadecimal all point to `801F2C04`. The selection 
 | 0x29     | 075  | 12      |
 | 0x2a     | 054  | 10      |
 
-The [game module](../../games/bof3/src/adventure.cpp) grants Trance after the first message closes. Event 44 displays `20FA` with the name from `4172 + 14` and starts [XA cue 9](media.md). Control resumes once the dialogue has closed and 228 ticks have elapsed. The [party catalog](../../games/bof3/src/party_catalog.cpp) rebuilds the guard from unlocked genes when entering an area or loading the diary. The [client test](../../games/bof3/tests/gene.py) checks this in a fresh process. A second route walks to Mutant in AREA075, Reverse in AREA093 and Trance in AREA123, then verifies all three discoveries after reloading the diary. Both routes use the World Map shortcut to enter each area. The other ten callback mappings have disc evidence. Their routes need separate verification.
+In the retail sequence, Event 44 grants Trance after the first message closes, displays `20FA` with the name from `4172 + 14`, and starts [XA cue 9](media.md). Control resumes once the dialogue has closed and 228 ticks have elapsed. The full actor-script VM and gene discovery scenes are scheduled for Passes 2B–4 ([`full-transparent-port.md`](../plans/full-transparent-port.md)).
 
 ## Interpret the results
 

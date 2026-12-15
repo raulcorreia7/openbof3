@@ -69,7 +69,7 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 1. **Rule pipelines (`RulePipelineRegistry` / `rules.add`):** Synchronous `Before` → `Resolve` → `After` interceptors ordered deterministically by `(RuleStage, priority, StrId)`. A rule returning `cancelled = true` short-circuits remaining `Before`/`Resolve` hooks while still notifying `After` observers.
 2. **Deferred events (`EventQueue` / `events.subscribe` / `events.emit`):** Double-buffered channels flushed strictly at `SimPhase` barriers so listeners never observe mid-mutation state or cause unbounded recursion.
 3. **System replacement (`PhaseScheduler` / `systems.*`):** Mods can disable, enable, replace, or wrap named simulation systems by `StrId`.
-4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows persisted to `mod-<id hash>.toml` in the player profile directory ([`games/bof3/src/mod_menu.hpp`](../../games/bof3/src/mod_menu.hpp)).
+4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows persisted to `mod-<id hash>.toml` in the player profile directory (wired into the opt-in host overlay in Pass 3 per [`full-transparent-port.md`](../plans/full-transparent-port.md)).
 
 ### Target Contract (Typed `HookRegistry` & `TriggerRegistry`)
 

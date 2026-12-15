@@ -92,12 +92,4 @@ struct FieldGuard {
     }
 };
 
-struct FieldLine {
-    FieldGuard guard;
-    Opt<usize> message_index;
-    Opt<u32> action_index{};
-    Opt<u32> system_message{};
-    Opt<u32> scene_object{};
-};
-
 } // namespace bof3

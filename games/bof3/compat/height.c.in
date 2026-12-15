@@ -1,5 +1,5 @@
 // Decomp @revision@. Bind just the globals read or written by Area_HeightSample,
-// Area_HeightGet, Area_IsStepTooHighAt, and func_801BB6F0.
+// Area_HeightGet, Area_IsStepTooHighAt, and Party_IsLedgeFacingMatch.
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -93,5 +93,5 @@ struct NativeHeightStep compat_height_step(unsigned width, unsigned height, cons
 
 u8 compat_ladder_facing(u8 code, u8 facing) {
     s_actor.direction = facing;
-    return func_801BB6F0((s32)code) ? 1u : 0u;
+    return Party_IsLedgeFacingMatch((s32)code) ? 1u : 0u;
 }

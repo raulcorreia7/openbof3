@@ -34,9 +34,12 @@ int run_render_tests() {
         if (decode_ps1_tile_pixel(0x8000u, 128u, true, 2u).a != 0u) return 1;
         if (decode_ps1_tile_pixel(0x8000u, 128u, true, 3u).a != 0u) return 1;
 
-        // Nonzero STP=1 subtractive shadow (ABR=2): darkens background smoothly with black RGB and alpha = peak.
-        const auto shadow = decode_ps1_tile_pixel(0x8000u | (16u << 10) | (8u << 5) | 4u, 128u, true, 2u);
-        if (shadow.r != 0u || shadow.g != 0u || shadow.b != 0u || shadow.a == 0u || shadow.a >= 255u) return 1;
+        // Nonzero STP=1 ABR=1/2/3 preserve full RGB with alpha=255 for hardware GPU blend pipelines.
+        constexpr std::uint16_t kTestColor = 0x8000u | (16u << 10) | (8u << 5) | 4u;
+        for (std::uint32_t abr = 1u; abr <= 3u; ++abr) {
+            const auto blended = decode_ps1_tile_pixel(kTestColor, 128u, true, abr);
+            if (blended.a != 255u || blended.r == 0u || blended.g == 0u || blended.b == 0u) return 1;
+        }
 
         // STP=0 pixel on semi-transparent polygon stays opaque!
         const auto solid = decode_ps1_tile_pixel(0x7FFFu, 128u, true, 2u);

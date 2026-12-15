@@ -18,7 +18,7 @@ constexpr bool player_split_layer_passable(std::uint8_t from_code, std::uint8_t 
     return (from_code & 0xf0u) != 0x20u || (from_code & 0xf1u) == (to_code & 0xf1u);
 }
 
-// func_801BB6F0 (party_field_walk.c): directional climbable ladder cells (0xB0..0xBF).
+// Party_IsLedgeFacingMatch (party_field_walk.c): directional climbable ladder cells (0xB0..0xBF).
 // Low nibble 0..5 matches exact facing; 8 accepts FACING_RIGHT (3) or FACING_DOWN (5).
 constexpr bool ladder_accepts_facing(std::uint8_t code, std::uint8_t facing) noexcept {
     if ((code & 0xf0u) != 0xb0u) return false;

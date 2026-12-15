@@ -124,7 +124,7 @@ bool check_height_and_ladders() {
             }
         }
     }
-    std::puts("Matched native Area_HeightSample, Area_HeightGet, Area_IsStepTooHighAt, and func_801BB6F0");
+    std::puts("Matched native Area_HeightSample, Area_HeightGet, Area_IsStepTooHighAt, and Party_IsLedgeFacingMatch");
 #endif
     return true;
 }

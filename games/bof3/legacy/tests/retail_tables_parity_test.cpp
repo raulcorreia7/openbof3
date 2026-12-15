@@ -1,11 +1,8 @@
+#include <bof3/content.hpp>
+#include <bof3/legacy/retail_adapter.hpp>
 #include <bof3/legacy/retail_tables.hpp>
 #include <engine/sim/host_bridge.hpp>
-
-#include "../../src/activities.hpp"
-#include "../../src/mod_menu.hpp"
-#include "../../src/party_catalog.hpp"
-#include "../../src/save_diary.hpp"
-#include "../../src/session.hpp"
+#include <engine/sim/luau_host.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -119,18 +116,18 @@ TEST_CASE("The client ability table retains the original byte indices and combat
     CHECK(abilities.back().name == "MeteorStrike");
 }
 
-TEST_CASE("Retail opening party survives a SaveDiary round trip and hands off to the regular party") {
-    using namespace bof3;
+TEST_CASE("Retail party, master, and dragon gene tables decode cleanly from disc") {
     const char* disc_env = std::getenv("BOF3_DISC");
     if (!disc_env || !*disc_env) return;
-    Session game;
-    ModMenu mods(game.world);
-    auto& party = mods.host().prototypes();
+    engine::sim::PrototypeDb party;
     Str error;
     REQUIRE_MESSAGE(engine_load_party(disc_env, &party, &error), error.c_str());
     REQUIRE(party.count("character") == 7);
     REQUIRE(party.count("master") == 17);
     REQUIRE(party.count("dragon_gene") == 18);
+    CHECK(party.count("dragon_splice") == 25);
+    CHECK(party.count("growth") == 693);
+
     const auto* whelp = party.find("dragon_form", "whelp");
     REQUIRE(whelp);
     CHECK(whelp->numbers.at("index") == 10);
@@ -138,51 +135,32 @@ TEST_CASE("Retail opening party survives a SaveDiary round trip and hands off to
     CHECK(whelp->numbers.at("ap") == 15);
     CHECK(whelp->numbers.at("resistance_0") == 6);
     CHECK(whelp->numbers.at("skill_0") == 120);
+
     const auto* ryu = party.find("character", "ryu");
     REQUIRE(ryu);
     CHECK(ryu->numbers.at("hp") == 20);
     CHECK(ryu->numbers.at("ap") == 11);
     CHECK(ryu->numbers.at("weapon") == 1);
     CHECK(ryu->numbers.at("skill_0") == 70);
+
     const auto* nina = party.find("character", "nina");
     REQUIRE(nina);
     CHECK(nina->numbers.at("exp") == 90);
     CHECK(nina->numbers.at("skill_2") == 97);
+
     const auto* bunyan = party.find("master", "bunyan");
     REQUIRE(bunyan);
     CHECK(bunyan->numbers.at("intel_mod") == -3);
     CHECK(bunyan->numbers.at("milestone_level_3") == 10);
     CHECK(bunyan->numbers.at("milestone_skill_3") == 20);
+
     const auto* gene = party.find("dragon_gene", "question");
     REQUIRE(gene);
     CHECK(gene->strings.at("name") == "???");
     CHECK(gene->numbers.at("index") == 13);
     CHECK(gene->strings.at("description") == "When spliced...?");
     CHECK(gene->numbers.at("ap_cost") == 8);
-    CHECK(party.count("dragon_splice") == 25);
-    const auto trygon = fuse_dragon_genes(game.world, &party, std::to_array<StrView>({"frost", "thunder", "flame"}));
-    CHECK(trygon.form_id == "trygon");
-    CHECK(trygon.hp_mult == doctest::Approx(2.2));
-    CHECK(trygon.granted_abilities == std::vector<u64>{122, 123, 124, 121, 13, 217});
-    const auto kaiser =
-        fuse_dragon_genes(game.world, &party, std::to_array<StrView>({"trance", "radiance", "infinity"}));
-    CHECK(kaiser.form_id == "kaiser_controlled");
-    CHECK(kaiser.granted_abilities == std::vector<u64>{131, 21, 54, 217});
-    const auto hybrid = fuse_dragon_genes(game.world, &party, std::to_array<StrView>({"fusion"}), "Nina", "Garr");
-    CHECK(hybrid.form_id == "hybrid");
-    REQUIRE(hybrid.splice_id == "hybrid_0");
-    CHECK(party.find("dragon_splice", hybrid.splice_id)->numbers.at("resistance_4") == 6);
-    CHECK(hybrid.intel_mult == doctest::Approx(2.5));
-    CHECK(std::ranges::contains(hybrid.granted_abilities, 225u));
-    const auto magic = fuse_dragon_genes(game.world, &party, std::to_array<StrView>({"thorn", "eldritch", "flame"}));
-    CHECK(magic.pwr_mult == doctest::Approx(1.0));
-    CHECK(magic.intel_mult == doctest::Approx(1.6));
-    CHECK(magic.granted_abilities == std::vector<u64>{121, 13, 122, 133, 93, 115, 72, 73, 217});
-    const auto combo = fuse_dragon_genes(game.world, &party, std::to_array<StrView>({"shadow", "eldritch", "flame"}));
-    CHECK(combo.granted_abilities == std::vector<u64>{121, 13, 122, 133, 93, 55, 126, 9, 106, 217});
-    const auto shifted =
-        fuse_dragon_genes(game.world, &party, std::to_array<StrView>({"fusion", "question"}), "Momo", "Peco");
-    CHECK(shifted.splice_id == "hybrid_9");
+
     usize lessons = 0;
     for (const auto& id : party.ids("master")) {
         for (const auto& [key, skill] : party.find("master", id)->numbers) {
@@ -193,103 +171,9 @@ TEST_CASE("Retail opening party survives a SaveDiary round trip and hands off to
         }
     }
     CHECK(lessons == 55);
-
-    game.prototypes = &party;
-    game.area = {"area002", 50, 50, {3.0f, 0.0f, 7.0f}};
-    REQUIRE(start_whelp(game));
-    game.world.registry().get<MemberName>(game.roster.active.front()).alias = "Sky";
-    const auto saved = write_diary(game);
-    REQUIRE(read_diary(game, saved));
-    REQUIRE(is_whelp(game));
-    const auto& registry = game.world.registry();
-    const auto actor = game.roster.active.front();
-    CHECK(registry.get<ActorStats>(actor).hp == 15);
-    CHECK(has_ability(registry.get<AbilityBook>(actor), 120));
-    SUBCASE("Leaving the cage restores only the named child without free genes") {
-        REQUIRE(start_child(game));
-        REQUIRE(game.roster.active.size() == 1);
-        CHECK(game.roster.reserve.empty());
-        const auto child = game.roster.active.front();
-        CHECK(registry.get<MemberName>(child).name == "Ryu");
-        CHECK(registry.get<MemberName>(child).alias == "Sky");
-        CHECK(registry.get<ActorStats>(child).hp == 20);
-        CHECK(has_ability(registry.get<AbilityBook>(child), 70));
-        CHECK(game.genes.unlocked_genes.empty());
-        CHECK_FALSE(start_child(game));
-    }
-    SUBCASE("Developer travel restores the wider party") {
-        start_party(game, mods, false);
-        CHECK_FALSE(registry.valid(actor));
-        REQUIRE(game.roster.active.size() == 3);
-        CHECK(registry.get<MemberName>(game.roster.active.front()).name == "Ryu");
-        CHECK(registry.get<MemberName>(game.roster.active.front()).display() == "Sky");
-        CHECK(game.masters.masters.at("bunyan").milestone_skills.size() == 4);
-        CHECK(game.genes.has("flame"));
-        CHECK_FALSE(game.genes.has("infinity"));
-        CHECK_FALSE(all_skills(game));
-        CHECK(party.count("growth") == 693);
-        const auto hero = game.roster.active.front();
-        CHECK(character_xp_for_level(game.world, hero, 4, party) == 60);
-        CHECK(character_xp_for_level(game.world, game.roster.active[1], 5, party) == 84);
-        CHECK(grant_experience(game.world, hero, 9, {}, game.masters, &party) == 0);
-        REQUIRE(grant_experience(game.world, hero, 1, {}, game.masters, &party) == 1);
-        const auto& stats = registry.get<ActorStats>(hero);
-        CHECK(stats.max_hp == 22);
-        CHECK(stats.hp == 20);
-        CHECK(stats.max_ap == 11);
-        CHECK(stats.ap == 11);
-        CHECK(stats.pwr == 13);
-        CHECK(stats.def == 10);
-        CHECK(stats.agl == 9);
-        CHECK(stats.intel == 11);
-        apprentice_to_master(game.world, hero, game.world.registry().create(), "bunyan");
-        CHECK(grant_experience(game.world, hero, 50, {}, game.masters, &party) == 2);
-        CHECK(stats.max_hp == 33);
-        CHECK(stats.hp == 20);
-        CHECK(stats.pwr == 19);
-        CHECK(has_ability(registry.get<AbilityBook>(hero), 75));
-        CHECK(has_ability(registry.get<AbilityBook>(hero), 170));
-    }
 }
 
-TEST_CASE("Developer party grants all named abilities without overwriting learned skills") {
-    using namespace bof3;
-    const char* source = std::getenv("BOF3_DISC");
-    if (!source || !*source) return;
-    Session game;
-    ModMenu mods(game.world);
-    auto& party = mods.host().prototypes();
-    Str error;
-    REQUIRE_MESSAGE(engine_load_party(source, &party, &error), error.c_str());
-    std::vector<Ability> abilities;
-    REQUIRE_MESSAGE(engine_load_abilities(source, &abilities, &error), error.c_str());
-    game.abilities = abilities;
-    game.area = {"dev_gym", 50, 50, {3.0f, 0.0f, 7.0f}};
-    start_party(game, mods, true);
-    REQUIRE(game.roster.active.size() == 7);
-    REQUIRE(game.masters.masters.size() == 17);
-    REQUIRE(game.genes.unlocked_genes.size() == 18);
-    REQUIRE(all_skills(game));
-    auto actor = game.roster.active.front();
-    const auto book = available_abilities(game, actor);
-    for (const auto& ability : abilities) {
-        if (!ability.name.empty()) CHECK(std::ranges::contains(book, ability.id));
-    }
-    learn_ability(game.world.registry().get<AbilityBook>(actor), 216);
-    const auto save = write_diary(game);
-    REQUIRE(read_diary(game, save));
-    CHECK(all_skills(game));
-    actor = game.roster.active.front();
-    set_all_skills(game, false);
-    CHECK(available_abilities(game, actor) == std::vector<u64>{70, 216});
-    const auto target = character_xp_for_level(game.world, actor, 500, party);
-    CHECK(grant_experience(game.world, actor, target, {}, game.masters, &party) == 499);
-    CHECK(game.world.registry().get<ActorStats>(actor).level == 500);
-}
-
-void check_village(const engine::sim::PrototypeDb& db, const std::vector<bof3::Item>& catalog) {
-    using namespace bof3;
-    using namespace engine::sim;
+void check_village_and_manillo(const engine::sim::PrototypeDb& db) {
     CHECK(db.count("fairy") == 60);
     CHECK(db.count("expedition") == 3);
     CHECK(db.count("numbers_prize") == 48);
@@ -299,31 +183,6 @@ void check_village(const engine::sim::PrototypeDb& db, const std::vector<bof3::I
     CHECK(db.find("fairy", "0")->numbers.at("hunting") == 3);
     REQUIRE(db.find("shisu_text", "43"));
     CHECK(db.find("shisu_text", "43")->strings.at("text") == "Knead the shisu");
-    Session game;
-    game.prototypes = &db;
-    game.catalog = catalog;
-    for (const auto& item : catalog)
-        game.items.add({item_id(item.category, item.id), item.name, static_cast<ItemCategory>(item.category)});
-    Activities panel;
-    auto press = [&](u32 key) { REQUIRE_FALSE(panel.update(game, key, 0.01f)); };
-    panel.open(game, Activity::FairyVillage);
-    for (u32 i = 0; i < 6; ++i) press(HostInputDown);
-    press(HostInputConfirm);
-    press(HostInputConfirm);
-    panel.open(game, Activity::FairyVillage);
-    press(HostInputConfirm);
-    CHECK(game.inventory.items.size() == 1);
-    for (u32 i = 0; i < 3; ++i) press(HostInputConfirm);
-    panel.open(game, Activity::FairyVillage);
-    for (u32 i = 0; i < 4; ++i) press(HostInputDown);
-    RenderFrameOutput frame;
-    panel.draw(game, frame);
-    CHECK(std::ranges::count(frame.labels, "Jill", &RenderLabel::text) == 1);
-}
-
-void check_manillo(const engine::sim::PrototypeDb& db, const std::vector<bof3::Item>& catalog) {
-    using namespace bof3;
-    using namespace engine::sim;
     CHECK(db.count("rod") == 6);
     CHECK(db.count("lure") == 18);
     CHECK(db.count("fish") == 22);
@@ -331,42 +190,6 @@ void check_manillo(const engine::sim::PrototypeDb& db, const std::vector<bof3::I
     CHECK(db.count("manillo") == 55);
     REQUIRE(db.find("fish", "76"));
     CHECK(db.find("fish", "76")->numbers.at("points") == 999);
-    Session game;
-    game.prototypes = &db;
-    game.catalog = catalog;
-    for (const auto& item : catalog)
-        game.items.add({item_id(item.category, item.id), item.name, static_cast<ItemCategory>(item.category)});
-    auto& inventory = game.inventory.items;
-    inventory[item_id(3, 44)] = 1; // Coin
-    inventory[item_id(3, 46)] = 1; // Wooden Rod
-    inventory[item_id(0, 60)] = 2; // Rainbow Trout
-    inventory[item_id(0, 59)] = 1; // Trout
-    Activities panel;
-    panel.open(game, Activity::Fishing);
-    auto press = [&](u32 key, f32 dt = .01f) { REQUIRE_FALSE(panel.update(game, key, dt)); };
-    press(HostInputUp);
-    press(HostInputConfirm);
-    press(HostInputRight);
-    press(HostInputConfirm);
-    press(HostInputDown);
-    press(HostInputConfirm);
-    for (usize i = 0; i < 8; ++i) {
-        press(HostInputConfirm, .25f);
-        press(HostInputNone, .05f);
-        press(HostInputNone, .20f);
-        RenderFrameOutput frame;
-        panel.draw(game, frame);
-        if (frame.status_banner.starts_with("Manillo")) break;
-    }
-    press(HostInputDown);
-    press(HostInputConfirm);
-    CHECK_FALSE(inventory.contains(item_id(1, 5)));
-    CHECK(inventory.at(item_id(0, 60)) == 2);
-    ++inventory.at(item_id(0, 59));
-    press(HostInputConfirm);
-    CHECK(inventory.at(item_id(1, 5)) == 1);
-    CHECK_FALSE(inventory.contains(item_id(0, 60)));
-    CHECK_FALSE(inventory.contains(item_id(0, 59)));
 }
 
 TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
@@ -435,8 +258,7 @@ TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
               << " fishing=" << counts->fishing_catalog << " emi_scanned=" << counts->emi_archives_scanned
               << " total_prototypes=" << db.total_count() << '\n';
 
-    check_manillo(db, catalog);
-    check_village(db, catalog);
+    check_village_and_manillo(db);
     check_enemy_catalog(db);
     REQUIRE_MESSAGE(counts->abilities == 228u, "expected 228 retail abilities from GAME.EMI");
     REQUIRE_MESSAGE((counts->encounters > 0u && counts->enemies == 448u),

@@ -13,6 +13,9 @@ typedef int32_t s32;
 #define PARTY_SLOT_COUNT 3u
 #define GAME_NONE 0xFFu
 #define GENE_FUSION 16u
+#define DRAGON_FORM_RECIPE_COUNT 11u
+#define DRAGON_GENE_SLOTS 3u
+#define DRAGON_GENE_WILDCARD 0xFFu
 #define BYTE_MASK 0xFFu
 #define LOBU(x) ((u8)(x))
 #define CLAMP_MIN(x, lo)       \
@@ -22,6 +25,7 @@ typedef int32_t s32;
         }                      \
     } while (0)
 #define HOOK_VALUE(id, val, ...) (val)
+#define HOOK_FUNC(id, ret, ...) ((void)0)
 
 #define BATTLER_IS_PLAYER(idx) ((idx) < 3u)
 #define ENEMY_COMBATANT(idx) (g_BattleEnemyBattlers[(idx) - 3u])
@@ -80,6 +84,13 @@ static CompatAbility g_Abilities[2];
 static u16 D_801EC312;
 static u8 D_800B6F5C;
 static u8 g_SlotBlocked[3];
+#define g_BattleSelectedDragonPalette D_800B6F5C
+#define g_DragonFormPalettes D_800B4D4C
+#define g_DragonFormRecipes D_800B4D58
+#define GENE_AFFINITY_BONUS_OFFSET 2
+#define GENE_AFFINITY_LEVEL_COUNT 5
+#define g_GeneAffinityStatBonuses D_800B4E8C
+#define g_BattleDamageRates D_800B492C
 
 static u8 D_800B4D4C[11] = {
     0x00, 0x07, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x07, 0x00,

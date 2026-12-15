@@ -89,11 +89,6 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 		DEFAULT_WINDOW_TITLE="OpenBOF"
 		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
 		DEFAULT_CONTENT_ENV="BOF3_DISC"
-		DEFAULT_AUX_NORTH="battle"
-		DEFAULT_AUX_WEST="shop"
-		DEFAULT_DEV_GYM_MOD="mods/dev-gym"
-		DEFAULT_DEV_GYM_MOD_FALLBACK="${PROJECT_SOURCE_DIR}/mods/dev-gym"
-		DEFAULT_DEV_GYM_AREA="dev-gym"
 	)
 	if(BUILD_TESTING)
 		find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -111,52 +106,9 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 		add_test(NAME openbof_requires_disc COMMAND ${Python3_EXECUTABLE} -c
 			"import subprocess, sys; r = subprocess.run([sys.argv[1]], capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
 			$<TARGET_FILE:openbof3_client>)
-		add_test(NAME bof3_client_playthrough COMMAND ${Python3_EXECUTABLE}
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures)
-		set_tests_properties(bof3_client_playthrough PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
-		add_test(NAME bof3_client_dauna COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/dauna.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/dauna)
-		add_test(NAME bof3_client_cedar_woods COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/cedar_woods.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/cedar_woods)
-		add_test(NAME bof3_client_mt_glaus_to_scena02 COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/mt_glaus_to_scena02.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/mt_glaus_to_scena02)
-		add_test(NAME bof3_client_campaign_chapters COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/campaign_chapters.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/campaign_chapters)
-		add_test(NAME bof3_client_field_traversal COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/field_traversal.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/field_traversal)
-		add_test(NAME bof3_client_unrestricted_battle COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/unrestricted_battle.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/unrestricted_battle)
-		add_test(NAME bof3_client_boss_dragon_parity COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/boss_dragon_parity.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/boss_dragon_parity)
-		add_test(NAME bof3_client_progression_shops_camp COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/progression_shops_camp.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/progression_shops_camp)
-		add_test(NAME bof3_client_boot_title_controls COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/boot_title_controls.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/boot_title_controls)
-		add_test(NAME bof3_client_rendering_media_parity COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/rendering_media_parity.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/rendering_media_parity)
-		add_test(NAME bof3_client_side_activities COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/side_activities.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/side_activities)
-		add_test(NAME bof3_client_gene COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/gene.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/gene)
-		add_test(NAME bof3_client_disc COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/disc.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/disc)
-		add_test(NAME bof3_client_dev_gym_mod COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/dev_gym_mod.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/dev_gym_mod)
-		set_tests_properties(bof3_client_dauna bof3_client_cedar_woods bof3_client_mt_glaus_to_scena02 bof3_client_campaign_chapters bof3_client_field_traversal bof3_client_unrestricted_battle bof3_client_boss_dragon_parity bof3_client_progression_shops_camp bof3_client_boot_title_controls bof3_client_rendering_media_parity bof3_client_side_activities bof3_client_gene bof3_client_disc bof3_client_dev_gym_mod PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+		add_test(NAME bof3_client_retail_boot COMMAND ${Python3_EXECUTABLE} -B
+			${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/retail_boot)
+		set_tests_properties(bof3_client_retail_boot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
 	endif()
 endif()

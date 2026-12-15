@@ -1,7 +1,6 @@
 #include <bof3/compat/cell.hpp>
 #include <bof3/compat/render.hpp>
 #include <bof3/legacy/retail_tables.hpp>
-#include <bof3/legacy/script_lowerer.hpp>
 #include <content/retail/area.hpp>
 #include <content/retail/encounters.hpp>
 #include <content/retail/texture.hpp>
@@ -14,6 +13,7 @@
 #include <array>
 #include <exception>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -86,13 +86,12 @@ struct TextureCopy {
 struct PaletteCopy {
     u32 dst_row = 0, dst_sub = 0;
     u32 src_row = 0, src_sub = 0;
-    bool active = false;
 };
 
 struct AtlasSlot {
     u32 descriptor;
     TextureCopy copy{};
-    PaletteCopy pal_copy{};
+    std::vector<PaletteCopy> pal_copies{};
 };
 
 struct FieldTexture {
@@ -115,14 +114,17 @@ struct FieldTexture {
     }
 
     u16 sample(u32 bank, u32 clut, MapUv uv, bool indexed4, const TextureCopy& copy,
-               const PaletteCopy& pal_copy) const {
+               Span<const PaletteCopy> pal_copies) const {
         // SLUS +0xbf580 and +0xbf78c select 4-bit textures with bit 31.
         // Their sixteen-color palettes share the first 256-color row.
         const u32 index = sample_index(bank, uv, indexed4, copy);
         const u32 row = indexed4 ? 0u : clut;
         const u32 col = indexed4 ? (clut * 16u + index) : index;
-        if (pal_copy.active && row == pal_copy.dst_row && (col / 16u) == pal_copy.dst_sub) {
-            return palette.at(pal_copy.src_row * 256u + pal_copy.src_sub * 16u + (col % 16u));
+        const u32 sub = col / 16u;
+        for (const auto& pal_copy : pal_copies) {
+            if (row == pal_copy.dst_row && sub == pal_copy.dst_sub) {
+                return palette.at(pal_copy.src_row * 256u + pal_copy.src_sub * 16u + (col % 16u));
+            }
         }
         return palette.at(row * 256u + col);
     }
@@ -252,77 +254,159 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
                 }
                 area.animations.push_back(std::move(animation));
             }
-        } else if (command.opcode == 0x80) {
-            // Area_PaletteCycle (src/engine/area/map/area_draw_parts.c):
-            // VRAM palette row 3 corresponds to row 0 of field_palette (0x80033e00).
-            const auto& words = command.operands;
-            const u32 period = command.head & 255u;
-            if (!period || words.size() < 2) continue;
-            const auto gate = static_cast<u16>(words[0]);
-            std::vector<std::pair<u32, PaletteCopy>> frames;
-            frames.reserve(words.size() - 1);
-            bool valid = true;
-            for (usize i = 1; i < words.size(); ++i) {
-                const u32 w = words[i];
-                const u32 cutoff = w >> 24u;
-                const u32 raw_sr = (w >> 16u) & 255u;
-                const u32 ss = (w >> 12u) & 15u;
-                const u32 raw_dr = (w >> 4u) & 255u;
-                const u32 ds = w & 15u;
-                if (cutoff == 0 || cutoff > period || raw_sr < 3u || raw_dr < 3u) {
-                    valid = false;
-                    break;
-                }
-                const u32 sr = raw_sr - 3u;
-                const u32 dr = raw_dr - 3u;
-                if (sr >= pal_rows || dr >= pal_rows) {
-                    valid = false;
-                    break;
-                }
-                if (!frames.empty() && cutoff - 1u <= frames.back().first) {
-                    valid = false;
-                    break;
-                }
-                frames.emplace_back(cutoff - 1u, PaletteCopy{dr, ds, sr, ss, true});
+        }
+    }
+
+    struct PaletteCycleRule {
+        u16 gate = 0x4001u;
+        u32 period = 0u;
+        u32 dst_row = 0u;
+        u32 dst_sub = 0u;
+        std::vector<std::pair<u32, PaletteCopy>> frames;
+    };
+    std::vector<PaletteCycleRule> pal_rules;
+    for (const auto& command : map.lists[1]) {
+        if (command.opcode != 0x80) continue;
+        // Area_PaletteCycle (src/engine/area/map/area_draw_parts.c):
+        // VRAM palette row 3 corresponds to row 0 of field_palette (0x80033e00).
+        const auto& words = command.operands;
+        const u32 period = command.head & 255u;
+        if (!period || words.size() < 2) continue;
+        const auto gate = static_cast<u16>(words[0]);
+        std::vector<std::pair<u32, PaletteCopy>> frames;
+        frames.reserve(words.size() - 1);
+        bool valid = true;
+        for (usize i = 1; i < words.size(); ++i) {
+            const u32 w = words[i];
+            const u32 cutoff = w >> 24u;
+            const u32 raw_sr = (w >> 16u) & 255u;
+            const u32 ss = (w >> 12u) & 15u;
+            const u32 raw_dr = (w >> 4u) & 255u;
+            const u32 ds = w & 15u;
+            if (cutoff == 0 || cutoff > period || raw_sr < 3u || raw_dr < 3u) {
+                valid = false;
+                break;
             }
-            if (!valid || frames.empty() || frames.back().first + 1u != period) continue;
-            const u32 dst_row = frames.front().second.dst_row;
-            const u32 dst_sub = frames.front().second.dst_sub;
-            // Hash-deduplicate 0x80 CLUT strip cycles by actual 16-color palette contents so identical
-            // CLUT frames share a single atlas slot (directly reducing atlas VRAM footprint).
-            auto clut_strip_hash = [&](u32 row, u32 sub) noexcept -> u64 {
-                const usize base = usize{row} * 256u + usize{sub} * 16u;
-                if (base + 16u > texture.palette.size()) return 0u;
-                return foundation::base::fnv1a64(
-                    ByteSpan{reinterpret_cast<const byte*>(texture.palette.data() + base), 16u * sizeof(u16)});
-            };
-            ankerl::unordered_dense::map<u64, u32> sources;
-            for (u32 slot = 0; slot < descriptors.size(); ++slot) {
-                const u32 desc = descriptors[slot];
-                if (!texture.uses_palette_strip(map, desc, slots[slot].copy, dst_row, dst_sub)) continue;
-                bof3::TileAnimation animation{slot, period, {}};
-                apply_anim_gate(animation, gate);
-                animation.frames.reserve(frames.size());
-                for (usize i = 0; i < frames.size(); ++i) {
-                    const auto& [last, pal_copy] = frames[i];
-                    u64 key = foundation::base::fnv1a64_mix_u64(foundation::base::fnv1a64_offset_basis, desc);
-                    key = foundation::base::fnv1a64_mix_u64(key, (u64{pal_copy.dst_row} << 4u) | pal_copy.dst_sub);
-                    key = foundation::base::fnv1a64_mix_u64(key, clut_strip_hash(pal_copy.src_row, pal_copy.src_sub));
-                    if (i == 0 && gate == 0x4001 && !slots[slot].pal_copy.active) {
-                        slots[slot].pal_copy = pal_copy;
-                        sources.try_emplace(key, slot);
-                        animation.frames.emplace_back(last, slot);
-                        continue;
-                    }
-                    const auto [it, inserted] = sources.try_emplace(key, static_cast<u32>(slots.size()));
-                    if (inserted) {
-                        if (slots.size() > std::numeric_limits<u16>::max())
-                            throw std::runtime_error("field animation atlas exceeds grid range");
-                        slots.push_back({desc, slots[slot].copy, pal_copy});
-                    }
-                    animation.frames.emplace_back(last, it->second);
+            const u32 sr = raw_sr - 3u;
+            const u32 dr = raw_dr - 3u;
+            if (sr >= pal_rows || dr >= pal_rows) {
+                valid = false;
+                break;
+            }
+            if (!frames.empty() && cutoff - 1u <= frames.back().first) {
+                valid = false;
+                break;
+            }
+            frames.emplace_back(cutoff - 1u, PaletteCopy{dr, ds, sr, ss});
+        }
+        if (!valid || frames.empty() || frames.back().first + 1u != period) continue;
+        const u32 dst_row = frames.front().second.dst_row;
+        const u32 dst_sub = frames.front().second.dst_sub;
+        pal_rules.push_back(PaletteCycleRule{gate, period, dst_row, dst_sub, std::move(frames)});
+    }
+
+    if (!pal_rules.empty()) {
+        // Combine all 0x80 rules touching a given tile slot simultaneously so multi-strip
+        // CLUT cycles (e.g. area024/area002 lit walls and pit floors) never leave strips black.
+        auto clut_strip_hash = [&](u32 row, u32 sub) noexcept -> u64 {
+            const usize base = usize{row} * 256u + usize{sub} * 16u;
+            if (base + 16u > texture.palette.size()) return 0u;
+            return foundation::base::fnv1a64(
+                ByteSpan{reinterpret_cast<const byte*>(texture.palette.data() + base), 16u * sizeof(u16)});
+        };
+        auto eval_rule = [](const PaletteCycleRule& rule, u32 phase) noexcept -> PaletteCopy {
+            const u32 p = phase % rule.period;
+            for (const auto& [last, copy] : rule.frames) {
+                if (p <= last) return copy;
+            }
+            return rule.frames.back().second;
+        };
+        auto merge_copy = [](std::vector<PaletteCopy>& list, const PaletteCopy& copy) {
+            for (auto& existing : list) {
+                if (existing.dst_row == copy.dst_row && existing.dst_sub == copy.dst_sub) {
+                    existing = copy;
+                    return;
                 }
-                area.animations.push_back(std::move(animation));
+            }
+            list.push_back(copy);
+        };
+        auto hash_slot_copies = [&](u32 desc, const TextureCopy& copy, Span<const PaletteCopy> copies) noexcept -> u64 {
+            u64 key = foundation::base::fnv1a64_mix_u64(foundation::base::fnv1a64_offset_basis, desc);
+            key = foundation::base::fnv1a64_mix_u64(key, u64{copy.source_y} * texture.image.width + copy.source_x);
+            key = foundation::base::fnv1a64_mix_u64(key, copies.size());
+            for (const auto& pc : copies) {
+                key = foundation::base::fnv1a64_mix_u64(key, (u64{pc.dst_row} << 4u) | pc.dst_sub);
+                key = foundation::base::fnv1a64_mix_u64(key, clut_strip_hash(pc.src_row, pc.src_sub));
+            }
+            return key;
+        };
+
+        ankerl::unordered_dense::map<u64, u32> sources;
+        const usize base_slot_count = slots.size();
+        for (usize slot_idx = 0; slot_idx < base_slot_count; ++slot_idx) {
+            const u32 slot = static_cast<u32>(slot_idx);
+            const u32 desc = slots[slot].descriptor;
+            const TextureCopy slot_copy = slots[slot].copy;
+            std::vector<usize> matched;
+            for (usize r = 0; r < pal_rules.size(); ++r) {
+                if (texture.uses_palette_strip(map, desc, slot_copy, pal_rules[r].dst_row, pal_rules[r].dst_sub)) {
+                    matched.push_back(r);
+                }
+            }
+            if (matched.empty()) continue;
+
+            // Group matched rules by gate, running unconditional (0x4001 / 0xfc01) first.
+            std::vector<u16> gates;
+            for (const usize r : matched) {
+                const u16 g = pal_rules[r].gate;
+                if (std::ranges::find(gates, g) == gates.end()) gates.push_back(g);
+            }
+            std::ranges::stable_partition(gates, [](u16 g) { return g == 0x4001u || g == 0xfc01u; });
+
+            for (const u16 gate : gates) {
+                const bool unconditional = gate == 0x4001u || gate == 0xfc01u;
+                u32 combined_period = 1u;
+                for (const usize r : matched) {
+                    if (pal_rules[r].gate != gate) continue;
+                    const u64 next = std::lcm<u64>(combined_period, pal_rules[r].period);
+                    combined_period = static_cast<u32>(std::min<u64>(next, 1024u));
+                }
+                const std::vector<PaletteCopy> base_copies = slots[slot].pal_copies;
+                bof3::TileAnimation animation{slot, combined_period, {}};
+                apply_anim_gate(animation, gate);
+                for (u32 phase = 0u; phase < combined_period; ++phase) {
+                    std::vector<PaletteCopy> combined = base_copies;
+                    for (const usize r : matched) {
+                        if (pal_rules[r].gate != gate) continue;
+                        merge_copy(combined, eval_rule(pal_rules[r], phase));
+                    }
+                    std::ranges::sort(combined, [](const PaletteCopy& a, const PaletteCopy& b) {
+                        return std::pair{a.dst_row, a.dst_sub} < std::pair{b.dst_row, b.dst_sub};
+                    });
+                    const u64 key = hash_slot_copies(desc, slot_copy, combined);
+                    u32 target_slot = slot;
+                    if (phase == 0u && unconditional && slots[slot].pal_copies.empty()) {
+                        slots[slot].pal_copies = std::move(combined);
+                        sources.try_emplace(key, slot);
+                    } else {
+                        const auto [it, inserted] = sources.try_emplace(key, static_cast<u32>(slots.size()));
+                        if (inserted) {
+                            if (slots.size() > std::numeric_limits<u16>::max())
+                                throw std::runtime_error("field animation atlas exceeds grid range");
+                            slots.push_back({desc, slot_copy, std::move(combined)});
+                        }
+                        target_slot = it->second;
+                    }
+                    if (!animation.frames.empty() && animation.frames.back().second == target_slot) {
+                        animation.frames.back().first = phase;
+                    } else {
+                        animation.frames.emplace_back(phase, target_slot);
+                    }
+                }
+                if (animation.frames.size() > 1u || !unconditional ||
+                    (!animation.frames.empty() && animation.frames.front().second != slot)) {
+                    area.animations.push_back(std::move(animation));
+                }
             }
         }
     }
@@ -346,7 +430,7 @@ u32 bake_tile(const MapLayout& map, const FieldTexture& texture, FieldMap& area,
     for (u32 y = 0; y < tile_size; ++y) {
         for (u32 x = 0; x < tile_size; ++x) {
             const u16 color =
-                texture.sample(bank, clut, texel(quad, desc >> 16u, x, y), indexed4, source.copy, source.pal_copy);
+                texture.sample(bank, clut, texel(quad, desc >> 16u, x, y), indexed4, source.copy, source.pal_copies);
             const auto px = bof3::compat::decode_ps1_tile_pixel(color, light, semi, abr);
             if (px.a == 0u) continue;
             const usize pixel = (start + y * area.atlas_width + x) * 4;
@@ -479,7 +563,7 @@ void decode_cell_patches(const MapLayout& layout, std::vector<u32>& descriptors,
     }
 }
 
-void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
+FieldTexture decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
     const auto map = parse_area(entry(archive, usa_addresses.map));
     const auto& layout = map.layout();
     FieldTexture texture{parse_texture(field_upload, entry(archive, field_upload, 3)).image,
@@ -499,8 +583,15 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
     area.atlas_width = atlas_columns * tile_size;
     area.atlas_height = static_cast<u32>((slots.size() + atlas_columns - 1) / atlas_columns) * tile_size;
     area.atlas.resize(usize{area.atlas_width} * area.atlas_height * 4);
+    area.tile_blend.resize(slots.size(), 0u);
     std::vector<u32> colors(slots.size());
-    for (usize i = 0; i < colors.size(); ++i) colors[i] = bake_tile(layout, texture, area, i, slots[i]);
+    for (usize i = 0; i < colors.size(); ++i) {
+        const u32 desc = slots[i].descriptor;
+        const u8 semi = static_cast<u8>((desc >> 15u) & 1u);
+        const u8 abr = static_cast<u8>((desc >> 12u) & 3u);
+        area.tile_blend[i] = static_cast<u8>(semi | (abr << 1u));
+        colors[i] = bake_tile(layout, texture, area, i, slots[i]);
+    }
 
     area.tiles.reserve(layout.tiles.size());
     area.corner_heights.reserve(layout.tiles.size());
@@ -528,6 +619,7 @@ void decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& ar
                                                   static_cast<f32>(static_cast<i8>(tc[3] + lift)) / 16.0f});
         }
     }
+    return texture;
 }
 
 void decode_units(const EmiArchive& archive, ByteSpan battle, FieldMap& area) {
@@ -562,11 +654,11 @@ FieldMap decode_area(const DiscCueReader& disc, const DiscFileEntry& file, ByteS
     const auto archive = read_archive(disc, file.path);
     FieldMap area;
     area.area_id = std::filesystem::path(file.path).stem().string();
-    decode_terrain(archive, executable, area);
+    const auto texture = decode_terrain(archive, executable, area);
     decode_units(archive, battle, area);
     area.messages = decode_field_messages(archive, &area.message_choices);
     decode_music_zones(executable, index, area);
-    decode_field_actors(archive, executable, index, area);
+    decode_field_actors(archive, executable, index, texture.image, texture.palette, area);
     return area;
 }
 

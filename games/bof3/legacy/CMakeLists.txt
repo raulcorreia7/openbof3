@@ -2,7 +2,6 @@ add_library(bof3_legacy SHARED
 	src/retail_adapter.cpp
 	src/boot.cpp
 	src/content.cpp
-	src/scenario_campaign.cpp
 	src/system_messages.cpp
 	src/field_catalog.cpp
 	src/map_geometry.cpp
@@ -18,7 +17,6 @@ add_library(bof3_legacy SHARED
 	src/field_sprites.cpp
 	src/sound.cpp
 	src/retail_tables.cpp
-	src/script_lowerer.cpp
 )
 add_library(bof3::legacy ALIAS bof3_legacy)
 set_target_properties(bof3_legacy PROPERTIES PREFIX "" OUTPUT_NAME game_legacy)
@@ -33,7 +31,6 @@ target_sources(bof3_legacy PUBLIC
 	FILES
 		include/bof3/legacy/retail_adapter.hpp
 		include/bof3/legacy/retail_tables.hpp
-		include/bof3/legacy/script_lowerer.hpp
 )
 # The adapter produces AudioClip data and synth callbacks. Only playback tests need the client runtime.
 target_include_directories(bof3_legacy PUBLIC "$<TARGET_PROPERTY:engine::client,HEADER_DIRS>")
@@ -63,7 +60,7 @@ if(BUILD_TESTING)
 	)
 	add_doctest_source(games_bof3_legacy_tests games_bof3_legacy tests/legacy_adapter_test.cpp)
 	add_doctest_source(games_bof3_legacy_tests games_bof3_ui_assets tests/ui_assets_test.cpp)
-	foreach(name IN ITEMS retail_tables areas_enumerating script_lowerer media_overlays world_map)
+	foreach(name IN ITEMS retail_tables areas_enumerating media_overlays world_map)
 		add_doctest_source(games_bof3_legacy_tests games_bof3_${name}_parity tests/${name}_parity_test.cpp)
 	endforeach()
 endif()

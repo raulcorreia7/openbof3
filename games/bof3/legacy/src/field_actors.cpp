@@ -1,4 +1,4 @@
-#include <bof3/legacy/script_lowerer.hpp>
+#include <bof3/compat/render.hpp>
 #include <content/retail/addresses.hpp>
 #include <foundation/base/bytes.hpp>
 
@@ -7,7 +7,9 @@
 #include "field_routes.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 
 namespace bof3::legacy {
@@ -18,7 +20,9 @@ using bof3::Placement;
 using bof3::PlacementKind;
 
 constexpr u32 overlay_base = content::retail::usa_addresses.modules[6];
-constexpr usize area_directory = 0xe9974; // SLUS_004.22, including EXE header.
+constexpr u32 panel_block_base = 0x80117000u; // PSX_ARENA_MAP_BUNDLE + 0x13000
+constexpr u32 panel_data_base = 0x80117004u;  // AREA_PANEL_BASE
+constexpr usize area_directory = 0xe9974;     // SLUS_004.22, including EXE header.
 
 ByteSpan region(ByteSpan bytes, usize offset, usize size) {
     if (offset > bytes.size() || size > bytes.size() - offset) throw std::runtime_error("truncated field overlay");
@@ -103,43 +107,6 @@ void reward(Placement& spot, u32 flag, u32 id, u32 category, bool actor) {
     if (category != 255) spot.item_proto_id = (u64{category + 1} << 32u) | id;
 }
 
-// g_SceneObjects[0x1e..0x2a] points into different area overlays. A shared
-// address can grant different genes. Check the callback against Game_IsGeneFound.
-Opt<u32> gene_source(const Placement& placement, Span<const FieldLine> lines) {
-    if (placement.sprite != 633) return {};
-    constexpr std::array<u32, 13> selections{2, 1, 4, 5, 7, 8, 9, 11, 14, 13, 15, 12, 10};
-    for (const auto& line : lines) {
-        if (!line.scene_object || *line.scene_object < 0x1e || *line.scene_object > 0x2a) continue;
-        const auto gene = selections[*line.scene_object - 0x1e];
-        for (const auto& clause : placement.guard.clauses) {
-            if (clause.negate && clause.keys.size() == 1 && clause.keys.front() == (0x1000u | gene)) return gene;
-        }
-    }
-    return {};
-}
-
-bool dialogue(Placement& placement, const FieldMap& area, ByteSpan module, usize scripts, u16 ref) {
-    auto lines = field_lines(module, scripts, ref);
-    if (const auto gene = gene_source(placement, lines)) {
-        placement.kind = PlacementKind::Gene;
-        placement.value = *gene;
-        placement.dialogue = std::move(lines);
-        return true;
-    }
-    bool valid = false;
-    for (auto& line : lines) {
-        if (line.message_index && *line.message_index >= area.messages.size()) line.message_index.reset();
-        if (line.message_index || line.action_index) valid = true;
-    }
-    if (!valid) return false;
-    if (lines.size() == 1 && lines.front().message_index && lines.front().guard.clauses.empty()) {
-        placement.message_index = lines.front().message_index;
-    } else {
-        placement.dialogue = std::move(lines);
-    }
-    return true;
-}
-
 void interactions(FieldMap& area, ByteSpan module, ByteSpan header) {
     const auto start = offset_of(header, 44);
     if (!start) return;
@@ -154,10 +121,9 @@ void interactions(FieldMap& area, ByteSpan module, ByteSpan header) {
         if (id < 128) {
             reward(spot, octet(row, 4), id, category, false);
         } else {
-            // Category 0 addresses a different, shared message bank.
             if (category != 1 && category != 2) continue;
-            const auto ref = static_cast<u16>((little(row, 4) & 0xfffu) | (category == 2 ? 0x8000u : 0u));
-            if (!dialogue(spot, area, module, offset_of(header, 4), ref)) continue;
+            spot.kind = PlacementKind::Actor;
+            spot.talk_ref = static_cast<u16>((little(row, 4) & 0xfffu) | (category == 2 ? 0x8000u : 0u));
         }
         area.placements.push_back(std::move(spot));
     }
@@ -205,7 +171,7 @@ void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
         return static_cast<f32>(octet(row, at)) + (octet(row, at - 1) ? 0.5f : 0.0f);
     };
     if (family == 10u || family == 11u) {
-        // Def-row actors reference area-defined 3D/staged rows rather than 2D AreaSprites entries.
+        // Def-row actors reference area-defined 3D PanelPiece models rather than 2D AreaSprites entries.
         const Vec2 pos{coordinate(2), coordinate(4)};
         if (!inside(area, pos) || pos == Vec2{}) return;
         const u16 talk_ref = big(row, 12);
@@ -214,10 +180,15 @@ void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
         prop.id = static_cast<u32>(offset);
         prop.guard = guard;
         prop.value = octet(row, 9);
-        prop.facing_left = (octet(row, 0) & 7u) >= 5;
-        const bool talks = talk_ref != 0xffffu && dialogue(prop, area, module, offset_of(header, 4), talk_ref);
-        if (family == 11u && !talks) return;
-        if (prop.kind != PlacementKind::Gene) prop.kind = talks ? PlacementKind::Actor : PlacementKind::Decoration;
+        prop.direction = static_cast<u8>(octet(row, 0) & 7u);
+        prop.facing_left = prop.direction >= 5u;
+        if (prop.value < area.models.size() && !area.models[prop.value].quads.empty()) {
+            prop.model_index = prop.value;
+        }
+        const bool talks = talk_ref != 0xffffu;
+        prop.talk_ref = talk_ref;
+        if (family == 11u && !talks && !prop.model_index) return;
+        prop.kind = talks ? PlacementKind::Actor : PlacementKind::Decoration;
         area.placements.push_back(std::move(prop));
         return;
     }
@@ -236,27 +207,8 @@ void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
         return;
     }
     if (family == 6) {
-        // Actor_SpawnPartyFromRecord spawns story party NPCs (CHAR_ID in row[1]).
-        // In AREA007, Scene_RunMcneilArrival repositions Rei (script 0) and Teepo (script 1)
-        // via 0x0d and assigns their interactive talk script via 0xe2 before yielding control.
-        const auto scripts = offset_of(header, 16);
-        u16 talk_ref = big(row, 12);
-        Vec2 pos{coordinate(5), coordinate(7)};
-        if (talk_ref == 0xffffu && area.area_id == "area007" && scripts) {
-            const auto script_id = octet(row, 14);
-            const auto code = offset_of(region(module, scripts + script_id * 4, 4), 0);
-            const auto set_from = [&](usize pos_pc, usize talk_pc) {
-                if (octet(region(module, code + pos_pc, 5), 0) != 0x0du ||
-                    octet(region(module, code + talk_pc, 3), 0) != 0xe2u)
-                    return;
-                const auto p = region(module, code + pos_pc, 5);
-                pos = {static_cast<f32>(octet(p, 1)) + (octet(p, 2) ? 0.5f : 0.0f),
-                       static_cast<f32>(octet(p, 3)) + (octet(p, 4) ? 0.5f : 0.0f)};
-                talk_ref = big(region(module, code + talk_pc, 3), 1);
-            };
-            if (script_id == 0) set_from(168, 164);
-            if (script_id == 1) set_from(102, 112);
-        }
+        const u16 talk_ref = big(row, 12);
+        const Vec2 pos{coordinate(5), coordinate(7)};
         if (talk_ref == 0xffffu || !inside(area, pos) || pos == Vec2{}) return;
         Placement npc{};
         npc.kind = PlacementKind::Actor;
@@ -265,7 +217,7 @@ void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
         npc.guard = guard;
         npc.sprite = 0x10000u | octet(row, 1);
         npc.facing_left = (octet(row, 0) & 7u) >= 5;
-        if (!dialogue(npc, area, module, offset_of(header, 4), talk_ref)) return;
+        npc.talk_ref = talk_ref;
         area.placements.push_back(std::move(npc));
         return;
     }
@@ -280,8 +232,9 @@ void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
     const auto id = big(row, 1);
     npc.sprite = id;
     npc.facing_left = (octet(row, 0) & 7u) >= 5;
-    const bool talks = family < 8 && dialogue(npc, area, module, offset_of(header, 4), big(row, x + 7));
-    if (npc.kind != PlacementKind::Gene) npc.kind = talks ? PlacementKind::Actor : PlacementKind::Decoration;
+    const u16 talk_ref = family < 8 ? big(row, x + 7) : 0xffffu;
+    npc.talk_ref = talk_ref;
+    npc.kind = talk_ref != 0xffffu ? PlacementKind::Actor : PlacementKind::Decoration;
     // Family 8 (Actor_SpawnBlocker) stamps solid walkmesh cells unless overlapping a doorway warp trigger.
     if (family == 8u && npc.kind == PlacementKind::Decoration && !overlaps_warp(area, npc.position)) {
         npc.blocks_walk = true;
@@ -304,9 +257,176 @@ void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
     area.placements.push_back(std::move(npc));
 }
 
+usize header_offset(ByteSpan executable, usize index) {
+    return offset_of(region(executable, area_directory + index * 4, 4), 0);
+}
+
 ByteSpan field_header(ByteSpan module, ByteSpan executable, usize index) {
-    const auto start = offset_of(region(executable, area_directory + index * 4, 4), 0);
-    return region(module, start, 68);
+    return region(module, header_offset(executable, index), 68);
+}
+
+ByteSpan optional_entry(const content::retail::EmiArchive& archive, u32 address, u16 type = 0) {
+    for (const auto& file : archive.entries) {
+        if (file.file_type == type && file.ram_ptr == address) return file.payload;
+    }
+    return {};
+}
+
+// Decodes all 3D AreaDefRow / PanelPiece models in the area overlay (or optional 0x80117000 panel block).
+void decode_area_models(const content::retail::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
+                        const content::retail::WordGrid& stage_texture, Span<const u16> stage_palette, FieldMap& area) {
+    const usize def_rows_off = offset_of(header, 8);
+    if (def_rows_off == 0 || def_rows_off + 8 > module.size()) return;
+
+    usize min_end = module.size();
+    if (hdr_off > def_rows_off) min_end = std::min(min_end, hdr_off);
+    constexpr auto ptr_offsets = std::to_array<usize>({0, 4, 12, 16, 20, 24, 28, 32, 36, 40, 44, 52, 56, 60, 64});
+    for (const usize po : ptr_offsets) {
+        const u32 addr = foundation::base::load_le<u32>(header.data() + po);
+        if (addr > overlay_base + def_rows_off && addr < overlay_base + module.size()) {
+            min_end = std::min(min_end, static_cast<usize>(addr - overlay_base));
+        }
+    }
+
+    const ByteSpan panel_block = optional_entry(archive, panel_block_base, 0);
+
+    struct RawQuad {
+        u32 model_idx = 0u;
+        u32 quad_idx = 0u;
+        u32 tex_key = 0u;
+        std::array<u8, 4> u{};
+        std::array<u8, 4> v{};
+    };
+    struct TexBounds {
+        u32 min_u = 255u;
+        u32 min_v = 255u;
+        u32 max_u = 0u;
+        u32 max_v = 0u;
+        u32 clut = 0u;
+        bool semi = false;
+        u8 abr = 0u;
+        u32 tex_index = 0u;
+    };
+
+    std::vector<RawQuad> raw_quads;
+    ankerl::unordered_dense::map<u32, TexBounds> tex_map;
+
+    for (usize off = def_rows_off; off + 8 <= min_end; off += 8) {
+        const u8 count = static_cast<u8>(octet(module, off + 0));
+        const u8 sort_bias = static_cast<u8>(octet(module, off + 1));
+        const u8 flags = static_cast<u8>(octet(module, off + 3));
+        const u32 quads_addr = foundation::base::load_le<u32>(module.data() + off + 4);
+        if (count == 0u || quads_addr == 0u) break;
+
+        const usize byte_len = usize{count} * 40u;
+        ByteSpan quad_bytes;
+        if (quads_addr >= overlay_base && static_cast<usize>(quads_addr - overlay_base) + byte_len <= module.size()) {
+            quad_bytes = module.subspan(static_cast<usize>(quads_addr - overlay_base), byte_len);
+        } else if (!panel_block.empty() && quads_addr >= panel_data_base &&
+                   static_cast<usize>(quads_addr - panel_block_base) + byte_len <= panel_block.size()) {
+            quad_bytes = panel_block.subspan(static_cast<usize>(quads_addr - panel_block_base), byte_len);
+        } else {
+            break;
+        }
+
+        const bool semi = (flags & 0x40u) != 0u;
+        const u8 abr = semi ? static_cast<u8>(flags & 0x03u) : 0u;
+        const bool lit = (flags & 0x80u) != 0u;
+        const u32 model_idx = static_cast<u32>(area.models.size());
+        bof3::AreaModel model{};
+        model.semi_transparent = semi;
+        model.abr = abr;
+        model.lit = lit;
+        model.sort_bias = sort_bias;
+        model.quads.reserve(count);
+
+        for (u32 qi = 0u; qi < count; ++qi) {
+            const byte* panel = quad_bytes.data() + usize{qi} * 40u;
+            const auto clut_raw = static_cast<i16>(foundation::base::load_le<u16>(panel));
+            if (clut_raw < 0) continue;
+            const auto clut = static_cast<u32>(clut_raw);
+            if ((usize{clut} + 1u) * 16u > stage_palette.size()) continue;
+
+            const auto load_s16 = [&](usize at) -> f32 {
+                return static_cast<f32>(static_cast<i16>(foundation::base::load_le<u16>(panel + at)));
+            };
+            bof3::AreaModelQuad quad{};
+            for (usize j = 0; j < 4; ++j) {
+                const f32 x = load_s16(2u + 6u * j) / 128.0f;
+                const f32 y = load_s16(4u + 6u * j) / 128.0f;
+                const f32 z = load_s16(6u + 6u * j) / 128.0f;
+                quad.vertices[j] = Vec3{x, -z, y};
+            }
+            const Vec3 raw_n{load_s16(26u), -load_s16(30u), load_s16(28u)};
+            const f32 nlen = std::sqrt(raw_n.x * raw_n.x + raw_n.y * raw_n.y + raw_n.z * raw_n.z);
+            if (nlen > 1e-4f) quad.normal = raw_n / nlen;
+
+            const u32 tex_key = (clut << 4u) | (semi ? 8u : 0u) | (u32{abr} & 3u);
+            auto& bounds = tex_map[tex_key];
+            if (bounds.max_u < bounds.min_u) {
+                bounds.clut = clut;
+                bounds.semi = semi;
+                bounds.abr = abr;
+            }
+            RawQuad rq{model_idx, static_cast<u32>(model.quads.size()), tex_key, {}, {}};
+            for (usize j = 0; j < 4; ++j) {
+                const u8 u = std::to_integer<u8>(panel[32u + 2u * j]);
+                const u8 v = std::to_integer<u8>(panel[33u + 2u * j]);
+                rq.u[j] = u;
+                rq.v[j] = v;
+                bounds.min_u = std::min<u32>(bounds.min_u, u);
+                bounds.min_v = std::min<u32>(bounds.min_v, v);
+                bounds.max_u = std::max<u32>(bounds.max_u, u);
+                bounds.max_v = std::max<u32>(bounds.max_v, v);
+            }
+            model.quads.push_back(quad);
+            raw_quads.push_back(rq);
+        }
+        area.models.push_back(std::move(model));
+    }
+
+    if (tex_map.empty() || stage_texture.width < 384u || stage_texture.height == 0u) return;
+
+    area.model_textures.reserve(tex_map.size());
+    for (auto& [key, b] : tex_map) {
+        b.tex_index = static_cast<u32>(area.model_textures.size());
+        const u32 w = b.max_u - b.min_u + 1u;
+        const u32 h = b.max_v - b.min_v + 1u;
+        engine::sim::RenderImage img{};
+        img.width = w;
+        img.height = h;
+        img.rgba.resize(usize{w} * h * 4u, byte{0});
+        for (u32 py = 0u; py < h; ++py) {
+            const u32 v = b.min_v + py;
+            if (v >= stage_texture.height) continue;
+            for (u32 px = 0u; px < w; ++px) {
+                const u32 u = b.min_u + px;
+                // PanelPiece textures live in 4-bit VRAM bank 3 at (704, 256) = word offset 384.
+                const u32 word_x = 384u + (u / 4u);
+                if (word_x >= stage_texture.width) continue;
+                const u32 word = stage_texture.words[usize{v} * stage_texture.width + word_x];
+                const u32 idx = (word >> ((u % 4u) * 4u)) & 15u;
+                const u16 color = stage_palette[usize{b.clut} * 16u + idx];
+                const auto dec = bof3::compat::decode_ps1_tile_pixel(color, 128u, b.semi, b.abr);
+                if (dec.a == 0u) continue;
+                const usize dst = (usize{py} * w + px) * 4u;
+                img.rgba[dst + 0u] = static_cast<byte>(dec.r);
+                img.rgba[dst + 1u] = static_cast<byte>(dec.g);
+                img.rgba[dst + 2u] = static_cast<byte>(dec.b);
+                img.rgba[dst + 3u] = static_cast<byte>(dec.a);
+            }
+        }
+        area.model_textures.push_back(std::move(img));
+    }
+
+    for (const auto& rq : raw_quads) {
+        const auto& b = tex_map.at(rq.tex_key);
+        auto& quad = area.models[rq.model_idx].quads[rq.quad_idx];
+        quad.texture = b.tex_index;
+        for (usize j = 0; j < 4; ++j) {
+            quad.uv[j] = Vec2{static_cast<f32>(rq.u[j] - b.min_u) + 0.5f, static_cast<f32>(rq.v[j] - b.min_v) + 0.5f};
+        }
+    }
 }
 
 } // namespace
@@ -329,9 +449,13 @@ std::array<Opt<u16>, 8> scripted_actors(const content::retail::EmiArchive& archi
     return result;
 }
 
-void decode_field_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index, FieldMap& area) {
+void decode_field_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index,
+                         const content::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
+                         FieldMap& area) {
     const auto module = entry(archive, overlay_base);
-    const auto header = field_header(module, executable, index);
+    const usize hdr_off = header_offset(executable, index);
+    const auto header = region(module, hdr_off, 68);
+    decode_area_models(archive, module, header, hdr_off, stage_texture, stage_palette, area);
     portals(area, module, header);
     interactions(area, module, header);
     const AreaSprites sprites(archive);

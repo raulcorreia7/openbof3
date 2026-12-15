@@ -118,6 +118,10 @@ struct GraphicsPipelineDesc {
     u32 num_fragment_uniform_buffers = 0;
     Str debug_name;
     BlendState blend_state = BlendState::Alpha;
+    bool enable_depth_test = false;
+    bool enable_depth_write = false;
+    bool has_depth_target = false;
+    TextureFormat depth_format = TextureFormat::D32Float;
 };
 
 struct SamplerDesc {
@@ -137,6 +141,8 @@ struct RenderPassDesc {
     TextureHandle depth_target{};
     bool clear_color = false;
     Vec4 clear_value{0.0f, 0.0f, 0.0f, 1.0f};
+    bool clear_depth = false;
+    f32 clear_depth_value = 1.0f;
 };
 
 struct FrameStats {

@@ -281,4 +281,20 @@ struct TileAnimation {
     f32 frame_rate_hz = 30.0f;
 };
 
+// Textured 3D quad from an area overlay's AreaDefRow / PanelPiece table, in local tile units.
+struct AreaModelQuad {
+    std::array<Vec3, 4> vertices{};
+    Vec3 normal{0.0f, 1.0f, 0.0f};
+    std::array<Vec2, 4> uv{};
+    u32 texture = 0u;
+};
+
+struct AreaModel {
+    std::vector<AreaModelQuad> quads;
+    bool semi_transparent = false;
+    u8 abr = 0u;
+    bool lit = false;
+    u8 sort_bias = 0u;
+};
+
 } // namespace bof3

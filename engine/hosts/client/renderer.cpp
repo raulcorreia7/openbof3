@@ -27,26 +27,65 @@ using namespace engine::core::literals;
 using namespace engine::rhi;
 
 struct Vertex {
-    Vec2 position;
+    Vec3 position;
     Vec2 texel;
     Vec4 color;
 };
 
-// Use texel coordinates so extending the atlas leaves previously built vertices intact.
-PipelineHandle create_pipeline(Device& device, TextureFormat format, BlendState blend_state) {
+struct CompiledSceneShaders {
+    std::vector<byte> vertex;
+    std::vector<byte> frag_normal;
+    std::vector<byte> frag_cutout;
+    std::vector<byte> frag_flash;
+    std::vector<byte> frag_flash_cutout;
+};
+
+[[nodiscard]] constexpr usize pipeline_index(BlendState blend, bool depth_test, bool depth_write,
+                                             bool solid_flash) noexcept {
+    usize blend_idx = 0u;
+    switch (blend) {
+    case BlendState::Alpha:
+        blend_idx = 0u;
+        break;
+    case BlendState::Additive:
+    case BlendState::QuarterAdditive:
+        blend_idx = 1u;
+        break;
+    case BlendState::Subtractive:
+        blend_idx = 2u;
+        break;
+    }
+    return (((blend_idx * 2u + (depth_test ? 1u : 0u)) * 2u + (depth_write ? 1u : 0u)) * 2u) + (solid_flash ? 1u : 0u);
+}
+
+[[nodiscard]] constexpr BlendState to_rhi_blend(sim::BlendMode blend) noexcept {
+    switch (blend) {
+    case sim::BlendMode::Alpha:
+        return BlendState::Alpha;
+    case sim::BlendMode::Additive:
+    case sim::BlendMode::QuarterAdditive:
+        return BlendState::Additive;
+    case sim::BlendMode::Subtractive:
+        return BlendState::Subtractive;
+    }
+    return BlendState::Alpha;
+}
+
+// Compile the shared scene vertex shader and fragment variants once per renderer open.
+Opt<CompiledSceneShaders> compile_scene_shaders() {
     constexpr cstr vertex_source = R"(#version 450
-layout(location = 0) in vec2 position;
+layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texel;
 layout(location = 2) in vec4 color;
 layout(location = 0) out vec2 uv;
 layout(location = 1) out vec4 tint;
 void main() {
-    gl_Position = vec4(position.x * 2.0 - 1.0, 1.0 - position.y * 2.0, 0.0, 1.0);
+    gl_Position = vec4(position.x * 2.0 - 1.0, 1.0 - position.y * 2.0, position.z, 1.0);
     tint = color;
     uv = texel;
 }
 )";
-    constexpr cstr fragment_source = R"(#version 450
+    constexpr cstr frag_normal_src = R"(#version 450
 layout(set = 2, binding = 0) uniform sampler2D image;
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 tint;
@@ -55,29 +94,82 @@ void main() {
     pixel = tint * texture(image, uv / vec2(textureSize(image, 0)));
 }
 )";
+    constexpr cstr frag_cutout_src = R"(#version 450
+layout(set = 2, binding = 0) uniform sampler2D image;
+layout(location = 0) in vec2 uv;
+layout(location = 1) in vec4 tint;
+layout(location = 0) out vec4 pixel;
+void main() {
+    pixel = tint * texture(image, uv / vec2(textureSize(image, 0)));
+    if (pixel.a < 0.5) discard;
+}
+)";
+    constexpr cstr frag_flash_src = R"(#version 450
+layout(set = 2, binding = 0) uniform sampler2D image;
+layout(location = 0) in vec2 uv;
+layout(location = 1) in vec4 tint;
+layout(location = 0) out vec4 pixel;
+void main() {
+    vec4 s = texture(image, uv / vec2(textureSize(image, 0)));
+    pixel = vec4(tint.rgb, s.a * tint.a);
+}
+)";
+    constexpr cstr frag_flash_cutout_src = R"(#version 450
+layout(set = 2, binding = 0) uniform sampler2D image;
+layout(location = 0) in vec2 uv;
+layout(location = 1) in vec4 tint;
+layout(location = 0) out vec4 pixel;
+void main() {
+    vec4 s = texture(image, uv / vec2(textureSize(image, 0)));
+    float a = s.a * tint.a;
+    if (a < 0.5) discard;
+    pixel = vec4(tint.rgb, a);
+}
+)";
     slang::ShaderCache cache;
     const auto vs = cache.compile_or_load(
         {"scene.vs"_id, "scene.vert", vertex_source, "main", slang::ShaderTarget::SpirV, slang::ShaderStage::Vertex});
-    const auto fs = cache.compile_or_load({"scene.fs"_id, "scene.frag", fragment_source, "main",
+    const auto fn = cache.compile_or_load({"scene.fs"_id, "scene.frag", frag_normal_src, "main",
                                            slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
-    if (!vs || !fs) {
-        std::cerr << "Scene shader compilation failed: " << (!vs ? vs.error() : fs.error()) << '\n';
-        return {};
+    const auto fc = cache.compile_or_load({"scene_cutout.fs"_id, "scene_cutout.frag", frag_cutout_src, "main",
+                                           slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
+    const auto ff = cache.compile_or_load({"scene_flash.fs"_id, "scene_flash.frag", frag_flash_src, "main",
+                                           slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
+    const auto ffc =
+        cache.compile_or_load({"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", frag_flash_cutout_src, "main",
+                               slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
+    if (!vs || !fn || !fc || !ff || !ffc) {
+        std::cerr << "Scene shader compilation failed\n";
+        return std::nullopt;
     }
+    return CompiledSceneShaders{vs->ir_blob, fn->ir_blob, fc->ir_blob, ff->ir_blob, ffc->ir_blob};
+}
+
+// Use texel coordinates so extending the atlas leaves previously built vertices intact.
+PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                               BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash) {
     const std::array<VertexAttributeDesc, 3> attributes{{
-        {0, 0, VertexFormat::Float2, offsetof(Vertex, position)},
+        {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
         {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
         {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
     }};
     GraphicsPipelineDesc desc{};
-    desc.vertex_spirv = vs->ir_blob;
-    desc.fragment_spirv = fs->ir_blob;
+    desc.vertex_spirv = shaders.vertex;
+    if (solid_flash) {
+        desc.fragment_spirv = depth_write ? shaders.frag_flash_cutout : shaders.frag_flash;
+    } else {
+        desc.fragment_spirv = depth_write ? shaders.frag_cutout : shaders.frag_normal;
+    }
     desc.vertex_stride = sizeof(Vertex);
     desc.vertex_attributes = attributes;
     desc.color_format = format;
     desc.enable_blend = true;
     desc.blend_state = blend_state;
     desc.num_fragment_samplers = 1;
+    desc.enable_depth_test = depth_test;
+    desc.enable_depth_write = depth_write;
+    desc.has_depth_target = true;
+    desc.depth_format = TextureFormat::D32Float;
     switch (blend_state) {
     case BlendState::Alpha:
         desc.debug_name = "scene_alpha";
@@ -91,6 +183,42 @@ void main() {
         break;
     }
     return device.create_graphics_pipeline(desc);
+}
+
+void hash_f32(u64& hash, f32 v) noexcept {
+    hash = foundation::base::fnv1a64_mix_u64(hash, std::bit_cast<u32>(v));
+}
+
+void hash_vec2(u64& hash, Vec2 v) noexcept {
+    hash_f32(hash, v.x);
+    hash_f32(hash, v.y);
+}
+
+void hash_vec4(u64& hash, Vec4 v) noexcept {
+    hash_f32(hash, v.x);
+    hash_f32(hash, v.y);
+    hash_f32(hash, v.z);
+    hash_f32(hash, v.w);
+}
+
+void hash_triangle_fields(u64& hash, const sim::RenderTriangle& tri) noexcept {
+    hash_vec2(hash, tri.a);
+    hash_vec2(hash, tri.b);
+    hash_vec2(hash, tri.c);
+    hash_vec4(hash, tri.rgba);
+    hash_vec2(hash, tri.uv_a);
+    hash_vec2(hash, tri.uv_b);
+    hash_vec2(hash, tri.uv_c);
+    hash_f32(hash, tri.z_a);
+    hash_f32(hash, tri.z_b);
+    hash_f32(hash, tri.z_c);
+    const u64 flags = (tri.has_vertex_colors ? 1u : 0u) | (tri.depth_test ? 2u : 0u) | (tri.depth_write ? 4u : 0u) |
+                      (tri.solid_flash ? 8u : 0u) | (static_cast<u64>(tri.blend) << 4u);
+    hash = foundation::base::fnv1a64_mix_u64(hash, flags);
+    if (tri.has_vertex_colors) {
+        hash_vec4(hash, tri.rgba_b);
+        hash_vec4(hash, tri.rgba_c);
+    }
 }
 
 // Quarter-additive routes through the additive GPU pipeline with 0.25x source alpha for uniform driver behavior.
@@ -255,6 +383,9 @@ struct Batch {
     usize count;
     bool use_static_vb = false;
     sim::BlendMode blend = sim::BlendMode::Alpha;
+    bool depth_test = false;
+    bool depth_write = false;
+    bool solid_flash = false;
 };
 
 struct Scene {
@@ -273,18 +404,20 @@ struct Scene {
     };
     std::vector<Caption> captions;
 
-    void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha) {
+    void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
+               bool depth_test = false, bool depth_write = false, bool solid_flash = false) {
         if (!batches.empty() && !batches.back().use_static_vb && batches.back().layer == layer &&
-            batches.back().image == image && batches.back().blend == blend)
+            batches.back().image == image && batches.back().blend == blend && batches.back().depth_test == depth_test &&
+            batches.back().depth_write == depth_write && batches.back().solid_flash == solid_flash)
             return;
-        batches.push_back({layer, image, vertices.size(), 0, false, blend});
+        batches.push_back({layer, image, vertices.size(), 0, false, blend, depth_test, depth_write, solid_flash});
     }
 
     void rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = white, Vec2 extent = {}) {
-        const Vertex a{pos, texel, color};
-        const Vertex b{pos + Vec2{size.x, 0}, texel + Vec2{extent.x, 0}, color};
-        const Vertex c{pos + size, texel + extent, color};
-        const Vertex d{pos + Vec2{0, size.y}, texel + Vec2{0, extent.y}, color};
+        const Vertex a{Vec3{pos, 0.0f}, texel, color};
+        const Vertex b{Vec3{pos + Vec2{size.x, 0}, 0.0f}, texel + Vec2{extent.x, 0}, color};
+        const Vertex c{Vec3{pos + size, 0.0f}, texel + extent, color};
+        const Vertex d{Vec3{pos + Vec2{0, size.y}, 0.0f}, texel + Vec2{0, extent.y}, color};
         vertices.insert(vertices.end(), {a, b, c, a, c, d});
         batches.back().count += 6;
     }
@@ -336,9 +469,7 @@ struct Scene {
                 static_hash = foundation::base::fnv1a64_mix_u64(
                     static_hash, static_cast<u64>(images[tri.texture - 1].handle.index) |
                                      (static_cast<u64>(images[tri.texture - 1].handle.generation) << 32u));
-                static_hash = foundation::base::fnv1a64_mix_u64(static_hash, static_cast<u64>(tri.blend));
-                const ByteSpan raw{reinterpret_cast<const byte*>(&tri), sizeof(sim::RenderTriangle)};
-                static_hash = foundation::base::fnv1a64_mix_u64(static_hash, foundation::base::fnv1a64(raw));
+                hash_triangle_fields(static_hash, tri);
             }
         }
 
@@ -355,14 +486,19 @@ struct Scene {
             for (const auto& tri : frame.triangles) {
                 if (tri.layer != 1u || tri.texture == 0u) continue;
                 const TextureHandle tex = images[tri.texture - 1].handle;
-                const Vec4 color = apply_blend_color(tri.rgba, tri.blend);
+                const Vec4 color_a = apply_blend_color(tri.rgba, tri.blend);
+                const Vec4 color_b = tri.has_vertex_colors ? apply_blend_color(tri.rgba_b, tri.blend) : color_a;
+                const Vec4 color_c = tri.has_vertex_colors ? apply_blend_color(tri.rgba_c, tri.blend) : color_a;
                 if (static_batches.empty() || static_batches.back().image != tex ||
-                    static_batches.back().blend != tri.blend) {
-                    static_batches.push_back({1u, tex, static_vertices.size(), 0u, true, tri.blend});
+                    static_batches.back().blend != tri.blend || static_batches.back().depth_test != tri.depth_test ||
+                    static_batches.back().depth_write != tri.depth_write ||
+                    static_batches.back().solid_flash != tri.solid_flash) {
+                    static_batches.push_back({1u, tex, static_vertices.size(), 0u, true, tri.blend, tri.depth_test,
+                                              tri.depth_write, tri.solid_flash});
                 }
-                static_vertices.push_back({tri.a, tri.uv_a, color});
-                static_vertices.push_back({tri.b, tri.uv_b, color});
-                static_vertices.push_back({tri.c, tri.uv_c, color});
+                static_vertices.push_back({Vec3{tri.a, tri.z_a}, tri.uv_a, color_a});
+                static_vertices.push_back({Vec3{tri.b, tri.z_b}, tri.uv_b, color_b});
+                static_vertices.push_back({Vec3{tri.c, tri.z_c}, tri.uv_c, color_c});
                 static_batches.back().count += 3u;
             }
             cached_static_count = static_tri_count;
@@ -377,11 +513,14 @@ struct Scene {
         vertices.reserve((frame.triangles.size() - static_tri_count) * 3 + frame.quads.size() * 6);
         for (const auto& tri : frame.triangles) {
             if (tri.layer == 1u && tri.texture != 0u) continue;
-            const Vec4 color = apply_blend_color(tri.rgba, tri.blend);
-            begin(tri.layer, tri.texture == 0 ? TextureHandle{} : images[tri.texture - 1].handle, tri.blend);
-            vertices.push_back({tri.a, tri.texture == 0 ? white : tri.uv_a, color});
-            vertices.push_back({tri.b, tri.texture == 0 ? white : tri.uv_b, color});
-            vertices.push_back({tri.c, tri.texture == 0 ? white : tri.uv_c, color});
+            const Vec4 color_a = apply_blend_color(tri.rgba, tri.blend);
+            const Vec4 color_b = tri.has_vertex_colors ? apply_blend_color(tri.rgba_b, tri.blend) : color_a;
+            const Vec4 color_c = tri.has_vertex_colors ? apply_blend_color(tri.rgba_c, tri.blend) : color_a;
+            begin(tri.layer, tri.texture == 0 ? TextureHandle{} : images[tri.texture - 1].handle, tri.blend,
+                  tri.depth_test, tri.depth_write, tri.solid_flash);
+            vertices.push_back({Vec3{tri.a, tri.z_a}, tri.texture == 0 ? white : tri.uv_a, color_a});
+            vertices.push_back({Vec3{tri.b, tri.z_b}, tri.texture == 0 ? white : tri.uv_b, color_b});
+            vertices.push_back({Vec3{tri.c, tri.z_c}, tri.texture == 0 ? white : tri.uv_c, color_c});
             batches.back().count += 3;
         }
         for (const auto& quad : frame.quads) {
@@ -416,12 +555,12 @@ bool capture(Device& device, const Texture& target, cstr path) {
 struct Renderer::Impl {
     Device device;
     void* window = nullptr;
-    PipelineHandle pipeline_alpha{};
-    PipelineHandle pipeline_additive{};
-    PipelineHandle pipeline_subtractive{};
+    std::array<PipelineHandle, 24> pipelines{};
     SamplerHandle linear{};
     SamplerHandle nearest{};
     Texture offscreen;
+    TextureHandle depth{};
+    UVec2 depth_size{};
     GlyphAtlas atlas;
     Scene scene;
     std::vector<Texture> images;
@@ -431,7 +570,16 @@ struct Renderer::Impl {
     usize static_capacity = 0;
 
     ~Impl() {
+        if (depth) device.destroy_texture(depth);
         if (window != nullptr) device.release_window(window);
+    }
+
+    bool ensure_depth(UVec2 extent) {
+        if (depth && depth_size == extent) return true;
+        if (depth) device.destroy_texture(depth);
+        depth_size = extent;
+        depth = device.create_texture({extent.x, extent.y, 1u, TextureFormat::D32Float, "scene_depth", false, false});
+        return device.valid(depth);
     }
 
     bool prepare(const sim::RenderFrameOutput& frame, UVec2 size) {
@@ -465,7 +613,7 @@ struct Renderer::Impl {
             return false;
         }
         std::ranges::sort(scene.batches, {}, [](const Batch& batch) {
-            return std::tuple{batch.layer, !batch.use_static_vb, batch.start};
+            return std::tuple{batch.layer, !batch.depth_write, !batch.use_static_vb, batch.start};
         });
 
         if (!scene.static_vertices.empty() && scene.static_vb_dirty) {
@@ -505,27 +653,21 @@ struct Renderer::Impl {
         return device.end_upload_batch();
     }
 
-    [[nodiscard]] PipelineHandle pipeline_for_blend(sim::BlendMode blend) const noexcept {
-        switch (blend) {
-        case sim::BlendMode::Alpha:
-            return pipeline_alpha;
-        case sim::BlendMode::Additive:
-        case sim::BlendMode::QuarterAdditive:
-            return pipeline_additive;
-        case sim::BlendMode::Subtractive:
-            return pipeline_subtractive;
-        }
-        return pipeline_alpha;
+    [[nodiscard]] PipelineHandle pipeline_for(sim::BlendMode blend, bool depth_test, bool depth_write,
+                                              bool solid_flash) const noexcept {
+        return pipelines[pipeline_index(to_rhi_blend(blend), depth_test, depth_write, solid_flash)];
     }
 
-    bool render(CommandListHandle cmd, TextureHandle target, Vec4 clear) {
+    bool render(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear) {
+        if (!ensure_depth(extent)) return false;
         const std::array targets{target};
-        device.cmd_begin_pass(cmd, {"scene", targets, {}, true, clear});
+        device.cmd_begin_pass(cmd, {"scene", targets, depth, true, clear, true, 1.0f});
         PipelineHandle bound_pipeline{};
         bool bound = true;
         for (const auto& batch : scene.batches) {
             if (batch.count == 0) continue;
-            const PipelineHandle desired = pipeline_for_blend(batch.blend);
+            const PipelineHandle desired =
+                pipeline_for(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash);
             if (desired != bound_pipeline) {
                 device.cmd_bind_pipeline(cmd, desired);
                 bound_pipeline = desired;
@@ -554,15 +696,24 @@ bool Renderer::open(void* window, cstr font_path) {
     if (!device.is_ready() || !state->atlas.load(font_path)) return false;
     if (window != nullptr && !device.claim_window(window)) return false;
     state->window = window;
+    const auto shaders = compile_scene_shaders();
+    if (!shaders) return false;
     const TextureFormat format = device.swapchain_format(window);
-    state->pipeline_alpha = create_pipeline(device, format, BlendState::Alpha);
-    state->pipeline_additive = create_pipeline(device, format, BlendState::Additive);
-    state->pipeline_subtractive = create_pipeline(device, format, BlendState::Subtractive);
+    constexpr std::array blends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
+    for (const BlendState blend : blends) {
+        for (const bool dt : {false, true}) {
+            for (const bool dw : {false, true}) {
+                for (const bool flash : {false, true}) {
+                    const PipelineHandle pso = create_pipeline(device, *shaders, format, blend, dt, dw, flash);
+                    if (!device.valid(pso)) return false;
+                    state->pipelines[pipeline_index(blend, dt, dw, flash)] = pso;
+                }
+            }
+        }
+    }
     state->linear = device.create_sampler({});
     state->nearest = device.create_sampler({false, false});
-    if (!device.valid(state->pipeline_alpha) || !device.valid(state->pipeline_additive) ||
-        !device.valid(state->pipeline_subtractive) || !device.valid(state->linear) || !device.valid(state->nearest))
-        return false;
+    if (!device.valid(state->linear) || !device.valid(state->nearest)) return false;
     std::cout << "SDL_GPU driver=" << device.driver_name() << (window ? " swapchain" : " offscreen") << '\n';
     impl_ = std::move(state);
     return true;
@@ -576,7 +727,8 @@ bool Renderer::draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
     auto& device = state.device;
     if (state.window == nullptr) {
         if (!state.offscreen.resize(device, {width, height}, true)) return false;
-        if (!state.render(device.begin_command_list(), state.offscreen.handle, frame.clear_color)) return false;
+        if (!state.render(device.begin_command_list(), state.offscreen.handle, {width, height}, frame.clear_color))
+            return false;
         return png_path == nullptr || capture(device, state.offscreen, png_path);
     }
     const auto cmd = device.begin_command_list();
@@ -586,7 +738,7 @@ bool Renderer::draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
         (void)device.submit(cmd);
         return acquired;
     }
-    return state.render(cmd, target, frame.clear_color);
+    return state.render(cmd, target, {width, height}, frame.clear_color);
 }
 
 } // namespace engine::client
