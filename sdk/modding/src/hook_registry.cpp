@@ -89,7 +89,7 @@ Expected<void, Str> HookRegistry::bridge_luau_rule_pipeline(StrView hook_name, e
 }
 
 bool HookRegistry::unregister(StrView hook_name, StrView handler_id) {
-    const auto it = channels_.find(Str(hook_name));
+    const auto it = channels_.find(hook_name);
     if (it == channels_.end()) return false;
     return it->second->remove_handler(handler_id);
 }
@@ -103,13 +103,13 @@ usize HookRegistry::unregister_mod(StrView mod_id) {
 }
 
 bool HookRegistry::set_enabled(StrView hook_name, StrView handler_id, bool enabled) {
-    const auto it = channels_.find(Str(hook_name));
+    const auto it = channels_.find(hook_name);
     if (it == channels_.end()) return false;
     return it->second->set_enabled(handler_id, enabled);
 }
 
 usize HookRegistry::handler_count(StrView hook_name) const noexcept {
-    const auto it = channels_.find(Str(hook_name));
+    const auto it = channels_.find(hook_name);
     return it != channels_.end() ? it->second->size() : 0u;
 }
 

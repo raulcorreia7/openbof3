@@ -115,4 +115,47 @@ using engine::media::open_webm_av1_movie;
 void register_standard_format_adapters(FormatAdapterRegistry& registry);
 void register_standard_format_adapters(AssetStore& store);
 
+// Off-thread Wuffs (primary) / stb_image (fallback) texture decoder with a bounded O(1) LRU cache
+// and in-flight request deduplication.
+struct AsyncTextureCacheStats {
+    usize cached_textures = 0;
+    usize cached_bytes = 0;
+    usize budget_bytes = 0;
+    u64 cache_hits = 0;
+    u64 cache_misses = 0;
+    u64 evictions = 0;
+    u64 completed_decodes = 0;
+};
+
+class AsyncTextureDecoder {
+public:
+    explicit AsyncTextureDecoder(JobSystem& jobs, usize max_entries = 256u, usize max_bytes = usize{16} * 1024 * 1024);
+    ~AsyncTextureDecoder();
+
+    AsyncTextureDecoder(const AsyncTextureDecoder&) = delete;
+    AsyncTextureDecoder& operator=(const AsyncTextureDecoder&) = delete;
+
+    // Queues an off-thread PNG decode if not already cached or in flight.
+    // Returns true if a new decode job was scheduled.
+    bool prefetch_png(StrId asset_id, std::vector<byte> encoded_png);
+
+    // Non-blocking lookup; returns decoded image if resident in the bounded LRU cache.
+    [[nodiscard]] std::shared_ptr<const DecodedImage> try_get(StrId asset_id);
+
+    // Waits until any in-flight decode for `asset_id` finishes (or returns cached entry immediately).
+    [[nodiscard]] std::shared_ptr<const DecodedImage> wait_for(StrId asset_id);
+
+    // Invalidates a cached entry (e.g. on live-reload of a mod texture).
+    bool invalidate(StrId asset_id);
+
+    void clear();
+    void wait_all();
+
+    [[nodiscard]] AsyncTextureCacheStats stats() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
 } // namespace engine::core

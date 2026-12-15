@@ -4,6 +4,7 @@
 // Any game module (shared or static) consumes InputSnapshot / an optional content package
 // and emits RenderFrameOutput (2D quads + audio triggers + status HUD telemetry).
 
+#include <engine/core/perf_config.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -128,6 +129,8 @@ struct HostBridge {
     RenderFrameOutput frame;
     std::vector<byte> reload_state;
     std::vector<std::pair<engine::core::StrId, i32>> reload_options;
+    engine::core::RuntimePerfConfig perf{};
+    f64 present_alpha = 0.0;
     bool request_quit = false;
 };
 

@@ -1,6 +1,8 @@
 #pragma once
 #include <bof3/content.hpp>
+#include <engine/core/jobs.hpp>
 #include <engine/sim/rewind.hpp>
+#include <engine/sim/snapshot.hpp>
 
 #include "activities.hpp"
 #include "audio.hpp"
@@ -92,6 +94,8 @@ private:
     GameAudio sound;
     WorldMapGraph map;
     engine::sim::RewindBuffer history;
+    engine::core::JobSystem save_jobs{1u};
+    engine::sim::AsyncSnapshotSaver async_saver{save_jobs};
     InputRepeatState repeat;
     LocaleCatalog locale;
     Page page = Page::Title;

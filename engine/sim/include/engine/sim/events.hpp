@@ -39,6 +39,13 @@ public:
         ch.write_buf.push_back(std::move(event));
     }
 
+    // Pre-reserves both ping-pong buffers so steady-state enqueue/flush incurs zero heap allocations.
+    template <class Event> void reserve(usize capacity) {
+        auto& ch = channel<Event>();
+        ch.write_buf.reserve(capacity);
+        ch.read_buf.reserve(capacity);
+    }
+
     [[nodiscard]] entt::dispatcher& dispatcher() noexcept { return dispatcher_; }
     [[nodiscard]] const entt::dispatcher& dispatcher() const noexcept { return dispatcher_; }
 

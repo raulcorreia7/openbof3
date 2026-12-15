@@ -307,14 +307,31 @@ bool Adventure::restore(ByteSpan bytes) {
 }
 
 void Adventure::save() {
-    const auto bytes = snapshot();
+    auto bytes = snapshot();
     if (bytes.empty() || host.profile_dir.empty()) {
         notice("Save unavailable");
         return;
     }
+    const auto dest = std::filesystem::path(host.profile_dir) / "SaveDiary.dat";
+    const bool async_compress = host.perf.effective().async_save_compression;
+    if (async_compress) {
+        engine::sim::WorldSnapshotBinary raw{std::move(bytes)};
+        async_saver.submit(
+            std::move(raw),
+            [dest](engine::sim::WorldSnapshotBinary compressed) {
+                try {
+                    foundation::host::replace_file(
+                        dest, StrView{reinterpret_cast<const char*>(compressed.bytes.data()), compressed.bytes.size()});
+                } catch (const std::exception&) {
+                }
+            },
+            true);
+        ++host.frame.save_count;
+        notice("Diary saved");
+        return;
+    }
     try {
-        foundation::host::replace_file(std::filesystem::path(host.profile_dir) / "SaveDiary.dat",
-                                       StrView{reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+        foundation::host::replace_file(dest, StrView{reinterpret_cast<const char*>(bytes.data()), bytes.size()});
         ++host.frame.save_count;
         notice("Diary saved");
     } catch (const std::exception& e) {
@@ -323,6 +340,7 @@ void Adventure::save() {
 }
 
 void Adventure::load() {
+    async_saver.wait_all();
     if (host.profile_dir.empty()) {
         notice("No diary found");
         return;

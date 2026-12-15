@@ -1,6 +1,7 @@
 #include "save_diary.hpp"
 
 #include <bof3/enhanced_services.hpp>
+#include <engine/sim/snapshot.hpp>
 #include <foundation/base/bytes.hpp>
 #include <foundation/base/hash.hpp>
 
@@ -306,6 +307,14 @@ std::vector<byte> write_diary(const Session& game) {
 }
 
 bool read_diary(Session& game, ByteSpan bytes, const WorldMapGraph* map) {
+    // Transparently decompress Zstd-compressed "SNPZ" save envelopes while staying 100% compatible with raw "DIAR".
+    std::vector<byte> inflated;
+    if (bytes.size() >= 8u && foundation::base::load_le<u32>(bytes.data()) == 0x5A504E53u) {
+        auto raw = engine::sim::decompress_snapshot_bytes(bytes);
+        if (!raw) return false;
+        inflated = std::move(*raw);
+        bytes = ByteSpan{inflated.data(), inflated.size()};
+    }
     if (bytes.size() < sizeof(u64)) return false;
     const auto payload = bytes.first(bytes.size() - sizeof(u64));
     if (fnv1a64(payload) != foundation::base::load_le<u64>(bytes.data() + payload.size())) return false;

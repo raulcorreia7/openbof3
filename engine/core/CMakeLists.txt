@@ -31,7 +31,9 @@ target_sources(engine_core PUBLIC
 		include/engine/core/strings.hpp
 		include/engine/core/log.hpp
 		include/engine/core/arena.hpp
+		include/engine/core/lru_cache.hpp
 		include/engine/core/memory_context.hpp
+		include/engine/core/perf_config.hpp
 		include/engine/core/tlsf_pool.hpp
 		include/engine/core/profile.hpp
 		include/engine/core/clock.hpp
@@ -101,4 +103,5 @@ if(BUILD_TESTING)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_core_tests engine_core_crash_report tests/crash_report_test.cpp)
+	add_doctest_source(engine_core_tests engine_core_perf_primitives tests/perf_primitives_test.cpp)
 endif()

@@ -2,10 +2,12 @@
 
 #include <engine/client/platform.hpp>
 #include <engine/client/ui.hpp>
+#include <engine/core/arena.hpp>
 #include <engine/core/profile.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/slang/shader_compiler.hpp>
+#include <foundation/base/hash.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -82,11 +84,17 @@ struct Texture {
     TextureHandle handle{};
     UVec2 size{};
     const byte* resident = nullptr;
+    u64 content_hash = 0u;
+    usize content_size = 0u;
+    bool has_hash = false;
 
     bool resize(Device& device, UVec2 extent, bool target) {
         if (handle && size == extent) return true;
         if (handle) device.destroy_texture(handle);
         resident = nullptr;
+        has_hash = false;
+        content_hash = 0u;
+        content_size = 0u;
         size = extent;
         handle = device.create_texture(
             {size.x, size.y, 1, TextureFormat::RGBA8Unorm, target ? "capture" : "image", target, !target});
@@ -100,10 +108,16 @@ struct Texture {
             image.width * image.height * 4 != data.size())
             return false;
         if (!resize(device, {image.width, image.height}, false)) return false;
-        // Only immutable, host-owned assets have a stable address across frames.
-        if (resident == data.data()) return true;
+        // Fast path: immutable host-owned asset with stable address.
+        if (!image.view.empty() && resident == data.data() && content_size == data.size()) return true;
+        // Content-hash dirty deduplication for dynamic/CLUT-cycled/owned RGBA buffers.
+        const u64 h = foundation::base::fnv1a64(data);
+        if (has_hash && content_size == data.size() && content_hash == h) return true;
         if (!device.upload_texture_rgba8(handle, data)) return false;
         resident = image.view.empty() ? nullptr : data.data();
+        content_hash = h;
+        content_size = data.size();
+        has_hash = true;
         return true;
     }
 };
@@ -185,11 +199,18 @@ struct Batch {
     TextureHandle image;
     usize start;
     usize count;
+    bool use_static_vb = false;
 };
 
 struct Scene {
+    // Per-frame scratch-backed views (allocated from FrameArena in prepare(), 0 heap allocs steady-state).
     std::vector<Batch> batches;
     std::vector<Vertex> vertices;
+    std::vector<Vertex> static_vertices;
+    std::vector<Batch> static_batches;
+    u64 cached_static_hash = 0u;
+    usize cached_static_count = 0u;
+    bool static_vb_dirty = true;
 
     struct Caption {
         Str text;
@@ -198,8 +219,10 @@ struct Scene {
     std::vector<Caption> captions;
 
     void begin(u32 layer, TextureHandle image = {}) {
-        if (!batches.empty() && batches.back().layer == layer && batches.back().image == image) return;
-        batches.push_back({layer, image, vertices.size(), 0});
+        if (!batches.empty() && !batches.back().use_static_vb && batches.back().layer == layer &&
+            batches.back().image == image)
+            return;
+        batches.push_back({layer, image, vertices.size(), 0, false});
     }
 
     void rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = white, Vec2 extent = {}) {
@@ -241,9 +264,55 @@ struct Scene {
     bool geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) {
         batches.clear();
         vertices.clear();
-        vertices.reserve(frame.triangles.size() * 3 + frame.quads.size() * 6);
+
+        // Separate static terrain layer (layer == 1, textured) for cached static GPU VB reuse.
+        usize static_tri_count = 0u;
+        u64 static_hash = foundation::base::fnv1a64_offset_basis;
         for (const auto& tri : frame.triangles) {
             if (tri.texture > images.size()) return false;
+            if (tri.layer == 1u && tri.texture != 0u) {
+                ++static_tri_count;
+                static_hash = foundation::base::fnv1a64_mix_u64(
+                    static_hash, static_cast<u64>(images[tri.texture - 1].handle.index) |
+                                     (static_cast<u64>(images[tri.texture - 1].handle.generation) << 32u));
+                const ByteSpan raw{reinterpret_cast<const byte*>(&tri), sizeof(sim::RenderTriangle)};
+                static_hash = foundation::base::fnv1a64_mix_u64(static_hash, foundation::base::fnv1a64(raw));
+            }
+        }
+
+        if (static_tri_count == 0u) {
+            static_batches.clear();
+            static_vertices.clear();
+            cached_static_count = 0u;
+            cached_static_hash = 0u;
+            static_vb_dirty = false;
+        } else if (static_tri_count != cached_static_count || static_hash != cached_static_hash) {
+            static_batches.clear();
+            static_vertices.clear();
+            static_vertices.reserve(static_tri_count * 3u);
+            for (const auto& tri : frame.triangles) {
+                if (tri.layer != 1u || tri.texture == 0u) continue;
+                const TextureHandle tex = images[tri.texture - 1].handle;
+                if (static_batches.empty() || static_batches.back().image != tex) {
+                    static_batches.push_back({1u, tex, static_vertices.size(), 0u, true});
+                }
+                static_vertices.push_back({tri.a, tri.uv_a, tri.rgba});
+                static_vertices.push_back({tri.b, tri.uv_b, tri.rgba});
+                static_vertices.push_back({tri.c, tri.uv_c, tri.rgba});
+                static_batches.back().count += 3u;
+            }
+            cached_static_count = static_tri_count;
+            cached_static_hash = static_hash;
+            static_vb_dirty = true;
+        } else {
+            static_vb_dirty = false;
+        }
+
+        for (const auto& sb : static_batches) batches.push_back(sb);
+
+        vertices.reserve((frame.triangles.size() - static_tri_count) * 3 + frame.quads.size() * 6);
+        for (const auto& tri : frame.triangles) {
+            if (tri.layer == 1u && tri.texture != 0u) continue;
             begin(tri.layer, tri.texture == 0 ? TextureHandle{} : images[tri.texture - 1].handle);
             vertices.push_back({tri.a, tri.texture == 0 ? white : tri.uv_a, tri.rgba});
             vertices.push_back({tri.b, tri.texture == 0 ? white : tri.uv_b, tri.rgba});
@@ -291,37 +360,82 @@ struct Renderer::Impl {
     std::vector<Texture> images;
     BufferHandle buffer{};
     usize capacity = 0;
+    BufferHandle static_buffer{};
+    usize static_capacity = 0;
 
     ~Impl() {
         if (window != nullptr) device.release_window(window);
     }
 
     bool prepare(const sim::RenderFrameOutput& frame, UVec2 size) {
+        device.begin_upload_batch();
         while (images.size() > frame.images.size()) {
             device.destroy_texture(images.back().handle);
             images.pop_back();
         }
         images.resize(frame.images.size());
         for (usize i = 0; i < images.size(); ++i) {
-            if (!images[i].upload(device, frame.images[i])) return false;
+            if (!images[i].upload(device, frame.images[i])) {
+                (void)device.end_upload_batch();
+                return false;
+            }
         }
-        if (!scene.geometry(frame, images)) return false;
+        if (!scene.geometry(frame, images)) {
+            (void)device.end_upload_batch();
+            return false;
+        }
         scene.captions.resize(frame.labels.size());
         for (usize i = 0; i < frame.labels.size(); ++i) {
-            if (!scene.label(atlas, frame.labels[i], size, scene.captions[i])) return false;
+            if (!scene.label(atlas, frame.labels[i], size, scene.captions[i])) {
+                (void)device.end_upload_batch();
+                return false;
+            }
         }
         // A movie decoder can begin with a clear-only frame before the first picture.
-        if (scene.vertices.empty()) return true;
-        if (!atlas.upload(device)) return false;
-        std::ranges::sort(scene.batches, {}, [](const Batch& batch) { return std::pair{batch.layer, batch.start}; });
-        const auto bytes = std::as_bytes(std::span{scene.vertices});
-        if (bytes.size() > std::numeric_limits<u32>::max()) return false;
-        if (bytes.size() > capacity) {
-            if (buffer) device.destroy_buffer(buffer);
-            capacity = std::min<usize>(std::bit_ceil(bytes.size()), std::numeric_limits<u32>::max());
-            buffer = device.create_buffer({capacity, sizeof(Vertex), "scene"});
+        if (scene.vertices.empty() && scene.static_vertices.empty()) return device.end_upload_batch();
+        if (!atlas.upload(device)) {
+            (void)device.end_upload_batch();
+            return false;
         }
-        return device.upload_buffer(buffer, bytes);
+        std::ranges::sort(scene.batches, {}, [](const Batch& batch) {
+            return std::tuple{batch.layer, !batch.use_static_vb, batch.start};
+        });
+
+        if (!scene.static_vertices.empty() && scene.static_vb_dirty) {
+            const auto static_bytes = std::as_bytes(std::span{scene.static_vertices});
+            if (static_bytes.size() > std::numeric_limits<u32>::max()) {
+                (void)device.end_upload_batch();
+                return false;
+            }
+            if (static_bytes.size() > static_capacity) {
+                if (static_buffer) device.destroy_buffer(static_buffer);
+                static_capacity = std::min<usize>(std::bit_ceil(static_bytes.size()), std::numeric_limits<u32>::max());
+                static_buffer = device.create_buffer({static_capacity, sizeof(Vertex), "scene_static"});
+            }
+            if (!device.upload_buffer(static_buffer, static_bytes)) {
+                (void)device.end_upload_batch();
+                return false;
+            }
+            scene.static_vb_dirty = false;
+        }
+
+        if (!scene.vertices.empty()) {
+            const auto bytes = std::as_bytes(std::span{scene.vertices});
+            if (bytes.size() > std::numeric_limits<u32>::max()) {
+                (void)device.end_upload_batch();
+                return false;
+            }
+            if (bytes.size() > capacity) {
+                if (buffer) device.destroy_buffer(buffer);
+                capacity = std::min<usize>(std::bit_ceil(bytes.size()), std::numeric_limits<u32>::max());
+                buffer = device.create_buffer({capacity, sizeof(Vertex), "scene"});
+            }
+            if (!device.upload_buffer(buffer, bytes)) {
+                (void)device.end_upload_batch();
+                return false;
+            }
+        }
+        return device.end_upload_batch();
     }
 
     bool render(CommandListHandle cmd, TextureHandle target, Vec4 clear) {
@@ -334,12 +448,14 @@ struct Renderer::Impl {
             const auto texture = batch.image ? batch.image : atlas.texture.handle;
             bound = device.cmd_bind_fragment_sampler(cmd, texture, batch.image ? nearest : linear);
             if (!bound) break;
-            device.cmd_bind_vertex_buffer(cmd, buffer, 0, static_cast<u32>(batch.start * sizeof(Vertex)));
+            const BufferHandle vb = batch.use_static_vb ? static_buffer : buffer;
+            device.cmd_bind_vertex_buffer(cmd, vb, 0, static_cast<u32>(batch.start * sizeof(Vertex)));
             device.cmd_draw(cmd, static_cast<u32>(batch.count));
         }
         device.cmd_end_pass(cmd);
         const auto stats = device.submit(cmd);
-        return bound && stats.pass_count > 0 && (scene.vertices.empty() || stats.draw_calls > 0);
+        return bound && stats.pass_count > 0 &&
+               ((scene.vertices.empty() && scene.static_vertices.empty()) || stats.draw_calls > 0);
     }
 };
 

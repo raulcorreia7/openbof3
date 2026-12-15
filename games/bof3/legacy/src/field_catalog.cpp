@@ -5,15 +5,16 @@
 #include <content/retail/area.hpp>
 #include <content/retail/encounters.hpp>
 #include <content/retail/texture.hpp>
+#include <foundation/base/hash.hpp>
 
 #include "catalog.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <exception>
 #include <limits>
 #include <stdexcept>
-#include <unordered_map>
 #include <utility>
 
 namespace bof3::legacy {
@@ -223,7 +224,7 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
                     throw std::runtime_error("unordered field animation cutoffs");
                 copies.push_back(texture_copy(texture.image, words[i], words[i + 1]));
             }
-            std::unordered_map<u64, u32> sources;
+            ankerl::unordered_dense::map<u64, u32> sources;
             for (u32 slot = 0; slot < descriptors.size(); ++slot) {
                 const u32 desc = descriptors[slot];
                 if (!copies.front().touches(map, desc)) continue;
@@ -287,7 +288,15 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
             if (!valid || frames.empty() || frames.back().first + 1u != period) continue;
             const u32 dst_row = frames.front().second.dst_row;
             const u32 dst_sub = frames.front().second.dst_sub;
-            std::unordered_map<u64, u32> sources;
+            // Hash-deduplicate 0x80 CLUT strip cycles by actual 16-color palette contents so identical
+            // CLUT frames share a single atlas slot (directly reducing atlas VRAM footprint).
+            auto clut_strip_hash = [&](u32 row, u32 sub) noexcept -> u64 {
+                const usize base = usize{row} * 256u + usize{sub} * 16u;
+                if (base + 16u > texture.palette.size()) return 0u;
+                return foundation::base::fnv1a64(
+                    ByteSpan{reinterpret_cast<const byte*>(texture.palette.data() + base), 16u * sizeof(u16)});
+            };
+            ankerl::unordered_dense::map<u64, u32> sources;
             for (u32 slot = 0; slot < descriptors.size(); ++slot) {
                 const u32 desc = descriptors[slot];
                 if (!texture.uses_palette_strip(map, desc, slots[slot].copy, dst_row, dst_sub)) continue;
@@ -296,8 +305,9 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
                 animation.frames.reserve(frames.size());
                 for (usize i = 0; i < frames.size(); ++i) {
                     const auto& [last, pal_copy] = frames[i];
-                    const u64 key = (u64{desc} << 32u) | (u64{pal_copy.dst_row} << 20u) |
-                                    (u64{pal_copy.dst_sub} << 16u) | (u64{pal_copy.src_row} << 8u) | pal_copy.src_sub;
+                    u64 key = foundation::base::fnv1a64_mix_u64(foundation::base::fnv1a64_offset_basis, desc);
+                    key = foundation::base::fnv1a64_mix_u64(key, (u64{pal_copy.dst_row} << 4u) | pal_copy.dst_sub);
+                    key = foundation::base::fnv1a64_mix_u64(key, clut_strip_hash(pal_copy.src_row, pal_copy.src_sub));
                     if (i == 0 && gate == 0x4001 && !slots[slot].pal_copy.active) {
                         slots[slot].pal_copy = pal_copy;
                         sources.try_emplace(key, slot);

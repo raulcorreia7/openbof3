@@ -17,12 +17,16 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
 struct BufferRecord {
     BufferDesc desc;
     std::vector<byte> data;
+    u64 content_hash = 0;
+    bool has_content = false;
 };
 
 struct TextureRecord {
     TextureDesc desc;
     ResourceState state = ResourceState::Undefined;
     std::vector<byte> rgba_pixels;
+    u64 content_hash = 0;
+    bool has_content = false;
 };
 
 struct PipelineRecord {
@@ -53,6 +57,9 @@ struct Device::Impl {
 
     std::vector<u64> bindless_table;
     std::unordered_map<u64, std::vector<byte>> pso_cache;
+    bool upload_batch_active = false;
+    u32 batch_pending_ops = 0;
+    UploadStats upload_stats{};
 };
 
 Device::Device() : impl_(std::make_unique<Impl>()) {}
@@ -95,8 +102,44 @@ bool Device::valid(BufferHandle h) const noexcept {
 bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
     auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || data.size() > rec->desc.size) return false;
+    const u64 hash = foundation::base::fnv1a64(data);
+    if (rec->has_content && rec->data.size() == data.size() && rec->content_hash == hash) {
+        ++impl_->upload_stats.uploads_skipped_dedup;
+        return true;
+    }
     rec->data.assign(data.begin(), data.end());
+    rec->content_hash = hash;
+    rec->has_content = true;
+    ++impl_->upload_stats.buffer_uploads;
+    impl_->upload_stats.bytes_uploaded += data.size();
+    if (impl_->upload_batch_active) {
+        ++impl_->batch_pending_ops;
+    } else {
+        ++impl_->upload_stats.staging_submits;
+    }
     return true;
+}
+
+void Device::begin_upload_batch() {
+    impl_->upload_batch_active = true;
+    impl_->batch_pending_ops = 0u;
+}
+
+bool Device::end_upload_batch() {
+    impl_->upload_batch_active = false;
+    if (impl_->batch_pending_ops > 0u) {
+        ++impl_->upload_stats.staging_submits;
+        impl_->batch_pending_ops = 0u;
+    }
+    return true;
+}
+
+UploadStats Device::upload_stats() const noexcept {
+    return impl_->upload_stats;
+}
+
+void Device::reset_upload_stats() noexcept {
+    impl_->upload_stats = {};
 }
 
 TextureHandle Device::create_texture(const TextureDesc& desc) {
@@ -122,7 +165,21 @@ bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
     if (rec == nullptr) return false;
     const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
     if (rgba_bytes.size() != expected) return false;
+    const u64 hash = foundation::base::fnv1a64(rgba_bytes);
+    if (rec->has_content && rec->rgba_pixels.size() == expected && rec->content_hash == hash) {
+        ++impl_->upload_stats.uploads_skipped_dedup;
+        return true;
+    }
     rec->rgba_pixels.assign(rgba_bytes.begin(), rgba_bytes.end());
+    rec->content_hash = hash;
+    rec->has_content = true;
+    ++impl_->upload_stats.texture_uploads;
+    impl_->upload_stats.bytes_uploaded += expected;
+    if (impl_->upload_batch_active) {
+        ++impl_->batch_pending_ops;
+    } else {
+        ++impl_->upload_stats.staging_submits;
+    }
     return true;
 }
 

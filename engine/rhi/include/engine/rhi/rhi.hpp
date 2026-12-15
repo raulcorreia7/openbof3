@@ -139,6 +139,14 @@ struct FrameStats {
     u64 frame_hash = 0;
 };
 
+struct UploadStats {
+    u64 buffer_uploads = 0;
+    u64 texture_uploads = 0;
+    u64 uploads_skipped_dedup = 0;
+    u64 staging_submits = 0;
+    u64 bytes_uploaded = 0;
+};
+
 struct PsoCacheEntry {
     u64 key_hash = 0;
     std::vector<byte> blob;
@@ -165,6 +173,12 @@ public:
     void destroy_buffer(BufferHandle h);
     [[nodiscard]] bool valid(BufferHandle h) const noexcept;
     [[nodiscard]] bool upload_buffer(BufferHandle h, ByteSpan data);
+
+    // Coalesced staging upload batching (single staging buffer + single GPU copy pass per frame).
+    void begin_upload_batch();
+    [[nodiscard]] bool end_upload_batch();
+    [[nodiscard]] UploadStats upload_stats() const noexcept;
+    void reset_upload_stats() noexcept;
 
     [[nodiscard]] TextureHandle create_texture(const TextureDesc& desc);
     void destroy_texture(TextureHandle h);

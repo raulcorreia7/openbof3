@@ -7,12 +7,14 @@
 #include <engine/client/audio.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/jobs.hpp>
+#include <engine/core/lru_cache.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace bof3::legacy {
@@ -41,10 +43,17 @@ struct DiscFileEntry {
     u32 size = 0; // byte size
 };
 
-// Direct concrete read-only PS1 MODE2/2352 .cue/.bin ISO-9660 reader.
+// Direct concrete read-only PS1 MODE2/2352 .cue/.bin ISO-9660 reader with a bounded O(1) LRU cache
+// and predictive background doorway/area prefetch.
 class DiscCueReader {
 public:
-    DiscCueReader() = default;
+    DiscCueReader();
+    ~DiscCueReader();
+
+    DiscCueReader(const DiscCueReader&) = delete;
+    DiscCueReader& operator=(const DiscCueReader&) = delete;
+    DiscCueReader(DiscCueReader&&) noexcept;
+    DiscCueReader& operator=(DiscCueReader&&) noexcept;
 
     [[nodiscard]] Expected<void, Str> open(StrView cue_path);
     [[nodiscard]] const std::filesystem::path& bin_path() const noexcept { return bin_path_; }
@@ -57,9 +66,19 @@ public:
     void read_file_async(StrView normalized_path, engine::core::JobSystem& jobs,
                          std::function<void(Expected<std::vector<byte>, Str>)> on_done) const;
 
+    // Predictive background doorway/area prefetch into the bounded O(1) LRU cache.
+    // Forced no-op when `enabled` is false (deterministic/vanilla modes).
+    void prefetch_files(Span<const StrView> normalized_paths, engine::core::JobSystem& jobs, bool enabled) const;
+
+    void set_cache_budget(usize max_entries, usize max_bytes) const;
+    [[nodiscard]] engine::core::LruCacheStats cache_stats() const;
+    void clear_cache() const;
+
 private:
+    struct CacheImpl;
     std::filesystem::path bin_path_;
     std::vector<DiscFileEntry> entries_;
+    std::unique_ptr<CacheImpl> cache_;
 };
 
 struct CookedAreaSummary {

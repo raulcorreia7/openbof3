@@ -227,4 +227,43 @@ TEST_CASE("reflection_snapshot: security_bounds_overflow_and_json_key_escaping")
     CHECK(!load_world_binary(dst.registry(), crafted, &dst.dynamic_storage(), &dst.mod_saves()));
 }
 
+TEST_CASE("reflection_snapshot: compressed_snpz_and_async_snapshot_saver") {
+    SimWorld src;
+    for (u32 i = 0; i < 64u; ++i) {
+        const auto e = src.registry().create();
+        src.registry().emplace<Transform>(e, Transform{Vec3{static_cast<f32>(i), 2.0f, 3.0f}});
+        src.registry().emplace<Name>(e, Name{StrId{"entity_" + std::to_string(i)}});
+    }
+
+    const WorldSnapshotBinary raw = save_world_binary(src.registry(), &src.dynamic_storage(), &src.mod_saves());
+    const WorldSnapshotBinary comp = save_world_compressed(src.registry(), &src.dynamic_storage(), &src.mod_saves(), 3);
+    REQUIRE(!raw.bytes.empty());
+    REQUIRE(!comp.bytes.empty());
+    CHECK(comp.bytes.size() < raw.bytes.size());
+
+    // Compressed SNPZ roundtrips cleanly and legacy uncompressed SNAP is also accepted.
+    SimWorld dst1;
+    CHECK(load_world_compressed(dst1.registry(), comp.bytes, &dst1.dynamic_storage(), &dst1.mod_saves()));
+    CHECK(dst1.registry().view<Transform>().size() == 64u);
+
+    SimWorld dst2;
+    CHECK(load_world_compressed(dst2.registry(), raw.bytes, &dst2.dynamic_storage(), &dst2.mod_saves()));
+    CHECK(dst2.registry().view<Transform>().size() == 64u);
+
+    // AsyncSnapshotSaver works in both async and deterministic sync modes.
+    engine::core::JobSystem jobs{1u};
+    AsyncSnapshotSaver saver{jobs};
+    WorldSnapshotBinary async_out;
+    saver.submit(raw, [&](WorldSnapshotBinary out) { async_out = std::move(out); }, true, 3);
+    saver.wait_all();
+    CHECK(saver.pending_count() == 0u);
+    CHECK(saver.stats().completed_saves == 1u);
+    CHECK(async_out.bytes == comp.bytes);
+
+    WorldSnapshotBinary sync_out;
+    saver.submit(raw, [&](WorldSnapshotBinary out) { sync_out = std::move(out); }, false, 3);
+    CHECK(saver.stats().completed_saves == 2u);
+    CHECK(sync_out.bytes == comp.bytes);
+}
+
 } // namespace
