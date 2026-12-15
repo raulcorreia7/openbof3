@@ -1,4 +1,4 @@
-# ankerl::unordered_dense v4.5.0 (MIT), pinned offline-first.
+# ankerl::unordered_dense v5.4.0 (MIT), pinned offline-first.
 set(OPENBOF3_UNORDERED_DENSE_SOURCE_DIR "" CACHE PATH "Offline local override for ankerl::unordered_dense")
 if(NOT TARGET ankerl::unordered_dense)
 	if(OPENBOF3_UNORDERED_DENSE_SOURCE_DIR)

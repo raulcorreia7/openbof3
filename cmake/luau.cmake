@@ -1,7 +1,7 @@
 # Luau 0.750, pinned offline-first for engine::sim.
 # Release 0.750, MIT (docs/notices/luau.txt).
 # Archive SHA-256: a9606cd79527923a1c9fb05678e81bee8fa4b3acc7e15085b965ebfbec2bf99c
-# Tree SHA-256: 013d6e22745c9e2810b6bfa46dc3990d1ac732099442c13aade79638a92a18ac
+# The local tree hash and verification command live in third_party/vendor.toml.
 # Vendored in third_party/luau; nothing is downloaded at configure time.
 
 set(OPENBOF3_LUAU_SOURCE_DIR "" CACHE PATH "Offline local override directory for Luau source tree")

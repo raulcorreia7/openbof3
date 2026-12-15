@@ -1,8 +1,4 @@
-# tomlplusplus (toml++), pinned offline-first for OpenBOF3.
-# Commit f01322e6168e5f64474dd2168ba52837d28726b4, MIT (docs/notices/tomlplusplus.txt).
-# Tree SHA-256: 2c704241b011512c9b07d824c738415696c74f65ffaf13376f72d4c8927c1130
-# Vendored header-only in third_party/tomlplusplus; nothing is downloaded at configure time.
-
+# toml++ v3.5.1 (MIT), pinned in third_party/vendor.toml. See docs/notices/tomlplusplus.txt.
 set(OPENBOF3_TOMLPLUSPLUS_SOURCE_DIR "" CACHE PATH "Offline local override directory for tomlplusplus source tree")
 option(OPENBOF3_PREFER_SYSTEM_TOMLPLUSPLUS "Try installed tomlplusplus before using the vendored source" OFF)
 

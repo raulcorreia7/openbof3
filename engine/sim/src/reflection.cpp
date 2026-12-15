@@ -3,8 +3,10 @@
 
 #include <charconv>
 #include <cstring>
+#include <exception>
 #include <iomanip>
 #include <sstream>
+#include <stdexcept>
 
 namespace engine::sim {
 
@@ -529,14 +531,21 @@ bool DynamicPodStorage::remove(StrId type_id, entt::entity entity) noexcept {
 
     if (idx != last) {
         const entt::entity moved_entity = pool.dense_entities[last];
+        const auto moved = pool.sparse_index.find(moved_entity);
+        if (moved == pool.sparse_index.end()) return false;
         pool.dense_entities[idx] = moved_entity;
         std::memcpy(pool.dense_bytes.data() + idx * elem_size, pool.dense_bytes.data() + last * elem_size, elem_size);
-        pool.sparse_index[moved_entity] = idx;
+        moved->second = idx;
     }
 
     pool.dense_entities.pop_back();
     pool.dense_bytes.resize(last * elem_size);
-    pool.sparse_index.erase(sp);
+    try {
+        pool.sparse_index.erase(sp);
+    } catch (const std::logic_error&) {
+        // unordered_dense can detect a changed key mid-erase. Its index is then unusable.
+        std::terminate();
+    }
     return true;
 }
 

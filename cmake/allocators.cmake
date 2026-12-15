@@ -1,4 +1,4 @@
-# mimalloc v2.1.7 (MIT), pinned offline-first.
+# mimalloc v3.7.2 (MIT), pinned offline-first.
 set(OPENBOF3_MIMALLOC_SOURCE_DIR "" CACHE PATH "Offline local override for mimalloc")
 set(OPENBOF3_ALLOCATOR "system" CACHE STRING "Process heap allocator behind engine_alloc: system | mimalloc")
 
