@@ -57,25 +57,44 @@ if(BOF3_COMPAT_DECOMP_DIR)
     read_match(wyndia_arrive overlays/scenario/scena03/00/scenario_triggers.c "s8 Scene_CheckWyndiaArrive")
     read_match(wyndia_prompt_burst overlays/scenario/scena03/00/scenario_triggers.c "void Scene_PromptBoumoreBurst")
     read_match(wyndia_cell overlays/scenario/scena03/00/scenario_triggers.c "s8 Scene_CheckWyndiaCell")
+    read_match(tower_floor overlays/scenario/scena04/00/scenario_triggers.c "static s8 Scene_CheckTowerFloor")
+    read_match(tower_step overlays/scenario/scena04/00/scenario_triggers.c "s8 Scene_CheckTowerStep")
+    read_match(tower_rocket_begin overlays/scenario/scena04/00/scenario_triggers.c "void Scene_BeginRocketLaunch")
+    read_match(tower_dispatch_pos overlays/scenario/shared/Scene_DispatchByPosition.inc.c "s8 Scene_DispatchByPosition")
+    read_match(contest_step overlays/scenario/scena05/00/scenario_triggers.c "s8 Scene_CheckContestStep")
+    read_match(dump_pull_lever overlays/scenario/scena05/00/scenario_triggers.c "s32 Scene_PullDumpLever")
+    read_match(dump_open_gate overlays/scenario/scena05/00/scenario_triggers.c "s32 Scene_OpenDumpGate")
+    read_match(contest_cell overlays/scenario/scena05/00/scenario_triggers.c "s8 Scene_CheckContestCell")
+    read_match(rhapala_step overlays/scenario/scena06/00/scenario_triggers.c "s8 Scene_CheckRhapalaStep")
+    read_match(rhapala_flame_chrysm overlays/scenario/scena06/00/scenario_triggers.c "s32 Scene_CheckFlameChrysm")
+    read_match(rhapala_generator overlays/scenario/scena06/00/scenario_triggers.c "s32 Scene_TriggerGenerator")
+    read_match(rhapala_beacon overlays/scenario/scena06/00/scenario_triggers.c "s32 Scene_TriggerBeacon")
+    read_match(rhapala_cell overlays/scenario/scena06/00/scenario_triggers.c "s8 Scene_CheckRhapalaCell")
     configure_file(mine.c.in mine.c @ONLY)
     configure_file(woods.c.in woods.c @ONLY)
     configure_file(manor_wyndia.c.in manor_wyndia.c @ONLY)
+    configure_file(tower_contest_rhapala.c.in tower_contest_rhapala.c @ONLY)
     add_library(
         bof3_native_mine STATIC
         "${CMAKE_CURRENT_BINARY_DIR}/mine.c"
         "${CMAKE_CURRENT_BINARY_DIR}/woods.c"
         "${CMAKE_CURRENT_BINARY_DIR}/manor_wyndia.c"
+        "${CMAKE_CURRENT_BINARY_DIR}/tower_contest_rhapala.c"
     )
     target_compile_features(bof3_native_mine PRIVATE c_std_11)
     set_target_properties(bof3_native_mine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     target_link_libraries(bof3_compat INTERFACE bof3_native_mine)
-    target_compile_definitions(bof3_compat INTERFACE BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1 BOF3_NATIVE_MANOR_WYNDIA=1)
+    target_compile_definitions(
+        bof3_compat INTERFACE
+        BOF3_NATIVE_MINE=1 BOF3_NATIVE_WOODS=1 BOF3_NATIVE_MANOR_WYNDIA=1 BOF3_NATIVE_TOWER_CONTEST_RHAPALA=1
+    )
 endif()
 
 if(BUILD_TESTING)
-    add_executable(bof3_compat_test mine_test.cpp shop_test.cpp woods_test.cpp manor_wyndia_test.cpp height_test.cpp
-                                    battle_test.cpp dragon_test.cpp progression_test.cpp emi_test.cpp input_test.cpp
-                                    render_test.cpp activities_test.cpp)
+    add_executable(bof3_compat_test mine_test.cpp shop_test.cpp woods_test.cpp manor_wyndia_test.cpp
+                                    tower_contest_rhapala_test.cpp height_test.cpp battle_test.cpp dragon_test.cpp
+                                    progression_test.cpp emi_test.cpp input_test.cpp render_test.cpp
+                                    activities_test.cpp)
     if(BOF3_COMPAT_DECOMP_DIR)
         read_match(cell_blocked engine/area/collision/area_cell_blocked.c "u8 Area_CellIsBlocked")
         execute_process(
@@ -165,6 +184,7 @@ if(BUILD_TESTING)
     add_test(NAME bof3_compat_shop COMMAND bof3_compat_test shop)
     add_test(NAME bof3_compat_woods COMMAND bof3_compat_test woods)
     add_test(NAME bof3_compat_manor_wyndia COMMAND bof3_compat_test manor_wyndia)
+    add_test(NAME bof3_compat_tower_contest_rhapala COMMAND bof3_compat_test tower_contest_rhapala)
     add_test(NAME bof3_compat_height COMMAND bof3_compat_test height)
     add_test(NAME bof3_compat_battle COMMAND bof3_compat_test battle)
     add_test(NAME bof3_compat_dragon COMMAND bof3_compat_test dragon)

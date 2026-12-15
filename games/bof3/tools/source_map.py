@@ -590,6 +590,68 @@ record_ports(
         "Scene_RequestChapterAdvance": "Deferred chapter increment on next field transition (skipping alternate intro 16->17)",
     },
 )
+record_ports(
+    "emi/scenario/scena04/00",
+    "compat/include/bof3/compat/tower_contest_rhapala.hpp",
+    "compat/tower_contest_rhapala_test.cpp",
+    {
+        "Scene_CheckTowerStep": "Momo's Tower 1F facing/position step guards, verified against native decomp",
+        "Scene_DispatchByPosition": "Momo's Tower Top rocket launch cell probe (g_ScenePositions), verified against native decomp",
+        "Scene_BeginRocketLaunch": "Rocket launch trigger (scene 2 step 0), verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena04/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunTowerVisit": "Momo's Tower party formation (Ryu/Nina/Momo) and tower visit recovery",
+        "Scene_RunRocketLaunch": "Rocket launch through World Map -> Rocket Landing and chapter advance to SCENA05",
+    },
+)
+record_ports(
+    "emi/scenario/scena05/00",
+    "compat/include/bof3/compat/tower_contest_rhapala.hpp",
+    "compat/tower_contest_rhapala_test.cpp",
+    {
+        "Scene_CheckContestStep": "Plant, Dump, Maekyss Gorge, Cafe and Contest Outer step guards, verified against native decomp",
+        "Scene_CheckContestCell": "Dump lever and gate cell probes (g_SceneDumpCellTriggers), verified against native decomp",
+        "Scene_PullDumpLever": "Dump lever event flag 0x26 trigger, verified against native decomp",
+        "Scene_OpenDumpGate": "Dump gate event flag 0x25 trigger, verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena05/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunDumpBattle": "Dump scripted battle trigger",
+        "Scene_RunPecoBirth": "Peco recruitment (JoinPeco) and flag 8/9 completion",
+        "Scene_RunGarrMatch": "Contest of Champions Garr match, Garr join and Wyndia World Map advance to SCENA06",
+    },
+)
+record_ports(
+    "emi/scenario/scena06/00",
+    "compat/include/bof3/compat/tower_contest_rhapala.hpp",
+    "compat/tower_contest_rhapala_test.cpp",
+    {
+        "Scene_CheckRhapalaStep": "Wyndia Castle, Rhapala, Maekyss Gorge, Lighthouse and Dock step guards, verified against native decomp",
+        "Scene_CheckRhapalaCell": "Lighthouse Flame Chrysm, Generator and Beacon cell probes, verified against native decomp",
+        "Scene_CheckFlameChrysm": "Lighthouse Flame Chrysm inventory check trigger, verified against native decomp",
+        "Scene_TriggerGenerator": "Lighthouse generator trigger (flag 39), verified against native decomp",
+        "Scene_TriggerBeacon": "Lighthouse beacon state selection (flags 0x27/0x2c + event flags 5/6), verified against native decomp",
+    },
+)
+record_ports(
+    "emi/scenario/scena06/00",
+    "src/scenario.cpp",
+    "legacy/tests/script_lowerer_parity_test.cpp",
+    {
+        "Scene_RunMaekyssGorge": "Maekyss Gorge scripted encounter (Bully/Stallion)",
+        "Scene_RunLighthouseBoss": "Lighthouse Gazer boss encounter",
+        "Scene_RunBeaconLight": "Lighthouse beacon activation (flag 0x2c) and Lighthouse Outside advance to SCENA07",
+    },
+)
 
 SCHEMA = """
 CREATE TABLE metadata(revision TEXT, parser TEXT);

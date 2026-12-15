@@ -1,0 +1,275 @@
+// Decomp @revision@. Verbatim C oracle for SCENA04, SCENA05, and SCENA06 step/cell triggers.
+#include <stdint.h>
+
+typedef int8_t s8;
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef void (*Callback)(void);
+
+#define MATCH static
+#define FIX_INT(x) ((x) >> 16)
+#define TO_COORD(n) ((n) << 16)
+#define COORD_HALF 0x8000
+#define TO_COORD_HALF(n) (TO_COORD(n) + COORD_HALF)
+#define LOHU(x) ((u16)((x) & 0xffffu))
+#define EMI_SE_ID(bank, id) (((bank) << 8) | (id))
+#define PARTY_LEADER_FACING_LIVE() (s_leader_facing)
+#define SYS_DISPATCH_BYTE(table, index) ((table)[(index) & 0xffu]())
+#define SCRIPT_VARS_CLEAR_ALL()            \
+    do {                                   \
+        g_ScriptVars[0] = g_ScriptVars[1] = g_ScriptVars[2] = g_ScriptVars[3] = 0; \
+    } while (0)
+#define SCRIPT_VARS_CLEAR_EXCEPT_CHOICE()  \
+    do {                                   \
+        g_ScriptVars[1] = g_ScriptVars[2] = g_ScriptVars[3] = 0; \
+    } while (0)
+#define SCENE_ENTER_STATE(state)     \
+    Game_SetScriptActive();          \
+    SCRIPT_VARS_CLEAR_ALL();         \
+    g_ScenarioState.sub_step = 0;    \
+    g_ScenarioState.step     = (state)
+#define SCENA05_START_SCENE(event_flag, next_step)                                  \
+    if (SYS_TestFlag(g_SceneFlags, 6) == 0 || SYS_TestFlag(g_SceneFlags, 9) != 0) { \
+        return -1;                                                                  \
+    }                                                                               \
+    SYS_SetFlag(g_SaveData.scene_event_flags, event_flag);                          \
+    Game_SetScriptActive();                                                         \
+    g_ScriptVars[2] = 0;                                                            \
+    g_ScriptVars[3] = 0;                                                            \
+    SND_SEPlay(EMI_SE_ID(SND_BANK_AREA, 2));                                        \
+    g_ScenarioState.sub_step = next_step;                                           \
+    g_ScenarioState.timer    = 0;                                                   \
+    return 1
+#define SCENE_PROBE_POSITION(table, count, handlers)               \
+    do {                                                           \
+        s8 index = func_801A7AD8((table), (count), (u16)x, (u16)y); \
+        if (index < 0) {                                           \
+            return -1;                                             \
+        }                                                          \
+        return (handlers)[index]();                                \
+    } while (0)
+
+enum {
+    BYTE_MASK = 0xff,
+    AREA_ID_WYNDIA_CASTLE = 39,
+    AREA_ID_MOMO_TOWER_FIRST_FLOOR = 40,
+    AREA_ID_MOMO_TOWER_TOP = 48,
+    AREA_ID_PLANT = 49,
+    AREA_ID_DUMP = 52,
+    AREA_ID_RHAPALA_ENTRANCE = 57,
+    AREA_ID_MAEKYSS_GORGE = 67,
+    AREA_ID_CAFE = 68,
+    AREA_ID_LIGHTHOUSE_INSIDE = 77,
+    AREA_ID_CONTEST_OUTER = 78,
+    AREA_ID_RHAPALA_DOCK = 94,
+    SND_BANK_AREA = 1,
+    ITEM_CATEGORY_WEAPON = 1,
+    WEAPON_FLAME_CHRYSM = 1,
+    GAME_REQUEST_MESSAGE = 1,
+    SCENARIO_STATE_SCRIPT_ACTIVE = 1 << 6,
+    GAME_FLAG_SCRIPT_ACTIVE = 1 << 8,
+    MSG_SCENA04_002 = 2,
+    MSG_SCENA04_003 = 3,
+    MSG_SCENA04_038 = 38
+};
+
+static _Thread_local struct {
+    unsigned area_id;
+} g_GameArea;
+static _Thread_local struct {
+    u8 flags_01, step, sub_step;
+    u16 timer;
+} g_ScenarioState;
+static _Thread_local struct {
+    struct {
+        u8 facing;
+    } members[4];
+} g_Game;
+static _Thread_local struct {
+    struct {
+        u8 bytes[4];
+    } cells;
+} g_ScratchPad;
+static _Thread_local struct {
+    u8 scene_event_flags[8];
+} g_SaveData;
+static _Thread_local u8 g_SceneFlags[8];
+static _Thread_local u8 g_ScriptVars[4];
+static _Thread_local u32 g_GameFlags;
+static _Thread_local u32 g_GameAreaId;
+static _Thread_local u32 g_GameRequest;
+
+static _Thread_local unsigned s_set_flag;
+static _Thread_local unsigned s_event_flag;
+static _Thread_local unsigned s_message_id;
+static _Thread_local u8 s_leader_facing;
+static _Thread_local unsigned s_has_flame_chrysm;
+
+static void SND_SEPlay(s32 se_id) {
+    (void)se_id;
+}
+
+static void UI_MessageStartArea(s32 msg) {
+    s_message_id = (unsigned)(msg & 0xff);
+}
+
+static s32 Item_Count(s32 category, s32 id, s32 unused) {
+    (void)category;
+    (void)id;
+    (void)unused;
+    return (s32)s_has_flame_chrysm;
+}
+
+@test_flag@
+
+static void SYS_SetFlag(u8* flags, u32 bit) {
+    flags[bit >> 3] |= (u8)(1u << (bit & 7u));
+    if (flags == g_SceneFlags) s_set_flag = bit;
+    if (flags == g_SaveData.scene_event_flags) s_event_flag = bit;
+}
+
+@set_active@
+
+@probe_cell@
+
+#undef MATCH
+#define MATCH
+@scene_show_message@
+
+@tower_floor@
+
+#undef MATCH
+#define MATCH static
+@tower_step@
+
+@tower_rocket_begin@
+
+static u8 g_ScenePositions[8] = {0x30, 0x83, 0x06, 0x05, 0x02, 0x00, 0x00, 0x00};
+static Callback g_ScenePositionDispatch[1] = {Scene_BeginRocketLaunch};
+
+@tower_dispatch_pos@
+
+@contest_step@
+
+@dump_pull_lever@
+
+@dump_open_gate@
+
+static s8 dump_pull_shim(void) {
+    return (s8)Scene_PullDumpLever();
+}
+static s8 dump_open_shim(void) {
+    return (s8)Scene_OpenDumpGate();
+}
+
+static u8 g_SceneDumpCellTriggers[12] = {0x34, 0x84, 0x10, 0x07, 0x02, 0x34, 0x84, 0x13, 0x07, 0x02, 0x00, 0x00};
+static s8 (*g_SceneDumpCellHandlers[2])(void) = {dump_pull_shim, dump_open_shim};
+
+@contest_cell@
+
+@rhapala_step@
+
+@rhapala_flame_chrysm@
+
+@rhapala_generator@
+
+@rhapala_beacon@
+
+static s8 rhapala_flame_shim(void) {
+    return (s8)Scene_CheckFlameChrysm();
+}
+static s8 rhapala_idle_shim(void) {
+    return 0;
+}
+static s8 rhapala_gen_shim(void) {
+    return (s8)Scene_TriggerGenerator();
+}
+static s8 rhapala_beacon_shim(void) {
+    return (s8)Scene_TriggerBeacon();
+}
+
+static u8 g_SceneRhapalaCells[20] = {0x4D, 0x5D, 0x34, 0x01, 0x02, 0x4D, 0x5E, 0x34, 0x01, 0x02,
+                                     0x4D, 0x5D, 0x2E, 0x01, 0x02, 0x4D, 0x74, 0x06, 0x01, 0x02};
+static s8 (*g_SceneRhapalaHooks[4])(void) = {rhapala_flame_shim, rhapala_idle_shim, rhapala_gen_shim,
+                                             rhapala_beacon_shim};
+
+@rhapala_cell@
+
+struct NativeMidgameResult {
+    unsigned scene;
+    unsigned sub_step;
+    unsigned set_flag;
+    unsigned event_flag;
+    unsigned message_id;
+    unsigned blocked;
+    unsigned script_active;
+};
+
+static void reset_tcr(unsigned area, unsigned facing, uint64_t flags, uint64_t ev_flags, unsigned flame) {
+    g_GameArea.area_id = area;
+    g_GameAreaId = area;
+    g_Game.members[0].facing = (u8)(facing & 0xffu);
+    s_leader_facing = (u8)(facing & 0xffu);
+    for (unsigned i = 0; i < 8; ++i) {
+        g_SceneFlags[i] = (u8)((flags >> (i * 8u)) & 0xffu);
+        g_SaveData.scene_event_flags[i] = (u8)((ev_flags >> (i * 8u)) & 0xffu);
+    }
+    SCRIPT_VARS_CLEAR_ALL();
+    g_GameFlags = 0;
+    g_GameRequest = 0;
+    g_ScenarioState.flags_01 = 0;
+    g_ScenarioState.step = 0;
+    g_ScenarioState.sub_step = 0;
+    g_ScenarioState.timer = 0;
+    s_set_flag = 0;
+    s_event_flag = 0;
+    s_message_id = 0xffffu;
+    s_has_flame_chrysm = flame;
+}
+
+static struct NativeMidgameResult pack_tcr(s8 hit) {
+    struct NativeMidgameResult out = {
+        g_ScenarioState.step,
+        g_ScenarioState.sub_step,
+        s_set_flag,
+        s_event_flag,
+        s_message_id,
+        hit > 0 ? 1u : 0u,
+        (g_GameFlags & GAME_FLAG_SCRIPT_ACTIVE) != 0 ? 1u : 0u,
+    };
+    return out;
+}
+
+struct NativeMidgameResult bof3_tower_step(unsigned area, unsigned facing, s32 x, s32 y, uint64_t flags) {
+    reset_tcr(area, facing, flags, 0u, 0u);
+    return pack_tcr(Scene_CheckTowerStep(x, y));
+}
+
+struct NativeMidgameResult bof3_tower_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing) {
+    reset_tcr(area, facing, 0u, 0u, 0u);
+    return pack_tcr(Scene_DispatchByPosition((s32)cell_x, (s32)cell_y));
+}
+
+struct NativeMidgameResult bof3_contest_step(unsigned area, s32 x, s32 y, uint64_t flags) {
+    reset_tcr(area, 0u, flags, 0u, 0u);
+    return pack_tcr(Scene_CheckContestStep(x, y));
+}
+
+struct NativeMidgameResult bof3_contest_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+                                             uint64_t flags) {
+    reset_tcr(area, facing, flags, 0u, 0u);
+    return pack_tcr(Scene_CheckContestCell((s32)cell_x, (s32)cell_y));
+}
+
+struct NativeMidgameResult bof3_rhapala_step(unsigned area, s32 x, s32 y, uint64_t flags) {
+    reset_tcr(area, 0u, flags, 0u, 0u);
+    return pack_tcr(Scene_CheckRhapalaStep(x, y));
+}
+
+struct NativeMidgameResult bof3_rhapala_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
+                                             uint64_t flags, uint64_t event_flags, unsigned has_flame_chrysm) {
+    reset_tcr(area, facing, flags, event_flags, has_flame_chrysm);
+    return pack_tcr(Scene_CheckRhapalaCell((s32)cell_x, (s32)cell_y));
+}

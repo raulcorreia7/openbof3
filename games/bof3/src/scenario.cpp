@@ -2,6 +2,7 @@
 
 #include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
+#include <bof3/compat/tower_contest_rhapala.hpp>
 #include <bof3/compat/woods.hpp>
 
 #include "draw.hpp"
@@ -222,6 +223,72 @@ bool ScenarioRuntime::enter_wyndia(const GameContent& content, i64 zenny, FieldS
     return active();
 }
 
+bool ScenarioRuntime::enter_tower(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                  Opt<Vec2> pos) {
+    if (pos) {
+        const auto trigger = compat::tower_step(area_num, 1u, pos->x, pos->y, scene_flag_mask(story, 4));
+        if (trigger.set_flag) set_local_flag(story, 4, trigger.set_flag);
+        if (trigger.message_id != 0xffffu && area_num < content.areas.size()) {
+            start(content.areas[area_num], trigger.message_id, zenny);
+            return active();
+        }
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 4, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    return false;
+}
+
+bool ScenarioRuntime::enter_contest(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                    Opt<Vec2> pos) {
+    if (pos) {
+        const auto trigger = compat::contest_step(area_num, pos->x, pos->y, scene_flag_mask(story, 5));
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 5, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA05 Scene_ModeEnterArea: Wyndia World Map (45) advances chapter once flag 0x32 is set.
+    if (area_num == 45 && story.test(0x0232, 5, 0) && !story.test(0x023e, 5, 0)) {
+        set_local_flag(story, 5, 0x3e);
+        chapter_advance_pending_ = true;
+        return true;
+    }
+    if (area_num == 49 && story.test(0x0209, 5, 0) && !story.test(0x020a, 5, 0)) {
+        run(content, zenny, story, 49, 5, 6, 0);
+        return true;
+    }
+    return false;
+}
+
+bool ScenarioRuntime::enter_rhapala(const GameContent& content, i64 zenny, FieldStory& story, u32 area_num,
+                                    Opt<Vec2> pos) {
+    if (pos) {
+        const auto trigger = compat::rhapala_step(area_num, pos->x, pos->y, scene_flag_mask(story, 6));
+        if (trigger.set_flag) set_local_flag(story, 6, trigger.set_flag);
+        if (trigger.scene) {
+            run(content, zenny, story, area_num, 6, trigger.scene, trigger.sub_step);
+            return true;
+        }
+        return active();
+    }
+    // SCENA06 Scene_ModeEnterArea: Lighthouse Outside (76) advances chapter once beacon flag 0x2c is set.
+    if (area_num == 76 && story.test(0x022c, 6, 0) && !story.test(0x023f, 6, 0)) {
+        set_local_flag(story, 6, 0x3f);
+        chapter_advance_pending_ = true;
+        return true;
+    }
+    if (area_num == 46 && story.test(0x020b, 6, 0) && !story.test(0x023c, 6, 0)) {
+        set_local_flag(story, 6, 0x3c);
+        run(content, zenny, story, 46, 6, 17, 0);
+        return true;
+    }
+    return false;
+}
+
 bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, FieldStory& story, StrView area,
                                     Opt<Vec2> pos, u32 room, u32 party_size) {
     if (active() || story.scene != 0 || !story.scenario || !story.chapter || story.scenario != story.chapter)
@@ -232,6 +299,9 @@ bool ScenarioRuntime::enter_chapter(const GameContent& content, i64 zenny, Field
     if (!area_num) return false;
     if (*story.scenario == 2) return enter_manor(content, zenny, story, *area_num, pos, room, party_size);
     if (*story.scenario == 3) return enter_wyndia(content, zenny, story, *area_num, pos, room);
+    if (*story.scenario == 4) return enter_tower(content, zenny, story, *area_num, pos);
+    if (*story.scenario == 5) return enter_contest(content, zenny, story, *area_num, pos);
+    if (*story.scenario == 6) return enter_rhapala(content, zenny, story, *area_num, pos);
     return false;
 }
 
@@ -415,6 +485,68 @@ ScenarioRuntime::CustomStep ScenarioRuntime::handle_custom_step(u32 scene, u32 i
         }
         return CustomStep::None;
     }
+    if (story_->scenario == 4) {
+        // SCENA04 Scene_RunTowerVisit (scene 1) steps 0/27 are idle waits; Scene_RunRocketLaunch step 22 advances.
+        if (scene == 1 && (index == 0 || index == 27)) {
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        if (scene == 2 && index == 14) {
+            story_->step = 15;
+            return CustomStep::Continue;
+        }
+        if (scene == 2 && index == 22) {
+            set_local_flag(*story_, 4, 0x0c);
+            chapter_advance_pending_ = true;
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        return CustomStep::None;
+    }
+    if (story_->scenario == 5) {
+        // SCENA05 Scene_RunPecoBirth (scene 5): step 6 releases to Dump exploration; step 33 joins Peco.
+        if (scene == 5 && index == 6) {
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        if (scene == 5 && index == 33) {
+            set_local_flag(*story_, 5, 8);
+            party_changes_.push_back(std::to_underlying(StoryPartyOp::JoinPeco));
+            story_->step = 34;
+            return CustomStep::Continue;
+        }
+        return CustomStep::None;
+    }
+    if (story_->scenario == 6) {
+        // SCENA06 Scene_RunMaekyssGorge (scene 12): step 12 falls through to 13; step 17 warps back to Gorge.
+        if (scene == 12 && index == 12) {
+            story_->step = 13;
+            return CustomStep::Continue;
+        }
+        if (scene == 12 && index == 17 && 67u < content_->areas.size()) {
+            set_local_flag(*story_, 6, 1);
+            warp_ = ScenarioWarp{67u, {29.f, 28.f}, 0x82u};
+            area_ = 67u;
+            story_->step = 18;
+            return CustomStep::Pause;
+        }
+        // SCENA06 Scene_RunLighthouseBoss (scene 14): step 23 picks party bark and proceeds to step 30 (Gazer).
+        if (scene == 14 && index == 23) {
+            story_->step = 30;
+            return CustomStep::Continue;
+        }
+        // SCENA06 Scene_RunBeaconLight (scene 15): step 5 lights beacon (flag 0x2c) for chapter advance.
+        if (scene == 15 && index == 5) {
+            set_local_flag(*story_, 6, 0x2c);
+            story_->scene = 0;
+            story_->step = 0;
+            return CustomStep::Stop;
+        }
+        return CustomStep::None;
+    }
     if (story_->scenario != 1) return CustomStep::None;
 
     // Scene_BunyanPlateRun (0x801f9874) step 0 branches on party leader == CHAR_ID_REI (4).
@@ -541,6 +673,21 @@ void ScenarioRuntime::on_step_commit(u32 scene, u32 index) {
             party_changes_.push_back(std::to_underlying(StoryPartyOp::HealParty));
         // Scene_RunGenmelArrival step 11 calls Scene_RunScenario(1) = Party_JoinNinaYoung.
         if (scene == 5 && index == 11) party_changes_.push_back(std::to_underlying(StoryPartyOp::JoinNina));
+        return;
+    }
+    if (story_->scenario == 4) {
+        if (scene == 1 && index == 1) party_changes_.push_back(std::to_underlying(StoryPartyOp::PartyRyuNinaMomo));
+        if (scene == 1 && index == 14) party_changes_.push_back(std::to_underlying(StoryPartyOp::HealParty));
+        return;
+    }
+    if (story_->scenario == 5) {
+        if (scene == 8 && index == 1) party_changes_.push_back(std::to_underlying(StoryPartyOp::HealParty));
+        if (scene == 18 && index == 0) party_changes_.push_back(std::to_underlying(StoryPartyOp::JoinGarr));
+        return;
+    }
+    if (story_->scenario == 6) {
+        if ((scene == 3 || scene == 5 || scene == 7 || scene == 8 || scene == 9) && index == 0)
+            party_changes_.push_back(std::to_underlying(StoryPartyOp::HealParty));
         return;
     }
 }
@@ -676,6 +823,8 @@ bool ScenarioRuntime::defeat_continues() const noexcept {
     // SCENA02 Scene_RunCabinAttack (Balio/Sunder capture) and SCENA03 Scene_RunCastlePrison (Balio/Sunder rescue).
     if (*story_->scenario == 2 && story_->scene == 19) return true;
     if (*story_->scenario == 3 && story_->scene == 3) return true;
+    if (*story_->scenario == 5 && story_->scene == 18) return true;
+    if (*story_->scenario == 6 && story_->scene == 8) return true;
     return false;
 }
 

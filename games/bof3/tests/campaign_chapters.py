@@ -11,6 +11,9 @@ from client_playthrough import check_capture, client
 CHAPTER_SPECS = [
     (2, 0, "scena02-manor", True),
     (3, 0, "scena03-wyndia", True),
+    (4, 0, "scena04-tower", True),
+    (5, 0, "scena05-contest", True),
+    (6, 0, "scena06-rhapala", True),
 ]
 
 

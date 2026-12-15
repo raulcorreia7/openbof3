@@ -4,6 +4,7 @@
 #include <bof3/compat/height.hpp>
 #include <bof3/compat/manor_wyndia.hpp>
 #include <bof3/compat/mine.hpp>
+#include <bof3/compat/tower_contest_rhapala.hpp>
 #include <bof3/compat/woods.hpp>
 #include <bof3/scenario_dialogue_menus.hpp>
 #include <foundation/base/bytes.hpp>
@@ -385,6 +386,10 @@ bool manor_trigger_active(const compat::ManorTrigger& trigger) {
     return trigger.blocks_step || trigger.scene != 0 || trigger.warp_area != 0 || trigger.set_flag != 0;
 }
 
+bool midgame_trigger_active(const compat::MidgameTrigger& trigger) {
+    return trigger.blocks_step || trigger.scene != 0 || trigger.set_flag != 0 || trigger.event_flag != 0;
+}
+
 // Retail steps on a half-cell lattice, so exact half-integer guards (such as
 // X == 105.5 in AREA010) must be sampled wherever a continuous step crosses them.
 template <typename Eval>
@@ -416,8 +421,10 @@ auto probe_half_lattice_segment(Vec2 from, Vec2 to, Eval&& eval) -> Opt<std::pai
         const auto trigger = eval(sample.point);
         if constexpr (std::is_same_v<decltype(trigger), const compat::WoodsTrigger>) {
             if (woods_trigger_active(trigger)) return std::pair{trigger, sample.point};
-        } else {
+        } else if constexpr (std::is_same_v<decltype(trigger), const compat::ManorTrigger>) {
             if (manor_trigger_active(trigger)) return std::pair{trigger, sample.point};
+        } else {
+            if (midgame_trigger_active(trigger)) return std::pair{trigger, sample.point};
         }
     }
     return {};
@@ -438,6 +445,15 @@ Opt<std::pair<compat::ManorTrigger, Vec2>> probe_wyndia_segment(u32 area, u32 ro
         auto hit = compat::wyndia_step(area, room, pt.x, pt.y, flags);
         if (!manor_trigger_active(hit)) hit = compat::wyndia_arrive(area, pt.x, pt.y, flags);
         return hit;
+    });
+}
+
+Opt<std::pair<compat::MidgameTrigger, Vec2>> probe_midgame_segment(u32 chapter, u32 area, Vec2 from, Vec2 to,
+                                                                   u64 flags) {
+    return probe_half_lattice_segment(from, to, [&](Vec2 pt) {
+        if (chapter == 4u) return compat::tower_step(area, 1u, pt.x, pt.y, flags);
+        if (chapter == 5u) return compat::contest_step(area, pt.x, pt.y, flags);
+        return compat::rhapala_step(area, pt.x, pt.y, flags);
     });
 }
 
@@ -488,9 +504,12 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
     const bool woods = area_num && story.scenario == 1 && story.chapter == 1 && story.scene == 0;
     const bool manor = area_num && story.scenario == 2 && story.chapter == 2 && story.scene == 0;
     const bool wyndia = area_num && story.scenario == 3 && story.chapter == 3 && story.scene == 0;
+    const bool midgame = area_num && story.scenario && story.chapter == story.scenario && story.scene == 0 &&
+                         (*story.scenario >= 4u && *story.scenario <= 6u);
     const u64 woods_flags = woods ? scene_flag_mask(story, 1) : 0;
     const u64 manor_flags = manor ? scene_flag_mask(story, 2) : 0;
     const u64 wyndia_flags = wyndia ? scene_flag_mask(story, 3) : 0;
+    const u64 midgame_flags = midgame ? scene_flag_mask(story, *story.scenario) : 0;
     const u32 party_size = static_cast<u32>(roster.active.size());
     f32 distance = 0;
     for (u32 i = 0; i < steps; ++i) {
@@ -542,6 +561,12 @@ f32 move_player(Exploration& field, SimWorld& world, const PartyRoster& roster, 
         }
         if (wyndia) {
             if (const auto hit = probe_wyndia_segment(*area_num, room, from, next, wyndia_flags)) {
+                field.trigger_pos = hit->second;
+                if (hit->first.blocks_step) break;
+            }
+        }
+        if (midgame) {
+            if (const auto hit = probe_midgame_segment(*story.scenario, *area_num, from, next, midgame_flags)) {
                 field.trigger_pos = hit->second;
                 if (hit->first.blocks_step) break;
             }
@@ -708,16 +733,32 @@ u64 reward_id(const FieldObject& object) {
 
 FieldEvent interact(Exploration& field, SimWorld& world, Vec3 player, Inventory& inventory, const ItemCatalog* items,
                     const SceneDispatch* dispatch) {
-    // SCENA03 Scene_CheckWyndiaCell: Mt. Boumore burst cell at AREA099 (35, 79) facing up.
-    if (field.story.scenario == 3 && field.story.chapter == 3 && field.story.scene == 0 &&
-        field.map.area_id == "area099" && !field.story.test(0x021d, 3, 0)) {
+    // SCENA03..06 cell interact triggers (Boumore burst, Tower rocket, Dump levers, Lighthouse generator/beacon).
+    if (field.story.scenario && field.story.chapter == field.story.scenario && field.story.scene == 0) {
         const u32 cx = static_cast<u32>(std::max(0.f, std::floor(player.x)));
         const u32 cy = static_cast<u32>(std::max(0.f, std::floor(player.z)));
-        const u32 facing = field.facing.z < -0.5f ? 1u : 0u;
-        const auto cell = compat::wyndia_cell(99u, cx, cy, facing);
-        if (cell.scene) {
-            field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
-            return FieldEvent::Scenario;
+        const auto area_id = parse_area_index(field.map.area_id);
+        if (area_id && *field.story.scenario == 3 && *area_id == 99u && !field.story.test(0x021d, 3, 0)) {
+            const u32 facing = field.facing.z < -0.5f ? 1u : 0u;
+            const auto cell = compat::wyndia_cell(99u, cx, cy, facing);
+            if (cell.scene) {
+                field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
+                return FieldEvent::Scenario;
+            }
+        } else if (area_id && *field.story.scenario == 4 && *area_id == 48u) {
+            const u32 facing = field.facing.z > 0.5f ? 5u : 0u;
+            const auto cell = compat::tower_cell(48u, cx, cy, facing);
+            if (cell.scene) {
+                field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
+                return FieldEvent::Scenario;
+            }
+        } else if (area_id && *field.story.scenario == 6 && *area_id == 77u) {
+            const u32 facing = field.facing.z < -0.5f ? 1u : 0u;
+            const auto cell = compat::rhapala_cell(77u, cx, cy, facing, scene_flag_mask(field.story, 6), 0u, false);
+            if (cell.scene) {
+                field.trigger_scene = ScenarioTarget{cell.scene, cell.sub_step};
+                return FieldEvent::Scenario;
+            }
         }
     }
     const entt::entity e = nearby(world, field, player);

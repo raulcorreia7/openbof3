@@ -505,6 +505,50 @@ TEST_CASE("SCENA02 and SCENA03 campaign progression, party ops, genes, battles, 
     CHECK(t.advanced);
     CHECK(story.chapter == 4u);
     CHECK(story.scenario == 4u);
+
+    // SCENA04: Momo's Tower step (AREA040) -> Momo joins; Rocket Launch (Scene 2) -> SCENA05!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area040", Vec2{88.f, 20.f}, 0, 2));
+    t = drain(sc, story);
+    CHECK(story.test(0x0202, 4, 0));
+    CHECK(std::ranges::contains(t.party_ops, std::to_underlying(bof3::StoryPartyOp::PartyRyuNinaMomo)));
+    sc.run(content, 100, story, 48, 4, 2, 0);
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.warps, 65u));
+    CHECK(std::ranges::contains(t.warps, 54u));
+    CHECK(story.test(bof3::FieldStory::local_flag(4, 0x0c), 4, 0));
+    CHECK(t.advanced);
+    CHECK(story.chapter == 5u);
+    CHECK(story.scenario == 5u);
+
+    // SCENA05: Dump battle, Peco birth (JoinPeco), Garr match (JoinGarr), Wyndia World Map -> SCENA06!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area052", Vec2{147.f, 6.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    sc.run(content, 100, story, 52, 5, 5, 33);
+    t = drain(sc, story);
+    CHECK(std::ranges::contains(t.party_ops, std::to_underlying(bof3::StoryPartyOp::JoinPeco)));
+    CHECK(story.test(0x0209, 5, 0));
+    story.conditions.push_back(bof3::FieldStory::local_flag(5, 0x32));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area045"));
+    CHECK(sc.commit_pending_chapter_advance(content, story));
+    CHECK(story.chapter == 6u);
+    CHECK(story.scenario == 6u);
+
+    // SCENA06: Maekyss Gorge (Bully/Stallion), Lighthouse Boss (Gazer), Beacon Light (flag 0x2c), Exit -> SCENA07!
+    REQUIRE(sc.enter_chapter(content, 100, story, "area067", Vec2{29.f, 31.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    story.conditions.push_back(bof3::FieldStory::local_flag(6, 39));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area077", Vec2{28.f, 5.f}, 0, 3));
+    t = drain(sc, story);
+    CHECK_FALSE(t.battles.empty());
+    sc.run(content, 100, story, 77, 6, 15, 5);
+    t = drain(sc, story);
+    CHECK(story.test(0x022c, 6, 0));
+    REQUIRE(sc.enter_chapter(content, 100, story, "area076"));
+    CHECK(sc.commit_pending_chapter_advance(content, story));
+    CHECK(story.chapter == 7u);
+    CHECK(story.scenario == 7u);
 }
 
 } // namespace

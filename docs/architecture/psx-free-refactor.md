@@ -22,6 +22,7 @@ This ledger tracks remaining PlayStation-derived fixed-point calculations, coord
 
 - **SCENA00–SCENA01**: Ported with verbatim C compat oracles (`mine`, `woods`) and real-disc E2E tests (`dauna.py`, `cedar_woods.py`, `bunyan_raid.py`, `mt_glaus_to_scena02.py`).
 - **SCENA02–SCENA03**: Verbatim C compat oracle (`manor_wyndia`: `Scene_CheckManorStep`, `Scene_CheckWyndiaStep`, `Scene_CheckWyndiaArrive`, `Scene_CheckWyndiaCell`), generalized `StoryPartyOp`, deferred `Scene_RequestChapterAdvance` on next `Game_EnterArea`, and defeat-continuing scripted battles (`Balio & Sunder`). Remaining PSX-isms introduced here: 16.16 fixed-point step/arrive probes (`manor_step`, `wyndia_step`, `wyndia_arrive`) and packed 5-byte cell trigger table (`g_SceneWyndiaCellTriggers`) — both isolated cleanly behind `bof3::compat` for future native `FieldTrigger` migration.
+- **SCENA04–SCENA06**: Verbatim C compat oracle (`tower_contest_rhapala`: `Scene_CheckTowerStep`, `Scene_DispatchByPosition`, `Scene_CheckContestStep/Cell`, `Scene_CheckRhapalaStep/Cell`), Momo/Peco/Garr party recruitment, rocket launch, Dump/Gorge/Lighthouse battles, and chapter advances through SCENA07. Remaining PSX-isms isolated cleanly inside `bof3::compat/tower_contest_rhapala.hpp`.
 
 ## Post-campaign native & retail-disc alignment tracks
 
