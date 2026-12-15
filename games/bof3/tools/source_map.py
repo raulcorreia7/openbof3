@@ -378,6 +378,13 @@ def syntax(files):
             continue
         starts.append(line)
         paths.append(path)
+        # The C parser treats a postfix ALIGNED annotation as a function
+        # declarator. Blank only that attribute and retain all source offsets.
+        text = re.sub(
+            r"(?<=\])[ \t]*ALIGNED\([0-9]+\)(?=[ \t]*=)",
+            lambda match: " " * len(match[0]),
+            text,
+        )
         parts.append(text + "\n\n")
         line += text.count("\n") + 2
         if line >= 5500:
@@ -636,7 +643,11 @@ def link(db, definitions, calls, names, symbols, imports):
                 for slot, offset, field in entries(value[1:-1]):
                     if field.startswith("["):
                         break
-                    ref = re.fullmatch(r"(?:\(\w+\*?\)\s*)?&?(\w+)", field)
+                    # Scene actor and trigger arrays cast through a void
+                    # callback before converting to the table's signed type.
+                    ref = re.fullmatch(
+                        r"(?:\(\w+\*?\)\s*|\(\w+\s*\(\*\)\(void\)\)\s*)*&?(\w+)", field
+                    )
                     if ref and ref[1] in names:
                         add(ref[1], "slot", line + offset, slot)
                     elif re.fullmatch(

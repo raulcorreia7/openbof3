@@ -17,6 +17,7 @@ void Prototype(void);
 /* func_80100004 */
 MATCH void OnEnter(void) { /* Ghost(); */ const char* text = "OnEnter();"; }
 #include "overlays/scenario/shared/Run.inc.c"
+Callback Aligned[2] ALIGNED(4) = { Run, (Callback)(void (*)(void)) OnEnter };
 Callback Actions[] = { NULL, (Callback) OnEnter, OTHER(1,2), Run };
 int Scores[] = { 12, 0x20, -1, 0, {3,4}, 6 };
 MATCH void Tick(void) { SYS_DISPATCH_BYTE(Actions, id); OnEnter(); }
@@ -43,6 +44,9 @@ MATCH void A(void) { Tick(); } MATCH void B(void) { OnEnter(); }
         self.assertEqual(
             links("Tick"),
             [("call", None, "OnEnter", SCENE), ("dispatch", None, "Actions", SCENE)],
+        )
+        self.assertEqual(
+            links("Aligned"), [("slot", 0, "Run", SCENE), ("slot", 1, "OnEnter", SCENE)]
         )
         self.assertEqual(links("Run"), [("call", None, "OnEnter", SCENE)])
         self.assertEqual(links("A"), [("call", None, "Tick", SCENE)])
@@ -100,6 +104,37 @@ MATCH void A(void) { Tick(); } MATCH void B(void) { OnEnter(); }
             self.assertEqual(addresses[0x23], 0x801F58F4)
             self.assertEqual(
                 [addresses[k] for k in (0x25, 0x26, 0x2A)], [0x801F2C04] * 3
+            )
+
+    @unittest.skipUnless(
+        OUTPUT.is_file(), "Generate the pinned map to check disc-specific rows"
+    )
+    def test_scene_handlers(self):
+        with closing(sqlite3.connect(OUTPUT.as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute(
+                "SELECT image,slot,target FROM links WHERE kind='slot' AND "
+                "caller IN ('g_SceneStateHandlers','s_SceneStateHandlers')"
+            ).fetchall()
+            self.assertEqual(len({r[0] for r in rows}), 20)
+            # Twenty state arrays declare 235 slots. SCENA10 has two null entries.
+            self.assertEqual(len(rows), 233)
+            woods = "emi/scenario/scena01/00"
+            self.assertIn((woods, 20, "Scene_ShowHouseWarning"), rows)
+            self.assertEqual(
+                db.execute(
+                    "SELECT target FROM links WHERE image=? AND caller='g_SceneWoodsActorHandlers' "
+                    "AND kind='slot' AND slot=2",
+                    (woods,),
+                ).fetchall(),
+                [("Scene_BeginCabinRest",)],
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT c.slot FROM constants c JOIN definitions d ON d.id=c.owner "
+                    "WHERE d.image='emi/scenario/scena10/00' AND d.name='g_SceneStateHandlers' "
+                    "AND c.value=0 ORDER BY c.slot"
+                ).fetchall(),
+                [(8,), (9,)],
             )
 
     @unittest.skipUnless(
