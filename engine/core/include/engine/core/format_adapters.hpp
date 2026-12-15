@@ -1,7 +1,8 @@
 #pragma once
 
 // Standard modder-first & 100% permissive FormatAdapters:
-//   - Textures: PNG (Wuffs memory-safe decoder), KTX2 (GPU-ready container + level index + RGBA8 decode)
+//   - Textures: PNG/JPEG/BMP/GIF/TGA/WebP/QOI (Wuffs memory-safe decoder) + guarded stb_image exotic fallback,
+//               KTX2 (GPU-ready container + level index + RGBA8 decode)
 //   - Models:   glTF 2.0 (.glb / .gltf via cgltf)
 //   - Video:    IMovieSource (WebM AV1+Opus via system dav1d + libopus; alongside adapter streams)
 //   - Data:     TOML, JSON, CSV
@@ -16,6 +17,14 @@
 namespace engine::core {
 
 inline constexpr StrId kFormatPng = "png"_id;
+inline constexpr StrId kFormatJpeg = "jpeg"_id;
+inline constexpr StrId kFormatJpg = "jpg"_id;
+inline constexpr StrId kFormatBmp = "bmp"_id;
+inline constexpr StrId kFormatGif = "gif"_id;
+inline constexpr StrId kFormatTga = "tga"_id;
+inline constexpr StrId kFormatWebp = "webp"_id;
+inline constexpr StrId kFormatQoi = "qoi"_id;
+inline constexpr StrId kFormatImage = "image"_id;
 inline constexpr StrId kFormatKtx2 = "ktx2"_id;
 inline constexpr StrId kFormatGltf = "gltf"_id;
 inline constexpr StrId kFormatWebm = "webm"_id;
@@ -117,11 +126,12 @@ using engine::media::MovieCodec;
 using engine::media::open_movie;
 using engine::media::open_webm_av1_movie;
 
-// Registers all standard modder-first FormatAdapters (PNG, KTX2, glTF, WebM/AV1+Opus, TOML, JSON, CSV).
+// Registers all standard modder-first FormatAdapters (PNG/JPEG/BMP/GIF/TGA/WebP/QOI/image, KTX2, glTF, WebM/AV1+Opus,
+// TOML, JSON, CSV).
 void register_standard_format_adapters(FormatAdapterRegistry& registry);
 void register_standard_format_adapters(AssetStore& store);
 
-// Off-thread Wuffs PNG texture decoder with a bounded O(1) LRU cache
+// Off-thread Wuffs image texture decoder with a bounded O(1) LRU cache
 // and in-flight request deduplication.
 struct AsyncTextureCacheStats {
     usize cached_textures = 0;

@@ -78,6 +78,7 @@ target_link_libraries(engine_core
 		PkgConfig::OPENBOF3_OPUS
 		cgltf::cgltf
 		wuffs::wuffs
+		stb::stb
 		spdlog::spdlog
 		${CMAKE_DL_LIBS}
 )

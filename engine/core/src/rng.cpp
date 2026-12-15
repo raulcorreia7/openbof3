@@ -1,4 +1,5 @@
 #include <engine/core/rng.hpp>
+#include <foundation/base/bytes.hpp>
 
 #include <bit>
 #include <utility>
@@ -7,38 +8,10 @@ namespace engine::core {
 
 namespace {
 
-struct U128 {
-    u64 hi = 0;
-    u64 lo = 0;
-};
+constexpr u64 kNonZeroFallbackLane = 0x9E3779B97F4A7C15ULL;
 
-[[nodiscard]] constexpr U128 mul_u64_full(u64 a, u64 b) noexcept {
-    const u64 a_lo = a & 0xFFFF'FFFFULL;
-    const u64 a_hi = a >> 32u;
-    const u64 b_lo = b & 0xFFFF'FFFFULL;
-    const u64 b_hi = b >> 32u;
-
-    const u64 p0 = a_lo * b_lo;
-    const u64 p1 = a_lo * b_hi;
-    const u64 p2 = a_hi * b_lo;
-    const u64 p3 = a_hi * b_hi;
-
-    const u64 mid = (p0 >> 32u) + (p1 & 0xFFFF'FFFFULL) + (p2 & 0xFFFF'FFFFULL);
-    const u64 hi = p3 + (p1 >> 32u) + (p2 >> 32u) + (mid >> 32u);
-    const u64 lo = (p0 & 0xFFFF'FFFFULL) | (mid << 32u);
-    return U128{hi, lo};
-}
-
-[[nodiscard]] constexpr U128 add_u128(U128 a, U128 b) noexcept {
-    const u64 lo = a.lo + b.lo;
-    const u64 carry = lo < a.lo ? 1ULL : 0ULL;
-    return U128{a.hi + b.hi + carry, lo};
-}
-
-[[nodiscard]] constexpr U128 mul_u128_u64(U128 a, u64 b) noexcept {
-    const U128 low_prod = mul_u64_full(a.lo, b);
-    const u64 hi = low_prod.hi + (a.hi * b);
-    return U128{hi, low_prod.lo};
+[[nodiscard]] constexpr bool is_all_zero(const Xoshiro256PlusPlus::State& s) noexcept {
+    return (s[0] | s[1] | s[2] | s[3]) == 0;
 }
 
 constexpr void chacha_quarter_round(u32& a, u32& b, u32& c, u32& d) noexcept {
@@ -61,14 +34,14 @@ Xoshiro256PlusPlus::Xoshiro256PlusPlus(u64 seed) noexcept {
     for (u64& lane : s_) {
         lane = sm.next_u64();
     }
-    if ((s_[0] | s_[1] | s_[2] | s_[3]) == 0) {
-        s_[0] = 0x9E3779B97F4A7C15ULL;
+    if (is_all_zero(s_)) {
+        s_[0] = kNonZeroFallbackLane;
     }
 }
 
 Xoshiro256PlusPlus::Xoshiro256PlusPlus(State state) noexcept : s_(state) {
-    if ((s_[0] | s_[1] | s_[2] | s_[3]) == 0) {
-        s_[0] = 0x9E3779B97F4A7C15ULL;
+    if (is_all_zero(s_)) {
+        s_[0] = kNonZeroFallbackLane;
     }
 }
 
@@ -158,62 +131,51 @@ void Xoshiro256PlusPlus::long_jump() noexcept {
     s_ = acc;
 }
 
-// --- Pcg64Dxsm ---
-
-Pcg64Dxsm::Pcg64Dxsm(u64 seed, u64 stream) noexcept {
-    SplitMix64 sm{seed};
-    const u64 init_hi = sm.next_u64();
-    const u64 init_lo = sm.next_u64();
-
-    SplitMix64 sm_inc{stream};
-    state_.inc_hi = sm_inc.next_u64();
-    state_.inc_lo = (sm_inc.next_u64() << 1u) | 1ULL;
-    state_.state_hi = 0;
-    state_.state_lo = 0;
-
-    step();
-    const U128 added = add_u128(U128{state_.state_hi, state_.state_lo}, U128{init_hi, init_lo});
-    state_.state_hi = added.hi;
-    state_.state_lo = added.lo;
-    step();
+Xoshiro256PlusPlus Xoshiro256PlusPlus::split_stream(u64 domain_id) const noexcept {
+    const u64 domain_mix = SplitMix64{domain_id ^ 0xA0761D6478BD642FULL}.next_u64();
+    SplitMix64 sm{s_[0] ^ domain_mix};
+    State child{};
+    child[0] = sm.next_u64() ^ SplitMix64 { s_[1] ^ (domain_id + 0x9E3779B97F4A7C15ULL) }.next_u64();
+    child[1] = sm.next_u64() ^ SplitMix64 { s_[2] ^ (domain_id + 0xBF58476D1CE4E5B9ULL) }.next_u64();
+    child[2] = sm.next_u64() ^ SplitMix64 { s_[3] ^ (domain_id + 0x94D049BB133111EBULL) }.next_u64();
+    child[3] = sm.next_u64() ^ SplitMix64 { (s_[0] ^ s_[2]) + domain_mix }.next_u64();
+    return Xoshiro256PlusPlus{child};
 }
 
-Pcg64Dxsm::Pcg64Dxsm(State state) noexcept : state_(state) {
-    state_.inc_lo |= 1ULL;
+Xoshiro256PlusPlus Xoshiro256PlusPlus::split_stream(StrId domain_id) const noexcept {
+    return split_stream(domain_id.hash);
 }
 
-void Pcg64Dxsm::step() noexcept {
-    static constexpr u64 kCheapMul = 0xDA942042E4DD58B5ULL;
-    const U128 cur{state_.state_hi, state_.state_lo};
-    const U128 inc{state_.inc_hi, state_.inc_lo};
-    const U128 next = add_u128(mul_u128_u64(cur, kCheapMul), inc);
-    state_.state_hi = next.hi;
-    state_.state_lo = next.lo;
+void Xoshiro256PlusPlus::set_state(State state) noexcept {
+    s_ = state;
+    if (is_all_zero(s_)) {
+        s_[0] = kNonZeroFallbackLane;
+    }
 }
 
-u64 Pcg64Dxsm::next_u64() noexcept {
-    static constexpr u64 kCheapMul = 0xDA942042E4DD58B5ULL;
-    u64 hi = state_.state_hi;
-    const u64 lo = state_.state_lo | 1ULL;
-    step();
-
-    hi ^= hi >> 32u;
-    hi *= kCheapMul;
-    hi ^= hi >> 48u;
-    hi *= lo;
-    return hi;
+Xoshiro256PlusPlus::SerializedState Xoshiro256PlusPlus::serialize_state() const noexcept {
+    SerializedState out{};
+    for (usize i = 0; i < 4; ++i) {
+        foundation::base::store_le(out.data() + (i * sizeof(u64)), s_[i]);
+    }
+    return out;
 }
 
-u32 Pcg64Dxsm::next_u32() noexcept {
-    return static_cast<u32>(next_u64() >> 32u);
+bool Xoshiro256PlusPlus::deserialize_state(ByteSpan bytes) noexcept {
+    if (bytes.size() != kStateBytes) return false;
+    State next{};
+    for (usize i = 0; i < 4; ++i) {
+        next[i] = foundation::base::load_le<u64>(bytes.data() + (i * sizeof(u64)));
+    }
+    if (is_all_zero(next)) return false;
+    s_ = next;
+    return true;
 }
 
-f64 Pcg64Dxsm::next_f64() noexcept {
-    return static_cast<f64>(next_u64() >> 11u) * (1.0 / 9007199254740992.0);
-}
-
-f32 Pcg64Dxsm::next_f32() noexcept {
-    return static_cast<f32>(next_u64() >> 40u) * (1.0f / 16777216.0f);
+Opt<Xoshiro256PlusPlus> Xoshiro256PlusPlus::from_bytes(ByteSpan bytes) noexcept {
+    Xoshiro256PlusPlus rng{u64{0}};
+    if (!rng.deserialize_state(bytes)) return std::nullopt;
+    return rng;
 }
 
 // --- Philox4x32_10 ---
@@ -411,6 +373,14 @@ Xoshiro256PlusPlus& RngHub::stream(StrId id) {
     if (it != streams_.end()) return it->second;
     auto [inserted, _] = streams_.emplace(id, Xoshiro256PlusPlus{derive_stream_seed(master_seed_, id)});
     return inserted->second;
+}
+
+Xoshiro256PlusPlus RngHub::split_stream(u64 domain_id) const noexcept {
+    return Xoshiro256PlusPlus{master_seed_}.split_stream(domain_id);
+}
+
+Xoshiro256PlusPlus RngHub::split_stream(StrId domain_id) const noexcept {
+    return split_stream(domain_id.hash);
 }
 
 } // namespace engine::core
