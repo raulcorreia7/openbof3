@@ -5,11 +5,14 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <shaderc/shaderc.hpp>
 #include <sstream>
 
 namespace engine::slang {
 
 namespace {
+
+constexpr u32 kSpirvMagic = 0x07230203u;
 
 constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     h = foundation::base::fnv1a64_mix_u64(h, v);
@@ -19,6 +22,54 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     std::ostringstream oss;
     oss << std::hex << std::setfill('0') << std::setw(16) << h;
     return oss.str();
+}
+
+[[nodiscard]] shaderc_shader_kind to_shaderc_kind(ShaderStage stage) noexcept {
+    switch (stage) {
+    case ShaderStage::Vertex:
+        return shaderc_vertex_shader;
+    case ShaderStage::Fragment:
+        return shaderc_fragment_shader;
+    case ShaderStage::Compute:
+        return shaderc_compute_shader;
+    }
+    return shaderc_vertex_shader;
+}
+
+[[nodiscard]] Expected<std::vector<byte>, Str> compile_glsl_to_spirv(const ShaderCompileRequest& req) {
+    shaderc::Compiler compiler;
+    if (!compiler.IsValid()) {
+        return std::unexpected(Str("shaderc::Compiler failed to initialize"));
+    }
+
+    shaderc::CompileOptions options;
+    options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
+    options.SetOptimizationLevel(shaderc_optimization_level_performance);
+
+    const Str input_name = req.source_path.empty() ? Str("inline.glsl") : req.source_path;
+    const Str entry = req.entry_point.empty() ? Str("main") : req.entry_point;
+
+    const shaderc::SpvCompilationResult result =
+        compiler.CompileGlslToSpv(req.source_code.data(), req.source_code.size(), to_shaderc_kind(req.stage),
+                                  input_name.c_str(), entry.c_str(), options);
+
+    if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
+        return std::unexpected(Str("shaderc SPIR-V compile failed: ") + result.GetErrorMessage());
+    }
+
+    const auto* begin = result.cbegin();
+    const auto* end = result.cend();
+    const auto word_count = static_cast<usize>(end - begin);
+    if (word_count < 5u) {
+        return std::unexpected(Str("shaderc produced truncated SPIR-V module"));
+    }
+    if (begin[0] != kSpirvMagic) {
+        return std::unexpected(Str("shaderc output missing SPIR-V magic 0x07230203"));
+    }
+
+    std::vector<byte> blob(word_count * sizeof(u32));
+    std::memcpy(blob.data(), begin, blob.size());
+    return blob;
 }
 
 [[nodiscard]] std::vector<byte> build_deterministic_ir_blob(const ShaderCompileRequest& req, u64 hash) {
@@ -65,13 +116,13 @@ u64 ShaderCache::compute_content_hash(const ShaderCompileRequest& req) noexcept 
     fnv_mix_u64(h, core::hash_str64(req.entry_point));
     fnv_mix_u64(h, core::hash_str64(req.source_code));
     fnv_mix_u64(h, static_cast<u64>(req.target));
+    fnv_mix_u64(h, static_cast<u64>(req.stage));
     return h;
 }
 
 Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRequest& req) {
-    if (req.target != ShaderTarget::NullIR) {
-        return std::unexpected(
-            Str("SpirV/Dxil compilation requires real shader compiler backend (not enabled in NullIR headless seam)"));
+    if (req.target == ShaderTarget::Dxil) {
+        return std::unexpected(Str("Dxil compilation requires a DXC backend (not enabled)"));
     }
     if (req.source_code.empty()) {
         return std::unexpected(Str("shader source_code is empty"));
@@ -112,9 +163,18 @@ Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRe
         }
     }
 
-    // 3. Cache miss -> compile deterministic shader IR bundle and persist to disk cache
+    // 3. Cache miss -> compile requested target and persist to disk cache
+    std::vector<byte> blob;
+    if (req.target == ShaderTarget::SpirV) {
+        auto compiled = compile_glsl_to_spirv(req);
+        if (!compiled.has_value()) {
+            return std::unexpected(compiled.error());
+        }
+        blob = std::move(*compiled);
+    } else {
+        blob = build_deterministic_ir_blob(req, hash);
+    }
     ++compile_count_;
-    std::vector<byte> blob = build_deterministic_ir_blob(req, hash);
 
     if (!cache_dir_.empty()) {
         const std::filesystem::path pso_path = std::filesystem::path(cache_dir_) / (hash_to_hex(hash) + ".pso");

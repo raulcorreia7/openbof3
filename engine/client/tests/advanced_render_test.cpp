@@ -1,7 +1,12 @@
 #include <engine/client/advanced_render.hpp>
+#include <engine/core/dynlib.hpp>
 
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <vector>
 
@@ -179,19 +184,128 @@ TEST_CASE("advanced_render: mod_injectable_slang_post_passes_and_hot_reload_unde
     std::cout << "[engine_client_advanced_render] slang_post_pass_hot_reload_ms=" << reload_ms << '\n';
 }
 
-TEST_CASE("advanced_render: shader_cache_rejects_unimplemented_spirv_and_dxil_honestly") {
-    engine::slang::ShaderCache cache;
-    const engine::slang::ShaderCompileRequest spirv_req{"test.spirv"_id, "mods/test.slang",
-                                                        "float4 ps_main() { return 1; }", "ps_main",
-                                                        engine::slang::ShaderTarget::SpirV};
-    const auto spirv_res = cache.compile_or_load(spirv_req);
-    CHECK(!spirv_res.has_value());
+TEST_CASE("advanced_render: shader_cache_compiles_real_glsl450_to_spirv_and_rejects_dxil") {
+    const auto cache_dir = engine::core::create_private_temp_dir("engine_spv_cache_");
+    REQUIRE(cache_dir.has_value());
 
+    const Str vs_glsl = R"(#version 450
+layout(location = 0) in vec2 in_pos;
+layout(location = 1) in vec4 in_color;
+layout(location = 0) out vec4 out_color;
+void main() {
+    gl_Position = vec4(in_pos, 0.0, 1.0);
+    out_color = in_color;
+}
+)";
+    const Str fs_glsl = R"(#version 450
+layout(location = 0) in vec4 in_color;
+layout(location = 0) out vec4 frag_color;
+void main() {
+    frag_color = in_color;
+}
+)";
+
+    const engine::slang::ShaderCompileRequest vs_req{"test.tri.vs"_id,
+                                                     "shaders/tri.vert",
+                                                     vs_glsl,
+                                                     "main",
+                                                     engine::slang::ShaderTarget::SpirV,
+                                                     engine::slang::ShaderStage::Vertex};
+    const engine::slang::ShaderCompileRequest fs_req{"test.tri.fs"_id,
+                                                     "shaders/tri.frag",
+                                                     fs_glsl,
+                                                     "main",
+                                                     engine::slang::ShaderTarget::SpirV,
+                                                     engine::slang::ShaderStage::Fragment};
+
+    // Cold compile via shaderc
+    const auto t_cold0 = std::chrono::steady_clock::now();
+    engine::slang::ShaderCache cache(*cache_dir);
+    const auto vs_res = cache.compile_or_load(vs_req);
+    const auto fs_res = cache.compile_or_load(fs_req);
+    const auto t_cold1 = std::chrono::steady_clock::now();
+    const f64 cold_ms = std::chrono::duration<f64, std::milli>(t_cold1 - t_cold0).count();
+
+    REQUIRE_MESSAGE(vs_res.has_value(), (vs_res.has_value() ? "" : vs_res.error().c_str()));
+    REQUIRE_MESSAGE(fs_res.has_value(), (fs_res.has_value() ? "" : fs_res.error().c_str()));
+    CHECK(!vs_res->from_cache);
+    CHECK(!fs_res->from_cache);
+    CHECK(vs_res->ir_blob.size() >= 20u);
+    CHECK(fs_res->ir_blob.size() >= 20u);
+    CHECK((vs_res->ir_blob.size() % 4u) == 0u);
+    CHECK((fs_res->ir_blob.size() % 4u) == 0u);
+
+    auto verify_spirv_header = [](const std::vector<byte>& blob) {
+        u32 magic = 0;
+        u32 version = 0;
+        u32 bound = 0;
+        std::memcpy(&magic, blob.data(), sizeof(u32));
+        std::memcpy(&version, blob.data() + 4u, sizeof(u32));
+        std::memcpy(&bound, blob.data() + 12u, sizeof(u32));
+        CHECK(magic == 0x07230203u);
+        CHECK(version >= 0x00010000u);
+        CHECK(bound > 0u);
+    };
+    verify_spirv_header(vs_res->ir_blob);
+    verify_spirv_header(fs_res->ir_blob);
+
+    // Optional spirv-val validation when installed on host
+    std::error_code ec;
+    if (std::filesystem::exists("/usr/bin/spirv-val", ec)) {
+        const auto vs_spv = std::filesystem::path(*cache_dir) / "tri.vert.spv";
+        const auto fs_spv = std::filesystem::path(*cache_dir) / "tri.frag.spv";
+        {
+            std::ofstream ofs(vs_spv, std::ios::binary | std::ios::trunc);
+            ofs.write(reinterpret_cast<const char*>(vs_res->ir_blob.data()),
+                      static_cast<std::streamsize>(vs_res->ir_blob.size()));
+        }
+        {
+            std::ofstream ofs(fs_spv, std::ios::binary | std::ios::trunc);
+            ofs.write(reinterpret_cast<const char*>(fs_res->ir_blob.data()),
+                      static_cast<std::streamsize>(fs_res->ir_blob.size()));
+        }
+        const Str cmd_vs = Str("/usr/bin/spirv-val --target-env vulkan1.2 \"") + vs_spv.string() + "\"";
+        const Str cmd_fs = Str("/usr/bin/spirv-val --target-env vulkan1.2 \"") + fs_spv.string() + "\"";
+        CHECK(std::system(cmd_vs.c_str()) == 0);
+        CHECK(std::system(cmd_fs.c_str()) == 0);
+    }
+
+    // Disk .pso cache hit across fresh ShaderCache instance
+    engine::slang::ShaderCache cold_reopen(*cache_dir);
+    const auto t_hit0 = std::chrono::steady_clock::now();
+    const auto vs_hit = cold_reopen.compile_or_load(vs_req);
+    const auto fs_hit = cold_reopen.compile_or_load(fs_req);
+    const auto t_hit1 = std::chrono::steady_clock::now();
+    const f64 hit_ms = std::chrono::duration<f64, std::milli>(t_hit1 - t_hit0).count();
+    REQUIRE(vs_hit.has_value());
+    REQUIRE(fs_hit.has_value());
+    CHECK(vs_hit->from_cache);
+    CHECK(fs_hit->from_cache);
+    CHECK(vs_hit->ir_blob == vs_res->ir_blob);
+    CHECK(fs_hit->ir_blob == fs_res->ir_blob);
+
+    // Invalid GLSL returns diagnostics
+    const engine::slang::ShaderCompileRequest bad_req{"test.bad"_id,
+                                                      "shaders/bad.frag",
+                                                      "#version 450\nvoid main() { syntax_error_here }\n",
+                                                      "main",
+                                                      engine::slang::ShaderTarget::SpirV,
+                                                      engine::slang::ShaderStage::Fragment};
+    const auto bad_res = cache.compile_or_load(bad_req);
+    CHECK(!bad_res.has_value());
+    CHECK(!bad_res.error().empty());
+
+    // Dxil remains honestly unimplemented
     const engine::slang::ShaderCompileRequest dxil_req{"test.dxil"_id, "mods/test.slang",
                                                        "float4 ps_main() { return 1; }", "ps_main",
                                                        engine::slang::ShaderTarget::Dxil};
     const auto dxil_res = cache.compile_or_load(dxil_req);
     CHECK(!dxil_res.has_value());
+
+    std::cout << "[engine_slang] shaderc_cold_vs_fs_ms=" << cold_ms << " disk_pso_hit_ms=" << hit_ms
+              << " vs_bytes=" << vs_res->ir_blob.size() << " fs_bytes=" << fs_res->ir_blob.size() << '\n';
+
+    std::filesystem::remove_all(*cache_dir, ec);
 }
 
 } // namespace

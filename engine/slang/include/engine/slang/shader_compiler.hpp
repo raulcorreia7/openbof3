@@ -1,8 +1,9 @@
 #pragma once
 
-// Optional shader compilation, reflection, content-hashed PSO disk cache, and hot-reload seam.
-// NOTE: ShaderTarget::NullIR ("SLIR" envelope) is a deterministic headless CI test seam ONLY
-// (NOT real Slang/SPIR-V/DXIL compilation). SpirV/Dxil requests fail honestly until a real compiler backend is wired.
+// Shader compilation, content-hashed PSO disk cache, and hot-reload seam.
+// - ShaderTarget::SpirV compiles real GLSL 450 to Vulkan SPIR-V via shaderc.
+// - ShaderTarget::NullIR ("SLIR" envelope) is a deterministic headless CI test seam ONLY.
+// - ShaderTarget::Dxil returns an explicit error until a DXIL backend is wired.
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -24,12 +25,19 @@ enum class ShaderTarget : u8 {
     Dxil,
 };
 
+enum class ShaderStage : u8 {
+    Vertex = 0,
+    Fragment,
+    Compute,
+};
+
 struct ShaderCompileRequest {
     StrId shader_id{};
     Str source_path;
     Str source_code;
     Str entry_point = "main";
     ShaderTarget target = ShaderTarget::NullIR;
+    ShaderStage stage = ShaderStage::Vertex;
 };
 
 struct CompiledShader {

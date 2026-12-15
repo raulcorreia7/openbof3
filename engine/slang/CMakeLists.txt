@@ -1,3 +1,6 @@
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(OPENBOF3_SHADERC REQUIRED IMPORTED_TARGET shaderc)
+
 add_library(engine_slang STATIC
 	src/shader_compiler.cpp
 )
@@ -15,4 +18,5 @@ target_link_libraries(engine_slang
 		engine::core
 	PRIVATE
 		openbof3::warnings
+		PkgConfig::OPENBOF3_SHADERC
 )
