@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -30,57 +31,117 @@ using Clock = std::chrono::steady_clock;
 struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str source, profile, mod, movie, font, core;
+    Str disc, profile, config, log_file, log_level = "info", mod, movie, font, core;
     UVec2 size{1280, 720};
+    bool fullscreen = false;
+    bool mute_audio = false;
+    bool verbose = false;
+    bool quiet = false;
     bool offscreen = false;
     bool help = false;
+    bool help_all = false;
+    bool version = false;
 };
 
 Options parse_options(int argc, char** argv) {
     Options opts;
-    if (const auto* path = std::getenv(DEFAULT_CONTENT_ENV)) opts.source = path;
+    bool end_of_flags = false;
     for (int i = 1; i < argc; ++i) {
-        const StrView flag(argv[i]);
-        if (flag == "--help" || flag == "-h") {
+        const StrView arg(argv[i]);
+        if (!end_of_flags && arg == "--") {
+            end_of_flags = true;
+            continue;
+        }
+        if (end_of_flags || arg.empty() || arg.front() != '-') {
+            if (!opts.disc.empty()) throw std::invalid_argument("unexpected extra positional argument " + Str(arg));
+            opts.disc = arg;
+            continue;
+        }
+        if (arg == "--help" || arg == "-h") {
             opts.help = true;
             return opts;
         }
-        if (flag == "--offscreen") {
+        if (arg == "--help-all") {
+            opts.help_all = true;
+            return opts;
+        }
+        if (arg == "--version" || arg == "-V") {
+            opts.version = true;
+            return opts;
+        }
+        if (arg == "--fullscreen") {
+            opts.fullscreen = true;
+            continue;
+        }
+        if (arg == "--windowed") {
+            opts.fullscreen = false;
+            continue;
+        }
+        if (arg == "--verbose" || arg == "-v") {
+            opts.verbose = true;
+            opts.quiet = false;
+            opts.log_level = "debug";
+            continue;
+        }
+        if (arg == "--quiet" || arg == "-q") {
+            opts.quiet = true;
+            opts.verbose = false;
+            opts.log_level = "error";
+            continue;
+        }
+        if (arg == "--mute-audio") {
+            opts.mute_audio = true;
+            continue;
+        }
+        if (arg == "--offscreen") {
             opts.offscreen = true;
             continue;
         }
-        if (++i == argc) throw std::invalid_argument("missing value for " + Str(flag));
-        if (flag == "--size") {
+        if (++i == argc) throw std::invalid_argument("missing value for " + Str(arg));
+        if (arg == "--disc" || arg == "--source") {
+            opts.disc = argv[i];
+        } else if (arg == "--config") {
+            opts.config = argv[i];
+            if (opts.profile.empty()) opts.profile = argv[i];
+        } else if (arg == "--log-file") {
+            opts.log_file = argv[i];
+        } else if (arg == "--log-level") {
+            const StrView lvl(argv[i]);
+            if (lvl != "error" && lvl != "warn" && lvl != "info" && lvl != "debug" && lvl != "trace")
+                throw std::invalid_argument("invalid --log-level (expected error|warn|info|debug|trace)");
+            opts.log_level = lvl;
+        } else if (arg == "--size") {
             std::istringstream dims{argv[i]};
             char separator = 0;
             if (!(dims >> opts.size.x >> separator >> opts.size.y) || separator != 'x' || !dims.eof() || !opts.size.x ||
                 !opts.size.y || static_cast<u64>(opts.size.x) * opts.size.y > std::numeric_limits<u32>::max() / 4) {
                 throw std::invalid_argument("expected --size WIDTHxHEIGHT");
             }
-        } else if (flag == "--game")
+        } else if (arg == "--game") {
             opts.game = argv[i];
-        else if (flag == "--core")
+        } else if (arg == "--core") {
             opts.core = argv[i];
-        else if (flag == "--adapter")
+        } else if (arg == "--adapter") {
             opts.adapter = argv[i];
-        else if (flag == "--source")
-            opts.source = argv[i];
-        else if (flag == "--profile")
+        } else if (arg == "--profile") {
             opts.profile = argv[i];
-        else if (flag == "--mod")
+        } else if (arg == "--mod") {
             opts.mod = argv[i];
-        else if (flag == "--movie")
+        } else if (arg == "--movie") {
             opts.movie = argv[i];
-        else if (flag == "--font")
+        } else if (arg == "--font") {
             opts.font = argv[i];
-        else
-            throw std::invalid_argument("unknown option " + Str(flag));
+        } else {
+            throw std::invalid_argument("unknown option " + Str(arg));
+        }
     }
-    if (!opts.core.empty() && (opts.source.empty() || !opts.movie.empty() || !opts.mod.empty()))
-        throw std::invalid_argument("--core requires a disc source and is incompatible with --movie and --mod");
+    if (opts.disc.empty())
+        throw std::invalid_argument("game disc is required: pass [DISC] or --disc PATH (see --help)");
+    if (!opts.core.empty() && (!opts.movie.empty() || !opts.mod.empty()))
+        throw std::invalid_argument("--core is incompatible with --movie and --mod");
     if (opts.profile.empty()) {
         const char* home = std::getenv("HOME");
-        if (!home) throw std::invalid_argument("specify --profile DIRECTORY");
+        if (!home) throw std::invalid_argument("specify --config or --profile DIRECTORY");
         opts.profile = (fs::path{home} / ".local/share" / fs::path(opts.game).stem()).string();
     }
     return opts;
@@ -142,30 +203,28 @@ public:
         bridge.profile_dir = options.profile;
         bridge.mod_path = options.mod;
         if (options.core.empty()) open_game();
-        if (!window.initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false}))
+        if (!window.initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false, options.fullscreen}))
             throw std::runtime_error("window creation failed");
         if (!renderer.open(options.offscreen ? nullptr : window.native_window(),
                            options.font.empty() ? nullptr : options.font.c_str()))
             throw std::runtime_error("graphics initialization failed");
         if (!options.core.empty()) {
-            retro.emplace().open(options.core, options.source, options.profile);
+            retro.emplace().open(options.core, options.disc, options.profile);
             return;
         }
         const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
-        if (!media.open(adapter, options.source.empty() ? nullptr : options.source.c_str(), *movie ? movie : nullptr,
-                        &bridge.media_names))
+        if (!media.open(adapter, options.disc.c_str(), *movie ? movie : nullptr, &bridge.media_names,
+                        options.mute_audio))
             throw std::runtime_error("media initialization failed");
     }
 
     void open_game() {
-        if (!options.source.empty()) {
-            if (!adapter.open(options.adapter))
-                throw std::runtime_error("cannot open content adapter " + options.adapter);
-            const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
-            Str error;
-            if (!load || !load(options.source.c_str(), &bridge.content, &error))
-                throw std::runtime_error("cannot load content: " + error);
-        }
+        if (options.disc.empty()) throw std::runtime_error("game disc is required");
+        if (!adapter.open(options.adapter)) throw std::runtime_error("cannot open content adapter " + options.adapter);
+        const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
+        Str error;
+        if (!load || !load(options.disc.c_str(), &bridge.content, &error))
+            throw std::runtime_error("cannot load disc content: " + error);
         if (!host.load_dynamic(options.game))
             throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
     }
@@ -282,20 +341,44 @@ private:
 
 int main(int argc, char** argv) try {
     const auto options = parse_options(argc, argv);
-    if (options.help) {
-        std::cout << DEFAULT_WINDOW_TITLE << "  " << argv[0]
-                  << " [options]\n"
-                     "  --source FILE       Disc image (default from " DEFAULT_CONTENT_ENV ")\n"
-                     "  --profile DIR       Saves and settings\n"
-                     "  --size WIDTHxHEIGHT Initial window size\n"
-                     "  --font FILE         Fallback font\n"
-                     "  --mod DIR           Load a mod pack\n"
-                     "  --movie FILE        Opening video, disc for the bundled movie, or none\n"
-                     "  --game FILE         Game module\n"
-                     "  --adapter FILE      Content adapter\n"
-                     "  --core FILE         Play disc through a software core\n"
-                     "  --offscreen         Read frame commands from standard input\n";
+    const Str prog = argc > 0 && argv[0] ? fs::path(argv[0]).filename().string() : Str{"openbof"};
+    if (options.version) {
+        std::cout << DEFAULT_WINDOW_TITLE << " " << DEFAULT_APP_VERSION << '\n';
         return 0;
+    }
+    if (options.help || options.help_all) {
+        std::cout << "Usage: " << prog << " [options] [DISC]\n\n"
+                  << "Options:\n"
+                  << "  --disc PATH           Game disc image (.cue/.bin), folder, or URL\n"
+                  << "  -h, --help            Show this help message and exit\n"
+                  << "  --help-all            Show all options including dev/test flags\n"
+                  << "  -V, --version         Show version information and exit\n"
+                  << "  --fullscreen          Start in fullscreen mode\n"
+                  << "  --windowed            Start in windowed mode (default)\n"
+                  << "  -v, --verbose         Enable verbose logging\n"
+                  << "  -q, --quiet           Suppress non-error log output\n"
+                  << "  --log-file PATH       Write log output to PATH\n"
+                  << "  --log-level LEVEL     Set log level (error|warn|info|debug|trace)\n"
+                  << "  --config PATH         Configuration and profile directory\n"
+                  << "  --mute-audio          Mute all audio output\n";
+        if (options.help_all) {
+            std::cout << "\nInternal / Developer / Test Options:\n"
+                      << "  --size WIDTHxHEIGHT   Initial window size (default 1280x720)\n"
+                      << "  --profile DIR         Override saves and settings directory\n"
+                      << "  --mod DIR             Load a mod pack directory\n"
+                      << "  --movie FILE          Opening video, 'disc' for bundled movie, or 'none'\n"
+                      << "  --font FILE           Override shaping fallback font\n"
+                      << "  --game FILE           Override game module shared library\n"
+                      << "  --adapter FILE        Override content adapter shared library\n"
+                      << "  --core FILE           Play disc through an external software core\n"
+                      << "  --offscreen           Read frame commands from standard input\n";
+        }
+        return 0;
+    }
+    if (!options.log_file.empty()) {
+        std::ofstream log(options.log_file, std::ios::app);
+        if (log)
+            log << "[info] starting " << prog << " disc=" << options.disc << " level=" << options.log_level << '\n';
     }
     Client client(options);
     client.open();
@@ -307,6 +390,6 @@ int main(int argc, char** argv) try {
     }
     return 0;
 } catch (const std::exception& error) {
-    std::cerr << "client: " << error.what() << '\n';
+    std::cerr << "openbof: " << error.what() << '\n';
     return 1;
 }

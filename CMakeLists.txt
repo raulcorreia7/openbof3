@@ -72,6 +72,7 @@ if(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
 		DEFAULT_GAME_PATH="$<TARGET_FILE:bof3_game>"
 		DEFAULT_ADAPTER_PATH="$<TARGET_FILE:bof3_legacy>"
 		DEFAULT_WINDOW_TITLE="OpenBOF"
+		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
 		DEFAULT_CONTENT_ENV="BOF3_DISC"
 		DEFAULT_AUX_NORTH="battle"
 		DEFAULT_AUX_WEST="shop"
@@ -83,8 +84,15 @@ if(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
 			add_test(NAME bof3_source_map COMMAND ${Python3_EXECUTABLE} -B
 				${PROJECT_SOURCE_DIR}/games/bof3/tools/test_source_map.py)
 		endif()
-		add_test(NAME openbof_help COMMAND $<TARGET_FILE:openbof3_client> --profile unused --help)
-		set_tests_properties(openbof_help PROPERTIES PASS_REGULAR_EXPRESSION "--source FILE")
+		add_test(NAME openbof_help COMMAND $<TARGET_FILE:openbof3_client> --help)
+		set_tests_properties(openbof_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage:.*\\[options\\] \\[DISC\\].*--disc PATH")
+		add_test(NAME openbof_help_all COMMAND $<TARGET_FILE:openbof3_client> --help-all)
+		set_tests_properties(openbof_help_all PROPERTIES PASS_REGULAR_EXPRESSION "--offscreen")
+		add_test(NAME openbof_version COMMAND $<TARGET_FILE:openbof3_client> --version)
+		set_tests_properties(openbof_version PROPERTIES PASS_REGULAR_EXPRESSION "OpenBOF")
+		add_test(NAME openbof_requires_disc COMMAND ${Python3_EXECUTABLE} -c
+			"import subprocess, sys; r = subprocess.run([sys.argv[1]], capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
+			$<TARGET_FILE:openbof3_client>)
 		add_test(NAME bof3_client_playthrough COMMAND ${Python3_EXECUTABLE}
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures $<$<BOOL:${OPENBOF3_MOVIE_FOUND}>:--disc-movie>
@@ -133,9 +141,5 @@ if(OPENBOF3_RHI_BACKEND STREQUAL "sdl_gpu")
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/disc.py
 			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/disc)
 		set_tests_properties(bof3_client_dauna bof3_client_cedar_woods bof3_client_bunyan_raid bof3_client_mt_glaus_to_scena02 bof3_client_campaign_chapters bof3_client_field_traversal bof3_client_unrestricted_battle bof3_client_boss_dragon_parity bof3_client_progression_shops_camp bof3_client_boot_title_controls bof3_client_rendering_media_parity bof3_client_side_activities bof3_client_gene bof3_client_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
-		add_test(NAME bof3_client_offline COMMAND ${Python3_EXECUTABLE}
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/client_playthrough.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures --offline)
-		set_tests_properties(bof3_client_offline PROPERTIES TIMEOUT 60)
 	endif()
 endif()

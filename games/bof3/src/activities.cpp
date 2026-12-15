@@ -962,16 +962,13 @@ void Activities::draw(Session& game, RenderFrameOutput& frame, f32 aspect, engin
     const f32 scale = std::clamp(aspect * .75f, .26f, 1.0f);
     frame.status_banner = message_;
     frame.menu_editing = editing();
-    if (host && !game_content(*host).art.empty()) {
+    if (host) {
         draw_window(*host, .05f, .06f, .90f, .88f);
         if (member_ < game.roster.active.size()) {
             const auto actor = game.roster.active[member_];
             const auto* who = game.world.registry().try_get<MemberName>(actor);
             if (who) draw_portrait(*host, actor_index(who->name, 0), .526f, .09f, .098f * scale);
         }
-    } else {
-        rect(frame, .05f, .06f, .90f, .88f, navy);
-        rect(frame, .05f, .06f, .90f, .006f, gold);
     }
     label(frame, .09f, .10f, .054f * scale, titles[static_cast<usize>(activity_)], paper);
     label(frame, .66f, .11f, .033f * scale, std::format("{} Zenny", game.inventory.zenny), gold);

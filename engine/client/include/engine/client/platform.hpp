@@ -50,6 +50,7 @@ struct WindowDesc {
     u32 width = 1280;
     u32 height = 720;
     bool headless = true;
+    bool fullscreen = false;
 };
 
 class IWindowPlatform {

@@ -1123,59 +1123,6 @@ constexpr Vec4 gold{1, .78f, .35f, 1};
 constexpr Vec4 ivory{1, .95f, .8f, 1};
 constexpr Vec4 jade{.43f, .91f, .8f, 1};
 
-void landscape(RenderFrameOutput& frame, f32 aspect) {
-    for (u32 band = 0; band < 24; ++band) {
-        const f32 t = static_cast<f32>(band) / 24;
-        rect(frame, 0, t * .48f, 1, .021f, {.28f + t * .72f, .28f + t * .43f, .5f - .11f * t, 1}, 0);
-    }
-    for (i32 i = -10; i <= 10; ++i) {
-        const f32 y = static_cast<f32>(i) / 10.5f;
-        const f32 w = std::sqrt(1 - y * y) * .106f / aspect;
-        rect(frame, .51f - w, .29f + y * .11f, 2 * w, .011f, {1, .88f, .55f, 1}, 1);
-    }
-    for (i32 i = 0; i < 10; ++i) {
-        const f32 x = static_cast<f32>(i) * .12f;
-        const f32 y = .28f + std::sin(x * 23) * .07f;
-        triangle(frame, {x - .22f, .5f}, {x, y}, {x + .2f, .5f}, {.43f, .33f, .45f, 1}, 2);
-        triangle(frame, {x - .12f, .5f}, {x, y + .09f}, {x + .2f, .5f}, {.2f, .26f, .33f, 1}, 3);
-    }
-    rect(frame, 0, .45f, 1, .23f, {.37f, .45f, .32f, 1}, 4);
-    rect(frame, 0, .45f, 1, .014f, {.82f, .69f, .38f, 1}, 4);
-    for (u32 i = 0; i < 80; ++i) {
-        const f32 x = static_cast<f32>(i * 43 % 101) / 100;
-        const f32 y = .47f + static_cast<f32>(i * 29 % 43) * .004f;
-        rect(frame, x, y, .018f, .004f, {.54f, .58f, .34f, 1}, 4);
-    }
-}
-
-void monster(RenderFrameOutput& frame, Vec2 feet, f32 size, f32 aspect, bool boss, u32 index) {
-    const f32 h = size / 16;
-    const f32 w = h / aspect;
-    const Vec4 body = boss ? Vec4{.91f, .36f, .18f, 1} : Vec4{.15f, .69f, .74f, 1};
-    const Vec4 tint = index % 2 == 0 ? body : Vec4{.66f, .41f, .85f, 1};
-    const auto box = [&](f32 x, f32 y, f32 width, f32 height, Vec4 color) {
-        rect(frame, feet.x + x * w, feet.y - y * h, width * w, height * h, color, 7);
-    };
-    if (boss) {
-        for (f32 side : {-1.0f, 1.0f}) {
-            triangle(frame, feet + Vec2{side * 3 * w, -4 * h}, feet + Vec2{side * 12 * w, -16 * h},
-                     feet + Vec2{side * 9 * w, -4 * h}, {.55f, .16f, .18f, 1}, 6);
-            box(side * 4 - 1, 16, 2, 8, gold);
-        }
-    }
-    box(-6, 9, 12, 9, navy);
-    box(-8, 7, 16, 6, navy);
-    box(-3, 12, 7, 4, navy);
-    box(-5, 8, 10, 7, tint);
-    box(-7, 6, 14, 4, tint);
-    box(-2, 11, 5, 5, tint);
-    box(-4, 7, 3, 1, ivory);
-    box(-2, 9, 2, 1, ivory);
-    box(0, 6, 2, 3, navy);
-    box(4, 6, 2, 3, navy);
-    box(2, 3, 2, 1, navy);
-}
-
 usize party_pose(const BattleUnit& unit, StrView splice_id) {
     // Only mapped source poses may be displayed during a disc encounter.
     if (!unit.form_id) {
@@ -1238,7 +1185,6 @@ usize Combat::draw_side(RenderFrameOutput& frame, Span<const BattleUnit> side, u
             sprite = battle_pose(enemy_art_, enemy_animations_, source->sprite_id, time_, started);
         const bool boss = !unit.is_party && (!phases_.empty() || (source && source->boss));
         const f32 max_width = .36f / count;
-        const f32 stride = std::sin(time_ * 4 + t * 5);
         const f32 ratio = sprite ? static_cast<f32>(sprite->width) / static_cast<f32>(sprite->height) : .8f;
         f32 ideal_height = boss ? .285f : .158f;
         if (sprite && unit.is_party) ideal_height *= static_cast<f32>(std::clamp(sprite->height, 32u, 72u)) / 52;
@@ -1249,17 +1195,10 @@ usize Combat::draw_side(RenderFrameOutput& frame, Span<const BattleUnit> side, u
             // The battle catalog stores poses facing right.
             draw_sprite(frame, *sprite, {x, y}, height, aspect, !unit.is_party, 7);
             ++drawn;
-        } else if (!training_) {
-            label(frame, x - .035f, y - .08f, .022f, unit.display(), ivory);
-            label(frame, x - .035f, y - .045f, .016f, "No sprite", gold);
-        } else if (unit.is_party && !unit.form_id) {
-            draw_actor(frame, {x, y}, height, aspect, actor_index(unit.name, static_cast<u32>(i)), true, 7, stride);
-        } else {
-            monster(frame, {x, y + stride * .005f}, height, aspect, boss || unit.is_party, static_cast<u32>(i));
         }
-        if (unit.id == focus)
-            triangle(frame, {x - .013f, y - height - .058f}, {x + .013f, y - height - .058f}, {x, y - height - .026f},
-                     gold, 8);
+        if (unit.id == focus) {
+            draw_cursor_art(frame, menu_art_, aspect, x - .03f / aspect, y - height - .045f, .034f, 8);
+        }
     }
     return drawn;
 }
@@ -1325,7 +1264,6 @@ void Combat::draw_commands(RenderFrameOutput& frame, const BattleUnit& actor, f3
 void Combat::draw(RenderFrameOutput& frame, f32 aspect) const {
     const f32 scale = std::clamp(aspect * .75f, .26f, 1.0f);
     frame.status_banner = log_;
-    if (training_) landscape(frame, aspect);
     const auto units = Span<const BattleUnit>{battle_.combatants};
     const u32 active = battle_.active ? turns_[turn_].combatant_id : 0;
     const auto heroes = draw_side(frame, units.first(party_size_), active, aspect);
@@ -1353,10 +1291,8 @@ void Combat::draw(RenderFrameOutput& frame, f32 aspect) const {
     }
     const auto& flash = fx_.flash;
     if (flash.intensity > 0) rect(frame, 0, 0, 1, .65f, {flash.r, flash.g, flash.b, flash.intensity}, 9);
-    rect(frame, 0, 0, 1, .172f, navy);
-    rect(frame, 0, .172f, 1, .004f, gold);
-    rect(frame, 0, .65f, 1, .35f, navy);
-    rect(frame, 0, .65f, 1, .004f, gold);
+    draw_window_art(frame, menu_art_, aspect, 0, 0, 1, .176f, 10);
+    draw_window_art(frame, menu_art_, aspect, 0, .65f, 1, .35f, 10);
     label(frame, .413f, .03f, .032f * scale, "ROUND   " + to_string(battle_.round_number), jade);
     if (!battle_.active) {
         label(frame, .037f, .726f, .036f * scale, log_, gold);

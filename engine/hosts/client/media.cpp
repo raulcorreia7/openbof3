@@ -223,7 +223,8 @@ struct Media::Playlist {
 Media::Media() : playlist_(std::make_unique<Playlist>()) {}
 Media::~Media() = default;
 
-bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog) {
+bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog,
+                 bool mute_audio) {
     if (audio_.is_sdl_stream_open()) return false;
     using LoadAudio = bool (*)(cstr, std::vector<AudioClip>*, Str*);
     if (source && *source && adapter.is_loaded()) {
@@ -266,7 +267,7 @@ bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
         if (!movie_->open(movie_path, audio_)) return false;
     }
     if (!movie_ && !playlist_->attach(audio_)) return false;
-    return audio_.open_sdl_stream();
+    return mute_audio ? true : audio_.open_sdl_stream();
 }
 
 u32 Media::active_selection() const {

@@ -79,7 +79,7 @@ run: ## Run the playable client (requires DISC=<path|folder|url> or BOF3_DISC=..
 		exit 1; \
 	fi
 	@$(MAKE) --no-print-directory game GAME_PRESET="$(GAME_PRESET)" JOBS="$(JOBS)"
-	BOF3_DISC="$(RESOLVED_DISC)" ./$(GAME_BUILD_DIR)/bin/openbof --source "$(RESOLVED_DISC)" $(ARGS)
+	./$(GAME_BUILD_DIR)/bin/openbof --disc "$(RESOLVED_DISC)" $(ARGS)
 
 test: build ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
 	$(HEADLESS_ENV) ctest --preset $(PRESET)

@@ -30,5 +30,11 @@ This ledger tracks remaining PlayStation-derived fixed-point calculations, coord
 
 ## Post-campaign native & retail-disc alignment tracks
 
-- **Real retail disc requirement & zero procedural/placeholder assets**: Audit `games/bof3/src/{draw,presentation,ui_assets,field,adventure}.cpp` and `engine/hosts/client/` for any synthetic/placeholder textures, procedural UI chrome, fallback fonts/sprites, or offline stand-ins; require the explicit retail disc in playable mode and render strictly from retail disc assets.
-- **CLI alignment with `bof3-enhanced`**: Align `openbof` binary CLI and `Makefile run` with `openbof [options] [DISC]` supporting explicit positional `[DISC]` / `--disc PATH` (no auto-search/default fallback), `-h/--help`, `--help-all` (dev/test flags), `-V/--version`, `--fullscreen`, `--windowed`, `-v/--verbose`, `-q/--quiet`, `--log-file`, `--log-level`, `--config`, and `--mute-audio`.
+- **Real retail disc requirement & zero procedural/placeholder assets (completed)**:
+  - Removed procedural battle `landscape()` (24-band sunset/sun/mountains/grass) and blocky `monster()` sprites in `games/bof3/src/battle.cpp`; battle frames and target cursors now render directly from retail `UiArt::Window` and `UiArt::Cursor`.
+  - Removed synthetic text-only title screen fallback (`presentation.cpp`), raw non-window fallback panels (`mod_menu.cpp`, `activities.cpp`), untextured flat terrain / brown tile / floating text-box party fallbacks (`field.cpp`), and synthetic 5-item offline shop fallback (`adventure.cpp`).
+  - Enforced explicit real disc requirement in `openbof` (`engine/hosts/client/main.cpp`) and replaced `bof3_client_offline` with `openbof_requires_disc` + CLI checks.
+- **CLI alignment with `bof3-enhanced` (completed)**:
+  - Aligned `openbof` (`engine/hosts/client/main.cpp`) and `Makefile run` with `Usage: openbof [options] [DISC]` supporting positional `[DISC]` and `--disc PATH` (no auto-search/default fallback), `-h/--help`, `--help-all` (dev/test flags), `-V/--version`, `--fullscreen`, `--windowed`, `-v/--verbose`, `-q/--quiet`, `--log-file`, `--log-level`, `--config`, and `--mute-audio`.
+- **Native float & EnTT migration (next)**:
+  - Systematically migrate the remaining PSX fixed-point / packed-table entries listed in the table above to clean native floating-point and EnTT systems verified by compat oracles and E2E tests.

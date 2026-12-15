@@ -15,7 +15,7 @@ public:
     bool load(StrView mod_path, StrView profile_dir);
     bool reload();
     bool input(u32 pressed_mask);
-    void draw(engine::sim::RenderFrameOutput& frame, f32 scale = 1.0f) const;
+    void draw(engine::sim::HostBridge& host, f32 scale = 1.0f) const;
     void apply_party(PartyRoster& party, MasterCatalog& masters, DragonGeneBank& genes);
     [[nodiscard]] engine::sim::LuauHost& host() noexcept { return host_; }
     [[nodiscard]] const Str& status() const noexcept { return status_; }

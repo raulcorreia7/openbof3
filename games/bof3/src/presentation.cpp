@@ -107,7 +107,6 @@ void Adventure::render() {
                 draw_sprite(f, f.sprites[whelp_pose], {player.x, base - size * .29f}, size * .40f, aspect, true, 6);
         }
     }
-    const auto title_rows = choices(Page::Title);
     const auto menu_rows = choices(Page::Menu);
     switch (page) {
     case Page::Chapters:
@@ -120,19 +119,7 @@ void Adventure::render() {
     case Page::Title:
         f.active_mode = "Title";
         f.counters.emplace_back("cursor", title_cursor);
-        if (!content.art.empty()) {
-            draw_title_menu(host, title_cursor, locale.get("title.start"));
-            break;
-        }
-        label(f, .082f, .115f, .028f * scale, "O P E N    B O F   /   I I I", green);
-        label(f, .077f, .166f, .087f * scale, "Breath of Fire III", ivory);
-        rect(f, .08f, .30f, .39f, .50f, blue);
-        rect(f, .08f, .30f, .39f, .004f, gold);
-        for (usize i = 0; i < title_rows.size(); ++i) {
-            selection(f, .10f, .334f + .073f * static_cast<f32>(i), .35f, .032f * scale,
-                      i ? title_rows[i].title : locale.get("title.start"), i == title_cursor);
-        }
-        label(f, .083f, .85f, .026f * scale, "↑ ↓   Browse       Enter   Select", green);
+        draw_title_menu(host, title_cursor, locale.get("title.start"));
         break;
     case Page::Field:
         f.active_mode = game.grid == &gym ? "DevGym" : "Field";
@@ -169,7 +156,7 @@ void Adventure::render() {
     }
     case Page::Mods:
         f.active_mode = "Mods";
-        mods.draw(f, scale);
+        mods.draw(host, scale);
         break;
     case Page::Activity: {
         static constexpr auto modes =
@@ -260,7 +247,7 @@ void Adventure::render() {
     if (message_time > 0 && !scenario.active() && page != Page::Mods && page != Page::Battle &&
         page != Page::Activity) {
         f.status_banner = message;
-        rect(f, .05f, .91f, .90f, .078f, blue, 23);
+        draw_window_art(f, content.art, aspect, .05f, .905f, .90f, .082f, 22);
         label(f, .075f, .927f, .03f * scale, message, gold, 24);
     }
     if (disc_font) apply_menu_font(host);

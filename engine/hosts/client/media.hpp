@@ -14,7 +14,7 @@ public:
     Media& operator=(const Media&) = delete;
 
     [[nodiscard]] bool open(const core::DynLib& adapter, cstr source, cstr movie_path = nullptr,
-                            std::vector<Str>* catalog = nullptr);
+                            std::vector<Str>* catalog = nullptr, bool mute_audio = false);
     void update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
     [[nodiscard]] u64 rendered_frames() const { return audio_.rendered_frames(); }
     [[nodiscard]] u64 audible_frames() const { return audio_.audible_frames(); }

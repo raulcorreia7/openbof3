@@ -126,15 +126,19 @@ void apply_menu_font(HostBridge& host) {
 }
 
 // Preserve the corners and bevels at native proportions as the menu changes size.
-void draw_window(HostBridge& host, f32 x, f32 y, f32 width, f32 height) {
-    rect(host.frame, x, y, width, height, {0.045f, 0.036f, 0.05f, 0.91f}, 10);
-    if (game_content(host).art.size() <= std::to_underlying(UiArt::Window)) return;
-    const auto texture = material(host, UiArt::Window);
-    const f32 scale = std::min({width * aspect(host) / 45 * .28f, height / 21 * .28f, .004f});
+void draw_window_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, f32 x, f32 y, f32 width,
+                     f32 height, u32 layer) {
+    rect(frame, x, y, width, height, {0.045f, 0.036f, 0.05f, 0.91f}, layer);
+    if (art.size() <= std::to_underlying(UiArt::Window)) return;
+    const auto& win = art[std::to_underlying(UiArt::Window)];
+    if (!win.width || !win.height) return;
+    frame.images.push_back({0, 0, 0, 0, win.width, win.height, {}, 0, win.rgba});
+    const auto texture = static_cast<u32>(frame.images.size());
+    const f32 scale = std::min({width * ratio / 45 * .28f, height / 21 * .28f, .004f});
     const auto pos = [&](u32 i, u32 j) {
         const f32 right = x + width;
         const f32 bottom = y + height;
-        const std::array xs{x, x + 5 * scale / aspect(host), right - 5 * scale / aspect(host), right};
+        const std::array xs{x, x + 5 * scale / ratio, right - 5 * scale / ratio, right};
         const std::array ys{y, y + 5 * scale, bottom - 5 * scale, bottom};
         return Vec2{xs[i], ys[j]};
     };
@@ -146,9 +150,13 @@ void draw_window(HostBridge& host, f32 x, f32 y, f32 width, f32 height) {
     for (u32 j = 0; j < 3; ++j) {
         for (u32 i = 0; i < 3; ++i) {
             if (i == 1 && j == 1) continue;
-            quad(host.frame, texture, pos(i, j), pos(i + 1, j + 1), uv(i, j), uv(i + 1, j + 1), Vec4{1}, 11);
+            quad(frame, texture, pos(i, j), pos(i + 1, j + 1), uv(i, j), uv(i + 1, j + 1), Vec4{1}, layer + 1);
         }
     }
+}
+
+void draw_window(HostBridge& host, f32 x, f32 y, f32 width, f32 height) {
+    draw_window_art(host.frame, game_content(host).art, aspect(host), x, y, width, height, 10);
 }
 
 void draw_title_art(HostBridge& host) {
@@ -201,6 +209,16 @@ void draw_title_menu(HostBridge& host, usize cursor, StrView start_label) {
 void draw_portrait(HostBridge& host, u32 actor, f32 x, f32 y, f32 height, u32 layer) {
     if (actor >= 7) return;
     image(host, UiArt::Portraits, x, y, height, layer, actor);
+}
+
+void draw_cursor_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, f32 x, f32 y, f32 height,
+                     u32 layer) {
+    const auto index = std::to_underlying(UiArt::Cursor);
+    if (index >= art.size()) return;
+    const auto& cur = art[index];
+    if (!cur.width || !cur.height) return;
+    const f32 width = height / ratio * static_cast<f32>(cur.width) / static_cast<f32>(cur.height);
+    frame.images.push_back({x, y, width, height, cur.width, cur.height, {}, layer, cur.rgba});
 }
 
 void draw_cursor(HostBridge& host, f32 x, f32 y, f32 height, u32 layer) {

@@ -4,7 +4,7 @@ These instructions cover the native game. For the original software, see [disc p
 
 ## Start in Dauna Mine
 
-Follow the [Linux build instructions](../../README.md). Keep your USA CUE file and its referenced BIN tracks together. The client reads `BOF3_DISC` or the explicit `--source` path. Use a separate `--profile` directory for each experiment. The default profile for the Linux game module is `~/.local/share/libbof3_game`.
+Follow the [Linux build instructions](../../README.md). Keep your USA CUE file and its referenced BIN tracks together. Pass the disc explicitly via `openbof [options] [DISC]` or `--disc PATH` (no auto-search or offline fallback; see `--help` and `--help-all`). Use `--config` or `--profile` for a separate save directory. The default profile for the Linux game module is `~/.local/share/libbof3_game`.
 
 Choose **New Game**. Confirm reveals the rest of a line, then advances the scene. The opening traverses the mine with the Whelp. In the first battle against Gary and Mogu, choose **Ability** and **Whelp Breath**. Confirm the result to return to the field. Cancel during dialogue leaves the current scene. Whelp starts with 0 Zenny and no items. The shortcut out of the mine supplies practice equipment and 1,500 Zenny.
 
@@ -16,7 +16,7 @@ Open **World Map** and use Up and Down to visit any of the 200 area IDs. Left an
 
 ## Explore with everything unlocked
 
-Choose **Developer Test Area** from the title with the disc mounted. The unmodded gym starts with all seven characters, 306 inventory entries, 17 Masters, 18 Dragon Genes and access to every named ability. **Cheats → All skills** toggles the extra abilities without changing the learned list. A snapped fishing line costs one equipped lure. **Keep fishing lures** enables the Enhanced override. The custom practice room uses the mine floor, chest and service sprites from the disc. Its stations and layout belong to the port. Without a disc, the gym is a limited diagnostic environment.
+Choose **Developer Test Area** from the title with the disc mounted. The unmodded gym starts with all seven characters, 306 inventory entries, 17 Masters, 18 Dragon Genes and access to every named ability. **Cheats → All skills** toggles the extra abilities without changing the learned list. A snapped fishing line costs one equipped lure. **Keep fishing lures** enables the Enhanced override. The custom practice room uses the mine floor, chest and service sprites from the disc. Its stations and layout belong to the port. All rendered visuals, sprites, UI chrome, fonts, maps, and audio come strictly from the supplied retail disc.
 
 | Action                    | Keyboard               | Gamepad             |
 | ------------------------- | ---------------------- | ------------------- |
@@ -55,7 +55,7 @@ A save replaces `SaveDiary.dat` in the profile. The [diary codec](../../games/bo
 
 ## Reproduce the evidence
 
-Set `BOF3_DISC` before testing. The disc playthrough skips without it. The offline test still runs the gym, boss defeat and diary recovery. Install FFmpeg to include the generated MPEG-1 codec fixture. The separate disc movie test uses the supplied STR data.
+Set `BOF3_DISC` before testing. Disc playthrough tests skip without it, while `openbof_requires_disc` verifies that `openbof` refuses to boot without an explicit `[DISC]` or `--disc PATH`. Install FFmpeg to include the generated MPEG-1 codec fixture. The separate disc movie test uses the supplied STR data.
 
 ```sh
 unset DISPLAY WAYLAND_DISPLAY

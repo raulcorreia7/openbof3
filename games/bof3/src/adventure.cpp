@@ -72,13 +72,6 @@ Adventure::Adventure(HostBridge& bridge) : host(bridge), content(game_content(br
     combat.configure(content);
     game.prototypes = &mods.host().prototypes();
     game.shop = {"village"_id, {}};
-    if (content.items.empty()) {
-        add_stock(game, {kHerb, "Herb", ItemCategory::Consumable, 12});
-        add_stock(game, {kSkillInk, "Skill Ink", ItemCategory::Consumable, 100});
-        add_stock(game, {3, "Broad Sword", ItemCategory::Weapon, 120, 0, 8});
-        add_stock(game, {4, "Leather Armor", ItemCategory::Armor, 90, 0, 0, 6});
-        add_stock(game, {5, "Speed Boots", ItemCategory::Accessory, 75, 0, 0, 0, 5});
-    }
     for (const auto& entry : content.items) {
         if (entry.category > static_cast<u32>(ItemCategory::KeyItem)) continue;
         const u64 id = item_id(entry.category, entry.id);
@@ -148,7 +141,7 @@ static void practice_supplies(Session& game) {
 
 void Adventure::new_game(bool training) {
     if (!training && content.areas.empty()) {
-        notice("New Game needs BOF3_DISC. Developer Test Area works offline.");
+        notice("Retail Breath of Fire III disc required");
         return;
     }
     history.clear();

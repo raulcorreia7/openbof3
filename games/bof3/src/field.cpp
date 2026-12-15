@@ -1010,8 +1010,7 @@ bool enter_field(Exploration& field, SimWorld& world, FieldArea& area, const Par
             std::ranges::transform(data.corners[i], tile.corners.begin(), [](i8 raw) { return raw / 16.0f; });
         }
         tile.texture = i < data.grid.size() ? data.grid[i] : 0u;
-        const u32 fallback = data.tiles[i] == 0 ? 0x926b46u : 0x543a28u;
-        const u32 color = i < data.colors.size() ? data.colors[i] : fallback;
+        const u32 color = i < data.colors.size() ? data.colors[i] : 0xffffffu;
         tile.tint = Vec4{color & 255u, (color >> 8u) & 255u, (color >> 16u) & 255u, 255u} / 255.0f;
     }
     const auto entry = reachable_cells(field.map, data);
@@ -1306,13 +1305,9 @@ void draw_terrain(const Exploration& field, const Projection& camera, RenderFram
     frame.counters.emplace_back("geometry", visible.size() - floors);
     if (atlas) animate_tiles(field, visible, capacity, ticks, frame);
     std::ranges::stable_sort(visible, {}, &Surface::depth);
+    if (!atlas) return;
     for (const auto& surface : visible) {
         const auto& [a, b, c, d] = surface.corners;
-        if (!atlas) {
-            triangle(frame, a, b, c, surface.tint, 1);
-            triangle(frame, b, d, c, surface.tint, 1);
-            continue;
-        }
         const Vec2 uv{16 * (surface.texture % columns), 16 * (surface.texture / columns)};
         constexpr Vec2 u{16, 0};
         constexpr Vec2 v{0, 16};
@@ -1426,10 +1421,7 @@ void draw_party(const Exploration& field, SimWorld& world, const PartyRoster& ro
         const entt::entity e = roster.active[i];
         const Vec2 p = camera.project(world.registry().get<Transform>(e).position);
         const auto* name = world.registry().try_get<MemberName>(e);
-        if (frame.sprites.empty()) {
-            if (name) field_label(frame, p, camera, name->display(), cream);
-            continue;
-        }
+        if (frame.sprites.empty()) continue;
         const auto ordinal = static_cast<u32>(i);
         const auto index = name ? actor_index(name->name, ordinal) : ordinal;
         shadow(frame, p, camera.dx, camera.dy);

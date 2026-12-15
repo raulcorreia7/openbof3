@@ -1,3 +1,4 @@
+#include <bof3/content.hpp>
 #include <bof3/game_state.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/core/arena.hpp>
@@ -316,6 +317,9 @@ end)
     AssetStore assets(vfs);
     RngHub rng(0xB0F3ULL);
     auto& bridge = world.registry().ctx().emplace<HostBridge>();
+    auto fixture = std::make_shared<bof3::GameContent>();
+    fixture->items.push_back(bof3::Item{"Herb", 1u, 0u, 12, 0, 0, 0});
+    bridge.content = {bof3::GameContent::schema, fixture};
     bridge.profile_dir = tmp.string();
     GameHost host(world, &jobs, &assets, &global_interner(), &rng);
     REQUIRE(host.load_dynamic(BOF3_GAME_LIB_PATH));

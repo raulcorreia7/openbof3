@@ -125,7 +125,8 @@ bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
 
     const int w = static_cast<int>(desc.width > 0u ? desc.width : 1280u);
     const int h = static_cast<int>(desc.height > 0u ? desc.height : 720u);
-    SDL_Window* win = SDL_CreateWindow(desc.title.c_str(), w, h, SDL_WINDOW_RESIZABLE);
+    const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (desc.fullscreen ? SDL_WINDOW_FULLSCREEN : 0u);
+    SDL_Window* win = SDL_CreateWindow(desc.title.c_str(), w, h, flags);
     if (win == nullptr) {
         shutdown();
         return false;

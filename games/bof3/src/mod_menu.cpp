@@ -4,6 +4,7 @@
 #include <openbof3/sdk/pack.hpp>
 
 #include "draw.hpp"
+#include "ui_assets.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -262,15 +263,15 @@ bool ModMenu::input(u32 pressed_mask) {
     return true;
 }
 
-void ModMenu::draw(RenderFrameOutput& frame, f32 scale) const {
+void ModMenu::draw(engine::sim::HostBridge& host, f32 scale) const {
+    auto& frame = host.frame;
     constexpr Vec4 cream{0.98f, 0.94f, 0.82f, 1};
     constexpr Vec4 gold{1, 0.79f, 0.36f, 1};
     constexpr Vec4 teal{0.37f, 0.88f, 0.81f, 1};
     const auto* pack = selected_ ? &packs_[*selected_] : nullptr;
     frame.status_banner = status_;
     frame.menu_editing = editing();
-    rect(frame, 0.12f, 0.1f, 0.76f, 0.8f, {0.034f, 0.085f, 0.16f, 0.98f});
-    rect(frame, 0.12f, 0.1f, 0.76f, 0.005f, gold);
+    draw_window(host, 0.12f, 0.1f, 0.76f, 0.8f);
     label(frame, 0.155f, 0.14f, 0.053f * scale, "Mods", gold);
     if (pack)
         label(frame, 0.33f, 0.15f, 0.033f * scale, pages_.empty() ? pack->id : pack->options[pages_.back()].label,

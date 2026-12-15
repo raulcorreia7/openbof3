@@ -54,7 +54,11 @@ def client(executable: Path, output: Path, profile: Path, *options):
         PULSE_SERVER="/dev/null",
         PIPEWIRE_REMOTE="/dev/null",
     )
-    args = [executable, "--offscreen", "--profile", profile, *options]
+    args = [executable, "--offscreen", "--profile", profile]
+    disc = os.getenv("BOF3_DISC")
+    if disc:
+        args.extend(["--disc", disc])
+    args.extend(options)
     with subprocess.Popen(
         args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     ) as process:
@@ -539,71 +543,32 @@ def sweep_chapters(step):
         f"Opened {opened} checkpoints across {len(accessible)} overlays, {pages} with immediate dialogue or choice"
     )
     assert accessible == set(range(17)), accessible
-    assert opened == 337 and pages > 0, (opened, pages)
-
-
-def offline_gym(step):
-    step("confirm", mode="Title", areas=0)
-    step("down")
-    step("down")
-    step("confirm", mode="Settings")
-    step("down")
-    adjust(step)
-    step("cancel", mode="Title")
-    step("none", 160, shot="offline-title")
-    step("down")
-    step("down")
-    step("confirm", mode="DevGym", area="dev_gym", shot="offline-gym")
-    step("save", saves=1)
-    step("module", area="dev_gym", mode="DevGym")
-    step("menu")
-    for _ in range(6):
-        step("up")
-    step("confirm", mode="Boss")
-    step("up")
-    step("confirm", mode="Battle")
-    for _ in range(30):
-        step("up")
-        step("up")  # Defend until the boss defeats the party.
-        result = step("confirm", mode="Battle")
-        if result["banner"] == "Defeat":
-            break
-    step(shot="defeat", mode="Battle", banner="Defeat", hp=0)
-    step("confirm", mode="Title")
-    step("down")
-    step("confirm", mode="DevGym", hp=100)
+    assert opened == 339 and pages > 0, (opened, pages)
 
 
 def main(
     executable: Path,
     output: Path,
     areas: bool = False,
-    offline: bool = False,
     disc_movie: bool = False,
     chapters: bool = False,
 ):
     if not __debug__:
         raise RuntimeError("The playthrough requires Python assertions")
-    if offline:
-        os.environ.pop("BOF3_DISC", None)
-    elif not os.getenv("BOF3_DISC"):
+    if not os.getenv("BOF3_DISC"):
         print("Set BOF3_DISC to exercise the client on a supplied disc.")
         return 77
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
         run = Path(temp)
         profile = run / "profile"
-        if areas or offline or chapters:
+        if areas or chapters:
             with client(executable, run, profile) as step:
                 if chapters:
                     sweep_chapters(step)
-                elif offline:
-                    offline_gym(step)
                 else:
                     sweep_areas(step, run)
             for path in run.glob("*.png"):
-                if offline:
-                    check_capture(path)
                 path.replace(output / path.name)
             return 0
         with client(executable, run, profile) as step:
@@ -677,9 +642,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
-        "--offline", action="store_true", help="Exercise the gym without a disc"
-    )
-    mode.add_argument(
         "--areas", action="store_true", help="Run the full retail field sweep only"
     )
     mode.add_argument(
@@ -694,7 +656,6 @@ if __name__ == "__main__":
             args.executable.resolve(),
             args.output.resolve(),
             args.areas,
-            args.offline,
             args.disc_movie,
             args.chapters,
         )
