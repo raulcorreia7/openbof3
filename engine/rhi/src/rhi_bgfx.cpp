@@ -3,6 +3,8 @@
 #include <engine/rhi/rhi.hpp>
 #include <foundation/base/hash.hpp>
 
+#include "draw.hpp"
+
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -26,6 +28,9 @@ constexpr u8 kSpirvBindShift = 2u;
 constexpr u8 kTexCompFloat = 0x00u;
 constexpr u8 kTexDim2D = 0x02u;
 constexpr u32 kMaxSamplerSlots = 8u;
+constexpr u32 kMaxUniformSlots = 4u;
+constexpr u32 kVec4sPerUniformSlot = 4u;
+constexpr u32 kBytesPerUniformSlot = kVec4sPerUniformSlot * 16u;
 constexpr bgfx::ViewId kUploadBlitView = 0u;
 constexpr bgfx::ViewId kFirstPassView = 1u;
 
@@ -37,9 +42,7 @@ constexpr u32 make_fourcc(char a, char b, char c, u8 d) noexcept {
 constexpr u32 kMagicVsh = make_fourcc('V', 'S', 'H', kBgfxShaderBinVersion);
 constexpr u32 kMagicFsh = make_fourcc('F', 'S', 'H', kBgfxShaderBinVersion);
 
-constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
-    h = foundation::base::fnv1a64_mix_u64(h, v);
-}
+using detail::fnv_mix_u64;
 
 template <typename T> void append_pod(std::vector<u8>& out, const T& v) {
     const usize pos = out.size();
@@ -115,6 +118,8 @@ static_assert(frame_counter_reached(0u, 0u));
         return bgfx::TextureFormat::R32U;
     case TextureFormat::BGRA8Unorm:
         return bgfx::TextureFormat::BGRA8;
+    case TextureFormat::R8Unorm:
+        return bgfx::TextureFormat::R8;
     }
     return bgfx::TextureFormat::RGBA8;
 }
@@ -216,9 +221,9 @@ void skip_layout_bytes(bgfx::VertexLayout& layout, u32 bytes) noexcept {
 // Wraps raw Vulkan SPIR-V bytecode into bgfx v14 shader container format (VSH/FSH).
 [[nodiscard]] std::vector<u8> pack_spirv_to_bgfx_v14(bool is_fragment, ByteSpan spirv,
                                                      Span<const VertexAttributeDesc> attrs, u32 num_samplers,
-                                                     u32 hash_in, u32 hash_out) {
+                                                     u32 num_uniform_slots, u32 hash_in, u32 hash_out) {
     std::vector<u8> buf;
-    buf.reserve(spirv.size() + 128u);
+    buf.reserve(spirv.size() + 192u);
     append_pod<u32>(buf, is_fragment ? kMagicFsh : kMagicVsh);
     append_pod<u32>(buf, hash_in);
     append_pod<u32>(buf, hash_out);
@@ -226,8 +231,9 @@ void skip_layout_bytes(bgfx::VertexLayout& layout, u32 bytes) noexcept {
     append_pod<u32>(buf, 0u);
     append_pod<u32>(buf, 0u);
 
-    const u32 sampler_count = is_fragment ? std::min<u32>(num_samplers, kMaxSamplerSlots) : 0u;
-    append_pod<u16>(buf, static_cast<u16>(sampler_count));
+    const u32 sampler_count = is_fragment ? num_samplers : 0u;
+    const u32 uniform_count = num_uniform_slots;
+    append_pod<u16>(buf, static_cast<u16>(sampler_count + uniform_count));
     for (u32 slot = 0u; slot < sampler_count; ++slot) {
         const std::array<char, 6> name{'s', '_', 't', 'e', 'x', static_cast<char>('0' + slot)};
         append_pod<u8>(buf, static_cast<u8>(name.size()));
@@ -238,6 +244,18 @@ void skip_layout_bytes(bgfx::VertexLayout& layout, u32 bytes) noexcept {
         append_pod<u16>(buf, 1u);
         append_pod<u8>(buf, kTexCompFloat);
         append_pod<u8>(buf, kTexDim2D);
+        append_pod<u16>(buf, 0u);
+    }
+    for (u32 slot = 0u; slot < uniform_count; ++slot) {
+        const std::array<char, 5> name{'u', '_', is_fragment ? 'f' : 'v', 's', static_cast<char>('0' + slot)};
+        append_pod<u8>(buf, static_cast<u8>(name.size()));
+        buf.insert(buf.end(), name.begin(), name.end());
+        append_pod<u8>(buf, static_cast<u8>(bgfx::UniformType::Vec4));
+        append_pod<u16>(buf, static_cast<u16>(kVec4sPerUniformSlot));
+        append_pod<u16>(buf, static_cast<u16>(slot * kBytesPerUniformSlot));
+        append_pod<u16>(buf, static_cast<u16>(kVec4sPerUniformSlot));
+        append_pod<u8>(buf, 0u);
+        append_pod<u8>(buf, 0u);
         append_pod<u16>(buf, 0u);
     }
 
@@ -263,8 +281,7 @@ void skip_layout_bytes(bgfx::VertexLayout& layout, u32 bytes) noexcept {
         append_pod<u16>(buf, id);
     }
 
-    // Constant buffer size (0 when no non-sampler uniforms)
-    append_pod<u16>(buf, 0u);
+    append_pod<u16>(buf, static_cast<u16>(uniform_count * kBytesPerUniformSlot));
     return buf;
 }
 
@@ -374,6 +391,7 @@ struct PipelineRecord {
     bgfx::VertexLayoutHandle layout_handle = BGFX_INVALID_HANDLE;
     u64 state = 0u;
     u32 vertex_stride = 0u;
+    bool is_logical = true;
     usize live_idx = 0u;
 };
 
@@ -396,6 +414,8 @@ struct BoundSampler {
 
 struct CommandListRecord {
     bool in_pass = false;
+    bool pass_requested_native = false;
+    bool has_active_view = false;
     bool has_gpu_pipeline_bound = false;
     bool has_gpu_work = false;
     bool active_view_has_clear = false;
@@ -410,6 +430,18 @@ struct CommandListRecord {
     PipelineHandle bound_pipeline{};
     BufferHandle bound_vb{};
     u32 bound_vb_offset = 0u;
+    BufferHandle bound_ib{};
+    IndexFormat bound_ib_format = IndexFormat::Uint32;
+    u32 bound_ib_offset = 0u;
+    bool has_scissor = false;
+    u16 scissor_x = 0u;
+    u16 scissor_y = 0u;
+    u16 scissor_w = 0u;
+    u16 scissor_h = 0u;
+    std::array<std::array<f32, kVec4sPerUniformSlot * 4u>, kMaxUniformSlots> vs_uniforms{};
+    std::array<std::array<f32, kVec4sPerUniformSlot * 4u>, kMaxUniformSlots> fs_uniforms{};
+    u8 vs_uniform_mask = 0u;
+    u8 fs_uniform_mask = 0u;
     std::array<BoundSampler, kMaxSamplerSlots> bound_samplers{};
     FrameStats stats{};
     std::vector<TextureHandle> transient_swapchain_handles;
@@ -425,6 +457,8 @@ struct Device::Impl {
     Str driver;
 
     std::array<bgfx::UniformHandle, kMaxSamplerSlots> sampler_uniforms{};
+    std::array<bgfx::UniformHandle, kMaxUniformSlots> vs_uniform_handles{};
+    std::array<bgfx::UniformHandle, kMaxUniformSlots> fs_uniform_handles{};
 
     core::PoolArena<BufferRecord> buffers;
     core::PoolArena<TextureRecord> textures;
@@ -629,6 +663,38 @@ struct Device::Impl {
         pending_uploads.clear();
         return all_ok;
     }
+
+    void submit_draw(CommandListRecord& cl, const PipelineRecord& pso, u32 instance_count) {
+        for (u32 slot = 0u; slot < kMaxSamplerSlots; ++slot) {
+            const BoundSampler& bs = cl.bound_samplers[slot];
+            if (!bs.texture || !bs.sampler) continue;
+            const auto* tex =
+                textures.get(core::PoolArena<TextureRecord>::HandleType{bs.texture.index, bs.texture.generation});
+            const auto* smp =
+                samplers.get(core::PoolArena<SamplerRecord>::HandleType{bs.sampler.index, bs.sampler.generation});
+            if (tex != nullptr && bgfx::isValid(tex->gpu_tex) && smp != nullptr) {
+                bgfx::setTexture(static_cast<u8>(slot), sampler_uniforms[slot], tex->gpu_tex, smp->bgfx_flags);
+            }
+        }
+        if (cl.has_scissor) {
+            bgfx::setScissor(cl.scissor_x, cl.scissor_y, cl.scissor_w, cl.scissor_h);
+        }
+        for (u32 slot = 0u; slot < kMaxUniformSlots; ++slot) {
+            if ((cl.vs_uniform_mask & (1u << slot)) != 0u && bgfx::isValid(vs_uniform_handles[slot])) {
+                bgfx::setUniform(vs_uniform_handles[slot], cl.vs_uniforms[slot].data(),
+                                 static_cast<u16>(kVec4sPerUniformSlot));
+            }
+            if ((cl.fs_uniform_mask & (1u << slot)) != 0u && bgfx::isValid(fs_uniform_handles[slot])) {
+                bgfx::setUniform(fs_uniform_handles[slot], cl.fs_uniforms[slot].data(),
+                                 static_cast<u16>(kVec4sPerUniformSlot));
+            }
+        }
+
+        bgfx::setInstanceCount(instance_count);
+        bgfx::setState(pso.state);
+        bgfx::submit(cl.active_view, pso.program);
+        cl.active_view_has_draws = true;
+    }
 };
 
 Device::Device() : impl_(std::make_unique<Impl>()) {
@@ -661,6 +727,14 @@ Device::Device() : impl_(std::make_unique<Impl>()) {
         for (u32 slot = 0u; slot < kMaxSamplerSlots; ++slot) {
             const std::array<char, 7> uname{'s', '_', 't', 'e', 'x', static_cast<char>('0' + slot), '\0'};
             impl_->sampler_uniforms[slot] = bgfx::createUniform(uname.data(), bgfx::UniformType::Sampler);
+        }
+        for (u32 slot = 0u; slot < kMaxUniformSlots; ++slot) {
+            const std::array<char, 6> vname{'u', '_', 'v', 's', static_cast<char>('0' + slot), '\0'};
+            const std::array<char, 6> fname{'u', '_', 'f', 's', static_cast<char>('0' + slot), '\0'};
+            impl_->vs_uniform_handles[slot] =
+                bgfx::createUniform(vname.data(), bgfx::UniformType::Vec4, static_cast<u16>(kVec4sPerUniformSlot));
+            impl_->fs_uniform_handles[slot] =
+                bgfx::createUniform(fname.data(), bgfx::UniformType::Vec4, static_cast<u16>(kVec4sPerUniformSlot));
         }
         // Finish the renderer's startup staging allocations before simulation begins.
         (void)bgfx::frame();
@@ -702,6 +776,18 @@ Device::~Device() {
                 uh = BGFX_INVALID_HANDLE;
             }
         }
+        for (bgfx::UniformHandle& uh : impl_->vs_uniform_handles) {
+            if (bgfx::isValid(uh)) {
+                bgfx::destroy(uh);
+                uh = BGFX_INVALID_HANDLE;
+            }
+        }
+        for (bgfx::UniformHandle& uh : impl_->fs_uniform_handles) {
+            if (bgfx::isValid(uh)) {
+                bgfx::destroy(uh);
+                uh = BGFX_INVALID_HANDLE;
+            }
+        }
         bgfx::shutdown();
         impl_->bgfx_inited = false;
     }
@@ -713,6 +799,11 @@ Device::~Device() {
 
 RhiBackendKind Device::backend() noexcept {
     return RhiBackendKind::Bgfx;
+}
+
+DeviceCapabilities Device::capabilities() noexcept {
+    return DeviceCapabilities{
+        kMaxSamplerSlots, kMaxUniformSlots, kMaxUniformSlots, kBytesPerUniformSlot, true, false, true};
 }
 
 StrView Device::driver_name() const noexcept {
@@ -738,10 +829,12 @@ BufferHandle Device::create_buffer(const BufferDesc& desc) {
     bgfx::DynamicVertexBufferHandle dvb = BGFX_INVALID_HANDLE;
     bgfx::DynamicIndexBufferHandle dib = BGFX_INVALID_HANDLE;
     if (desc.usage == BufferUsage::Index) {
+        if ((desc.stride != 2u && desc.stride != 4u) || (desc.size % desc.stride) != 0u) {
+            return {};
+        }
         const u16 flags =
             desc.stride == 4u ? (BGFX_BUFFER_ALLOW_RESIZE | BGFX_BUFFER_INDEX32) : BGFX_BUFFER_ALLOW_RESIZE;
-        const u32 elem = desc.stride == 4u ? 4u : 2u;
-        const u32 count = static_cast<u32>((desc.size + elem - 1u) / elem);
+        const u32 count = static_cast<u32>(desc.size / desc.stride);
         dib = bgfx::createDynamicIndexBuffer(std::max<u32>(1u, count), flags);
         if (!bgfx::isValid(dib)) return {};
     } else {
@@ -892,16 +985,17 @@ ResourceState Device::texture_state(TextureHandle h) const noexcept {
     return rec != nullptr ? rec->state : ResourceState::Undefined;
 }
 
-bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
+bool Device::upload_pixels(TextureHandle h, TextureFormat format, ByteSpan bytes) {
     if (!impl_->bgfx_inited) return false;
     auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
-    if (rec == nullptr || !bgfx::isValid(rec->gpu_tex) || !is_rgba8_transfer_format(rec->desc.format)) return false;
-    const u64 pixel_count = static_cast<u64>(rec->desc.width) * static_cast<u64>(rec->desc.height);
-    if (pixel_count == 0u || pixel_count > std::numeric_limits<u32>::max() / 4u) return false;
-    const auto expected = static_cast<usize>(pixel_count * 4u);
-    if (rgba_bytes.size() != expected) return false;
+    if (rec == nullptr || !bgfx::isValid(rec->gpu_tex) || rec->desc.format != format) return false;
+    const u32 bytes_per_pixel = format == TextureFormat::R8Unorm ? 1u : 4u;
+    const u64 pixels = u64{rec->desc.width} * rec->desc.height;
+    if (pixels == 0u || pixels > std::numeric_limits<u32>::max() / bytes_per_pixel) return false;
+    const auto expected = static_cast<usize>(pixels * bytes_per_pixel);
+    if (bytes.size() != expected) return false;
 
-    const u64 hash = foundation::base::fnv1a64(rgba_bytes);
+    const u64 hash = foundation::base::fnv1a64(bytes);
     if (rec->has_content && rec->content_size == expected && rec->content_hash == hash) {
         ++impl_->upload_stats.uploads_skipped_dedup;
         return true;
@@ -914,7 +1008,7 @@ bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
     PendingUpload op{};
     op.is_texture = true;
     op.texture = h;
-    op.payload.assign(rgba_bytes.begin(), rgba_bytes.end());
+    op.payload.assign(bytes.begin(), bytes.end());
     impl_->pending_uploads.push_back(std::move(op));
     if (impl_->upload_batch_active) return true;
     return impl_->flush_uploads();
@@ -972,14 +1066,18 @@ PipelineHandle Device::create_pipeline(const PipelineDesc& desc) {
 
     const usize idx = impl_->live_pipelines.size();
     const auto raw = impl_->pipelines.create(
-        PipelineRecord{desc, key, std::move(blob), BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE, 0u, 0u, idx});
+        PipelineRecord{desc, key, std::move(blob), BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE, 0u, 0u, true, idx});
     const PipelineHandle h{raw.index, raw.generation};
     impl_->live_pipelines.push_back(h);
     return h;
 }
 
 PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
-    if (!impl_->bgfx_inited || desc.vertex_spirv.empty() || desc.fragment_spirv.empty()) {
+    const DeviceCapabilities caps = capabilities();
+    if (!impl_->bgfx_inited || desc.vertex_spirv.empty() || desc.fragment_spirv.empty() ||
+        desc.num_fragment_samplers > caps.max_fragment_samplers ||
+        desc.num_vertex_uniform_buffers > caps.max_vertex_uniform_slots ||
+        desc.num_fragment_uniform_buffers > caps.max_fragment_uniform_slots) {
         return PipelineHandle{};
     }
 
@@ -989,7 +1087,8 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
     std::vector<u8> vs_packed;
     const bgfx::Memory* vs_mem = nullptr;
     if (is_raw_spirv(desc.vertex_spirv)) {
-        vs_packed = pack_spirv_to_bgfx_v14(false, desc.vertex_spirv, desc.vertex_attributes, 0u, vs_hash, fs_hash);
+        vs_packed = pack_spirv_to_bgfx_v14(false, desc.vertex_spirv, desc.vertex_attributes, 0u,
+                                           desc.num_vertex_uniform_buffers, vs_hash, fs_hash);
         vs_mem = bgfx::copy(vs_packed.data(), static_cast<u32>(vs_packed.size()));
     } else {
         vs_mem = bgfx::copy(desc.vertex_spirv.data(), static_cast<u32>(desc.vertex_spirv.size()));
@@ -1000,8 +1099,8 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
     std::vector<u8> fs_packed;
     const bgfx::Memory* fs_mem = nullptr;
     if (is_raw_spirv(desc.fragment_spirv)) {
-        fs_packed = pack_spirv_to_bgfx_v14(true, desc.fragment_spirv, {}, desc.num_fragment_samplers, fs_hash,
-                                           fs_hash ^ 0x9E3779B9u);
+        fs_packed = pack_spirv_to_bgfx_v14(true, desc.fragment_spirv, {}, desc.num_fragment_samplers,
+                                           desc.num_fragment_uniform_buffers, fs_hash, fs_hash ^ 0x9E3779B9u);
         fs_mem = bgfx::copy(fs_packed.data(), static_cast<u32>(fs_packed.size()));
     } else {
         fs_mem = bgfx::copy(desc.fragment_spirv.data(), static_cast<u32>(desc.fragment_spirv.size()));
@@ -1032,7 +1131,7 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
 
     const usize idx = impl_->live_pipelines.size();
     const auto raw = impl_->pipelines.create(
-        PipelineRecord{pd, key, {}, prog, layout_handle, to_bgfx_pipeline_state(desc), desc.vertex_stride, idx});
+        PipelineRecord{pd, key, {}, prog, layout_handle, to_bgfx_pipeline_state(desc), desc.vertex_stride, false, idx});
     const PipelineHandle h{raw.index, raw.generation};
     impl_->live_pipelines.push_back(h);
     return h;
@@ -1233,31 +1332,46 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->in_pass = true;
+    cl->pass_requested_native = !desc.color_targets.empty() || static_cast<bool>(desc.depth_target);
+    cl->has_active_view = false;
+    cl->active_fb = BGFX_INVALID_HANDLE;
+    cl->active_view = kFirstPassView;
+    cl->active_view_has_clear = false;
+    cl->active_view_has_draws = false;
+    cl->active_vp_x = 0;
+    cl->active_vp_y = 0;
+    cl->active_vp_w = 0u;
+    cl->active_vp_h = 0u;
     cl->has_gpu_pipeline_bound = false;
     cl->bound_pipeline = {};
     cl->bound_vb = {};
     cl->bound_vb_offset = 0u;
+    cl->bound_ib = {};
+    cl->bound_ib_offset = 0u;
+    cl->has_scissor = false;
     cl->bound_samplers.fill({});
     ++cl->stats.pass_count;
     fnv_mix_u64(cl->stats.frame_hash, core::hash_str64(desc.debug_name));
 
-    if (!impl_->bgfx_inited || desc.color_targets.empty()) return;
+    if (!impl_->bgfx_inited || desc.color_targets.size() != 1u) return;
 
     const TextureHandle color_h = desc.color_targets[0];
     auto* color_rec =
         impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{color_h.index, color_h.generation});
-    if (color_rec == nullptr) return;
+    if (color_rec == nullptr || color_rec->desc.format == TextureFormat::D32Float) return;
 
     bgfx::FrameBufferHandle fbh = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(color_rec->swapchain_fb)) {
         fbh = color_rec->swapchain_fb;
-    } else if (bgfx::isValid(color_rec->gpu_tex)) {
+    } else if (bgfx::isValid(color_rec->gpu_tex) && color_rec->desc.render_target) {
         bgfx::TextureHandle depth_tex = BGFX_INVALID_HANDLE;
         if (desc.depth_target) {
-            if (auto* drec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{
-                    desc.depth_target.index, desc.depth_target.generation})) {
-                depth_tex = drec->gpu_tex;
+            auto* drec = impl_->textures.get(
+                core::PoolArena<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
+            if (drec == nullptr || !bgfx::isValid(drec->gpu_tex) || drec->desc.format != TextureFormat::D32Float) {
+                return;
             }
+            depth_tex = drec->gpu_tex;
         }
         fbh = impl_->get_or_create_fb(color_rec->gpu_tex, depth_tex);
     }
@@ -1279,6 +1393,7 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
     const bgfx::ViewId view = cl->next_view++;
     cl->active_view = view;
     cl->active_fb = fbh;
+    cl->has_active_view = true;
     cl->active_vp_x = 0;
     cl->active_vp_y = 0;
     cl->active_vp_w = static_cast<u16>(color_rec->desc.width);
@@ -1307,7 +1422,7 @@ void Device::cmd_set_viewport(CommandListHandle cmd, const Viewport& viewport) {
     fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.height));
     fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.min_depth));
     fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.max_depth));
-    if (!impl_->bgfx_inited || !bgfx::isValid(cl->active_fb)) return;
+    if (!impl_->bgfx_inited || !cl->has_active_view || !bgfx::isValid(cl->active_fb)) return;
 
     const auto to_i16 = [](f32 v) noexcept -> i16 {
         const f32 clamped = std::clamp(std::round(v), static_cast<f32>(std::numeric_limits<i16>::min()),
@@ -1342,6 +1457,28 @@ void Device::cmd_set_viewport(CommandListHandle cmd, const Viewport& viewport) {
     bgfx::setViewRect(cl->active_view, x, y, w, h);
 }
 
+bool Device::cmd_set_scissor(CommandListHandle cmd, const ScissorRect& scissor) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass || !detail::valid_scissor_rect(scissor)) return false;
+    const bool has_native_pass = impl_->bgfx_inited && cl->has_active_view && bgfx::isValid(cl->active_fb);
+    if (cl->pass_requested_native && !has_native_pass) return false;
+    if (const auto* pso = impl_->pipelines.get(
+            core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
+        pso != nullptr && !pso->is_logical && !has_native_pass) {
+        return false;
+    }
+    fnv_mix_u64(cl->stats.frame_hash, 0x5C15u);
+    fnv_mix_u64(cl->stats.frame_hash,
+                (static_cast<u64>(static_cast<u32>(scissor.x)) << 32u) | static_cast<u64>(static_cast<u32>(scissor.y)));
+    fnv_mix_u64(cl->stats.frame_hash, (static_cast<u64>(scissor.width) << 32u) | static_cast<u64>(scissor.height));
+    cl->has_scissor = true;
+    cl->scissor_x = static_cast<u16>(scissor.x);
+    cl->scissor_y = static_cast<u16>(scissor.y);
+    cl->scissor_w = static_cast<u16>(scissor.width);
+    cl->scissor_h = static_cast<u16>(scissor.height);
+    return true;
+}
+
 void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
@@ -1350,7 +1487,8 @@ void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
     if (const auto* rec =
             impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation})) {
         fnv_mix_u64(cl->stats.frame_hash, rec->cache_key);
-        if (cl->in_pass && bgfx::isValid(rec->program)) {
+        const bool has_native_pass = impl_->bgfx_inited && cl->has_active_view && bgfx::isValid(cl->active_fb);
+        if (cl->in_pass && has_native_pass && !rec->is_logical && bgfx::isValid(rec->program)) {
             cl->has_gpu_pipeline_bound = true;
         }
     }
@@ -1359,11 +1497,76 @@ void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
 void Device::cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot, u32 offset) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return;
+    const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation});
+    if (rec == nullptr || rec->desc.usage != BufferUsage::Vertex || offset >= rec->desc.size) {
+        if (slot == 0u) {
+            cl->bound_vb = {};
+            cl->bound_vb_offset = 0u;
+        }
+        return;
+    }
     fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
     if (slot == 0u) {
         cl->bound_vb = buf;
         cl->bound_vb_offset = offset;
     }
+}
+
+bool Device::cmd_bind_index_buffer(CommandListHandle cmd, BufferHandle buf, IndexFormat format, u32 offset) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass) return false;
+    const bool has_native_pass = impl_->bgfx_inited && cl->has_active_view && bgfx::isValid(cl->active_fb);
+    if (cl->pass_requested_native && !has_native_pass) {
+        cl->bound_ib = {};
+        cl->bound_ib_offset = 0u;
+        return false;
+    }
+    if (const auto* pso = impl_->pipelines.get(
+            core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
+        pso != nullptr && !pso->is_logical && !has_native_pass) {
+        cl->bound_ib = {};
+        cl->bound_ib_offset = 0u;
+        return false;
+    }
+    const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation});
+    if (rec == nullptr || !bgfx::isValid(rec->dib) || !detail::valid_index_binding(rec->desc, format, offset)) {
+        cl->bound_ib = {};
+        cl->bound_ib_offset = 0u;
+        return false;
+    }
+    cl->bound_ib = buf;
+    cl->bound_ib_format = format;
+    cl->bound_ib_offset = offset;
+    fnv_mix_u64(cl->stats.frame_hash, 0x1D3Cu ^ buf.packed() ^ (static_cast<u64>(format) << 40u) ^ u64{offset});
+    return true;
+}
+
+bool Device::cmd_push_vertex_uniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const DeviceCapabilities caps = capabilities();
+    if (cl == nullptr || !impl_->bgfx_inited || data.empty() || slot >= caps.max_vertex_uniform_slots ||
+        data.size() > caps.max_uniform_slot_bytes) {
+        return false;
+    }
+    fnv_mix_u64(cl->stats.frame_hash, 0x7655u ^ (u64{slot} << 32u) ^ foundation::base::fnv1a64(data));
+    cl->vs_uniforms[slot].fill(0.0f);
+    std::memcpy(cl->vs_uniforms[slot].data(), data.data(), data.size());
+    cl->vs_uniform_mask |= static_cast<u8>(1u << slot);
+    return true;
+}
+
+bool Device::cmd_push_fragment_uniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const DeviceCapabilities caps = capabilities();
+    if (cl == nullptr || !impl_->bgfx_inited || data.empty() || slot >= caps.max_fragment_uniform_slots ||
+        data.size() > caps.max_uniform_slot_bytes) {
+        return false;
+    }
+    fnv_mix_u64(cl->stats.frame_hash, 0x6655u ^ (u64{slot} << 32u) ^ foundation::base::fnv1a64(data));
+    cl->fs_uniforms[slot].fill(0.0f);
+    std::memcpy(cl->fs_uniforms[slot].data(), data.data(), data.size());
+    cl->fs_uniform_mask |= static_cast<u8>(1u << slot);
+    return true;
 }
 
 bool Device::cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
@@ -1380,10 +1583,12 @@ bool Device::cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle text
 
 void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr || !cl->in_pass) return;
+    if (cl == nullptr || !cl->in_pass || vertex_count == 0u || instance_count == 0u) return;
     ++cl->stats.draw_calls;
     fnv_mix_u64(cl->stats.frame_hash, (u64{vertex_count} << 32u) | u64{instance_count});
-    if (!impl_->bgfx_inited || !cl->has_gpu_pipeline_bound || vertex_count == 0u) return;
+    if (!impl_->bgfx_inited || !cl->has_active_view || !bgfx::isValid(cl->active_fb) || !cl->has_gpu_pipeline_bound) {
+        return;
+    }
 
     const auto* pso = impl_->pipelines.get(
         core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
@@ -1392,24 +1597,47 @@ void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_coun
     if (pso == nullptr || !bgfx::isValid(pso->program) || vb == nullptr || !bgfx::isValid(vb->dvb)) return;
 
     const u32 stride = pso->vertex_stride > 0u ? pso->vertex_stride : std::max<u32>(1u, vb->desc.stride);
+    if ((cl->bound_vb_offset % stride) != 0u) return;
     const u32 start_vertex = cl->bound_vb_offset / stride;
     bgfx::setVertexBuffer(0u, vb->dvb, start_vertex, vertex_count, pso->layout_handle);
 
-    for (u32 slot = 0u; slot < kMaxSamplerSlots; ++slot) {
-        const BoundSampler& bs = cl->bound_samplers[slot];
-        if (!bs.texture || !bs.sampler) continue;
-        const auto* tex =
-            impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{bs.texture.index, bs.texture.generation});
-        const auto* smp =
-            impl_->samplers.get(core::PoolArena<SamplerRecord>::HandleType{bs.sampler.index, bs.sampler.generation});
-        if (tex != nullptr && bgfx::isValid(tex->gpu_tex) && smp != nullptr) {
-            bgfx::setTexture(static_cast<u8>(slot), impl_->sampler_uniforms[slot], tex->gpu_tex, smp->bgfx_flags);
-        }
+    impl_->submit_draw(*cl, *pso, instance_count);
+}
+
+bool Device::cmd_draw_indexed(CommandListHandle cmd, u32 index_count, u32 instance_count, u32 first_index,
+                              i32 vertex_offset) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass || index_count == 0u || instance_count == 0u || vertex_offset < 0) {
+        return false;
+    }
+    const bool has_native_pass = impl_->bgfx_inited && cl->has_active_view && bgfx::isValid(cl->active_fb);
+    if (cl->pass_requested_native && !has_native_pass) {
+        return false;
     }
 
-    bgfx::setState(pso->state);
-    bgfx::submit(cl->active_view, pso->program);
-    cl->active_view_has_draws = true;
+    const auto* pso = impl_->pipelines.get(
+        core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
+    const auto* vb =
+        impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{cl->bound_vb.index, cl->bound_vb.generation});
+    const auto* ib =
+        impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{cl->bound_ib.index, cl->bound_ib.generation});
+    if (!pso || !vb || !ib) return false;
+    const auto range = detail::indexed_range(vb->desc, pso->vertex_stride, cl->bound_vb_offset, vertex_offset, ib->desc,
+                                             cl->bound_ib_format, cl->bound_ib_offset, first_index, index_count);
+    if (!range) return false;
+    if (!pso->is_logical) {
+        if (!has_native_pass || !cl->has_gpu_pipeline_bound || !bgfx::isValid(pso->program) ||
+            !bgfx::isValid(vb->dvb) || !bgfx::isValid(ib->dib)) {
+            return false;
+        }
+        bgfx::setVertexBuffer(0u, vb->dvb, range->first_vertex, range->available_vertices, pso->layout_handle);
+        bgfx::setIndexBuffer(ib->dib, range->first_index, index_count);
+
+        impl_->submit_draw(*cl, *pso, instance_count);
+    }
+
+    detail::record_indexed_draw(cl->stats, index_count, instance_count, first_index, vertex_offset);
+    return true;
 }
 
 void Device::cmd_dispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z) {
@@ -1423,9 +1651,14 @@ void Device::cmd_end_pass(CommandListHandle cmd) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->has_gpu_pipeline_bound = false;
+    cl->has_active_view = false;
+    cl->pass_requested_native = false;
     cl->active_fb = BGFX_INVALID_HANDLE;
     cl->active_view_has_clear = false;
     cl->active_view_has_draws = false;
+    cl->has_scissor = false;
+    cl->vs_uniform_mask = 0u;
+    cl->fs_uniform_mask = 0u;
     cl->in_pass = false;
 }
 

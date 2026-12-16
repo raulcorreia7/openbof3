@@ -368,4 +368,344 @@ TEST_CASE("GPU: render targets keep distinct uploads and invalidate cached bytes
     device.destroy_texture(rt_a);
 }
 
+TEST_CASE("GPU: textured_indexed_draw_vs_fs_uniforms_r8_scissor_and_capabilities") {
+    const RhiBackendKind backend_kind = Device::backend();
+    REQUIRE((backend_kind == RhiBackendKind::SdlGpu || backend_kind == RhiBackendKind::Bgfx));
+    Device device;
+    REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
+
+    const DeviceCapabilities caps = Device::capabilities();
+    CHECK(caps.max_fragment_samplers >= 8u);
+    CHECK(caps.max_vertex_uniform_slots >= 4u);
+    CHECK(caps.max_fragment_uniform_slots >= 4u);
+    CHECK(caps.max_uniform_slot_bytes >= 64u);
+    CHECK(caps.supports_instanced_draw);
+    CHECK(caps.supports_r8_textures);
+    if (backend_kind == RhiBackendKind::Bgfx) {
+        CHECK_FALSE(caps.supports_negative_vertex_offset);
+        CHECK(caps.max_uniform_slot_bytes == 64u);
+    } else {
+        CHECK(caps.supports_negative_vertex_offset);
+    }
+
+    // Vertex shader consumes u_vs0[0].xy offset + per-instance u_vs1[1].x step via gl_InstanceIndex;
+    // fragment shader samples R8 mask (slot 0) + RGBA8 palette (slot 1) and modulates by u_fs0[0].rgb * u_fs1[0].rgb.
+    const Str vs_glsl = backend_kind == RhiBackendKind::Bgfx ? Str{R"(#version 450
+layout(set = 0, binding = 0) uniform VsParams { vec4 u_vs0[4]; vec4 u_vs1[4]; };
+layout(location = 0) in vec2 in_pos;
+layout(location = 1) in vec2 in_uv;
+layout(location = 0) out vec2 v_uv;
+void main() {
+    vec2 inst_shift = vec2(float(gl_InstanceIndex) * u_vs1[1].x, 0.0);
+    gl_Position = vec4(in_pos + u_vs0[0].xy + inst_shift, 0.0, 1.0);
+    v_uv = in_uv;
+}
+)"}
+                                                             : Str{R"(#version 450
+layout(set = 1, binding = 0) uniform VsParams { vec4 u_vs0[4]; };
+layout(set = 1, binding = 1) uniform VsStep { vec4 u_vs1[4]; };
+layout(location = 0) in vec2 in_pos;
+layout(location = 1) in vec2 in_uv;
+layout(location = 0) out vec2 v_uv;
+void main() {
+    vec2 inst_shift = vec2(float(gl_InstanceIndex) * u_vs1[1].x, 0.0);
+    gl_Position = vec4(in_pos + u_vs0[0].xy + inst_shift, 0.0, 1.0);
+    v_uv = in_uv;
+}
+)"};
+
+    const Str fs_glsl = backend_kind == RhiBackendKind::Bgfx ? Str{R"(#version 450
+layout(set = 0, binding = 1) uniform FsParams { vec4 u_fs0[4]; vec4 u_fs1[4]; };
+layout(set = 0, binding = 2) uniform texture2D r8_tex;
+layout(set = 0, binding = 18) uniform sampler r8_smp;
+layout(set = 0, binding = 3) uniform texture2D rgba_tex;
+layout(set = 0, binding = 19) uniform sampler rgba_smp;
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 frag_color;
+void main() {
+    float mask = texture(sampler2D(r8_tex, r8_smp), v_uv).r;
+    vec4 base = texture(sampler2D(rgba_tex, rgba_smp), vec2(mask, 0.5));
+    frag_color = vec4(base.rgb * u_fs0[0].rgb * u_fs1[0].rgb, 1.0);
+}
+)"}
+                                                             : Str{R"(#version 450
+layout(set = 3, binding = 0) uniform FsParams { vec4 u_fs0[4]; };
+layout(set = 3, binding = 1) uniform FsTint { vec4 u_fs1[4]; };
+layout(set = 2, binding = 0) uniform sampler2D r8_tex;
+layout(set = 2, binding = 1) uniform sampler2D rgba_tex;
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 frag_color;
+void main() {
+    float mask = texture(r8_tex, v_uv).r;
+    vec4 base = texture(rgba_tex, vec2(mask, 0.5));
+    frag_color = vec4(base.rgb * u_fs0[0].rgb * u_fs1[0].rgb, 1.0);
+}
+)"};
+
+    ShaderCache cache;
+    const auto vs =
+        cache.compile_or_load({"gpu.idx.vs"_id, "idx.vert", vs_glsl, "main", ShaderTarget::SpirV, ShaderStage::Vertex});
+    const auto fs = cache.compile_or_load(
+        {"gpu.idx.fs"_id, "idx.frag", fs_glsl, "main", ShaderTarget::SpirV, ShaderStage::Fragment});
+    REQUIRE_MESSAGE(vs.has_value(), (vs.has_value() ? "" : vs.error().c_str()));
+    REQUIRE_MESSAGE(fs.has_value(), (fs.has_value() ? "" : fs.error().c_str()));
+
+    struct PosUv {
+        f32 x;
+        f32 y;
+        f32 u;
+        f32 v;
+    };
+    // 2 dummy lead vertices + 4 quad vertices in [-1, 0] x [-1, 1]; VS uniform shifts +1.0 in X to [0, 1] x [-1, 1]
+    // (right half of 32x32 RT). Exercises positive vertex_offset=2 and VS uniform translation simultaneously.
+    const std::array<PosUv, 6> verts{{
+        {0.0f, 0.0f, 0.0f, 0.0f},
+        {0.0f, 0.0f, 0.0f, 0.0f},
+        {-1.0f, -1.0f, 0.0f, 1.0f},
+        {0.0f, -1.0f, 1.0f, 1.0f},
+        {0.0f, 1.0f, 1.0f, 0.0f},
+        {-1.0f, 1.0f, 0.0f, 0.0f},
+    }};
+    const std::array<u16, 6> idx16{0u, 1u, 2u, 0u, 2u, 3u};
+    const std::array<u32, 6> idx32{0u, 1u, 2u, 0u, 2u, 3u};
+
+    CHECK_FALSE(device.valid(device.create_buffer({12u, 3u, "bad_ib", BufferUsage::Index})));
+    const BufferHandle vb = device.create_buffer({sizeof(verts), sizeof(PosUv), "idx_vb", BufferUsage::Vertex});
+    const BufferHandle ib16 = device.create_buffer({sizeof(idx16), sizeof(u16), "idx_ib16", BufferUsage::Index});
+    const BufferHandle ib32 = device.create_buffer({sizeof(idx32), sizeof(u32), "idx_ib32", BufferUsage::Index});
+    REQUIRE(device.valid(vb));
+    REQUIRE(device.valid(ib16));
+    REQUIRE(device.valid(ib32));
+    REQUIRE(device.upload_buffer(vb, std::as_bytes(std::span{verts})));
+    REQUIRE(device.upload_buffer(ib16, std::as_bytes(std::span{idx16})));
+    REQUIRE(device.upload_buffer(ib32, std::as_bytes(std::span{idx32})));
+
+    const TextureHandle r8_tex = device.create_texture({4u, 4u, 1u, TextureFormat::R8Unorm, "r8_mask", false, true});
+    const TextureHandle pal_tex = device.create_texture({4u, 1u, 1u, TextureFormat::RGBA8Unorm, "pal4", false, true});
+    const TextureHandle rt = device.create_texture({32u, 32u, 1u, TextureFormat::RGBA8Unorm, "idx_rt", true, true});
+    const SamplerHandle nearest = device.create_sampler({false, false});
+    REQUIRE(device.valid(r8_tex));
+    REQUIRE(device.valid(pal_tex));
+    REQUIRE(device.valid(rt));
+    REQUIRE(device.valid(nearest));
+
+    // Verify R8 format boundaries on real GPU backends.
+    const std::vector<byte> r8_bytes(16u, byte{200u}); // ~0.784 -> texel 3 of 4-texel palette
+    const std::vector<byte> sentinel{byte{0xAAu}, byte{0x55u}};
+    std::vector<byte> read_r8 = sentinel;
+    REQUIRE(device.upload_texture_r8(r8_tex, r8_bytes));
+    CHECK_FALSE(device.upload_texture_r8(pal_tex, r8_bytes));
+    CHECK_FALSE(device.upload_texture_rgba8(r8_tex, std::vector<byte>(64u, byte{1u})));
+    CHECK_FALSE(device.download_texture_rgba8(r8_tex, read_r8));
+    CHECK(read_r8 == sentinel);
+
+    // 4-texel RGBA8 palette; texel 3 = (200, 160, 80, 255).
+    const std::array<u8, 16> pal_pixels{
+        10u, 10u, 10u, 255u, 20u, 20u, 20u, 255u, 40u, 40u, 40u, 255u, 200u, 160u, 80u, 255u,
+    };
+    REQUIRE(device.upload_texture_rgba8(pal_tex, std::as_bytes(std::span{pal_pixels})));
+
+    const std::array<VertexAttributeDesc, 2> attrs{{
+        {0u, 0u, VertexFormat::Float2, 0u},
+        {1u, 0u, VertexFormat::Float2, sizeof(f32) * 2u},
+    }};
+    GraphicsPipelineDesc pipe_desc{};
+    pipe_desc.vertex_spirv = vs->ir_blob;
+    pipe_desc.fragment_spirv = fs->ir_blob;
+    pipe_desc.vertex_stride = sizeof(PosUv);
+    pipe_desc.vertex_attributes = attrs;
+    pipe_desc.color_format = TextureFormat::RGBA8Unorm;
+    pipe_desc.num_fragment_samplers = 2u;
+    pipe_desc.num_vertex_uniform_buffers = 2u;
+    pipe_desc.num_fragment_uniform_buffers = 2u;
+    pipe_desc.debug_name = "idx_vs_fs_pso";
+    const PipelineHandle pso = device.create_graphics_pipeline(pipe_desc);
+    REQUIRE(device.valid(pso));
+
+    // Reject oversized pipeline sampler/uniform counts cleanly.
+    GraphicsPipelineDesc bad_pipe = pipe_desc;
+    bad_pipe.num_fragment_uniform_buffers = caps.max_fragment_uniform_slots + 1u;
+    CHECK_FALSE(device.valid(device.create_graphics_pipeline(bad_pipe)));
+
+    const auto run_indexed_case = [&](BufferHandle ib, IndexFormat fmt, f32 shift_x, f32 inst_step_x, u32 instances,
+                                      Vec3 fs_mod, ScissorRect scissor) -> std::vector<byte> {
+        const std::array<Vec4, 4> vs_u{Vec4{shift_x, 0.0f, 0.0f, 0.0f}};
+        const std::array<Vec4, 4> step{Vec4{0.0f}, Vec4{inst_step_x, 0.0f, 0.0f, 0.0f}};
+        const std::array<Vec4, 4> gain{Vec4{0.5f}};
+        const std::array<Vec4, 4> fs_u{Vec4{fs_mod * 2.0f, 1.0f}, Vec4{0.0f}, Vec4{0.0f}, Vec4{0.0f}};
+        const CommandListHandle cmd = device.begin_command_list();
+        const std::array<TextureHandle, 1> targets{rt};
+        RenderPassDesc pass{};
+        pass.debug_name = "idx_pass";
+        pass.color_targets = targets;
+        pass.clear_color = true;
+        pass.clear_value = Vec4{12.0f / 255.0f, 24.0f / 255.0f, 36.0f / 255.0f, 1.0f};
+        device.cmd_begin_pass(cmd, pass);
+        device.cmd_bind_pipeline(cmd, pso);
+        device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
+
+        // Contract rejections inside pass: no silent clipping/mismatch/negative scissor/zero instances.
+        CHECK_FALSE(device.cmd_set_scissor(cmd, ScissorRect{-2, 0, 16u, 16u}));
+        CHECK_FALSE(device.cmd_bind_index_buffer(cmd, ib, static_cast<IndexFormat>(99)));
+        CHECK_FALSE(device.cmd_bind_index_buffer(
+            cmd, ib, fmt == IndexFormat::Uint16 ? IndexFormat::Uint32 : IndexFormat::Uint16, 0u));
+        const std::vector<byte> oversized(static_cast<usize>(caps.max_uniform_slot_bytes) + 16u, byte{1u});
+        CHECK_FALSE(device.cmd_push_vertex_uniform(cmd, 0u, oversized));
+        CHECK_FALSE(device.cmd_push_fragment_uniform(cmd, 0u, oversized));
+        CHECK_FALSE(device.cmd_push_vertex_uniform(cmd, caps.max_vertex_uniform_slots, std::as_bytes(std::span{vs_u})));
+        CHECK_FALSE(
+            device.cmd_push_fragment_uniform(cmd, caps.max_fragment_uniform_slots, std::as_bytes(std::span{fs_u})));
+
+        REQUIRE(device.cmd_set_scissor(cmd, scissor));
+        REQUIRE(device.cmd_bind_index_buffer(cmd, ib, fmt, 0u));
+        REQUIRE(device.cmd_push_vertex_uniform(cmd, 0u, std::as_bytes(std::span{vs_u})));
+        REQUIRE(device.cmd_push_fragment_uniform(cmd, 0u, std::as_bytes(std::span{fs_u})));
+        REQUIRE(device.cmd_push_vertex_uniform(cmd, 1u, std::as_bytes(std::span{step})));
+        REQUIRE(device.cmd_push_fragment_uniform(cmd, 1u, std::as_bytes(std::span{gain})));
+        REQUIRE(device.cmd_bind_fragment_sampler(cmd, r8_tex, nearest, 0u));
+        REQUIRE(device.cmd_bind_fragment_sampler(cmd, pal_tex, nearest, 1u));
+
+        // Out-of-bounds index count, zero instances, and unsupported negative base vertex rejected.
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 7u, 1u, 0u, 2));
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 0u, 0u, 2));
+        if (!caps.supports_negative_vertex_offset) {
+            CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, -1));
+        }
+
+        REQUIRE(device.cmd_draw_indexed(cmd, 6u, instances, 0u, 2));
+        device.cmd_end_pass(cmd);
+        const FrameStats stats = device.submit(cmd);
+        CHECK(stats.pass_count == 1u);
+        CHECK(stats.draw_calls == 1u);
+
+        std::vector<byte> rgba;
+        REQUIRE(device.download_texture_rgba8(rt, rgba));
+        REQUIRE(rgba.size() == 32u * 32u * 4u);
+        return rgba;
+    };
+
+    // Pass 1 (Uint16 IB, 1 instance): VS shifts quad into right half [16..32), scissor clips to top half [0..16).
+    // FS modulates (200, 160, 80) by (0.5, 0.5, 1.0) => (100, 80, 80, 255).
+    const std::vector<byte> out16 = run_indexed_case(ib16, IndexFormat::Uint16, 1.0f, 0.0f, 1u, Vec3{0.5f, 0.5f, 1.0f},
+                                                     ScissorRect{0, 0, 32u, 16u});
+    const usize top_right = (8u * 32u + 24u) * 4u;
+    const usize top_left = (8u * 32u + 8u) * 4u;
+    const usize bot_right = (24u * 32u + 24u) * 4u;
+    CHECK(approx_u8(out16[top_right + 0u], 100u, 3));
+    CHECK(approx_u8(out16[top_right + 1u], 80u, 3));
+    CHECK(approx_u8(out16[top_right + 2u], 80u, 3));
+    CHECK(approx_u8(out16[top_right + 3u], 255u));
+    // Left half untouched (proves VS uniform shifted geometry right).
+    CHECK(approx_u8(out16[top_left + 0u], 12u));
+    CHECK(approx_u8(out16[top_left + 1u], 24u));
+    CHECK(approx_u8(out16[top_left + 2u], 36u));
+    // Bottom-right untouched (proves scissor clipped y >= 16).
+    CHECK(approx_u8(out16[bot_right + 0u], 12u));
+    CHECK(approx_u8(out16[bot_right + 1u], 24u));
+    CHECK(approx_u8(out16[bot_right + 2u], 36u));
+
+    // Pass 2 (Uint32 IB, 2 instances): instance 0 covers left half [0..16), instance 1 shifted +1.0 via
+    // gl_InstanceIndex covers right half [16..32), scissor clips to top half [0..16).
+    // FS modulates (200, 160, 80) by (1.0, 0.25, 0.5) => (200, 40, 40, 255).
+    const std::vector<byte> out32 = run_indexed_case(ib32, IndexFormat::Uint32, 0.0f, 1.0f, 2u, Vec3{1.0f, 0.25f, 0.5f},
+                                                     ScissorRect{0, 0, 32u, 16u});
+    CHECK(approx_u8(out32[top_left + 0u], 200u, 3));
+    CHECK(approx_u8(out32[top_left + 1u], 40u, 3));
+    CHECK(approx_u8(out32[top_left + 2u], 40u, 3));
+    CHECK(approx_u8(out32[top_right + 0u], 200u, 3));
+    CHECK(approx_u8(out32[top_right + 1u], 40u, 3));
+    CHECK(approx_u8(out32[top_right + 2u], 40u, 3));
+    CHECK(approx_u8(out32[bot_right + 0u], 12u));
+    CHECK(approx_u8(out32[bot_right + 1u], 24u));
+    CHECK(approx_u8(out32[bot_right + 2u], 36u));
+
+    const PipelineHandle meta_pso = device.create_pipeline(PipelineDesc{"meta_only"_id, 0x99u, "meta_only"});
+    REQUIRE(device.valid(meta_pso));
+
+    // A failed pass invalidates bindings for native and logical pipelines alike.
+    {
+        const CommandListHandle cmd = device.begin_command_list();
+        const std::array<TextureHandle, 1> bad_targets{pal_tex}; // render_target == false
+        device.cmd_begin_pass(cmd, RenderPassDesc{"bad_target_pass", bad_targets, {}, false, Vec4{0.0f}});
+        device.cmd_bind_pipeline(cmd, pso);
+        device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
+        CHECK_FALSE(device.cmd_set_scissor(cmd, ScissorRect{0, 0, 16u, 16u}));
+        CHECK_FALSE(device.cmd_bind_index_buffer(cmd, ib16, IndexFormat::Uint16, 0u));
+        CHECK_FALSE(device.cmd_bind_fragment_sampler(cmd, r8_tex, nearest, 0u));
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 2));
+        device.cmd_bind_pipeline(cmd, meta_pso);
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 2));
+        device.cmd_end_pass(cmd);
+        const FrameStats bad_stats = device.submit(cmd);
+        CHECK(bad_stats.draw_calls == 0u);
+    }
+
+    // A real pipeline needs a native render pass.
+    {
+        const CommandListHandle cmd = device.begin_command_list();
+        device.cmd_begin_pass(cmd, RenderPassDesc{"logical_pass_with_gpu_pso", {}, {}, false, Vec4{0.0f}});
+        device.cmd_bind_pipeline(cmd, pso);
+        device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
+        CHECK_FALSE(device.cmd_set_scissor(cmd, ScissorRect{0, 0, 16u, 16u}));
+        CHECK_FALSE(device.cmd_bind_index_buffer(cmd, ib16, IndexFormat::Uint16, 0u));
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 2));
+        device.cmd_end_pass(cmd);
+        const FrameStats empty_stats = device.submit(cmd);
+        CHECK(empty_stats.draw_calls == 0u);
+    }
+
+    // A failed second pass on the same command list must preserve the first clear.
+    {
+        const CommandListHandle cmd = device.begin_command_list();
+        const std::array<TextureHandle, 1> good_targets{rt};
+        RenderPassDesc pass1{};
+        pass1.debug_name = "good_pass1";
+        pass1.color_targets = good_targets;
+        pass1.clear_color = true;
+        pass1.clear_value = Vec4{50.0f / 255.0f, 90.0f / 255.0f, 130.0f / 255.0f, 1.0f};
+        device.cmd_begin_pass(cmd, pass1);
+        device.cmd_bind_pipeline(cmd, pso);
+        REQUIRE(device.cmd_bind_index_buffer(cmd, ib16, IndexFormat::Uint16, 0u));
+        // Binding an index buffer as VB must not pass invalid buffer to GPU and must reject draw.
+        device.cmd_bind_vertex_buffer(cmd, ib16, 0u, 0u);
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 0));
+        // Positive base vertex >= total_verts (6) must be rejected on both SDL_GPU and bgfx.
+        device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 6));
+        device.cmd_end_pass(cmd);
+
+        // Do not truncate a request to its valid first target or clear the previous image.
+        const std::array<TextureHandle, 2> bad_targets{rt, pal_tex};
+        device.cmd_begin_pass(cmd, RenderPassDesc{"bad_pass2_after_good", bad_targets, {}, true, Vec4{0.0f}});
+        device.cmd_bind_pipeline(cmd, pso);
+        device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
+        CHECK_FALSE(device.cmd_set_scissor(cmd, ScissorRect{0, 0, 32u, 32u}));
+        CHECK_FALSE(device.cmd_bind_index_buffer(cmd, ib16, IndexFormat::Uint16, 0u));
+        CHECK_FALSE(device.cmd_bind_fragment_sampler(cmd, r8_tex, nearest, 0u));
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 2));
+        device.cmd_end_pass(cmd);
+
+        const FrameStats two_pass_stats = device.submit(cmd);
+        CHECK(two_pass_stats.pass_count == 2u);
+        CHECK(two_pass_stats.draw_calls == 0u);
+
+        std::vector<byte> preserved;
+        REQUIRE(device.download_texture_rgba8(rt, preserved));
+        REQUIRE(preserved.size() == 32u * 32u * 4u);
+        CHECK(approx_u8(preserved[top_left + 0u], 50u));
+        CHECK(approx_u8(preserved[top_left + 1u], 90u));
+        CHECK(approx_u8(preserved[top_left + 2u], 130u));
+    }
+
+    device.destroy_pipeline(meta_pso);
+    device.destroy_pipeline(pso);
+    device.destroy_sampler(nearest);
+    device.destroy_texture(rt);
+    device.destroy_texture(pal_tex);
+    device.destroy_texture(r8_tex);
+    device.destroy_buffer(ib32);
+    device.destroy_buffer(ib16);
+    device.destroy_buffer(vb);
+}
+
 } // namespace
