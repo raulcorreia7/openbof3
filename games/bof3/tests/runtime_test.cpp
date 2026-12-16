@@ -282,6 +282,16 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         vanilla.bridge.perf.vanilla_mode = true;
         vanilla.bridge.mod_path = QUICK_MENUS_DIR;
         REQUIRE(vanilla.start());
+        auto& title = world.get<TitleSequence>();
+        title.timing.banner = 100000;
+        title.reset();
+        title.phase = TitleSequence::Phase::Mural;
+        TitleSequence::Input mural{};
+        mural.mural_complete = true;
+        CHECK(title.advance(mural) == TitleSequence::Action::Wait);
+        CHECK(title.remaining == 100000);
+        CHECK(title.advance({}) == TitleSequence::Action::Wait);
+        CHECK(title.remaining == 99999);
         auto& repeat = world.get<InputRepeat>();
         auto& original = vanilla.world.registry().ctx().get<InputRepeat>();
         CHECK(world.get<InventoryRules>().rewards.step(900) == 900);
@@ -297,6 +307,8 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         modded.host.tick(1.0 / 60.0);
         CHECK(modded.bridge.frame.reload_count == 0);
         CHECK_FALSE(modded.bridge.frame.status_banner.empty());
+        CHECK(title.timing.banner == 100000);
+        CHECK(title.remaining == 99999);
         CHECK(repeat.cadence.delay == 6);
         CHECK(world.get<InventoryRules>().rewards.duration == 0);
         repeat.cadence.interval = 9;
@@ -304,6 +316,8 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         modded.host.tick(1.0 / 60.0);
         CHECK(modded.bridge.frame.reload_count == 1);
         CHECK(modded.bridge.frame.status_banner.empty());
+        CHECK(title.timing.banner == 360);
+        CHECK(title.remaining == 99999);
         CHECK(repeat.cadence.interval == 2);
         CHECK(repeat.step(1, 0) == 0);
         CHECK(repeat.step(1, 0) == 1);

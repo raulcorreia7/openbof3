@@ -100,6 +100,14 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
     assert {path.stem: [int(frames[i]["ticks"]), frames[i]["area"]] for i, path in shots.items()} == fixture["markers"]
     by_tick = {int(f["ticks"]): f["area"] for f in frames}
     assert all(by_tick[tick] == area for tick, area in fixture["images"])
+    # The original dispatches on alternate display ticks. Start skips the
+    # last banner ticks, then a later Start leaves the prompt.
+    title = {int(frame["ticks"]): (int(frame["title_phase"]), int(frame["title_ticks"]))
+             for frame in frames if "title_phase" in frame}
+    assert title[883] == (1, 0)
+    assert title[1601] == (2, 14)
+    assert title[1901] == (3, 751)
+    assert title[2501] == (3, 451)
     payloads = set()
     for i, path in shots.items():
         assert int(frames[i]["samples"]) > 0
@@ -129,6 +137,22 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         assert inspect_png(before) == inspect_png(output / "name_entry.png")
         assert inspect_png(after)[3] > 500
     assert inspect_png(output / "normal-held.png") != inspect_png(output / "quick-held.png")
+
+    # Long mod timers must survive both the yielding loader and the next
+    # dispatch. A 16-bit truncation in either direction would wrap here.
+    timers = run_dir / "timers"
+    (timers / "scripts").mkdir(parents=True)
+    (timers / "pack.toml").write_bytes((menu / "pack.toml").read_bytes())
+    (timers / "scripts/data.luau").write_text(
+        '--!strict\ndata.extend({{type="timing", id="campaign", title_banner=100000, title_prompt=90000}})\n'
+    )
+    extended = run_session(executable, disc, run_dir / "extended", "320x240", "none",
+                           ["none 907", "none 1", "none 2", "menu 12"],
+                           options=("--capture-only", "--mod", str(timers)))
+    assert [(int(f["title_phase"]), int(f["title_ticks"])) for f in extended] == [
+        (1, 0), (2, 100000), (2, 99999), (3, 89995)
+    ], extended
+    assert all(f["stubs"] == "0" for f in extended)
 
     # The uninterrupted movie fades to a uniform black frame before the title.
     movie = run_dir / "movie.png"

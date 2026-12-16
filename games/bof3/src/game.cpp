@@ -49,6 +49,13 @@ void visit_session_resources(auto visit) {
     visit(&Controls::cage);
 }
 
+void apply_timing(const EngineApi* api, const bof3::CampaignTiming& timing) {
+    auto& ctx = context(api);
+    ctx.get<bof3::TitleSequence>().timing = timing.title;
+    ctx.get<bof3::InputRepeat>().cadence = timing.repeat;
+    ctx.get<bof3::InventoryRules>().rewards = timing.rewards;
+}
+
 bool on_load(const EngineApi* api, bool) {
     if (api == nullptr || api->registry == nullptr) return false;
     bind_game_meta_context(api);
@@ -92,9 +99,9 @@ leader = ["2", "L"]
 left_stick = ["3"]
 right_stick = ["4"]
 )"});
-    ctx.emplace<bof3::InputRepeat>().cadence = timing->repeat;
+    ctx.emplace<bof3::InputRepeat>();
     visit_session_resources([&]<typename T>(T* bof3::SessionControls::*) { ctx.emplace<std::remove_const_t<T>>(); });
-    ctx.get<bof3::InventoryRules>().rewards = timing->rewards;
+    apply_timing(api, *timing);
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
@@ -181,8 +188,7 @@ void on_tick(const EngineApi* api, f64) {
     if ((host.input.pressed_mask & HostInputReload) && !host.perf.vanilla_mode && !host.mod_path.empty()) {
         auto timing = bof3::CampaignTiming::load(host.mod_path);
         if (timing) {
-            ctx.get<bof3::InputRepeat>().cadence = timing->repeat;
-            ctx.get<bof3::InventoryRules>().rewards = timing->rewards;
+            apply_timing(api, *timing);
             host.frame.status_banner.clear();
             ++host.frame.reload_count;
         } else {
@@ -193,6 +199,12 @@ void on_tick(const EngineApi* api, f64) {
     if (host.request_quit) return;
     const auto& party = ctx.get<bof3::FieldParty>();
     const auto& lineup = ctx.get<bof3::BattleParty>();
+    using Phase = bof3::TitleSequence::Phase;
+    const auto& title = *controls.title;
+    if (title.phase == Phase::Mural || title.phase == Phase::Banner || title.phase == Phase::Prompt) {
+        host.frame.counters.emplace_back("title_phase", static_cast<unsigned>(title.phase));
+        host.frame.counters.emplace_back("title_ticks", title.remaining);
+    }
     if (!controls.editor->draft.empty()) host.frame.counters.emplace_back("name_column", controls.editor->column);
     if (!lineup.members.empty()) host.frame.counters.emplace_back("scripted_formation", lineup.encounter);
     if (party.dispatches) host.frame.counters.emplace_back("walk_updates", party.dispatches);
