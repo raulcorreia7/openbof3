@@ -22,7 +22,7 @@ set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ sub
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
-set(host_revision 4a6e84a7a26679464f36b885ddcefeba6fbf3f00)
+set(host_revision 5ed6ce38f6e226e8bd52bf67922f4bf4494944cc)
 
 # Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
 function(snapshot dir repo commit)
@@ -56,7 +56,8 @@ execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_ENHA
 snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" "${provider_revision}"
 	decomp psyz LICENSE)
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/controls.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc")
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
         "${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
@@ -79,6 +80,19 @@ function(add_machine)
 	endforeach()
 endfunction()
 add_machine()
+
+# TitleSequence owns these decisions. Keep generated wrappers in the manifest
+# so the retirement audit can detect both reintroduced and missing units.
+set(retired_units
+	emi+etc+game+01/overlays+title+game+01+title_update_start_button.c
+	emi+etc+game+01/overlays+title+game+01+title_wait_fade.c
+	emi+etc+game+01/overlays+title+game+01+title_selection.c)
+foreach(unit IN LISTS retired_units)
+	set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native/${unit}"
+		TARGET_DIRECTORY native_game PROPERTIES HEADER_FILE_ONLY TRUE)
+endforeach()
+file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
+
 target_sources(bof3_machine PRIVATE controls.cpp)
 set_source_files_properties(controls.cpp TARGET_DIRECTORY bof3_machine
     PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
@@ -144,7 +158,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_custom_command(OUTPUT retirement.tsv
 		COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/retirement.py"
 			"${CMAKE_OBJDUMP}" "${revision}" "${enhanced}"
-		DEPENDS retirement.py support.txt bof3_transition
+		DEPENDS retirement.py support.txt retired.txt bof3_transition
 		VERBATIM
 	)
 	add_custom_target(bof3_retirement ALL DEPENDS retirement.tsv)

@@ -1,4 +1,5 @@
 #include <bof3/compat/input.hpp>
+#include <bof3/title_sequence.hpp>
 
 #include "sys/input.hpp"
 
@@ -8,6 +9,7 @@
 
 #ifdef COMPAT_NATIVE_INPUT
 extern "C" {
+unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
 void compat_native_input_reset(std::uint16_t delay, std::uint16_t repeat_buttons);
 std::uint16_t compat_native_input_repeat_step(std::uint16_t held, std::uint16_t pressed_masked,
                                               std::uint16_t* out_delay, std::uint16_t* out_repeat_buttons);
@@ -22,10 +24,46 @@ struct InputFrame {
     std::uint16_t mask;
 };
 
+#ifdef COMPAT_NATIVE_INPUT
+bool check_title(unsigned phase, unsigned ticks, unsigned input) {
+    const auto set = [input](unsigned mask) { return (input & mask) != 0; };
+    TitleSequence title{static_cast<TitleSequence::Phase>(phase), ticks};
+    // Both Start and Cross interrupt the attract sequence. Only Start can select the title prompt.
+    const auto action = title.advance({.enabled = set(1),
+                                       .start = set(2),
+                                       .ready = set(4),
+                                       .window_idle = set(8),
+                                       .main_idle = set(16),
+                                       .prompt_open = set(32) && !set(64 | 256),
+                                       .mural_complete = set(64) && !set(256),
+                                       .action = set(2) || set(128)});
+    unsigned next = phase;
+    unsigned remaining = ticks;
+    const auto effect = compat_native_title_step(&next, &remaining, input);
+    if (static_cast<unsigned>(title.phase) == next && title.remaining == remaining &&
+        static_cast<unsigned>(action) == effect)
+        return true;
+    std::cerr << "Title phase/timer/input " << phase << '/' << ticks << '/' << input << " expected phase/timer/effect "
+              << next << '/' << remaining << '/' << effect << " got " << static_cast<unsigned>(title.phase) << '/'
+              << title.remaining << '/' << static_cast<unsigned>(action) << '\n';
+    return false;
+}
+#endif
+
 } // namespace
 
 int run_input_tests() {
     using namespace bof3::compat;
+
+#ifdef COMPAT_NATIVE_INPUT
+    for (unsigned phase = 0; phase <= static_cast<unsigned>(TitleSequence::Phase::Leave); ++phase) {
+        for (const auto ticks : {1u, 2u, 360u, 900u}) {
+            for (unsigned input = 0; input < 512; ++input) {
+                if (!check_title(phase, ticks, input)) return 1;
+            }
+        }
+    }
+#endif
 
     // 1. Edge press -> 11 silent hold frames -> frame 12 first repeat -> 3-frame repeat cadence -> release.
     {

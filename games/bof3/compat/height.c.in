@@ -16,6 +16,9 @@ typedef intptr_t sptr;
 #define FIX_INT(x) ((x) >> 16)
 #define HALF_MASK 0x8000
 #define ABS(x) ((x) < 0 ? -(x) : (x))
+/* area/area.h collision class used by the pinned height query. */
+#define AREA_CELL_TYPE_MASK 0xF0
+#define AREA_CELL_LADDER 0xB0
 #define AREA_CELL_CORNER(cell, n) ((cell) >> ((n) * 8))
 #define AREA_MAP_BYTES (s_bundle)
 #define AREA_MAP_CELLS (s_cells)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/title_sequence.hpp>
+
 #include <cstdint>
 
 namespace bof3 {
@@ -21,6 +23,9 @@ struct SessionControls {
     void* world{};
     std::uint32_t (*repeat)(void*, std::uint32_t held, std::uint32_t pressed) noexcept {};
     void (*reset)(void*, bool clear_delay) noexcept {};
+    TitleSequence* title{};
+    TitleSequence::Action (*advance_title)(TitleSequence&, const TitleSequence::Input&) noexcept =
+        [](TitleSequence& sequence, const TitleSequence::Input& input) noexcept { return sequence.advance(input); };
 };
 
 struct SessionPad {
@@ -32,7 +37,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 4;
+    static constexpr std::uint32_t version = 5;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

@@ -12,3 +12,62 @@ extern "C" void session_repeat_reset(int clear_delay) noexcept {
     const auto& controls = *psx::ActiveConsole()->controls;
     controls.reset(controls.world, clear_delay != 0);
 }
+
+extern "C" {
+void session_title_load();
+void session_title_prompt();
+void session_title_fade();
+void session_title_watch();
+void session_title_draw();
+void session_title_end();
+void session_title_clear();
+void session_title_select();
+void session_title_leave();
+
+void session_title_reset() noexcept {
+    *psx::ActiveConsole()->controls->title = {};
+}
+
+void session_title_commit(std::uint16_t phase, std::uint16_t timer) noexcept {
+    *psx::ActiveConsole()->controls->title = {static_cast<bof3::TitleSequence::Phase>(phase), timer};
+}
+
+using TitleEffect = void (*)();
+
+TitleEffect session_title_step(int enabled, int start, int ready, int window_idle, int main_idle, int prompt_open,
+                               int mural_complete, int action, std::uint16_t* phase, std::uint16_t* timer) noexcept {
+    const auto& controls = *psx::ActiveConsole()->controls;
+    // A load or scene change can suspend the effect for many ticks.
+    // The current phase stays observable until the game thread resumes.
+    auto title = *controls.title;
+    const auto effect =
+        controls.advance_title(title, {enabled != 0, start != 0, ready != 0, window_idle != 0, main_idle != 0,
+                                       prompt_open != 0, mural_complete != 0, action != 0});
+    *phase = static_cast<std::uint16_t>(title.phase);
+    *timer = static_cast<std::uint16_t>(title.remaining);
+    using enum bof3::TitleSequence::Action;
+    switch (effect) {
+    case Wait:
+        return nullptr;
+    case Load:
+        return session_title_load;
+    case OpenPrompt:
+        return session_title_prompt;
+    case FadeToAttract:
+        return session_title_fade;
+    case StartAttract:
+        return session_title_watch;
+    case DrawChoice:
+        return session_title_draw;
+    case EndAttract:
+        return session_title_end;
+    case ClearChoice:
+        return session_title_clear;
+    case Select:
+        return session_title_select;
+    case Leave:
+        return session_title_leave;
+    }
+    return nullptr;
+}
+}

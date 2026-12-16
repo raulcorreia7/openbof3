@@ -58,6 +58,21 @@ SPELLS = "emi/battle/battle/15"
 FIELD_TEST = "legacy/tests/areas_enumerating_parity_test.cpp"
 
 record_ports(
+    "emi/etc/game/01",
+    "include/bof3/title_sequence.hpp",
+    "compat/input_test.cpp",
+    {
+        "Title_UpdateStartButton": "Start gate and same-dispatch skip or selection",
+        "Title_WaitFade": "Mural completion and initial banner timer",
+        "Title_AdvanceFade": "Banner countdown and prompt transition",
+        "Title_StartFade": "Prompt countdown and attract fade",
+        "Title_StartSelectedGame": "Wait for the window before launching attract mode",
+        "Title_WaitInput": "Interrupt or finish attract mode",
+        "Title_UpdateChoicePrompt": "Wait for main thread and clear selection",
+        "Title_Leave": "Wait for the window before handing off to the menu",
+    },
+)
+record_ports(
     WOODS,
     "compat/include/bof3/compat/woods.hpp",
     "compat/woods_test.cpp",

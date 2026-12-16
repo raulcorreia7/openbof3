@@ -73,7 +73,13 @@ def inventory(enhanced: Path) -> dict[Path, tuple[str, str]]:
             wrapper = wrapper.with_name(included)
         unit = wrapper.as_posix()
         units[obj] = (images.pop(unit), unit)
-    if images or set(units) != paths:
+    retired = set(Path("retired.txt").read_text().splitlines())
+    if images.keys() != retired:
+        raise ValueError(
+            f"unexpected missing units {sorted(images.keys() - retired)}, "
+            f"unaccounted retirements {sorted(retired - images.keys())}"
+        )
+    if set(units) != paths:
         raise ValueError("compiled objects do not match the native source manifest")
     return units
 

@@ -1,4 +1,4 @@
-"""Route repeat queries and explicit menu resets in the private build snapshots."""
+"""Route title decisions, repeat queries and explicit menu resets in the private build snapshots."""
 
 import re
 import subprocess
@@ -16,6 +16,31 @@ def source(repo: str, revision: str, path: str) -> str:
 def publish(path: Path, text: str) -> None:
     if path.read_text() != text:
         path.write_text(text)
+
+
+def title_frontend(text: str) -> str:
+    """Keep the original yielding loader and both draw passes in the frontend."""
+    table = re.compile(
+        r"/\*[^/]*\*/\s*static Callback s_TitleStepHandlers\[8\] = \{[^}]+\};"
+    )
+    bridge = Path(__file__).with_name("title.inc").read_text()
+    text, count = table.subn(lambda _: bridge, text)
+    if count != 1:
+        raise ValueError("unexpected title handler table")
+    # The loader may yield. Publish the new state only when that call returns.
+    substitutions = {
+        "    SYS_ClearCurrentThread();": "    SYS_ClearCurrentThread();\n    session_title_reset();",
+        """        Title_UpdateStartButton();
+        s_TitleStepHandlers[g_SysThreads[1].tail.title_screen.state]();""": "        session_title_dispatch();",
+        "    u16 state;\n": "",
+        "    state                   = g_UITitleState;\n": "",
+        "    g_UITitleState          = state + 1u;\n": "",
+    }
+    for old, new in substitutions.items():
+        if text.count(old) != 1:
+            raise ValueError(f"unexpected title frontend around {old.strip()}")
+        text = text.replace(old, new)
+    return text
 
 
 def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> None:
@@ -49,7 +74,8 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
         text=True,
     )
     query = "src/engine/input/pad/input_repeated_buttons.c"
-    replacements = {}
+    frontend = "src/overlays/title/game/01/frontend.c"
+    replacements = {frontend: title_frontend(source(decomp, revision, frontend))}
     for entry in files.splitlines():
         path = entry.split(":", 1)[1]
         text = source(decomp, revision, path)

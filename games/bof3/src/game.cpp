@@ -54,6 +54,7 @@ left_stick = ["3"]
 right_stick = ["4"]
 )"});
     ctx.emplace<bof3::InputRepeat>();
+    ctx.emplace<bof3::TitleSequence>();
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
@@ -66,11 +67,12 @@ void on_unload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
     context(api).erase<InputDefaults>();
     context(api).erase<bof3::InputRepeat>();
+    context(api).erase<bof3::TitleSequence>();
     context(api).erase<PlaybackStream>();
 }
 
 // Render extraction may repeat between ticks. Only the simulation advances the session.
-void tick_session(HostBridge& host, PlaybackStream& stream, bof3::InputRepeat& repeat) {
+void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionControls& controls) {
     const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
     const auto& in = host.input;
     auto bits = in.held_mask | in.pressed_mask;
@@ -78,7 +80,7 @@ void tick_session(HostBridge& host, PlaybackStream& stream, bof3::InputRepeat& r
         if ((bits & pair) == pair) bits &= ~pair;
     }
     const auto active = [bits](u32 mask) { return (bits & mask) != 0; };
-    const bof3::SessionPad input{.controls = repeat.controls(),
+    const bof3::SessionPad input{.controls = controls,
                                  .up = active(HostInputUp),
                                  .down = active(HostInputDown),
                                  .left = active(HostInputLeft),
@@ -126,7 +128,9 @@ void tick_session(HostBridge& host, PlaybackStream& stream, bof3::InputRepeat& r
 void on_tick(const EngineApi* api, f64) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
-    tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>(), ctx.get<bof3::InputRepeat>());
+    auto controls = ctx.get<bof3::InputRepeat>().controls();
+    controls.title = &ctx.get<bof3::TitleSequence>();
+    tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>(), controls);
 }
 
 const GameApi kBof3Api{

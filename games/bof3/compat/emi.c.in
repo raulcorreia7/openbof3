@@ -37,7 +37,7 @@ static u32 g_LastLoadedEmi;
 static u8 g_LoadTriggered;
 static u8 g_NotFoundTriggered;
 
-static const u8 D_80181B34[20][3] = {
+static const u8 g_PartyArchiveMembers[20][3] = {
     {0, 1, 2},   {0, 1, 5},  {0, 1, 6},  {0, 2, 5},  {0, 2, 6},  {0, 3, 4},  {0, 5, 6},
     {2, 4, 7},   {2, 5, 7},  {2, 6, 7},  {2, 7, 8},  {2, 7, 10}, {3, 4, 9},  {4, 5, 7},
     {4, 6, 7},   {4, 7, 8},  {5, 6, 7},  {5, 7, 8},  {6, 7, 8},  {0, 0, 0},

@@ -55,10 +55,10 @@ typedef struct {
     s32 rounds;
 } ShisuIngredients;
 static ShisuIngredients g_ShisuIngredients;
-static s32 D_801DA034;
-static s32 D_801DA038;
-static s32 D_801DA03C;
-static s32 D_801DA040;
+static s32 g_ShisuToppingRatioScore;
+static s32 g_ShisuSeasoningRatioScore;
+static s32 g_ShisuRoundScore;
+static s32 g_ShisuBalanceScore;
 static s32 g_ShisuDishScore;
 
 #define MATCH
