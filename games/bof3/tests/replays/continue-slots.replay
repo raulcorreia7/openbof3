@@ -6,8 +6,8 @@
 # soak_seed = 0
 # dimensions = [1280, 960]
 # audio_rate = 44100
-# ticks = 2075
-# pcm_sha256 = "11a0bded9f1e4ca7adaa5316c31cc024091376048ae72764523958705aaf4592"
+# ticks = 3075
+# pcm_sha256 = "1c09003b40858b620b2711262e4f2a488750eefcbd137fa5d001d5a3d5ec12e0"
 # start = "cards"
 # provenance = "Enhanced tests/routes/one-slot-save.toml in slot 1 of a fresh card, port 2 blank"
 # cards = ["018163fd428bd7402fea2350ad8712c1849185a4b5a3ba642545dc07f7fcdb2e", "ac0dbcb89e54bcddf7c698fb6fe52cb0ca71977dba2d28e521d6ed556c7a11b5"]
@@ -18,6 +18,9 @@
 #   [633, "emi/etc/game/01"],
 #   [1327, "emi/etc/start/08"],
 #   [1328, "emi/etc/start/09"],
+#   [2353, "emi/plchar/plp012/00"],
+#   [2461, "emi/scenario/scena00/00"],
+#   [2708, "emi/world00/area000/13"],
 # ]
 
 # shot 1507 choice emi/etc/start/09
@@ -27,6 +30,8 @@
 # shot 1979 rejected emi/etc/start/09
 # shot 2027 first emi/etc/start/09
 # shot 2075 prompt emi/etc/start/09
+# shot 2255 complete emi/etc/start/09
+# shot 3075 restored emi/world00/area000/13
 at 886 hold start for 30
 at 1186 hold start for 30
 at 1507 hold right for 12
@@ -36,3 +41,4 @@ at 1883 hold down for 12
 at 1931 hold cross for 12
 at 1979 hold up for 12
 at 2027 hold cross for 12
+at 2075 hold cross for 12

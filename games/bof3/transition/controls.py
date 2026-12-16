@@ -55,6 +55,24 @@ def replace_handler(text: str, signature: str, body: str = "") -> str:
     return text[:start] + body.rstrip() + text[end:]
 
 
+def slot_capacity(storage: str) -> int:
+    """Bound the imported row view by the overlay's real backing array."""
+    capacity = re.findall(r"SaveSlotRow\s+g_SaveSlots\[([1-9][0-9]*)\]", storage)
+    if len(capacity) != 1:
+        raise ValueError("unexpected save slot storage")
+    return int(capacity[0])
+
+
+def diary_source(text: str, storage: str, here: Path) -> str:
+    for name in ("ChooseSlot", "ConfirmCreate", "ConfirmOverwrite"):
+        text = replace_handler(text, f"void Menu_Save{name}")
+    return (
+        text
+        + f"\n#define DIARY_SLOT_CAPACITY {slot_capacity(storage)}u\n"
+        + (here / "diary.inc").read_text()
+    )
+
+
 def chapter_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     """Commit a deferred chapter change after the map is ready and before its setup stream."""
     mode = "src/engine/state/mode"
@@ -270,6 +288,86 @@ def combat_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     return result
 
 
+def load_sources(decomp: str, revision: str, here: Path, menu: str) -> dict[str, str]:
+    """Route Continue commands after card I/O and before the original effects."""
+    replacements = {}
+    # Bound retail row reads by the actual backing array, independently of the visible count.
+    characters = f"{menu}/new_game_characters.c"
+    storage = source(decomp, revision, characters)
+    load = f"{menu}/menu_load_game.c"
+    header = f"{menu}/start_08.h"
+    # Both menu overlays read the original filename pattern. Nothing writes it.
+    declaration = "extern char g_SaveFileNameFormat[];"
+    declarations = source(decomp, revision, header)
+    if declarations.count(declaration) != 1:
+        raise ValueError("unexpected card filename declaration")
+    replacements[header] = declarations.replace(
+        declaration, "extern const char g_SaveFileNameFormat[];"
+    )
+    body, count = re.subn(
+        r"^char g_SaveFileNameFormat\[",
+        "const char g_SaveFileNameFormat[",
+        source(decomp, revision, load),
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise ValueError("missing card filename format")
+    # Resolve the original order once. Keep the table read-only and local to dispatch.
+    table = re.search(
+        r"Callback g_MenuLoadGameStepHandlers\[([0-9]+)\]\s*=\s*\{([^}]+)\};",
+        storage,
+    )
+    if not table:
+        raise ValueError("missing Continue dispatch")
+    handlers = [key.strip() for key in table[2].split(",")]
+    expected = [
+        "Menu_LoadGame" + name
+        for name in (
+            "FadeIn",
+            "HeaderIn",
+            "ShowChecking",
+            "ScanCards",
+            "CardPanelIn",
+            "ChooseCard",
+            "ReadDirectory",
+            "CardPanelOut",
+            "SlotsIn",
+            "ChooseSlot",
+            "Confirm",
+            "SlotsOut",
+            "ReportStatus",
+            "ShowMessage",
+            "FadeOut",
+        )
+    ]
+    expected.insert(11, "SAVE_RunLoadVerify")
+    expected.append("SAVE_RunLoadRestore")
+    if len(handlers) != int(table[1]) or handlers != expected:
+        raise ValueError("unexpected Continue dispatch order")
+    replacements[characters] = storage[: table.start()] + storage[table.end() :]
+    text = replace_handler(
+        body,
+        "void Menu_UpdateLoadGame",
+        "MATCH void Menu_UpdateLoadGame(void) {\n"
+        "    static const Callback steps[] = {" + table[2] + "};\n"
+        "    const unsigned step = g_MenuCampStep;\n"
+        "    if (step < sizeof(steps) / sizeof(steps[0])) steps[step]();\n}",
+    )
+    for name in ("ChooseSlot", "ScanCards", "Confirm", "ReportStatus"):
+        text = replace_handler(text, f"void Menu_LoadGame{name}")
+    for name in ("Verify", "Restore"):
+        text = replace_handler(text, f"void SAVE_RunLoad{name}")
+    replacements[load] = replace_handler(
+        text,
+        "void Menu_LoadGameChooseCard",
+        f"#define LOAD_SLOT_CAPACITY {slot_capacity(storage)}u\n"
+        + (here / "load_menu.inc").read_text()
+        + "\n"
+        + (here / "save_record.inc").read_text(),
+    )
+    return replacements
+
+
 def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> None:
     game = Path(f"decomp-{revision}")
     host = Path(f"enhanced-{host_revision}")
@@ -323,21 +421,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
     replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
-    # Bound retail row reads by the actual backing array, independently of the visible count.
-    storage = source(decomp, revision, f"{menu}/new_game_characters.c")
-    capacity = re.findall(r"SaveSlotRow\s+g_SaveSlots\[([1-9][0-9]*)\]", storage)
-    if len(capacity) != 1:
-        raise ValueError("unexpected save slot storage")
-    load = f"{menu}/menu_load_game.c"
-    text = replace_handler(
-        source(decomp, revision, load), "void Menu_LoadGameChooseSlot"
-    )
-    replacements[load] = replace_handler(
-        text,
-        "void Menu_LoadGameChooseCard",
-        f"#define LOAD_SLOT_CAPACITY {capacity[0]}u\n"
-        + (here / "load_menu.inc").read_text(),
-    )
+    replacements.update(load_sources(decomp, revision, here, menu))
     camp = f"{menu}/menu_camp.c"
     text = source(decomp, revision, camp)
     start = text.index("MATCH void Menu_CampChoiceScanCards(")
@@ -478,6 +562,11 @@ MATCH s32 INPUT_GetRepeatedButtons(s32 button_mask) {
         replacements[path] = text
     if query not in replacements:
         raise ValueError("repeat input source missing")
+    # The Diary also clears input repeat on exit. Keep the transformed reset.
+    diary = f"{shop}/menu_inn_save.c"
+    storage = source(decomp, revision, f"{shop}/shop_message_step_handlers.c")
+    replacements[diary] = diary_source(replacements[diary], storage, here)
+    replacements[f"{shop}/session_diary.h"] = (here / "session_diary.h").read_text()
     for path, text in replacements.items():
         publish(game / path, text)
 

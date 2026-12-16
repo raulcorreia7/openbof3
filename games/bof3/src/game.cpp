@@ -26,6 +26,7 @@ void visit_session_resources(auto visit) {
     visit(&Controls::title);
     visit(&Controls::choice);
     visit(&Controls::load);
+    visit(&Controls::diary);
     visit(&Controls::editor);
     visit(&Controls::config);
     visit(&Controls::orbit);

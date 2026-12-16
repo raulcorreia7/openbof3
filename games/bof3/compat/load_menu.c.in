@@ -28,13 +28,34 @@ typedef int8_t s8;
 #define EMI_SE_ID(bank, id) (id)
 
 typedef struct {
+    s32 status;
     u8 port, row, phase, timer, prompt, resume, state, cursor, draw;
-    u8 sounds;
+    u8 sounds, countdown, first, second, mask, reads, reserved;
 } View;
 static _Thread_local View view;
 static _Thread_local struct { u16 pressed; } g_PadStates[1];
 static _Thread_local u16 g_InputMasks[2], repeat_keys;
-static _Thread_local u8 g_LoadGameFirstPort, g_LoadGameSecondPort, g_SaveSlotCount;
+static _Thread_local u8 g_SaveSlotCount;
+static _Thread_local s32 cards[2], yes_no;
+#define CARD_EVENT_OK 0
+#define CARD_EVENT_TIMEOUT 1
+#define CARD_EVENT_NEW 2
+#define CARD_EVENT_ERROR 3
+#define CARD_EVENT_CAPACITY 4
+#define SAVE_LOAD_STATUS_LOADED 5
+#define SAVE_LOAD_STATUS_NO_FILE 6
+#define SAVE_LOAD_STATUS_BAD_CHECKSUM 7
+#define SAVE_LOAD_STATUS_NO_CARD 8
+#define g_LoadGameFirstPort view.first
+#define g_LoadGameSecondPort view.second
+#define g_LoadGamePortMask view.mask
+#define g_SaveCardStatus view.status
+#define g_MenuSelectValue view.countdown
+#define Menu_ChooseYesNo() yes_no
+#define SAVE_AccessFile(...) do { \
+    view.reads = (u8)(view.reads * 10 + view.port + 1); \
+    view.status = cards[view.port]; \
+} while (0)
 static _Thread_local struct {
     struct { u8 prefix[0x15], card_index, suffix[6]; } bytes;
 } g_SaveSlots[LOAD_SLOT_CAPACITY];
@@ -51,13 +72,59 @@ static void SND_SEPlay(int id) { view.sounds = (u8)(view.sounds * 10 + id); }
 
 #define Menu_LoadGameChooseCard original_card
 #define Menu_LoadGameChooseSlot original_slot
+#define Menu_LoadGameScanCards original_scan
+#define Menu_LoadGameConfirm original_confirm
+#define Menu_LoadGameReportStatus original_report
+@load_scan@
+@load_confirm@
+@load_report@
+#undef Menu_LoadGameScanCards
+#undef Menu_LoadGameConfirm
+#undef Menu_LoadGameReportStatus
 @load_card@
 @load_slot@
 #undef Menu_LoadGameChooseCard
 #undef Menu_LoadGameChooseSlot
 #include "load_menu.inc"
 
+static int compare_step(void (*before)(void), void (*after)(void), View start) {
+    view = start;
+    before();
+    const View expected = view;
+    view = start;
+    after();
+    return !memcmp(&view, &expected, sizeof(View));
+}
+
+static int check_flow(void) {
+    unsigned cases = 0;
+    for (cards[0] = -1; cards[0] <= 9; ++cards[0]) {
+        for (cards[1] = -1; cards[1] <= 9; ++cards[1]) {
+            if (!compare_step(original_scan, Menu_LoadGameScanCards, (View){.phase = 3, .first = 1, .mask = 7})) return 0;
+            ++cases;
+        }
+        for (unsigned tick = 0; tick < 256; ++tick) {
+            for (unsigned confirm = 0; confirm < 2; ++confirm) {
+                g_InputMasks[0] = 4;
+                g_PadStates[0].pressed = confirm ? 4 : 0;
+                View start = {.phase = 13, .status = cards[0], .countdown = tick, .row = 2};
+                if (!compare_step(original_report, Menu_LoadGameReportStatus, start)) return 0;
+                ++cases;
+            }
+        }
+    }
+    for (yes_no = -1; yes_no < 258; ++yes_no) {
+        for (unsigned cursor = 0; cursor < 2; ++cursor) {
+            if (!compare_step(original_confirm, Menu_LoadGameConfirm, (View){.phase = 10, .cursor = cursor})) return 0;
+            ++cases;
+        }
+    }
+    printf("Matched %u Continue scans, reports and responses\n", cases);
+    return 1;
+}
+
 int compat_check_load_menu(void) {
+    if (!check_flow()) return 0;
     unsigned cases = 0;
     for (unsigned layout = 0; layout < 4; ++layout) {
         g_InputMasks[0] = (layout & 1) ? PADLup : 1;
@@ -66,9 +133,7 @@ int compat_check_load_menu(void) {
             g_PadStates[0].pressed = (u16)((keys & 3) | ((keys & 4) ? PADLup : 0) | ((keys & 8) ? PADLdown : 0));
             repeat_keys = (u16)(((keys & 16) ? PADLup : 0) | ((keys & 32) ? PADLdown : 0));
             for (unsigned ports = 0; ports < 8; ++ports) {
-                g_LoadGameFirstPort = ports & 1;
-                g_LoadGameSecondPort = (ports >> 1) & 1;
-                const View start = {.port = ports >> 2, .phase = 5};
+                const View start = {.port = ports >> 2, .phase = 5, .first = ports & 1, .second = (ports >> 1) & 1};
                 view = start;
                 original_card();
                 const View expected = view;

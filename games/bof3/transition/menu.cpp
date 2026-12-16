@@ -2,6 +2,7 @@
 
 #include "console/bus/console.h"
 #include "entry.hpp"
+#include "session_diary.h"
 #include "session_menu.h"
 
 #include <algorithm>
@@ -28,6 +29,10 @@ int sound(NameEditor::Cue event) {
     return sounds[static_cast<std::size_t>(event)];
 }
 } // namespace
+
+const bof3::DiaryMenu& session_diary() {
+    return *psx::ActiveConsole()->controls->diary;
+}
 
 const bof3::ContinueMenu& session_continue() {
     return *psx::ActiveConsole()->controls->load;
