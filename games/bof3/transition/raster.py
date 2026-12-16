@@ -10,6 +10,12 @@ def raster(source: str) -> str:
         begin = source.index(start)
         source = source[:begin] + replacement + source[source.index(end, begin) :]
 
+    def patch(old: str, new: str, expected: int = 1) -> None:
+        nonlocal source
+        if source.count(old) != expected:
+            raise ValueError(f"unexpected raster source around {old!r}")
+        source = source.replace(old, new)
+
     replace('#include "platform/video/video.h"', "#include <algorithm>")
     replace(
         "SimdKernels SelectSimdKernels()",
@@ -42,6 +48,80 @@ constexpr SimdKernels SelectSimdKernels() noexcept
         "    std::array<Pixel, psx::kCanonicalVramWidth",
     )
     replace("bool SoftwareVideo::Open(SDL_Window", "Word SoftwareVideo::DisplayPixel24")
+    # Match the 1x polygon sampler in psx.frag.glsl. With clipped spans
+    # the accumulated two-axis slope error stays below the UV tie bias.
+    patch("int kFracBits = 12;", "int kFracBits = 24;")
+    patch("int kOne = 1 <<", "std::int64_t kOne = 1LL <<")
+    patch(
+        "+ (kOne / 2) -",
+        "+ (kOne / 2) + (index >= kU ? kOne / 4096 : 0) -",
+    )
+    # Lines have their own DDA scale in gpu_sdl3_packets.cpp.
+    patch(
+        "const int gradient = (b.attributes[j] - attr[j]) * kOne",
+        "const auto gradient = (b.attributes[j] - attr[j]) * kLineOne",
+    )
+    patch(
+        "((gradient * i) + (kOne / 2)) >> kFracBits",
+        "static_cast<int>(((gradient * i) + kLineHalf) >> kLineFracBits)",
+    )
+
+    backdrop = Path(__file__).with_name("quad.inc").read_text()
+    patch("struct RasterState", backdrop + "\nstruct RasterState")
+    patch(
+        "    const Pixel* vram = nullptr;",
+        """    const QuadBackdrop* backdrop = nullptr;
+    const Pixel* vram = nullptr;""",
+    )
+    patch(
+        "    psx::GpuRegisters m_gpu{};",
+        """    QuadBackdrop m_backdrop;
+    psx::GpuRegisters m_gpu{};""",
+    )
+    signature = "Triangle(Vertex a, Vertex b, Vertex c, const Paint& paint)"
+    extended = signature[:-1] + ", const QuadBackdrop* backdrop"
+    patch("void " + signature + ";", "void " + extended + " = nullptr);")
+    patch("SoftwareVideo::" + signature, "SoftwareVideo::" + extended + ")")
+    patch(
+        "const RasterState st = MakeRasterState(paint.clut);\n    if (paint.textured)",
+        """RasterState st = MakeRasterState(paint.clut);
+    st.backdrop = backdrop;
+    if (paint.textured)""",
+    )
+    patch(
+        "    Triangle(corners[0],",
+        """    const bool folded = m_backdrop.capture(corners, paint, m_vram.data(),
+        {m_top, m_bottom, m_left, m_right});
+    Triangle(corners[0],""",
+    )
+    patch(
+        "corners.back(), paint);",
+        "corners.back(), paint, folded ? &m_backdrop : nullptr);",
+    )
+
+    # Read the saved mask, but leave the first triangle intact if the second
+    # one discards its texel. Opaque spans never use the backdrop.
+    for name in ("DrawTexturedSpanConstV", "DrawTexturedSpan"):
+        start = source.index(f"void {name}(")
+        end = source.index("\n}", start)
+        original = source[start:end]
+        span = (
+            original.replace(
+                "const int check = st.check_mask;",
+                """const int check = st.check_mask;
+    const Pixel* background = Semi && st.backdrop
+        ? st.backdrop->row(static_cast<std::size_t>(dst_row - st.vram)) : dst_row;""",
+            )
+            .replace("(dest & check)", "(background[x] & check)")
+            .replace(
+                "                ShadeAndStoreTexel<",
+                """                if constexpr (Semi) dest = background[x];
+                ShadeAndStoreTexel<""",
+            )
+        )
+        if span.count("background[x]") != 2 or span.count("st.backdrop->row") != 1:
+            raise ValueError(f"unexpected textured span in {name}")
+        patch(original, span)
     return source[: source.index("void ExpandScanoutRow15(")] + "}\n}\n"
 
 
