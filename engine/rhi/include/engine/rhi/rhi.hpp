@@ -54,6 +54,29 @@ enum class TextureFormat : u8 {
     D32Float,
     R32Uint,
     BGRA8Unorm,
+    R8Unorm,
+};
+
+enum class IndexFormat : u8 {
+    Uint16 = 0,
+    Uint32 = 1,
+};
+
+struct ScissorRect {
+    i32 x = 0;
+    i32 y = 0;
+    u32 width = 0;
+    u32 height = 0;
+};
+
+struct DeviceCapabilities {
+    u32 max_fragment_samplers = 0;
+    u32 max_vertex_uniform_slots = 0;
+    u32 max_fragment_uniform_slots = 0;
+    u32 max_uniform_slot_bytes = 0;
+    bool supports_instanced_draw = false;
+    bool supports_negative_vertex_offset = false;
+    bool supports_r8_textures = false;
 };
 
 enum class BufferUsage : u8 {
@@ -189,6 +212,7 @@ public:
     Device& operator=(const Device&) = delete;
 
     [[nodiscard]] static RhiBackendKind backend() noexcept;
+    [[nodiscard]] static DeviceCapabilities capabilities() noexcept;
     [[nodiscard]] StrView driver_name() const noexcept;
     [[nodiscard]] bool is_ready() const noexcept;
     [[nodiscard]] bool supports_ray_queries() const noexcept;
@@ -209,7 +233,12 @@ public:
     void destroy_texture(TextureHandle h);
     [[nodiscard]] bool valid(TextureHandle h) const noexcept;
     [[nodiscard]] ResourceState texture_state(TextureHandle h) const noexcept;
-    [[nodiscard]] bool upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes);
+    [[nodiscard]] bool upload_texture_rgba8(TextureHandle h, ByteSpan bytes) {
+        return upload_pixels(h, TextureFormat::RGBA8Unorm, bytes);
+    }
+    [[nodiscard]] bool upload_texture_r8(TextureHandle h, ByteSpan bytes) {
+        return upload_pixels(h, TextureFormat::R8Unorm, bytes);
+    }
     [[nodiscard]] bool download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba);
 
     [[nodiscard]] PipelineHandle create_pipeline(const PipelineDesc& desc);
@@ -238,11 +267,18 @@ public:
     void cmd_barrier(CommandListHandle cmd, const Barrier& barrier);
     void cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc);
     void cmd_set_viewport(CommandListHandle cmd, const Viewport& viewport);
+    [[nodiscard]] bool cmd_set_scissor(CommandListHandle cmd, const ScissorRect& scissor);
     void cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso);
     void cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot = 0, u32 offset = 0);
+    [[nodiscard]] bool cmd_bind_index_buffer(CommandListHandle cmd, BufferHandle buf,
+                                             IndexFormat format = IndexFormat::Uint32, u32 offset = 0);
+    [[nodiscard]] bool cmd_push_vertex_uniform(CommandListHandle cmd, u32 slot, ByteSpan data);
+    [[nodiscard]] bool cmd_push_fragment_uniform(CommandListHandle cmd, u32 slot, ByteSpan data);
     [[nodiscard]] bool cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler,
                                                  u32 slot = 0);
     void cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count = 1);
+    [[nodiscard]] bool cmd_draw_indexed(CommandListHandle cmd, u32 index_count, u32 instance_count = 1,
+                                        u32 first_index = 0, i32 vertex_offset = 0);
     void cmd_dispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z);
     void cmd_end_pass(CommandListHandle cmd);
     [[nodiscard]] FrameStats submit(CommandListHandle cmd);
@@ -253,6 +289,7 @@ public:
     [[nodiscard]] Opt<PsoCacheEntry> export_pso_cache(PipelineHandle pso) const;
 
 private:
+    bool upload_pixels(TextureHandle h, TextureFormat format, ByteSpan bytes);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

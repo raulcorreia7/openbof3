@@ -151,4 +151,94 @@ TEST_CASE("frame_graph_test: test_headless_platform") {
     REQUIRE_MESSAGE(plat.should_close(), "HeadlessPlatform shutdown did not mark closed");
 }
 
+TEST_CASE("frame_graph_test: rhi_capabilities_and_strict_contract_validation") {
+    Device device;
+    const DeviceCapabilities caps = Device::capabilities();
+    CHECK(caps.max_fragment_samplers >= 8u);
+    CHECK(caps.max_vertex_uniform_slots >= 4u);
+    CHECK(caps.max_fragment_uniform_slots >= 4u);
+    CHECK(caps.max_uniform_slot_bytes >= 64u);
+    CHECK(caps.supports_instanced_draw);
+    CHECK(caps.supports_r8_textures);
+
+    // R8Unorm accepts upload_texture_r8, and rejects RGBA8 upload/download without touching caller buffer.
+    const TextureHandle r8 = device.create_texture({4u, 4u, 1u, TextureFormat::R8Unorm, "r8_tex", false, true});
+    const TextureHandle rgba = device.create_texture({4u, 4u, 1u, TextureFormat::RGBA8Unorm, "rgba_tex", true, true});
+    REQUIRE(device.valid(r8));
+    REQUIRE(device.valid(rgba));
+
+    const std::vector<byte> r8_data(16u, byte{0x7Fu});
+    const std::vector<byte> rgba_data(64u, byte{0x44u});
+    const std::vector<byte> sentinel{byte{0xDEu}, byte{0xADu}};
+    CHECK(device.upload_texture_r8(r8, r8_data));
+    CHECK_FALSE(device.upload_texture_r8(rgba, r8_data));
+    CHECK_FALSE(device.upload_texture_rgba8(r8, rgba_data));
+    std::vector<byte> dst = sentinel;
+    CHECK_FALSE(device.download_texture_rgba8(r8, dst));
+    CHECK(dst == sentinel);
+
+    // Index buffer stride & format validation.
+    CHECK_FALSE(device.valid(device.create_buffer({12u, 3u, "bad_ib_stride", BufferUsage::Index})));
+    CHECK_FALSE(device.valid(device.create_buffer({10u, 4u, "bad_ib_align", BufferUsage::Index})));
+    const BufferHandle vb = device.create_buffer({64u, 16u, "vb", BufferUsage::Vertex});
+    const BufferHandle ib16 = device.create_buffer({12u, 2u, "ib16", BufferUsage::Index});
+    const PipelineHandle pso = device.create_pipeline(PipelineDesc{"idx"_id, 0x42u, "idx"});
+    REQUIRE(device.valid(vb));
+    REQUIRE(device.valid(ib16));
+
+    const CommandListHandle cmd = device.begin_command_list();
+    const std::array<TextureHandle, 1> targets{rgba};
+    device.cmd_begin_pass(cmd, RenderPassDesc{"contract_pass", targets, {}, false, Vec4{0.0f}});
+    device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
+    REQUIRE(device.cmd_bind_index_buffer(cmd, ib16, IndexFormat::Uint16, 0u));
+    // Drawing before binding a pipeline must fail cleanly on all backends.
+    CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 0));
+
+    device.cmd_bind_pipeline(cmd, pso);
+
+    // Scissor rejects negative coordinates; accepts valid rect.
+    CHECK_FALSE(device.cmd_set_scissor(cmd, ScissorRect{-1, 0, 4u, 4u}));
+    CHECK(device.cmd_set_scissor(cmd, ScissorRect{0, 0, 4u, 4u}));
+
+    // Uniform push rejects oversized payload and out-of-range slot (zero silent clipping).
+    const std::vector<byte> ok_u(caps.max_uniform_slot_bytes, byte{1u});
+    const std::vector<byte> big_u(static_cast<usize>(caps.max_uniform_slot_bytes) + 4u, byte{1u});
+    CHECK(device.cmd_push_vertex_uniform(cmd, 0u, ok_u));
+    CHECK(device.cmd_push_fragment_uniform(cmd, 0u, ok_u));
+    CHECK_FALSE(device.cmd_push_vertex_uniform(cmd, 0u, big_u));
+    CHECK_FALSE(device.cmd_push_fragment_uniform(cmd, 0u, big_u));
+    CHECK_FALSE(device.cmd_push_vertex_uniform(cmd, caps.max_vertex_uniform_slots, ok_u));
+    CHECK_FALSE(device.cmd_push_fragment_uniform(cmd, caps.max_fragment_uniform_slots, ok_u));
+
+    // IB format mismatch & misaligned offset rejected; matching Uint16 accepted.
+    CHECK_FALSE(device.cmd_bind_index_buffer(cmd, ib16, IndexFormat::Uint32, 0u));
+    CHECK_FALSE(device.cmd_bind_index_buffer(cmd, ib16, IndexFormat::Uint16, 1u));
+    CHECK_FALSE(device.cmd_bind_index_buffer(cmd, vb, IndexFormat::Uint16, 0u));
+    CHECK(device.cmd_bind_index_buffer(cmd, ib16, IndexFormat::Uint16, 0u));
+
+    // Binding an index buffer as a vertex buffer must be rejected on all backends (never passed to GPU VB bind).
+    device.cmd_bind_vertex_buffer(cmd, ib16, 0u, 0u);
+    CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 0));
+    device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
+
+    // Out-of-bounds index range, zero instances, positive-base out-of-range, and unsupported negative base vertex.
+    CHECK_FALSE(device.cmd_draw_indexed(cmd, 7u, 1u, 0u, 0));
+    CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 0u, 0u, 0));
+    CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 4)); // vb has 4 vertices (64 / 16)
+    if (!caps.supports_negative_vertex_offset) {
+        CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, -1));
+    }
+    CHECK(device.cmd_draw_indexed(cmd, 6u, 2u, 0u, 0));
+
+    device.cmd_end_pass(cmd);
+    const FrameStats stats = device.submit(cmd);
+    CHECK(stats.draw_calls == 1u);
+
+    device.destroy_pipeline(pso);
+    device.destroy_buffer(ib16);
+    device.destroy_buffer(vb);
+    device.destroy_texture(rgba);
+    device.destroy_texture(r8);
+}
+
 } // namespace

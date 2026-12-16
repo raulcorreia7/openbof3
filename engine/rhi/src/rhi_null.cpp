@@ -4,16 +4,21 @@
 #include <engine/rhi/rhi.hpp>
 #include <foundation/base/hash.hpp>
 
+#include "draw.hpp"
+
 #include <ankerl/unordered_dense.h>
 #include <bit>
+#include <limits>
 
 namespace engine::rhi {
 
 namespace {
 
-constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
-    h = foundation::base::fnv1a64_mix_u64(h, v);
-}
+constexpr u32 kNullMaxFragmentSamplers = 8u;
+constexpr u32 kNullMaxUniformSlots = 4u;
+constexpr u32 kNullMaxUniformBytes = 64u;
+
+using detail::fnv_mix_u64;
 
 struct BufferRecord {
     BufferDesc desc;
@@ -25,7 +30,7 @@ struct BufferRecord {
 struct TextureRecord {
     TextureDesc desc;
     ResourceState state = ResourceState::Undefined;
-    std::vector<byte> rgba_pixels;
+    std::vector<byte> pixels;
     u64 content_hash = 0;
     bool has_content = false;
 };
@@ -34,6 +39,7 @@ struct PipelineRecord {
     PipelineDesc desc;
     u64 cache_key = 0;
     std::vector<byte> cache_blob;
+    u32 vertex_stride = 0;
 };
 
 struct SamplerRecord {
@@ -43,6 +49,11 @@ struct SamplerRecord {
 struct CommandListRecord {
     bool in_pass = false;
     PipelineHandle bound_pipeline{};
+    BufferHandle bound_vb{};
+    u32 bound_vb_offset = 0;
+    BufferHandle bound_ib{};
+    IndexFormat bound_ib_format = IndexFormat::Uint32;
+    u32 bound_ib_offset = 0;
     FrameStats stats{};
 };
 
@@ -71,6 +82,11 @@ RhiBackendKind Device::backend() noexcept {
     return RhiBackendKind::Null;
 }
 
+DeviceCapabilities Device::capabilities() noexcept {
+    return DeviceCapabilities{
+        kNullMaxFragmentSamplers, kNullMaxUniformSlots, kNullMaxUniformSlots, kNullMaxUniformBytes, true, true, true};
+}
+
 StrView Device::driver_name() const noexcept {
     return impl_ != nullptr ? "null" : "unavailable";
 }
@@ -88,6 +104,12 @@ void Device::set_ray_query_support(bool supported) noexcept {
 }
 
 BufferHandle Device::create_buffer(const BufferDesc& desc) {
+    if (desc.size == 0u) return {};
+    if (desc.usage == BufferUsage::Index) {
+        if ((desc.stride != 2u && desc.stride != 4u) || (desc.size % desc.stride) != 0u) {
+            return {};
+        }
+    }
     const auto raw = impl_->buffers.create(BufferRecord{desc, {}});
     return BufferHandle{raw.index, raw.generation};
 }
@@ -161,17 +183,21 @@ ResourceState Device::texture_state(TextureHandle h) const noexcept {
     return rec != nullptr ? rec->state : ResourceState::Undefined;
 }
 
-bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
+bool Device::upload_pixels(TextureHandle h, TextureFormat format, ByteSpan bytes) {
     auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
-    if (rec == nullptr) return false;
-    const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
-    if (rgba_bytes.size() != expected) return false;
-    const u64 hash = foundation::base::fnv1a64(rgba_bytes);
-    if (rec->has_content && rec->rgba_pixels.size() == expected && rec->content_hash == hash) {
+    if (rec == nullptr || rec->desc.format != format) return false;
+    const u32 bytes_per_pixel = format == TextureFormat::R8Unorm ? 1u : 4u;
+    const u64 pixels = u64{rec->desc.width} * rec->desc.height;
+    if (pixels == 0u || pixels > std::numeric_limits<u32>::max() / bytes_per_pixel) return false;
+    const auto expected = static_cast<usize>(pixels * bytes_per_pixel);
+    if (bytes.size() != expected) return false;
+
+    const u64 hash = foundation::base::fnv1a64(bytes);
+    if (rec->has_content && rec->pixels.size() == expected && rec->content_hash == hash) {
         ++impl_->upload_stats.uploads_skipped_dedup;
         return true;
     }
-    rec->rgba_pixels.assign(rgba_bytes.begin(), rgba_bytes.end());
+    rec->pixels.assign(bytes.begin(), bytes.end());
     rec->content_hash = hash;
     rec->has_content = true;
     ++impl_->upload_stats.texture_uploads;
@@ -186,10 +212,10 @@ bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
 
 bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba) {
     const auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
-    if (rec == nullptr) return false;
+    if (rec == nullptr || rec->desc.format != TextureFormat::RGBA8Unorm) return false;
     const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
-    if (rec->rgba_pixels.size() == expected) {
-        out_rgba = rec->rgba_pixels;
+    if (rec->pixels.size() == expected) {
+        out_rgba = rec->pixels;
     } else {
         out_rgba.assign(expected, byte{0});
     }
@@ -222,12 +248,22 @@ PipelineHandle Device::create_pipeline(const PipelineDesc& desc) {
 }
 
 PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc) {
+    const DeviceCapabilities caps = capabilities();
+    if (desc.num_fragment_samplers > caps.max_fragment_samplers ||
+        desc.num_vertex_uniform_buffers > caps.max_vertex_uniform_slots ||
+        desc.num_fragment_uniform_buffers > caps.max_fragment_uniform_slots) {
+        return {};
+    }
     PipelineDesc pd{};
     pd.shader_id = core::StrId{desc.debug_name.empty() ? "graphics" : desc.debug_name};
     pd.shader_hash = foundation::base::fnv1a64(desc.vertex_spirv);
     fnv_mix_u64(pd.shader_hash, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
     pd.debug_name = desc.debug_name;
-    return create_pipeline(pd);
+    const PipelineHandle h = create_pipeline(pd);
+    if (auto* rec = impl_->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{h.index, h.generation})) {
+        rec->vertex_stride = desc.vertex_stride;
+    }
+    return h;
 }
 
 void Device::destroy_pipeline(PipelineHandle h) {
@@ -313,6 +349,11 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->in_pass = true;
+    cl->bound_pipeline = {};
+    cl->bound_vb = {};
+    cl->bound_vb_offset = 0u;
+    cl->bound_ib = {};
+    cl->bound_ib_offset = 0u;
     ++cl->stats.pass_count;
     fnv_mix_u64(cl->stats.frame_hash, core::hash_str64(desc.debug_name));
 }
@@ -328,6 +369,16 @@ void Device::cmd_set_viewport(CommandListHandle cmd, const Viewport& viewport) {
     fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.max_depth));
 }
 
+bool Device::cmd_set_scissor(CommandListHandle cmd, const ScissorRect& scissor) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass || !detail::valid_scissor_rect(scissor)) return false;
+    fnv_mix_u64(cl->stats.frame_hash, 0x5C15u);
+    fnv_mix_u64(cl->stats.frame_hash,
+                (static_cast<u64>(static_cast<u32>(scissor.x)) << 32u) | static_cast<u64>(static_cast<u32>(scissor.y)));
+    fnv_mix_u64(cl->stats.frame_hash, (static_cast<u64>(scissor.width) << 32u) | static_cast<u64>(scissor.height));
+    return true;
+}
+
 void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
@@ -341,12 +392,64 @@ void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
 void Device::cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot, u32 offset) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return;
+    const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation});
+    if (rec == nullptr || rec->desc.usage != BufferUsage::Vertex || offset >= rec->desc.size) {
+        if (slot == 0u) {
+            cl->bound_vb = {};
+            cl->bound_vb_offset = 0u;
+        }
+        return;
+    }
     fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
+    if (slot == 0u) {
+        cl->bound_vb = buf;
+        cl->bound_vb_offset = offset;
+    }
+}
+
+bool Device::cmd_bind_index_buffer(CommandListHandle cmd, BufferHandle buf, IndexFormat format, u32 offset) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass) return false;
+    const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation});
+    if (rec == nullptr || !detail::valid_index_binding(rec->desc, format, offset)) {
+        cl->bound_ib = {};
+        cl->bound_ib_offset = 0u;
+        return false;
+    }
+    cl->bound_ib = buf;
+    cl->bound_ib_format = format;
+    cl->bound_ib_offset = offset;
+    fnv_mix_u64(cl->stats.frame_hash, 0x1D3Cu ^ buf.packed() ^ (static_cast<u64>(format) << 40u) ^ u64{offset});
+    return true;
+}
+
+bool Device::cmd_push_vertex_uniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const DeviceCapabilities caps = capabilities();
+    if (cl == nullptr || data.empty() || slot >= caps.max_vertex_uniform_slots ||
+        data.size() > caps.max_uniform_slot_bytes) {
+        return false;
+    }
+    fnv_mix_u64(cl->stats.frame_hash, 0x7655u ^ (u64{slot} << 32u) ^ foundation::base::fnv1a64(data));
+    return true;
+}
+
+bool Device::cmd_push_fragment_uniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const DeviceCapabilities caps = capabilities();
+    if (cl == nullptr || data.empty() || slot >= caps.max_fragment_uniform_slots ||
+        data.size() > caps.max_uniform_slot_bytes) {
+        return false;
+    }
+    fnv_mix_u64(cl->stats.frame_hash, 0x6655u ^ (u64{slot} << 32u) ^ foundation::base::fnv1a64(data));
+    return true;
 }
 
 bool Device::cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr || !cl->in_pass || !valid(texture) || !valid(sampler)) return false;
+    if (cl == nullptr || !cl->in_pass || slot >= kNullMaxFragmentSamplers || !valid(texture) || !valid(sampler)) {
+        return false;
+    }
     fnv_mix_u64(cl->stats.frame_hash, texture.packed());
     fnv_mix_u64(cl->stats.frame_hash, sampler.packed());
     fnv_mix_u64(cl->stats.frame_hash, slot);
@@ -355,9 +458,27 @@ bool Device::cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle text
 
 void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr || !cl->in_pass) return;
+    if (cl == nullptr || !cl->in_pass || vertex_count == 0u || instance_count == 0u) return;
     ++cl->stats.draw_calls;
     fnv_mix_u64(cl->stats.frame_hash, (u64{vertex_count} << 32u) | u64{instance_count});
+}
+
+bool Device::cmd_draw_indexed(CommandListHandle cmd, u32 index_count, u32 instance_count, u32 first_index,
+                              i32 vertex_offset) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass || index_count == 0u || instance_count == 0u) return false;
+    const auto* pso = impl_->pipelines.get(
+        core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
+    const auto* vb =
+        impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{cl->bound_vb.index, cl->bound_vb.generation});
+    const auto* ib =
+        impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{cl->bound_ib.index, cl->bound_ib.generation});
+    if (!pso || !vb || !ib) return false;
+    const auto range = detail::indexed_range(vb->desc, pso->vertex_stride, cl->bound_vb_offset, vertex_offset, ib->desc,
+                                             cl->bound_ib_format, cl->bound_ib_offset, first_index, index_count);
+    if (!range) return false;
+    detail::record_indexed_draw(cl->stats, index_count, instance_count, first_index, vertex_offset);
+    return true;
 }
 
 void Device::cmd_dispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z) {

@@ -145,7 +145,7 @@ Keep the existing host, disc reader and game code on the playable path. Use Enha
 
 ## Long-term owners and replacement tests
 
-- [Platform and rendering](../../engine/hosts/client/renderer.cpp) use SDL3 for devices and events. Compare optional bgfx Vulkan with SDL_GPU through the RHI. Test resize, presentation and readback. Keep the headless renderer independent.
+- [Platform and rendering](../../engine/hosts/client/renderer.cpp) use SDL3 for devices and events. The [RHI](../architecture/subsystems.md#rhi--client-rendering-enginerhi-engineslang-engineclient) exposes indexed draws, clipping, R8 masks, uniforms and instancing. Compare Vulkan readback on SDL_GPU and bgfx, including invalid passes. Live resize and the UI integrations still need verification. Keep the headless renderer independent.
 - [Audio](../../engine/client/src/audio.cpp) uses SDL output and miniaudio decoding. Check PCM and playback position. Give RmlUi responsibility for replaceable player interfaces and Dear ImGui for tools once integrated.
 - [Physics](../../engine/sim/src/physics.cpp) must be optional per world. Box3D is linked. Box2D remains planned. Keep original movement rules until collision, timing and replay checks pass.
 - [Format adapters](../../engine/core/src/format_adapters.cpp) use Wuffs with guarded stb fallback and cgltf. Verify dimensions, units, dependency paths and decoded data before introducing new codecs.
