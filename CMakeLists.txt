@@ -106,9 +106,12 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 		add_test(NAME openbof_requires_disc COMMAND ${Python3_EXECUTABLE} -c
 			"import subprocess, sys; r = subprocess.run([sys.argv[1]], capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
 			$<TARGET_FILE:openbof3_client>)
+		if(TARGET bof3_session)
+			set(session_args --adapter $<TARGET_FILE:bof3_session>)
+		endif()
 		add_test(NAME bof3_client_retail_boot COMMAND ${Python3_EXECUTABLE} -B
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/retail_boot)
+			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/retail_boot ${session_args})
 		set_tests_properties(bof3_client_retail_boot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
 	endif()
 endif()

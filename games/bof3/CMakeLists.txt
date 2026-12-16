@@ -27,6 +27,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/field_triggers.hpp
 		include/bof3/map_geometry.hpp
 		include/bof3/rpg_formulas.hpp
+		include/bof3/session.hpp
 		include/bof3/ui_art.hpp
 		include/bof3/world_map_content.hpp
 )

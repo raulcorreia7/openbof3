@@ -80,6 +80,13 @@ foreach(file IN LISTS files)
 		endforeach()
 	endif()
 
+	# Machine and provider headers must not become host, SDK or native game dependencies.
+	if(NOT path MATCHES "^games/bof3/transition/" AND
+			text MATCHES "#[ \t]*include[ \t]*[<\"](console/|runtime/machine[.]h|native_slots[.]h|psyz[./]|([^>\"]*/)?transition/)")
+		message(STATUS "layer-hygiene: private transition include in ${path}")
+		math(EXPR violations "${violations} + 1")
+	endif()
+
 	# 2. SDL includes only under engine/client/ or engine/rhi/src/rhi_sdl_gpu.cpp; zero SDL/Vulkan/DX12/X11/Wayland in core/sim/headless
 	if(text MATCHES "${sdl_include}" AND NOT path MATCHES "^engine/client/" AND NOT path STREQUAL "engine/rhi/src/rhi_sdl_gpu.cpp")
 		message(STATUS "layer-hygiene: SDL include outside engine/client/ or engine/rhi/src/rhi_sdl_gpu.cpp in ${path}")

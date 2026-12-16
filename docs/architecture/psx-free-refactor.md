@@ -1,5 +1,7 @@
 # PSX-Free Native Refactor Ledger
 
+> Historical record from before the prototype deletion at `e408c3b`. See the [current ownership and retirement plan](../plans/full-transparent-port.md) for surviving code, tests and open work.
+
 This ledger tracks the migration of PlayStation-derived fixed-point calculations, coordinate conventions, and legacy runtime adapters in `games/bof3/` onto native C++23 floating-point math and EnTT components.
 
 `engine/` and `sdk/include/` are 100% PSX-free and game-independent (enforced by `cmake/CheckLayerHygiene.cmake`). All runtime simulation paths inside `games/bof3/src/` and `games/bof3/include/` (`bof3_slice` and `bof3_game`) are now 100% free of `bof3::compat` includes and linkage; raw PSX binary decoding is isolated strictly to retail disc ingestion inside `games/bof3/legacy/` (`bof3_legacy`), and `games/bof3/compat/` serves purely as a test/oracle verification suite.

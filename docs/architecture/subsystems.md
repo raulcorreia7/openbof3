@@ -35,7 +35,7 @@ flowchart TD
     SdkApi --> Sandbox["libsandbox_game (.so/.dll/.dylib)"]
     SdkApi --> Bof3Slice["bof3::slice (STATIC)"]
     SdkPack --> Bof3Slice
-    Bof3Compat["bof3::compat"] --> Bof3Slice
+    Bof3Compat["bof3::compat headers"] --> Bof3Legacy
     Bof3Slice --> Bof3Game["libbof3_game (.so/.dll/.dylib)"]
 
     SdkContent["sdk/content (retail/loc/data)"] --> Bof3Legacy["game_legacy.{dll,so,dylib} (optional adapter)"]
@@ -133,29 +133,17 @@ Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 
 ## BOF3 Game Subsystems (`games/bof3/`)
 
-`libbof3_game` is built from static library `bof3::slice` plus thin runtime entry files (`game.cpp`, `adventure.cpp`, `audio.cpp`, `menu.cpp`, `presentation.cpp`). Retail disc decoding lives exclusively in the optional `game_legacy.{dll,so,dylib}` adapter plugin loaded by the client host.
+The [game entry](../../games/bof3/src/game.cpp) calls `bof3::Runtime` from `bof3::slice`. The client loads the optional importer before the game and releases its content before unloading the importer. The [migration plan](../plans/full-transparent-port.md) maps the separate reference build and the proposed session boundary.
 
-```text
-openbof3_client
-  |-- dlopen(game_legacy.{dll,so,dylib}) -> decodes retail disc -> HostBridge::content (opaque ContentPackage)
-  |-- dlopen(libbof3_game)               -> game.cpp (C ABI) -> Adventure (Page FSM + RewindBuffer)
-                                   |
-        +-------------+------------+-------------+--------------+-------------+
-        |             |            |             |              |             |
-      field       scenario       battle        party       activities     mod_menu
-   (Exploration,  (Scenario-    (Combat,    (PartyRoster, (Fishing,Fairy, (ModMenu +
-    WorldMap)     Runtime)     BattleEngine) SaveDiary)   Shops/Camp/etc)  LuauHost)
-```
-
-| Subsystem         | Core Files                                                                                                                                                                                                                                                                                 | Responsibility                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| Entry & Loop      | [`game.cpp`](../../games/bof3/src/game.cpp), [`runtime.hpp`](../../games/bof3/src/runtime.hpp), [`runtime.cpp`](../../games/bof3/src/runtime.cpp)                                                                                                                                          | C ABI entry, zero-global `Runtime` state machine in `registry.ctx()`, hot-reload handover.                               |
-| `sys`             | [`sys/input.hpp`](../../games/bof3/src/sys/input.hpp), [`sys/flags.hpp`](../../games/bof3/src/sys/flags.hpp), [`sys/fade.hpp`](../../games/bof3/src/sys/fade.hpp)                                                                                                                          | Retail 12/3 `INPUT_GetRepeatedButtons`, uncapped `FlagStore`, `Game_Fade*` screen fades.                                 |
-| `title` & `menu`  | [`title/title_screen.hpp`](../../games/bof3/src/title/title_screen.hpp), [`menu/start_screen.hpp`](../../games/bof3/src/menu/start_screen.hpp), [`menu/name_entry.hpp`](../../games/bof3/src/menu/name_entry.hpp), [`menu/config_window.hpp`](../../games/bof3/src/menu/config_window.hpp) | Retail Title mural/logo, Start menu, 7×12 Name Entry, `menu_config.c` Config window (Camp/Shop/Save menus in Pass 3).    |
-| `camera` & `area` | [`camera/camera.hpp`](../../games/bof3/src/camera/camera.hpp), [`area/area_renderer.hpp`](../../games/bof3/src/area/area_renderer.hpp), [`field_triggers.hpp`](../../games/bof3/include/bof3/field_triggers.hpp)                                                                           | PsyQ `RotMatrix` perspective camera, depth-buffered 3D terrain & `AreaModel` renderer (Actor VM & `scena00` in Pass 2B). |
-| `ui`              | [`ui/canvas.hpp`](../../games/bof3/src/ui/canvas.hpp), [`ui_art.hpp`](../../games/bof3/include/bof3/ui_art.hpp)                                                                                                                                                                            | Retail `PsxCanvas` (`320×240`) 9-slice frames, tapestry backdrops, portraits, icons, gauges, and disc font.              |
-| Future Passes     | `scenario`, `battle`, `party`, `worldmap`, `activities` (see [`full-transparent-port.md`](../plans/full-transparent-port.md))                                                                                                                                                              | 1:1 ports from latest `bof3-decomp` `origin/enhanced` across Passes 2B–7.                                                |
-| Compat / Legacy   | `games/bof3/compat/`, `games/bof3/legacy/`                                                                                                                                                                                                                                                 | Verbatim C parity oracles (`bof3::compat`) and isolated disc importer DLL (`game_legacy.{dll,so,dylib}`).                |
+| Subsystem         | Core Files                                                                                                                                                                                                                                                                                 | Responsibility                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Entry & Loop      | [`game.cpp`](../../games/bof3/src/game.cpp), [`runtime.hpp`](../../games/bof3/src/runtime.hpp), [`runtime.cpp`](../../games/bof3/src/runtime.cpp)                                                                                                                                          | C ABI entry, zero-global `Runtime` state machine in `registry.ctx()`, hot-reload handover.                            |
+| `sys`             | [`sys/input.hpp`](../../games/bof3/src/sys/input.hpp), [`sys/flags.hpp`](../../games/bof3/src/sys/flags.hpp), [`sys/fade.hpp`](../../games/bof3/src/sys/fade.hpp)                                                                                                                          | Retail 12/3 `INPUT_GetRepeatedButtons`, uncapped `FlagStore`, `Game_Fade*` screen fades.                              |
+| `title` & `menu`  | [`title/title_screen.hpp`](../../games/bof3/src/title/title_screen.hpp), [`menu/start_screen.hpp`](../../games/bof3/src/menu/start_screen.hpp), [`menu/name_entry.hpp`](../../games/bof3/src/menu/name_entry.hpp), [`menu/config_window.hpp`](../../games/bof3/src/menu/config_window.hpp) | Retail Title mural/logo, Start menu, 7×12 Name Entry, `menu_config.c` Config window (Camp/Shop/Save menus planned).   |
+| `camera` & `area` | [`camera/camera.hpp`](../../games/bof3/src/camera/camera.hpp), [`area/area_renderer.hpp`](../../games/bof3/src/area/area_renderer.hpp), [`field_triggers.hpp`](../../games/bof3/include/bof3/field_triggers.hpp)                                                                           | PsyQ `RotMatrix` perspective camera, depth-buffered 3D terrain & `AreaModel` renderer (Actor VM & `scena00` planned). |
+| `ui`              | [`ui/canvas.hpp`](../../games/bof3/src/ui/canvas.hpp), [`ui_art.hpp`](../../games/bof3/include/bof3/ui_art.hpp)                                                                                                                                                                            | Retail `PsxCanvas` (`320×240`) 9-slice frames, tapestry backdrops, portraits, icons, gauges, and disc font.           |
+| Future Passes     | `scenario`, `battle`, `party`, `worldmap`, `activities` (see [`full-transparent-port.md`](../plans/full-transparent-port.md))                                                                                                                                                              | 1:1 ports from latest `bof3-decomp` `origin/enhanced` during migration.                                               |
+| Compat / Legacy   | `games/bof3/compat/`, `games/bof3/legacy/`                                                                                                                                                                                                                                                 | Verbatim C parity oracles (`bof3::compat`) and isolated disc importer DLL (`game_legacy.{dll,so,dylib}`).             |
 
 ## Strict Dependency Rules (CI-Enforced)
 

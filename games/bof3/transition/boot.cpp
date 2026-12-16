@@ -1,0 +1,104 @@
+#include "console/cdrom/disc.h"
+#include "console/gpu/video.h"
+#include "console/kernel/psyq_ext.h"
+#include "console/pad_bits.h"
+#include "game/descriptor.h"
+#include "runtime/machine.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <string_view>
+
+extern "C" unsigned transition_title_state();
+extern "C" unsigned transition_title_gate();
+
+namespace {
+
+bool verify_title(machine::Machine& session, bool start) {
+    const auto& images = session.Images();
+    const auto* title = images.Named("emi/etc/game/01");
+    if (!title || images.IsInstalled(*title)) return false;
+
+    // The USA new-game route waits 968 vertical blanks after the title overlay loads.
+    bool audible = false;
+    for (unsigned tick = 1; tick <= 1601; ++tick) {
+        const auto step = session.RunVBlank({});
+        if (!step.running || step.vsync != tick) return false;
+        if (images.IsInstalled(*title) != (tick >= 633)) return false;
+        if (images.IsInstalled(*title) && transition_title_gate() && transition_title_state() == 2) {
+            audible |= std::ranges::any_of(session.Audio(), [](auto sample) { return sample != 0; });
+        }
+    }
+    if (!audible || !session.Frame().display_on || !transition_title_gate() || transition_title_state() != 2)
+        return false;
+
+    const std::uint16_t buttons = start ? psx::PadBit::kStart : 0;
+    for (unsigned tick = 0; tick < 12; ++tick) {
+        if (!session.RunVBlank({.port1 = buttons}).running) return false;
+    }
+    return transition_title_state() == (start ? 3u : 2u) && transition_title_gate() && psx::StubHits().empty();
+}
+
+// Replay the opening of Enhanced's dauna-exit-faithful route at original disc speed.
+bool verify_mine(machine::Machine& session) {
+    const auto hold = [&](unsigned ticks, std::uint16_t buttons = 0) {
+        for (unsigned tick = 0; tick < ticks; ++tick) {
+            if (!session.RunVBlank({.port1 = buttons}).running) return false;
+        }
+        return true;
+    };
+    const auto loaded_at = [&](const char* name, unsigned expected) {
+        const auto* image = session.Images().Named(name);
+        if (!image) return false;
+        while (session.VSync() < expected && !session.Images().IsInstalled(*image)) {
+            if (!hold(1)) return false;
+        }
+        std::cout << name << " tick=" << session.VSync() << " expected=" << expected
+                  << " installed=" << session.Images().IsInstalled(*image) << '\n';
+        return session.VSync() == expected && session.Images().IsInstalled(*image);
+    };
+    using psx::PadBit::kCross;
+    using psx::PadBit::kStart;
+    constexpr auto diagonal = psx::PadBit::kRight | psx::PadBit::kDown;
+    return loaded_at("emi/etc/game/01", 633) && hold(253) && hold(30, kStart) && hold(270) && hold(30, kStart) &&
+           loaded_at("emi/etc/start/09", 1328) && hold(467) && hold(30, kCross) && hold(130) && hold(30, kStart) &&
+           hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) && hold(81) && hold(30, kCross) &&
+           hold(270) && hold(30, kCross) && hold(3970) && hold(16, kCross) && hold(184) &&
+           loaded_at("emi/boss/boss001/13", 7446) && hold(65) && hold(16, kCross) && hold(34) && hold(16, kCross) &&
+           loaded_at("emi/bmagic/magic120/03", 7947) && hold(1200) && hold(140, psx::PadBit::kDown) &&
+           hold(180, diagonal) && hold(280, psx::PadBit::kUp | psx::PadBit::kRight) && hold(400, diagonal) &&
+           hold(750) && hold(16, kCross) && hold(134) && hold(16, kCross) && hold(84) && hold(16, kCross) && hold(34) &&
+           hold(16, kCross) && hold(334) && hold(350, diagonal) && hold(16, diagonal | kCross) && hold(34, diagonal) &&
+           hold(16, diagonal | kCross) && hold(234, diagonal) && loaded_at("emi/boss/boss004/13", 12238) &&
+           psx::StubHits().empty();
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    const char* path = std::getenv("BOF3_DISC");
+    if (!path || !*path || argc != 2) {
+        std::cerr << "Set BOF3_DISC to the USA CUE and pass idle, start or mine\n";
+        return 2;
+    }
+    const std::string_view input = argv[1];
+    if (input != "idle" && input != "start" && input != "mine") return 2;
+    const auto& game = game::GameDescriptor();
+    game.set_vanilla_mode(true);
+    auto disc = psx::OpenCueImage(path);
+    if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok) {
+        std::cerr << "Expected the USA disc\n";
+        return 1;
+    }
+    auto video = psx::MakeHeadlessVideo();
+    if (!video) return 1;
+    auto session = machine::Machine::Create(*disc, game, *video);
+    if (!session) return 1;
+    if (input == "mine") return verify_mine(*session) ? 0 : 1;
+    const bool passed = verify_title(*session, input == "start");
+    std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()
+              << " gate=" << transition_title_gate() << " stubs=" << psx::StubHits().size() << '\n';
+    return passed ? 0 : 1;
+}

@@ -85,6 +85,7 @@ def run_session(
     size: str,
     movie: str,
     commands: list[str],
+    adapter: Path | None = None,
 ) -> list[dict[str, str]]:
     """Run openbof offscreen with stdin commands and return parsed FRAME dicts."""
     args = [
@@ -101,6 +102,8 @@ def run_session(
         "--disc",
         disc,
     ]
+    if adapter is not None:
+        args.extend(["--adapter", str(adapter)])
     proc = subprocess.run(
         args,
         input="\n".join(commands) + "\n",
@@ -119,7 +122,43 @@ def run_session(
     return frames
 
 
-def main(executable: Path, output: Path) -> int:
+def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, output: Path) -> None:
+    """Check that the real title input loads the Start overlay in the client."""
+    commands = []
+    shots = {}
+    for line in Path(__file__).with_name("new_game.inputs").read_text().splitlines():
+        key, count, *label = line.split()
+        command = f"{key} {count}"
+        if label:
+            path = run_dir / f"{label[0]}.png"
+            shots[len(commands)] = path
+            command += f" {path}"
+        commands.append(command)
+    frames = run_session(executable, disc, run_dir / "session", "1280x960", "none", commands, adapter)
+    assert all(f["mode"] == "Session" and f["stubs"] == "0" for f in frames), frames
+    assert [int(frames[i]["ticks"]) for i in shots] == [883, 1901, 2501, 3100]
+    assert frames[0]["area"] == "emi/etc/game/01" and frames[-1]["area"] == "emi/etc/start/09", frames
+    payloads = set()
+    for i, path in shots.items():
+        assert int(frames[i]["samples"]) > 0
+        w, h, payload, non_black = inspect_png(path)
+        assert (w, h) == (1280, 960) and non_black > 500, path
+        payloads.add(payload)
+        path.replace(output / path.name)
+    assert len(payloads) == 4
+
+    # The uninterrupted movie fades to a uniform black frame before the title.
+    movie = run_dir / "movie.png"
+    fade = run_dir / "fade.png"
+    run_session(executable, disc, run_dir / "movie", "1280x960", "none",
+                [f"none 400 {movie}", f"none 200 {fade}"], adapter)
+    assert inspect_png(movie)[3] > 500
+    assert inspect_png(fade)[3] == 0
+    for path in (movie, fade):
+        path.replace(output / path.name)
+
+
+def main(executable: Path, output: Path, adapter: Path | None) -> int:
     if not __debug__:
         raise RuntimeError("This test requires Python assertions")
     disc = os.getenv("BOF3_DISC", "")
@@ -207,6 +246,9 @@ def main(executable: Path, output: Path) -> int:
             path.replace(output / name)
         assert len(payloads) == len(expected_names), "expected all 9 captures to be visually distinct"
 
+        if adapter is not None:
+            check_transition(executable, adapter, disc, run_dir, output)
+
     return 0
 
 
@@ -214,5 +256,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--adapter", type=Path)
     parsed = parser.parse_args()
-    raise SystemExit(main(parsed.executable.resolve(), parsed.output.resolve()))
+    raise SystemExit(main(parsed.executable.resolve(), parsed.output.resolve(), parsed.adapter))

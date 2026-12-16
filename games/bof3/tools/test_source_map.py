@@ -73,6 +73,25 @@ MATCH void A(void) { Tick(); } MATCH void B(void) { OnEnter(); }
             {0: 12, 1: 32, 2: -1, 3: 0, 5: 6},
         )
 
+    def test_invalid_scene_objects(self):
+        for count, error in [
+            (65, "Unexpected g_SceneObjects shape"),
+            (66, "Unknown g_SceneObjects callback Missing"),
+        ]:
+            with self.subTest(count=count), closing(sqlite3.connect(":memory:")) as db:
+                callbacks = ["SCENE_HANDLER(Missing)"] + [
+                    "SCENE_HANDLER(func_801F2C04)"
+                ] * (count - 1)
+                source = (
+                    "#define SCENE_HANDLERS(SCENE_HANDLER) "
+                    + ", ".join(callbacks)
+                    + "\n"
+                    "DECLARE_SCENE_HANDLERS(SCENE_HANDLERS, Missing);\n"
+                    "SceneActorCallback g_SceneObjects[66] = {SCENE_HANDLERS(BIND_SCENE_HANDLER)};\n"
+                )
+                with self.assertRaisesRegex(ValueError, error):
+                    index(db, {"src/engine/game/00/data.c": source})
+
     @unittest.skipUnless(
         OUTPUT.is_file(), "Generate the pinned map to check disc-specific rows"
     )
@@ -101,6 +120,7 @@ MATCH void A(void) { Tick(); } MATCH void B(void) { OnEnter(); }
                 )
             )
             self.assertEqual(len(addresses), 66)
+            self.assertEqual(addresses[1], 0x801A8714)  # Scene_DefaultHandler
             self.assertEqual(addresses[0x23], 0x801F58F4)
             self.assertEqual(
                 [addresses[k] for k in (0x25, 0x26, 0x2A)], [0x801F2C04] * 3

@@ -1,6 +1,9 @@
 add_library(engine_rhi_null STATIC src/rhi_null.cpp)
 add_library(engine::rhi_null ALIAS engine_rhi_null)
 target_compile_features(engine_rhi_null PUBLIC cxx_std_23)
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(engine_rhi_null PRIVATE -fno-gnu-unique)
+endif()
 target_sources(engine_rhi_null PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
