@@ -12,6 +12,14 @@ unsigned transition_title_gate(void) {
     return g_UITitleInputGate;
 }
 
+static uint64_t hash_words(uint64_t hash, const uint32_t* fields, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned shift;
+        for (shift = 0; shift < 32; shift += 8) hash = (hash ^ ((fields[i] >> shift) & 255u)) * UINT64_C(1099511628211);
+    }
+    return hash;
+}
+
 // Hash explicit little-endian words. Host pointers, padding and unloaded overlay
 // data must not enter the replay. The scene flags are unbound before Scene_Start.
 uint64_t transition_mine_digest(uint64_t hash, unsigned tick, unsigned seed) {
@@ -58,9 +66,57 @@ uint64_t transition_mine_digest(uint64_t hash, unsigned tick, unsigned seed) {
                                g_GameFlags,
                                g_SceneFlags ? g_SceneFlags[0] : 0,
                                g_SceneFlags ? g_SceneFlags[1] : 0};
-    for (i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
-        unsigned shift;
-        for (shift = 0; shift < 32; shift += 8) hash = (hash ^ ((fields[i] >> shift) & 255u)) * UINT64_C(1099511628211);
-    }
-    return hash;
+    return hash_words(hash, fields, sizeof(fields) / sizeof(fields[0]));
+}
+
+// The leader is a party record, separate from the scene actors. Field movement
+// uses arg.count as Actor.timer, timer as Actor.counter and vars[0..2] as velocity.
+uint64_t transition_leader_digest(uint64_t hash) {
+    const PartyMember* leader = &g_Game.members[0];
+    const uint32_t fields[] = {
+        g_Game.input,
+        g_Game.walk_flags,
+        g_Game.action_cooldown,
+        leader->header.flags,
+        leader->header.mode,
+        leader->header.step,
+        leader->sub.sub_step,
+        leader->facing,
+        leader->u.field.counter.unsigned_value,
+        leader->u.field.mode.unsigned_value,
+        leader->u.field.step.unsigned_value,
+        leader->status.field.flags.unsigned_value,
+        leader->arg.count,
+        leader->timer,
+        leader->param.vars,
+        leader->fade.vars,
+        leader->vars[0],
+        leader->vars[1],
+        leader->vars[2],
+        leader->pos.x.fixed,
+        leader->pos.y.fixed,
+        leader->pos.z.fixed,
+        leader->script_record,
+        leader->script_pc,
+        leader->anim_delay,
+        leader->script_step_count,
+        leader->frame_cells,
+        g_AreaCamera.scroll_x.fixed,
+        g_AreaCamera.scroll_y.fixed,
+        g_AreaCameraSpeed,
+        g_AreaCameraHeightDelta,
+    };
+    return hash_words(hash, fields, sizeof(fields) / sizeof(fields[0]));
+}
+
+// Field camera traces include the dispatch phase and the remembered release direction.
+uint64_t transition_look_digest(uint64_t hash, unsigned tick) {
+    const uint32_t fields[] = {tick,
+                               g_GameMode,
+                               g_GameEntrySubstate,
+                               g_GameRequest,
+                               g_AreaCameraAngle.vx,
+                               g_AreaCameraAngle.vz,
+                               g_SysThreads[0].tail.game_entry.pad_29[0]};
+    return hash_words(hash, fields, sizeof(fields) / sizeof(fields[0]));
 }

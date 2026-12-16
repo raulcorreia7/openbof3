@@ -1,0 +1,76 @@
+#pragma once
+
+#include <bof3/field_path.hpp>
+#include <bof3/walk_step.hpp>
+
+#include <cstdint>
+
+namespace bof3 {
+
+// One policy per world. Field movement consumes held directions at dispatch time,
+// including during the separate camera script, which reads the unmodified pad.
+struct FieldControls {
+    enum Direction : std::uint8_t { Up = 1, Right = 2, Down = 4, Left = 8 };
+    using Facing = WalkStep::Facing;
+    enum class Pace : std::uint8_t { Keep, Walk, Run };
+
+    struct Speed {
+        bool poisoned, locked, walk_only, held;
+        unsigned auto_run;
+    };
+
+    struct Stride {
+        unsigned remaining;
+        bool end, animate;
+    };
+
+    WalkStep walk{};
+    unsigned turn_ticks{2};
+    FieldPath path{};
+
+    unsigned (*directions)(unsigned, bool) noexcept = [](unsigned keys, bool confused) noexcept {
+        if (!confused) return keys;
+        return ((keys & (Up | Right)) << 2) | ((keys & (Down | Left)) >> 2);
+    };
+
+    Facing (*face)(unsigned directions) noexcept = [](unsigned keys) noexcept {
+        switch (keys) {
+        case Up:
+            return Facing::NorthWest;
+        case Up | Right:
+            return Facing::North;
+        case Right:
+            return Facing::NorthEast;
+        case Right | Down:
+            return Facing::East;
+        case Down:
+            return Facing::SouthEast;
+        case Down | Left:
+            return Facing::South;
+        case Left:
+            return Facing::SouthWest;
+        case Left | Up:
+            return Facing::West;
+        default:
+            return Facing::None;
+        }
+    };
+
+    Pace (*pace)(Speed) noexcept = [](Speed state) noexcept {
+        if (state.poisoned) return Pace::Walk;
+        if (state.locked) return Pace::Keep;
+        // The save byte is compared to the held bit, even for noncanonical saves.
+        return state.walk_only || state.auto_run == static_cast<unsigned>(state.held) ? Pace::Walk : Pace::Run;
+    };
+
+    // The last move consumes one tick. Arrival effects wait for the next dispatch.
+    // The regular animation step still runs after the leader's mode handler.
+    Stride (*stride)(unsigned, bool) noexcept = [](unsigned ticks, bool running) noexcept {
+        return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
+    };
+    [[nodiscard]] bool valid() const noexcept {
+        return walk.test && walk.advance && path.step && directions && face && pace && stride;
+    }
+};
+
+} // namespace bof3

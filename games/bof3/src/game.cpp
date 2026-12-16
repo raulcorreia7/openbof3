@@ -58,8 +58,10 @@ right_stick = ["4"]
     ctx.emplace<bof3::TitleChoice>();
     ctx.emplace<bof3::NameEditor>();
     ctx.emplace<bof3::ConfigMenu>();
+    ctx.emplace<bof3::CameraOrbit>();
     ctx.emplace<bof3::CampaignEntry>();
     ctx.emplace<bof3::MineTriggers>();
+    ctx.emplace<bof3::FieldControls>();
     ctx.emplace<bof3::WhelpScene>();
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
@@ -77,8 +79,10 @@ void on_unload(const EngineApi* api, bool) {
     context(api).erase<bof3::TitleChoice>();
     context(api).erase<bof3::NameEditor>();
     context(api).erase<bof3::ConfigMenu>();
+    context(api).erase<bof3::CameraOrbit>();
     context(api).erase<bof3::CampaignEntry>();
     context(api).erase<bof3::MineTriggers>();
+    context(api).erase<bof3::FieldControls>();
     context(api).erase<bof3::WhelpScene>();
     context(api).erase<PlaybackStream>();
 }
@@ -145,8 +149,10 @@ void on_tick(const EngineApi* api, f64) {
     controls.choice = &ctx.get<bof3::TitleChoice>();
     controls.editor = &ctx.get<bof3::NameEditor>();
     controls.config = &ctx.get<bof3::ConfigMenu>();
+    controls.orbit = &ctx.get<bof3::CameraOrbit>();
     controls.entry = &ctx.get<bof3::CampaignEntry>();
     controls.mine = &ctx.get<bof3::MineTriggers>();
+    controls.field = &ctx.get<bof3::FieldControls>();
     controls.whelp = &ctx.get<bof3::WhelpScene>();
     tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>(), controls);
 }

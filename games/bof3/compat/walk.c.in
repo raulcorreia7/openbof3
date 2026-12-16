@@ -1,0 +1,139 @@
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef int16_t s16;
+typedef int8_t s8;
+typedef uint8_t u8;
+typedef struct { s32 fixed; } Coord;
+typedef struct {
+    struct { unsigned mode; } header;
+    u8 direction, timer;
+    struct { u8 scene_flag; } voice_flags;
+    struct { Coord x, y, z; } pos;
+    struct { struct { struct { u8 unsigned_value; } counter; } field; } u;
+} Actor;
+typedef struct { Actor members[2]; Actor* current; unsigned walk_flags; } GameState;
+typedef struct { s8 (*step_test)(s32, s32), (*cell_test)(s32, s32); } Scenario;
+
+enum { BYTE_MASK = 255, FACING_UP_RIGHT = 2, FACING_DOWN_LEFT = 6, FACING_COUNT = 8,
+       GAME_REQUEST_AREA_CHANGE = 2, GAME_REQUEST_SCENE_CAMERA = 9,
+       AREA_WALK_ENTRY_PENDING = 64, ROUTE_SPEED_SCALE_COUNT = 8 };
+static const struct { int x,y; } g_FacingOffsets[] = {
+    {-2048,-2048},{0,-2048},{1024,-1024},{2048,0},{2048,2048},{0,2048},{-1024,1024},{-2048,0}};
+static const u8 g_RouteSpeedScale[] = {0,1,2,4,8,16,0,0};
+static const int g_AreaExitSounds[]={21,27,42,99};
+static const struct { int scenario_id; } g_ScenarioState = {0};
+static GameState g_Game;
+static Actor *g_Self;
+typedef struct {
+    Actor actor;
+    struct { union { s32 words[4]; s16 halves[8]; u8 bytes[16]; } cells; } scratch;
+    int camera, request, walk, result, restored, count, events[48];
+} Trace;
+static Trace trace;
+static unsigned mask, terrain;
+static int height;
+#define MATCH
+#define COORD_INT(v) ((v).fixed >> 16)
+#define ABS(v) ((v) < 0 ? -(v) : (v))
+#define SELF(type) g_Self
+#define SELF_SET(p) (g_Self = (p))
+#define g_ScratchPad trace.scratch
+#define g_AreaCameraSpeed trace.camera
+#define g_GameRequest trace.request
+#define GAME_RUN_SCENARIO_ENTRY(member) saved = SELF(Actor); result = g_ScenarioHandlers[g_ScenarioState.scenario_id]->member(handler_x, handler_y)
+
+static void record(int value) { trace.events[trace.count++] = value; }
+static int Party_GetWalkType(void) {
+    g_Self->direction ^= 3;
+    return terrain;
+}
+static s8 visit(int event, int x, int y) {
+    record(event); record(x); record(y); record(g_Self == g_Game.current);
+    g_ScratchPad.cells.words[2] ^= 0x8000;
+    g_Self = &g_Game.members[g_Game.current == g_Game.members];
+    return 0;
+}
+static s8 scenario_step(int x,int y) { visit(1,x,y); return mask & 1 ? -5 : 0; }
+static s8 scenario_cell(int x,int y) { visit(2,x,y); return mask & 1 ?  3 : 0; }
+static const Scenario scenario = {scenario_step, scenario_cell};
+static const Scenario* g_ScenarioHandlers[] = {&scenario};
+static s8 Area_RunCellHook(int x,int y) { visit(3,x,y); return mask & 2 ?  9 : 0; }
+static s8 Scene_RunReturnPointHook(int x,int y) { visit(4,x,y); return mask & 2 ? -7 : 0; }
+static s32 Area_HeightReadStep(int x,int y,int facing) {
+    record(5); record(x); record(y); record(facing);
+    g_ScratchPad.cells.bytes[0] = !!(mask & 4);
+    return height + 65536;
+}
+static void Area_HeightRead(int x,int y) { record(6); record(x); record(y); }
+static void Actor_StageScratchpadCell(void) {
+    record(7);
+    g_ScratchPad.cells.halves[2] = g_ScratchPad.cells.halves[5];
+    g_ScratchPad.cells.halves[3] = g_ScratchPad.cells.halves[7];
+}
+static int Area_RequestLinkAtCell(int x,int y) {
+    record(8); record(x); record(y);
+    g_ScratchPad.cells.bytes[1] = 2;
+    return mask & 8 ? 257 : 256;
+}
+static int Area_CellSetPalette(int x,int y) { record(9); record(x); record(y); return mask & 16 ? 257 : 256; }
+static void SND_SEPlay(int id) { record(10); record(id); }
+static void Script_Request(int id) { record(11); record(id); }
+
+#define Area_IsStepBlocked original_blocked
+#define Area_TestStepHooks original_hooks
+#define Actor_StepWalk original_walk
+@step_blocked@
+@step_hooks@
+@actor_step@
+#undef Actor_StepWalk
+#undef Area_TestStepHooks
+#undef Area_IsStepBlocked
+#include "walk.inc"
+
+static Trace run(int native, unsigned facing, unsigned rate) {
+    memset(&trace, 0, sizeof(trace));
+    memset(&g_Game, 0, sizeof(g_Game));
+    g_Game.walk_flags = 3;
+    g_Game.current = g_Self = &g_Game.members[!!(mask & 32)];
+    g_Self->direction = facing;
+    g_Self->header.mode = mask & 64 ? 2 : 1;
+    g_Self->voice_flags.scene_flag = !!(mask & 128);
+    g_Self->u.field.counter.unsigned_value = rate;
+    g_Self->pos.x.fixed = 0xC8000;
+    g_Self->pos.y.fixed = -0x12000;
+    g_Self->pos.z.fixed = 0;
+    g_AreaCameraSpeed = 47;
+    g_GameRequest = mask & 256 ? GAME_REQUEST_SCENE_CAMERA : 0;
+    trace.result = native ? original_walk() : Actor_StepWalk();
+    trace.actor = *g_Game.current;
+    trace.walk = g_Game.walk_flags;
+    trace.restored = g_Self == g_Game.current;
+    record(native ? original_hooks(3, -9) : Area_TestStepHooks(3, -9));
+    trace.restored += g_Self == g_Game.current;
+    return trace;
+}
+
+int compat_check_walk(void) {
+    static const int samples[] = {-129,-128,64,65,128,129};
+    unsigned cases = 0;
+    for (terrain = 0; terrain <= 8; ++terrain)
+        for (unsigned facing = 0; facing < 8; ++facing)
+            for (unsigned h = 0; h < sizeof(samples)/sizeof(samples[0]); ++h)
+                for (mask = 0; mask < 512; ++mask) {
+                    const unsigned rate = 1 + (cases % 5);
+                    height = samples[h];
+                    const Trace original = run(1, facing, rate);
+                    const Trace migrated = run(0, facing, rate);
+                    if (memcmp(&original, &migrated, sizeof(Trace)) || migrated.restored != 2) {
+                        fprintf(stderr, "Walk terrain=%u facing=%u height=%d mask=%u rate=%u\n", terrain, facing, height, mask, rate);
+                        return 0;
+                    }
+                    ++cases;
+                }
+    printf("Matched %u terrain, scenario, cell and exit traces\n", cases);
+    return 1;
+}

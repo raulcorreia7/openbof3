@@ -1,0 +1,113 @@
+// GAME.EMI @revision@. Observe the pose both at the frame boundary and on return.
+#include "session_orbit.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int16_t s16;
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef void (*Callback)(void);
+typedef struct { s16 vx, vz; } Angle;
+typedef struct { struct { struct {u16 substate, pad_29[1];} game_entry; } tail; } Thread;
+typedef struct {
+    Thread threads[1];
+    Angle camera, mirror;
+    u16 mode, request, calls;
+} State;
+typedef struct { State state, frame; } Probe;
+
+static _Thread_local Probe p;
+static _Thread_local unsigned changes;
+static _Thread_local void* world;
+static _Thread_local struct { u16 held; } g_PadStates[1];
+static _Thread_local u16 g_InputMasks[1];
+#define MATCH
+#define FAKE_REG(type, name, reg) type name
+#define ONE 4096
+#define DEG(n) ((n) * ONE / 360)
+#define g_SysThreads p.state.threads
+#define g_GameEntrySubstate g_SysThreads[0].tail.game_entry.substate
+#define g_AreaCameraAngle p.state.camera
+#define D_801481D8 p.state.mirror
+#define D_801481DC (*(u16*)&p.state.mirror.vz)
+#define g_GameMode p.state.mode
+#define g_GameRequest p.state.request
+enum { FIELD_INPUT_VIEW, PADLup = 4096, PADLright = 8192, PADLdown = 16384, PADLleft = 32768,
+       ANGLE_45 = 512, AREA_CAMERA_STEP = 22, GAME_MODE_FIELD = 2, GAME_REQUEST_IDLE = 0,
+       GAME_SCENE_CAMERA_STEP_RUN = 0, GAME_SCENE_CAMERA_STEP_ORBIT, GAME_SCENE_CAMERA_STEP_END };
+
+static void Area_SceneDispatch(void) {
+    ++p.state.calls;
+    if (changes & 1u) ++g_GameEntrySubstate;
+}
+
+static void Game_RunSceneFrame(void) {
+    p.state.calls += 2;
+    p.frame = p.state;
+    if (changes & 2u) {
+        g_GameRequest = GAME_REQUEST_IDLE;
+        g_AreaCameraAngle = (Angle){-682, 512};
+    }
+}
+
+@orbit_pad@
+@orbit_ease@
+@orbit_run@
+@orbit_view@
+@orbit_end@
+@orbit_handlers@
+@orbit_update@
+
+extern OrbitUpdate orbit_probe_step(void*, OrbitInput);
+#define session_orbit(input) orbit_probe_step(world, input)
+#define Game_CameraOrbitByPad port_pad
+#define Game_EaseCameraToRest port_ease
+#define Game_SceneCameraUpdate port_scene
+#include "orbit.inc"
+#undef Game_CameraOrbitByPad
+#undef Game_EaseCameraToRest
+#undef Game_SceneCameraUpdate
+
+static int compare_camera(s16 pitch, s16 yaw, unsigned mask, unsigned test) {
+    static const Callback original[] = {Game_CameraOrbitByPad, Game_EaseCameraToRest, Game_SceneCameraUpdate};
+    static const Callback migrated[] = {port_pad, port_ease, port_scene};
+    const unsigned path = test < 2 ? test : 2;
+    g_InputMasks[0] = mask & 32u ? 8 : 64;
+    g_PadStates[0].held = (u16)((mask & 15u) << 12) | (mask & 16u ? 8 : 64);
+    changes = (mask >> 6) & 3u;
+    p = (Probe){0};
+    g_GameEntrySubstate = (u16)(test < 2 ? 0 : test - 2);
+    g_GameMode = 11;
+    g_GameRequest = 1;
+    g_AreaCameraAngle = (Angle){pitch, yaw};
+    p.state.mirror = (Angle){-32761, 32762};
+    g_SysThreads[0].tail.game_entry.pad_29[0] = (u16)((mask >> 8) * 7);
+    const Probe start = p;
+    original[path]();
+    const Probe expected = p;
+    p = start;
+    migrated[path]();
+    return memcmp(&p, &expected, sizeof(p)) == 0;
+}
+
+int check_orbit(void* owner) {
+    static const s16 pitch[] = {-704, -683, -682, -681, -660, -456, -455, -454, -433};
+    static const s16 yaw[] = {148, 169, 170, 171, 490, 511, 512, 513, 534, 852, 853, 854, 875};
+    unsigned cases = 0;
+    world = owner;
+    for (unsigned i = 0; i < sizeof(pitch) / sizeof(*pitch); ++i) {
+        for (unsigned j = 0; j < sizeof(yaw) / sizeof(*yaw); ++j) {
+            for (unsigned n = 0; n < 512 * 5; ++n) {
+                if (!compare_camera(pitch[i], yaw[j], n / 5, n % 5)) {
+                    fprintf(stderr, "Orbit pitch=%d yaw=%d mask=%u path=%u\n", pitch[i], yaw[j], n/5, n%5);
+                    return 0;
+                }
+                ++cases;
+            }
+        }
+    }
+    world = NULL;
+    printf("Matched %u native orbit, easing and scene dispatches\n", cases);
+    return 1;
+}

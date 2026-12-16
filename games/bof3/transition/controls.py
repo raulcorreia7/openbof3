@@ -43,6 +43,72 @@ def title_frontend(text: str) -> str:
     return text
 
 
+def replace_handler(text: str, signature: str, body: str = "") -> str:
+    """Replace one pinned MATCH definition. Top-level braces start in column one."""
+    anchor = f"MATCH {signature}("
+    if text.count(anchor) != 1:
+        raise ValueError(f"expected a single definition of {signature}")
+    start = text.index(anchor)
+    end = text.index("\n}", start) + 2
+    if text[start:end].count("MATCH ") != 1:
+        raise ValueError(f"unexpected boundary for {signature}")
+    return text[:start] + body.rstrip() + text[end:]
+
+
+def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    # The same projection handles the leader and the camera's independent pad read.
+    party = "src/engine/party/party"
+    result = {f"{party}/session_field.h": (here / "session_field.h").read_text()}
+    for path, signature in (
+        (f"{party}/party_order.c", "void Party_ReadFieldInput"),
+        ("src/engine/state/mode/game_requests.c", "bool Game_GetInput"),
+    ):
+        result[path] = replace_handler(source(decomp, revision, path), signature)
+    leader = f"{party}/party_leader.c"
+    text = source(decomp, revision, leader)
+    start = text.index("MATCH static void Party_UpdateWalkSpeed(void) {")
+    delay = "SELF(Actor)->counter      = 2;"
+    if text[start:].count("MATCH ") != 2 or text[:start].count(delay) != 1:
+        raise ValueError("unexpected leader walk dispatch")
+    result[leader] = (
+        '#include "session_field.h"\n'
+        + text[:start].replace(
+            delay, "SELF(Actor)->counter = (u8)session_turn_ticks();"
+        )
+        + (here / "field.inc").read_text()
+    )
+    motion = "src/engine/actor/motion"
+    staging = f"{motion}/actor_cell_staging.c"
+    result[f"{motion}/session_walk.h"] = (here / "session_walk.h").read_text()
+    result[staging] = (
+        source(decomp, revision, staging) + "\n" + (here / "walk.inc").read_text()
+    )
+    return result
+
+
+def camera_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    """Keep the original game clock and replace the mutable scene camera dispatch table."""
+    result = {}
+    mode = "src/engine/state/mode"
+    clock = f"{mode}/game_clock.c"
+    text = source(decomp, revision, clock)
+    orbit = text.index("MATCH void Game_CameraOrbitByPad(")
+    if (
+        text[orbit:].count("MATCH ") != 2
+        or "Game_EaseCameraToRest(" not in text[orbit:]
+    ):
+        raise ValueError("unexpected camera functions")
+    result[clock] = text[:orbit] + (here / "orbit.inc").read_text()
+    result[f"{mode}/session_orbit.h"] = (here / "session_orbit.h").read_text()
+    data = "src/engine/game/00/data.c"
+    text = source(decomp, revision, data)
+    table = "Callback g_GameSceneCameraStepHandlers[3] = {Game_RunScene, Game_SceneCameraOrbit, Game_SceneCameraEnd};"
+    if text.count(table) != 1:
+        raise ValueError("unexpected camera handler table")
+    result[data] = text.replace(table, "")
+    return result
+
+
 def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> None:
     game = Path(f"decomp-{revision}")
     host = Path(f"enhanced-{host_revision}")
@@ -78,6 +144,8 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements = {frontend: title_frontend(source(decomp, revision, frontend))}
     menu = "src/overlays/menu/start/08"
     here = Path(__file__).parent
+    replacements.update(field_sources(decomp, revision, here))
+    replacements.update(camera_sources(decomp, revision, here))
     replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
     camp = f"{menu}/menu_camp.c"
     text = source(decomp, revision, camp)
@@ -116,25 +184,23 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     entry_header = (here / "session_entry.h").read_text()
     replacements[f"{menu}/session_entry.h"] = entry_header
     replacements[f"{scenario}/session_entry.h"] = entry_header
-    text = source(decomp, revision, frame)
-    start = text.index("MATCH static void Scene_ModeStart(void) {")
-    end = text.index("\n}", start) + 2
-    replacements[frame] = (
-        text[:start]
-        + (here / "first_area.inc").read_text()
-        + text[end:]
-        + "\n"
-        + (here / "whelp.inc").read_text()
-        + "\n"
-        + (here / "mine_trigger.inc").read_text()
+    # Keep the trigger beside the dispatch table to validate the requested scene.
+    replacements[frame] = "\n".join(
+        (
+            replace_handler(
+                source(decomp, revision, frame),
+                "static void Scene_ModeStart",
+                (here / "first_area.inc").read_text(),
+            ),
+            (here / "whelp.inc").read_text(),
+            (here / "mine_trigger.inc").read_text(),
+        )
     )
     replacements[f"{scenario}/session_whelp.h"] = (here / "session_whelp.h").read_text()
     triggers = f"{scenario}/scenario_triggers.c"
-    text = source(decomp, revision, triggers)
-    start = text.index("MATCH s8 Scene_TestStepTrigger(")
-    end = text.index("\n}", start) + 2
-    # The bridge lives beside the dispatch table so it can validate the requested scene.
-    replacements[triggers] = text[:start] + text[end:]
+    replacements[triggers] = replace_handler(
+        source(decomp, revision, triggers), "s8 Scene_TestStepTrigger"
+    )
     config = f"{menu}/menu_config.c"
     text = source(decomp, revision, config)
     start = text.index("MATCH void Menu_ConfigChooseHeader(")

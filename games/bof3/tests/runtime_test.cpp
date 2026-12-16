@@ -1,7 +1,9 @@
+#include <bof3/camera_orbit.hpp>
 #include <bof3/campaign_entry.hpp>
 #include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/content.hpp>
+#include <bof3/field_controls.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <openbof3/sdk/game_api.hpp>
@@ -268,6 +270,27 @@ TEST_CASE("FieldCamera projects target to canvas center and wraps 90-degree yaw 
     CHECK(cam.angle_psx.z == doctest::Approx(3584.0f));
 }
 
+TEST_CASE("Each field camera remembers the return side until the next dispatch after crossing home") {
+    SimWorld player;
+    SimWorld guest;
+    auto& left = player.registry().ctx().emplace<CameraOrbit>();
+    auto& right = guest.registry().ctx().emplace<CameraOrbit>();
+    constexpr CameraOrbit::Range range{-0.25, 0.25, -0.5, 0.0, 0.5, 0.125};
+    left.yaw = -0.0625;
+    right.yaw = 0.0625;
+    CHECK(left.advance(range, {}).released);
+    CHECK(right.advance(range, {}).released);
+    CHECK(left.from_left);
+    CHECK_FALSE(right.from_left);
+    CHECK_FALSE(left.advance(range, {.easing = true}).reset_yaw);
+    CHECK(left.yaw == 0.0625);
+    CHECK(left.advance(range, {.easing = true}).reset_yaw);
+    CHECK(left.yaw == 0.0);
+    CHECK(left.pitch == range.rest_pitch);
+    CHECK(right.pitch == 0.0);
+    CHECK(right.yaw == 0.0625);
+}
+
 TEST_CASE("Campaign entry and mine rules can change independently in each world") {
     SimWorld player;
     SimWorld guest;
@@ -300,6 +323,29 @@ TEST_CASE("Campaign entry and mine rules can change independently in each world"
     flags[0] = 0x80;
     CHECK(mine.test(24, 0, 20, flags).scene == 0);
     CHECK(mine.test(24, 0, 20, {}).scene == 0);
+}
+
+TEST_CASE("Field movement and encounter paths use the rules of the active world") {
+    SimWorld player;
+    SimWorld guest;
+    auto& custom = player.registry().ctx().emplace<FieldControls>();
+    const auto& original = guest.registry().ctx().emplace<FieldControls>();
+    using Pace = FieldControls::Pace;
+    custom.pace = [](FieldControls::Speed) noexcept { return Pace::Run; };
+    const FieldControls::Speed injured{
+        .poisoned = true, .locked = true, .walk_only = false, .held = false, .auto_run = 0};
+    CHECK(custom.pace(injured) == Pace::Run);
+    CHECK(original.pace(injured) == Pace::Walk);
+    const auto open = [](int, int) { return 5u; };
+    custom.path.step = [](FieldPath::Cell, FieldPath::Cell, FieldPath::Clearance) noexcept { return false; };
+    CHECK_FALSE(custom.path.walk({0, 0}, {400, 512}, open));
+    CHECK(original.path.walk({0, 0}, {400, 512}, open));
+    CHECK_FALSE(original.path.walk({0, 0}, {400, 512}, [](int x, int) { return x == 256 ? 0u : 5u; }));
+
+    // Forward travel turns into a dead end at (1,0). Reverse travel crosses (0,1).
+    const auto corner = [](int x, int y) { return x == 1 && y == 0 ? 0u : 5u; };
+    CHECK_FALSE(original.path.step({1, 0}, {1, 1}, corner));
+    CHECK(original.path.walk({0, 0}, {1, 1}, corner));
 }
 
 TEST_CASE("Dauna Mine advances on scenario dispatches independently in each world") {
