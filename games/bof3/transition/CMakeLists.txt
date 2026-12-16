@@ -56,6 +56,14 @@ execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_ENHA
 snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" "${provider_revision}"
 	decomp psyz LICENSE)
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/controls.py")
+execute_process(
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
+        "${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    COMMAND_ERROR_IS_FATAL ANY
+)
+
 function(add_machine)
 	set(PROJECT_SOURCE_DIR "${enhanced}")
 	set(BOF3_BUILD_GAME ON)
@@ -71,6 +79,9 @@ function(add_machine)
 	endforeach()
 endfunction()
 add_machine()
+target_sources(bof3_machine PRIVATE controls.cpp)
+set_source_files_properties(controls.cpp TARGET_DIRECTORY bof3_machine
+    PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
 # Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow
 # Enhanced's extra Confirm shortcut, and share OpenBOF3's integer MDEC decoder.
@@ -92,7 +103,8 @@ set_source_files_properties("${retail_movie}" TARGET_DIRECTORY bof3_psx
 add_library(title_observer OBJECT observe.c)
 target_link_libraries(title_observer PRIVATE bof3_psyq_compat)
 target_compile_options(title_observer PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
-add_executable(bof3_transition_boot_tests boot.cpp)
+add_executable(bof3_transition_boot_tests boot.cpp ../src/sys/input.cpp)
+target_include_directories(bof3_transition_boot_tests PRIVATE ../include ../src)
 set_target_properties(bof3_transition_boot_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 target_link_libraries(bof3_transition_boot_tests PRIVATE title_observer bof3_game bof3_code bof3_machine
 	"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")

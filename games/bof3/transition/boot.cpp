@@ -4,6 +4,7 @@
 #include "console/pad_bits.h"
 #include "game/descriptor.h"
 #include "runtime/machine.h"
+#include "sys/input.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -94,8 +95,11 @@ int main(int argc, char** argv) {
     }
     auto video = psx::MakeHeadlessVideo();
     if (!video) return 1;
+    bof3::InputRepeat repeat;
+    const auto controls = repeat.controls();
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
+    psx::ActiveConsole()->controls = &controls;
     if (input == "mine") return verify_mine(*session) ? 0 : 1;
     const bool passed = verify_title(*session, input == "start");
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()

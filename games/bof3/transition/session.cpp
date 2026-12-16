@@ -53,7 +53,17 @@ struct Playback {
 
 bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* frame) noexcept {
     try {
+        if (!instance || !input || !frame || !input->controls.world || !input->controls.repeat ||
+            !input->controls.reset)
+            return false;
         auto& self = *static_cast<Playback*>(instance);
+        // A game fiber can suspend between ticks. Never retain a caller's context across a yield.
+        auto& console = *psx::ActiveConsole();
+        struct Unbind {
+            psx::Console& console;
+            ~Unbind() { console.controls = nullptr; }
+        } unbind{console};
+        console.controls = &input->controls;
         const auto step = self.machine->RunVBlank({.port1 = buttons(*input)});
         if (!step.running) return false;
         const auto samples = self.machine->Audio();

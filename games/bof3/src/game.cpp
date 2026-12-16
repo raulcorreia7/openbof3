@@ -2,6 +2,8 @@
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
+#include "sys/input.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -51,6 +53,7 @@ leader = ["2", "L"]
 left_stick = ["3"]
 right_stick = ["4"]
 )"});
+    ctx.emplace<bof3::InputRepeat>();
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
@@ -62,11 +65,12 @@ right_stick = ["4"]
 void on_unload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
     context(api).erase<InputDefaults>();
+    context(api).erase<bof3::InputRepeat>();
     context(api).erase<PlaybackStream>();
 }
 
 // Render extraction may repeat between ticks. Only the simulation advances the session.
-void tick_session(HostBridge& host, PlaybackStream& stream) {
+void tick_session(HostBridge& host, PlaybackStream& stream, bof3::InputRepeat& repeat) {
     const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
     const auto& in = host.input;
     auto bits = in.held_mask | in.pressed_mask;
@@ -74,7 +78,8 @@ void tick_session(HostBridge& host, PlaybackStream& stream) {
         if ((bits & pair) == pair) bits &= ~pair;
     }
     const auto active = [bits](u32 mask) { return (bits & mask) != 0; };
-    const bof3::SessionPad input{.up = active(HostInputUp),
+    const bof3::SessionPad input{.controls = repeat.controls(),
+                                 .up = active(HostInputUp),
                                  .down = active(HostInputDown),
                                  .left = active(HostInputLeft),
                                  .right = active(HostInputRight),
@@ -121,7 +126,7 @@ void tick_session(HostBridge& host, PlaybackStream& stream) {
 void on_tick(const EngineApi* api, f64) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
-    tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>());
+    tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>(), ctx.get<bof3::InputRepeat>());
 }
 
 const GameApi kBof3Api{

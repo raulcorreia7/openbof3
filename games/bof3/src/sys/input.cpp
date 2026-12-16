@@ -2,14 +2,14 @@
 
 namespace bof3 {
 
-u32 InputRepeat::step(u32 held, u32 pressed_masked) noexcept {
+std::uint32_t InputRepeat::step(std::uint32_t held, std::uint32_t pressed_masked) noexcept {
     if (pressed_masked != 0u) {
         repeat_delay = kInitialDelay;
         repeat_buttons = held;
         return held;
     }
     if ((repeat_buttons & held) != 0u) {
-        const u32 next = repeat_delay - 1u;
+        const std::uint32_t next = repeat_delay - 1u;
         repeat_delay = next;
         if (next == 0u) {
             repeat_delay = kRepeatInterval;
@@ -18,6 +18,20 @@ u32 InputRepeat::step(u32 held, u32 pressed_masked) noexcept {
         }
     }
     return 0u;
+}
+
+SessionControls InputRepeat::controls() noexcept {
+    return {
+        this,
+        [](void* owner, std::uint32_t held, std::uint32_t pressed) noexcept {
+            return static_cast<InputRepeat*>(owner)->step(held, pressed);
+        },
+        [](void* owner, bool clear_delay) noexcept {
+            auto& repeat = *static_cast<InputRepeat*>(owner);
+            repeat.repeat_buttons = 0;
+            if (clear_delay) repeat.repeat_delay = 0;
+        },
+    };
 }
 
 } // namespace bof3
