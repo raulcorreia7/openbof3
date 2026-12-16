@@ -42,6 +42,18 @@ int session_vital_low_hp(VitalAction action, unsigned hp, unsigned maximum) {
     return session_combat().vitals.low_hp(static_cast<bof3::Vitals::Action>(action), hp, maximum);
 }
 
+unsigned session_hazard(int protected_floor, unsigned count, int (*touching)(unsigned)) {
+    return session_combat().vitals.hazard(protected_floor != 0, count, touching);
+}
+
+FloorEffect session_floor_damage(unsigned row, FloorEffect effect) {
+    const auto damage = session_combat().vitals.floor_damage(row, {effect.hp, effect.ap, effect.status});
+    constexpr auto project = [](std::uint64_t value) {
+        return static_cast<unsigned>(std::min<std::uint64_t>(value, std::numeric_limits<std::uint16_t>::max()));
+    };
+    return {project(damage.hp), project(damage.ap), project(damage.status)};
+}
+
 FieldTick session_field_tick(int poison, unsigned remaining, int start) {
     using Ailment = bof3::Vitals::Ailment;
     const auto tick =

@@ -277,8 +277,8 @@ int main(int argc, char** argv) {
     if (input == "mine" || input == "look") {
         const bool ok = verify_mine(*session, choice, editor, entry, battle, input == "look" ? &orbit : nullptr);
         std::cout << input << " walk dispatches=" << walkers.dispatches << '\n';
-        // The held camera chord suppresses travel. The unmodified replay walks to both battles.
-        const unsigned expected = input == "look" ? 0u : 1093u;
+        // The mine adds forced first steps at VBlanks 9,867 and 15,349. The camera chord suppresses travel.
+        const unsigned expected = input == "look" ? 0u : 1093u + 2u;
         return ok && walkers.dispatches == expected ? 0 : 1;
     }
     const bool passed = verify_title(*session, input == "start", title);

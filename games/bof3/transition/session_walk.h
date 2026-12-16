@@ -22,6 +22,15 @@ struct WalkDecision {
     int stop_camera, restore_facing;
 };
 
+struct WalkSpeed {
+    int dx, dy;
+    unsigned ticks;
+};
+
+struct WalkSpeed session_walk_velocity(unsigned facing, unsigned rate, int wide, int dx, int dy);
+int session_walk_scroll(int leader, int locked);
+int session_walk_rise(int delta, unsigned ticks);
+int session_walk_retry(int delta);
 int session_walk_hook(int x, int y, WalkHook scenario, WalkHook fallback);
 struct WalkDecision session_walk(unsigned terrain, unsigned facing, unsigned rate, int wide, int camera);
 

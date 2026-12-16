@@ -14,12 +14,19 @@ enum {
     BYTE_MASK = 255, HALF_MASK = 65535, GAME_NONE = 255, ACTOR_FLAG_IN_USE = 1, PARTY_ORDER_FIELD = 0,
     STATUS_LOW_HP = 1 << 13, STATUS_POISONED = 1 << 7, STATUS_CONFUSED = 1 << 5, AREA_LOAD_FLAG_WORLD_MAP = 1,
     EQUIP_GROUP_ACCESSORY = 3, EQUIP_GROUP_ARMOR = 2, ITEM_CATEGORY_ACCESSORY = 3, ITEM_CATEGORY_ARMOR = 2,
-    ACCESSORY_CUPIDS_LYRE = 22, ACCESSORY_IVORY_CHARM = 23, ARMOR_LIFE_ARMOR = 31, PARTY_DAMAGE_COLOR_PURPLE = 1
+    ACCESSORY_CUPIDS_LYRE = 22, ACCESSORY_IVORY_CHARM = 23, ARMOR_LIFE_ARMOR = 31, ACCESSORY_BALANCE_RING = 7
 };
 @cedar_character_slots@
 @cedar_party_slots@
 @field_spawn_slots@
 @poison_pad@
+@PartyDamageColor@
+@PartyFloorDamage@
+typedef struct { u8 hp_loss, ap_loss, status; } FloorDamage;
+typedef struct { FloorDamage damages[PARTY_FLOOR_DAMAGE_COUNT]; } FloorDamages;
+typedef struct { u8 colors[PARTY_FLOOR_DAMAGE_COUNT]; } FloorDamageColors;
+static const @FloorDamages@
+static const @FloorDamageColors@
 static @cedar_slots@
 
 typedef struct { u16 hp, status; u8 character_id; struct { u16 max_hp; } stats; } Character;
@@ -28,7 +35,12 @@ typedef struct {
     u8 character_index;
     struct { struct { u8 flags, countdown; } field; } u;
 } PartyMember;
-typedef struct { s16 screen_x, screen_y; u8 direction, vars[3]; } Actor;
+typedef struct {
+    s16 screen_x, screen_y;
+    u8 direction, vars[3];
+    struct { struct { s32 fixed; } x, y; } pos;
+    struct { u8 scene_flag; } voice_flags;
+} Actor;
 typedef struct {
     struct { u8 flags; } header;
     u8 type, direction, clut_select, area_slot, link;
@@ -41,10 +53,11 @@ typedef struct {
     Actor actor;
     SpawnedActor effects[ACTOR_SLOT_COUNT];
     u8 request_flags, equipment, switch_map;
-    u32 seed, events, trace[16][5];
+    unsigned cells;
+    u32 seed, events, trace[24][5];
 } Field;
 static _Thread_local Field field;
-static _Thread_local struct { PartyMember* current; } g_Game;
+static _Thread_local struct { PartyMember* current; u16 flags; } g_Game;
 #define g_SaveData field
 #define g_GameArea field
 #define g_GameState g_Game.current
@@ -81,13 +94,33 @@ static void Party_FlashDamage(s32 color) {
     if (field.switch_map) field.request_flags ^= AREA_LOAD_FLAG_WORLD_MAP;
 }
 
-#define HOOK_VALUE(id, amount, actor, group, item) regen_hook(amount, actor, group, item)
+static s32 floor_hook(s32 amount, u8 id) {
+    trace(8, amount, id, 0);
+    return amount + (field.seed & 1);
+}
+#define HOOK_FLOOR_DAMAGE floor_hook
+#define HOOK_EQUIP_REGEN regen_hook
+#define HOOK_VALUE(id, ...) id(__VA_ARGS__)
+
+static void Char_APSpend(unsigned amount, unsigned id) { trace(9, amount, id, 0); }
+
+static int Game_TestMapCells(s32 x, s32 y, u8 scene, unsigned cell, unsigned unused) {
+    trace(10, cell, x, y);
+    const unsigned row = cell - 0x80;
+    if (row >= PARTY_FLOOR_DAMAGE_COUNT || scene != 1 || unused) return 0;
+    return 256 + ((field.cells >> row) & 1);
+}
 #define Char_HPAdd(amount, id) tracked_gain(amount, id)
 static void tracked_gain(s32 amount, u8 id) {
     trace(4, amount, id, field.characters[g_CharSlot[id]].hp);
     (Char_HPAdd)(amount, id);
 }
-#define Char_HPLose(amount, id) (trace(5, amount, id, 0), (Char_HPLose)(amount, id))
+// The loss may itself be a hook expression. Evaluate it exactly once.
+static u16 tracked_loss(s32 amount, s32 id) {
+    trace(5, amount, id, 0);
+    return Char_HPLose(amount, id);
+}
+#define Char_HPLose tracked_loss
 #define Actor_FindFreeSpawned() (trace(6, 0, 0, 0), (Actor_FindFreeSpawned)())
 #define Party_CountOrder(order) (trace(7, order, 0, 0), (Party_CountOrder)(order))
 
@@ -103,6 +136,12 @@ static void tracked_gain(s32 amount, u8 id) {
 #undef Party_RegenHPByEquipment
 #undef Party_TickConfusion
 #undef Party_TickPoison
+#define Party_FloorDamageApply original_damage
+#define Party_FloorDamageUpdate original_hazard
+@field_damage@
+@field_hazard@
+#undef Party_FloorDamageApply
+#undef Party_FloorDamageUpdate
 #include "field_health.inc"
 
 static void prepare_field(unsigned mask, unsigned test) {
@@ -132,7 +171,38 @@ static void prepare_field(unsigned mask, unsigned test) {
     field.leader.u.field.countdown = timers[(test + 2) % ARRAY_COUNT(timers)];
 }
 
+static int check_hazards(void) {
+    for (unsigned cells = 0; cells < 1u << PARTY_FLOOR_DAMAGE_COUNT; ++cells) {
+        for (unsigned flags = 0; flags < 32; ++flags) {
+            prepare_field((flags & 1) << 7, (flags >> 1) & 7);
+            field.cells = cells;
+            field.actor.voice_flags.scene_flag = 1;
+            field.actor.pos.x.fixed = 98765;
+            field.actor.pos.y.fixed = -1234;
+            field.seed |= (flags >> 2) & 1;
+            field.characters[field.leader.character_index].status = STATUS_CONFUSED;
+            field.leader.chr.status = STATUS_CONFUSED;
+            g_Game.flags = flags & 16 ? 0x400 : 0;
+            const Field initial = field;
+            original_hazard();
+            const Field expected = field;
+            unsigned hooks = 0;
+            for (unsigned index = 0; index < field.events; ++index)
+                hooks += field.trace[index][0] == 8;
+            if (hooks != (cells != 0 && !g_Game.flags)) return 0;
+            field = initial;
+            Party_FloorDamageUpdate();
+            if (memcmp(&field, &expected, sizeof(field))) return 0;
+        }
+    }
+    const Field untouched = field;
+    Party_FloorDamageApply(GAME_NONE);
+    return !memcmp(&field, &untouched, sizeof(field));
+}
+
 int compat_check_field_health(void) {
+    if (!check_hazards()) return 0;
+    puts("Matched 16384 hazard combinations, damage and palette requests");
     for (unsigned mask = 0; mask < 4096; ++mask) {
         for (unsigned test = 0; test < 8; ++test) {
             prepare_field(mask, test);

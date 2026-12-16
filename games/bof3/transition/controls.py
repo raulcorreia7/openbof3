@@ -231,6 +231,47 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     return result
 
 
+def arrival_sources(replacements: dict[str, str], here: Path) -> None:
+    """Keep the timer in field.inc and both arrival handlers beside the walk providers."""
+    idle = "src/engine/area/map/area_idle_actor.c"
+    remaining = replace_handler(replacements[idle], "void Area_UpdateIdleActor")
+    if "MATCH " in remaining:
+        raise ValueError("unexpected remaining idle actor handler")
+    replacements[idle] = remaining
+    motion = "src/engine/actor/motion"
+    staging = f"{motion}/actor_cell_staging.c"
+    replacements[staging] = replace_handler(
+        replacements[staging],
+        "void Actor_EndFieldStep",
+        '#include "engine/party/party/session_field.h"\n'
+        + (here / "walk_arrival.inc").read_text(),
+    )
+    replacements[f"{motion}/session_arrival.h"] = (
+        here / "session_arrival.h"
+    ).read_text()
+
+
+def walk_cell_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    """Keep the original single and wide samplers and their scratch-cell order."""
+    party = "src/engine/party/party"
+    walk = f"{party}/party_field_walk.c"
+    text = source(decomp, revision, walk)
+    for signature in (
+        "static s32 Party_EvalWalkCells5",
+        "static bool Party_ResolveBlockedFacing",
+        "static s32 Party_MapSpecialCellAction",
+    ):
+        text = replace_handler(text, signature)
+    return {
+        walk: replace_handler(
+            text,
+            "static u8 Party_EvalWalkCells3",
+            (here / "walk_cells.inc").read_text(),
+        ),
+        f"{party}/walk_cells.h": (here / "walk_cells.h").read_text(),
+    }
+
+
 def contact_sources(replacements: dict[str, str], here: Path) -> None:
     """Preserve the pinned leader choices without the writable route table."""
     data = "src/engine/game/00/data.c"
@@ -254,6 +295,22 @@ def contact_sources(replacements: dict[str, str], here: Path) -> None:
         text, "bool Game_RequestInteract", body + (here / "contact.inc").read_text()
     )
     replacements[f"{mode}/session_contact.h"] = (here / "session_contact.h").read_text()
+
+
+def velocity_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    area = "src/engine/area/map"
+    walk = f"{area}/area_walk.c"
+    corners = f"{area}/area_cell_corners.c"
+    text = source(decomp, revision, walk)
+    for name in ("Area_RunWalk", "Area_SetWalkVelocity", "Area_ScrollUpdateWalk"):
+        text = replace_handler(text, f"void {name}")
+    return {
+        walk: text + "\n" + (here / "walk_velocity.inc").read_text(),
+        corners: replace_handler(
+            source(decomp, revision, corners), "void Area_CheckWalkStepHeight"
+        ),
+        f"{area}/session_walk.h": (here / "session_walk.h").read_text(),
+    }
 
 
 def camera_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
@@ -342,6 +399,8 @@ def combat_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     walk = f"{party}/party_walk_start.c"
     text = source(decomp, revision, walk)
     for handler in (
+        "FloorDamageUpdate",
+        "FloorDamageApply",
         "SetFieldFlagsByStatus",
         "TickPoison",
         "TickConfusion",
@@ -349,6 +408,19 @@ def combat_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     ):
         text = replace_handler(text, f"void Party_{handler}")
     result[walk] = text + "\n" + (here / "field_health.inc").read_text()
+    # Immutable input tables. Per-world field rules can change the damage
+    # without editing the shared palette and terrain definitions.
+    for name in ("game_00.h", "s_FairyConstructionThresholds.c"):
+        path = f"src/engine/game/00/{name}"
+        table = source(decomp, revision, path)
+        table, found = re.subn(
+            r"(FloorDamageColors|FloorDamages|PaletteColors)( +g_Party(?:Floor)?Damage\w*)",
+            r"const \1\2",
+            table,
+        )
+        if found != 3:
+            raise ValueError(f"unexpected floor effect tables in {path}")
+        result[path] = table
     result[f"{party}/vitals.h"] = result[f"{character}/vitals.h"]
     for unit, adapter, signatures in (
         (
@@ -568,6 +640,9 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements.update(chapter_sources(decomp, revision, here))
     replacements.update(cedar_sources(decomp, revision, here))
     replacements.update(field_sources(decomp, revision, here))
+    arrival_sources(replacements, here)
+    replacements.update(velocity_sources(decomp, revision, here))
+    replacements.update(walk_cell_sources(decomp, revision, here))
     replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
     contact_sources(replacements, here)

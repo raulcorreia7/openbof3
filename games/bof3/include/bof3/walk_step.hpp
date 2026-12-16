@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 namespace bof3 {
 
@@ -15,6 +16,14 @@ struct WalkStep {
     struct Rules {
         unsigned ticks{16};
         int max_step{64}, max_drop{128};
+
+        [[nodiscard]] constexpr unsigned duration(Facing facing, unsigned rate, bool wide = false) const noexcept {
+            if (!rate || facing >= Facing::None) return 0;
+            const bool long_step = facing == Facing::NorthEast || facing == Facing::SouthWest;
+            const auto time = std::uint64_t{ticks} * (long_step ? 2u : 1u) / rate;
+            const auto total = wide ? time * 2u : time;
+            return total > std::numeric_limits<unsigned>::max() ? 0u : static_cast<unsigned>(total);
+        }
     } rules;
 
     struct Attempt {
@@ -57,10 +66,11 @@ struct WalkStep {
     };
 
     Decision (*advance)(Rules, Attempt, Effects) = [](Rules rule, Attempt input, Effects effect) -> Decision {
-        if (!input.rate || input.facing == Facing::None) return {Action::Blocked};
-        const bool long_step = input.facing == Facing::NorthEast || input.facing == Facing::SouthWest;
-        const unsigned ticks = rule.ticks * (long_step ? 2u : 1u) / input.rate;
-        const auto hit = effect.probe(ticks, ticks * input.rate * (input.wide ? 2u : 1u), input.camera);
+        const unsigned ticks = rule.duration(input.facing, input.rate);
+        if (!ticks) return {Action::Blocked};
+        const auto distance = std::uint64_t{ticks} * input.rate * (input.wide ? 2u : 1u);
+        if (distance > std::numeric_limits<unsigned>::max()) return {Action::Blocked};
+        const auto hit = effect.probe(ticks, static_cast<unsigned>(distance), input.camera);
         if (hit != Hit::Clear) return {hit == Hit::Interrupted ? Action::Interrupted : Action::Blocked};
 
         switch (input.terrain) {

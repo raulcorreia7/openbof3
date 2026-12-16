@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,12 +11,13 @@ typedef uint8_t u8;
 typedef struct { s32 fixed; } Coord;
 typedef struct {
     struct { unsigned mode; } header;
-    u8 direction, timer;
+    u8 direction, timer, vars[3];
+    struct { s32 x, y, z; } vel;
     struct { u8 scene_flag; } voice_flags;
     struct { Coord x, y, z; } pos;
     struct { struct { struct { u8 unsigned_value; } counter; } field; } u;
 } Actor;
-typedef struct { Actor members[2]; Actor* current; unsigned walk_flags; } GameState;
+typedef struct { Actor members[3]; Actor* current; unsigned walk_flags, flags; } GameState;
 typedef struct { s8 (*step_test)(s32, s32), (*cell_test)(s32, s32); } Scenario;
 
 enum { BYTE_MASK = 255, FACING_UP_RIGHT = 2, FACING_DOWN_LEFT = 6, FACING_COUNT = 8,
@@ -31,11 +33,12 @@ static Actor *g_Self;
 typedef struct {
     Actor actor;
     struct { union { s32 words[4]; s16 halves[8]; u8 bytes[16]; } cells; } scratch;
-    int camera, request, walk, result, restored, count, events[48];
+    struct { Coord scroll_x, scroll_y; } target;
+    int camera, rise, request, walk, result, restored, count, events[80];
 } Trace;
 static Trace trace;
 static unsigned mask, terrain;
-static int height;
+static int height, speed_test;
 #define MATCH
 #define COORD_INT(v) ((v).fixed >> 16)
 #define ABS(v) ((v) < 0 ? -(v) : (v))
@@ -66,9 +69,12 @@ static s8 Scene_RunReturnPointHook(int x,int y) { visit(4,x,y); return mask & 2 
 static s32 Area_HeightReadStep(int x,int y,int facing) {
     record(5); record(x); record(y); record(facing);
     g_ScratchPad.cells.bytes[0] = !!(mask & 4);
-    return height + 65536;
+    if (speed_test) {
+        record(g_Self->timer); record(g_Self->vel.x); record(g_Self->vel.y);
+    }
+    return height + 65536 + (speed_test ? 17 : 0);
 }
-static void Area_HeightRead(int x,int y) { record(6); record(x); record(y); }
+static s16 Area_HeightRead(int x,int y) { record(6); record(x); record(y); return (s16)height; }
 static void Actor_StageScratchpadCell(void) {
     record(7);
     g_ScratchPad.cells.halves[2] = g_ScratchPad.cells.halves[5];
@@ -117,7 +123,194 @@ static Trace run(int native, unsigned facing, unsigned rate) {
     return trace;
 }
 
+enum { GAME_FLAG_SCROLL_LOCK = 8, GAME_FLAG_SCRIPT_ACTIVE = 256, AREA_WALK_ENTRY_ACTIVE = 8 };
+#define g_AreaCamera trace.target
+#define g_AreaCameraHeightDelta trace.rise
+#define AREA_WALK_ACTOR (g_Self == &outside ? -1 : (int)(g_Self - g_Game.members))
+#define AREA_WALK_FREE (!(g_Game.flags & GAME_FLAG_SCRIPT_ACTIVE) && !(g_Game.walk_flags & AREA_WALK_ENTRY_PENDING) && \
+                        g_Self->header.mode == 1 && g_Game.members[0].header.mode == 1)
+static Actor outside;
+static unsigned speed, second, hooks;
+static unsigned speed_hook(unsigned index, int member, int free_walk) {
+    record(12); record(index); record(member); record(free_walk);
+    record(g_AreaCameraSpeed); record(g_Self->vel.z);
+    ++hooks;
+    if (hooks == 1) return speed;
+    if (hooks == 2) return second;
+    return index ? index : 1;
+}
+#define HOOK_VALUE(id, index, member, free_walk) speed_hook(index, member, free_walk)
+#define Area_SetWalkVelocity original_velocity
+#define Area_ScrollUpdateWalk original_scroll
+#define Area_RunWalk original_run
+#define Area_CheckWalkStepHeight original_retry
+@walk_speed@
+@walk_scroll@
+@walk_run@
+@walk_retry@
+#undef Area_SetWalkVelocity
+#undef Area_ScrollUpdateWalk
+#undef Area_RunWalk
+#undef Area_CheckWalkStepHeight
+#include "walk_velocity.inc"
+
+static Trace velocity(int native, unsigned facing, unsigned slot, int check) {
+    memset(&trace, 0, sizeof(trace));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&outside, 0, sizeof(outside));
+    hooks = 0;
+    g_Game.flags = (mask & 1 ? 0x1000 : 0) | (mask & 2 ? GAME_FLAG_SCRIPT_ACTIVE : 0);
+    g_Game.walk_flags = (mask & 8 ? AREA_WALK_ENTRY_ACTIVE : 0) | (mask & 32 ? AREA_WALK_ENTRY_PENDING : 0);
+    g_Game.members[0].header.mode = 1;
+    g_Game.current = g_Self = slot == 3 ? &outside : &g_Game.members[slot];
+    g_Self->header.mode = mask & 16 ? 2 : 1;
+    g_Self->direction = (u8)facing;
+    g_Self->vars[2] = slot == 3 ? 0 : (u8)slot;
+    g_Self->u.field.counter.unsigned_value = 4;
+    g_Self->pos.x.fixed = 0xC8000;
+    g_Self->pos.y.fixed = -0x12000;
+    g_Self->pos.z.fixed = 0x5bad;
+    g_Self->vel.z = -57;
+    g_AreaCameraSpeed = 47;
+    g_AreaCameraHeightDelta = 19;
+    if (mask & 64) (native ? original_velocity : Area_SetWalkVelocity)();
+    else (native ? original_run : Area_RunWalk)();
+    if (check) (native ? original_retry : Area_CheckWalkStepHeight)();
+    trace.actor = *g_Self;
+    return trace;
+}
+
+static int check_velocity(void) {
+    const int heights[] = {-129, -17, 0, 127, 128, 129};
+    unsigned cases = 0;
+    speed_test = 1;
+    for (unsigned facing = 0; facing < 8; ++facing)
+        for (unsigned slot = 0; slot < 4; ++slot)
+            for (speed = 1; speed <= 5; ++speed)
+                for (unsigned h = 0; h < sizeof(heights)/sizeof(*heights); ++h)
+                    for (mask = 0; mask < 128; ++mask) {
+                        second = 1 + (speed % 5);
+                        height = heights[h];
+                        const Trace original = velocity(1, facing, slot, 1);
+                        const Trace migrated = velocity(0, facing, slot, 1);
+                        if (memcmp(&original, &migrated, sizeof(Trace))) {
+                            fprintf(stderr, "Walk speed=%u facing=%u slot=%u height=%d mask=%u\n",
+                                    speed, facing, slot, height, mask);
+                            return 0;
+                        }
+                        ++cases;
+                    }
+
+    // Invalid hook results cannot be passed to the original unchecked lookup.
+    mask = 0;
+    for (speed = 0; speed <= UINT8_MAX; ++speed) {
+        if (speed > 0 && speed <= 5) continue;
+        const Trace invalid = velocity(0, 2, 0, 0);
+        if (hooks != 1 || invalid.actor.timer != 1 || invalid.actor.vel.x || invalid.actor.vel.y ||
+            invalid.actor.vel.z || !invalid.camera || invalid.rise) return 0;
+        second = speed;
+        const unsigned saved = speed;
+        speed = 3;
+        const Trace invalid_camera = velocity(0, 2, 0, 0);
+        if (hooks != 2 || !invalid_camera.camera || invalid_camera.rise ||
+            invalid_camera.target.scroll_x.fixed != invalid_camera.actor.pos.x.fixed ||
+            invalid_camera.target.scroll_y.fixed != invalid_camera.actor.pos.y.fixed) return 0;
+        speed = saved;
+    }
+    speed_test = 0;
+    printf("Matched %u velocity, terrain retry and camera traces\n", cases);
+    return 1;
+}
+
+typedef intptr_t sptr;
+enum { PARTY_WALK_CELL_3_COUNT = 3, PARTY_WALK_CELL_5_COUNT = 5, GAME_NONE = 255,
+       FACING_RIGHT = 3, FACING_DOWN_RIGHT = 4, FACING_DOWN = 5 };
+#define PAD_A g_ScratchPad.cells.bytes[8]
+#define PAD_B g_ScratchPad.cells.bytes[9]
+#define PAD_C g_ScratchPad.cells.bytes[10]
+
+#define Actor_SnapFacing pinned_snap
+@walk_snap@
+#undef Actor_SnapFacing
+static void Actor_SnapFacing(u8 first, u8 second, u8 facing) {
+    record(g_Self->direction); record(first); record(second); record(facing);
+    pinned_snap(first, second, facing);
+}
+
+#define Party_EvalWalkCells3 original_three
+#define Party_EvalWalkCells5 original_five
+#define Party_MapSpecialCellAction original_special
+#define Party_ResolveBlockedFacing original_resolve
+@walk_three@
+@walk_five@
+@walk_special@
+@walk_resolve@
+#undef Party_EvalWalkCells3
+#undef Party_EvalWalkCells5
+#undef Party_MapSpecialCellAction
+#undef Party_ResolveBlockedFacing
+#include "walk_cells.inc"
+
+static int check_cells(void) {
+    static const u8 sample[] = {0, 0x10, 0x20, 0x21, 0x22, 0x70, 0x71, 0xa0, 0xa1, 0xa2, 0xa3, 0xae, 0xaf, 0xb0, 0xb1, 0xff};
+    u8* cells = g_ScratchPad.cells.bytes;
+    g_Self = &trace.actor;
+    unsigned cases = 0;
+    for (unsigned facing = 0; facing < 8; ++facing) {
+        g_Self->direction = (u8)facing;
+        if (Party_EvalWalkCells3(0,1,2) != original_three(0,1,2) ||
+            Party_EvalWalkCells5(0,1,2,3,4) != original_five(0,1,2,3,4)) goto mismatch;
+        cases += 2;
+        for (unsigned a = 0; a <= BYTE_MASK; ++a) {
+            cells[1] = (u8)a;
+            if (Party_MapSpecialCellAction(257) != original_special(257) ||
+                Party_EvalWalkCells3(1,0,2) != original_three(1,0,2) ||
+                Party_EvalWalkCells5(1,0,2,3,4) != original_five(1,0,2,3,4)) goto mismatch;
+            cases += 3;
+            if (facing > 1) continue;
+            for (unsigned b = 0; b <= BYTE_MASK; ++b) {
+                cells[2] = (u8)b;
+                if (Party_EvalWalkCells3(2,1,0) != original_three(2,1,0) ||
+                    Party_EvalWalkCells5(2,1,0,4,5) != original_five(2,1,0,4,5)) goto mismatch;
+                cases += 2;
+            }
+        }
+        for (unsigned a = 0; a < sizeof(sample); ++a)
+        for (unsigned b = 0; b < sizeof(sample); ++b)
+        for (unsigned c = 0; c < sizeof(sample); ++c) {
+            cells[1] = PAD_A = sample[a];
+            cells[2] = PAD_B = sample[b];
+            cells[3] = PAD_C = sample[c];
+            cells[4] = sample[(b + facing) % sizeof(sample)];
+            cells[5] = sample[(a + facing) % sizeof(sample)];
+            g_Self->direction = (u8)facing;
+            if (Party_EvalWalkCells3(1,2,3) != original_three(1,2,3) ||
+                Party_EvalWalkCells5(3,2,1,0,0) != original_five(3,2,1,0,0) ||
+                Party_EvalWalkCells5(1,2,3,4,0) != original_five(1,2,3,4,0) ||
+                Party_EvalWalkCells5(1,2,3,4,5) != original_five(1,2,3,4,5)) goto mismatch;
+
+            trace.count = 0;
+            const int blocked = original_resolve();
+            const u8 adjusted = g_Self->direction;
+            const int count = trace.count;
+            int events[4];
+            memcpy(events, trace.events, sizeof(events));
+            trace.count = 0;
+            g_Self->direction = (u8)facing;
+            if (blocked != Party_ResolveBlockedFacing() || adjusted != g_Self->direction || count != trace.count ||
+                memcmp(events, trace.events, (unsigned)count * sizeof(*events))) goto mismatch;
+            cases += 5;
+        }
+    }
+    printf("Matched %u walk cell classifications, exits and blocked-facing traces\n", cases);
+    return 1;
+mismatch:
+    fprintf(stderr, "Walk cell mismatch case %u codes %02x %02x %02x\n", cases, cells[1], cells[2], cells[3]);
+    return 0;
+}
+
 int compat_check_walk(void) {
+    if (!check_cells()) return 0;
     static const int samples[] = {-129,-128,64,65,128,129};
     unsigned cases = 0;
     for (terrain = 0; terrain <= 8; ++terrain)
@@ -135,5 +328,5 @@ int compat_check_walk(void) {
                     ++cases;
                 }
     printf("Matched %u terrain, scenario, cell and exit traces\n", cases);
-    return 1;
+    return check_velocity();
 }

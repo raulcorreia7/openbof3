@@ -2,7 +2,10 @@
 
 #include <bof3/field_contact.hpp>
 #include <bof3/field_path.hpp>
+#include <bof3/walk_arrival.hpp>
+#include <bof3/walk_cells.hpp>
 #include <bof3/walk_step.hpp>
+#include <bof3/walk_velocity.hpp>
 #include <bof3/world_map_controls.hpp>
 
 #include <cstdint>
@@ -26,7 +29,10 @@ struct FieldControls {
         bool end, animate;
     };
 
+    WalkArrival arrival{};
+    WalkCells cells{};
     WalkStep walk{};
+    WalkVelocity velocity{};
     unsigned turn_ticks{2};
     FieldPath path{};
     WorldMapControls map{};
@@ -73,8 +79,9 @@ struct FieldControls {
         return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
     };
     [[nodiscard]] bool valid() const noexcept {
-        return walk.test && walk.advance && path.step && directions && face && pace && stride && map.choose &&
-               map.camp && map.region && map.landmark && contact.valid();
+        return walk.test && walk.advance && velocity.valid() && path.step && directions && face && pace && stride &&
+               map.choose && map.camp && map.region && map.landmark && contact.valid() && cells.valid() &&
+               arrival.valid();
     }
 };
 

@@ -65,13 +65,34 @@ struct Vitals {
     // Two copies of the same accessory grant a single recovery event.
     [[nodiscard]] static constexpr std::int64_t regeneration(Equipment gear) noexcept { return gear.copies ? 1 : 0; }
 
+    struct FloorDamage {
+        std::uint64_t hp, ap, status;
+    };
+
+    // Hazard priority comes from the ordered terrain records. Stop probing as
+    // soon as one matches because a probe may change the active map cell.
+    unsigned (*hazard)(bool protected_floor, unsigned count, int (*touching)(unsigned)) =
+        [](bool protected_floor, unsigned count, int (*touching)(unsigned)) {
+            if (!protected_floor) {
+                for (unsigned row = 0; row < count; ++row) {
+                    if (touching(row)) return row;
+                }
+            }
+            return count;
+        };
+    FloorDamage (*floor_damage)(unsigned row, FloorDamage effect) noexcept = [](unsigned, FloorDamage effect) noexcept {
+        return effect;
+    };
+
     decltype(&adjust) update{adjust};
     decltype(&warning) low_hp{warning};
     decltype(&clear_bits) clear{clear_bits};
     decltype(&advance) field_tick{advance};
     decltype(&regeneration) regenerate{regeneration};
 
-    [[nodiscard]] bool valid() const noexcept { return update && low_hp && clear && field_tick && regenerate; }
+    [[nodiscard]] bool valid() const noexcept {
+        return update && low_hp && clear && field_tick && regenerate && hazard && floor_damage;
+    }
 };
 
 } // namespace bof3
