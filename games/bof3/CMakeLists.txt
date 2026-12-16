@@ -32,6 +32,9 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/field_motion.hpp
 		include/bof3/roster.hpp
 		include/bof3/walk_step.hpp
+		include/bof3/walk_arrival.hpp
+		include/bof3/walk_cells.hpp
+		include/bof3/walk_velocity.hpp
 		include/bof3/field_path.hpp
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp

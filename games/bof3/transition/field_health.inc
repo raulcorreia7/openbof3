@@ -90,3 +90,45 @@ MATCH void Party_RegenHPByEquipment(void) {
     recover_from_gear(EQUIP_GROUP_ACCESSORY, ITEM_CATEGORY_ACCESSORY, ACCESSORY_IVORY_CHARM);
     recover_from_gear(EQUIP_GROUP_ARMOR, ITEM_CATEGORY_ARMOR, ARMOR_LIFE_ARMOR);
 }
+
+static int touches_hazard(unsigned row) {
+    // The imported damage cell codes form a continuous range starting at 0x80.
+    if (row >= PARTY_FLOOR_DAMAGE_COUNT) return 0;
+    Actor* actor = SELF(Actor);
+    return Game_TestMapCells(actor->pos.x.fixed, actor->pos.y.fixed, actor->voice_flags.scene_flag, 0x80 + row, 0) &
+           BYTE_MASK;
+}
+
+MATCH void Party_FloorDamageApply(u8 row) {
+    if (row >= PARTY_FLOOR_DAMAGE_COUNT) return;
+    const FloorDamage base = g_PartyFloorDamages.damages[row];
+    const struct FloorEffect effect =
+        session_floor_damage(row, (struct FloorEffect){base.hp_loss, base.ap_loss, base.status});
+    Char_HPLose(HOOK_VALUE(HOOK_FLOOR_DAMAGE, effect.hp, g_Game.current->chr.character_id),
+                g_Game.current->chr.character_id);
+    Char_APSpend(effect.ap, g_Game.current->chr.character_id);
+    if (effect.status & STATUS_POISONED) g_Game.current->u.field.flags = (u8)session_field_tick(1, 0, 1).remaining;
+    if (effect.status & STATUS_CONFUSED) g_Game.current->u.field.countdown = (u8)session_field_tick(0, 0, 1).remaining;
+
+    const unsigned slot = g_GameState->character_index;
+    if (slot >= ARRAY_COUNT(g_SaveData.characters)) return;
+    Character* record = &g_SaveData.characters[slot];
+    if (session_vital_low_hp(VITAL_SPEND, record->hp, record->stats.max_hp)) {
+        record->status |= STATUS_LOW_HP;
+        g_GameState->chr.status |= STATUS_LOW_HP;
+    }
+    record->status |= (u16)effect.status;
+    if ((u8)Char_CountEquipped(slot, EQUIP_GROUP_ACCESSORY, ACCESSORY_BALANCE_RING)) {
+        const unsigned target = g_GameState->character_index;
+        if (target >= ARRAY_COUNT(g_SaveData.characters)) return;
+        g_SaveData.characters[target].status &= ~STATUS_CONFUSED;
+        g_GameState->u.field.countdown = 0;
+    }
+}
+
+MATCH void Party_FloorDamageUpdate(void) {
+    const unsigned row = session_hazard(g_Game.flags & 0x400, PARTY_FLOOR_DAMAGE_COUNT, touches_hazard);
+    if (row >= PARTY_FLOOR_DAMAGE_COUNT) return;
+    Party_FloorDamageApply((u8)row);
+    Party_FlashDamage(g_PartyFloorDamageColors.colors[row]);
+}

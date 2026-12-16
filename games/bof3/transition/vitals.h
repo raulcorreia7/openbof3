@@ -19,6 +19,12 @@ struct FieldTick {
     int expired;
 };
 
+struct FloorEffect {
+    unsigned hp, ap, status;
+};
+
+unsigned session_hazard(int protected_floor, unsigned count, int (*touching)(unsigned));
+struct FloorEffect session_floor_damage(unsigned row, struct FloorEffect effect);
 struct FieldTick session_field_tick(int poison, unsigned remaining, int start);
 int session_field_regeneration(int armor, unsigned item, unsigned copies);
 

@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <doctest/doctest.h>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -308,9 +309,16 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     contact.talk = nullptr;
     CHECK_FALSE(ctx.get<FieldControls>().valid());
     CHECK(other.get<FieldControls>().valid());
-    ctx.get<CombatFormulas>().vitals.update = [](Vitals::Change change) noexcept {
-        return Vitals::Result{change.current, false};
+    auto& vitals = ctx.get<CombatFormulas>().vitals;
+    vitals.floor_damage = [](unsigned, Vitals::FloorDamage effect) noexcept {
+        effect.hp = 0;
+        return effect;
     };
+    constexpr Vitals::FloorDamage hazard{70000, 4, 0};
+    CHECK(vitals.floor_damage(500, hazard).hp == 0);
+    CHECK(vitals.floor_damage(500, hazard).ap == 4);
+    CHECK(other.get<CombatFormulas>().vitals.floor_damage(500, hazard).hp == 70000);
+    vitals.update = [](Vitals::Change change) noexcept { return Vitals::Result{change.current, false}; };
     constexpr Vitals::Change heal{Vitals::Gauge::Health, Vitals::Action::Gain, 70000, 90000, 12000};
     CHECK(ctx.get<CombatFormulas>().vitals.update(heal).value == 70000);
     CHECK(other.get<CombatFormulas>().vitals.update(heal).value == 82000);
@@ -370,6 +378,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(portraits == original);
     CHECK(ctx.get<InventoryRules>().add(inventory, 500u, 700) == InventoryRules::Result::Applied);
     CHECK(inventory.count(500u) == 1300);
+    CHECK(ctx.get<CombatFormulas>().vitals.floor_damage(500, hazard).hp == 70000);
     CHECK(ctx.get<AbilityRules>().accept(500, Panel::Stock));
     CHECK(ctx.get<PartyRoster>().formation(1, 200) == 0);
     CHECK(ctx.get<ShopPrices>().percent({}) == 100u);
@@ -606,6 +615,26 @@ TEST_CASE("Field movement and encounter paths use the rules of the active world"
         .poisoned = true, .locked = true, .walk_only = false, .held = false, .auto_run = 0};
     CHECK(custom.pace(injured) == Pace::Run);
     CHECK(original.pace(injured) == Pace::Walk);
+    custom.arrival.run_threshold = 32;
+    constexpr WalkArrival::Approach approach{WalkArrival::Member::Leader, true, true, 17};
+    CHECK(custom.arrival.land(approach, custom.arrival.run_threshold).streak == 18);
+    CHECK(original.arrival.land(approach, original.arrival.run_threshold).streak == 17);
+    custom.walk.rules.ticks = 500;
+    constexpr auto diagonal = WalkStep::Facing::NorthEast;
+    CHECK(custom.velocity.plan(custom.walk.rules, diagonal, 2, true, 1, 0).ticks == 1000);
+    CHECK(original.velocity.plan(original.walk.rules, diagonal, 2, true, 1, 0).ticks == 32);
+    CHECK(custom.walk.rules.duration(diagonal, 0) == 0);
+    custom.walk.rules.ticks = std::numeric_limits<unsigned>::max();
+    CHECK(custom.walk.rules.duration(diagonal, 1) == 0);
+    CHECK(custom.walk.rules.duration(diagonal, 2) == std::numeric_limits<unsigned>::max());
+    CHECK(custom.walk.rules.duration(diagonal, 2, true) == 0);
+    custom.cells.action = [](unsigned) noexcept { return WalkStep::Terrain::Jump; };
+    CHECK(custom.cells.action(WalkCells::Door) == WalkStep::Terrain::Jump);
+    CHECK(original.cells.action(WalkCells::Door) == WalkStep::Terrain::Exit);
+    std::array<WalkCells::Cell, 12> bridge{};
+    bridge.front() = {WalkCells::Kind::Layer, 300};
+    bridge.back() = {WalkCells::Kind::Layer, 302};
+    CHECK(original.cells.evaluate(bridge, WalkCells::Width::Wide, true).kind == WalkCells::Kind::Layer);
     const auto open = [](int, int) { return 5u; };
     custom.path.step = [](FieldPath::Cell, FieldPath::Cell, FieldPath::Clearance) noexcept { return false; };
     CHECK_FALSE(custom.path.walk({0, 0}, {400, 512}, open));

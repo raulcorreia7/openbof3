@@ -75,7 +75,10 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_battle.h" "${CMAKE_CURRENT_SOURCE_DIR}/scripted.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc" "${CMAKE_CURRENT_SOURCE_DIR}/capture.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/session_arrival.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk_arrival.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/walk_cells.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk_cells.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/walk_velocity.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/roster.inc" "${CMAKE_CURRENT_SOURCE_DIR}/roster_add.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/roster.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_field.h" "${CMAKE_CURRENT_SOURCE_DIR}/field.inc"
@@ -116,6 +119,7 @@ add_machine()
 # World-owned systems replace these decisions. Keep generated wrappers in the manifest
 # so the retirement audit can detect both reintroduced and missing units.
 set(retired_units
+	emi+etc+game+00/engine+area+map+area_idle_actor.c
 	exe+slus_004_22/engine+party+character+char_ability_add.c
 	exe+slus_004_22/engine+party+character+char_ability_get_cost.c
 	exe+slus_004_22/engine+party+character+char_ability_get_element.c

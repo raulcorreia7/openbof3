@@ -2,6 +2,7 @@
 #include <bof3/field_motion.hpp>
 
 #include "../legacy/src/world_map_layout.hpp"
+#include "session_arrival.h"
 #include "session_contact.h"
 #include "session_field.h"
 #include "session_world.h"
@@ -175,4 +176,42 @@ unsigned session_talk(int scripted, int silent, int on_map, int alternate) {
 int session_interact(int cooling, int pressed, unsigned facing, int (*actor)(unsigned, int), int (*event)(void),
                      int (*inspect)(unsigned)) {
     return session_field_controls().contact.interact(cooling != 0, pressed != 0, {facing, actor, event, inspect});
+}
+
+using Arrival = bof3::WalkArrival;
+
+ArrivalLanding session_arrival_land(int follower, int on_map, int running, unsigned streak) {
+    const auto& policy = session_field_controls().arrival;
+    const auto member = follower ? Arrival::Member::Follower : Arrival::Member::Leader;
+    const auto start = policy.land({member, on_map != 0, running != 0, streak}, policy.run_threshold);
+    return {start.streak, start.regenerate, start.poison};
+}
+
+unsigned session_arrival_route(int on_map, ArrivalProbes probes) {
+    using Route = Arrival::Route;
+    static_assert(
+        static_cast<unsigned>(Route::Stay) == ARRIVE_STAY && static_cast<unsigned>(Route::Gate) == ARRIVE_GATE &&
+        static_cast<unsigned>(Route::Script) == ARRIVE_SCRIPT &&
+        static_cast<unsigned>(Route::Border) == ARRIVE_BORDER && static_cast<unsigned>(Route::Link) == ARRIVE_LINK &&
+        static_cast<unsigned>(Route::Return) == ARRIVE_RETURN && static_cast<unsigned>(Route::Forced) == ARRIVE_FORCED);
+    // Probes may suspend or hand control to a script. Copy the callable before the first probe.
+    const auto route = session_field_controls().arrival.route;
+    return static_cast<unsigned>(route(on_map != 0, {probes.gate, probes.scripted, probes.stage_link, probes.border,
+                                                     probes.linked, probes.inside, probes.forced}));
+}
+
+unsigned session_arrival_distance(unsigned facing) {
+    return session_field_controls().arrival.distance(static_cast<bof3::WalkStep::Facing>(facing));
+}
+
+int session_arrival_encounter(int on_map, int forced, int pending) {
+    return session_field_controls().arrival.encounter({on_map != 0, forced != 0, pending != 0});
+}
+
+int session_arrival_continue(int scripted, int pending, int held) {
+    return session_field_controls().arrival.continue_walk(scripted != 0, pending != 0, held != 0);
+}
+
+int session_arrival_rest(int moving, int walking) {
+    return session_field_controls().arrival.rest(moving != 0, walking != 0);
 }
