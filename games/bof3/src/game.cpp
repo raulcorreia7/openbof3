@@ -25,6 +25,7 @@ void visit_session_resources(auto visit) {
     using Controls = bof3::SessionControls;
     visit(&Controls::title);
     visit(&Controls::choice);
+    visit(&Controls::load);
     visit(&Controls::editor);
     visit(&Controls::config);
     visit(&Controls::orbit);
@@ -34,6 +35,7 @@ void visit_session_resources(auto visit) {
     visit(&Controls::woods);
     visit(&Controls::cedar);
     visit(&Controls::field);
+    visit(&Controls::shop);
     visit(&Controls::combat);
     visit(&Controls::battle);
     visit(&Controls::whelp);

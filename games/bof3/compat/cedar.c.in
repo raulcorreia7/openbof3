@@ -1,5 +1,5 @@
 // SCENA01 @revision@. Observe script state, actor writes and provider order
-// through the first cabin visit. Unrelated area providers must stay unreachable.
+// through McNeil and the farm reunion. Unrelated area providers must stay unreachable.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +9,13 @@ typedef uint8_t u8;
 typedef uint32_t u32;
 typedef int32_t s32;
 
+@cedar_party_slots@
+@cedar_character_slots@
+@cedar_slots@
 enum {
+    BYTE_MASK = 255, CHAR_ID_RYU_YOUNG = 0, CHAR_ID_TEEPO = 3, CHAR_ID_REI = 4,
+    CHAR_ID_RYU_PAJAMAS = 9, CHAR_ID_WHELP = 10, EMI_FAMILY_PL = 0, PARTY_FLAG_JOINED = 1,
+    PARTY_ORDER_FIELD = 0, PARTY_ORDER_BATTLE = 1, PARTY_MEMBER_FLAG_OCCUPIED = 1, GAME_REQUEST_SHOP = 6,
     AREA_ID_MCNEIL = 0, AREA_ID_CEDAR_WOODS_HOUSE = 5, AREA_ID_MCNEIL_BEFORE_NUE = 7,
     AREA_ID_CEDAR_WOODS_BUNYAN_BEFORE_NUE = 8, AREA_ID_CEDAR_WOODS_BEFORE_NUE = 9,
     AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE = 10, AREA_ID_FARM = 13, AREA_ID_FARM_BEFORE_NUE = 14,
@@ -23,17 +29,30 @@ typedef struct {
     struct { u8 flags; } header;
     u8 type;
 } ActorSlot;
+typedef struct { u8 character_id, party_flags; } Character;
+typedef struct {
+    struct { u8 flags; } header;
+    Character chr;
+    u8 active_flags, vars[3], script_record, character_index;
+} Member;
 typedef struct {
     struct { u8 mode, step, sub_step, flags_01; u32 timer; } scene;
     u32 flags[2], game_flags, draw, active, trace, area, x, y, facing;
     struct { struct { u8 bytes[1]; } cells; } scratch;
     u8 vars[4];
     ActorSlot actors[ACTOR_SLOT_COUNT];
+    struct {
+        Character characters[CHAR_ID_SLOT_COUNT];
+        struct { u8 order[2][PARTY_SLOT_COUNT]; } party;
+    } save;
+    struct { Member members[PARTY_SLOT_COUNT]; u8 party_size; } game;
+    u32 selected, archive_flags, request;
+    u8 archive[4], archive_size, form, whelp_flags;
 } Observation;
 
 static _Thread_local Observation state;
 static _Thread_local unsigned area, idle, moving;
-static _Thread_local int after_ui;
+static _Thread_local int after_ui, adapter;
 
 #define MATCH
 #define g_GameAreaId area
@@ -61,7 +80,16 @@ static _Thread_local int after_ui;
 #define SYS_ThreadWait(n) abort()
 #define Area_BundleRunOpcodes() abort()
 #define Area_CellSetPalette(n, v) abort()
-#define Scene_RunScenario(id) abort()
+#define g_SaveData state.save
+#define g_Game state.game
+#define g_PartySize state.game.party_size
+#define g_GameRequest state.request
+#define SELF_SET(member) (state.selected = (unsigned)((member) - state.game.members))
+#define SELF(type) (&state.game.members[state.selected])
+#define Char_ClearBattleAbilityCursors() stamp(70)
+#define Party_BattlersClearState(slot) stamp(80 + (slot))
+#define Party_MemberLoadSprite(id, slot) stamp(90 + (id) + 12 * (slot))
+#define HOOK_EVENT(event, index) stamp(140 + (index))
 #define Area_ScrollStartRoute(n) stamp(10 + (n))
 #define SND_BGMPlay(id, level, shape) stamp(20 + (id))
 #define SND_SeqStop(channel, mode) stamp(40 + (mode))
@@ -85,19 +113,51 @@ static void UI_ModeSet(unsigned mode) {
     if (after_ui >= 0) state.scratch.cells.bytes[0] = (u8)after_ui;
 }
 
+// The archive loader can yield. Observe exactly what is committed before
+// loading, then perturb the previous party size to verify the post-load reset.
+static void EMI_PartyLoadArchives(u8 hero, u8 teepo, u8 rei, u8 family) {
+    stamp(65);
+    state.archive[0] = hero;
+    state.archive[1] = teepo;
+    state.archive[2] = rei;
+    state.archive[3] = family;
+    state.archive_flags = state.flags[0];
+    state.archive_size = g_PartySize;
+    state.form = g_SaveData.characters[g_CharSlot[hero]].character_id;
+    state.whelp_flags = g_SaveData.characters[g_CharSlot[CHAR_ID_WHELP]].party_flags;
+    g_PartySize = PARTY_SLOT_COUNT;
+}
+
+@cedar_join@
+@cedar_open@
+@cedar_trio@
+
+static void port_trio(void);
+static void Scene_RunScenario(s32 id) {
+    if (id != 1) abort();
+    if (adapter) port_trio();
+    else Scene_SetPartyRyuTeepoRei();
+}
+
 @cedar_slot@
 @cedar_region@
 @cedar_arrival@
 @cedar_waking@
 
+#define Scene_InitOpeningParty port_open
+#define Scene_SetPartyRyuTeepoRei port_trio
 #define Scene_RunWoodsArrival port_arrival
 #define Scene_RunWakingCabin port_waking
 #include "cedar.inc"
 #undef Scene_RunWoodsArrival
 #undef Scene_RunWakingCabin
+#undef Scene_InitOpeningParty
+#undef Scene_SetPartyRyuTeepoRei
 
 static void port_region(void) {
+    cedar_enter_mcneil();
     cedar_enter_woods();
+    cedar_enter_farm();
     cedar_enter_map();
     g_ScenarioState.mode = 2;
 }
@@ -107,7 +167,10 @@ static void reset(unsigned phase, unsigned request, unsigned signal, unsigned ma
     state.scene.step = 2;
     state.scene.sub_step = (u8)phase;
     state.scene.timer = 1234;
-    state.flags[0] = mask & 3u;
+    state.flags[0] = (mask & 3u) | ((mask & 1u) << 25) | ((mask & 6u) << 26);
+    g_SaveData.characters[g_CharSlot[CHAR_ID_RYU_YOUNG]].character_id = (u8)request;
+    g_SaveData.characters[g_CharSlot[CHAR_ID_WHELP]].party_flags = (u8)signal;
+    g_PartySize = (u8)(mask % (PARTY_SLOT_COUNT + 1));
     state.game_flags = (mask & 1u) ? 128 : 0;
     state.active = 1;
     state.draw = 7;
@@ -127,13 +190,16 @@ static void reset(unsigned phase, unsigned request, unsigned signal, unsigned ma
 
 static int compare(unsigned script) {
     static void (*const handlers[][2])(void) = {
-        {Scene_EnterCedarRegion, port_region}, {Scene_RunWoodsArrival, port_arrival}, {Scene_RunWakingCabin, port_waking}
+        {Scene_EnterCedarRegion, port_region}, {Scene_RunWoodsArrival, port_arrival}, {Scene_RunWakingCabin, port_waking},
+        {Scene_InitOpeningParty, port_open}, {Scene_SetPartyRyuTeepoRei, port_trio}
     };
     Observation before, expected;
     memcpy(&before, &state, sizeof(state));
+    adapter = 0;
     handlers[script][0]();
     memcpy(&expected, &state, sizeof(state));
     memcpy(&state, &before, sizeof(state));
+    adapter = 1;
     handlers[script][1]();
     if (memcmp(&expected, &state, sizeof(state)) == 0) return 1;
     fprintf(stderr, "Cedar script %u area %u phase %u request %u signal %u idle %u moving %u slot %d\n",
@@ -143,13 +209,22 @@ static int compare(unsigned script) {
 
 int check_cedar_scene(void) {
     unsigned cases = 0;
-    static const unsigned maps[] = {9, 10, 16, 33};
+    static const unsigned maps[] = {7, 9, 10, 14, 16, 33};
     for (unsigned a = 0; a < sizeof(maps)/sizeof(maps[0]); ++a) {
         area = maps[a];
         for (unsigned signal = 0; signal < 256; ++signal) {
             for (unsigned mask = 0; mask < 32; ++mask) {
                 reset(5, 6, signal, mask);
                 if (!compare(0)) return 0;
+                ++cases;
+            }
+        }
+    }
+    for (unsigned script = 3; script <= 4; ++script) {
+        for (unsigned flags = 0; flags < 256; ++flags) {
+            for (unsigned size = 0; size <= PARTY_SLOT_COUNT; ++size) {
+                reset(18, flags & 1u ? CHAR_ID_RYU_PAJAMAS : CHAR_ID_RYU_YOUNG, flags, size);
+                if (!compare(script)) return 0;
                 ++cases;
             }
         }

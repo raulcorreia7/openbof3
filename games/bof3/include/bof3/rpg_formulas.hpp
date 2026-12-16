@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/combat_formulas.hpp>
+#include <bof3/shop_prices.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -28,23 +29,6 @@ inline constexpr u16 kElementHoly = 1u << 5u;
 inline constexpr u16 kElementPsionic = 1u << 6u;
 inline constexpr u16 kElementStatus = 1u << 7u;
 inline constexpr u16 kElementDeath = 1u << 8u;
-
-// --- Shop pricing ---
-
-[[nodiscard]] constexpr i64 shop_buy_price(i64 base, u32 percent) noexcept {
-    if (base < 0 || percent > 100u) return -1;
-    const i64 pct = static_cast<i64>(percent);
-    return std::max<i64>(1, (base / 100) * pct + (base % 100) * pct / 100);
-}
-
-[[nodiscard]] constexpr i64 shop_sell_price(i64 base, u32 category, u32 item, bool antique) noexcept {
-    if (base < 0) return -1;
-    if (antique && category == 0u && item >= 43u && item <= 54u) {
-        if (base > std::numeric_limits<i64>::max() / 50) return -1;
-        return base * 50;
-    }
-    return base / 2;
-}
 
 // --- Character progression & AP rings ---
 

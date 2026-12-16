@@ -1,8 +1,17 @@
 #pragma once
 
 #ifdef __cplusplus
+namespace bof3 {
+struct ContinueMenu;
+}
+const bof3::ContinueMenu& session_continue();
 extern "C" {
 #endif
+
+typedef enum { LOAD_WAIT, LOAD_ACCEPT, LOAD_BACK, LOAD_EMPTY } LoadAction;
+unsigned session_load_card(unsigned current, unsigned first, unsigned second, int move);
+unsigned session_load_slot(unsigned current, unsigned count, int up, int down);
+LoadAction session_load_action(int confirm, int cancel, int occupied);
 
 typedef struct {
     const unsigned char* rolls;

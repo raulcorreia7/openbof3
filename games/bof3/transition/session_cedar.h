@@ -7,7 +7,17 @@ typedef struct CedarInput CedarInput;
 typedef struct CedarUpdate CedarUpdate;
 #endif
 
-enum CedarStage { CEDAR_ENTER_WOODS, CEDAR_ENTER_CABIN, CEDAR_ENTER_MAP, CEDAR_ARRIVAL, CEDAR_WAKING };
+enum CedarStage {
+    CEDAR_ENTER_WOODS,
+    CEDAR_ENTER_CABIN,
+    CEDAR_ENTER_MAP,
+    CEDAR_ARRIVAL,
+    CEDAR_WAKING,
+    CEDAR_ENTER_MCNEIL,
+    CEDAR_ENTER_FARM,
+    CEDAR_OPENING_PARTY,
+    CEDAR_FARM_PARTY
+};
 
 enum CedarCue {
     CEDAR_IDLE,
@@ -27,19 +37,24 @@ enum CedarCue {
     CEDAR_FADE,
     CEDAR_MORNING,
     CEDAR_OUTSIDE,
-    CEDAR_CONTROL
+    CEDAR_CONTROL,
+    CEDAR_VISIT,
+    CEDAR_CLEAR_FARM,
+    CEDAR_RECRUIT,
+    CEDAR_ASSEMBLE
 };
 
 struct CedarInput {
     enum CedarStage stage;
     unsigned phase, request, route, signal;
-    int complete, idle, moving;
+    int complete, idle, moving, invited;
 };
 
 struct CedarUpdate {
     unsigned phase, request, route, signal;
     int x, y;
     enum CedarCue cue;
+    int pajamas, release_whelp, teepo, rei;
 };
 
 CedarUpdate session_cedar(CedarInput input);

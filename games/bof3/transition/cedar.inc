@@ -1,9 +1,71 @@
 #include "session_cedar.h"
 
 static CedarUpdate cedar_read(enum CedarStage stage, int complete) {
-    const CedarInput input = {stage,    g_ScenarioState.sub_step, g_ScriptVars[0],   g_ScriptVars[1], g_ScriptVars[2],
-                              complete, WINDOW_EFFECT_IDLE(),     g_AreaCameraMoving};
+    CedarInput input = {stage,
+                        g_ScenarioState.sub_step,
+                        g_ScriptVars[0],
+                        g_ScriptVars[1],
+                        g_ScriptVars[2],
+                        complete,
+                        WINDOW_EFFECT_IDLE(),
+                        g_AreaCameraMoving,
+                        0};
+    if (stage == CEDAR_ENTER_MCNEIL) input.complete = SYS_TestFlag(g_SceneFlags, 25);
+    if (stage == CEDAR_ENTER_FARM && !input.signal) {
+        input.invited = SYS_TestFlag(g_SceneFlags, 27);
+        if (input.invited) input.complete = SYS_TestFlag(g_SceneFlags, 28);
+    }
     return session_cedar(input);
+}
+
+// Loading the party archives may suspend the scene. The opening changes Ryu's
+// record after the load, while the reunion makes his new form visible before it.
+static void cedar_assemble(enum CedarStage stage) {
+    const CedarUpdate plan = cedar_read(stage, 0);
+    const u8 hero = plan.pajamas ? CHAR_ID_RYU_PAJAMAS : CHAR_ID_RYU_YOUNG;
+    if (plan.cue != CEDAR_ASSEMBLE) return;
+    if (plan.release_whelp) g_SaveData.characters[g_CharSlot[CHAR_ID_WHELP]].party_flags &= ~PARTY_FLAG_JOINED;
+    if (!plan.pajamas) g_SaveData.characters[g_CharSlot[hero]].character_id = hero;
+    EMI_PartyLoadArchives(hero, CHAR_ID_TEEPO, CHAR_ID_REI, EMI_FAMILY_PL);
+    g_Game.party_size = 0;
+    if (plan.pajamas) g_SaveData.characters[g_CharSlot[hero]].character_id = hero;
+    Party_MemberJoin(hero);
+    if (plan.teepo) Party_MemberJoin(CHAR_ID_TEEPO);
+    if (plan.rei) Party_MemberJoin(CHAR_ID_REI);
+}
+
+MATCH void Scene_InitOpeningParty(void) {
+    cedar_assemble(CEDAR_OPENING_PARTY);
+}
+
+MATCH void Scene_SetPartyRyuTeepoRei(void) {
+    cedar_assemble(CEDAR_FARM_PARTY);
+}
+
+static void cedar_enter_mcneil(void) {
+    if (g_GameAreaId != AREA_ID_MCNEIL_BEFORE_NUE) return;
+    const CedarUpdate update = cedar_read(CEDAR_ENTER_MCNEIL, 0);
+    if (update.cue != CEDAR_VISIT) return;
+    Game_SetScriptActive();
+    g_ScriptVars[0] = update.request;
+    g_AreaDrawFlags = 0;
+    g_ScenarioState.sub_step = update.phase;
+    g_ScenarioState.step = 11;
+}
+
+static void cedar_enter_farm(void) {
+    if (g_GameAreaId != AREA_ID_FARM_BEFORE_NUE) return;
+    const CedarUpdate update = cedar_read(CEDAR_ENTER_FARM, 0);
+    if (update.cue == CEDAR_CLEAR_FARM) {
+        SCRIPT_VARS_CLEAR_ALL();
+        SCENARIO_RETURN_TO_START();
+    } else if (update.cue == CEDAR_RECRUIT) {
+        SCRIPT_VARS_CLEAR_ALL();
+        SYS_SetFlag(g_SceneFlags, 28);
+        Scene_RunScenario(1);
+        g_AreaCameraRefreshCount = 2;
+        g_AreaCameraOffsetZ += 0xb80;
+    }
 }
 
 static void cedar_enter(enum CedarStage stage) {

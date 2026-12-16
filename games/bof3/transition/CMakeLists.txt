@@ -57,12 +57,14 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 	decomp psyz LICENSE)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/map_regions.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/world_map.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_world.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/cage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_cage.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/orbit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_orbit.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/party_damage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ex_turn.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/woods.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_woods.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shop.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_shop.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_battle.h" "${CMAKE_CURRENT_SOURCE_DIR}/scripted.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc" "${CMAKE_CURRENT_SOURCE_DIR}/capture.inc"
@@ -75,7 +77,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_whelp.h" "${CMAKE_CURRENT_SOURCE_DIR}/whelp.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/mine_trigger.inc" "${CMAKE_CURRENT_SOURCE_DIR}/train.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/picker.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/load_menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/picker.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/menu_exit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_menu.h")
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
@@ -113,6 +115,8 @@ set(retired_units
 	emi+etc+game+00/engine+state+battle+game_battle_start_scripted.c
 	emi+etc+game+00/engine+state+mode+game_scene_camera.c
 	emi+etc+game+00/engine+state+mode+game_world_map_request.c
+	emi+etc+game+00/engine+state+mode+game_personal_requests.c
+	emi+etc+game+00/engine+worldmap+world_map_run_location_guide.c
 	emi+etc+game+01/overlays+title+game+01+title_update_start_button.c
 	emi+etc+game+01/overlays+title+game+01+title_wait_fade.c
 	emi+etc+game+01/overlays+title+game+01+title_selection.c
@@ -126,8 +130,8 @@ foreach(unit IN LISTS retired_units)
 endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
-target_sources(bof3_machine PRIVATE combat.cpp controls.cpp field.cpp menu.cpp walk.cpp)
-set_source_files_properties(combat.cpp controls.cpp field.cpp menu.cpp walk.cpp TARGET_DIRECTORY bof3_machine
+target_sources(bof3_machine PRIVATE load_menu.cpp shop.cpp combat.cpp controls.cpp field.cpp menu.cpp walk.cpp)
+set_source_files_properties(load_menu.cpp shop.cpp combat.cpp controls.cpp field.cpp menu.cpp walk.cpp TARGET_DIRECTORY bof3_machine
     PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
 # Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow
@@ -150,8 +154,13 @@ set_source_files_properties("${retail_movie}" TARGET_DIRECTORY bof3_psx
 add_library(campaign_observer OBJECT observe.c)
 target_link_libraries(campaign_observer PRIVATE bof3_psyq_compat)
 target_compile_options(campaign_observer PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
-add_executable(bof3_transition_boot_tests boot.cpp ../src/sys/input.cpp)
-target_include_directories(bof3_transition_boot_tests PRIVATE ../include ../src)
+set(mine_replay "${CMAKE_CURRENT_SOURCE_DIR}/../tests/replays/dauna-exit.replay")
+add_custom_command(OUTPUT mine_replay.inc
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/boot_fixture.py" "${mine_replay}" mine_replay.inc
+	DEPENDS boot_fixture.py ../tools/replay.py ../tools/disc_source.py "${mine_replay}"
+	VERBATIM)
+add_executable(bof3_transition_boot_tests boot.cpp ../src/sys/input.cpp mine_replay.inc)
+target_include_directories(bof3_transition_boot_tests PRIVATE ../include ../src "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(bof3_transition_boot_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 target_link_libraries(bof3_transition_boot_tests PRIVATE campaign_observer bof3_game bof3_code bof3_machine
 	"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
@@ -168,7 +177,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		DEPENDS raster.py quad.inc "${raster}"
 		VERBATIM)
 	target_sources(bof3_transition_boot_tests PRIVATE raster_test.cpp software.inc)
-	target_include_directories(bof3_transition_boot_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 	target_compile_definitions(bof3_transition_boot_tests PRIVATE BOF3_TEST_RASTER)
 	add_test(NAME boot_raster COMMAND bof3_transition_boot_tests raster)
 	add_library(bof3_transition SHARED session.cpp software.inc)
