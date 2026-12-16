@@ -115,27 +115,29 @@ ctest --test-dir build/port/runtime -V
 
 [The inventory tool](../../games/bof3/transition/retirement.py) writes `build/port/runtime/retirement.tsv` from the exact object list and `native/sources.tsv`. Each unit gets a row, even with no writable storage. Additional rows identify symbols by image, wrapper, name, section and byte count. Compare the same compiler, configuration and source pins. [The source map](../architecture/source-map.md) supplies call sites, tables and dispatch edges. An unresolved indirect call requires a trace.
 
-| Origin                                   | Compiled units | Writable symbols | Replacement owner                               |
-| ---------------------------------------- | -------------: | ---------------: | ----------------------------------------------- |
-| Engine                                   |            308 |              176 | Clock, input, state, party, field systems       |
-| Title                                    |              3 |                1 | Frontend state and presentation                 |
-| Area                                     |            437 |            6,794 | AreaMap, FieldActor and area programs           |
-| Scenario                                 |            215 |              323 | ScenarioState and actor VM                      |
-| Menu                                     |             74 |              699 | Dialogue, menus, commerce and saves             |
-| Battle                                   |             63 |              327 | BattleParty and turn resolution                 |
-| Boss                                     |             43 |              305 | EnemyBattler and AI                             |
-| Battle magic                             |            346 |              646 | Effect timelines                                |
-| Character forms                          |              0 |                0 | Personal actions and disc identifiers           |
-| Community                                |             20 |              166 | FairyJob and village state                      |
-| Generated image data                     |              6 |              242 | Frozen records and instance resources           |
-| Slot runtime                             |              1 |                4 | Per-world dispatch                              |
-| Enhanced base, console and formats       |             34 |               90 | Host services and optional importer             |
-| Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch        |
-| PsyZ provider                            |            142 |              215 | Native math, audio, input and media             |
-| Session, controls, combat and rasterizer |             18 |                0 | Session adapters and field action rules         |
-| **Total**                                |      **1,728** |       **10,027** | **490 retired, 419 include-only files omitted** |
+| Origin                                   | Compiled units | Writable symbols | Replacement owner                         |
+| ---------------------------------------- | -------------: | ---------------: | ----------------------------------------- |
+| Engine                                   |            308 |              176 | Clock, input, state, party, field systems |
+| Title                                    |              3 |                1 | Frontend state and presentation           |
+| Area                                     |            437 |            6,794 | AreaMap, FieldActor and area programs     |
+| Scenario                                 |            150 |              323 | ScenarioState and actor VM                |
+| Menu                                     |             74 |              699 | Dialogue, menus, commerce and saves       |
+| Battle                                   |             63 |              327 | BattleParty and turn resolution           |
+| Boss                                     |             43 |              305 | EnemyBattler and AI                       |
+| Battle magic                             |            346 |              646 | Effect timelines                          |
+| Character forms                          |              0 |                0 | Personal actions and disc identifiers     |
+| Community                                |             20 |              166 | FairyJob and village state                |
+| Generated image data                     |              6 |              242 | Frozen records and instance resources     |
+| Slot runtime                             |              1 |                4 | Per-world dispatch                        |
+| Enhanced base, console and formats       |             34 |               90 | Host services and optional importer       |
+| Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch  |
+| PsyZ provider                            |            142 |              215 | Native math, audio, input and media       |
+| Session, controls, combat and rasterizer |             18 |                0 | Session adapters and field action rules   |
+| **Total**                                |      **1,663** |       **10,027** | **490 retired, 484 build omissions**      |
 
-Of 490 retired units, 293 were [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc. Rebuild the private provider after changing the projection. Native snapshot region numbers can change across builds. Card saves use a separate format.
+[The replacement list](../../games/bof3/transition/replaced-sources.txt) records 54 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
+
+The build separately omits 419 include-only wrappers and 65 scenario padding files. These omissions remove no gameplay or writable state. The exported padding in Scenario 15 remains compiled. Verify that `slots.c` and `native_slots.h` stay byte-identical across this change. Rebuild the private provider after changing the projection. Native snapshot region numbers can change across builds. Card saves use a separate format.
 
 See the [retirement history](migration-log.md#unit-retirements) for earlier totals and the units each transfer removed or added.
 
@@ -145,7 +147,7 @@ Keep the existing host, disc reader and game code on the playable path. Use Enha
 
 ## Long-term owners and replacement tests
 
-- [Platform and rendering](../../engine/hosts/client/renderer.cpp) use SDL3 for devices and events. The [RHI](../architecture/subsystems.md#rhi--client-rendering-enginerhi-engineslang-engineclient) exposes indexed draws, clipping, R8 masks, uniforms and instancing. Compare Vulkan readback on SDL_GPU and bgfx, including invalid passes. Live resize and the UI integrations still need verification. Keep the headless renderer independent.
+- [Platform and rendering](../../engine/hosts/client/renderer.cpp) use SDL3 for devices and events. The [RHI](../architecture/subsystems.md#rhi--client-rendering-enginerhi-engineslang-engineclient) exposes indexed draws, clipping, R8 masks, uniforms and instancing. Compare Vulkan readback on SDL_GPU and bgfx, including invalid passes. X11 resize during the opening movie passed on both backends. Wayland and the UI integrations still need verification. Keep the headless renderer independent.
 - [Audio](../../engine/client/src/audio.cpp) uses SDL output and miniaudio decoding. Check PCM and playback position. Give RmlUi responsibility for replaceable player interfaces and Dear ImGui for tools once integrated.
 - [Physics](../../engine/sim/src/physics.cpp) must be optional per world. Box3D is linked. Box2D remains planned. Keep original movement rules until collision, timing and replay checks pass.
 - [Format adapters](../../engine/core/src/format_adapters.cpp) use Wuffs with guarded stb fallback and cgltf. Verify dimensions, units, dependency paths and decoded data before introducing new codecs.

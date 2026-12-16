@@ -3,7 +3,7 @@
 #   1. engine/ contains zero game, publisher, console, or retail format tokens.
 #   2. SDL includes appear only in the client and GPU backends.
 #   3. POSIX file/socket headers are forbidden in engine/core/ except arena_vm_*.cpp.
-#   4. content/retail/ includes appear only under sdk/content/retail/, games/bof3/legacy/, or sdk/cook/.
+#   4. content/retail/ includes appear only under sdk/content/ or games/bof3/legacy/.
 #
 #   cmake -DROOT=<checkout> -P cmake/CheckLayerHygiene.cmake
 
@@ -105,10 +105,10 @@ foreach(file IN LISTS files)
 		endif()
 	endif()
 
-	# 4. content/retail/ isolated strictly to sdk/content/retail/, sdk/content/src/localization/, sdk/content/tests/, games/bof3/legacy/, sdk/cook/
+	# 4. content/retail/ isolated strictly to sdk/content/ and games/bof3/legacy/
 	if(text MATCHES "${retail_include}")
-		if(NOT path MATCHES "^(sdk/content/|games/bof3/legacy/|sdk/cook/)")
-			message(STATUS "layer-hygiene: content/retail include outside legacy/cook in ${path}")
+		if(NOT path MATCHES "^(sdk/content/|games/bof3/legacy/)")
+			message(STATUS "layer-hygiene: content/retail include outside legacy/content in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
 	endif()
@@ -120,28 +120,27 @@ foreach(file IN LISTS files)
 	endif()
 endforeach()
 
-# 6. Zero FFmpeg or non-portable -march/-mtune/-mavx flags in CMake & docs
-set(build_and_doc_files "${ROOT}/CMakeLists.txt" "${ROOT}/CMakePresets.json")
+# 6. Zero FFmpeg or non-portable -march/-mtune/-mavx flags in CMake build definitions
+set(build_files "${ROOT}/CMakeLists.txt" "${ROOT}/CMakePresets.json")
 file(GLOB_RECURSE cmake_files LIST_DIRECTORIES false "${ROOT}/cmake/*.cmake")
-file(GLOB_RECURSE doc_files LIST_DIRECTORIES false "${ROOT}/docs/*.md")
-list(APPEND build_and_doc_files ${cmake_files} ${doc_files})
+list(APPEND build_files ${cmake_files})
 
 set(non_portable_flags "(^|[ \t\"'])-(march|mtune|mavx|mavx2|mavx512)")
-foreach(bf IN LISTS build_and_doc_files)
+foreach(bf IN LISTS build_files)
 	if(NOT EXISTS "${bf}")
 		continue()
 	endif()
 	file(RELATIVE_PATH bpath "${ROOT}" "${bf}")
-	if(bpath STREQUAL "cmake/CheckLayerHygiene.cmake" OR bpath STREQUAL "docs/REWRITE_LEAVES.md")
+	if(bpath STREQUAL "cmake/CheckLayerHygiene.cmake")
 		continue()
 	endif()
 	file(READ "${bf}" braw)
 	string(TOLOWER "${braw}" btext)
-	if(bpath MATCHES "^(CMakeLists\\.txt|CMakePresets\\.json|cmake/)" AND btext MATCHES "${ffmpeg_pattern}")
+	if(btext MATCHES "${ffmpeg_pattern}")
 		message(STATUS "layer-hygiene: forbidden FFmpeg token '${CMAKE_MATCH_0}' in ${bpath}")
 		math(EXPR violations "${violations} + 1")
 	endif()
-	if(bpath MATCHES "^(CMakeLists\\.txt|CMakePresets\\.json|cmake/)" AND btext MATCHES "${non_portable_flags}")
+	if(btext MATCHES "${non_portable_flags}")
 		message(STATUS "layer-hygiene: forbidden non-portable CPU flag '${CMAKE_MATCH_0}' in ${bpath}")
 		math(EXPR violations "${violations} + 1")
 	endif()

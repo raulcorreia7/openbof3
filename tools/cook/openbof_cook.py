@@ -508,8 +508,8 @@ def validate_ktx2(raw: bytes, rel_path: str) -> dict[str, Any]:
         type_size,
         pixel_width,
         pixel_height,
-        pixel_depth,
-        layer_count,
+        _pixel_depth,
+        _layer_count,
         face_count,
         level_count,
         supercompression_scheme,
@@ -528,7 +528,9 @@ def validate_ktx2(raw: bytes, rel_path: str) -> dict[str, Any]:
         raise CookError(f"{rel_path}: truncated KTX2 level index table")
     for idx in range(levels):
         off = 80 + idx * 24
-        byte_offset, byte_length, _uncomp_len = struct.unpack("<QQQ", raw[off : off + 24])
+        byte_offset, byte_length, _uncomp_len = struct.unpack(
+            "<QQQ", raw[off : off + 24]
+        )
         if byte_offset + byte_length > len(raw):
             raise CookError(
                 f"{rel_path}: KTX2 level {idx} range [{byte_offset}, {byte_offset + byte_length}) exceeds file size"

@@ -1,6 +1,6 @@
 # SDL_GPU & shaderc SPIR-V Bring-Up Report (`BOF-262`)
 
-Empirical hardware measurements captured on Linux (`x86_64`, `SDL3 3.4.22`, `shaderc 2026.4.1`, `spirv-val`) using the `linux-sdl-gpu` CMake preset (`OPENBOF3_RHI_BACKEND=sdl_gpu`, `SDL_VIDEODRIVER=offscreen`, `SDL_AUDIO_DRIVER=dummy`, `DISPLAY` and `WAYLAND_DISPLAY` unset).
+Empirical hardware measurements captured on Linux (`x86_64`, `SDL3 3.4.22`, `shaderc 2026.4.1`, `spirv-val`) using the `linux-sdl-gpu` CMake preset (`ENGINE_RHI_BACKEND=sdl_gpu`, `SDL_VIDEODRIVER=offscreen`, `SDL_AUDIO_DRIVER=dummy`, `DISPLAY` and `WAYLAND_DISPLAY` unset).
 
 ## 1. Real GLSL 450 -> SPIR-V Compilation (`engine/slang` + `shaderc`)
 
@@ -29,8 +29,8 @@ Empirical hardware measurements captured on Linux (`x86_64`, `SDL3 3.4.22`, `sha
 
 ## 4. Layer Isolation Proof (`readelf -d`)
 
-In **both** `linux-debug` (`OPENBOF3_RHI_BACKEND=null`) and `linux-sdl-gpu` (`OPENBOF3_RHI_BACKEND=sdl_gpu`):
+In **both** `linux-debug` (`ENGINE_RHI_BACKEND=null`) and `linux-sdl-gpu` (`ENGINE_RHI_BACKEND=sdl_gpu`):
 
 - `openbof3_headless` links `engine::rhi_null` -> **0 `libSDL3`** dependency.
-- `libbof3_game.so` links `openbof3::sdk_api` (no `engine::rhi`) -> **0 `libSDL3`**, **0 `sdk_content_retail`**, **0 `libbof3_legacy.so`**.
+- `game.so` (`libbof3_game.so` symlink) links `openbof3::sdk_api` (no `engine::rhi`) -> **0 `libSDL3`**, **0 `sdk_content_retail`**, **0 `game_legacy.so`**.
 - `libengine_core.so` and `libengine_sim.so` -> **0 `libSDL3`**.

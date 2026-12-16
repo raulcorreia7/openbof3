@@ -7,12 +7,16 @@ import argparse
 import concurrent.futures
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+if __package__:
+    from .format import collect_python_files, resolve_tool
+else:
+    from format import collect_python_files, resolve_tool
 
 ROOT = Path(__file__).resolve().parent.parent
 LINT_PREFIXES = (
@@ -26,13 +30,6 @@ LINT_PREFIXES = (
     "games/",
     "benchmarks/",
 )
-
-
-def resolve_tool(env_var: str, default_cmd: str) -> list[str]:
-    raw = os.environ.get(env_var, "").strip()
-    if raw:
-        return shlex.split(raw)
-    return shlex.split(default_cmd)
 
 
 def resolve_ast_grep() -> str | None:
@@ -188,10 +185,8 @@ def main() -> int:
 
     rc = 0
 
-    # 1. Python ruff check on tools/*.py
-    py_files = (
-        sorted((ROOT / "tools").glob("*.py")) if (ROOT / "tools").exists() else []
-    )
+    # 1. Python ruff check across repository scripts
+    py_files = collect_python_files()
     if py_files:
         ruff_default = shutil.which("ruff") or str(Path.home() / ".local/bin/ruff")
         ruff_cmd = resolve_tool("RUFF", ruff_default)

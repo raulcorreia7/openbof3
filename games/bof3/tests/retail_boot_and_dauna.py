@@ -92,13 +92,21 @@ def run_session(
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, (proc.returncode, proc.stdout[-1000:], proc.stderr[-1000:])
+    assert proc.returncode == 0, (
+        proc.returncode,
+        proc.stdout[-1000:],
+        proc.stderr[-1000:],
+    )
     frames = [
         dict(pair.split("=", 1) for pair in line.split()[1:] if "=" in pair)
         for line in proc.stdout.splitlines()
         if line.startswith("FRAME ")
     ]
-    assert len(frames) == len(commands), (len(frames), len(commands), proc.stdout[-500:])
+    assert len(frames) == len(commands), (
+        len(frames),
+        len(commands),
+        proc.stdout[-500:],
+    )
     return frames
 
 
@@ -119,19 +127,27 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
             command += f" {path}"
         commands.append(command)
     pcm = run_dir / "new-game.pcm"
-    frames = run_session(executable, disc, run_dir / "session", "1280x960", "none", commands, pcm=pcm)
+    frames = run_session(
+        executable, disc, run_dir / "session", "1280x960", "none", commands, pcm=pcm
+    )
     assert hashlib.sha256(pcm.read_bytes()).hexdigest() == fixture["pcm_sha256"]
     for name in ("card1.mcr", "card2.mcr"):
         card = (run_dir / "session" / "saves" / name).read_bytes()
         assert len(card) == 131072 and card.startswith(b"MC")
     assert all(f["mode"] == "Session" and f["stubs"] == "0" for f in frames), frames
-    assert {path.stem: [int(frames[i]["ticks"]), frames[i]["area"]] for i, path in shots.items()} == fixture["markers"]
+    assert {
+        path.stem: [int(frames[i]["ticks"]), frames[i]["area"]]
+        for i, path in shots.items()
+    } == fixture["markers"]
     by_tick = {int(f["ticks"]): f["area"] for f in frames}
     assert all(by_tick[tick] == area for tick, area in fixture["images"])
     # The original dispatches on alternate display ticks. Start skips the
     # last banner ticks, then a later Start leaves the prompt.
-    title = {int(frame["ticks"]): (int(frame["title_phase"]), int(frame["title_ticks"]))
-             for frame in frames if "title_phase" in frame}
+    title = {
+        int(frame["ticks"]): (int(frame["title_phase"]), int(frame["title_ticks"]))
+        for frame in frames
+        if "title_phase" in frame
+    }
     assert title[883] == (1, 0)
     assert title[1601] == (2, 14)
     assert title[1901] == (3, 751)
@@ -154,8 +170,12 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         inputs = [" ".join(line.split()[:2]) for line in timeline]
         inputs[-1] += f" {before}"
         inputs.extend(["right 45", f"none 8 {after}", "reload 1"])
-        options = ("--capture-only", "--mod", str(menu)) + (("--vanilla",) if vanilla else ())
-        result = run_session(executable, disc, profile, "1280x960", "none", inputs, options=options)
+        options = ("--capture-only", "--mod", str(menu)) + (
+            ("--vanilla",) if vanilla else ()
+        )
+        result = run_session(
+            executable, disc, profile, "1280x960", "none", inputs, options=options
+        )
         assert all(frame["stubs"] == "0" for frame in result)
         assert int(result[-1]["reloads"]) == int(not vanilla)
         # Count actual moves in the game module. A static cursor or an unrelated
@@ -164,7 +184,9 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         assert int(result[-2]["name_column"]) == (5 if vanilla else 9)
         assert inspect_png(before) == inspect_png(output / "name_entry.png")
         assert inspect_png(after)[3] > 500
-    assert inspect_png(output / "normal-held.png") != inspect_png(output / "quick-held.png")
+    assert inspect_png(output / "normal-held.png") != inspect_png(
+        output / "quick-held.png"
+    )
 
     # Long mod timers must survive both the yielding loader and the next
     # dispatch. A 16-bit truncation in either direction would wrap here.
@@ -174,11 +196,20 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
     (timers / "scripts/data.luau").write_text(
         '--!strict\ndata.extend({{type="timing", id="campaign", title_banner=100000, title_prompt=90000}})\n'
     )
-    extended = run_session(executable, disc, run_dir / "extended", "320x240", "none",
-                           ["none 907", "none 1", "none 2", "menu 12"],
-                           options=("--capture-only", "--mod", str(timers)))
+    extended = run_session(
+        executable,
+        disc,
+        run_dir / "extended",
+        "320x240",
+        "none",
+        ["none 907", "none 1", "none 2", "menu 12"],
+        options=("--capture-only", "--mod", str(timers)),
+    )
     assert [(int(f["title_phase"]), int(f["title_ticks"])) for f in extended] == [
-        (1, 0), (2, 100000), (2, 99999), (3, 89995)
+        (1, 0),
+        (2, 100000),
+        (2, 99999),
+        (3, 89995),
     ], extended
     assert all(f["stubs"] == "0" for f in extended)
 
@@ -198,24 +229,55 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
     for label, flags in (("original", ("--vanilla",)), ("modded", ())):
         shot = output / f"{label}-config.png"
         commands = [*config[:-1], f"{config[-1]} {shot}"]
-        result = run_session(executable, disc, run_dir / label, "320x240", "none", commands,
-                             options=("--capture-only", "--mod", str(labels), "--mod", str(menu), *flags))
-        assert result[-1]["ticks"] == "2235" and result[-1]["area"] == "emi/etc/start/09"
+        result = run_session(
+            executable,
+            disc,
+            run_dir / label,
+            "320x240",
+            "none",
+            commands,
+            options=(
+                "--capture-only",
+                "--mod",
+                str(labels),
+                "--mod",
+                str(menu),
+                *flags,
+            ),
+        )
+        assert (
+            result[-1]["ticks"] == "2235" and result[-1]["area"] == "emi/etc/start/09"
+        )
         assert all(frame["stubs"] == "0" for frame in result)
         w, h, rgba = decode_png_rgba(shot)
         assert (w, h) == (320, 240)
         pixels.append(rgba)
     changed = [i // 4 for i, (a, b) in enumerate(zip(*pixels, strict=True)) if a != b]
-    assert changed and all(112 <= i % 320 < 157 and 38 <= i // 320 < 58 for i in changed)
+    assert changed and all(
+        112 <= i % 320 < 157 and 38 <= i // 320 < 58 for i in changed
+    )
 
     # The uninterrupted movie fades to a uniform black frame before the title.
     movie = run_dir / "movie.png"
     fade = run_dir / "fade.png"
-    audio = run_session(executable, disc, run_dir / "movie", "1280x960", "none",
-                        ["none 200", "confirm 12", f"none 188 {movie}", f"none 200 {fade}"], play_audio=True)
+    audio = run_session(
+        executable,
+        disc,
+        run_dir / "movie",
+        "1280x960",
+        "none",
+        ["none 200", "confirm 12", f"none 188 {movie}", f"none 200 {fade}"],
+        play_audio=True,
+    )
     assert audio[2]["area"] == "exe/slus_004_22", audio
-    skipped = run_session(executable, disc, run_dir / "movie", "320x240", "none",
-                          ["none 200", "menu 12", "none 188"])
+    skipped = run_session(
+        executable,
+        disc,
+        run_dir / "movie",
+        "320x240",
+        "none",
+        ["none 200", "menu 12", "none 188"],
+    )
     assert skipped[-1]["area"] == "emi/etc/game/01", skipped
     assert int(audio[-1]["audible"]) > 0 and int(audio[-1]["pcm"]) > 0, audio
     assert audio[-1]["xruns"] == "0", audio
@@ -228,10 +290,24 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
     bad_card = run_dir / "movie/saves/card1.mcr"
     bad_card.write_bytes(b"damaged")
     proc = subprocess.run(
-        [str(executable), "--disc", disc, "--profile", str(run_dir / "movie"),
-         "--offscreen", "--mute-audio"], input="", env=headless_env(), capture_output=True, text=True, check=False,
+        [
+            str(executable),
+            "--disc",
+            disc,
+            "--profile",
+            str(run_dir / "movie"),
+            "--offscreen",
+            "--mute-audio",
+        ],
+        input="",
+        env=headless_env(),
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    assert proc.returncode != 0 and "Could not open save cards" in proc.stderr, proc.stderr
+    assert proc.returncode != 0 and "Could not open save cards" in proc.stderr, (
+        proc.stderr
+    )
     assert bad_card.read_bytes() == b"damaged"
 
 
@@ -263,12 +339,27 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
             if tick % 2 == 0 and tick // 2 in samples:
                 command += f" {run_dir / f'logo-{tick // 2}.png'}"
             commands.append(command)
-        opening = run_session(executable, disc, profile, "320x240", "disc", [*commands, "none 1"], legacy, play_audio=True)
+        opening = run_session(
+            executable,
+            disc,
+            profile,
+            "320x240",
+            "disc",
+            [*commands, "none 1"],
+            legacy,
+            play_audio=True,
+        )
         for i, frame in enumerate(opening[:-1]):
-            assert frame["playing_movie"] == "1" and int(frame["movie"]) == i // 2 + 1, frame
+            assert (
+                frame["playing_movie"] == "1" and int(frame["movie"]) == i // 2 + 1
+            ), frame
             assert frame["ticks"] == "0" and frame["title_state"] == "0", frame
-        assert int(opening[-2]["audible"]) > 0 and opening[-2]["xruns"] == "0", opening[-2]
-        assert opening[-1]["playing_movie"] == "0" and opening[-1]["ticks"] == "1", opening[-1]
+        assert int(opening[-2]["audible"]) > 0 and opening[-2]["xruns"] == "0", opening[
+            -2
+        ]
+        assert opening[-1]["playing_movie"] == "0" and opening[-1]["ticks"] == "1", (
+            opening[-1]
+        )
         assert opening[-1]["title_state"] == "1", opening[-1]
         for number, expected in samples.items():
             path = run_dir / f"logo-{number}.png"
@@ -313,7 +404,12 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
 
         x_before, z_before = float(s1[10]["x"]), float(s1[10]["z"])
         x_after, z_after = float(s1[11]["x"]), float(s1[11]["z"])
-        assert abs(x_after - x_before) + abs(z_after - z_before) > 1.0, (x_before, z_before, x_after, z_after)
+        assert abs(x_after - x_before) + abs(z_after - z_before) > 1.0, (
+            x_before,
+            z_before,
+            x_after,
+            z_after,
+        )
 
         # Session 2: 640x480 4:3 capture of Dauna Mine opening frame for differential parity vs bof3-enhanced.
         s2_cmds = [
@@ -348,10 +444,14 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
                 assert (w, h) == (640, 480), (name, w, h)
             else:
                 assert (w, h) == (1280, 720), (name, w, h)
-            assert non_black > 500, f"capture appears blank/black: {name} (non_black={non_black})"
+            assert non_black > 500, (
+                f"capture appears blank/black: {name} (non_black={non_black})"
+            )
             payloads.add(payload)
             path.replace(output / name)
-        assert len(payloads) == len(expected_names), "expected all 9 captures to be visually distinct"
+        assert len(payloads) == len(expected_names), (
+            "expected all 9 captures to be visually distinct"
+        )
 
         if legacy is not None:
             check_transition(executable, disc, run_dir, output)
@@ -365,4 +465,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--legacy", type=Path)
     parsed = parser.parse_args()
-    raise SystemExit(main(parsed.executable.resolve(), parsed.output.resolve(), parsed.legacy))
+    raise SystemExit(
+        main(parsed.executable.resolve(), parsed.output.resolve(), parsed.legacy)
+    )
