@@ -1,0 +1,191 @@
+// Feed both dispatches the same scripted providers. Effects can change the
+// active task and facing before the next provider observes the actor.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int32_t s32;
+#define MATCH static
+#define TO_COORD(v) ((v) << 16)
+enum {
+    BYTE_MASK = 255, GAME_NONE = 255, AREA_LOAD_FLAG_WORLD_MAP = 1, AREA_WALK_ENTRY_PENDING = 64,
+    AREA_WALK_LEADER_SWITCH_ACTIVE = 1024, AREA_WALK_MENU_ACTIVE = 2048, AREA_WALK_TRANSITION = 4096,
+    FIELD_TASK_MODE_CLIMB = 8, FIELD_TASK_MODE_PERSONAL_ACTION = 10, GAME_REQUEST_SCENE_CAMERA = 9,
+    PARTY_FOLLOWER_STEP_WALK = 0, PARTY_FOLLOWER_STEP_IDLE_ACTOR_TIMER = 1, PARTY_MOVE_STEP_JUMP = 3,
+    PARTY_MOVE_STEP_LADDER_TRANSIT = 4, PARTY_MOVE_STEP_WALK_TRANSIT = 5, PARTY_LADDER_TRANSIT_UP = 0,
+    PARTY_LADDER_TRANSIT_DOWN = 1, FACING_UP = 1, FACING_LEFT = 7, FACING_DOWN_RIGHT = 4,
+    CHAR_ID_GARR = 2, STATUS_CONFUSED = 32, FIELD_WALK_RATE = 3
+};
+typedef union { int8_t value; u8 unsigned_value; } Counter;
+typedef struct {
+    u8 direction, option_flags, timer, counter, character_index;
+    Counter param;
+    s32 vars[4];
+    struct { u8 mode, step; } header;
+    struct { struct { s32 fixed; } x, y; } pos;
+    struct { s32 x, y; } vel;
+    struct { struct { Counter step, mode, counter; } field; } u;
+    struct { struct { Counter flags; } field; } status;
+    struct { u8 character_id; } chr;
+} Actor;
+typedef struct {
+    Actor members[3], *current;
+    struct { unsigned status; } characters[3];
+    u16 walk_flags;
+    u8 scripted, request, request_flags, entry_facing;
+    s32 speed, height, entry_x, entry_y, steps;
+    unsigned scenario, action, seed, calls, trace[24][7];
+} Walk;
+static _Thread_local Walk w;
+#define g_Game w
+#define g_GameArea w
+#define g_SaveData w
+#define SELF(type) w.current
+#define GAME_SCRIPT_ACTIVE() w.scripted
+#define D_80145E91 (&w.members[0].header.mode)
+#define g_AreaWalkFlags w.walk_flags
+#define g_GameRequest w.request
+#define g_GameEntryFacing w.entry_facing
+#define g_GameEntryPosX w.entry_x
+#define g_GameEntryPosY w.entry_y
+#define g_AreaCameraSpeed w.speed
+#define g_AreaCameraHeightDelta w.height
+#define g_EncounterSteps w.steps
+
+enum Event {
+    PASS, INTERACT, SWITCH, MENU, PERSONAL, CAMERA, SCENE, RELEASE, STEP, CONTACT, KICK, PUSH, ROUTE, SCRIPT,
+    SPEED, RUN, HEIGHT, CELL, RESET, ENCOUNTER, ENTRY, MOTION, HEAVY, MEDIUM, IDLE, FOLLOW, CLEAR, VELOCITY, GARR,
+    TURN, SCRIPTED, PENDING, GATHER, BUSY, OBSERVE, SWITCHING
+};
+
+static int probe(unsigned event, int a, int b) {
+    Actor* actor = w.current;
+    unsigned* row = w.trace[w.calls++];
+    row[0] = event;
+    row[1] = a;
+    row[2] = b;
+    row[3] = actor->counter | (actor->timer << 8) | (actor->param.unsigned_value << 16);
+    row[4] = actor->u.field.mode.unsigned_value | (actor->u.field.counter.unsigned_value << 8) |
+             (actor->u.field.step.unsigned_value << 16);
+    row[5] = w.walk_flags | (actor->header.step << 16);
+    row[6] = w.steps;
+    if (event == HEIGHT) actor->param.value = 9;
+    if (event == RUN || event == VELOCITY) actor->vel.x = -12345;
+    if (event == RESET || event == ENCOUNTER) w.seed = w.seed * 1103515245u + 12345u;
+    if (event == SCRIPT) actor->direction = (actor->direction + 1) & 7;
+    if (event == w.scenario && (event == ROUTE || event == SCRIPT || event == MOTION || event == HEIGHT))
+        w.current = &w.members[2];
+    if (event == STEP || event == FOLLOW) return w.action;
+    if (event == CONTACT) return event == w.scenario;
+    if (event == RELEASE) return 256 + (event != w.scenario);
+    return 256 + (event == w.scenario);
+}
+#define Game_RequestInteract() probe(INTERACT,0,0)
+#define Game_LeaderSwitchRequest() probe(SWITCH,0,0)
+#define Game_MenuRequestField() probe(MENU,0,0)
+#define Game_RequestPersonalAction() probe(PERSONAL,0,0)
+#define Game_CameraLookRequest() probe(CAMERA,0,0)
+#define Game_SceneCameraRequest() probe(SCENE,0,0)
+#define Game_GetInput() probe(RELEASE,0,0)
+#define Actor_StepWalk() probe(STEP,0,0)
+#define Area_GetActorFacingStepX() probe(CONTACT,0,0)
+#define Game_RequestRockKick(speed) probe(KICK,speed,0)
+#define Game_RequestGarrPush() probe(PUSH,0,0)
+#define Actor_RequestRoute(facing) probe(ROUTE,facing,0)
+#define Script_Request(facing) probe(SCRIPT,facing,0)
+#define Party_UpdateWalkSpeed() probe(SPEED,0,0)
+#define Area_RunWalk() probe(RUN,0,0)
+#define Area_CheckWalkStepHeight() probe(HEIGHT,0,0)
+#define Area_CellGetCode(x,y) probe(CELL,x,y)
+#define Area_EncounterRollThreshold(n) probe(RESET,n,0)
+#define Area_EncounterCanStart() probe(ENCOUNTER,0,0)
+#define Game_SetBattlefieldEntry() probe(ENTRY,0,0)
+#define Actor_MovementUpdate() probe(MOTION,0,0)
+#define field_begin_walk() probe(MOTION,0,0)
+#define Party_TestFloorDamageHeavy(mode) probe(HEAVY,mode,0)
+#define Party_TestFloorDamageMedium(mode) probe(MEDIUM,mode,0)
+#define Area_TryFollowerIdleAction() probe(IDLE,0,0)
+#define Area_UpdateFollowerFollow() probe(FOLLOW,0,0)
+#define Actor_ClearVelocity() probe(CLEAR,0,0)
+#define Area_SetWalkVelocity() probe(VELOCITY,0,0)
+#define Area_HeightRead(x,y) probe(GARR,x,y)
+
+#define Party_LeaderWalk native_leader
+#define Party_FollowerWalk native_follower
+@leader_dispatch@
+@follower_dispatch@
+#undef Party_LeaderWalk
+#undef Party_FollowerWalk
+#include "session_actor.h"
+static int field_action(unsigned request) {
+    static const unsigned actions[] = {HEAVY, MEDIUM, IDLE, PASS, INTERACT, SWITCH, MENU, PERSONAL, CAMERA, SCENE};
+    return probe(actions[request], request == FIELD_HEAVY || request == FIELD_MEDIUM, 0) & BYTE_MASK;
+}
+#include "party_walk.inc"
+
+static void prepare_walk(unsigned scenario, unsigned variant, unsigned action) {
+    memset(&w, 0, sizeof(w));
+    w.scenario = scenario;
+    w.action = action;
+    w.seed = variant;
+    w.scripted = scenario == SCRIPTED;
+    w.request = scenario == SCENE ? GAME_REQUEST_SCENE_CAMERA : 0;
+    w.request_flags = (variant >> 3) & 1;
+    if (scenario == PENDING) w.walk_flags |= AREA_WALK_ENTRY_PENDING;
+    if (scenario == SWITCHING) w.walk_flags |= AREA_WALK_LEADER_SWITCH_ACTIVE;
+    if (scenario == BUSY) w.walk_flags |= AREA_WALK_MENU_ACTIVE;
+    if (scenario == GATHER || (variant & 16)) w.walk_flags |= AREA_WALK_TRANSITION;
+    if (variant & 32) w.walk_flags |= 0x2000;
+    w.speed = w.height = w.steps = 9;
+    w.members[0].header.mode = scenario == OBSERVE ? FIELD_TASK_MODE_PERSONAL_ACTION : 1;
+    for (unsigned i = 0; i < 3; ++i) {
+        Actor* actor = &w.members[i];
+        actor->direction = (variant + i) & 7;
+        actor->character_index = (u8)i;
+        actor->counter = scenario == TURN ? 2 : 0;
+        actor->timer = variant & 64 ? 0 : 7;
+        actor->param.value = 5;
+        actor->header.step = 3;
+        actor->pos.x.fixed = -15555;
+        actor->pos.y.fixed = TO_COORD(14);
+        actor->vel.y = 31234;
+        actor->option_flags = 3;
+        actor->u.field.counter.value = 4;
+        actor->u.field.step.value = 3;
+        actor->u.field.mode.value = 1;
+        actor->status.field.flags.unsigned_value = 128;
+        actor->vars[3] = (variant >> 6) & 3;
+        actor->chr.character_id = variant & 32 ? CHAR_ID_GARR : 1;
+        w.characters[i].status = variant & 128 ? STATUS_CONFUSED : 0;
+    }
+}
+
+static int compare_walk(unsigned scenario, unsigned variant, unsigned action, unsigned follower) {
+    prepare_walk(scenario, variant, action);
+    w.current = &w.members[follower];
+    const Walk initial = w;
+    if (follower) native_follower(); else native_leader();
+    const Walk expected = w;
+    w = initial;
+    if (follower) Party_FollowerWalk(); else Party_LeaderWalk();
+    if (!memcmp(&w, &expected, sizeof(w))) return 1;
+    fprintf(stderr, "Walk dispatch mismatch follower=%u scenario=%u variant=%u action=%u\n",
+            follower, scenario, variant, action);
+    return 0;
+}
+
+int compat_check_party_walk(void) {
+    for (unsigned follower = 0; follower <= 1; ++follower) {
+        for (unsigned scenario = PASS; scenario <= SWITCHING; ++scenario)
+            for (unsigned variant = 0; variant < 256; ++variant)
+                for (unsigned action = 0; action <= 7; ++action)
+                    if (!compare_walk(scenario, variant, action == 7 ? GAME_NONE : action, follower)) return 0;
+        for (unsigned action = 0; action <= BYTE_MASK; ++action)
+            if (!compare_walk(PASS, 0, action, follower)) return 0;
+    }
+    puts("Matched native leader and follower walk requests, terrain effects and first ticks");
+    return 1;
+}

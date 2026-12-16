@@ -276,10 +276,14 @@ int main(int argc, char** argv) {
     psx::ActiveConsole()->controls = &controls;
     if (input == "mine" || input == "look") {
         const bool ok = verify_mine(*session, choice, editor, entry, battle, input == "look" ? &orbit : nullptr);
-        std::cout << input << " walk dispatches=" << walkers.dispatches << '\n';
+        std::cout << std::dec << input << " walk dispatches=" << walkers.dispatches
+                  << " actor projections=" << walkers.projections << '\n';
         // The mine adds forced first steps at VBlanks 9,867 and 15,349. The camera chord suppresses travel.
         const unsigned expected = input == "look" ? 0u : 1093u + 2u;
-        return ok && walkers.dispatches == expected ? 0 : 1;
+        // Party tasks are projected before and after each mode handler. Camera
+        // input still dispatches the leader even when the actor stays put.
+        const unsigned projections = input == "look" ? 4748u : 9706u;
+        return ok && walkers.dispatches == expected && walkers.projections == projections ? 0 : 1;
     }
     const bool passed = verify_title(*session, input == "start", title);
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()

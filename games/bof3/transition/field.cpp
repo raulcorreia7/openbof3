@@ -2,9 +2,11 @@
 #include <bof3/field_motion.hpp>
 
 #include "../legacy/src/world_map_layout.hpp"
+#include "session_actor.h"
 #include "session_arrival.h"
 #include "session_contact.h"
 #include "session_field.h"
+#include "session_party_walk.h"
 #include "session_world.h"
 
 #include <algorithm>
@@ -214,4 +216,87 @@ int session_arrival_continue(int scripted, int pending, int held) {
 
 int session_arrival_rest(int moving, int walking) {
     return session_field_controls().arrival.rest(moving != 0, walking != 0);
+}
+
+FieldPhase session_field_resume(unsigned slot, unsigned character, int follower, FieldPhase phase) {
+    const auto party = session_walkers();
+    const auto task = party.task(party.world, slot);
+    const bof3::FieldActor incoming{character, phase.mode, phase.step, follower != 0};
+    const auto state = task.resume(incoming);
+    // Values wider than either imported selector cannot address an original handler.
+    constexpr auto limit = std::numeric_limits<std::uint8_t>::max();
+    if (state.mode > limit || state.step > limit) {
+        task.current = task.published = incoming;
+        return phase;
+    }
+    return {state.mode, state.step};
+}
+
+int session_field_begin(int script, int pending, int leaving, FieldRequests actions) {
+    using Routine = bof3::FieldRoutine;
+    static_assert(static_cast<unsigned>(Routine::HeavyFloor) == FIELD_HEAVY &&
+                  static_cast<unsigned>(Routine::Scene) == FIELD_SCENE);
+    const auto begin = session_field_controls().routine.begin_walk;
+    return begin({script != 0, pending != 0, leaving != 0},
+                 {actions.request, actions.held, actions.confused, actions.reset});
+}
+
+unsigned session_field_entry(int hidden, int desert) {
+    using Entry = bof3::FieldRoutine::Entry;
+    static_assert(static_cast<unsigned>(Entry::Travel) == FIELD_ENTRY_TRAVEL &&
+                  static_cast<unsigned>(Entry::Hidden) == FIELD_ENTRY_HIDDEN &&
+                  static_cast<unsigned>(Entry::Desert) == FIELD_ENTRY_DESERT);
+    return static_cast<unsigned>(session_field_controls().routine.enter(hidden != 0, desert != 0));
+}
+
+using Dispatch = bof3::PartyWalk;
+using Intent = Dispatch::Intent;
+using Move = Dispatch::Action;
+static_assert(static_cast<unsigned>(Intent::Wait) == WALK_WAIT &&
+              static_cast<unsigned>(Intent::TryStep) == WALK_TRY_STEP &&
+              static_cast<unsigned>(Intent::Turn) == WALK_TURN &&
+              static_cast<unsigned>(Intent::Release) == WALK_RELEASE &&
+              static_cast<unsigned>(Intent::Camera) == WALK_CAMERA &&
+              static_cast<unsigned>(Intent::Gather) == WALK_GATHER &&
+              static_cast<unsigned>(Intent::Observe) == WALK_OBSERVE);
+static_assert(static_cast<unsigned>(Move::Walk) == WALK_ADVANCE &&
+              static_cast<unsigned>(Move::Blocked) == WALK_BLOCKED &&
+              static_cast<unsigned>(Move::Ladder) == WALK_LADDER &&
+              static_cast<unsigned>(Move::Passage) == WALK_PASSAGE && static_cast<unsigned>(Move::Exit) == WALK_EXIT &&
+              static_cast<unsigned>(Move::Jump) == WALK_JUMP && static_cast<unsigned>(Move::Climb) == WALK_CLIMB &&
+              static_cast<unsigned>(Move::Interrupted) == WALK_INTERRUPTED);
+
+unsigned party_walk_leader(int locked, int (*request)(unsigned), int (*turning)(), int (*input)()) {
+    const auto choose = session_field_controls().party_walk.leader;
+    return static_cast<unsigned>(choose(locked != 0, {request, turning, input}));
+}
+
+unsigned party_walk_follower(int camera, int gathering, int busy, int (*request)(unsigned), int (*personal)(),
+                             int (*idle)()) {
+    const auto choose = session_field_controls().party_walk.follower;
+    return static_cast<unsigned>(choose({camera != 0, gathering != 0, busy != 0}, {request, personal, idle}));
+}
+
+unsigned party_walk_move(int follower, unsigned action) {
+    // The source uses its empty byte for a scripted interruption. Unknown
+    // terrain outcomes leave this tick untouched, like an already staged exit.
+    if (action == std::numeric_limits<std::uint8_t>::max())
+        action = WALK_INTERRUPTED;
+    else if (action > WALK_CLIMB)
+        return WALK_EXIT;
+    return static_cast<unsigned>(session_field_controls().party_walk.move(follower != 0, static_cast<Move>(action)));
+}
+
+int party_walk_ascending(unsigned facing) {
+    return session_field_controls().party_walk.ascending(static_cast<bof3::WalkStep::Facing>(facing));
+}
+
+int party_walk_clear_marker(int remaining, int (*occupied)()) {
+    const auto clear = session_field_controls().party_walk.clear_marker;
+    return clear(remaining, occupied);
+}
+
+int party_walk_marker_steps() {
+    return static_cast<int>(
+        std::min<unsigned>(session_field_controls().party_walk.marker_steps, std::numeric_limits<int>::max()));
 }

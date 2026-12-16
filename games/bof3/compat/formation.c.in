@@ -1,0 +1,188 @@
+// Run the complete pinned builder and its replacement against the same
+// placement probes. Both the scratch results and ordered effects must match.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint32_t u32;
+typedef int16_t s16;
+typedef int32_t s32;
+typedef struct { s32 x,y; } Offset2;
+// Sign-extend the spiral deltas into unsigned words so the original shift
+// of a negative delta has defined modulo-32-bit behavior under UBSan.
+typedef struct { u32 x,y; } Step2;
+typedef struct { s32 fixed; } Coord;
+typedef struct { Coord x,y; } FormationPos;
+typedef struct { u8 active,key; } PartySlot;
+typedef struct { u8 enemies[8],weight; } EncounterFormation;
+typedef struct { u8 active,id,pad[2]; Offset2 pos; } EncounterEnemy;
+typedef struct { u8 reach,height; } Enemy;
+typedef struct { struct { Coord z; } pos; } Actor;
+enum {
+    BYTE_MASK=255,GAME_NONE=255,PARTY_ORDER_BATTLE=0,CHAR_ID_GARR=2,CHAR_ID_PECO=6,
+    ENCOUNTER_ENEMY_COUNT=8,ENCOUNTER_ENEMY_OFFSET_COUNT=36,ENCOUNTER_SPAWN_OFFSET_COUNT=50,
+    ENTITY_SPAWN_SEARCH_COUNT=49,ENCOUNTER_ORIGIN_NUDGE_COUNT=6,FORMATION_COUNT=10,
+    BATTLE_PARTY_CHARACTERS_COUNT=3,PARTY_SLOT_COUNT=3,CHAR_ID_SLOT_COUNT=12,
+    ENEMY_STRIDE=136,ENCOUNTER_STRIDE=9,PSX_ARENA_AREA_WORK=2048,PSX_ARENA_ENCOUNTER=0,COORD_HALF=32768
+};
+#define TO_COORD(n) ((n)*65536)
+#define TO_COORD_HALF(n) (TO_COORD(n)+COORD_HALF)
+#define FIX_INT(x) ((x)>>16)
+#define COORD_INT(v) FIX_INT((v).fixed)
+#define ARRAY_COUNT(a) (sizeof(a)/sizeof((a)[0]))
+static @party_offsets@
+static @char_slots@
+static @enemy_offsets@
+static @spiral@
+static @nudges@
+static @chances@
+#define s_EncounterSpawnOffsets (log_effect(17),s_EncounterSpawnOffsets)
+
+static struct { struct { u8 order[1][3],formation; } party; } g_SaveData;
+static struct { Coord scroll_x,scroll_y; } g_AreaCamera;
+static EncounterFormation rows[8];
+static Enemy types[8];
+static Actor* self;
+static unsigned size,scenario,table_count=8;
+static struct Result {
+    struct { FormationPos origin,party[3]; } placement;
+    struct { u8 scroll_dir; } battle;
+    Actor actor;
+    u8 direction,rolled,placed,order[3];
+    EncounterEnemy enemies[8];
+    PartySlot slots[3];
+    unsigned row,seed,events;
+    uint64_t effects;
+    int success;
+} state;
+#define g_AreaEncounterPlacement state.placement
+#define g_Battle state.battle
+#define g_EncounterBuildActor state.actor
+#define g_EncounterScrollDir state.direction
+#define g_EncounterRolledEnemyCount state.rolled
+#define g_EncounterPlacedEnemyCount state.placed
+#define s_PartySlotOrder state.order
+#define g_EncounterEnemies state.enemies
+#define g_EncounterPartySlots state.slots
+#define g_EncounterFormation state.row
+#define g_EncounterOriginX state.placement.origin.x.fixed
+#define g_EncounterOriginY state.placement.origin.y.fixed
+#define D_80143F2A FIX_INT(g_EncounterOriginY)
+#define SELF_SET(p) (self=(p))
+#define SELF(t) self
+#define ENCOUNTER_FORMATIONS (log_effect(15), rows)
+#define ENCOUNTER_ENEMIES (log_effect(16), types)
+#define ENCOUNTER_ENEMY_AT(off) (&ENCOUNTER_ENEMIES[(off)/ENEMY_STRIDE])
+#define PSX_PACK_ADDR(p) ((unsigned)((p)-rows))
+#define PSX_UNPACK_ADDR(t,i) (&rows[i])
+#define MATCH
+#define FAKE_REG(t,n,r) t n
+#define FAKE_STACK_PADS(t,n)
+#define HOOK_FUNC(id,t,m,i) do { log_effect(1); log_effect(m); log_effect(i); if(scenario==9) return 7; } while(0)
+#define HOOK_TABLE_COUNT(name,n) (log_effect(2), table_count)
+#define rand() next_draw()
+#define RANDOM_MASK(m) (rand() & (m))
+static void log_effect(unsigned word) {
+    ++state.events;
+    state.effects=(state.effects^word)*1099511628211ULL;
+}
+static unsigned next_draw(void) {
+    log_effect(3);
+    state.seed=state.seed*1664525u+1013904223u;
+    return scenario==1 ? 2 : state.seed>>16;
+}
+static unsigned Party_CountOrder(int which) { log_effect(4); return size; }
+static int Area_CheckReach(int x,int y,int key) {
+    log_effect(5); log_effect(x); log_effect(y); log_effect(key);
+    return scenario!=2 && (scenario!=3 || (state.events%5)==0);
+}
+static int Area_CanWalkBetween(int x,int y,int a,int b) {
+    log_effect(6); log_effect(x); log_effect(y); log_effect(a); log_effect(b);
+    return scenario!=4 && (scenario!=5 || state.events%7>1);
+}
+static int Area_HeightSample(int x,int y) { log_effect(7); log_effect(x); log_effect(y); return 5; }
+static int Actor_FindInRange(int x,int y,int k) {
+    log_effect(8); log_effect(x); log_effect(y); log_effect(k);
+    return scenario==6 ? 1 : -1;
+}
+static int Area_IsWithinReach(int x,int y,int a,int b,int k,int l) {
+    log_effect(9); log_effect(x); log_effect(y); log_effect(a); log_effect(b); log_effect(k); log_effect(l);
+    return scenario!=7 || state.events%5==1;
+}
+static void PushMatrix(void) { log_effect(10); }
+static void Camera_SetEncounter(int dir) { log_effect(11); log_effect(dir); }
+static int Area_IsFootprintOnScreen(int x,int y,int k,int h) {
+    log_effect(12); log_effect(x); log_effect(y); log_effect(k); log_effect(h);
+    return scenario!=8 || state.events%3!=0;
+}
+static void PopMatrix(void) { log_effect(13); }
+
+#define Area_EncounterBuild oracle_build
+@formation_native@
+#undef Area_EncounterBuild
+#include "formation.inc"
+
+static struct Result run(unsigned seed,s32 (*build)(u8,s32)) {
+    memset(&state,0,sizeof(state));
+    self=NULL;
+    state.direction=seed%4;
+    state.seed=seed;
+    state.placed=3;
+    g_EncounterOriginX=TO_COORD(6);
+    g_EncounterOriginY=TO_COORD(8);
+    state.success=build(seed%5,(seed/5)%2);
+    return state;
+}
+
+int compat_check_formation(void) {
+    g_AreaCamera.scroll_x.fixed=TO_COORD(25)+40000;
+    g_AreaCamera.scroll_y.fixed=TO_COORD(12)+7000;
+    for(unsigned i=0;i<8;++i) {
+        types[i]=(Enemy){i%2,i+1};
+        rows[i].weight=2;
+        for(unsigned j=0;j<8;++j) rows[i].enemies[j]=i==0 || i+j==5 ? GAME_NONE : (i+j)%8;
+    }
+    for(unsigned seed=0;seed<720;++seed) {
+        size=1+(seed/10)%3;
+        scenario=(seed/30)%10;
+        g_SaveData.party.formation=(seed/3)%6;
+        g_SaveData.party.order[0][0]=seed%2;
+        g_SaveData.party.order[0][1]=CHAR_ID_PECO;
+        g_SaveData.party.order[0][2]=CHAR_ID_GARR;
+        const struct Result expected=run(seed,oracle_build);
+        run(seed,Area_EncounterBuild);
+        if(memcmp(&expected,&state,sizeof(state))) {
+            fprintf(stderr,"formation trace mismatch at seed %u (case %u, %u vs %u events)\n",seed,scenario,expected.events,state.events);
+            return 0;
+        }
+    }
+    scenario=0;
+    // A weight above 255 after accumulation wraps before comparison.
+    rows[0].weight=1;
+    rows[1].weight=255;
+    for(unsigned seed=0;seed<32;++seed) {
+        const struct Result expected=run(seed,oracle_build);
+        run(seed,Area_EncounterBuild);
+        if(memcmp(&expected,&state,sizeof(state))) return 0;
+    }
+    scenario=1;
+    rows[1].weight=15;
+    table_count=256;
+    if(run(3,Area_EncounterBuild).success || state.events>10) return 0;
+    table_count=8;
+    size=1;
+    g_SaveData.party.formation=0;
+    g_SaveData.party.order[0][1]=GAME_NONE;
+    if(!run(3,Area_EncounterBuild).success || state.slots[1].key) return 0;
+    rows[1].enemies[1]=254;
+    if(run(3,Area_EncounterBuild).success) return 0;
+    rows[1].enemies[1]=1;
+    g_SaveData.party.order[0][1]=CHAR_ID_PECO;
+    size=4;
+    if(run(3,Area_EncounterBuild).success) return 0;
+    size=3;
+    g_SaveData.party.formation=255;
+    return !run(3,Area_EncounterBuild).success;
+}

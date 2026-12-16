@@ -410,13 +410,16 @@ mismatch:
     return 0;
 }
 
+#include "walk_dispatch_checks.inc"
+
+int compat_check_walk_damage(void);
 int compat_check_walk_sample(void);
 
 int compat_check_walk(void) {
     steering_test = 1;
-    if (!check_steering()) return 0;
+    if (!check_steering() || !check_dispatch()) return 0;
     steering_test = 0;
-    if (!compat_check_walk_sample() || !check_cells()) return 0;
+    if (!compat_check_walk_damage() || !compat_check_walk_sample() || !check_cells()) return 0;
     static const int samples[] = {-129,-128,64,65,128,129};
     unsigned cases = 0;
     for (terrain = 0; terrain <= 8; ++terrain)

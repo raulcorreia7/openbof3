@@ -213,6 +213,9 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                     controls.chapters != ctx.find<ChapterFlow>() || controls.cedar != ctx.find<CedarScene>() ||
                     controls.roster != ctx.find<PartyRoster>() || controls.woods != ctx.find<WoodsTriggers>())
                     return false;
+                auto task = controls.walkers.task(controls.walkers.world, 0);
+                const auto actor = task.resume({7, 1, 0, false});
+                if (actor.character != 7 || actor.follower) return false;
                 auto [member, published] = controls.walkers(0);
                 if (!member.active) {
                     member.dx = 0.25;
@@ -262,12 +265,18 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     REQUIRE(peers.size() == 1);
     const auto actor = actors.front();
     CHECK(actors.get<FieldMotion>(actor).x == 0.25);
+    auto& task = registry.get<FieldActor>(actor);
+    CHECK(task.character == 7);
+    task.step = 2;
     actors.get<FieldMotion>(actor).dx = 1.5;
     first.bridge.input.pressed_mask = 0;
     first.host.tick(1.0 / 60.0);
     second.host.tick(1.0 / 60.0);
     CHECK(actors.get<FieldMotion>(actor).x == 1.75);
+    CHECK(registry.get<FieldActor>(actor).step == 2);
+    CHECK(second.world.registry().get<FieldActor>(peers.front()).step == 0);
     CHECK(first.bridge.frame.counter("walk_updates") == 2u);
+    CHECK(first.bridge.frame.counter("actor_projections") == 2u);
     CHECK(peers.get<FieldMotion>(peers.front()).x == 0.5);
     ctx.get<PartyRoster>().formation = [](std::size_t, unsigned current) noexcept { return current; };
     CHECK(ctx.get<PartyRoster>().formation(1, 200) == 200);
@@ -359,6 +368,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     first.host.unload();
     CHECK_FALSE(registry.valid(actor));
     CHECK(registry.storage(entt::type_hash<FieldMotion>::value()) == nullptr);
+    CHECK(registry.storage(entt::type_hash<FieldActor>::value()) == nullptr);
     CHECK(peers.get<FieldMotion>(peers.front()).x == 0.5);
     CHECK_FALSE(ctx.contains<WoodsTriggers>());
     CHECK_FALSE(ctx.contains<PartyRoster>());
@@ -615,6 +625,23 @@ TEST_CASE("Field movement and encounter paths use the rules of the active world"
         .poisoned = true, .locked = true, .walk_only = false, .held = false, .auto_run = 0};
     CHECK(custom.pace(injured) == Pace::Run);
     CHECK(original.pace(injured) == Pace::Walk);
+    custom.movement.dispatch = [](const WalkDispatch::Effects&) { return WalkStep::Terrain::Wall; };
+    WalkDispatch::Effects bypass{};
+    bypass.read = [] {
+        WalkDispatch::Actor actor{};
+        actor.bypass = true;
+        return actor;
+    };
+    CHECK(custom.movement.dispatch(bypass) == WalkStep::Terrain::Wall);
+    CHECK(original.movement.dispatch(bypass) == WalkStep::Terrain::Open);
+    WalkDispatch::Effects no_heading{};
+    no_heading.read = [] { return WalkDispatch::Actor{WalkStep::Facing::None, false, false, false, false, false}; };
+    CHECK(original.movement.dispatch(no_heading) == WalkStep::Terrain::Wall);
+    custom.movement.blink_ticks = 480;
+    CHECK(original.movement.blink_ticks == 8);
+    custom.movement.damage = nullptr;
+    CHECK_FALSE(custom.valid());
+    CHECK(original.valid());
     custom.arrival.run_threshold = 32;
     constexpr WalkArrival::Approach approach{WalkArrival::Member::Leader, true, true, 17};
     CHECK(custom.arrival.land(approach, custom.arrival.run_threshold).streak == 18);

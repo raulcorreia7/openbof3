@@ -20,6 +20,7 @@
   #include "menu_exit_oracle.h"
   #include "motion_fixture.hpp"
   #include "name_editor_oracle.h"
+  #include "session_actor.h"
   #include "session_diary.h"
   #include "session_field.h"
   #include "session_menu.h"
@@ -32,6 +33,21 @@ bof3::WalkingParty session_walkers() {
 
 // External edits to a walking entity must survive the next unmodified import.
 static bool check_walk_ownership() {
+    const auto party = session_walkers();
+    const auto task = party.task(party.world, 0);
+    FieldPhase current{1, 0};
+    (void)session_field_resume(0, 7, 0, current);
+    task.current.step = 2;
+    current = session_field_resume(0, 7, 0, current);
+    if (current.step != 2) return false;
+    task.current.mode = 4;
+    if (session_field_resume(0, 8, 0, current).mode != 1) return false;
+    task.current.step = 1;
+    if (session_field_resume(0, 8, 1, current).step != 2) return false;
+    task.current.step = 1000;
+    if (session_field_resume(0, 8, 1, current).step != 2 || task.current.step != 2) return false;
+    task.current.mode = 4;
+    if (session_field_resume(0, 8, 1, {9, 0}).mode != 9) return false;
     FieldMotionFrame pose{0, 0, 3, 65536, 0, -1, 4, 0};
     (void)session_field_motion(0, 7, 1, 0, &pose);
     auto [member, published] = session_walkers()(0);
@@ -75,8 +91,11 @@ int compat_check_diary(void);
 int compat_check_load_menu(void);
 int compat_check_save_record(void);
 int compat_check_field(void);
+int compat_check_actor(void);
 int compat_check_encounters(void);
+int compat_check_formation(void);
 int compat_check_walk_arrival(void);
+int compat_check_party_walk(void);
 int compat_check_contact(void);
 int compat_check_world_map(void);
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
@@ -385,11 +404,13 @@ int run_input_tests() {
     if (!compat_check_save_record()) return 1;
     if (!compat_check_contact()) return 1;
     if (!compat_check_encounters()) return 1;
+    if (!compat_check_formation()) return 1;
     if (!compat_check_world_map()) {
         std::cerr << "World map requests differ from the original dispatch\n";
         return 1;
     }
-    if (!compat_check_field() || !compat_check_walk_arrival() || !check_walk_ownership()) {
+    if (!compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() || !compat_check_party_walk() ||
+        !check_walk_ownership()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;
     }
