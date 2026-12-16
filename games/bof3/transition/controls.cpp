@@ -12,9 +12,14 @@
 #include "session_field.h"
 #include "session_formation.h"
 #include "session_inventory.h"
+#include "session_labels.h"
 #include "session_shop.h"
 #include "whelp.hpp"
 #include "woods.hpp"
+
+const bof3::MenuLabels& session_labels() {
+    return *psx::ActiveConsole()->controls->labels;
+}
 
 EncounterChanges session_battle(EncounterEvent input) {
     return bof3::transition::dispatch_battle(*psx::ActiveConsole()->controls, input);

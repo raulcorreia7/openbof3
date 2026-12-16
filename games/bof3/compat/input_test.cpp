@@ -5,6 +5,7 @@
 #include <bof3/diary_menu.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/menu_exit.hpp>
+#include <bof3/menu_labels.hpp>
 #include <bof3/name_editor.hpp>
 #include <bof3/title_choice.hpp>
 #include <bof3/title_sequence.hpp>
@@ -15,6 +16,8 @@
 #include <array>
 #include <cstdint>
 #include <iostream>
+#include <span>
+#include <string_view>
 
 #ifdef COMPAT_NATIVE_INPUT
   #include "config_probe.h"
@@ -25,8 +28,25 @@
   #include "session_diary.h"
   #include "session_field.h"
   #include "session_formation.h"
+  #include "session_labels.h"
   #include "session_menu.h"
   #include "title_choice_probe.h"
+
+static bof3::MenuLabels& label_fixture() {
+    static thread_local bof3::MenuLabels fixture;
+    return fixture;
+}
+
+const bof3::MenuLabels& session_labels() {
+    return label_fixture();
+}
+
+extern "C" int compat_override_label(const char* key, const char* text) {
+    auto& labels = label_fixture();
+    if (text) return labels.replace(key, text);
+    labels.reset(key);
+    return labels.get(key) == bof3::MenuLabels{}.get(key);
+}
 
 bof3::BattleParty& session_battle_party() {
     static thread_local bof3::BattleParty fixture;
@@ -94,6 +114,7 @@ const bof3::ContinueMenu& session_continue() {
 }
 
 extern "C" {
+int compat_check_labels(void);
 int compat_check_diary(void);
 int compat_check_load_menu(void);
 int compat_check_save_record(void);
@@ -129,6 +150,35 @@ struct InputFrame {
 };
 
 #ifdef COMPAT_NATIVE_INPUT
+bool check_label_provider() {
+    auto& labels = label_fixture();
+    constexpr auto key = "inventory.item";
+    std::array<unsigned char, 17> buffer{};
+    const auto resolves = [&](unsigned index, unsigned capacity, std::string_view expected,
+                              unsigned group = LABEL_INVENTORY) {
+        buffer.fill(0x7f);
+        const auto* text = session_menu_label(group, index, buffer.data(), capacity);
+        return text == buffer.data() && std::ranges::equal(std::span{text, expected.size()}, expected) &&
+               std::ranges::all_of(std::span{text + expected.size(), capacity - expected.size()},
+                                   [](auto c) { return c == 0; }) &&
+               (capacity == buffer.size() || buffer[capacity] == 0x7f);
+    };
+    if (labels.replace("unknown.key", "Item") || labels.replace(key, "") ||
+        labels.replace(key, std::string_view{"A\0B", 3}) || session_menu_label(LABEL_COMMAND, 0, nullptr, 4) ||
+        session_menu_label(LABEL_COMMAND, 0, buffer.data(), 0) || !resolves(999, 17, "") || !resolves(0, 17, "", ~0U))
+        return false;
+    for (const auto* value : {" ", "Punct!", "NonASCIIé", "Label 12345"}) {
+        if (!labels.replace(key, value) || labels.get(key) != value || !resolves(0, 17, "ITEM")) return false;
+    }
+    if (!labels.replace("command.drop", "Leave") || !resolves(2, 17, "Drop", LABEL_COMMAND)) return false;
+    labels.reset("command.drop");
+    if (!labels.replace(key, "Potion") || !resolves(0, 7, "Potion") || !resolves(0, 6, "ITEM") || !resolves(0, 4, "") ||
+        labels.get("equipment.item") != "ITEM" || MenuLabels{}.get(key) != "ITEM")
+        return false;
+    labels.reset(key);
+    return resolves(0, 17, "ITEM");
+}
+
 bool check_target_side() {
     constexpr std::uint16_t chord = kPadLdown | kPadL1;
     for (const auto enemy : {0, 1}) {
@@ -439,6 +489,10 @@ int run_input_tests() {
     using namespace bof3::compat;
 
 #ifdef COMPAT_NATIVE_INPUT
+    if (!compat_check_labels() || !check_label_provider()) {
+        std::cerr << "Menu label lookup, drawing or replacement differs\n";
+        return 1;
+    }
     if (!check_target_side()) {
         std::cerr << "Battle target selection or repeat state differs from the original macro\n";
         return 1;

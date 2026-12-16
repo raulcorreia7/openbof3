@@ -1,0 +1,116 @@
+// Feed the original and the world-provided strings to the same pinned text renderer.
+#include "session_labels.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef int32_t s32;
+typedef uint32_t u32;
+@text_constants@
+@MENU_SHORT_LABEL_SIZE@
+@MENU_MEDIUM_LABEL_SIZE@
+@MENU_COMMAND_LABEL_COUNT@
+@MENU_ABILITY_LIST_COUNT@
+@menu_label_length@
+static @number_shades@
+enum { BYTE_MASK=255, ITEM_CATEGORY_COUNT=5, STAGE_PALETTE_CLUT=0x7800 };
+
+typedef struct { u8 u0,v0; u16 w,h; } Sprite;
+typedef struct { int x,y,clut,shade; Sprite sprite; } Glyph;
+typedef struct {
+    int width,draw_modes,count;
+    Glyph glyphs[MENU_LABEL_LENGTH];
+} Draw;
+static _Thread_local Draw draw;
+static _Thread_local Sprite sprite;
+static _Thread_local int g_UITextCursorX,g_UITextCursorY,g_UITextCursorStyle,g_UITextLineStartX;
+static _Thread_local u8 g_TextVariables[TEXT_VARIABLE_SLOTS][TEXT_VARIABLE_LENGTH];
+
+#define MATCH static
+#define AVOID_UB 1
+#define GFX_CURSOR(type) (&sprite)
+#define setWH(ptr,w0,h0) ((ptr)->w=(w0),(ptr)->h=(h0))
+#define HOOK_TEXT_PEN(left,height) HOOK_TextPen* pen=NULL
+#define HOOK_TEXT_X(pen,x) (x)
+#define HOOK_TEXT_Y(pen,y) (y)
+#define HOOK_TextPlace(pen,x,y,glyph,style,palette,source) 0
+#define HOOK_TextObserve(...) abort()
+#define HOOK_TextNewline(...) abort()
+typedef void HOOK_TextPen;
+static void UI_TextAddDrawMode(int mode) { if(mode) abort(); ++draw.draw_modes; }
+static void UI_TextQueueGlyph(s16 x,s16 y,u16 clut,u8 shade) {
+    if(draw.count>=MENU_LABEL_LENGTH) abort();
+    draw.glyphs[draw.count++]=(Glyph){x,y,clut,shade,sprite};
+}
+@label_width@
+@text_run@
+@text_cell@
+@text_draw@
+
+static Draw render(enum MenuLabelGroup group,u8* text,unsigned palette) {
+    memset(&draw,0,sizeof(draw));
+    draw.width=group==LABEL_ABILITY ? (int)strlen((char*)text) : Game_ReadCommand(text);
+    const int command=group==LABEL_COMMAND;
+    UI_TextDraw((command ? 22 : 78)-draw.width*4,command ? 3 : 7,palette,MENU_LABEL_LENGTH,text);
+    return draw;
+}
+
+typedef struct { size_t size; const char* key; } Label;
+int compat_override_label(const char* key,const char* text);
+static int check_override(enum MenuLabelGroup group,unsigned index,const char* key,const char* custom) {
+    u8 bytes[MENU_LABEL_LENGTH+1]={0},buffer[sizeof(bytes)];
+    const size_t length=strlen(custom);
+    memcpy(bytes,custom,length);
+    if(!compat_override_label(key,custom)) return 0;
+    session_menu_label(group,index,buffer,sizeof(buffer));
+    if(memcmp(buffer,bytes,sizeof(bytes))) return 0;
+    const Draw expected=render(group,bytes,0);
+    const Draw actual=render(group,buffer,0);
+    if(expected.count!=(int)length || memcmp(&expected,&actual,sizeof(actual))) return 0;
+    return compat_override_label(key,NULL) && !memcmp(buffer,bytes,sizeof(bytes));
+}
+static int check_label(enum MenuLabelGroup group,unsigned index,u8* original,Label label) {
+    const size_t extent=label.size;
+    u8 copy[MENU_LABEL_LENGTH+1]={0},buffer[sizeof(copy)+1];
+    if(extent>sizeof(copy) || !memchr(original,0,extent)) return 0;
+    memcpy(copy,original,extent);
+    memset(buffer,0xa5,sizeof(buffer));
+    if(session_menu_label(group,index,buffer,sizeof(copy))!=buffer ||
+       memcmp(buffer,copy,sizeof(copy)) || buffer[sizeof(copy)]!=0xa5) return 0;
+    for(unsigned palette=0;palette<=7;palette+=7) {
+        const Draw expected=render(group,original,palette);
+        const Draw actual=render(group,buffer,palette);
+        if(expected.width<=0 || expected.width!=expected.count || memcmp(&expected,&actual,sizeof(actual)) ||
+           memcmp(copy,original,extent) || memcmp(buffer,copy,sizeof(copy))) return 0;
+    }
+    // Resolve the id by its original symbol, independently of the numeric table index.
+    if(!check_override(group,index,label.key,group==LABEL_COMMAND ? "Toss" : "Field 1234")) return 0;
+    if(!strcmp(label.key,"inventory.item") && !check_override(group,index,label.key,"PACK")) return 0;
+    session_menu_label(group,index,buffer,sizeof(copy));
+    return !memcmp(copy,buffer,sizeof(copy));
+}
+
+// The size for each pointer comes from its actual C array in the pinned initializer.
+#define CHECK_LABELS(image,group,table,...) do { \
+    const Label extents[]={__VA_ARGS__}; \
+    _Static_assert(sizeof(extents)/sizeof(*extents)==sizeof(table)/sizeof(*table),"label count"); \
+    for(unsigned i=0;i<sizeof(table)/sizeof(*table);++i) { \
+        if(!check_label(group,i,table[i],extents[i])) { \
+            fprintf(stderr,#image " " #group " index %u differs\n",i); \
+            return 0; \
+        } \
+    } \
+} while(0)
+
+int compat_check_labels(void) {
+    @bate_labels@
+    @shisu_labels@
+    @shop_labels@
+    @start_labels@
+    return 1;
+}

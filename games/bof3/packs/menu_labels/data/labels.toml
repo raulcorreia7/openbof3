@@ -1,0 +1,12 @@
+# Replace only the named labels. All other menus keep the original text.
+[[menu_label]]
+id = "command.quit"
+text = "Exit"
+
+[[menu_label]]
+id = "command.drop"
+text = "Toss"
+
+[[menu_label]]
+id = "inventory.item"
+text = "PACK"

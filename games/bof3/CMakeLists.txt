@@ -68,6 +68,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/save_record.hpp
 		include/bof3/diary_menu.hpp
 		include/bof3/menu_exit.hpp
+		include/bof3/menu_labels.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/campaign_entry.hpp
 		include/bof3/chapter_flow.hpp
@@ -101,7 +102,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml" campaign_manifest)
 configure_file(src/sys/campaign_pack.hpp.in campaign_pack.hpp @ONLY)
 function(add_campaign_entry target)
-    target_sources(${target} PRIVATE src/game.cpp src/sys/timing.cpp)
+    target_sources(${target} PRIVATE src/game.cpp src/sys/campaign_data.cpp)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(${target} PRIVATE openbof3::sdk_modding)
 endfunction()
@@ -149,6 +150,7 @@ if(BUILD_TESTING)
 	)
 	target_compile_definitions(bof3_runtime_tests PRIVATE
 		GAME_LIB_PATH="$<TARGET_FILE:${native_module}>"
+		MENU_LABELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs/menu_labels"
 		QUICK_MENUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs/quick_menus"
 		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)

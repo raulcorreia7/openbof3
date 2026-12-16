@@ -637,6 +637,9 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::load_toml(StrVi
             continue;
         }
 
+        // A category may define each id once per file. Explicit overrides and
+        // later files still apply in the order selected by the mod loader.
+        ankerl::unordered_dense::set<StrView> defined;
         for (const toml::node& elem : *arr) {
             const auto* tbl = elem.as_table();
             if (tbl == nullptr) {
@@ -651,6 +654,11 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::load_toml(StrVi
             if (!id || id->empty()) {
                 issues.push_back(ValidationIssue{
                     ValidationSeverity::Error, Str(top_key), {}, "id", "prototype entry missing non-empty 'id'"});
+                continue;
+            }
+            if (!defined.insert(*id).second) {
+                issues.push_back(ValidationIssue{ValidationSeverity::Error, Str(top_key), Str(*id), "id",
+                                                 "duplicate prototype '" + Str(top_key) + ":" + Str(*id) + "'"});
                 continue;
             }
             Prototype proto{};
