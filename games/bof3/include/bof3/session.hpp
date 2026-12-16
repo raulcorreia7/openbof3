@@ -19,12 +19,12 @@ struct SessionFrame {
 struct SessionPad {
     bool up{}, down{}, left{}, right{};
     bool confirm{}, cancel{}, menu{}, select{}, west{}, north{};
-    bool previous{}, next{}, action{}, leader{};
+    bool previous{}, next{}, action{}, leader{}, l3{}, r3{};
 };
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 2;
+    static constexpr std::uint32_t version = 3;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

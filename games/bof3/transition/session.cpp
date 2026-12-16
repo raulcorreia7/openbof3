@@ -40,7 +40,8 @@ std::uint16_t buttons(const bof3::SessionPad& pad) {
     return (pad.up ? kUp : 0) | (pad.down ? kDown : 0) | (pad.left ? kLeft : 0) | (pad.right ? kRight : 0) |
            (pad.confirm ? kCross : 0) | (pad.cancel ? kCircle : 0) | (pad.menu ? kStart : 0) |
            (pad.select ? kSelect : 0) | (pad.west ? kSquare : 0) | (pad.north ? kTriangle : 0) |
-           (pad.previous ? kL1 : 0) | (pad.next ? kR1 : 0) | (pad.action ? kL2 : 0) | (pad.leader ? kR2 : 0);
+           (pad.previous ? kL1 : 0) | (pad.next ? kR1 : 0) | (pad.action ? kL2 : 0) | (pad.leader ? kR2 : 0) |
+           (pad.l3 ? kL3 : 0) | (pad.r3 ? kR3 : 0);
 }
 
 struct Playback {
@@ -85,7 +86,7 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
     try {
         const auto& game = game::GameDescriptor();
         auto self = std::make_unique<Playback>();
-        self->disc = psx::OpenCueImage(path);
+        self->disc = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
         if (!self->disc || !psx::VerifyDisc(*self->disc, game.serial, game.boot_exe).ok) return false;
         game.set_vanilla_mode(true);
         self->machine = machine::Machine::Create(*self->disc, game, self->video);

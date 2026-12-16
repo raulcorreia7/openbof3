@@ -66,5 +66,13 @@ TEST_CASE("sdk_content_campaign") {
     invalid.replace(color, 6, "#01122");
     rejects(invalid, "palette.sky_dark");
 
+    invalid = std::string(valid_campaign);
+    invalid.insert(invalid.find("\"id\""), R"("\u0069d":"other",)");
+    rejects(invalid, "duplicate field");
+
+    invalid = std::string(valid_campaign);
+    invalid.insert(invalid.find("\"hp\""), R"("hp":100,)");
+    rejects(invalid, "duplicate field");
+
     rejects(std::string(valid_campaign) + " {}", "invalid campaign JSON");
 }

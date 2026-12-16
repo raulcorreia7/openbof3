@@ -31,7 +31,7 @@ def run_session(
     size: str,
     movie: str,
     commands: list[str],
-    adapter: Path | None = None,
+    legacy: Path | None = None,
     pcm: Path | None = None,
     play_audio: bool = False,
 ) -> list[dict[str, str]]:
@@ -53,8 +53,8 @@ def run_session(
         args.append("--mute-audio")
     if pcm is not None:
         args.extend(["--pcm-out", str(pcm)])
-    if adapter is not None:
-        args.extend(["--adapter", str(adapter)])
+    if legacy is not None:
+        args.extend(["--game", str(legacy), "--adapter", str(legacy)])
     proc = subprocess.run(
         args,
         input="\n".join(commands) + "\n",
@@ -73,7 +73,7 @@ def run_session(
     return frames
 
 
-def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, output: Path) -> None:
+def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -> None:
     """Check that the real title input loads the Start overlay in the client."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     from replay import recording
@@ -90,7 +90,7 @@ def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, 
             command += f" {path}"
         commands.append(command)
     pcm = run_dir / "new-game.pcm"
-    frames = run_session(executable, disc, run_dir / "session", "1280x960", "none", commands, adapter, pcm)
+    frames = run_session(executable, disc, run_dir / "session", "1280x960", "none", commands, pcm=pcm)
     assert hashlib.sha256(pcm.read_bytes()).hexdigest() == fixture["pcm_sha256"]
     for name in ("card1.mcr", "card2.mcr"):
         card = (run_dir / "session" / "saves" / name).read_bytes()
@@ -112,10 +112,10 @@ def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, 
     movie = run_dir / "movie.png"
     fade = run_dir / "fade.png"
     audio = run_session(executable, disc, run_dir / "movie", "1280x960", "none",
-                        ["none 200", "confirm 12", f"none 188 {movie}", f"none 200 {fade}"], adapter, play_audio=True)
+                        ["none 200", "confirm 12", f"none 188 {movie}", f"none 200 {fade}"], play_audio=True)
     assert audio[2]["area"] == "exe/slus_004_22", audio
     skipped = run_session(executable, disc, run_dir / "movie", "320x240", "none",
-                          ["none 200", "menu 12", "none 188"], adapter)
+                          ["none 200", "menu 12", "none 188"])
     assert skipped[-1]["area"] == "emi/etc/game/01", skipped
     assert int(audio[-1]["audible"]) > 0 and int(audio[-1]["pcm"]) > 0, audio
     assert audio[-1]["xruns"] == "0", audio
@@ -128,14 +128,14 @@ def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, 
     bad_card = run_dir / "movie/saves/card1.mcr"
     bad_card.write_bytes(b"damaged")
     proc = subprocess.run(
-        [str(executable), "--adapter", str(adapter), "--disc", disc, "--profile", str(run_dir / "movie"),
+        [str(executable), "--disc", disc, "--profile", str(run_dir / "movie"),
          "--offscreen", "--mute-audio"], input="", env=headless_env(), capture_output=True, text=True, check=False,
     )
     assert proc.returncode != 0 and "Could not open save cards" in proc.stderr, proc.stderr
     assert bad_card.read_bytes() == b"damaged"
 
 
-def main(executable: Path, output: Path, adapter: Path | None) -> int:
+def main(executable: Path, output: Path, legacy: Path | None) -> int:
     if not __debug__:
         raise RuntimeError("This test requires Python assertions")
     disc = os.getenv("BOF3_DISC", "")
@@ -162,7 +162,7 @@ def main(executable: Path, output: Path, adapter: Path | None) -> int:
             if tick % 2 == 0 and tick // 2 in samples:
                 command += f" {run_dir / f'logo-{tick // 2}.png'}"
             commands.append(command)
-        opening = run_session(executable, disc, profile, "320x240", "disc", [*commands, "none 1"], play_audio=True)
+        opening = run_session(executable, disc, profile, "320x240", "disc", [*commands, "none 1"], legacy, play_audio=True)
         for i, frame in enumerate(opening[:-1]):
             assert frame["playing_movie"] == "1" and int(frame["movie"]) == i // 2 + 1, frame
             assert frame["ticks"] == "0" and frame["title_state"] == "0", frame
@@ -190,7 +190,7 @@ def main(executable: Path, output: Path, adapter: Path | None) -> int:
             f"next 1 {run_dir / '08-dauna-rot90.png'}",
             f"left 60 {run_dir / '09-dauna-pan.png'}",
         ]
-        s1 = run_session(executable, disc, profile, "1280x720", "disc", s1_cmds)
+        s1 = run_session(executable, disc, profile, "1280x720", "disc", s1_cmds, legacy)
 
         assert s1[0]["playing_movie"] == "1", s1[0]
         assert s1[1]["playing_movie"] == "0" and s1[1]["ticks"] == "1", s1[1]
@@ -224,7 +224,7 @@ def main(executable: Path, output: Path, adapter: Path | None) -> int:
             "menu 1",
             f"none 20 {run_dir / '07-dauna-4x3.png'}",
         ]
-        s2 = run_session(executable, disc, profile, "640x480", "none", s2_cmds)
+        s2 = run_session(executable, disc, profile, "640x480", "none", s2_cmds, legacy)
         assert s2[-1]["mode"] == "Field" and s2[-1]["area"] == "area024", s2[-1]
 
         expected_names = [
@@ -252,8 +252,8 @@ def main(executable: Path, output: Path, adapter: Path | None) -> int:
             path.replace(output / name)
         assert len(payloads) == len(expected_names), "expected all 9 captures to be visually distinct"
 
-        if adapter is not None:
-            check_transition(executable, adapter, disc, run_dir, output)
+        if legacy is not None:
+            check_transition(executable, disc, run_dir, output)
 
     return 0
 
@@ -262,6 +262,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--adapter", type=Path)
+    parser.add_argument("--legacy", type=Path)
     parsed = parser.parse_args()
-    raise SystemExit(main(parsed.executable.resolve(), parsed.output.resolve(), parsed.adapter))
+    raise SystemExit(main(parsed.executable.resolve(), parsed.output.resolve(), parsed.legacy))

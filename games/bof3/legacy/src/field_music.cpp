@@ -1,6 +1,7 @@
 #include <foundation/base/bytes.hpp>
 
 #include "catalog.hpp"
+#include "disc_layout.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -13,7 +14,6 @@ namespace {
 constexpr usize room_directory = 0xeb164;
 constexpr usize variations = 0xebe40;
 constexpr usize scores = 0xebeb8;
-constexpr usize sectors = 0xec444;
 constexpr usize score_count = 165;
 
 ByteSpan bytes(ByteSpan data, usize offset, usize size) {
@@ -87,8 +87,9 @@ void load_scores(const DiscCueReader& disc, GameContent& content) {
     if (!data) throw std::runtime_error(data.error());
     const auto files = disc.list_files(".emi");
     const auto package = [&](u16 file) {
-        const auto lba = word(*data, sectors + usize{file} * 4);
-        const auto it = std::ranges::find(files, lba, &DiscFileEntry::lba);
+        const auto lba = disc_sector(*data, file);
+        if (!lba || !*lba) throw std::runtime_error("invalid score file slot");
+        const auto it = std::ranges::find(files, *lba, &DiscFileEntry::lba);
         if (it == files.end()) throw std::runtime_error("unknown score package");
         return std::filesystem::path(it->path).stem().string();
     };

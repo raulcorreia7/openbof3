@@ -17,6 +17,8 @@
 #include <content/retail/xa.hpp>
 #include <engine/core/log.hpp>
 
+#include "disc_layout.hpp"
+
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
@@ -365,6 +367,38 @@ struct OpenedDiscState {
     return open_image_file(file_path);
 }
 
+// A loose tree has no ISO directory records. The loader numbers the sorted
+// subfiles first, then the boot configuration and executable. Validate the
+// complete layout before publishing any sectors to the media catalogs.
+void bind_extracted_sectors(std::vector<DiscFileEntry>& entries, ByteSpan executable) {
+    std::vector<DiscFileEntry*> slots;
+    for (auto& entry : entries) {
+        const StrView path = entry.path;
+        if ((path.starts_with("bin/") && (path.ends_with(".emi") || path.ends_with(".str"))) ||
+            (path.starts_with("logo/") && (path.ends_with(".str") || path.ends_with(".exe")))) {
+            slots.push_back(&entry);
+        }
+    }
+    // ISO names sort in uppercase. Lowercasing would place BMAG_XA before BMAGIC.
+    std::ranges::sort(slots, [](const auto* a, const auto* b) {
+        const auto upper = [](unsigned char ch) { return std::toupper(ch); };
+        return std::ranges::lexicographical_compare(a->path, b->path, {}, upper, upper);
+    });
+    for (const StrView root : {"system.cnf", "slus_004.22"}) {
+        const auto it = std::ranges::find(entries, root, &DiscFileEntry::path);
+        if (it == entries.end()) return;
+        slots.push_back(&*it);
+    }
+    auto start = disc_sector(executable, 0);
+    if (!start || !*start) return;
+    for (usize i = 0; i < slots.size(); ++i) {
+        const auto end = disc_sector(executable, i + 1);
+        if (!end || *end <= *start || slots[i]->size > (*end - *start) * kIsoSectorDataSize) return;
+        start = end;
+    }
+    for (usize i = 0; i < slots.size(); ++i) slots[i]->lba = *disc_sector(executable, i);
+}
+
 [[nodiscard]] Expected<OpenedDiscState, Str> open_extracted_root(const std::filesystem::path& root) {
     OpenedDiscState state{};
     state.bin_path = root;
@@ -505,6 +539,11 @@ Expected<void, Str> DiscCueReader::open(StrView source_path) {
         }
         cache_->host_paths = std::move(opened->host_paths);
         cache_->file_lru.clear();
+    }
+    if (is_directory_) {
+        const auto executable = read_file("slus_004.22");
+        if (!executable) return std::unexpected(executable.error());
+        bind_extracted_sectors(entries_, *executable);
     }
     return {};
 }

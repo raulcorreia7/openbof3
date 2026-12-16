@@ -1,23 +1,49 @@
 # The interactive client
 
-These instructions cover the native game. For the original software, see [disc playback](compatibility.md).
+## Start the campaign
 
-## Start in Dauna Mine
+Run [make run](../../README.md) with the USA CUE file and its BIN tracks together. Select **New Game** to enter Dauna Mine. The campaign keeps the existing Linux profile at `~/.local/share/libbof3_game`. Use `ARGS="--profile /path/to/profile"` for a separate pair of cards. Back up the entire profile before experimenting with saves.
 
-Follow the [Linux build instructions](../../README.md). Keep your USA CUE file and its referenced BIN tracks together. Pass the disc explicitly via `openbof [options] [DISC]`, `--disc PATH`, or `--disc=PATH` — accepting a `.cue`, raw `.bin`/`.img`, cooked `.iso` (no XA/STR streams), a folder containing one, or an extracted PS1 disc folder (including its `BIN/` subfolder; no auto-search or offline fallback, see `--help` and `--help-all`). Use `--config` or `--profile` for a separate save directory. The default profile for the Linux game module is `~/.local/share/libbof3_game`.
+| Control           | Keyboard                         | Controller                          |
+| ----------------- | -------------------------------- | ----------------------------------- |
+| Move              | Arrows                           | D-pad or left stick                 |
+| Confirm / Cancel  | Z or Space / X                   | South / East                        |
+| Square / Triangle | A or H / S or B                  | West / North                        |
+| Start / Select    | Enter, M or Tab / Backspace or R | Start / Back                        |
+| L1 / R1           | Q / W or E                       | Shoulders or horizontal right stick |
+| L2 / R2           | 1 or F / 2 or L                  | Triggers                            |
+| L3 / R3           | 3 / 4                            | Stick clicks                        |
 
-The [retail boot test](../../games/bof3/tests/retail_boot_and_dauna.py) exercises opening playback, title, New Game, Name Entry, Config and the Dauna Mine camera. Field controls pan and rotate the camera. The earlier prototype’s developer gym, chapter picker and battle commands were removed. The [port plan](../plans/full-transparent-port.md) tracks the return of playable scenes.
+A profile's `input.toml` overrides the game defaults. For example, put `confirm = ["Z", "Space"]` under `[keyboard]`. A duplicate TOML key invalidates the override. A Start press skips the opening. Confirm leaves it running.
 
-For the [optional game session](../plans/full-transparent-port.md#try-the-transitional-client-on-linux), pass the session adapter and a dedicated profile. Its clock follows the media provider. Run `python3 -B games/bof3/tools/replay.py new-game` to compare it to Enhanced with fresh profiles. The [recording contract](../plans/full-transparent-port.md#reproduce-a-session) covers initial state, controls and exact observations.
+Use `make run-legacy` to check the native menus and camera. This comparison module still uses the original host defaults, including WASD, Enter to confirm and Tab for Start. See [disc playback](compatibility.md) for the independent external core option.
+
+## Disc sources
+
+Both Linux modules accept the same USA data from any of the following locations.
+
+| Source passed to `DISC` or `--disc`         | What it loads                                                                                                                        |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Folder with one CUE and its tracks          | The local image. Loose disc files at the root may override matching image entries. Select the CUE explicitly for a clean comparison. |
+| CUE or Track 1 BIN                          | The original data track. Track 2 contains audio and cannot boot the game.                                                            |
+| Extracted disc root or its `BIN/` directory | Original files under `BIN/` and `LOGO/` with `SYSTEM.CNF` and `SLUS_004.22` in the root. Keep the XA subheaders in STR streams.      |
+
+Use `make extract` with the original disc selected to obtain a verified tree. The [extractor](../../games/bof3/tools/disc_source.py) reads the same pinned manifest as the campaign, verifies the source and all extracted files, and publishes a complete directory under `build/disc/usa`. A rerun verifies the existing directory and stops on a mismatch. The Downloads copy, converted PC assets and player saves stay untouched. An ISO containing only 2,048-byte sectors cannot preserve the original XA audio and movie streams.
+
+The campaign uses Enhanced's disc locator and catalog. The [native reader](../../games/bof3/legacy/src/retail_adapter.cpp) restores the missing sector numbers from the [executable file table](../../games/bof3/legacy/src/disc_layout.hpp). Sort the subfiles by uppercase ISO name, then append the two boot records. Lowercase sorting puts `BMAG_XA` before `BMAGIC`, which shifts the slots. The music, movie and XA lookups need these sectors even for loose files.
+
+Strict paired playback accepts the CUE or a folder with one CUE. It verifies both track hashes and runs the unmodified image explicitly. The standalone simulation host accepts packs. An external core handles its own disc formats.
 
 ## Runtime boundaries
 
 The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/legacy/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/src/game_host.cpp) calls the [game module](../../games/bof3/src/game.cpp) at 60 simulation ticks per second by default. A delayed window catches up by at most six ticks and presents the latest frame. Native offscreen commands draw every requested tick unless `--capture-only` selects just the requested captures. The [runtime](../../games/bof3/src/runtime.cpp) owns all live BOF3 state in `registry.ctx()`, delegating to focused modules (`title/title_screen.cpp`, `menu/`, `camera/camera.cpp`, `area/area_renderer.cpp`, and [`ui/canvas.cpp`](../../games/bof3/src/ui/canvas.cpp)). The renderer compiles GLSL to SPIR-V and submits textures and triangles through SDL GPU with a hardware `D32Float` depth buffer. Eligible text uses disc lettering. HarfBuzz and FreeType handle fallback runs. Use `--font` for another font file and `--size 960x720` for a different initial viewport.
+[GameHost](../../engine/sim/src/game_host.cpp) loads [game.so](../../games/bof3/src/game.cpp). The [session adapter](../../games/bof3/legacy/src/session.cpp) supplies a versioned table and keeps the private provider alive. Simulation follows the provider clock. Only a tick advances the machine, even if the host extracts several frames. The native [comparison module](../../games/bof3/src/native_game.cpp) runs the [five-mode dispatcher](../../games/bof3/src/runtime.cpp) separately.
+
+The default renderer uses SDL_GPU. The optional bgfx backend presents through Vulkan. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
 ## Reproduce the evidence
 
-Set `BOF3_DISC` to the USA CUE and run `make test PRESET=linux-sdl-gpu JOBS=4`. The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.
+Run `python3 -B games/bof3/tools/replay.py new-game` after building the campaign and setting up the [reference runner](../plans/full-transparent-port.md#reproduce-a-session). Set `BOF3_DISC` to the USA CUE and run `make test PRESET=linux-sdl-gpu JOBS=4`. The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.
 
 The [rewrite dashboard](../REWRITE.md) distinguishes decoder coverage from interactive execution. There is no verified start-to-credits route in the current client.

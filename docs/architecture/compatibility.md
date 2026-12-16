@@ -1,6 +1,6 @@
 # Play from the disc
 
-OpenBOF offers two independent ways to play. The native game uses C++23, EnTT, Luau and the disc asset importer. Disc playback runs the original software using a separate core. Both paths use the same SDL input, window, GPU and screenshot code. They have separate saves.
+The [campaign and comparison module](client.md) share the SDL host. An optional third path runs disc software through an external core with separate saves.
 
 ## Run the original software
 
@@ -19,7 +19,7 @@ Launch the client with an explicit core and a dedicated profile.
 ```sh
 export BOF3_DISC="/path/to/Breath of Fire III (USA).cue"
 export OPENBOF_TEST_CORE="$PWD/build/compat-core/pcsx_rearmed_libretro.so"
-./build/linux-sdl-gpu/bin/openbof --core "$OPENBOF_TEST_CORE" --profile build/disc-player
+./build/linux-game/bin/openbof --disc "$BOF3_DISC" --core "$OPENBOF_TEST_CORE" --profile build/disc-player
 ```
 
 Press Tab at the title, select New Game, then confirm **Quit** to leave the in-game configuration panel. The original software manages progression, inventory, menus and battles. Native unlocks, mods, the developer area and hot reload are separate. Omit `--core` to run the [native game](client.md).

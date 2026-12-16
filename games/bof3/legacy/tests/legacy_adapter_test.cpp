@@ -177,6 +177,7 @@ TEST_CASE("legacy_adapter_test: disc asset inventory") {
     for (const auto& file : files) {
         CAPTURE(file.path);
         REQUIRE(file.path > previous);
+        REQUIRE(file.lba > 0u);
         previous = file.path;
         iso_bytes += file.size;
         manifest << file.path << '\t' << file.lba << '\t' << file.size << '\t';
@@ -376,16 +377,22 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
     const auto files = disc.list_files();
     REQUIRE(files.size() == 887u);
 
-    // Opening the enclosing folder (with trailing slash) and raw Track 1 .bin directly match the .cue.
-    {
-        DiscCueReader from_folder;
-        const auto folder_path = std::filesystem::path(source).parent_path().string() + "/";
-        REQUIRE(from_folder.open(folder_path).has_value());
-        CHECK(from_folder.list_files().size() == files.size());
-
-        DiscCueReader from_bin;
-        REQUIRE(from_bin.open(disc.bin_path().string()).has_value());
-        CHECK(from_bin.list_files().size() == files.size());
+    // Reopen the resolved source through both entry points. The caller may
+    // already have selected a folder or an extracted BIN subdirectory.
+    const auto root = disc.is_directory() ? disc.bin_path() : disc.bin_path().parent_path();
+    const auto data = disc.is_directory() ? root / "BIN" : disc.bin_path();
+    for (const auto& selection : {root / "", data}) {
+        DiscCueReader reopened;
+        const auto result = reopened.open(selection.string());
+        REQUIRE_MESSAGE(result.has_value(), (result ? "" : result.error().c_str()));
+        REQUIRE(reopened.list_files().size() == files.size());
+        for (const auto& file : files) {
+            CAPTURE(file.path);
+            const auto entry = reopened.find_file(file.path);
+            REQUIRE(entry.has_value());
+            CHECK(entry->lba == file.lba);
+            CHECK(entry->size == file.size);
+        }
     }
     std::map<StrView, usize> consumers;
     for (const auto& f : files) {

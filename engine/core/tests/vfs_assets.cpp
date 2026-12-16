@@ -344,4 +344,52 @@ TEST_CASE("vfs_assets: resolve_provenance_uses_stat_only_never_open") {
     CHECK(mod->open_calls.load(std::memory_order_relaxed) == 0u);
 }
 
+TEST_CASE("vfs_assets: async_vfs_aliases_provenance_and_override_isolation") {
+    JobSystem jobs{2};
+    AsyncVfs vfs{jobs};
+
+    auto pack = foundation::io::make_memory_mount({{"assets/sprites/a.png", to_bytes("CANON")}});
+    REQUIRE(pack.has_value());
+    auto aliased = foundation::io::make_aliased_mount(
+        *pack, {{"assets/sprites/b.png", "assets/sprites/a.png"}, {"assets/sprites/c.png", "assets/sprites/a.png"}});
+    REQUIRE(aliased.has_value());
+    vfs.add_mount(std::move(*aliased), 10, "pack.remaster");
+
+    CHECK(vfs.resolve_provenance("Assets\\Sprites\\B.PNG;1") == Opt<Str>{"pack.remaster"});
+
+    // Loose override of canonical path replaces only a.png without touching b.png or c.png.
+    auto loose = foundation::io::make_memory_mount({{"assets/sprites/a.png", to_bytes("MOD_A")}});
+    REQUIRE(loose.has_value());
+    const auto loose_id = vfs.add_mount(*loose, 50, "mod.loose");
+
+    CHECK(vfs.resolve_provenance("assets/sprites/a.png") == Opt<Str>{"mod.loose"});
+    CHECK(vfs.resolve_provenance("assets/sprites/b.png") == Opt<Str>{"pack.remaster"});
+
+    // Same-priority conflict produces ambiguity rather than arbitrary provenance.
+    auto rival = foundation::io::make_memory_mount({{"assets/sprites/a.png", to_bytes("RIVAL_A")}});
+    REQUIRE(rival.has_value());
+    const auto rival_id = vfs.add_mount(*rival, 50, "mod.rival");
+    CHECK_FALSE(vfs.resolve_provenance("assets/sprites/a.png").has_value());
+    REQUIRE(vfs.remove_mount(rival_id));
+
+    auto read_sync = [&](StrView path) -> Str {
+        Str out;
+        vfs.read_async(path, [&](AsyncVfs::ReadResult res) {
+            if (res) {
+                out.assign(reinterpret_cast<const char*>(res->data()), res->size());
+            }
+        });
+        vfs.wait_all();
+        return out;
+    };
+
+    CHECK(read_sync("assets/sprites/a.png") == "MOD_A");
+    CHECK(read_sync("assets/sprites/b.png") == "CANON");
+    CHECK(read_sync("assets/sprites/c.png") == "CANON");
+
+    REQUIRE(vfs.remove_mount(loose_id));
+    CHECK(vfs.resolve_provenance("assets/sprites/a.png") == Opt<Str>{"pack.remaster"});
+    CHECK(read_sync("assets/sprites/a.png") == "CANON");
+}
+
 } // namespace

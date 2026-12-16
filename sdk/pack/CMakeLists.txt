@@ -16,8 +16,12 @@ target_link_libraries(openbof3_sdk_pack
 		engine::core
 	PRIVATE
 		tomlplusplus::tomlplusplus
+		PkgConfig::SIMDJSON
 		openbof3::warnings
 )
+if(UNIX AND NOT APPLE)
+	target_compile_options(openbof3_sdk_pack PRIVATE -fno-gnu-unique)
+endif()
 
 if(BUILD_TESTING)
 	add_executable(sdk_pack_tests tests/pack_test.cpp)

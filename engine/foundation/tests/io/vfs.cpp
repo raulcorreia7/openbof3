@@ -281,3 +281,148 @@ TEST_CASE("foundation_io_vfs: incremental_directory_dedup") {
     REQUIRE(leaf_entries.has_value());
     CHECK(leaf_entries->size() == 100u);
 }
+
+TEST_CASE("foundation_io_vfs: aliases_override_isolation_priorities_leases_and_validation") {
+    // 1. Exact logical override replaces only one asset without affecting siblings sharing canonical bytes.
+    {
+        vfs table;
+        auto pack = memory({{"assets/sprites/bank_a/s0.png", text("CANON_BYTES")}, {"assets/other.txt", text("OTHER")}});
+        auto aliased = make_aliased_mount(pack, {
+                                                    {"Assets\\Sprites\\Bank_B\\S0.PNG;1", "assets/sprites/bank_a/s0.png"},
+                                                    {"assets/sprites/bank_c/s0.png", "assets/sprites/bank_a/s0.png"},
+                                                });
+        REQUIRE(aliased.has_value());
+        const auto pack_id = table.add(std::move(*aliased), 10);
+
+        CHECK(read_all(table, "assets/sprites/bank_a/s0.png") == "CANON_BYTES");
+        CHECK(read_all(table, "assets/sprites/bank_b/s0.png") == "CANON_BYTES");
+        CHECK(read_all(table, "assets/sprites/bank_c/s0.png") == "CANON_BYTES");
+        CHECK(lists(table.list("assets/sprites"), {{"bank_a", true}, {"bank_b", true}, {"bank_c", true}}));
+        CHECK(lists(table.list("assets/sprites/bank_b"), {{"s0.png", false}}));
+
+        // Loose override of one aliased path replaces only that path.
+        const auto loose_b = table.add(memory({{"assets/sprites/bank_b/s0.png", text("LOOSE_B")}}), 50);
+        CHECK(read_all(table, "assets/sprites/bank_b/s0.png") == "LOOSE_B");
+        CHECK(read_all(table, "assets/sprites/bank_a/s0.png") == "CANON_BYTES");
+        CHECK(read_all(table, "assets/sprites/bank_c/s0.png") == "CANON_BYTES");
+        CHECK(table.resolve("assets/sprites/bank_b/s0.png")->mount == loose_b);
+        const auto overlaps = table.overlaps();
+        REQUIRE((overlaps.has_value() && overlaps->size() == 1u));
+        CHECK((*overlaps)[0].path == "assets/sprites/bank_b/s0.png");
+        CHECK((*overlaps)[0].winner == loose_b);
+
+        // Snapshot keeps loose override; removal falls back cleanly to the aliased pack.
+        const vfs snap = table;
+        REQUIRE(table.remove(loose_b));
+        CHECK(read_all(table, "assets/sprites/bank_b/s0.png") == "CANON_BYTES");
+        CHECK(table.resolve("assets/sprites/bank_b/s0.png")->mount == pack_id);
+        CHECK(read_all(snap, "assets/sprites/bank_b/s0.png") == "LOOSE_B");
+
+        // Loose override of the CANONICAL path replaces only the canonical asset; aliased siblings stay untouched.
+        const auto loose_a = table.add(memory({{"assets/sprites/bank_a/s0.png", text("LOOSE_A")}}), 50);
+        CHECK(read_all(table, "assets/sprites/bank_a/s0.png") == "LOOSE_A");
+        CHECK(read_all(table, "assets/sprites/bank_b/s0.png") == "CANON_BYTES");
+        CHECK(read_all(table, "assets/sprites/bank_c/s0.png") == "CANON_BYTES");
+        REQUIRE(table.remove(loose_a));
+        CHECK(read_all(table, "assets/sprites/bank_a/s0.png") == "CANON_BYTES");
+    }
+
+    // 2. Exact path inside the same mount wins before the mount's own alias (e.g. loose mirror edited in place).
+    {
+        vfs table;
+        auto mirror = memory({{"a.png", text("CANON")}, {"b.png", text("EDITED_B")}});
+        auto aliased = make_aliased_mount(std::move(mirror), {{"b.png", "a.png"}, {"c.png", "a.png"}});
+        REQUIRE(aliased.has_value());
+        table.add(std::move(*aliased), 10);
+        CHECK(read_all(table, "a.png") == "CANON");
+        CHECK(read_all(table, "b.png") == "EDITED_B");
+        CHECK(read_all(table, "c.png") == "CANON");
+        CHECK(lists(table.list(""), {{"a.png", false}, {"b.png", false}, {"c.png", false}}));
+    }
+
+    // 3. Priorities preserved: higher-priority aliased pack beats lower-priority base, and same-priority conflicts are
+    // ambiguous; removing the higher aliased pack restores the base cleanly.
+    {
+        vfs table;
+        const auto base = table.add(memory({{"a.png", text("BASE_A")}, {"b.png", text("BASE_B")}}), 10);
+        auto remaster_mount = make_aliased_mount(memory({{"a.png", text("REM_AB")}}), {{"b.png", "a.png"}});
+        REQUIRE(remaster_mount.has_value());
+        const auto remaster = table.add(std::move(*remaster_mount), 40);
+        CHECK(read_all(table, "b.png") == "REM_AB");
+        CHECK(table.resolve("b.png")->mount == remaster);
+
+        const auto rival = table.add(memory({{"b.png", text("RIVAL_B")}}), 40);
+        CHECK(table.resolve("b.png") == std::unexpected(vfs_error::ambiguous));
+        CHECK(table.open("b.png") == std::unexpected(vfs_error::ambiguous));
+        REQUIRE(table.remove(rival));
+        CHECK(read_all(table, "b.png") == "REM_AB");
+
+        REQUIRE(table.remove(remaster));
+        CHECK(read_all(table, "b.png") == "BASE_B");
+        CHECK(table.resolve("b.png")->mount == base);
+    }
+
+    // 4. Leases preserved: byte_source opened through an alias keeps backing mount alive after removal and destruction.
+    {
+        std::weak_ptr<const mount> backing_watch;
+        std::unique_ptr<byte_source> source;
+        {
+            vfs table;
+            auto backing = memory({{"canon.bin", text("LEASED_DATA")}});
+            backing_watch = backing;
+            auto aliased = make_aliased_mount(std::move(backing), {{"alias.bin", "canon.bin"}});
+            REQUIRE(aliased.has_value());
+            const auto id = table.add(std::move(*aliased), 10);
+            auto opened = table.open("alias.bin");
+            REQUIRE(opened.has_value());
+            source = std::move(*opened);
+            REQUIRE(table.remove(id));
+        }
+        CHECK(!backing_watch.expired());
+        std::array<std::byte, 6> out{};
+        CHECK((source->read_at(0, out) == 6u && out[0] == std::byte{'L'} && out[5] == std::byte{'D'}));
+        source.reset();
+        CHECK(backing_watch.expired());
+    }
+
+    // 5. Reject invalid paths, ambiguity, cycles, and missing/directory targets before mounting.
+    {
+        vfs table;
+        auto backing = memory({{"a.png", text("A")}, {"dir/sub.png", text("S")}});
+
+        // Invalid paths
+        CHECK(make_aliased_mount(nullptr, {{"b.png", "a.png"}}) == std::unexpected(vfs_error::corrupt));
+        CHECK(make_aliased_mount(backing, {{"../escape.png", "a.png"}}) == std::unexpected(vfs_error::invalid_path));
+        CHECK(make_aliased_mount(backing, {{"/abs.png", "a.png"}}) == std::unexpected(vfs_error::invalid_path));
+        CHECK(make_aliased_mount(backing, {{"", "a.png"}}) == std::unexpected(vfs_error::invalid_path));
+        CHECK(make_aliased_mount(backing, {{"b.png", "../a.png"}}) == std::unexpected(vfs_error::invalid_path));
+        CHECK(make_aliased_mount(backing, {{"b.png/", "a.png"}}) == std::unexpected(vfs_error::invalid_path));
+
+        // Ambiguity (duplicate normalized keys, alias file/dir collisions, backing file/dir collisions)
+        CHECK(make_aliased_mount(backing, {{"B.PNG;1", "a.png"}, {"b.png", "a.png"}}) ==
+              std::unexpected(vfs_error::ambiguous));
+        CHECK(make_aliased_mount(backing, {{"x", "a.png"}, {"x/y", "a.png"}}) == std::unexpected(vfs_error::ambiguous));
+        CHECK(make_aliased_mount(backing, {{"dir", "a.png"}}) == std::unexpected(vfs_error::ambiguous));
+        CHECK(make_aliased_mount(backing, {{"a.png/child.png", "a.png"}}) == std::unexpected(vfs_error::ambiguous));
+
+        // Cycles (self, 2-cycle, 3-cycle) and missing/directory targets
+        CHECK(make_aliased_mount(backing, {{"a.png", "a.png"}}) == std::unexpected(vfs_error::corrupt));
+        CHECK(make_aliased_mount(backing, {{"x.png", "y.png"}, {"y.png", "x.png"}}) ==
+              std::unexpected(vfs_error::corrupt));
+        CHECK(make_aliased_mount(backing, {{"x.png", "y.png"}, {"y.png", "z.png"}, {"z.png", "x.png"}}) ==
+              std::unexpected(vfs_error::corrupt));
+        CHECK(make_aliased_mount(backing, {{"b.png", "missing.png"}}) == std::unexpected(vfs_error::corrupt));
+        CHECK(make_aliased_mount(backing, {{"b.png", "dir"}}) == std::unexpected(vfs_error::corrupt));
+
+        // Empty aliases returns provider unchanged; valid acyclic chain resolves cleanly.
+        const auto passthrough = make_aliased_mount(backing, {});
+        REQUIRE(passthrough.has_value());
+        CHECK(passthrough->get() == backing.get());
+
+        auto chain = make_aliased_mount(backing, {{"c.png", "b.png"}, {"b.png", "a.png"}});
+        REQUIRE(chain.has_value());
+        table.add(std::move(*chain), 20);
+        CHECK(read_all(table, "c.png") == "A");
+        CHECK(read_all(table, "b.png") == "A");
+    }
+}

@@ -40,8 +40,11 @@ enum InputKeyBits : u32 {
     InputKeyReloadGame = 1u << 15u,
     InputKeyShare = 1u << 16u,
     InputKeyEscape = 1u << 7u,
-    InputKeyLeftTrigger = 1u << 20u,
-    InputKeyRightTrigger = 1u << 21u,
+    InputKeyLeftTrigger = sim::HostInputLeftTrigger,
+    InputKeyRightTrigger = sim::HostInputRightTrigger,
+    InputKeySelect = sim::HostInputSelect,
+    InputKeyLeftStick = sim::HostInputLeftStick,
+    InputKeyRightStick = sim::HostInputRightStick,
 };
 
 [[nodiscard]] bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);
@@ -132,6 +135,7 @@ public:
 
     [[nodiscard]] void* native_window() const noexcept { return window_; }
     [[nodiscard]] bool is_key_down(u32 scancode) const noexcept;
+    [[nodiscard]] bool has_focus() const noexcept { return has_focus_; }
     [[nodiscard]] u32 input_mask() const noexcept { return input_mask_; }
     // Includes wheel steps and taps released before the end of the last poll.
     [[nodiscard]] u32 pressed_mask() const noexcept { return pressed_mask_; }
@@ -151,6 +155,7 @@ private:
     void* window_ = nullptr;
     UVec2 size_{1280, 720};
     bool should_close_ = false;
+    bool has_focus_ = true;
     bool video_inited_ = false;
     bool gamepad_inited_ = false;
     std::vector<void*> gamepads_;

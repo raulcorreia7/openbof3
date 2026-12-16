@@ -1,3 +1,6 @@
+option(BOF3_BUILD_CAMPAIGN "Build the private disc runtime from pinned local sources" OFF)
+set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Use a separately built campaign runtime")
+
 add_subdirectory(compat)
 
 add_library(bof3_slice STATIC
@@ -41,23 +44,37 @@ target_link_libraries(bof3_slice
 		openbof3::warnings
 )
 
-# Zero-legacy game module: MUST link ZERO sdk_content_retail and ZERO game_legacy.{dll,so,dylib}!
-add_library(bof3_game SHARED
-	src/game.cpp
-)
-target_compile_features(bof3_game PRIVATE cxx_std_23)
-target_include_directories(bof3_game PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(
-	bof3_game
-	PRIVATE
-		bof3::slice
-		openbof3::sdk_api
-		foundation::host
-		openbof3::warnings
-)
+# The campaign receives a session table through the host. Only its adapter links the machine.
+add_library(bof3_game SHARED)
+set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
+target_include_directories(bof3_game PRIVATE include src)
+target_link_libraries(bof3_game PRIVATE openbof3::sdk_api foundation::host openbof3::warnings)
+if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY)
+	include(campaign.cmake)
+	target_sources(bof3_game PRIVATE src/game.cpp)
+	set(native_module bof3_legacy)
+else()
+	target_sources(bof3_game PRIVATE src/native_game.cpp)
+	target_link_libraries(bof3_game PRIVATE bof3::slice)
+	set(native_module bof3_game)
+endif()
+
+add_subdirectory(legacy)
+if(TARGET bof3_session)
+	# The comparison module supplies both the importer and its native game entry point.
+	target_sources(bof3_legacy PRIVATE src/native_game.cpp)
+	target_include_directories(bof3_legacy PRIVATE src)
+	if(NOT BUILD_TESTING)
+		set_target_properties(bof3_legacy bof3_slice PROPERTIES EXCLUDE_FROM_ALL TRUE)
+	endif()
+endif()
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_slice PRIVATE -fno-gnu-unique)
 	target_compile_options(bof3_game PRIVATE -fno-gnu-unique)
+	# Existing isolation checks and local scripts still use the original module filename.
+	add_custom_command(TARGET bof3_game POST_BUILD
+		COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE_NAME:bof3_game>"
+			"$<TARGET_FILE_DIR:bof3_game>/libbof3_game.so" VERBATIM)
 endif()
 
 if(BUILD_TESTING)
@@ -73,10 +90,10 @@ if(BUILD_TESTING)
 			openbof3::warnings
 	)
 	target_compile_definitions(bof3_runtime_tests PRIVATE
-		GAME_LIB_PATH="$<TARGET_FILE:bof3_game>"
+		GAME_LIB_PATH="$<TARGET_FILE:${native_module}>"
 		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
-	add_dependencies(bof3_runtime_tests bof3_game)
+	add_dependencies(bof3_runtime_tests ${native_module})
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_native_oracle_parity tests/native_oracle_parity_test.cpp)
 endif()

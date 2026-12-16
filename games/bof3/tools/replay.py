@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 import tomllib
+from disc_source import cue_tracks
 
 ROOT = Path(__file__).resolve().parents[3]
 VANILLA = (
@@ -25,7 +26,7 @@ BUTTONS = {
     "left": "left",
     "right": "right",
     "start": "menu",
-    "select": "rewind",
+    "select": "select",
     "cross": "confirm",
     "circle": "cancel",
     "square": "aux_west",
@@ -34,20 +35,14 @@ BUTTONS = {
     "r1": "next",
     "l2": "action",
     "r2": "leader",
+    "l3": "l3",
+    "r3": "r3",
 }
 
 
 def digest(path: Path) -> str:
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
-
-
-def read_disc(cue: Path, expected: list[str]) -> list[str]:
-    tracks = re.findall(r'^FILE "(.+?)" BINARY$', cue.read_text(), re.MULTILINE)
-    actual = [digest(cue.parent / track) for track in tracks]
-    if actual != expected:
-        raise ValueError("USA CUE track hashes differ from the replay")
-    return actual
 
 
 def recording(path: Path) -> tuple[dict, list[str]]:
@@ -207,8 +202,6 @@ def play(
         str(case["ticks"]),
         "--openbof-bin",
         args.build / "bin/openbof",
-        "--openbof-adapter",
-        args.build / "lib/game_session.so",
         "--openbof-script",
         inputs,
         "--checkpoints",
@@ -288,7 +281,7 @@ def main() -> int:
     parser.add_argument("replay", type=Path, help="Enhanced-compatible .replay file")
     parser.add_argument("--disc", type=Path, default=os.getenv("BOF3_DISC"))
     parser.add_argument("--cards", type=Path)
-    parser.add_argument("--build", type=Path, default=ROOT / "build/linux-sdl-gpu")
+    parser.add_argument("--build", type=Path, default=ROOT / "build/linux-game")
     parser.add_argument(
         "--enhanced-bin",
         type=Path,
@@ -311,13 +304,21 @@ def main() -> int:
     args.disc = args.disc.resolve()
     args.enhanced_bin = args.enhanced_bin.resolve()
     args.build = args.build.resolve()
-    tracks = read_disc(args.disc, case["track_sha256"])
+    try:
+        args.disc, bins = cue_tracks(args.disc)
+        tracks = [digest(track) for track in bins]
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    if tracks != case["track_sha256"]:
+        parser.error("USA CUE track hashes differ from the replay")
     lib = args.build / "lib"
     cache = (args.build / "CMakeCache.txt").read_text()
     match = re.search(r"^BOF3_SESSION_LIBRARY:FILEPATH=(.+)$", cache, re.MULTILINE)
-    if not match:
-        parser.error("configure BOF3_SESSION_LIBRARY before replaying")
-    provider = Path(match[1])
+    provider = (
+        Path(match[1]) if match else args.build / "campaign/libbof3_transition.so"
+    )
+    if not provider.is_file():
+        parser.error("run make game before replaying")
     with (provider.parent / "retirement.tsv").open() as manifest:
         pins = next(csv.DictReader(manifest, delimiter="\t"), None)
         if not pins:
@@ -328,7 +329,7 @@ def main() -> int:
     inputs.write_text("\n".join(commands) + "\n")
     files = [
         args.build / "bin/openbof",
-        lib / "libbof3_game.so",
+        lib / "game.so",
         lib / "game_session.so",
         *sorted(lib.glob("libengine*.so")),
         provider,

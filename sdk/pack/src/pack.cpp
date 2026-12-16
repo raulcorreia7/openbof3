@@ -1,11 +1,18 @@
+#include <foundation/io/name_table.hpp>
+#include <foundation/io/path.hpp>
 #include <openbof3/sdk/pack.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <charconv>
+#include <memory>
 #include <set>
+#include <simdjson.h>
+#include <span>
 #include <sstream>
 #include <toml++/toml.hpp>
 #include <unordered_map>
+#include <utility>
 
 namespace openbof3::sdk {
 
@@ -339,6 +346,152 @@ Expected<Str, PackError> deep_merge_toml_layers(Span<const StrView> toml_layers)
     std::ostringstream oss;
     oss << merged;
     return oss.str();
+}
+
+namespace {
+
+constexpr usize kMaxCookManifestBytes = usize{64} * 1024u * 1024u;
+constexpr usize kMaxCookJsonDepth = 64u;
+
+// Metadata can contain nested objects, including fields this reader does not use yet.
+[[nodiscard]] bool valid_metadata(simdjson::dom::element value) {
+    if (value.is_object()) {
+        ankerl::unordered_dense::set<StrView> seen;
+        const auto object = value.get_object().value();
+        seen.reserve(object.size());
+        for (const auto field : object) {
+            if (field.key.contains('\0') || !seen.insert(field.key).second || !valid_metadata(field.value))
+                return false;
+        }
+    } else if (value.is_array()) {
+        for (const auto item : value.get_array().value()) {
+            if (!valid_metadata(item)) return false;
+        }
+    } else if (value.is_string()) {
+        return !value.get_string().value().contains('\0');
+    }
+    return true;
+}
+
+[[nodiscard]] Str describe_alias_vfs_error(foundation::io::vfs_error err) {
+    switch (err) {
+    case foundation::io::vfs_error::invalid_path:
+        return "cook_manifest.json contains an invalid alias path";
+    case foundation::io::vfs_error::ambiguous:
+        return "cook_manifest.json aliases conflict with existing mount paths";
+    case foundation::io::vfs_error::corrupt:
+        return "cook_manifest.json aliases contain a cycle or invalid canonical target";
+    case foundation::io::vfs_error::not_found:
+        return "cook_manifest.json alias target was not found";
+    case foundation::io::vfs_error::too_large:
+        return "cook_manifest.json exceeds mount size limits";
+    case foundation::io::vfs_error::denied:
+        return "access denied while reading cook_manifest.json";
+    case foundation::io::vfs_error::out_of_range:
+    case foundation::io::vfs_error::io:
+    case foundation::io::vfs_error::unsynced:
+        return "I/O error while applying cook_manifest.json aliases";
+    }
+    return "failed to apply cook_manifest.json aliases";
+}
+
+Expected<CookManifest, PackError> read_manifest(StrView json_text) {
+    if (json_text.empty()) {
+        return std::unexpected(PackError{"cook_manifest.json is empty"});
+    }
+    if (json_text.size() > kMaxCookManifestBytes) {
+        return std::unexpected(PackError{"cook_manifest.json exceeds maximum supported size"});
+    }
+    if (json_text.find('\0') != StrView::npos) {
+        return std::unexpected(PackError{"cook_manifest.json contains embedded NUL byte"});
+    }
+
+    simdjson::dom::parser parser(kMaxCookManifestBytes);
+    if (const auto alloc_err = parser.allocate(json_text.size(), kMaxCookJsonDepth); alloc_err != simdjson::SUCCESS) {
+        return std::unexpected(PackError{Str("failed to allocate JSON parser for cook_manifest.json: ") +
+                                         simdjson::error_message(alloc_err)});
+    }
+
+    simdjson::dom::element root;
+    if (const auto parse_err = parser.parse(json_text.data(), json_text.size()).get(root);
+        parse_err != simdjson::SUCCESS) {
+        return std::unexpected(PackError{Str("invalid cook_manifest.json: ") + simdjson::error_message(parse_err)});
+    }
+    if (!valid_metadata(root)) {
+        return std::unexpected(PackError{"cook_manifest.json contains a duplicate key or embedded NUL"});
+    }
+    i64 version{};
+    if (root["format_version"].get_int64().get(version) || std::cmp_not_equal(version, kCookManifestFormatVersion)) {
+        return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1"});
+    }
+    CookManifest out{.format_version = kCookManifestFormatVersion, .aliases = {}};
+    simdjson::dom::object aliases;
+    const auto error = root["aliases"].get_object().get(aliases);
+    if (error == simdjson::NO_SUCH_FIELD) return out;
+    if (error) return std::unexpected(PackError{"cook_manifest.json aliases must be an object"});
+    out.aliases.reserve(aliases.size());
+    for (const auto field : aliases) {
+        StrView target;
+        if (field.value.get_string().get(target)) {
+            return std::unexpected(PackError{"cook_manifest.json alias target must be a string"});
+        }
+        out.aliases.push_back({Str(field.key), Str(target)});
+    }
+    return out;
+}
+} // namespace
+
+Expected<CookManifest, PackError> parse_cook_manifest(StrView json_text) {
+    auto parsed = read_manifest(json_text);
+    if (!parsed) return parsed;
+    if (auto table = foundation::io::name_table::build_aliases(parsed->aliases); !table) {
+        return std::unexpected(PackError{describe_alias_vfs_error(table.error())});
+    }
+    std::ranges::sort(parsed->aliases, {}, &foundation::io::path_alias::logical);
+    return parsed;
+}
+
+Expected<std::shared_ptr<const foundation::io::mount>, PackError>
+wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text) {
+    if (manifest_text) manifest_text->reset();
+    if (!provider) {
+        return std::unexpected(PackError{"pack mount provider is null"});
+    }
+
+    const auto st = provider->stat("cook_manifest.json");
+    if (!st) {
+        if (st.error() == foundation::io::vfs_error::not_found) {
+            return provider;
+        }
+        return std::unexpected(PackError{describe_alias_vfs_error(st.error())});
+    }
+    if (st->directory) {
+        return std::unexpected(PackError{"cook_manifest.json must be a regular file"});
+    }
+    if (st->size > kMaxCookManifestBytes) {
+        return std::unexpected(PackError{"cook_manifest.json exceeds maximum supported size"});
+    }
+
+    auto opened = provider->open("cook_manifest.json");
+    if (!opened) {
+        return std::unexpected(PackError{"failed to open cook_manifest.json"});
+    }
+
+    const auto byte_count = static_cast<usize>(st->size);
+    Str raw(byte_count, '\0');
+    if (!foundation::io::read_exact(**opened, 0u, std::as_writable_bytes(std::span(raw)))) {
+        return std::unexpected(PackError{"failed to read cook_manifest.json"});
+    }
+    auto manifest = read_manifest(raw);
+    if (!manifest) {
+        return std::unexpected(std::move(manifest.error()));
+    }
+    auto aliased = foundation::io::make_aliased_mount(std::move(provider), std::move(manifest->aliases));
+    if (!aliased) {
+        return std::unexpected(PackError{describe_alias_vfs_error(aliased.error())});
+    }
+    if (manifest_text) *manifest_text = std::move(raw);
+    return std::move(*aliased);
 }
 
 } // namespace openbof3::sdk

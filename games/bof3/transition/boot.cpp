@@ -80,14 +80,14 @@ bool verify_mine(machine::Machine& session) {
 int main(int argc, char** argv) {
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path || argc != 2) {
-        std::cerr << "Set BOF3_DISC to the USA CUE and pass idle, start or mine\n";
+        std::cerr << "Set BOF3_DISC to the USA disc image or directory and pass idle, start or mine\n";
         return 2;
     }
     const std::string_view input = argv[1];
     if (input != "idle" && input != "start" && input != "mine") return 2;
     const auto& game = game::GameDescriptor();
     game.set_vanilla_mode(true);
-    auto disc = psx::OpenCueImage(path);
+    auto disc = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok) {
         std::cerr << "Expected the USA disc\n";
         return 1;

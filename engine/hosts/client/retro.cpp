@@ -50,12 +50,25 @@ struct Variable {
 constexpr usize max_state = 256u << 20u;
 constexpr u32 joypad = 1;
 constexpr u32 save_ram = 0;
-// Libretro joypad order. Keep the four face buttons in their physical positions.
-// Keyboard actions and stick clicks also operate the two analog triggers.
-constexpr auto buttons =
-    std::to_array<u32>({HostInputConfirm, HostInputAuxWest, HostInputRewind, HostInputMenu, HostInputUp, HostInputDown,
-                        HostInputLeft, HostInputRight, HostInputCancel, HostInputAuxNorth, HostInputPrevious,
-                        HostInputNext, InputKeyLeftTrigger | InputKeyAction, InputKeyRightTrigger | InputKeyLeader});
+// Libretro joypad order: B, Y, SELECT, START, UP, DOWN, LEFT, RIGHT, A, X, L, R, L2, R2, L3, R3.
+constexpr auto buttons = std::to_array<u32>({
+    HostInputConfirm,
+    HostInputAuxWest,
+    HostInputSelect | HostInputRewind,
+    HostInputMenu,
+    HostInputUp,
+    HostInputDown,
+    HostInputLeft,
+    HostInputRight,
+    HostInputCancel,
+    HostInputAuxNorth,
+    HostInputPrevious,
+    HostInputNext,
+    HostInputLeftTrigger | HostInputAction,
+    HostInputRightTrigger | HostInputLeader,
+    HostInputLeftStick,
+    HostInputRightStick,
+});
 
 template <typename T> T pixel(const byte* ptr) {
     T value;

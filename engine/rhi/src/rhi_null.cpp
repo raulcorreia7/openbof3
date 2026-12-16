@@ -5,6 +5,7 @@
 #include <foundation/base/hash.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <bit>
 
 namespace engine::rhi {
 
@@ -314,6 +315,17 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
     cl->in_pass = true;
     ++cl->stats.pass_count;
     fnv_mix_u64(cl->stats.frame_hash, core::hash_str64(desc.debug_name));
+}
+
+void Device::cmd_set_viewport(CommandListHandle cmd, const Viewport& viewport) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass) return;
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.x));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.y));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.width));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.height));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.min_depth));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.max_depth));
 }
 
 void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {

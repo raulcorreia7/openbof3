@@ -74,6 +74,25 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "ENGINE_RHI_BACKEND": "sdl_gpu"
       }
+    },
+    {
+      "name": "linux-game",
+      "displayName": "Linux campaign client",
+      "inherits": "linux-sdl-gpu",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "BOF3_BUILD_CAMPAIGN": "ON"
+      }
+    },
+    {
+      "name": "linux-bgfx",
+      "displayName": "Linux Debug bgfx Vulkan Backend (Ninja)",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ENGINE_RHI_BACKEND": "bgfx"
+      }
     }
   ],
   "buildPresets": [
@@ -100,6 +119,15 @@
     {
       "name": "linux-sdl-gpu",
       "configurePreset": "linux-sdl-gpu"
+    },
+    {
+      "name": "linux-game",
+      "configurePreset": "linux-game",
+      "targets": ["openbof3_client"]
+    },
+    {
+      "name": "linux-bgfx",
+      "configurePreset": "linux-bgfx"
     }
   ],
   "testPresets": [
@@ -157,6 +185,14 @@
       "environment": {
         "SDL_VIDEODRIVER": "offscreen"
       }
+    },
+    {
+      "name": "linux-bgfx",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-bgfx",
+      "environment": {
+        "SDL_VIDEODRIVER": "offscreen"
+      }
     }
   ],
   "workflowPresets": [
@@ -206,6 +242,14 @@
         { "type": "configure", "name": "linux-sdl-gpu" },
         { "type": "build", "name": "linux-sdl-gpu" },
         { "type": "test", "name": "linux-sdl-gpu" }
+      ]
+    },
+    {
+      "name": "linux-bgfx",
+      "steps": [
+        { "type": "configure", "name": "linux-bgfx" },
+        { "type": "build", "name": "linux-bgfx" },
+        { "type": "test", "name": "linux-bgfx" }
       ]
     }
   ]

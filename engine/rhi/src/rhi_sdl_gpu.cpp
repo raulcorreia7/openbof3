@@ -20,6 +20,10 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     h = foundation::base::fnv1a64_mix_u64(h, v);
 }
 
+[[nodiscard]] constexpr bool is_rgba8_transfer_format(TextureFormat fmt) noexcept {
+    return fmt == TextureFormat::RGBA8Unorm;
+}
+
 [[nodiscard]] SDL_GPUTextureFormat to_sdl_texture_format(TextureFormat fmt) noexcept {
     switch (fmt) {
     case TextureFormat::RGBA8Unorm:
@@ -130,6 +134,18 @@ struct CommandListRecord {
     SDL_GPURenderPass* render_pass = nullptr;
     std::vector<TextureHandle> transient_swapchain_handles;
 };
+
+void invalidate_buffer_content(BufferRecord& rec) noexcept {
+    rec.has_content = false;
+    rec.content_hash = 0u;
+    rec.content_size = 0u;
+}
+
+void invalidate_texture_content(TextureRecord& rec) noexcept {
+    rec.has_content = false;
+    rec.content_hash = 0u;
+    rec.content_size = 0u;
+}
 
 } // namespace
 
@@ -242,6 +258,22 @@ struct Device::Impl {
         return true;
     }
 
+    void invalidate_pending_upload_content() noexcept {
+        for (const PendingUpload& op : pending_uploads) {
+            if (!op.is_texture) {
+                if (auto* rec =
+                        buffers.get(core::PoolArena<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation})) {
+                    invalidate_buffer_content(*rec);
+                }
+            } else {
+                if (auto* rec = textures.get(
+                        core::PoolArena<TextureRecord>::HandleType{op.texture.index, op.texture.generation})) {
+                    invalidate_texture_content(*rec);
+                }
+            }
+        }
+    }
+
     bool flush_uploads() {
         if (staging_mapped != nullptr && gpu != nullptr && staging_buf != nullptr) {
             SDL_UnmapGPUTransferBuffer(gpu, staging_buf);
@@ -252,6 +284,7 @@ struct Device::Impl {
             return true;
         }
         if (gpu == nullptr || staging_buf == nullptr) {
+            invalidate_pending_upload_content();
             pending_uploads.clear();
             staging_cursor = 0;
             return false;
@@ -259,11 +292,19 @@ struct Device::Impl {
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(gpu);
         if (cmd == nullptr) {
+            invalidate_pending_upload_content();
             pending_uploads.clear();
             staging_cursor = 0;
             return false;
         }
         SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
+        if (copy_pass == nullptr) {
+            (void)SDL_CancelGPUCommandBuffer(cmd);
+            invalidate_pending_upload_content();
+            pending_uploads.clear();
+            staging_cursor = 0;
+            return false;
+        }
         for (const PendingUpload& op : pending_uploads) {
             if (!op.is_texture) {
                 auto* rec =
@@ -295,7 +336,11 @@ struct Device::Impl {
         }
         SDL_EndGPUCopyPass(copy_pass);
         const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
-        if (submitted) ++upload_stats.staging_submits;
+        if (submitted) {
+            ++upload_stats.staging_submits;
+        } else {
+            invalidate_pending_upload_content();
+        }
         pending_uploads.clear();
         staging_cursor = 0;
 
@@ -518,9 +563,11 @@ ResourceState Device::texture_state(TextureHandle h) const noexcept {
 bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
     if (impl_->gpu == nullptr) return false;
     auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
-    if (rec == nullptr || rec->gpu_tex == nullptr) return false;
-    const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
-    if (rgba_bytes.size() != expected || expected == 0u || expected > std::numeric_limits<Uint32>::max()) return false;
+    if (rec == nullptr || rec->gpu_tex == nullptr || !is_rgba8_transfer_format(rec->desc.format)) return false;
+    const u64 pixel_count = static_cast<u64>(rec->desc.width) * static_cast<u64>(rec->desc.height);
+    if (pixel_count == 0u || pixel_count > std::numeric_limits<Uint32>::max() / 4u) return false;
+    const auto expected = static_cast<usize>(pixel_count * 4u);
+    if (rgba_bytes.size() != expected) return false;
 
     const u64 hash = foundation::base::fnv1a64(rgba_bytes);
     if (rec->has_content && rec->content_size == expected && rec->content_hash == hash) {
@@ -543,9 +590,10 @@ bool Device::upload_texture_rgba8(TextureHandle h, ByteSpan rgba_bytes) {
 bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba) {
     if (impl_->gpu == nullptr) return false;
     auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
-    if (rec == nullptr || rec->gpu_tex == nullptr) return false;
-    const usize byte_size = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
-    if (byte_size == 0u || byte_size > std::numeric_limits<Uint32>::max()) return false;
+    if (rec == nullptr || rec->gpu_tex == nullptr || !is_rgba8_transfer_format(rec->desc.format)) return false;
+    const u64 pixel_count = static_cast<u64>(rec->desc.width) * static_cast<u64>(rec->desc.height);
+    if (pixel_count == 0u || pixel_count > std::numeric_limits<Uint32>::max() / 4u) return false;
+    const auto byte_size = static_cast<usize>(pixel_count * 4u);
 
     if (!impl_->ensure_readback_capacity(static_cast<u32>(byte_size))) return false;
     SDL_GPUTransferBuffer* transfer = impl_->readback_buf;
@@ -553,6 +601,10 @@ bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(impl_->gpu);
     if (cmd == nullptr) return false;
     SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
+    if (copy_pass == nullptr) {
+        (void)SDL_CancelGPUCommandBuffer(cmd);
+        return false;
+    }
     SDL_GPUTextureRegion src{};
     src.texture = rec->gpu_tex;
     src.w = rec->desc.width;
@@ -917,6 +969,7 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
         if (color_count >= color_infos.size()) break;
         auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation});
         if (rec == nullptr || rec->gpu_tex == nullptr) continue;
+        invalidate_texture_content(*rec);
         SDL_GPUColorTargetInfo ci{};
         ci.texture = rec->gpu_tex;
         ci.clear_color = SDL_FColor{desc.clear_value.x, desc.clear_value.y, desc.clear_value.z, desc.clear_value.w};
@@ -935,6 +988,7 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
                 auto* drec = impl_->textures.get(
                     core::PoolArena<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
                 if (drec != nullptr && drec->gpu_tex != nullptr) {
+                    invalidate_texture_content(*drec);
                     depth_info.texture = drec->gpu_tex;
                     depth_info.clear_depth = desc.clear_depth_value;
                     depth_info.load_op = desc.clear_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
@@ -946,6 +1000,22 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
             }
             cl->render_pass = SDL_BeginGPURenderPass(cl->cmd_buf, color_infos.data(), color_count, depth_ptr);
         }
+    }
+}
+
+void Device::cmd_set_viewport(CommandListHandle cmd, const Viewport& viewport) {
+    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass) return;
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.x));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.y));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.width));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.height));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.min_depth));
+    fnv_mix_u64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.max_depth));
+    if (cl->render_pass != nullptr) {
+        const SDL_GPUViewport vp{viewport.x,      viewport.y,         viewport.width,
+                                 viewport.height, viewport.min_depth, viewport.max_depth};
+        SDL_SetGPUViewport(cl->render_pass, &vp);
     }
 }
 
