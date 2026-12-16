@@ -4,9 +4,11 @@
 #include "../legacy/src/world_map_layout.hpp"
 #include "session_actor.h"
 #include "session_arrival.h"
+#include "session_cell_walk.h"
 #include "session_contact.h"
 #include "session_field.h"
 #include "session_jump.h"
+#include "session_ladder.h"
 #include "session_party_walk.h"
 #include "session_script_walk.h"
 #include "session_world.h"
@@ -370,4 +372,71 @@ unsigned script_walk_motion(unsigned ticks, unsigned repeats) {
         return ROUTE_REPEAT;
     }
     return ROUTE_READ;
+}
+
+WalkEntrance session_walk_entrance(int large, int dx, int dy) {
+    const auto& arrival = session_field_controls().arrival;
+    const auto strides = large ? arrival.large_entry : arrival.entry;
+    return {project_coordinate(dx / scale * strides * 16, 0), project_coordinate(dy / scale * strides * 16, 0),
+            strides + 1};
+}
+
+WalkBoundary session_walk_boundary(int leaving, unsigned counter) {
+    const auto& arrival = session_field_controls().arrival;
+    const auto next = arrival.boundary(leaving != 0, counter, arrival.exit);
+    return {next.counter, next.change, next.arrived};
+}
+
+namespace {
+using CellWalk = bof3::CellWalk;
+constexpr CellWalk::Terrain cell_terrain{
+    [](CellWalk::Facing facing) { return cell_open(static_cast<unsigned>(facing)) != 0; },
+    [](CellWalk::Facing facing) {
+        const auto point = cell_neighbor(static_cast<unsigned>(facing));
+        return CellWalk::Point{point.x / scale, point.y / scale};
+    },
+    [](CellWalk::Point p, CellWalk::Facing facing) {
+        const auto sample =
+            cell_height(project_coordinate(p.x, 0), project_coordinate(p.y, 0), static_cast<unsigned>(facing));
+        return CellWalk::Step{sample.rise, sample.active != 0};
+    },
+    [](CellWalk::Point p) { return cell_floor(project_coordinate(p.x, 0), project_coordinate(p.y, 0)); }};
+} // namespace
+
+unsigned session_cell_facing(unsigned facing, int height) {
+    const auto& field = session_field_controls();
+    return static_cast<unsigned>(
+        field.cell_walk.choose(static_cast<CellWalk::Facing>(facing), height, field.walk.rules.max_step, cell_terrain));
+}
+
+int session_cell_ledge(unsigned facing, int x, int y, int wide) {
+    const auto& field = session_field_controls();
+    return field.cell_walk.ledge(static_cast<CellWalk::Facing>(facing), {x / scale, y / scale}, wide != 0,
+                                 field.walk.rules.max_step, cell_terrain);
+}
+
+CellFall session_cell_spin(unsigned facing, int height, int speed) {
+    const auto& cell = session_field_controls().cell_walk;
+    const auto fall = cell.spin(static_cast<CellWalk::Facing>(facing), height, speed, cell.gravity);
+    return {static_cast<unsigned>(fall.facing), static_cast<short>(fall.height), static_cast<int>(fall.speed)};
+}
+
+int session_cell_exit(int floor, int height) {
+    return session_field_controls().cell_walk.below_exit(floor, height);
+}
+
+void session_ladder(int down, unsigned phase) {
+    using Ladder = bof3::PartyLadder;
+    static constexpr Ladder::Effects effects{
+        ladder_advance,     ladder_select, ladder_animate,    ladder_change_area, ladder_shift,     ladder_floor,
+        ladder_target,      ladder_grip,   ladder_fade,       ladder_place,       ladder_grab,      ladder_rise_begin,
+        ladder_clear_entry, ladder_rise,   ladder_exit_begin, ladder_exit,        ladder_begin,     ladder_approach,
+        ladder_turn,        ladder_wait,   ladder_lower,      ladder_touch,       ladder_frame_due, ladder_pose,
+        ladder_delay,       ladder_release};
+    const auto ladder = session_field_controls().ladder;
+    if (down) {
+        if (phase <= static_cast<unsigned>(Ladder::Down::Dismount))
+            ladder.descend(ladder.rules, static_cast<Ladder::Down>(phase), effects);
+    } else if (phase <= static_cast<unsigned>(Ladder::Up::Exit))
+        ladder.ascend(ladder.rules, static_cast<Ladder::Up>(phase), effects);
 }

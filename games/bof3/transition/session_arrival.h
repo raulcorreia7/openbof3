@@ -4,6 +4,17 @@
 extern "C" {
 #endif
 
+struct WalkEntrance {
+    int dx, dy;
+    unsigned delay;
+};
+struct WalkBoundary {
+    unsigned counter;
+    int change, arrived;
+};
+struct WalkEntrance session_walk_entrance(int large, int dx, int dy);
+struct WalkBoundary session_walk_boundary(int leaving, unsigned counter);
+
 struct ArrivalLanding {
     unsigned streak;
     int regenerate, poison;

@@ -1,0 +1,64 @@
+"""Private source projections used while compiling the campaign adapter."""
+
+import re
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+PARTY = "src/engine/party/party"
+MODE = "src/engine/state/mode"
+MOTION = "src/engine/actor/motion"
+MENU = "src/overlays/menu/start/08"
+DATA = "src/engine/game/00/data.c"
+
+
+def bridge(*names: str) -> str:
+    root = Path(__file__).parent.parent
+    return "\n".join((root / name).read_text() for name in names)
+
+
+@dataclass
+class Projection:
+    """Always read the pin. Compose changes only in this run's output files."""
+
+    repo: str
+    revision: str
+    files: dict[str, str] = field(default_factory=dict)
+
+    def git(self, *args: str) -> str:
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", "-C", self.repo, *args], text=True
+        )
+
+    def source(self, path: str) -> str:
+        return self.git("show", f"{self.revision}:{path}")
+
+    def headers(self, folder: str, *names: str) -> None:
+        for name in names:
+            self.files[f"{folder}/{name}"] = bridge(name)
+
+    def take_table(self, pattern: str, name: str) -> str:
+        """Remove one table from GAME data and return its initializer or declaration."""
+        matches = re.findall(pattern, self.files[DATA])
+        if len(matches) != 1:
+            raise ValueError(f"unexpected {name}")
+        self.files[DATA] = re.sub(pattern, "", self.files[DATA])
+        return matches[0]
+
+
+def replace_handler(text: str, signature: str, body: str = "") -> str:
+    """Replace one pinned MATCH definition. Top-level braces start in column one."""
+    anchor = f"MATCH {signature}("
+    if text.count(anchor) != 1:
+        raise ValueError(f"expected a single definition of {signature}")
+    start = text.index(anchor)
+    end = text.index("\n}", start) + 2
+    if text[start:end].count("MATCH ") != 1:
+        raise ValueError(f"unexpected boundary for {signature}")
+    return text[:start] + body.rstrip() + text[end:]
+
+
+def remove_handlers(text: str, *signatures: str) -> str:
+    for signature in signatures:
+        text = replace_handler(text, signature)
+    return text

@@ -39,7 +39,9 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/walk_steering.hpp
 		include/bof3/walk_dispatch.hpp
 		include/bof3/walk_arrival.hpp
+		include/bof3/cell_walk.hpp
 		include/bof3/party_jump.hpp
+		include/bof3/party_ladder.hpp
 		include/bof3/party_walk.hpp
 		include/bof3/script_walk.hpp
 		include/bof3/walk_cells.hpp

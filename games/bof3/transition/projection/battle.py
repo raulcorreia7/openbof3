@@ -1,0 +1,185 @@
+"""Battle rewards, combat, encounter selection, scripted opponents and camera entry."""
+
+import re
+from pathlib import Path
+
+from . import (
+    MODE,
+    PARTY,
+    Projection,
+    bridge,
+    remove_handlers,
+    replace_handler,
+)
+
+
+def victory(out: Projection) -> None:
+    """The two reward counters share timing. Retain the original effect and draw order."""
+    folder = "src/overlays/battle/batl_end/00"
+    path = f"{folder}/battle_victory.c"
+    header = f"{folder}/batl_end_00.h"
+    text = out.source(path)
+    declarations = out.source(header)
+    table = r"Callback( +g_BattleVictory\w+Handlers\[)"
+    for target in (text, declarations):
+        if len(re.findall(table, target)) != 4:
+            raise ValueError("unexpected victory dispatch tables")
+    text = re.sub(table, r"const Callback\1", text)
+    declarations = re.sub(table, r"const Callback\1", declarations)
+    text = replace_handler(text, "static void Battle_PayRewardZenny")
+    text = replace_handler(
+        text, "static void Battle_VictoryExpGive", bridge("rewards.inc")
+    )
+    for reward in ("exp", "zenny"):
+        prefix = "(u32)" if reward == "zenny" else ""
+        amount = f"{prefix}g_Battle.outcome.reward_{reward}"
+        counter = f"""if ({amount} < 30) {{
+        g_Battle.step_counter = 1;
+    }} else {{
+        g_Battle.step_counter = {amount} / 30;
+    }}"""
+        if text.count(counter) != 1:
+            raise ValueError(f"unexpected {reward} reward counter")
+        text = text.replace(
+            counter, f"g_Battle.step_counter = (u16)session_reward_step({amount});"
+        )
+    out.files[path] = '#include "session_inventory.h"\n' + text
+    out.files[header] = declarations
+    out.headers(folder, "session_inventory.h")
+
+
+def combat(out: Projection) -> None:
+    """Leave hooks and RNG in the original callers on both battle overlays."""
+    character = "src/engine/party/character"
+    stats = f"{character}/char_stats_add.c"
+    out.files[stats] = out.source(stats) + "\n" + bridge("vitals.inc")
+    out.headers(character, "vitals.h")
+    walk = f"{PARTY}/party_walk_start.c"
+    text = out.source(walk)
+    for handler in (
+        "FloorDamageUpdate",
+        "FloorDamageApply",
+        "SetFieldFlagsByStatus",
+        "TickPoison",
+        "TickConfusion",
+        "RegenHPByEquipment",
+    ):
+        text = replace_handler(text, f"void Party_{handler}")
+    out.files[walk] = text + "\n" + bridge("field_health.inc")
+    # Immutable input tables. Per-world field rules can change the damage
+    # without editing the shared palette and terrain definitions.
+    for name in ("game_00.h", "s_FairyConstructionThresholds.c"):
+        path = f"src/engine/game/00/{name}"
+        table = out.source(path)
+        table, found = re.subn(
+            r"(FloorDamageColors|FloorDamages|PaletteColors)( +g_Party(?:Floor)?Damage\w*)",
+            r"const \1\2",
+            table,
+        )
+        if found != 3:
+            raise ValueError(f"unexpected floor effect tables in {path}")
+        out.files[path] = table
+    out.files[f"{PARTY}/vitals.h"] = out.files[f"{character}/vitals.h"]
+    for unit, adapter, signatures in (
+        (
+            "03/battle_damage",
+            "party_damage",
+            ("static u32 Battle_CalcPartyDefense", "void Battle_SetPoisonDamage"),
+        ),
+        (
+            "03/battle_turn_order",
+            "ex_turn",
+            (
+                "static u8 Battle_IsPartyAgilityHigh",
+                "static u8 Battle_IsEnemyAgilityHigh",
+            ),
+        ),
+        ("15/battle_escape", "escape", ("static u8 Battle_CalcEscapeChance",)),
+    ):
+        path = f"src/overlays/battle/battle/{unit}.c"
+        text = remove_handlers(out.source(path), *signatures)
+        out.files[path] = text + "\n" + bridge(f"{adapter}.inc")
+        out.headers(Path(path).parent.as_posix(), "session_combat.h")
+
+
+def encounters(out: Projection) -> None:
+    area = "src/engine/area/encounter"
+    check = f"{area}/area_encounter_check.c"
+    zone = f"{area}/area_encounter_zone.c"
+    header = out.source("src/engine/slus/slus.h")
+    bound = re.search(r"#define MAP_ZONE_COUNT\s+([0-9]+)", header)
+    table = out.source("src/engine/slus/actor_owner_run_data_2.c")
+    offsets = re.findall(r"&g_AreaEncounterZones\[(\d+)\]", table)
+    if not bound or not offsets or max(map(int, offsets)) >= int(bound[1]):
+        raise ValueError("invalid encounter zone storage")
+    text = remove_handlers(
+        out.source(check),
+        "static u8* Area_EncounterFindZone",
+        "void Area_EncounterRollThreshold",
+        "s32 Area_EncounterCanStart",
+    )
+    out.files[check] = "\n".join(
+        (text, bound[0], bridge("encounter.inc", "formation.inc"))
+    )
+    out.files[zone] = replace_handler(out.source(zone), "u8* Area_EncounterFindZoneOf")
+    out.headers(area, "session_encounter.h", "session_formation.h")
+
+
+def events(out: Projection) -> None:
+    """Keep the original boss registration, enemy task tables and field return."""
+    entry = "src/engine/state/battle"
+    encounter = f"{entry}/game_battle_start.c"
+    hooks = bridge("whelp_battle.inc")
+    placement = replace_handler(
+        out.source(encounter), "static void Game_BattleSetEncounterSpot"
+    )
+    out.headers(entry, "session_battle.h", "session_formation.h")
+    out.files[encounter] = (
+        replace_handler(
+            placement, "void Game_BattleStartEncounter", bridge("battle_party.inc")
+        )
+        + "\n"
+        + bridge("scripted.inc")
+    )
+    for unit, name, pair in (
+        ("boss001/13/boss001_13.c", "Battle", "WHELP_GARY_MOGU"),
+        ("boss004/13/battle_hooks.c", "MinerEngineer", "WHELP_MINER_ENGINEER"),
+        ("boss004/13/battle_hooks2.c", "EngineerForeman", "WHELP_ENGINEER_FOREMAN"),
+        ("boss004/13/battle_hooks3.c", "MinerForeman", "WHELP_MINER_FOREMAN"),
+    ):
+        path = f"src/overlays/boss/{unit}"
+        event = f"static u8 Boss_Run{name}Event"
+        ending = f"static void Boss_Choose{name}Ending"
+        text = replace_handler(
+            out.source(path),
+            event,
+            hooks
+            + f"\nMATCH {event}(u32 mode) {{ return session_whelp_event(mode, {pair}); }}",
+        )
+        out.files[path] = replace_handler(
+            text, ending, f"MATCH {ending}(void) {{ session_whelp_finish({pair}); }}"
+        )
+        out.headers(Path(path).parent.as_posix(), "session_battle.h")
+    # Worker and Operator interrupt Breath with a message and a timed field return.
+    train = "src/overlays/boss/boss007/16"
+    script = f"{train}/boss007_16.c"
+    text = replace_handler(out.source(script), "static void Boss_ChooseBattleEnding")
+    out.files[script] = replace_handler(
+        text,
+        "static u8 Boss_RunBattleEvent",
+        hooks + "\n" + bridge("capture.inc"),
+    )
+    out.headers(train, "session_battle.h")
+
+
+def entry(out: Projection) -> None:
+    """Keep the five entry steps and their camera deltas beside Game_UpdateBattle."""
+    pattern = r"Step2 s_BattleScrollCellSteps\[CAMERA_DIR_COUNT\]\s*=\s*([^;]+);"
+    steps = out.take_table(pattern, "battle camera step table")
+    update = f"{MODE}/game_update.c"
+    out.files[update] = (
+        out.source(update)
+        + f"\nstatic const Step2 entry_steps[CAMERA_DIR_COUNT] = {steps};\n"
+        + bridge("battle_entry.inc")
+    )
+    out.headers(MODE, "session_combat.h")

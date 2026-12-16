@@ -103,6 +103,9 @@ int compat_check_encounters(void);
 int compat_check_lineup(void);
 int compat_check_formation(void);
 int compat_check_walk_arrival(void);
+int compat_check_cell_walk(void);
+int compat_check_ladder(void);
+int compat_check_transit(void);
 int compat_check_jump(void);
 int compat_check_party_walk(void);
 int compat_check_script_walk(void);
@@ -419,8 +422,9 @@ int run_input_tests() {
         std::cerr << "World map requests differ from the original dispatch\n";
         return 1;
     }
-    if (!compat_check_jump() || !compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() ||
-        !compat_check_party_walk() || !compat_check_script_walk() || !check_walk_ownership()) {
+    if (!compat_check_jump() || !compat_check_cell_walk() || !compat_check_transit() || !compat_check_ladder() ||
+        !compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() || !compat_check_party_walk() ||
+        !compat_check_script_walk() || !check_walk_ownership()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;
     }
