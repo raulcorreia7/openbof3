@@ -24,18 +24,24 @@ namespace {
     return Str(reinterpret_cast<const char*>(buf.data()), buf.size());
 }
 
-[[nodiscard]] Opt<Str> try_read_mount_text(const foundation::io::mount& mount, StrView path) {
-    auto st = mount.stat(path);
-    if (!st || st->directory) return std::nullopt;
-    auto res = read_mount_text(mount, path);
-    if (!res) return std::nullopt;
-    return std::move(*res);
+// Only missing entries are optional. Reject unreadable scripts to prevent
+// publishing a pack without its updates.
+[[nodiscard]] Expected<Opt<Str>, ModLoadError> try_read_mount_text(const foundation::io::mount& mount, StrView path) {
+    const auto entry = mount.stat(path);
+    if (!entry && entry.error() == foundation::io::vfs_error::not_found) return std::nullopt;
+    if (!entry || entry->directory)
+        return std::unexpected(
+            ModLoadError{ModLoaderStage::Idle, {}, "expected a readable file at '" + Str(path) + "'", {}});
+    return read_mount_text(mount, path).transform([](Str text) { return Opt<Str>{std::move(text)}; });
 }
 
 void collect_toml_files(const foundation::io::mount& mount, StrView dir, std::vector<std::pair<Str, Str>>& out,
                         Str& err_out) {
     auto listed = mount.list(dir);
-    if (!listed) return;
+    if (!listed) {
+        if (listed.error() != foundation::io::vfs_error::not_found) err_out = "failed to list '" + Str(dir) + "'";
+        return;
+    }
 
     std::vector<foundation::io::dir_entry> entries = std::move(*listed);
     std::ranges::sort(entries);
@@ -79,16 +85,14 @@ Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io:
     if (!wrapped)
         return std::unexpected(ModLoadError{ModLoaderStage::Idle, {}, std::move(wrapped.error().message), {}});
     const auto& mount = **wrapped;
-    Opt<Str> manifest_text = try_read_mount_text(mount, "pack.toml");
-    if (!manifest_text) {
-        manifest_text = try_read_mount_text(mount, "mod.toml");
-    }
-    if (!manifest_text) {
+    auto manifest = try_read_mount_text(mount, "pack.toml");
+    if (manifest && !*manifest) manifest = try_read_mount_text(mount, "mod.toml");
+    if (!manifest) return std::unexpected(std::move(manifest.error()));
+    if (!*manifest)
         return std::unexpected(
             ModLoadError{ModLoaderStage::Idle, {}, "mod archive/folder missing pack.toml (or mod.toml)", {}});
-    }
 
-    auto parsed = parse_pack_manifest(*manifest_text);
+    auto parsed = parse_pack_manifest(**manifest);
     if (!parsed) {
         return std::unexpected(
             ModLoadError{ModLoaderStage::Idle, {}, "invalid pack manifest: " + parsed.error().message, {}});
@@ -111,11 +115,17 @@ Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io:
         pkg.locale_toml_files.emplace_back(locale_key_from_path(path), std::move(text));
     }
 
-    if (auto s = try_read_mount_text(mount, "scripts/data.luau")) pkg.data_luau = std::move(*s);
-    if (auto s = try_read_mount_text(mount, "scripts/data-updates.luau")) pkg.data_updates_luau = std::move(*s);
-    if (auto s = try_read_mount_text(mount, "scripts/data-final-fixes.luau")) pkg.data_final_fixes_luau = std::move(*s);
-    if (auto s = try_read_mount_text(mount, "scripts/control.luau")) pkg.control_luau = std::move(*s);
-
+    for (const auto& [path, destination] : {std::pair{"scripts/data.luau", &pkg.data_luau},
+                                            std::pair{"scripts/data-updates.luau", &pkg.data_updates_luau},
+                                            std::pair{"scripts/data-final-fixes.luau", &pkg.data_final_fixes_luau},
+                                            std::pair{"scripts/control.luau", &pkg.control_luau}}) {
+        auto script = try_read_mount_text(mount, path);
+        if (!script) {
+            script.error().mod_id = pkg.manifest.id;
+            return std::unexpected(std::move(script.error()));
+        }
+        if (*script) *destination = std::move(**script);
+    }
     return pkg;
 }
 
@@ -137,11 +147,20 @@ Expected<ModPackage, ModLoadError> load_package_from_pk4(const std::filesystem::
     return load_package_from_mount(**mounted);
 }
 
+Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem::path& path) {
+    std::error_code error;
+    if (std::filesystem::is_directory(path, error)) return load_package_from_directory(path);
+    return load_package_from_pk4(path);
+}
+
 TwoStageModLoader::TwoStageModLoader(engine::sim::SimWorld& world, engine::sim::LuauQuotas quotas)
-    : luau_(world, quotas) {}
+    : world_(world), quotas_(quotas), luau_(world, quotas) {}
 
 Expected<PackPlan, ModLoadError> TwoStageModLoader::plan_mods(std::vector<ModPackage> packages,
-                                                              foundation::io::version sdk_version) {
+                                                              foundation::io::version sdk_version,
+                                                              foundation::io::package_order order) {
+    if (stage_ == ModLoaderStage::Stage2Active)
+        return std::unexpected(ModLoadError{stage_, {}, "Reset active controls before selecting new packs", {}});
     std::vector<PackManifest> manifests;
     manifests.reserve(packages.size());
     ankerl::unordered_dense::map<Str, usize> by_id;
@@ -151,7 +170,7 @@ Expected<PackPlan, ModLoadError> TwoStageModLoader::plan_mods(std::vector<ModPac
         by_id.insert_or_assign(packages[i].manifest.id, i);
     }
 
-    auto resolved = resolve_pack_load_order(manifests, sdk_version);
+    auto resolved = resolve_pack_load_order(manifests, sdk_version, order);
     if (!resolved) {
         return std::unexpected(
             ModLoadError{ModLoaderStage::Idle, resolved.error().pack_id, resolved.error().detail, {}});
@@ -173,9 +192,13 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
         return std::unexpected(ModLoadError{stage_, {}, "run_stage1_data requires loader to be in Planned stage", {}});
     }
 
-    prototypes_.clear();
-    luau_.prototypes().clear();
-    merged_locales_.clear();
+    // Stage 1 is transactional. Script globals, systems and save writes live only in
+    // this data VM. Stage 2 receives the frozen records after all validation succeeds.
+    auto staged = prototypes_;
+    staged.clear();
+    engine::sim::SimWorld scratch;
+    engine::sim::LuauHost data(scratch, quotas_);
+    decltype(merged_locales_) locales;
 
     Stage1Report report{};
 
@@ -183,7 +206,7 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
     ankerl::unordered_dense::map<Str, std::vector<StrView>> locale_layers;
     for (const ModPackage& pkg : ordered_packages_) {
         for (const auto& [path, toml_src] : pkg.data_toml_files) {
-            auto loaded = prototypes_.load_toml(toml_src, pkg.manifest.id);
+            auto loaded = staged.load_toml(toml_src, pkg.manifest.id);
             if (!loaded) {
                 return std::unexpected(ModLoadError{ModLoaderStage::Planned, pkg.manifest.id,
                                                     "validation failed for '" + path + "'", std::move(loaded.error())});
@@ -206,46 +229,53 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
                              "locale deep-merge failed for '" + lang + "': " + merged.error().message,
                              {}});
         }
-        merged_locales_.insert_or_assign(lang, std::move(*merged));
+        locales.insert_or_assign(lang, std::move(*merged));
         ++report.merged_locale_count;
     }
 
     // 3. Export TOML prototypes into Luau PrototypeDb so Stage 1 scripts can patch/extend them.
-    prototypes_.export_to_luau_db(luau_.prototypes());
+    staged.export_to_luau_db(data.prototypes());
 
-    // 4. Execute Factorio Stage 1 Luau phases: data.luau -> data-updates.luau -> data-final-fixes.luau.
-    std::vector<engine::sim::ModScriptSet> script_sets;
-    script_sets.reserve(ordered_packages_.size());
-    for (const ModPackage& pkg : ordered_packages_) {
-        script_sets.push_back(engine::sim::ModScriptSet{
-            pkg.manifest.id,
-            pkg.data_luau,
-            pkg.data_updates_luau,
-            pkg.data_final_fixes_luau,
-            pkg.control_luau,
-        });
-    }
+    // 4. Each phase sees the preceding phase's mutations across all packs.
+    auto run_phase = [&](const Str ModPackage::* field, StrView phase_name) -> Expected<void, ModLoadError> {
+        for (const ModPackage& pkg : ordered_packages_) {
+            const Str& source = pkg.*field;
+            if (source.empty()) continue;
+            const Str chunk = pkg.manifest.id + "/" + Str(phase_name);
+            if (auto r = data.eval_mod_chunk(pkg.manifest.id, chunk, source); !r) {
+                return std::unexpected(ModLoadError{
+                    ModLoaderStage::Planned, pkg.manifest.id, "Stage 1 Luau error: " + r.error().message, {}});
+            }
+        }
+        return {};
+    };
+    if (auto r = run_phase(&ModPackage::data_luau, "data.luau"); !r) return std::unexpected(std::move(r.error()));
+    if (auto r = run_phase(&ModPackage::data_updates_luau, "data-updates.luau"); !r)
+        return std::unexpected(std::move(r.error()));
+    if (auto r = run_phase(&ModPackage::data_final_fixes_luau, "data-final-fixes.luau"); !r)
+        return std::unexpected(std::move(r.error()));
 
-    if (auto s1 = luau_.run_stage1_data(script_sets); !s1) {
+    auto failure = [&](Str message, std::vector<ValidationIssue> issues) {
+        Str culprit;
+        if (!issues.empty()) {
+            const auto& first = issues.front();
+            if (const auto* record = data.prototypes().find(first.category, first.id))
+                culprit = record->writer(first.field);
+        }
         return std::unexpected(
-            ModLoadError{ModLoaderStage::Planned, {}, "Stage 1 Luau error: " + s1.error().message, {}});
-    }
-
-    // 5. Re-import validated Luau prototypes into PrototypeRegistry.
-    auto imported = prototypes_.import_from_luau_db(luau_.prototypes(), "luau_stage1");
-    if (!imported) {
-        return std::unexpected(ModLoadError{
-            ModLoaderStage::Planned, {}, "Stage 1 Luau prototype validation failed", std::move(imported.error())});
-    }
+            ModLoadError{ModLoaderStage::Planned, std::move(culprit), std::move(message), std::move(issues)});
+    };
+    auto imported = staged.import_from_luau_db(data.prototypes(), "luau_stage1", true);
+    if (!imported) return failure("Stage 1 Luau prototype validation failed", std::move(imported.error()));
     report.luau_prototypes_imported = *imported;
+    if (auto frozen = staged.freeze(); !frozen)
+        return failure("Stage 1 prototype reference validation failed", std::move(frozen.error()));
+    report.total_prototypes = staged.total_count();
 
-    // 6. Validate cross-category references and freeze prototypes for Stage 2 runtime.
-    if (auto frozen = prototypes_.freeze(); !frozen) {
-        return std::unexpected(ModLoadError{
-            ModLoaderStage::Planned, {}, "Stage 1 prototype reference validation failed", std::move(frozen.error())});
-    }
-
-    report.total_prototypes = prototypes_.total_count();
+    prototypes_ = std::move(staged);
+    data.prototypes().freeze();
+    luau_.prototypes() = std::move(data.prototypes());
+    merged_locales_ = std::move(locales);
     stage_ = ModLoaderStage::Stage1Frozen;
     return report;
 }
@@ -271,7 +301,14 @@ Expected<Stage2Report, ModLoadError> TwoStageModLoader::run_stage2_control() {
         });
     }
 
+    auto saves = world_.mod_saves();
     if (auto s2 = luau_.run_stage2_control(script_sets); !s2) {
+        // Undo registrations and save writes from earlier packs in this attempt.
+        // Scripts can still change entities, so this is not a world snapshot.
+        auto frozen = std::move(luau_.prototypes());
+        luau_.reset();
+        luau_.prototypes() = std::move(frozen);
+        world_.mod_saves() = std::move(saves);
         return std::unexpected(
             ModLoadError{ModLoaderStage::Stage1Frozen, {}, "Stage 2 Luau error: " + s2.error().message, {}});
     }
@@ -281,8 +318,9 @@ Expected<Stage2Report, ModLoadError> TwoStageModLoader::run_stage2_control() {
 }
 
 Expected<ModLoadReport, ModLoadError> TwoStageModLoader::load_all(std::vector<ModPackage> packages,
-                                                                  foundation::io::version sdk_version) {
-    auto planned = plan_mods(std::move(packages), sdk_version);
+                                                                  foundation::io::version sdk_version,
+                                                                  foundation::io::package_order order) {
+    auto planned = plan_mods(std::move(packages), sdk_version, order);
     if (!planned) return std::unexpected(std::move(planned.error()));
 
     auto s1 = run_stage1_data();
@@ -304,13 +342,12 @@ Expected<void, ModLoadError> TwoStageModLoader::reload_control(StrView mod_id, S
             ModLoadError{stage_, Str(mod_id), "syntax error in control reload: " + syntax.error().message, {}});
     }
 
-    (void)hooks_.unregister_mod(mod_id);
-    (void)triggers_.unregister_mod(mod_id);
-
     if (auto res = luau_.reload_mod(mod_id, new_control_source); !res) {
         return std::unexpected(
             ModLoadError{stage_, Str(mod_id), "control reload runtime error: " + res.error().message, {}});
     }
+    (void)hooks_.unregister_mod(mod_id);
+    (void)triggers_.unregister_mod(mod_id);
     return {};
 }
 
@@ -318,7 +355,7 @@ void TwoStageModLoader::reset() {
     hooks_.clear();
     triggers_.clear();
     prototypes_.clear();
-    luau_.prototypes().clear();
+    luau_.reset();
     merged_locales_.clear();
     ordered_packages_.clear();
     plan_ = PackPlan{};

@@ -226,7 +226,8 @@ Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text) {
 }
 
 Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest> packs,
-                                                        foundation::io::version current_sdk_version) {
+                                                        foundation::io::version current_sdk_version,
+                                                        foundation::io::package_order order) {
     // 1. Validate SDK API compatibility for all packs before planning.
     for (const PackManifest& pack : packs) {
         const bool major_mismatch = pack.sdk_api_version.major != current_sdk_version.major;
@@ -270,7 +271,7 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
     }
 
     // 3. Delegate topological ordering, missing/old dependencies, conflicts, and cycle detection to foundation::io.
-    auto planned = foundation::io::plan_packages(packages);
+    auto planned = foundation::io::plan_packages(packages, order);
     if (!planned) {
         const auto& prob = planned.error();
         const PackProblemKind kind = map_package_problem_kind(prob.what);

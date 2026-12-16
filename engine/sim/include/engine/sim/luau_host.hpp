@@ -63,21 +63,31 @@ struct PrototypeRecord {
     ankerl::unordered_dense::map<Str, f64> numbers;
     ankerl::unordered_dense::map<Str, Str> strings;
     ankerl::unordered_dense::map<Str, bool> flags;
+
+    // Indices into writers record the last pack that replaced this row or patched a field.
+    std::vector<Str> writers;
+    Opt<usize> replacement;
+    ankerl::unordered_dense::map<Str, usize> edits;
+    [[nodiscard]] StrView writer(StrView field) const;
 };
 
 // Uncapped Stage-1 prototype database populated by data.luau -> data-updates.luau -> data-final-fixes.luau.
 class PrototypeDb {
 public:
-    void upsert(PrototypeRecord record);
-    bool patch(StrView category, StrView id, const PrototypeRecord& delta);
+    void upsert(PrototypeRecord record, StrView writer = {});
+    bool patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer = {});
     bool remove(StrView category, StrView id);
     [[nodiscard]] const PrototypeRecord* find(StrView category, StrView id) const noexcept;
     [[nodiscard]] usize count(StrView category) const noexcept;
+    [[nodiscard]] std::vector<Str> categories() const;
     [[nodiscard]] std::vector<Str> ids(StrView category) const;
     [[nodiscard]] usize total_count() const noexcept;
+    void freeze() noexcept { frozen_ = true; }
+    [[nodiscard]] bool frozen() const noexcept { return frozen_; }
     void clear();
 
 private:
+    bool frozen_{};
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> categories_;
 };
 
@@ -101,6 +111,9 @@ public:
 
     LuauHost(const LuauHost&) = delete;
     LuauHost& operator=(const LuauHost&) = delete;
+
+    // Discard script environments and their registrations, keeping the world and quotas.
+    void reset();
 
     // Evaluates a sandboxed Luau chunk inside a mod's isolated environment.
     [[nodiscard]] Expected<void, LuauError> eval_mod_chunk(StrView mod_id, StrView chunk_name, StrView source);

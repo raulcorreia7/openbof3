@@ -26,11 +26,15 @@ With `BOF3_DISC` set, start the campaign from the repository root.
 make run ARGS="--mod games/bof3/packs/quick_menus"
 ```
 
-Repeat `--mod` to combine packs. Dependencies determine load order. Duplicate pack IDs, missing dependencies and invalid records reject the entire selection. F6 reloads all selected packs together. A failed reload keeps the last working settings. Use `--vanilla` to ignore the selection.
+Repeat `--mod` for each directory or archive. The loader reads the list from left to right, bringing each pack’s dependencies and any selected `load_after` predecessors forward. Within a data phase, the last write wins.
+
+Try the three packs below. [Quick menus plus](../../games/bof3/packs/quick_menus_plus/pack.toml) depends on Quick menus. It shortens the initial repeat delay to four polls and changes the Config button to **Done**. Menu labels loads last and changes the button to **Exit**. Move Menu labels to the front to see **Done**.
 
 ```sh
-make run ARGS="--mod games/bof3/packs/quick_menus --mod games/bof3/packs/menu_labels"
+make run ARGS="--mod games/bof3/packs/quick_menus --mod games/bof3/packs/quick_menus_plus --mod games/bof3/packs/menu_labels"
 ```
+
+Press **F6** to reload the entire selection. If validation fails, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts only menu labels and timing data. It rejects control scripts, locale files and pack replacements. Use `--vanilla` to ignore the selection.
 
 Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. A campaign data mod can supply timing, menu labels or both. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
 

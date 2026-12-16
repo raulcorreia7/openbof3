@@ -15,49 +15,26 @@ flowchart LR
     S1B --> S1C["4c. Stage 1: data-final-fixes.luau"]
     S1C --> Freeze["5. Prototype Freeze (PrototypeDb -> PrototypeRegistry)"]
     Freeze --> S2["6. Stage 2: control.luau (Hooks, Triggers, UI, saves.mods)"]
-    S2 -. "F6 Live Reload (under 5 ms, keeps entities and saves)" .-> S2
+    S2 -. "Reload one control script" .-> S2
 ```
 
-### Priority & Merge Rules
+### Pack order
 
-| Layer Priority (High → Low) | Source                                  | Override Semantics                                                                                                 |
-| --------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 1 (Highest)                 | Loose developer folder (`--mod` / dev)  | Wins all binary/asset lookups; supports F6 script reload and `AssetStore::invalidate()`.                           |
-| 2                           | Enabled mods (topological `load_after`) | Ordered by `dependencies`, `load_after`, and `replaces` in `PackPlan`.                                             |
-| 3                           | DLC packs (`type = "dlc"`)              | Layered above base pack, below user mods.                                                                          |
-| 4 (Lowest)                  | Base / Total Conversion pack            | `type = "base"` or `type = "total_conversion"` (e.g., [`games/sandbox/pack.toml`](../../games/sandbox/pack.toml)). |
+The [planner](../../engine/foundation/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. The [campaign](../../games/bof3/src/sys/campaign_data.cpp) selects `by_request` for [explicit player selections](client.md#change-menu-and-reward-timing). Each request visits its prerequisites in request order before applying the pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
 
-- **Binary assets:** Highest-priority mount wins. [`AsyncVfs::resolve_provenance(path)`](../../engine/core/include/engine/core/vfs.hpp) reports the exact winning `pack_id`.
-- **Structured data (`data/`, `locales/`):** TOML tables merge recursively at key granularity via [`deep_merge_toml_layers()`](../../sdk/include/openbof3/sdk/pack.hpp) so a mod patching one key never clobbers untouched sibling keys.
-- **Stage separation (`LuauHost`, [`engine/sim/include/engine/sim/luau_host.hpp`](../../engine/sim/include/engine/sim/luau_host.hpp)):**
-  - **Stage 1 (`run_stage1_data`):** Runs `data.luau` across all packs, then `data-updates.luau` across all packs, then `data-final-fixes.luau` across all packs. Defines and patches static game prototypes (`data.extend`, `data.patch`, `data.remove`). No live world entities or save mutations exist yet.
-  - **Stage 2 (`run_stage2_control`):** Runs `control.luau` per pack with an isolated save namespace (`saves.mods[mod_id]` persisted via `SimWorld::mod_saves()` in [`snapshot.hpp`](../../engine/sim/include/engine/sim/snapshot.hpp)). Registers runtime hooks, event listeners, system overrides, and declarative `ui.*` options.
-  - **Live reload (`reload_mod`):** Re-validates syntax via Luau's AST parser (`validate_luau_syntax`) before swapping callbacks. A syntax error leaves the previous hooks active; a valid reload finishes in `< 5 ms` without resetting entities or `saves.mods[mod_id]`.
-- **Sandbox quotas ([`engine/sim/src/luau_host.cpp`](../../engine/sim/src/luau_host.cpp)):** Every Luau VM enforces `64 MiB` memory ceiling (`luau_quota_alloc`), `200,000` interrupt ticks (`luau_interrupt_cb`), and safe `require` (rejects `/`, `\`, `..`, and `:`).
-- **Zero hardcoded console caps:** Classic PlayStation limits (3 active party members, 999 stats, level 99, 6 gear slots, 99 item stacks, 9,999,999 Zenny) are forbidden in C++ by [`rules/ast-grep/no-retail-caps-in-game-cpp.yml`](../../rules/ast-grep/no-retail-caps-in-game-cpp.yml) and implemented strictly as an opt-in Stage-2 mod in [`games/bof3/packs/vanilla_caps/scripts/control.luau`](../../games/bof3/packs/vanilla_caps/scripts/control.luau).
+`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVfs](../../engine/core/include/engine/core/vfs.hpp) reports the winning mount through `resolve_provenance`. Campaign data loading does not mount arbitrary assets.
 
-## Unlimited Prototype Pipeline (`PrototypeDb` + `PrototypeRegistry`)
+### Publishing data
 
-Neither the engine nor `game` imposes fixed array sizes on characters, abilities, items, enemies, Masters, Dragon Genes, growth tables, or areas. [`TwoStageModLoader`](../../sdk/modding/include/openbof3/modding/mod_loader.hpp) orchestrates both structures across Stage 1:
+[TwoStageModLoader](../../sdk/modding/src/mod_loader.cpp) builds an isolated world and Luau environment for the data phase. The loader reads prototypes from TOML, merges locale layers by key and runs each of the three data phases across all packs. The VM defaults to 64 MiB and 200,000 interrupt ticks. Scripts that run during this phase cannot publish save writes or systems to the live world.
 
-### Stage-1 Luau Buffer (`PrototypeDb`)
+- [PrototypeDb](../../engine/sim/include/engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
+- [PrototypeRegistry](../../sdk/modding/include/openbof3/modding/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
+- The loader publishes frozen records and merged locales together. A failed data phase leaves previously published records, locales and saves intact. The new plan remains available for correction. The campaign reads only the validated timing and label records and applies them together to one world.
 
-Implemented in [`engine/sim/include/engine/sim/luau_host.hpp`](../../engine/sim/include/engine/sim/luau_host.hpp):
+### Control scripts
 
-- Backed by nested `ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>>` (`category` → `id` → typed `numbers`/`strings`/`flags` maps).
-- Populated from TOML declarations (`PrototypeRegistry::export_to_luau_db`) and mutated through `data.extend()`, `data.patch()`, and `data.remove()` during `data.luau` → `data-updates.luau` → `data-final-fixes.luau` (see [`games/bof3/packs/astral/scripts/data.luau`](../../games/bof3/packs/astral/scripts/data.luau) and [`games/bof3/packs/quick_menus/scripts/data.luau`](../../games/bof3/packs/quick_menus/scripts/data.luau)).
-
-### Validated Frozen Registry (`PrototypeRegistry`)
-
-Implemented in [`sdk/modding/include/openbof3/modding/prototype_registry.hpp`](../../sdk/modding/include/openbof3/modding/prototype_registry.hpp) and already used by campaign data loading ([`games/bof3/src/sys/campaign_data.cpp`](../../games/bof3/src/sys/campaign_data.cpp)):
-
-| Property          | `PrototypeDb` (`engine/sim`)             | `PrototypeRegistry` (`sdk/modding`, implemented)                                                             |
-| ----------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Lookup key        | String category + string ID              | Dense `PrototypeHandle` (`u32` slot index) + `(category, id)` index map                                      |
-| Immutability      | Mutable during Stage 1 Luau phases       | Hard `freeze()` barrier after `import_from_luau_db()` + `validate_references()`; post-freeze writes rejected |
-| Schema validation | Untyped scalar maps (`f64`/`Str`/`bool`) | Per-category `PrototypeSchema` (`FieldRule` type/range/required/ref checks) + custom `ValidatorFn`           |
-| Provenance        | Not tracked per field                    | Records `source_mod`, ordered `override_history`, and `revision` per prototype                               |
-| Serialization     | Re-evaluated from Luau/TOML on boot      | Loads atomic TOML batches (`load_toml`); cooked binary snapshot emitted by cooker remains planned            |
+The SDK runs `control.luau` against frozen records. Reset an active loader before selecting a different set of packs. Failure during control startup detaches the new script registrations and restores mod saves. An individual control reload also retains previous hooks on syntax and runtime errors. Direct mutations to world entities during startup are outside this rollback. The campaign keeps control scripts disabled while it still depends on the temporary adapter. Campaign F6 repeats the data phase only.
 
 ## Typed Hook & Trigger Registries
 

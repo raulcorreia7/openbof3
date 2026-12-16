@@ -82,6 +82,17 @@ base_game = "1.0.0"
                     "dlc_beta must be level 1 second");
     REQUIRE_MESSAGE((plan->order[3].id == "community_mod" && plan->order[3].priority_level == 2u),
                     "community_mod must be level 2");
+
+    // Opt-in by_request preserves caller tie-break order while honoring dependencies and load_after.
+    const std::vector<PackManifest> request_packs{base, dlc_b, dlc_a, mod};
+    auto request_plan = resolve_pack_load_order(request_packs, foundation::io::version{1, 2, 0},
+                                                foundation::io::package_order::by_request);
+    REQUIRE_MESSAGE(request_plan.has_value(), "expected valid by_request PackPlan");
+    REQUIRE(request_plan->order.size() == 4u);
+    CHECK(request_plan->order[0].id == "base_game");
+    CHECK(request_plan->order[1].id == "dlc_beta");
+    CHECK(request_plan->order[2].id == "dlc_alpha");
+    CHECK(request_plan->order[3].id == "community_mod");
 }
 
 TEST_CASE("pack_test: test_total_conversion_replaces_base") {

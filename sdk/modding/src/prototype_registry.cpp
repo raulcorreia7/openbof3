@@ -726,52 +726,40 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::load_toml(StrVi
     return applied;
 }
 
-Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::import_from_luau_db(const engine::sim::PrototypeDb& db,
-                                                                                     StrView default_mod_id) {
+Expected<usize, std::vector<ValidationIssue>>
+PrototypeRegistry::import_from_luau_db(const engine::sim::PrototypeDb& db, StrView default_mod_id, bool synchronize) {
     if (frozen_) {
         return std::unexpected(std::vector<ValidationIssue>{
             ValidationIssue{ValidationSeverity::Error, {}, {}, {}, "cannot import from Luau DB: registry is frozen"}});
     }
 
-    // Collect known built-in and registered schema categories, plus common Luau categories.
-    std::vector<Str> cats;
-    for (const auto& [cat, _] : schemas_) {
-        cats.push_back(cat);
-    }
-    for (const StrView extra :
-         {"character", "master", "dragon_gene", "dragon_form", "dragon_splice", "party_member", "growth", "custom_area",
-          "custom_area_region", "custom_area_entity", "custom_area_trigger"}) {
-        if (!schemas_.contains(Str(extra))) {
-            cats.emplace_back(extra);
-        }
-    }
-    std::ranges::sort(cats);
-    const auto dup = std::ranges::unique(cats);
-    cats.erase(dup.begin(), dup.end());
-
     std::vector<Prototype> pending;
     std::vector<ValidationIssue> issues;
-
-    for (const Str& cat : cats) {
+    for (const Str& cat : db.categories()) {
         const auto schema_it = schemas_.find(cat);
         for (const Str& id : db.ids(cat)) {
-            const engine::sim::PrototypeRecord* rec = db.find(cat, id);
-            if (rec == nullptr) continue;
-
+            const auto* rec = db.find(cat, id);
+            const auto* existing = synchronize ? find(cat, id) : nullptr;
+            if (existing && rec->writers.empty()) continue;
             Prototype proto{};
             proto.category = cat;
             proto.id = id;
-            proto.source_mod = Str(default_mod_id);
+            proto.source_mod = rec->writers.empty() ? Str(default_mod_id) : rec->writers.front();
+            // The Luau view projects integers to double and lists to delimited strings.
+            // A patch to one field must not round or split unrelated TOML values.
+            const bool patched = existing && !rec->replacement;
+            if (patched) proto.fields = existing->fields;
 
-            auto rule_for = [&](StrView key) -> const FieldRule* {
+            auto rule_for = [&](StrView field_key) -> const FieldRule* {
                 if (schema_it == schemas_.end()) return nullptr;
                 for (const FieldRule& r : schema_it->second.fields) {
-                    if (r.name == key) return &r;
+                    if (r.name == field_key) return &r;
                 }
                 return nullptr;
             };
 
             for (const auto& [k, v] : rec->numbers) {
+                if (patched && !rec->edits.contains(k)) continue;
                 const FieldRule* rule = rule_for(k);
                 if (rule != nullptr && rule->type == PrototypeFieldType::Int && std::isfinite(v) &&
                     std::trunc(v) == v && v >= static_cast<f64>(std::numeric_limits<i64>::min()) &&
@@ -783,6 +771,7 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::import_from_lua
                 }
             }
             for (const auto& [k, v] : rec->strings) {
+                if (patched && !rec->edits.contains(k)) continue;
                 const FieldRule* rule = rule_for(k);
                 if (rule != nullptr && rule->type == PrototypeFieldType::StringList) {
                     std::vector<Str> split;
@@ -801,6 +790,7 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::import_from_lua
                 }
             }
             for (const auto& [k, v] : rec->flags) {
+                if (patched && !rec->edits.contains(k)) continue;
                 proto.fields.insert_or_assign(k, PrototypeValue{v});
             }
 
@@ -812,18 +802,31 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::import_from_lua
             }
         }
     }
+    if (!issues.empty()) return std::unexpected(std::move(issues));
 
-    if (!issues.empty()) {
-        return std::unexpected(std::move(issues));
+    if (synchronize) {
+        for (const auto& cat : categories()) {
+            for (const auto& id : ids(cat)) {
+                if (!db.find(cat, id)) {
+                    if (auto removed = remove_prototype(cat, id); !removed)
+                        return std::unexpected(std::vector<ValidationIssue>{std::move(removed.error())});
+                }
+            }
+        }
     }
 
-    usize count_imported = 0;
-    for (Prototype& proto : pending) {
+    for (auto& proto : pending) {
+        const auto& writers = db.find(proto.category, proto.id)->writers;
         auto res = upsert_prototype(std::move(proto));
         if (!res) return std::unexpected(std::move(res.error()));
-        ++count_imported;
+        Prototype& stored = slots_[res->index].proto;
+        // upsert records the first writer, whether this is an extension or a patch.
+        for (usize i = 1; i < writers.size(); ++i) {
+            stored.override_history.push_back(writers[i]);
+            ++stored.revision;
+        }
     }
-    return count_imported;
+    return pending.size();
 }
 
 void PrototypeRegistry::export_to_luau_db(engine::sim::PrototypeDb& db) const {

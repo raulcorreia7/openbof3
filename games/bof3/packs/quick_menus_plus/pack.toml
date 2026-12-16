@@ -1,0 +1,10 @@
+[pack]
+id = "bof3.quick_menus_plus"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+title = "Quick menus plus"
+
+[dependencies]
+"bof3.base" = "0.1.0"
+"bof3.quick_menus" = "1.0.0"
