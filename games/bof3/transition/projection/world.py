@@ -1,7 +1,5 @@
 """Area entry, scene triggers, camera and personal actions."""
 
-import re
-
 from . import (
     DATA,
     MENU,
@@ -11,34 +9,6 @@ from . import (
     remove_handlers,
     replace_handler,
 )
-
-
-def fairy(out: Projection) -> None:
-    """Keep the native interior aliases as fallback values for Fairy Village hooks."""
-    folder = "src/overlays/commu/commu00/00"
-    header = f"{folder}/commu00_00.h"
-    reader = f"{folder}/fairy_village.c"
-    declarations = out.source(header)
-    body = out.source(reader)
-    # The emitter defines these aliases after including the header. Bind each
-    # read at the use site so its default still expands to the original offset.
-    for table in (
-        "g_FairyCultureThresholds",
-        "g_FairyJobProgressCaps",
-        "g_FairyMusicLevelCaps",
-    ):
-        binding = re.compile(
-            rf"^ +#define +{table} +(HOOK_TABLE_PTR\([^()]+, {table}\))\n", re.MULTILINE
-        )
-        hooks = binding.findall(declarations)
-        if len(hooks) != 1 or not re.search(rf"\b{table}\s*\[", body):
-            raise ValueError(f"unexpected Fairy Village binding for {table}")
-        declarations = binding.sub("", declarations)
-        # Also bind reads through pointers. The source declares these symbols
-        # only in the header, so every occurrence here consumes a table.
-        body = re.sub(rf"\b{table}\b", hooks[0], body)
-    out.files[header] = declarations
-    out.files[reader] = body
 
 
 def chapter(out: Projection) -> None:
@@ -215,3 +185,19 @@ def opening(out: Projection) -> None:
     ):
         raise ValueError("unexpected woods cell handlers")
     out.files[tables] = text[:start] + text[end:]
+
+
+def ripple(out: Projection) -> None:
+    """Preserve the last halfword of the original scene's contiguous shift."""
+    folder = "src/overlays/scenario/scena08/00"
+    path = f"{folder}/scene_frame.c"
+    text = out.source(path)
+    owner = out.source(f"{folder}/overlay_data_2.c")
+    if (
+        "scena08_00_data[SCENE_RODATA_FILL_BYTES]" not in owner
+        or "count = 64;\n    do {\n        index = count & BYTE_MASK;" not in text
+    ):
+        raise ValueError("review the pinned ripple buffer and its trailing camera bytes")
+    out.files[path] = replace_handler(
+        text, "static void Scene_PushRippleWave", bridge("ripple.inc")
+    )

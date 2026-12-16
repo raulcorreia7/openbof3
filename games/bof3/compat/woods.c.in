@@ -92,8 +92,10 @@ static s8 scene_bunyan_plate_shim(void) {
 }
 
 #define ALIGNED(n)
+@woods_counts@
 static @woods_doors@
-static s8 (*g_SceneWoodsCellHandlers[2])(void) = {scene_bunyan_plate_shim, scene_bunyan_plate_shim};
+static s8 (*g_SceneWoodsCellHandlers[SCENA01_WOODS_CELL_HANDLERS_COUNT])(void) = {
+    scene_bunyan_plate_shim, scene_bunyan_plate_shim};
 
 @woods_cell@
 
