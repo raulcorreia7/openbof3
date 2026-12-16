@@ -3,19 +3,25 @@
 import argparse
 import csv
 import hashlib
+import itertools
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import wave
+import zlib
 from pathlib import Path
 
 import tomllib
 from disc_source import cue_tracks, resolve_disc
 
 ROOT = Path(__file__).resolve().parents[3]
+REPLAYS = ROOT / "games/bof3/tests/replays"
+ENVIRONMENT = {"video": "offscreen", "audio": "dummy", "gpu": "vulkan", "packs": []}
 VANILLA = (
     "# bof3-replay-v1 vanilla=true fast_cd=false text=1 rollback=false desert=false "
     "no_encounters=false exp=1 zenny=1 drops=1 rng=original skip_logo=false"
@@ -93,7 +99,7 @@ def recording(path: Path) -> tuple[dict, list[str]]:
         "dimensions": [1280, 960],
         "audio_rate": 44100,
     }
-    if any(case.get(k) != v for k, v in policy.items()):
+    if any(type(case.get(k)) is not type(v) or case[k] != v for k, v in policy.items()):
         raise ValueError(
             "unsupported replay version, disc, clock, seed or output format"
         )
@@ -113,6 +119,8 @@ def recording(path: Path) -> tuple[dict, list[str]]:
         case.get("cards", [])
     ) != (0 if case["start"] == "blank" else 2):
         raise ValueError("inconsistent initial card state")
+    if "track_sha256" not in case:
+        raise ValueError("missing track hashes")
     for key in ("track_sha256", "cards", "final_cards"):
         if key in case and (
             len(case[key]) != 2
@@ -127,8 +135,20 @@ def recording(path: Path) -> tuple[dict, list[str]]:
     if not shots or end > ticks or min(shots) <= 0 or max(shots) > ticks:
         raise ValueError("missing observations or events outside recording")
     images = [at for at, _ in case["images"]]
-    if not images or images != sorted(images) or images[0] < 1 or images[-1] > ticks:
+    if (
+        not images
+        or any(a >= b for a, b in itertools.pairwise(images))
+        or images[0] != 1
+        or any(
+            type(t) is not int or not isinstance(area, str) or not area
+            for t, area in case["images"]
+        )
+        or images[-1] > ticks
+    ):
         raise ValueError("invalid image timeline")
+    for label, (tick, area) in markers.items():
+        if not any(t <= tick and image == area for t, image in case["images"]):
+            raise ValueError(f"shot {label} names an image that has not loaded yet")
     previous = 0
     buttons = "none"
     commands = []
@@ -141,6 +161,54 @@ def recording(path: Path) -> tuple[dict, list[str]]:
             marker = " " + shots[previous] if previous in shots else ""
             commands.append(f"{buttons} {length}{marker}")
     return dict(case, markers=markers, rules=header), commands
+
+
+def check_client_timeline(observed: list, case: dict) -> list[dict]:
+    """Validate ordered samples, stub counts and resident images at command boundaries."""
+    failures: list[dict] = []
+    if (
+        not observed
+        or observed[0][0] < 1
+        or observed[-1][0] != case["ticks"]
+        or any(a[0] >= b[0] for a, b in itertools.pairwise(observed))
+        or any(stubs for _, _, stubs in observed)
+    ):
+        failures.append(
+            {"error": "client timeline incomplete, non-increasing, or invoked a stub"}
+        )
+    # Enhanced records activations. OpenBOF reports the last *resident* image.
+    # An unload can expose an earlier image without another activation.
+    transitions = dict(case["images"])
+    resident = []
+    for tick, area, _ in observed:
+        if tick in transitions:
+            image = transitions.pop(tick)
+            if image in resident:
+                resident.remove(image)
+            resident.append(image)
+        elif area in resident:
+            del resident[resident.index(area) + 1 :]
+        if not resident or area != resident[-1]:
+            failures.append(
+                {"error": "unexpected installed image", "tick": tick, "actual": area}
+            )
+            break
+    if transitions:
+        failures.append({"error": "missing image transition", "tick": min(transitions)})
+    return failures
+
+
+def expected_checkpoints(case: dict) -> dict:
+    return {
+        label: {
+            "mode": "Session",
+            "ticks": tick,
+            "area": area,
+            "stubs": 0,
+            "sample_rate": case["audio_rate"],
+        }
+        for label, (tick, area) in case["markers"].items()
+    }
 
 
 def play(
@@ -170,20 +238,7 @@ def play(
     ):
         env[name] = str(out / name)
     checkpoints = out / "expected.json"
-    checkpoints.write_text(
-        json.dumps(
-            {
-                label: {
-                    "mode": "Session",
-                    "ticks": tick,
-                    "area": image,
-                    "stubs": 0,
-                    "sample_rate": case["audio_rate"],
-                }
-                for label, (tick, image) in case["markers"].items()
-            }
-        )
-    )
+    checkpoints.write_text(json.dumps(expected_checkpoints(case)))
     cmd = [
         sys.executable,
         "-B",
@@ -210,10 +265,17 @@ def play(
     if args.capture_only:
         cmd.append("--capture-only")
     result = subprocess.run(cmd, env=env, cwd=ROOT, check=False)
+    return trial_result(out, case, result.returncode)
+
+
+def trial_result(out: Path, case: dict, returncode: int = 0) -> dict:
+    """Check original artifacts both after capture and during offline review."""
+    enhanced = out / "enhanced"
+    profile = out / "openbof/profile"
     report = json.loads((out / "summary.json").read_text())
     reference = json.loads((enhanced / "report.json").read_text())
     failures = report["failures"]
-    if result.returncode and not failures:
+    if returncode and not failures:
         failures.append({"error": "runner failed"})
     if (
         reference["seed"] != case["soak_seed"]
@@ -234,23 +296,7 @@ def play(
     if images != case["images"]:
         failures.append({"error": "reference image timeline differs"})
     observed = report["openbof"]["timeline"]
-    installed = {tick: area for tick, area, _ in observed}
-    for tick, area in dict(case["images"]).items():
-        if installed.get(tick) != area:
-            failures.append(
-                {
-                    "error": "unexpected installed image",
-                    "tick": tick,
-                    "expected": area,
-                    "actual": installed.get(tick),
-                }
-            )
-    if (
-        not observed
-        or observed[-1][0] != case["ticks"]
-        or any(stubs for _, _, stubs in observed)
-    ):
-        failures.append({"error": "client timeline incomplete or invoked a stub"})
+    failures.extend(check_client_timeline(observed, case))
     outputs = {
         str(p.relative_to(out)): digest(p)
         for base in [enhanced, out / "openbof"]
@@ -276,9 +322,188 @@ def play(
     }
 
 
+def preflight(routes: list[Path]) -> int:
+    if not routes:
+        raise ValueError("no recordings found")
+    for route in routes:
+        case, commands = recording(route)
+        print(
+            f"{route.name} {case['ticks']} ticks, {len(commands)} commands, {len(case['markers'])} captures"
+        )
+    return 0
+
+
+def audit_trial(out: Path, case: dict, commands: list[str], trial: dict) -> None:
+    """Rebuild the result from a saved trial. Never follow paths named in its JSON."""
+    from verify_parity import check_checkpoints, compare_audio
+
+    if out.is_symlink() or any(
+        p.is_symlink()
+        for p in (out / "enhanced", out / "openbof", out / "openbof/profile")
+    ):
+        raise ValueError("trial directories must be local")
+    summary = json.loads((out / "summary.json").read_text())
+    reference = json.loads((out / "enhanced/report.json").read_text())
+    client = json.loads((out / "openbof/report.json").read_text())
+    if (
+        summary["ok"] is not True
+        or summary["failures"]
+        or summary["enhanced"]["returncode"]
+        or summary["openbof"] != client
+        or client["returncode"]
+        or client.get("frame_errors")
+        or trial["failures"]
+        or trial_result(out, case) != trial
+    ):
+        raise ValueError("failed trial or changed artifacts")
+    ticks = list(itertools.accumulate(int(line.split()[1]) for line in commands))
+    if (
+        client["frame_count"] != len(ticks)
+        or client["command_count"] != len(ticks)
+        or [t for t, _, _ in client["timeline"]] != ticks
+        or client["checkpoints"].keys() != case["markers"].keys()
+        or check_checkpoints(client["checkpoints"], expected_checkpoints(case))
+    ):
+        raise ValueError("command or checkpoint mismatch")
+    audio = compare_audio(out, case["audio_rate"])
+    if audio != trial["audio"] or audio["first_different_frame"] is not None:
+        raise ValueError("PCM changed")
+    audit_captures(
+        out,
+        case,
+        trial["outputs"],
+        reference["artifacts"]["shots"],
+        summary["comparisons"],
+    )
+
+
+def audit_captures(
+    out: Path, case: dict, outputs: dict, artifacts: list, comparisons: list
+) -> None:
+    """Bind the original captures to the exact recording tick before comparing pixels."""
+    from verify_parity import decode_png_rgba
+
+    shots = sorted((tick, f"shot-{tick}.png") for tick, _ in case["markers"].values())
+    if sorted((s["vblank"], Path(s["path"]).name) for s in artifacts) != shots:
+        raise ValueError("reference captures do not match shot ticks")
+    pairs = sorted(
+        (
+            Path(p["openbof"]).stem,
+            Path(p["enhanced"]).name,
+            p["enhanced_tick"],
+            int(p["openbof_tick"]),
+        )
+        for p in comparisons
+        if p["identical"] is True
+    )
+    expected = sorted(
+        (name, f"shot-{tick}.png", tick, tick)
+        for name, (tick, _) in case["markers"].items()
+    )
+    originals = {f"openbof/{name}.png" for name in case["markers"]} | {
+        f"enhanced/{path}" for _, path in shots
+    }
+    if {key for key in outputs if key.endswith(".png")} != originals or any(
+        (out / path).is_symlink() for path in originals
+    ):
+        raise ValueError("unexpected PNG in trial")
+    if pairs != expected or len(pairs) != len(comparisons):
+        raise ValueError("mismatched or missing comparisons")
+    for name, reference_name, _, _ in expected:
+        first = decode_png_rgba(out / "enhanced" / reference_name)
+        second = decode_png_rgba(out / "openbof" / f"{name}.png")
+        if first != second or list(first[:2]) != case["dimensions"]:
+            raise ValueError(f"{name} capture differs")
+
+
+def audit_file(path: Path, route: Path | None = None) -> None:
+    evidence = json.loads(path.read_text())
+    root = path.parent
+    name = evidence["case"]
+    if not re.fullmatch(r"[a-z0-9_-]+", name):
+        raise ValueError("invalid case name")
+    if route is None:
+        route = REPLAYS / f"{name}.replay"
+    elif route.stem != name:
+        raise ValueError(f"{name} does not match {route.name}")
+    case, commands = recording(route)
+    inputs = root / "commands.txt"
+    if (
+        evidence["parameters"] != case
+        or evidence["environment"] != ENVIRONMENT
+        or type(evidence["capture_only"]) is not bool
+        or evidence["track_sha256"] != case["track_sha256"]
+        or evidence["files"][route.name] != digest(route)
+        or evidence["files"][inputs.name] != digest(inputs)
+        or inputs.read_text() != "\n".join(commands) + "\n"
+    ):
+        raise ValueError("recording, commands or run settings changed")
+    if not evidence["openbof"] or not all(
+        re.fullmatch(r"[a-f0-9]{64}", evidence["files"][key])
+        for key in ("openbof", "game.so", "game_session.so", "libbof3_transition.so")
+    ):
+        raise ValueError("missing build identity")
+    for key in ("decomp", "enhanced"):
+        if not re.fullmatch(r"[0-9a-f]{40}", evidence["provider"][key]):
+            raise ValueError(f"missing provider identity for {key}")
+    trials = evidence["trials"]
+    if (
+        evidence["exact"] is not True
+        or evidence["repeatable"] is not True
+        or len(trials) < 2
+        or any(t != trials[0] for t in trials)
+    ):
+        raise ValueError("requires at least two identical, exact trials")
+    for index, trial in enumerate(trials):
+        out = root / str(index)
+        if trial["flat_route"] != evidence["files"][route.name]:
+            raise ValueError("recorded Enhanced input changed")
+        audit_trial(out, case, commands, trial)
+    print(f"{path} passed {len(trials)} trials on {evidence['openbof']}")
+
+
+def audit(paths: list[Path], route: Path | None = None) -> int:
+    if str(ROOT / "tools") not in sys.path:
+        sys.path.insert(0, str(ROOT / "tools"))
+    failed = False
+    for path in paths:
+        try:
+            audit_file(path, route)
+        except (
+            AttributeError,
+            KeyError,
+            ValueError,
+            TypeError,
+            IndexError,
+            OSError,
+            EOFError,
+            wave.Error,
+            zlib.error,
+            struct.error,
+        ) as error:
+            print(f"{path} failed: {error}", file=sys.stderr)
+            failed = True
+    return int(failed)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("replay", type=Path, help="Enhanced-compatible .replay file")
+    parser.add_argument(
+        "replay", type=Path, nargs="?", help="Enhanced-compatible .replay file"
+    )
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--preflight",
+        action="store_true",
+        help="Validate one recording or all bundled recordings without playing",
+    )
+    modes.add_argument(
+        "--audit",
+        type=Path,
+        nargs="+",
+        metavar="EVIDENCE",
+        help="Recheck saved evidence.json files without playing",
+    )
     parser.add_argument("--disc", type=Path, default=os.getenv("BOF3_DISC"))
     parser.add_argument("--cards", type=Path)
     parser.add_argument("--build", type=Path, default=ROOT / "build/linux-game")
@@ -293,9 +518,17 @@ def main() -> int:
         "--capture-only", action="store_true", help="Present only at shot markers"
     )
     args = parser.parse_args()
+    if args.replay and args.replay.parent == Path(".") and not args.replay.suffix:
+        args.replay = REPLAYS / (args.replay.name + ".replay")
+    if args.audit:
+        return audit(args.audit, args.replay)
+    if not args.replay:
+        if not args.preflight:
+            parser.error("choose a recording, --preflight or --audit")
+        return preflight(sorted(REPLAYS.glob("*.replay")))
     route = args.replay.resolve()
-    if args.replay.parent == Path(".") and not args.replay.suffix:
-        route = ROOT / "games/bof3/tests/replays" / (args.replay.name + ".replay")
+    if args.preflight:
+        return preflight([route])
     case, commands = recording(route)
     if not args.disc or args.trials < 1 or bool(case.get("cards")) != bool(args.cards):
         parser.error(
@@ -342,12 +575,7 @@ def main() -> int:
         "case": route.stem,
         "parameters": case,
         "capture_only": args.capture_only,
-        "environment": {
-            "video": "offscreen",
-            "audio": "dummy",
-            "gpu": "vulkan",
-            "packs": [],
-        },
+        "environment": ENVIRONMENT,
         "provider": {k: pins[k] for k in ("decomp", "enhanced")},
         "openbof": subprocess.check_output(
             ["git", "describe", "--always", "--dirty", "--abbrev=40"],

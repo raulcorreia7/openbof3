@@ -442,29 +442,49 @@ def run_openbof(
         text=True,
         check=False,
     )
-    frames_out: list[dict[str, str]] = []
-    checkpoints: dict[str, dict[str, str]] = {}
+    checkpoints = {}
+    timeline = []
+    frame_errors = []
+    expected_tick = 0
     for line in proc.stdout.splitlines():
-        if line.startswith("FRAME "):
-            state = dict(pair.split("=", 1) for pair in line.split()[1:] if "=" in pair)
-            if not state:
-                continue
-            idx = len(frames_out)
-            frames_out.append(state)
-            if idx < len(shot_names) and shot_names[idx] is not None:
-                checkpoints[shot_names[idx] or ""] = state
+        if line != "FRAME" and not line.startswith("FRAME "):
+            continue
+        index = len(timeline)
+        try:
+            fields = {}
+            for token in line.split()[1:]:
+                key, sep, value = token.partition("=")
+                if not sep or not key or key in fields:
+                    raise ValueError(f"malformed or duplicate field {token!r}")
+                fields[key] = value
+            tick = int(fields["ticks"])
+            session = fields.get("mode") == "Session"
+            stubs = int(fields["stubs"] if session else fields.get("stubs", "0"))
+            if tick < 0 or stubs < 0 or (timeline and tick < timeline[-1][0]):
+                raise ValueError("invalid tick or stub count")
+            if index >= len(stdin_lines):
+                raise ValueError("extra FRAME")
+            expected_tick += int(stdin_lines[index].split()[1])
+            if session and tick != expected_tick:
+                raise ValueError(f"expected tick {expected_tick}, got {tick}")
+            shot = shot_names[index]
+            if "shot" in fields and fields["shot"] != shot:
+                raise ValueError(f"unexpected shot {fields['shot']!r}")
+        except (KeyError, ValueError) as error:
+            frame_errors.append(f"command {index + 1}: {error}")
+            break
+        timeline.append([tick, fields.get("area", ""), stubs])
+        if shot:
+            checkpoints[shot] = fields
 
     shots = {p for p, *_ in artifacts(out_dir) - before if p.suffix == ".png"}
     report = {
         "returncode": proc.returncode,
-        "frame_count": len(frames_out),
-        "timeline": [
-            [int(frame["ticks"]), frame.get("area", ""), int(frame.get("stubs", "0"))]
-            for frame in frames_out
-            if "ticks" in frame
-        ],
+        "frame_count": len(timeline),
+        "timeline": timeline,
         "command_count": len(stdin_lines),
         "checkpoints": checkpoints,
+        "frame_errors": frame_errors,
         "shots": sorted(map(str, shots)),
         "missing_shots": sorted({s for s in shot_names if s} - {p.stem for p in shots}),
         "stderr_tail": proc.stderr.splitlines()[-10:],
@@ -525,9 +545,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--enhanced-bin",
         type=Path,
-        default=Path(
-            "/home/rcorreia/projects/bof3/enhanced/build/linux-x64/bof3-enhanced"
-        ),
+        default=Path(__file__).resolve().parents[2]
+        / "enhanced/build/linux-x64/bof3-enhanced",
     )
     parser.add_argument("--openbof-script", type=Path)
     parser.add_argument("--openbof-adapter", type=Path)
@@ -639,8 +658,12 @@ def run_checks(
     differential = len(produced) == 2
     if "openbof" in produced:
         run = summary["openbof"]
-        if run["frame_count"] != run["command_count"] or (
-            differential and not run["frame_count"]
+        for err in run.get("frame_errors", []):
+            failures.append({"error": "FRAME parse error", "detail": err})
+        if (
+            run["frame_count"] != run["command_count"]
+            or len(run["timeline"]) != run["frame_count"]
+            or (differential and not run["frame_count"])
         ):
             failures.append(
                 {

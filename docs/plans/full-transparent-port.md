@@ -42,6 +42,8 @@ python3 -B games/bof3/tools/replay.py new-game
 python3 -B games/bof3/tools/replay.py dauna-exit
 ```
 
+Use [offline replay checks](../architecture/client.md#reproduce-the-evidence) before spending time on a run. At each command boundary the client must report the expected tick and zero stubs. The reference reports image activations. Unloading a newer image can reveal an earlier resident image, as happens at Dauna tick 15,338. Only a new activation can bring a discarded image back. Check the exact image at each activation and named capture. These samples cannot detect a change that occurs and reverses entirely between two observations.
+
 Each invocation runs two trials in fresh profiles under `build/port/replays`. The [recordings](../../games/bof3/tests/replays) fix the disc and card hashes, rules, timing, input holds, image boundaries, shots and source audio hash. An input starting at 1,601 for 12 ticks affects ticks 1,602 through 1,613. A shot observes the completed tick. Preserve the same input across checkpoint boundaries.
 
 Read `evidence.json` for separate repeatability and cross-runner verdicts. `--trials 1` leaves repeatability unknown. `--capture-only` omits presentations between observations while game, video and audio ticks still run. Stock pixel drift makes strict runs return 1. Check for extra overlay installs between samples and for unmeasured native globals before transferring an owner. The [recording notes](migration-log.md#reproduce-a-session) include long-run card generation and a synthetic Continue fixture.

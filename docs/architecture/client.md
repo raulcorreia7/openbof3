@@ -103,6 +103,17 @@ The default renderer uses SDL_GPU. The optional bgfx backend presents through Vu
 
 ## Reproduce the evidence
 
-Run `python3 -B games/bof3/tools/replay.py new-game` after building the campaign and setting up the [reference runner](../plans/full-transparent-port.md#reproduce-a-session). Set `BOF3_DISC` to the USA CUE and run `make test PRESET=linux-sdl-gpu JOBS=4`. The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.
+Check all bundled recordings without starting either game. To review an existing run, pass one or more explicit evidence files. Both commands work offline.
+
+```sh
+python3 -B games/bof3/tools/replay.py --preflight
+python3 -B games/bof3/tools/replay.py --audit path/to/evidence.json
+```
+
+For custom recordings, put the original `.replay` path before `--audit`. Keep the entire run directory. Review reads both trials, compares the original PNGs at the specified ticks, checks card hashes and rechecks the stereo samples. A single trial cannot pass this review. A passing result describes the recorded build. It cannot certify another build, physical output or interactive coverage.
+
+To record a fresh opening, build the campaign and [reference runner](../plans/full-transparent-port.md#reproduce-a-session), set `BOF3_DISC` and run `python3 -B games/bof3/tools/replay.py new-game`. The real-disc client suite runs with `make test PRESET=linux-sdl-gpu JOBS=4`.
+
+The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.
 
 The [rewrite dashboard](../REWRITE.md) distinguishes decoder coverage from interactive execution. There is no verified start-to-credits route in the current client.

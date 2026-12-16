@@ -147,6 +147,8 @@ if(UNIX AND NOT APPLE)
 endif()
 
 if(BUILD_TESTING)
+	find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+	add_test(NAME bof3_replay COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tools/test_verify_parity.py")
 	add_executable(bof3_runtime_tests)
 	target_include_directories(bof3_runtime_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(bof3_runtime_tests
