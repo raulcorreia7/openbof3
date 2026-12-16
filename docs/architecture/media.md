@@ -10,7 +10,9 @@ The windowed client plays the disc opening automatically using the built-in PS1 
 
 The [native boot loader](../../games/bof3/legacy/src/boot.cpp) reads the USA disc’s `SYSTEM.CNF` boot entry and maps the PS-X EXE text segments using their load addresses and sizes. It reads `g_LogoExePath` at `0x80149800` in the boot program. In the loaded `LOGO.EXE`, the scheduler word at `0x801d8bb0` selects physical sector 186252. This resolves to `logo/capcom30.str`. The loader treats both executables as data. It does not emulate the CD retry loop, MDEC buffer latency or hardware volume ramps.
 
-The opening draws through frame 220 per `Logo_DrawFrame`. The media browser retains the complete 231-frame stream. The [retail boot E2E test](../../games/bof3/tests/retail_boot_and_dauna.py) verifies that `--movie disc` starts playback and `Start` skips it into the Title sequence.
+The opening draws through frame 220 per `Logo_DrawFrame`. The media browser retains the complete 231-frame stream. The client presents each opening frame twice at 60 Hz. The first title tick follows the last black frame or the Start press. The client consumes that press so it cannot also skip the mural. In-game media previews keep their existing simulation clock.
+
+The [retail boot test](../../games/bof3/tests/retail_boot_and_dauna.py) checks every movie index, the title clock, Confirm during playback, Start to skip and audio on a dummy device. It compares decoded GPU pixels at the first frame, motion, settled logo and final black against native-size reference hashes. The [decoder test](../../games/bof3/legacy/tests/media_overlays_parity_test.cpp) covers all 231 RGBA frames, including the tail available in the media browser.
 
 ## Catalog and decoding
 

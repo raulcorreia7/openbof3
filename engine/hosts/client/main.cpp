@@ -335,33 +335,9 @@ public:
                 media.skip_movie();
                 cmd.input = {};
             }
-            bridge.input = media.playing_movie() ? InputSnapshot{} : cmd.input;
-            world.begin_frame(dt);
-            if (retro) {
-                retro->tick(bridge);
-            } else {
-                host.tick(dt);
-                if (auto* stream = world.registry().ctx().find<PlaybackStream>()) {
-                    if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
-                    if (pcm.is_open()) {
-                        const auto samples = stream->stereo;
-                        if (!samples.empty())
-                            pcm.write(reinterpret_cast<const char*>(samples.data()),
-                                      static_cast<std::streamsize>(samples.size_bytes()));
-                        if (!pcm) throw std::runtime_error("PCM capture write failed");
-                        bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
-                    }
-                    media.submit(stream->stereo, bridge.frame);
-                    stream->stereo = {};
-                }
-                media.update(bridge.frame, dt, bridge.width, bridge.height);
-                if (bridge.frame.rumble.duration_ms > 0u) {
-                    window.rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
-                                  bridge.frame.rumble.duration_ms);
-                    bridge.frame.rumble = {};
-                }
+            if (!media.present_opening(bridge.frame, dt, bridge.width, bridge.height)) {
+                tick_game(cmd.input, dt);
             }
-            world.end_frame();
             engine::core::global_frame_arena().swap(false);
             cmd.input.pressed_mask = 0;
             // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
@@ -373,6 +349,36 @@ public:
                 throw std::runtime_error("GPU draw or capture failed");
             ENGINE_PROFILE_FRAME_MARK();
         }
+    }
+
+    void tick_game(const InputSnapshot& input, f64 dt) {
+        bridge.input = media.playing_movie() ? InputSnapshot{} : input;
+        world.begin_frame(dt);
+        if (retro) {
+            retro->tick(bridge);
+        } else {
+            host.tick(dt);
+            if (auto* stream = world.registry().ctx().find<PlaybackStream>()) {
+                if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
+                if (pcm.is_open()) {
+                    const auto samples = stream->stereo;
+                    if (!samples.empty())
+                        pcm.write(reinterpret_cast<const char*>(samples.data()),
+                                  static_cast<std::streamsize>(samples.size_bytes()));
+                    if (!pcm) throw std::runtime_error("PCM capture write failed");
+                    bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
+                }
+                media.submit(stream->stereo, bridge.frame);
+                stream->stereo = {};
+            }
+            media.update(bridge.frame, dt, bridge.width, bridge.height);
+            if (bridge.frame.rumble.duration_ms > 0u) {
+                window.rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
+                              bridge.frame.rumble.duration_ms);
+                bridge.frame.rumble = {};
+            }
+        }
+        world.end_frame();
     }
 
     void print_frame() const {

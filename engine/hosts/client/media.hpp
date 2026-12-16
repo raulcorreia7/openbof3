@@ -15,6 +15,8 @@ public:
 
     [[nodiscard]] bool open(const core::DynLib& adapter, cstr source, cstr movie_path = nullptr,
                             std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0);
+    // A host-owned opening precedes the first game tick. Catalog previews run in the game.
+    [[nodiscard]] bool present_opening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
     void submit(Span<const i16> stereo, sim::RenderFrameOutput& frame);
     void update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
     [[nodiscard]] u64 rendered_frames() const { return audio_ ? audio_->rendered_frames() : 0u; }
@@ -27,6 +29,8 @@ public:
     void skip_movie();
 
 private:
+    bool present_video(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
+    bool opening_ = false;
     struct Playlist;
     std::unique_ptr<Playlist> playlist_;
     struct Movie;
