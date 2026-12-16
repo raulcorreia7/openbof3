@@ -1,0 +1,114 @@
+// The same actor and camera providers run both dispatchers. Save the complete
+// state at each call so changing the order of effects cannot pass unnoticed.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef int16_t s16;
+typedef uint8_t u8;
+typedef void (*Callback)(void);
+typedef struct { int x,y; } Offset2;
+typedef union { s32 fixed; struct { uint16_t fraction; s16 integer; } part; } Coord;
+typedef struct {
+    struct { u8 mode, step; } header;
+    struct { Coord x,y,z; } pos;
+    struct { s32 x,y,z; } vel;
+    struct { u8 scene_flag; } voice_flags;
+    s32 gravity;
+    u8 direction, timer, vars[3];
+    struct { struct { struct { u8 unsigned_value; } counter, mode; } field; } u;
+} Actor;
+typedef struct { Actor actor; int target_x,target_y,speed; } State;
+typedef struct { State state; int kind, arg; } Event;
+typedef struct { State state; Event events[10]; unsigned count; } Trace;
+static _Thread_local Trace output;
+static _Thread_local struct { Actor* current; unsigned flags,walk_flags; } g_Game;
+static _Thread_local unsigned mask, tick;
+
+@jump_steps@
+enum { FACING_RIGHT=3, FACING_COUNT=8, ROUTE_SPEED_SCALE_COUNT=8,
+       GAME_FLAG_SCROLL_LOCK=4, AREA_WALK_ENTRY_ACTIVE=8, BYTE_MASK=255, SND_BANK_COMMON=1 };
+static @jump_offsets@
+static @jump_rates@
+#define SELF(type) (&output.state.actor)
+#define g_AreaScrollTargetX output.state.target_x
+#define g_AreaScrollTargetY output.state.target_y
+#define g_AreaCameraSpeed output.state.speed
+#define COORD_INT(v) ((v).part.integer)
+#define ACTOR_CLEAR_STEP() (SELF(Actor)->header.step = 0)
+#define EMI_SE_ID(bank,id) ((bank)*256 + (id))
+#define FAKE_BARRIER()
+#define MATCH static
+
+static void record(int kind, int arg) {
+    output.events[output.count++] = (Event){output.state, kind, arg};
+}
+static int Script_AnimStepOnce(void) { record('A', 0); return 256 + (tick & 1); }
+static int Party_StartCellWalk(void) { record('W', 0); return 256 + (tick == 3 || (mask & 32)); }
+static void Script_Request(int script) { record('R', script); }
+static void SND_SEPlay(int id) { record('S', id); }
+static void Actor_MovementUpdate(void) {
+    record('M', 0);
+    Actor* actor = SELF(Actor);
+    actor->pos.x.fixed += actor->vel.x;
+    actor->pos.y.fixed += actor->vel.y;
+    COORD_INT(actor->pos.z) += actor->vel.z;
+}
+static s16 Area_HeightRead(int x, int y) { record('H',x ^ y); return -7; }
+static void Area_ScrollAdvance(int z) { record('C',z); }
+static void Script_AnimStepLoop(void) { record('L',0); }
+
+@jump_Start@
+@jump_Launch@
+@jump_Travel@
+@jump_Fall@
+@jump_Land@
+static const @jump_handlers@
+#define Party_JumpUpdate original_jump
+@jump_Update@
+#undef Party_JumpUpdate
+#include "jump.inc"
+
+static void run(const State* input, Callback update) {
+    memset(&output, 0, sizeof(output));
+    output.state = *input;
+    g_Game.current = SELF(Actor);
+    g_Game.flags = mask & GAME_FLAG_SCROLL_LOCK;
+    g_Game.walk_flags = mask & AREA_WALK_ENTRY_ACTIVE;
+    update();
+}
+
+int compat_check_jump(void) {
+    for (mask = 0; mask < 64; ++mask) for (unsigned facing = 0; facing < FACING_COUNT; ++facing) {
+        State input = {0};
+        Actor* actor = &input.actor;
+        actor->direction = (u8)facing;
+        actor->header.mode = 7;
+        actor->header.step = 3;
+        actor->u.field.mode.unsigned_value = 9;
+        actor->vars[2] = mask & 1;
+        actor->voice_flags.scene_flag = (mask >> 1) & 1;
+        actor->pos.z.fixed = 0x1234;
+        // The extra fall cases hit equality with the floor, then the exact
+        // soft / hard speed boundary on the following tick.
+        if (mask & 16) {
+            actor->vars[0] = PARTY_JUMP_STEP_FALL;
+            actor->vel.z = -128 - (int)(mask & 1);
+            COORD_INT(actor->pos.z) = (s16)(-7 - actor->vel.z);
+        }
+        for (tick = 0; tick < 48 && actor->header.mode != 1; ++tick) {
+            run(&input, original_jump);
+            const Trace expected = output;
+            run(&input, Party_JumpUpdate);
+            if (memcmp(&expected, &output, sizeof(output))) {
+                fprintf(stderr, "jump mismatch mask=%u facing=%u tick=%u phase=%u\n", mask, facing, tick, actor->vars[0]);
+                return 0;
+            }
+            input = expected.state;
+        }
+        if (!(mask & 32) && actor->header.mode != 1) return 0;
+    }
+    return 1;
+}

@@ -6,7 +6,9 @@
 #include "session_arrival.h"
 #include "session_contact.h"
 #include "session_field.h"
+#include "session_jump.h"
 #include "session_party_walk.h"
+#include "session_script_walk.h"
 #include "session_world.h"
 
 #include <algorithm>
@@ -299,4 +301,73 @@ int party_walk_clear_marker(int remaining, int (*occupied)()) {
 int party_walk_marker_steps() {
     return static_cast<int>(
         std::min<unsigned>(session_field_controls().party_walk.marker_steps, std::numeric_limits<int>::max()));
+}
+
+void session_jump(unsigned phase, unsigned remaining) {
+    using Jump = bof3::PartyJump;
+    if (phase > static_cast<unsigned>(Jump::Phase::Land)) return;
+    const auto jump = session_field_controls().jump;
+    const Jump::Effects effects{jump_begin,
+                                jump_animation,
+                                [] {
+                                    const auto input = jump_approach();
+                                    return Jump::Approach{input.x / scale, input.y / scale, input.rate, input.size};
+                                },
+                                [](Jump::Flight flight) {
+                                    jump_launch(project_coordinate(flight.dx, 0), project_coordinate(flight.dy, 0),
+                                                static_cast<int>(flight.rise), static_cast<int>(flight.gravity),
+                                                flight.ticks, flight.camera_speed);
+                                },
+                                [](bool drop, unsigned ticks) { jump_travel(drop, ticks); },
+                                jump_advance,
+                                [] {
+                                    const auto sample = jump_height();
+                                    return Jump::Height{sample.position, sample.floor, sample.speed};
+                                },
+                                [](int floor, bool hard) { jump_land(floor, hard); },
+                                [](bool locked) { jump_animate(locked); },
+                                jump_walk,
+                                jump_release};
+    jump.update(jump.rules, static_cast<Jump::Phase>(phase), remaining, effects);
+}
+
+int script_walk_align(int coordinate) {
+    return project_coordinate(session_field_controls().script_walk.align(coordinate / scale), coordinate);
+}
+
+unsigned script_walk_record(unsigned flags, int blocked, int locked, int moving) {
+    using Action = bof3::ScriptWalk::Action;
+    const auto action =
+        session_field_controls().script_walk.interpret({(flags & 8) != 0, (flags & 32) != 0, blocked != 0, locked != 0,
+                                                        (flags & 2) != 0, (flags & 4) != 0, moving != 0});
+    switch (action) {
+    case Action::Finish:
+        return ROUTE_FINISH;
+    case Action::Message:
+        return ROUTE_MESSAGE;
+    case Action::FaceMessage:
+        return ROUTE_FACE_MESSAGE;
+    case Action::FadeOut:
+        return ROUTE_FADE_OUT;
+    case Action::FadeIn:
+        return ROUTE_FADE_IN;
+    case Action::Walk:
+        return ROUTE_WALK;
+    case Action::Turn:
+        return ROUTE_TURN;
+    }
+    return ROUTE_TURN;
+}
+
+unsigned script_walk_motion(unsigned ticks, unsigned repeats) {
+    using Motion = bof3::ScriptWalk::Motion;
+    switch (session_field_controls().script_walk.motion(ticks, repeats)) {
+    case Motion::Read:
+        return ROUTE_READ;
+    case Motion::Continue:
+        return ROUTE_CONTINUE;
+    case Motion::Repeat:
+        return ROUTE_REPEAT;
+    }
+    return ROUTE_READ;
 }

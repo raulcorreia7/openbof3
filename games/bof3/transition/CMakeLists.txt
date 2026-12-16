@@ -65,9 +65,11 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/orbit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_orbit.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/field_health.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_formation.h" "${CMAKE_CURRENT_SOURCE_DIR}/formation.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/battle_party.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_encounter.h" "${CMAKE_CURRENT_SOURCE_DIR}/encounter.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/vitals.inc" "${CMAKE_CURRENT_SOURCE_DIR}/vitals.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/party_damage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ex_turn.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/battle_entry.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/woods.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_woods.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/rewards.inc" "${CMAKE_CURRENT_SOURCE_DIR}/wallet.inc" "${CMAKE_CURRENT_SOURCE_DIR}/inventory.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_inventory.h"
@@ -77,7 +79,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_battle.h" "${CMAKE_CURRENT_SOURCE_DIR}/scripted.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc" "${CMAKE_CURRENT_SOURCE_DIR}/capture.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/jump.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_jump.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_party_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/party_walk.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/session_script_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/script_walk.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_arrival.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk_arrival.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/walk_dispatch.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk_dispatch.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/walk_damage.inc"
@@ -147,7 +151,9 @@ set(retired_units
 	emi+etc+game+00/engine+state+scene+scene_start.c
 	exe+slus_004_22/engine+party+party+party_member_add.c
 	emi+etc+game+00/engine+party+party+party_can_switch_leader.c
+	emi+etc+game+00/engine+party+party+party_script_walk.c
 	emi+etc+game+00/engine+party+party+party_field_walk.c
+	emi+etc+game+00/engine+party+party+party_jump.c
 	emi+etc+game+00/engine+party+party+party_join.c
 	emi+etc+game+00/engine+party+party+party_swap.c
 	emi+etc+game+00/engine+actor+motion+actor_walk_step.c
@@ -155,6 +161,7 @@ set(retired_units
 	emi+etc+game+00/engine+actor+motion+actor_movement.c
 	emi+etc+game+00/engine+area+collision+area_can_step_between.c
 	emi+etc+game+00/engine+area+collision+area_can_walk_between.c
+	emi+etc+game+00/engine+state+battle+game_battle_entry.c
 	emi+etc+game+00/engine+state+battle+game_battle_start_scripted.c
 	exe+slus_004_22/engine+party+character+char_hp_ap.c
 	exe+slus_004_22/engine+party+character+char_clear_status.c

@@ -1,3 +1,4 @@
+#include <bof3/battle_party.hpp>
 #include <bof3/field_controls.hpp>
 
 #include "session_field.h"
@@ -80,4 +81,17 @@ int session_formation_enemy(unsigned slot, FormationPoint origin, FormationPoint
             FormationPoint at{};
             return project(pos, at) && formation_enemy_probe(slot, at, reach) && clear(true, slot, slot, at, reach);
         });
+}
+
+void session_battle_lineup(unsigned encounter, FormationPoint origin) {
+    session_battle_party().begin(encounter, point(origin));
+}
+
+int session_battle_position(unsigned character, unsigned slot, FormationPoint offset, unsigned direction,
+                            FormationPoint* output) {
+    auto& party = session_battle_party();
+    const auto position = party.place(character, slot, point(offset), direction);
+    if (project(position, *output)) return 1;
+    party.members.pop_back();
+    return 0;
 }

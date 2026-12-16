@@ -234,12 +234,13 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                 auto& ctx = static_cast<Campaign*>(owner)->world.registry().ctx();
                 const auto& controls = pad->controls;
                 if (!controls.valid() || controls.battle != ctx.find<ScriptedBattle>() ||
-                    controls.diary != ctx.find<DiaryMenu>() || controls.load != ctx.find<ContinueMenu>() ||
-                    controls.inventory != ctx.find<InventoryRules>() || controls.shop != ctx.find<ShopPrices>() ||
-                    controls.abilities != ctx.find<AbilityRules>() || controls.combat != ctx.find<CombatFormulas>() ||
-                    controls.whelp != ctx.find<WhelpScene>() || controls.cage != ctx.find<CageEscape>() ||
-                    controls.chapters != ctx.find<ChapterFlow>() || controls.cedar != ctx.find<CedarScene>() ||
-                    controls.roster != ctx.find<PartyRoster>() || controls.woods != ctx.find<WoodsTriggers>())
+                    controls.lineup != ctx.find<BattleParty>() || controls.diary != ctx.find<DiaryMenu>() ||
+                    controls.load != ctx.find<ContinueMenu>() || controls.inventory != ctx.find<InventoryRules>() ||
+                    controls.shop != ctx.find<ShopPrices>() || controls.abilities != ctx.find<AbilityRules>() ||
+                    controls.combat != ctx.find<CombatFormulas>() || controls.whelp != ctx.find<WhelpScene>() ||
+                    controls.cage != ctx.find<CageEscape>() || controls.chapters != ctx.find<ChapterFlow>() ||
+                    controls.cedar != ctx.find<CedarScene>() || controls.roster != ctx.find<PartyRoster>() ||
+                    controls.woods != ctx.find<WoodsTriggers>())
                     return false;
                 auto task = controls.walkers.task(controls.walkers.world, 0);
                 const auto actor = task.resume({7, 1, 0, false});
@@ -284,6 +285,20 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     REQUIRE_FALSE(first.bridge.request_quit);
     REQUIRE_FALSE(second.bridge.request_quit);
     CHECK(ctx.get<ScriptedBattle>().encounter == 7);
+    auto& lineup = ctx.get<BattleParty>();
+    lineup.spacing = 2;
+    lineup.begin(7, {3.5, 5});
+    for (unsigned i = 0; i < 12; ++i) {
+        const auto position = lineup.place(i, 11 - i, {1, -0.5}, 1);
+        CHECK(position.x == 2.5);
+        CHECK(position.y == 3);
+    }
+    CHECK(lineup.members.size() == 12);
+    CHECK(lineup.members.back().slot == 0);
+    CHECK(second.world.registry().ctx().get<BattleParty>().members.empty());
+    CHECK(second.world.registry().ctx().get<BattleParty>().spacing == 1);
+    lineup.begin(8, {});
+    CHECK(lineup.members.empty());
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     auto& other = second.world.registry().ctx();
     auto& registry = first.world.registry();
@@ -401,6 +416,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK_FALSE(ctx.contains<WoodsTriggers>());
     CHECK_FALSE(ctx.contains<PartyRoster>());
     CHECK_FALSE(ctx.contains<CedarScene>());
+    CHECK_FALSE(ctx.contains<BattleParty>());
     CHECK_FALSE(ctx.contains<ChapterFlow>());
     CHECK_FALSE(ctx.contains<ScriptedBattle>());
     CHECK_FALSE(ctx.contains<PlaybackStream>());

@@ -78,7 +78,8 @@ struct Install {
 
 // Check the overlay boundary before issuing the next input, including idle spans.
 bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor,
-                 const bof3::CampaignEntry& entry, const bof3::ScriptedBattle& battle, const bof3::CameraOrbit* look) {
+                 const bof3::CampaignEntry& entry, const bof3::ScriptedBattle& battle, const bof3::BattleParty& lineup,
+                 const bof3::CameraOrbit* look) {
     // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through the mine exit request.
     struct Checkpoint {
         unsigned tick;
@@ -157,6 +158,12 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
             }
             // The world changes phase between cumulative hash checkpoints.
             using Phase = bof3::ScriptedBattle::Phase;
+            if ((time == 7272 || time == 12068) &&
+                (lineup.encounter != battle.encounter || lineup.members.size() != 1 || lineup.members[0].slot != 0)) {
+                std::cerr << "Unexpected scripted formation at " << time << ", encounter " << lineup.encounter
+                          << ", members " << lineup.members.size() << '\n';
+                return false;
+            }
             if (((time == 7272 || time == 7274) && (battle.phase != Phase::Entering || battle.encounter != 1)) ||
                 (time == 7947 && battle.phase != Phase::Breath) || (time == 8386 && battle.phase != Phase::Cleared) ||
                 (time == 12068 && (battle.phase != Phase::Entering || battle.encounter != 4)) ||
@@ -265,6 +272,8 @@ int main(int argc, char** argv) {
     controls.abilities = &abilities;
     const bof3::CombatFormulas combat;
     controls.combat = &combat;
+    bof3::BattleParty lineup;
+    controls.lineup = &lineup;
     bof3::ScriptedBattle battle;
     controls.battle = &battle;
     bof3::CedarScene cedar;
@@ -275,7 +284,8 @@ int main(int argc, char** argv) {
     if (!session) return 1;
     psx::ActiveConsole()->controls = &controls;
     if (input == "mine" || input == "look") {
-        const bool ok = verify_mine(*session, choice, editor, entry, battle, input == "look" ? &orbit : nullptr);
+        const bool ok =
+            verify_mine(*session, choice, editor, entry, battle, lineup, input == "look" ? &orbit : nullptr);
         std::cout << std::dec << input << " walk dispatches=" << walkers.dispatches
                   << " actor projections=" << walkers.projections << '\n';
         // The mine adds forced first steps at VBlanks 9,867 and 15,349. The camera chord suppresses travel.

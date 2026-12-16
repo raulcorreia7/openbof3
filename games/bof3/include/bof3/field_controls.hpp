@@ -4,7 +4,9 @@
 #include <bof3/field_actor.hpp>
 #include <bof3/field_contact.hpp>
 #include <bof3/field_path.hpp>
+#include <bof3/party_jump.hpp>
 #include <bof3/party_walk.hpp>
+#include <bof3/script_walk.hpp>
 #include <bof3/walk_arrival.hpp>
 #include <bof3/walk_cells.hpp>
 #include <bof3/walk_dispatch.hpp>
@@ -37,7 +39,9 @@ struct FieldControls {
     EncounterPacing encounters{};
     FieldRoutine routine{};
     WalkArrival arrival{};
+    PartyJump jump{};
     PartyWalk party_walk{};
+    ScriptWalk script_walk{};
     WalkCells cells{};
     WalkDispatch movement{};
     WalkStep walk{};
@@ -92,7 +96,7 @@ struct FieldControls {
         return routine.valid() && walk.test && walk.advance && velocity.valid() && steering.valid() && path.step &&
                directions && face && pace && stride && map.choose && map.camp && map.region && map.landmark &&
                contact.valid() && cells.valid() && movement.dispatch && movement.damage && arrival.valid() &&
-               encounters.valid() && party_walk.valid();
+               encounters.valid() && jump.update && party_walk.valid() && script_walk.valid();
     }
 };
 

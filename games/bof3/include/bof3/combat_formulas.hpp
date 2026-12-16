@@ -52,6 +52,33 @@ namespace bof3 {
     return hp / 10 + (hp % 10 >= 5 ? 1 : 0);
 }
 
+// Scripted and random encounters share the walk from the field into combat.
+struct BattleEntry {
+    enum class Sprites : std::uint8_t { Skip, Down, Up };
+    enum class Archive : std::uint8_t { Child, Adult, Boss };
+    struct View {
+        std::int64_t rise;
+        unsigned speed, refresh;
+        Sprites sprites;
+    };
+
+    View (*prepare)(std::int64_t, unsigned, bool) noexcept = [](std::int64_t height, unsigned direction,
+                                                                bool stream) noexcept -> View {
+        const auto side = (direction & 2u) ? Sprites::Up : Sprites::Down;
+        // The camera pitches over sixteen ticks, rounding negative deltas down.
+        return {height >> 4, 64, 2, stream ? side : Sprites::Skip};
+    };
+    bool (*ready)(bool, bool, bool) noexcept = [](bool actors, bool archive, bool moving) noexcept {
+        return actors && archive && !moving;
+    };
+    Archive (*archive)(bool, bool) noexcept = [](bool scripted, bool adult) noexcept {
+        if (scripted) return Archive::Boss;
+        return adult ? Archive::Adult : Archive::Child;
+    };
+
+    [[nodiscard]] bool valid() const noexcept { return prepare && ready && archive; }
+};
+
 // Worlds can replace one rule without changing how combatants or RNG are stored.
 struct CombatFormulas {
     decltype(&is_agility_high_for_ex_turn) extra_turn{is_agility_high_for_ex_turn};
@@ -61,9 +88,11 @@ struct CombatFormulas {
     decltype(&battle_poison_damage) poison_damage{battle_poison_damage};
 
     Vitals vitals{};
+    BattleEntry entry{};
 
     [[nodiscard]] bool valid() const noexcept {
-        return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid();
+        return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid() &&
+               entry.valid();
     }
 };
 
