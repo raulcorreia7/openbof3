@@ -43,7 +43,7 @@ static DiaryPlan diary_store(int create) {
 }
 
 static void diary_write(int create) {
-    if (create) g_SaveSlotCount = DIARY_SLOT_CAPACITY;
+    if (create) g_SaveSlotCount = SAVE_SLOT_ROW_COUNT;
     if (create) {
         MENU_DRAW_HEADER();
     } else {

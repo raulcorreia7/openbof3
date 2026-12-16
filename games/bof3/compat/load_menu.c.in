@@ -17,7 +17,7 @@ typedef int8_t s8;
 #define GAME_NONE 255
 #define BYTE_MASK 255
 #define SHOP_SLOT_STRIDE 0x1C
-#define LOAD_SLOT_CAPACITY 3
+@save_slot_rows@
 #define Menu_DrawClutStrip(...) ((void)0)
 #define MENU_DRAW_HEADER() ((void)0)
 #define WinDrawCueText(...) ((void)0)
@@ -58,7 +58,7 @@ static _Thread_local s32 cards[2], yes_no;
 } while (0)
 static _Thread_local struct {
     struct { u8 prefix[0x15], card_index, suffix[6]; } bytes;
-} g_SaveSlots[LOAD_SLOT_CAPACITY];
+} g_SaveSlots[SAVE_SLOT_ROW_COUNT];
 _Static_assert(sizeof(g_SaveSlots[0]) == SHOP_SLOT_STRIDE, "save row stride");
 #define g_SaveCardPort view.port
 #define g_SaveSlotFirst view.row
@@ -143,9 +143,9 @@ int compat_check_load_menu(void) {
                 ++cases;
             }
             for (unsigned mask = 0; mask < 8; ++mask) {
-                for (unsigned i = 0; i < LOAD_SLOT_CAPACITY; ++i)
+                for (unsigned i = 0; i < SAVE_SLOT_ROW_COUNT; ++i)
                     g_SaveSlots[i].bytes.card_index = (mask & (1u << i)) ? i : GAME_NONE;
-                for (g_SaveSlotCount = 1; g_SaveSlotCount <= LOAD_SLOT_CAPACITY; ++g_SaveSlotCount) {
+                for (g_SaveSlotCount = 1; g_SaveSlotCount <= SAVE_SLOT_ROW_COUNT; ++g_SaveSlotCount) {
                     for (unsigned row = 0; row < g_SaveSlotCount; ++row) {
                         const View start = {.row = row, .phase = 9};
                         view = start;

@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+@cell_classes@
+
 typedef int32_t s32;
 typedef uint32_t u32;
 typedef int16_t s16;

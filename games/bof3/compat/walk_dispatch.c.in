@@ -3,8 +3,7 @@
 typedef struct { s8 x, y; } Step2;
 static @walk_steps@
 static struct { unsigned request_flags; } g_GameArea;
-enum { FACING_LEFT = 7, AREA_LOAD_FLAG_WORLD_MAP = 1, AREA_CELL_LADDER = 0xb0, AREA_CELL_LEDGE = 0x70,
-       AREA_CELL_SOLID = 0x10, AREA_CELL_SPLIT_LAYER = 0x20, AREA_CELL_TYPE_MASK = 0xf0, AREA_CELL_EXIT = 0xa0 };
+enum { FACING_LEFT = 7, AREA_LOAD_FLAG_WORLD_MAP = 1 };
 #define g_GameFlags g_Game.flags
 #define COORD_FRAC(v) ((u16)(v).fixed)
 #define FAKE_STACK_PADS(...)
