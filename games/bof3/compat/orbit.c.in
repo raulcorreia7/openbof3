@@ -29,7 +29,7 @@ static _Thread_local u16 g_InputMasks[1];
 #define g_SysThreads p.state.threads
 #define g_GameEntrySubstate g_SysThreads[0].tail.game_entry.substate
 #define g_AreaCameraAngle p.state.camera
-#define D_801481D8 p.state.mirror
+#define g_CameraOrbitAngle p.state.mirror
 #define D_801481DC (*(u16*)&p.state.mirror.vz)
 #define g_GameMode p.state.mode
 #define g_GameRequest p.state.request

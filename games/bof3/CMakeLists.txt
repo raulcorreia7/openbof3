@@ -5,6 +5,7 @@ add_subdirectory(compat)
 
 add_library(bof3_slice STATIC
 	src/field/triggers.cpp
+	src/field/personal_actions.cpp
 	src/field/chapter_triggers.cpp
 	src/sys/input.cpp
 	src/sys/flags.cpp
@@ -53,6 +54,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/field_path.hpp
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
+		include/bof3/personal_actions.hpp
 		include/bof3/trigger_axis.hpp
 		include/bof3/woods_triggers.hpp
 		include/bof3/cedar_scene.hpp
@@ -174,5 +176,6 @@ if(BUILD_TESTING)
 	endif()
 	add_dependencies(bof3_runtime_tests ${native_module})
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_personal_actions tests/personal_actions_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_native_oracle_parity tests/native_oracle_parity_test.cpp)
 endif()

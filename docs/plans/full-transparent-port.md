@@ -23,6 +23,7 @@ The [normal-speed route](../../games/bof3/tests/replays/save-and-load.replay) re
 ## What runs today
 
 - Session ABI 29 binds [24 typed resources](../../games/bof3/include/bof3/session_controls.hpp) to each world. Input, menus, story, field and combat borrow only for a tick. [Party dispatch](../../games/bof3/include/bof3/party_modes.hpp) uses live actor poses. The world owns encounter progress and the Whelp cursor. Native callbacks still perform placement, collision, battle and display work. [Checks and limits](migration-log.md#field-and-party-ownership) cover the handoffs.
+- [Personal actions](../../games/bof3/include/bof3/personal_actions.hpp) select turn, interaction and effect rules by character form. The disc adapter imports party combinations from the manifest and still executes actor, animation, collision and item callbacks. [Pinned comparisons](migration-log.md#personal-actions) cover each party slot. Later field scenes still need interactive checks.
 - The [opening and mine tests](../../games/bof3/transition/boot.cpp) exercise the title, Start and Dauna Mine through tick 15,408. The mine recording ends before Area 002 loads. Later [train, Cedar Woods and world map checks](migration-log.md#scripted-battles-and-the-train) cover individual handlers. A previous wrapped run through these areas does not establish independent EnTT ownership.
 - [Five earlier recordings](migration-log.md#recorded-route-results) at decomp `630e0b1c9` matched Enhanced’s source audio. The 85,000-tick run reached Camp Diary, defeat and Continue with identical card files. Bunyan’s cottage used a separate saved start. The earlier captures and generated cards were lost. Keep the expensive routes paused and use the short tests for routine changes.
 - **Open visual difference.** In the [scanout experiment](migration-log.md#renderer-comparisons), 10 of 11 captures differed from stock Enhanced Vulkan by one level per affected channel. A separate reference build with RGB555 conversion matched all 11 on one GPU. Keep the stock renderer and strict pixel comparison as the release reference.
@@ -96,7 +97,7 @@ Keep `engine/` and the public SDK game-agnostic and free of console assumptions.
 
 ## Reproducible inventory
 
-Use [the pinned definitions](../../games/bof3/compat/revision.txt) from decomp `fd0c0d3f5c` with Enhanced `b10b3f9de3` and its PsyZ submodule. The matching build reproduced 428/428 images byte for byte. Set `BOF3_DISC` and point `DECOMP` to a local repository with that commit.
+Use [the pinned definitions](../../games/bof3/compat/revision.txt) from decomp `2834f01ef4` with Enhanced `8b375e6479` and its PsyZ submodule. The matching build reproduced 428/428 images byte for byte. Set `BOF3_DISC` and point `DECOMP` to a local repository with that commit.
 
 ```sh
 export PATH="$HOME/.local/share/mise/shims:$PATH"
@@ -112,25 +113,25 @@ ctest --test-dir build/port/runtime -V
 
 [The inventory tool](../../games/bof3/transition/retirement.py) writes `build/port/runtime/retirement.tsv` from the exact object list and `native/sources.tsv`. Each unit gets a row, even with no writable storage. Additional rows identify symbols by image, wrapper, name, section and byte count. Compare the same compiler, configuration and source pins. [The source map](../architecture/source-map.md) supplies call sites, tables and dispatch edges. An unresolved indirect call requires a trace.
 
-| Origin                                   | Compiled units | Writable symbols | Replacement owner                              |
-| ---------------------------------------- | -------------: | ---------------: | ---------------------------------------------- |
-| Engine                                   |            308 |              178 | Clock, input, state, party, field systems      |
-| Title                                    |              3 |                1 | Frontend state and presentation                |
-| Area                                     |            590 |            6,907 | AreaMap, FieldActor and area programs          |
-| Scenario                                 |            235 |              339 | ScenarioState and actor VM                     |
-| Menu                                     |             76 |              701 | Dialogue, menus, commerce and saves            |
-| Battle                                   |             64 |              327 | BattleParty and turn resolution                |
-| Boss                                     |             72 |              334 | EnemyBattler and AI                            |
-| Battle magic                             |            411 |              711 | Effect timelines                               |
-| Character forms                          |            127 |              161 | DragonGene and animation                       |
-| Community                                |             24 |              170 | FairyJob and village state                     |
-| Generated image data                     |             12 |              246 | Frozen records and instance resources          |
-| Slot runtime                             |              1 |                4 | Per-world dispatch                             |
-| Enhanced base, console and formats       |             34 |               90 | Host services and optional importer            |
-| Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch       |
-| PsyZ provider                            |            142 |              215 | Native math, audio, input and media            |
-| Session, controls, combat and rasterizer |             16 |                0 | Temporary input and display bridge             |
-| **Total**                                |      **2,133** |       **10,423** | **89 retired, 413 include-only files omitted** |
+| Origin                                   | Compiled units | Writable symbols | Replacement owner                               |
+| ---------------------------------------- | -------------: | ---------------: | ----------------------------------------------- |
+| Engine                                   |            308 |              176 | Clock, input, state, party, field systems       |
+| Title                                    |              3 |                1 | Frontend state and presentation                 |
+| Area                                     |            590 |            6,904 | AreaMap, FieldActor and area programs           |
+| Scenario                                 |            235 |              339 | ScenarioState and actor VM                      |
+| Menu                                     |             76 |              701 | Dialogue, menus, commerce and saves             |
+| Battle                                   |             64 |              327 | BattleParty and turn resolution                 |
+| Boss                                     |             72 |              334 | EnemyBattler and AI                             |
+| Battle magic                             |            411 |              711 | Effect timelines                                |
+| Character forms                          |             19 |               19 | Image identity and dispatch                     |
+| Community                                |             24 |              170 | FairyJob and village state                      |
+| Generated image data                     |              6 |              242 | Frozen records and instance resources           |
+| Slot runtime                             |              1 |                4 | Per-world dispatch                              |
+| Enhanced base, console and formats       |             34 |               90 | Host services and optional importer             |
+| Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch        |
+| PsyZ provider                            |            142 |              215 | Native math, audio, input and media             |
+| Session, controls, combat and rasterizer |             18 |                0 | Session adapters and field action rules         |
+| **Total**                                |      **2,021** |       **10,272** | **197 retired, 419 include-only files omitted** |
 
 See the [retirement history](migration-log.md#unit-retirements) for earlier totals and the units each transfer removed or added.
 

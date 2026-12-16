@@ -116,6 +116,7 @@ static void Battle_EndToArea(void) {
 #include "scripted.inc"
 #include "whelp_battle.inc"
 @mine_event_body@
+@mine_ending_body@
 @miner_engineer_event@
 @miner_engineer_ending@
 @engineer_foreman_event@

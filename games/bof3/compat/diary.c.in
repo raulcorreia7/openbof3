@@ -81,7 +81,7 @@ static void SND_SEPlay(u16 id) { view.sound[view.sounds++] = id; }
 #define g_MenuStep view.step
 #define g_SaveSlotsExitFlag view.exit
 #define g_SaveCompleted view.done
-#define D_801E607C view.reset
+#define g_SaveCardNewResetFlag view.reset
 #define SAVE_AccessFile(...) do { \
     view.reads = (u8)(view.reads * 10 + view.port + 1); \
     view.status = cards[view.port]; \

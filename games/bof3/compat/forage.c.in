@@ -126,7 +126,9 @@ static const @table_plp247@
 @forage_dispatch@
 #undef PlChar_RunWalkInteractMode
 #define PLCHAR_START_INTERACT() (input.adult ? PlChar_WalkStep() : PlChar_StartFacingInteract())
+#define party_forage_cell forage_fixture_cell
 #include "forage.inc"
+#undef party_forage_cell
 #include "forage_overlay.inc"
 
 static int compare(unsigned step,unsigned timer,unsigned param,unsigned dir,int x,int y,int request) {

@@ -22,7 +22,7 @@ set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ sub
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
-set(host_revision b10b3f9de3f94d0e0109f498a6eac69a53069637)
+set(host_revision 8b375e6479e6f29199384333e61ea2e84670fc2d)
 
 # Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
 function(snapshot dir repo commit)
@@ -59,6 +59,8 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 # Watch only source inputs. Generated snapshots live in the binary tree.
 file(GLOB projection_inputs LIST_DIRECTORIES false CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/projection/*.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/families/*.inc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/families/*.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.inc")
 list(REMOVE_ITEM projection_inputs "${CMAKE_CURRENT_SOURCE_DIR}/quad.inc") # raster.py
@@ -86,6 +88,8 @@ function(add_machine)
 	endforeach()
 endfunction()
 add_machine()
+include(plchar.cmake)
+plchar_forms(bof3_machine)
 
 # World-owned systems replace these decisions. Keep generated wrappers in the manifest
 # so the retirement audit can detect both reintroduced and missing units.
@@ -144,19 +148,17 @@ set(retired_units
 	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c
 	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_adult.c
 	emi+scenario+scena01+00/overlays+scenario+scena01+00+bunyan_plate.c)
-# Only images with the walking interaction share the pickup and recovery providers.
-foreach(image IN ITEMS plp012 plp015 plp016 plp025 plp026 plp034 plp056
-                        plp247 plp257 plp267 plp278 plp27a plp457 plp467 plp478 plp567 plp578 plp678)
-    set(prefix "emi+plchar+${image}+00/overlays+plchar+${image}+00+plchar")
-    list(APPEND retired_units "${prefix}_advance_script.c")
-    if(NOT image STREQUAL "plp678") # Keeps an address-based native slot.
-        list(APPEND retired_units "${prefix}_probe_cell_spawn.c")
-    endif()
+# The generator also indexes the original image handlers replaced by personal actions.
+set(native_dir "${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native")
+file(STRINGS "${native_dir}/sources.tsv" actions REGEX "^emi[+]plchar[+].*[+]plchar(_[^/]+)?[.]c\t")
+foreach(row IN LISTS actions)
+    string(REGEX MATCH "^[^\t]+" unit "${row}")
+    list(APPEND retired_units "${unit}")
 endforeach()
+
 # native.py emits a data wrapper for every image. Some contain dispatch
 # functions or storage. Skip only files made entirely of header includes.
 # Keep this separate from code retired by transferring gameplay ownership.
-set(native_dir "${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native")
 file(STRINGS "${native_dir}/sources.tsv" data_rows REGEX "/data[.]c\t")
 set(header_wrappers)
 foreach(row IN LISTS data_rows)
@@ -174,6 +176,7 @@ endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
 set(session_adapters
+	families/plchar.cpp ../src/field/personal_actions.cpp
 	ability.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp shop.cpp walk.cpp)
 target_sources(bof3_machine PRIVATE ${session_adapters})
 set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine

@@ -50,13 +50,16 @@ def inventory(enhanced: Path) -> dict[Path, tuple[str, str]]:
     paths = {Path(p) for p in (native / "objects.txt").read_text().splitlines()}
     paths.update(Path(p) for p in Path("support.txt").read_text().splitlines())
     units = {}
+    game = Path(__file__).resolve().parents[1]
     for entry in json.loads(Path("compile_commands.json").read_text()):
         obj = Path(entry["directory"]) / entry["output"]
         if obj not in paths:
             continue
         source = Path(entry["file"])
-        if source.parent == Path(__file__).resolve().parent:
-            units[obj] = ("support", f"transition/{source.name}")
+        if source.is_relative_to(game / "transition") or source.is_relative_to(
+            game / "src"
+        ):
+            units[obj] = ("support", source.relative_to(game).as_posix())
             continue
         if source == Path("retail_movie.cpp").resolve():
             units[obj] = (

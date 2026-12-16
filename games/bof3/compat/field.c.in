@@ -71,6 +71,8 @@ static void Script_AnimStepLoop(void) { record_action(3); }
 @leader_speed@
 @actor_move@
 @leader_tick@
+typedef void (*Callback)(void);
+@follower_timer@
 @follower_tick@
 #undef Party_ReadFieldInput
 #undef Game_GetInput

@@ -54,7 +54,7 @@ _Static_assert(SAVE_WRITE_STATUS_NO_FILE == 5 && SAVE_WRITE_STATUS_WRITE_FAILED 
 MATCH void Menu_SaveReportResult(void) {
     const DiaryReport report = session_diary_report(g_SaveCardStatus);
     if (report.panel == DIARY_ASK_FORMAT) {
-        D_801E607C = 0;
+        g_SaveCardNewResetFlag = 0;
         g_MenuYesNoCursor = 0;
     }
     MENU_DRAW_HEADER();

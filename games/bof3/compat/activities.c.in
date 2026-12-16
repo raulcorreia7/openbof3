@@ -43,8 +43,6 @@ typedef struct {
 } SaveData;
 
 static SaveData g_SaveData;
-static u32 D_801455B4;
-static u8 D_801455C2;
 static u8 g_FairiesBuf[20 * 9];
 static u8* g_Fairies[1] = {g_FairiesBuf};
 
