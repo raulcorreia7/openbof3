@@ -58,6 +58,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     party.modes(out)
     families.plchar(out)
     families.boss(out)
+    families.bmagic(out)
     menu.camp_menu(out)
     world.opening(out)
     menu.configuration(out)
