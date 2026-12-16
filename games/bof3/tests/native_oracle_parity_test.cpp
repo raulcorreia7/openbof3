@@ -58,7 +58,8 @@ CellFlags decode_raw_cell_for_oracle(u8 code) noexcept {
 
 TEST_CASE("native_oracle: CellFlags bit-exact parity across all 256 cell codes") {
     for (u32 a = 0; a < 256u; ++a) {
-        const auto fa = decode_raw_cell_for_oracle(static_cast<u8>(a));
+        const auto fa = decode_cell_code_flags(static_cast<u8>(a));
+        CHECK(fa == decode_raw_cell_for_oracle(static_cast<u8>(a)));
         CHECK(has_flag(fa, CellFlags::Blocked) == compat::cell_is_blocked(static_cast<u8>(a)));
         CHECK(is_cell_ordinary(fa) == (a == 0u));
         for (u8 facing = 0u; facing < 8u; ++facing) {
@@ -67,7 +68,7 @@ TEST_CASE("native_oracle: CellFlags bit-exact parity across all 256 cell codes")
                   compat::ladder_accepts_climb_up(static_cast<u8>(a), facing));
         }
         for (u32 b = 0; b < 256u; ++b) {
-            const auto fb = decode_raw_cell_for_oracle(static_cast<u8>(b));
+            const auto fb = decode_cell_code_flags(static_cast<u8>(b));
             CHECK(is_split_layer_passable(fa, fb) ==
                   compat::player_split_layer_passable(static_cast<u8>(a), static_cast<u8>(b)));
         }

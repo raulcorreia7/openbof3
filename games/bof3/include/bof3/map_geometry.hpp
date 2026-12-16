@@ -69,7 +69,7 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
 // Pure cell-code decoders for custom mod-defined areas (matches retail walkmesh semantics
 // without pulling in any legacy/compat headers).
 [[nodiscard]] constexpr bool cell_code_is_blocked(u8 code) noexcept {
-    if (code == 0x01u) return true;
+    // The low nibble selects a variant. A raw code of 1 is open, even though a baked occupancy bit of 1 blocks.
     const u32 type = code & 0xf0u;
     return (type >= 0x10u && type <= 0x50u) || type == 0xa0u || type == 0xb0u || type == 0xf0u;
 }
