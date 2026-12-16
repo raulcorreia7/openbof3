@@ -342,6 +342,9 @@ int run_personal_action_tests();
 #ifdef COMPAT_NATIVE_BOSS
 int run_boss_tests();
 #endif
+#ifdef COMPAT_NATIVE_BMAGIC
+int run_bmagic_tests();
+#endif
 int run_input_tests();
 int run_render_tests();
 int run_activities_tests();
@@ -369,6 +372,9 @@ int main(int argc, char** argv) {
 #endif
 #ifdef COMPAT_NATIVE_BOSS
     if (argc == 2 && std::string_view{argv[1]} == "boss") return bof3::compat::run_boss_tests();
+#endif
+#ifdef COMPAT_NATIVE_BMAGIC
+    if (argc == 2 && std::string_view{argv[1]} == "bmagic") return bof3::compat::run_bmagic_tests();
 #endif
     if (argc == 2 && std::string_view{argv[1]} == "input") return bof3::compat::run_input_tests();
     if (argc == 2 && std::string_view{argv[1]} == "render") return bof3::compat::run_render_tests();
