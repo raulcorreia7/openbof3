@@ -1,7 +1,9 @@
 #pragma once
 
+#include <bof3/camera_orbit.hpp>
 #include <bof3/campaign_entry.hpp>
 #include <bof3/config_menu.hpp>
+#include <bof3/field_controls.hpp>
 #include <bof3/menu_exit.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/name_editor.hpp>
@@ -54,6 +56,11 @@ struct SessionControls {
         [](NameEditor& name, NameEditor::Grid grid, std::span<const NameEditor::Glyph> fallback,
            NameEditor::Input input) noexcept { return name.advance(grid, fallback, input); };
 
+    CameraOrbit* orbit{};
+    CameraOrbit::Effect (*advance_orbit)(CameraOrbit&, CameraOrbit::Range, CameraOrbit::Input) noexcept =
+        [](CameraOrbit& orbit, CameraOrbit::Range range, CameraOrbit::Input input) noexcept {
+            return orbit.advance(range, input);
+        };
     CampaignEntry* entry{};
     void (*advance_entry)(CampaignEntry&, CampaignEntry::Event) noexcept =
         [](CampaignEntry& entry, CampaignEntry::Event event) noexcept { entry.advance(event); };
@@ -62,6 +69,7 @@ struct SessionControls {
                                       std::span<const std::uint8_t>) noexcept =
         [](const MineTriggers& triggers, unsigned area, unsigned room, int column,
            std::span<const std::uint8_t> flags) noexcept { return triggers.test(area, room, column, flags); };
+    const FieldControls* field{};
     WhelpScene* whelp{};
     WhelpScene::Effects (*advance_whelp)(WhelpScene&, const WhelpScene::Input&, bool) noexcept =
         [](WhelpScene& scene, const WhelpScene::Input& input, bool rolled) noexcept {
@@ -71,7 +79,7 @@ struct SessionControls {
     [[nodiscard]] bool valid() const noexcept {
         return world && repeat && reset && title && advance_title && choice && begin_choice && choose && leave_menu &&
                editor && reset_name && edit_name && config && advance_config && entry && advance_entry && mine &&
-               mine_step && whelp && advance_whelp;
+               mine_step && field && field->valid() && whelp && advance_whelp && orbit && advance_orbit;
     }
 };
 
@@ -84,7 +92,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 8;
+    static constexpr std::uint32_t version = 9;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

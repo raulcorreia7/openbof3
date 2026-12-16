@@ -12,6 +12,7 @@ struct NativeHeightStep {
     std::uint8_t too_high;
 };
 extern "C" {
+int compat_check_walk(void);
 std::int16_t compat_height_sample(unsigned width, unsigned height, const std::int8_t* corners,
                                   const std::int8_t* heights, std::int32_t x, std::int32_t y, int offset_enabled);
 NativeHeightStep compat_height_step(unsigned width, unsigned height, const std::int8_t* corners,
@@ -124,6 +125,7 @@ bool check_height_and_ladders() {
             }
         }
     }
+    if (!compat_check_walk()) return false;
     std::puts("Matched native Area_HeightSample, Area_HeightGet, Area_IsStepTooHighAt, and Party_IsLedgeFacingMatch");
 #endif
     return true;

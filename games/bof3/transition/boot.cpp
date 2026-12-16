@@ -13,6 +13,8 @@
 #include <string_view>
 
 extern "C" std::uint64_t transition_mine_digest(std::uint64_t hash, unsigned tick, unsigned seed);
+extern "C" std::uint64_t transition_leader_digest(std::uint64_t hash);
+extern "C" std::uint64_t transition_look_digest(std::uint64_t hash, unsigned tick);
 extern "C" unsigned transition_title_state();
 extern "C" unsigned transition_title_gate();
 
@@ -64,17 +66,22 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
 
 // Replay the opening of Enhanced's dauna-exit-faithful route at original disc speed.
 bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor,
-                 const bof3::CampaignEntry& entry) {
+                 const bof3::CampaignEntry& entry, const bof3::CameraOrbit* look) {
     // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through Boss 004.
     struct Checkpoint {
         unsigned tick;
         std::uint64_t hash;
+        std::uint64_t leader;
     };
     constexpr Checkpoint checkpoints[]{
-        {1990, 0x97cb340b53114f79},  {2300, 0x266af455414dc2a9}, {2416, 0xee0232e4bab58ed6}, {2722, 0x9fd11f17bdd369ea},
-        {3012, 0xeecbb6e6dbd2a4c1},  {5686, 0xa5f97de0d4d22242}, {7272, 0xea592d0485976c3d}, {8562, 0xf4027c38af0b5d43},
-        {12066, 0xa6171f5588bc2c28}, {12238, 0xeb65b75a3c43558b}};
+        {1990, 0x97cb340b53114f79, 0x6af2226bfdc69914},  {2300, 0x266af455414dc2a9, 0xf1b8d8e0f0311864},
+        {2416, 0xee0232e4bab58ed6, 0xd5f2337abb3601f0},  {2722, 0x9fd11f17bdd369ea, 0xd25ccfa91ecbb289},
+        {3012, 0xeecbb6e6dbd2a4c1, 0x97af328a81574763},  {5686, 0xa5f97de0d4d22242, 0x18c67023b01f1e14},
+        {7272, 0xea592d0485976c3d, 0x9387aca19f69c576},  {8562, 0xf4027c38af0b5d43, 0x7332f3d70a3ed7c1},
+        {12066, 0xa6171f5588bc2c28, 0x70173ec240a2b4fb}, {12238, 0xeb65b75a3c43558b, 0xfd8330db34269e95}};
     std::uint64_t digest = 14695981039346656037ull;
+    std::uint64_t movement = digest;
+    std::uint64_t camera = digest;
     std::size_t next = 0;
     const auto hold = [&](unsigned ticks, std::uint16_t buttons = 0) {
         for (unsigned tick = 0; tick < ticks; ++tick) {
@@ -82,10 +89,17 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
             const auto time = session.VSync();
             if (time < 1900) continue;
             digest = transition_mine_digest(digest, time, psx::ActiveConsole()->events.RandSeed());
+            movement = transition_leader_digest(movement);
+            if (look && time >= 8562) camera = transition_look_digest(camera, time);
             if (next < std::size(checkpoints) && time == checkpoints[next].tick) {
                 if (digest != checkpoints[next].hash) {
                     std::cerr << "Mine state diverged by tick " << time << ", got " << std::hex << digest
                               << ", expected " << checkpoints[next].hash << '\n';
+                    return false;
+                }
+                if (movement != checkpoints[next].leader) {
+                    std::cerr << "Leader movement diverged by tick " << time << ", got " << std::hex << movement
+                              << ", expected " << checkpoints[next].leader << '\n';
                     return false;
                 }
                 ++next;
@@ -113,11 +127,23 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
     if (!hold(30, kCross) || !hold(130) || choice.phase != bof3::TitleChoice::Phase::Fade || editor.draft.empty() ||
         !hold(30, kStart))
         return false;
-    return hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) &&
-           entry.phase == bof3::CampaignEntry::Phase::Requested && hold(81) && hold(30, kCross) && hold(270) &&
-           hold(30, kCross) && hold(3970) && hold(16, kCross) && hold(184) && loaded_at("emi/boss/boss001/13", 7446) &&
-           hold(65) && hold(16, kCross) && hold(34) && hold(16, kCross) && loaded_at("emi/bmagic/magic120/03", 7947) &&
-           hold(1200) && hold(140, psx::PadBit::kDown) && hold(180, diagonal) &&
+    const bool summoned = hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) &&
+                          entry.phase == bof3::CampaignEntry::Phase::Requested && hold(81) && hold(30, kCross) &&
+                          hold(270) && hold(30, kCross) && hold(3970) && hold(16, kCross) && hold(184) &&
+                          loaded_at("emi/boss/boss001/13", 7446) && hold(65) && hold(16, kCross) && hold(34) &&
+                          hold(16, kCross) && loaded_at("emi/bmagic/magic120/03", 7947);
+    if (!summoned) return false;
+    if (look) {
+        // Original field return at 8562. View engages at 8662, starts easing at 8756
+        // and restores field control at 8788. Compare all 289 ticks including idle.
+        constexpr auto view = psx::PadBit::kR1 | psx::PadBit::kUp | psx::PadBit::kLeft;
+        if (!hold(615) || !hold(192, view) || look->pitch != -440.0 / 4096 || look->yaw != 160.0 / 4096 || !hold(96))
+            return false;
+        std::cout << "Field camera tick=" << session.VSync() << " digest=" << std::hex << camera << '\n';
+        return camera == 0x700443f8f62368bb && look->from_left && look->pitch == -682.0 / 4096 &&
+               look->yaw == 512.0 / 4096 && psx::StubHits().empty();
+    }
+    return hold(1200) && hold(140, psx::PadBit::kDown) && hold(180, diagonal) &&
            hold(280, psx::PadBit::kUp | psx::PadBit::kRight) && hold(400, diagonal) && hold(750) && hold(16, kCross) &&
            hold(134) && hold(16, kCross) && hold(84) && hold(16, kCross) && hold(34) && hold(16, kCross) && hold(334) &&
            hold(350, diagonal) && hold(16, diagonal | kCross) && hold(34, diagonal) && hold(16, diagonal | kCross) &&
@@ -137,11 +163,11 @@ int main(int argc, char** argv) {
 #endif
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path || argc != 2) {
-        std::cerr << "Set BOF3_DISC to the USA disc image or directory and pass idle, start or mine\n";
+        std::cerr << "Set BOF3_DISC to the USA disc image or directory and pass idle, start, mine or look\n";
         return 2;
     }
     const std::string_view input = argv[1];
-    if (input != "idle" && input != "start" && input != "mine") return 2;
+    if (input != "idle" && input != "start" && input != "mine" && input != "look") return 2;
     const auto& game = game::GameDescriptor();
     game.set_vanilla_mode(true);
     auto disc = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
@@ -161,16 +187,21 @@ int main(int argc, char** argv) {
     controls.choice = &choice;
     controls.editor = &editor;
     controls.config = &config;
+    bof3::CameraOrbit orbit;
+    controls.orbit = &orbit;
     bof3::CampaignEntry entry;
     controls.entry = &entry;
     bof3::MineTriggers mine;
     controls.mine = &mine;
+    const bof3::FieldControls field;
+    controls.field = &field;
     bof3::WhelpScene whelp;
     controls.whelp = &whelp;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
     psx::ActiveConsole()->controls = &controls;
-    if (input == "mine") return verify_mine(*session, choice, editor, entry) ? 0 : 1;
+    if (input == "mine" || input == "look")
+        return verify_mine(*session, choice, editor, entry, input == "look" ? &orbit : nullptr) ? 0 : 1;
     const bool passed = verify_title(*session, input == "start", title);
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()
               << " gate=" << transition_title_gate() << " stubs=" << psx::StubHits().size() << '\n';

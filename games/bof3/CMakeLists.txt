@@ -26,6 +26,9 @@ target_sources(bof3_slice PUBLIC
 	FILES
 		include/bof3/battle_animation.hpp
 		include/bof3/content.hpp
+		include/bof3/field_controls.hpp
+		include/bof3/walk_step.hpp
+		include/bof3/field_path.hpp
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
 		include/bof3/map_geometry.hpp
@@ -36,6 +39,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/menu_exit.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/campaign_entry.hpp
+		include/bof3/camera_orbit.hpp
 		include/bof3/config_menu.hpp
 		include/bof3/whelp_scene.hpp
 		include/bof3/name_editor.hpp

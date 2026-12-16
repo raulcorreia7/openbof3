@@ -57,7 +57,10 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 	decomp psyz LICENSE)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/orbit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_orbit.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/session_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/session_field.h" "${CMAKE_CURRENT_SOURCE_DIR}/field.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/new_game.inc" "${CMAKE_CURRENT_SOURCE_DIR}/first_area.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_entry.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_whelp.h" "${CMAKE_CURRENT_SOURCE_DIR}/whelp.inc"
@@ -91,6 +94,12 @@ add_machine()
 # World-owned systems replace these decisions. Keep generated wrappers in the manifest
 # so the retirement audit can detect both reintroduced and missing units.
 set(retired_units
+	emi+etc+game+00/engine+actor+motion+actor_walk_step.c
+	emi+etc+game+00/engine+area+collision+area_step_blocked.c
+	emi+etc+game+00/engine+actor+motion+actor_movement.c
+	emi+etc+game+00/engine+area+collision+area_can_step_between.c
+	emi+etc+game+00/engine+area+collision+area_can_walk_between.c
+	emi+etc+game+00/engine+state+mode+game_scene_camera.c
 	emi+etc+game+01/overlays+title+game+01+title_update_start_button.c
 	emi+etc+game+01/overlays+title+game+01+title_wait_fade.c
 	emi+etc+game+01/overlays+title+game+01+title_selection.c
@@ -103,8 +112,8 @@ foreach(unit IN LISTS retired_units)
 endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
-target_sources(bof3_machine PRIVATE controls.cpp menu.cpp)
-set_source_files_properties(controls.cpp menu.cpp TARGET_DIRECTORY bof3_machine
+target_sources(bof3_machine PRIVATE controls.cpp field.cpp menu.cpp walk.cpp)
+set_source_files_properties(controls.cpp field.cpp menu.cpp walk.cpp TARGET_DIRECTORY bof3_machine
     PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
 # Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow
@@ -133,7 +142,7 @@ set_target_properties(bof3_transition_boot_tests PROPERTIES RUNTIME_OUTPUT_DIREC
 target_link_libraries(bof3_transition_boot_tests PRIVATE campaign_observer bof3_game bof3_code bof3_machine
 	"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 enable_testing()
-foreach(input idle start mine)
+foreach(input idle start mine look)
 	add_test(NAME boot_${input} COMMAND bof3_transition_boot_tests "${input}")
 	set_tests_properties(boot_${input} PROPERTIES TIMEOUT 30)
 endforeach()

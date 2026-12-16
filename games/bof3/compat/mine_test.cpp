@@ -2,6 +2,18 @@
 #include <bof3/compat/mine.hpp>
 #include <bof3/mine_triggers.hpp>
 
+#ifdef COMPAT_NATIVE_ORBIT
+  #include "orbit.hpp"
+
+extern "C" int check_orbit(void* owner);
+
+extern "C" OrbitUpdate orbit_probe_step(void* owner, OrbitInput input) {
+    bof3::SessionControls controls{};
+    controls.orbit = static_cast<bof3::CameraOrbit*>(owner);
+    return bof3::transition::dispatch_orbit(controls, input);
+}
+#endif
+
 #ifdef COMPAT_NATIVE_ENTRY
   #include "entry.hpp"
 
@@ -171,6 +183,10 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "input") return bof3::compat::run_input_tests();
     if (argc == 2 && std::string_view{argv[1]} == "render") return bof3::compat::run_render_tests();
     if (argc == 2 && std::string_view{argv[1]} == "activities") return bof3::compat::run_activities_tests();
+#ifdef COMPAT_NATIVE_ORBIT
+    bof3::CameraOrbit orbit;
+    if (!check_orbit(&orbit)) return 1;
+#endif
 #ifdef COMPAT_NATIVE_ENTRY
     bof3::CampaignEntry entry;
     for (int window = 0; window < 3; ++window) {

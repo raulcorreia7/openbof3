@@ -1,5 +1,6 @@
 #include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
+#include <bof3/field_controls.hpp>
 #include <bof3/menu_exit.hpp>
 #include <bof3/name_editor.hpp>
 #include <bof3/title_choice.hpp>
@@ -16,9 +17,16 @@
   #include "config_probe.h"
   #include "menu_exit_oracle.h"
   #include "name_editor_oracle.h"
+  #include "session_field.h"
   #include "title_choice_probe.h"
 
+const bof3::FieldControls& session_field_controls() {
+    static const bof3::FieldControls policy{};
+    return policy;
+}
+
 extern "C" {
+int compat_check_field(void);
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
 void compat_native_input_reset(std::uint16_t delay, std::uint16_t repeat_buttons);
 std::uint16_t compat_native_input_repeat_step(std::uint16_t held, std::uint16_t pressed_masked,
@@ -318,6 +326,10 @@ int run_input_tests() {
     using namespace bof3::compat;
 
 #ifdef COMPAT_NATIVE_INPUT
+    if (!compat_check_field()) {
+        std::cerr << "Field controls differ from the pinned leader handlers\n";
+        return 1;
+    }
     if (!check_config() || !check_name_editor() || !check_choices()) return 1;
     for (const auto seed : {0u, 1u, 0x12345678u, 0xffffffffu}) {
         for (const auto cursor : {0u, 1u, 255u}) {
