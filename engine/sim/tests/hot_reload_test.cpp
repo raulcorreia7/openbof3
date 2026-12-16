@@ -4,8 +4,16 @@
 #include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <entt/locator/locator.hpp>
+#include <entt/meta/resolve.hpp>
 #include <filesystem>
 #include <iostream>
+#include <thread>
+
+static_assert(sizeof(entt::id_type) == sizeof(std::uint64_t), "EnTT targets must share 64-bit ENTT_ID_TYPE");
+#if !defined(ENTT_USE_ATOMIC)
+  #error "EnTT targets must define ENTT_USE_ATOMIC"
+#endif
 
 #if defined(ENGINE_STATIC_GAME)
 extern "C" const GameApi* engine_game_get_api(void);
@@ -115,6 +123,80 @@ TEST_CASE("hot_reload_test: test_dynamic_hot_reload_and_migration") {
     REQUIRE_MESSAGE(!host.is_loaded(), "GameHost still loaded after unload()");
     REQUIRE_MESSAGE(!GameHost::is_library_mapped(v2_shadow), "v2 shadow .so is STILL mapped after unload!");
     CHECK(!std::filesystem::exists(shadow_dir, ec));
+}
+
+TEST_CASE("hot_reload_test: independent_worlds_and_meta_contexts") {
+    // Missing-ID cold lookup on a fresh world must succeed cleanly without relying on a pre-bound locator.
+    {
+        SimWorld cold_world;
+        CHECK_FALSE(static_cast<bool>(entt::resolve(cold_world.meta_ctx(), "MissingType"_id.hash)));
+    }
+
+    // Seed a sentinel default locator context so any accidental bind_meta_ctx_locator(&world)
+    // or locator::reset() by GameHost load/reload/unload is immediately detected.
+    const entt::meta_ctx* const sentinel_ctx = &entt::locator<entt::meta_ctx>::value_or();
+
+    SimWorld world_a;
+    SimWorld world_b;
+    GameHost host_a{world_a};
+    GameHost host_b{world_b};
+
+    REQUIRE(host_a.load_dynamic(TEST_GAME_V1_PATH));
+    REQUIRE(host_b.load_dynamic(TEST_GAME_V2_PATH));
+    REQUIRE(entt::locator<entt::meta_ctx>::has_value());
+    CHECK(&entt::locator<entt::meta_ctx>::value() == sentinel_ctx);
+    CHECK_FALSE(static_cast<bool>(entt::resolve(*sentinel_ctx, "TestStats"_id.hash)));
+
+    REQUIRE(static_cast<bool>(entt::resolve(world_a.meta_ctx(), "TestStats"_id.hash)));
+    REQUIRE(static_cast<bool>(entt::resolve(world_b.meta_ctx(), "TestStats"_id.hash)));
+    const SchemaDesc* schema_a = world_a.reflection().find("TestStats"_id);
+    const SchemaDesc* schema_b = world_b.reflection().find("TestStats"_id);
+    REQUIRE(schema_a != nullptr);
+    REQUIRE(schema_b != nullptr);
+    CHECK(schema_a->size == sizeof(i64) * 2);
+    CHECK(schema_b->size == sizeof(i64) * 3);
+
+    // Unloading host_b must clear only world_b's metadata and never disturb world_a or the locator.
+    host_b.unload();
+    REQUIRE(entt::locator<entt::meta_ctx>::has_value());
+    CHECK(&entt::locator<entt::meta_ctx>::value() == sentinel_ctx);
+    CHECK_FALSE(static_cast<bool>(entt::resolve(world_b.meta_ctx(), "TestStats"_id.hash)));
+    CHECK(world_b.reflection().find("TestStats"_id) == nullptr);
+
+    REQUIRE(static_cast<bool>(entt::resolve(world_a.meta_ctx(), "TestStats"_id.hash)));
+    REQUIRE(world_a.reflection().find("TestStats"_id) != nullptr);
+    host_a.tick(1.0 / 60.0);
+    CHECK(world_a.registry().view<const Transform>().size() == 500u);
+
+    host_a.unload();
+    REQUIRE(entt::locator<entt::meta_ctx>::has_value());
+    CHECK(&entt::locator<entt::meta_ctx>::value() == sentinel_ctx);
+    CHECK_FALSE(static_cast<bool>(entt::resolve(world_a.meta_ctx(), "TestStats"_id.hash)));
+
+    // Exercise concurrent SimWorld + meta_ctx creation across two threads under ENTT_USE_ATOMIC.
+    struct ThreadOnlyTagA {
+        int v = 1;
+    };
+    struct ThreadOnlyTagB {
+        int v = 2;
+    };
+    entt::id_type id_a = 0;
+    entt::id_type id_b = 0;
+    std::thread t1([&] {
+        SimWorld w;
+        const auto e = w.registry().create();
+        w.registry().emplace<ThreadOnlyTagA>(e);
+        id_a = entt::type_index<ThreadOnlyTagA>::value();
+    });
+    std::thread t2([&] {
+        SimWorld w;
+        const auto e = w.registry().create();
+        w.registry().emplace<ThreadOnlyTagB>(e);
+        id_b = entt::type_index<ThreadOnlyTagB>::value();
+    });
+    t1.join();
+    t2.join();
+    CHECK(id_a != id_b);
 }
 #else
 TEST_CASE("hot_reload_test: test_static_game_mode") {

@@ -33,3 +33,13 @@ if(NOT TARGET EnTT::EnTT)
 		$<BUILD_INTERFACE:${_openbof3_entt_include}>
 	)
 endif()
+
+if(TARGET EnTT)
+	set(_openbof3_entt_target EnTT)
+else()
+	set(_openbof3_entt_target EnTT::EnTT)
+endif()
+target_compile_definitions(${_openbof3_entt_target} INTERFACE
+	ENTT_ID_TYPE=std::uint64_t
+	ENTT_USE_ATOMIC
+)
