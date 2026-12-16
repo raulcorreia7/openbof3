@@ -28,7 +28,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 29;
+    static constexpr std::uint32_t version = 30;
     enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};

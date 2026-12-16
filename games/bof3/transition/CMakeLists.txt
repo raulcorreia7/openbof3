@@ -22,7 +22,7 @@ set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ sub
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
-set(host_revision 8b375e6479e6f29199384333e61ea2e84670fc2d)
+set(host_revision 05543deec8af634de4e6e5f8bb28dcc12b3f4d7a)
 
 # Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
 function(snapshot dir repo commit)
@@ -105,12 +105,15 @@ foreach(manifest IN ITEMS retired header-wrappers rodata-fills)
 	set_source_files_properties(${omitted} TARGET_DIRECTORY native_game PROPERTIES HEADER_FILE_ONLY TRUE)
 endforeach()
 
+include(actor_commands.cmake)
 set(session_adapters
 	families/plchar.cpp ../src/field/personal_actions.cpp
-	ability.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp shop.cpp walk.cpp)
+	ability.cpp collision.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp schedule.cpp shop.cpp walk.cpp)
 target_sources(bof3_machine PRIVATE ${session_adapters})
 set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine
 	PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+
+set_property(SOURCE schedule.cpp TARGET_DIRECTORY bof3_machine APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
 # Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow
 # Enhanced's extra Confirm shortcut, and share OpenBOF3's integer MDEC decoder.

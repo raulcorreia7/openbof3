@@ -156,7 +156,10 @@ struct WalkCells {
         if (horizontal) return Turn::SnapHorizontal;
         return vertical ? Turn::SnapVertical : Turn::Clockwise;
     };
-    [[nodiscard]] bool valid() const noexcept { return sample && evaluate && action && resolve; }
+    bool (*blocked)(Kind) noexcept = [](Kind kind) noexcept {
+        return kind == Kind::Blocked || kind == Kind::Layer || kind == Kind::Ladder || kind == Kind::Exit;
+    };
+    [[nodiscard]] bool valid() const noexcept { return sample && evaluate && action && resolve && blocked; }
 };
 
 } // namespace bof3

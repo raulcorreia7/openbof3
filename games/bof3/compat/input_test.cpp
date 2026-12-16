@@ -157,9 +157,27 @@ bof3::EncounterPacing::Progress& session_pace() {
     return fixture;
 }
 
-const bof3::FieldControls& session_field_controls() {
-    static const bof3::FieldControls policy{};
+static bof3::FieldControls& field_fixture() {
+    static thread_local bof3::FieldControls policy{};
     return policy;
+}
+
+const bof3::FieldControls& session_field_controls() {
+    return field_fixture();
+}
+
+extern "C" int compat_schedule_resume(int skip);
+
+static bool check_schedule_policy() {
+    auto& schedule = field_fixture().schedule;
+    const auto original = schedule;
+    schedule.blocked = [](bof3::ActorSchedule::Gate gate, bool busy) noexcept {
+        return gate != bof3::ActorSchedule::Gate::Message && busy;
+    };
+    schedule.delay = [](unsigned ticks) noexcept { return ticks / 2; };
+    const bool skip = compat_schedule_resume(1) != 0;
+    schedule = original;
+    return skip && compat_schedule_resume(0);
 }
 
 const bof3::DiaryMenu& session_diary() {
@@ -191,7 +209,9 @@ int compat_check_transit(void);
 int compat_check_jump(void);
 int compat_check_party_walk(void);
 int compat_check_party_modes(void);
+unsigned compat_check_area_collision();
 int compat_check_script_walk(void);
+int compat_check_schedule(void);
 int compat_check_contact(void);
 int compat_check_world_map(void);
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
@@ -570,8 +590,8 @@ int run_input_tests() {
     }
     if (!compat_check_jump() || !compat_check_cell_walk() || !compat_check_transit() || !compat_check_ladder() ||
         !compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() || !compat_check_party_walk() ||
-        !compat_check_party_modes() || !compat_check_script_walk() || !check_walk_ownership() ||
-        !compat_check_forage()) {
+        !compat_check_party_modes() || compat_check_area_collision() != 1'480'801u || !compat_check_script_walk() ||
+        !compat_check_schedule() || !check_schedule_policy() || !check_walk_ownership() || !compat_check_forage()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;
     }

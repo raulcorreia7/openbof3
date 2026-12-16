@@ -27,6 +27,7 @@ target_sources(bof3_slice PUBLIC
 	BASE_DIRS include
 	FILES
 		include/bof3/ability_rules.hpp
+		include/bof3/actor_schedule.hpp
 		include/bof3/battle_animation.hpp
 		include/bof3/battle_party.hpp
 		include/bof3/content.hpp
@@ -176,6 +177,7 @@ if(BUILD_TESTING)
 	endif()
 	add_dependencies(bof3_runtime_tests ${native_module})
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_area_collision tests/area_collision_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_personal_actions tests/personal_actions_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_native_oracle_parity tests/native_oracle_parity_test.cpp)
 endif()

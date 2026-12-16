@@ -46,7 +46,7 @@ extern EntryStep entry_probe_step(void *, EntryEvent);
 #define g_GameMode field
 #define g_MenuSelectValue (probe->level)
 #define g_MenuPhaseSubStep (probe->sub_step)
-#define D_80148653 (probe->close_step)
+#define g_MenuConfigStep (probe->close_step)
 #define D_8014865F (probe->countdown)
 #define D_801448EA ((u8 *)&g_SaveData + offsetof(Save, scene_step))
 #define g_SaveEntryX g_SaveData.entry_x

@@ -48,8 +48,34 @@ def victory(out: Projection) -> None:
     out.headers(folder, "session_inventory.h")
 
 
+def effects(out: Projection) -> None:
+    """Replace shared definitions in place, keeping each image's callback names."""
+    folder = "src/overlays/bmagic/shared"
+    header = '#include "effect_clock.h"\n'
+    # Keep all callers of the countdown macro on the same release policy.
+    path = f"{folder}/Effect_TickOnTimerZero.inc.c"
+    countdown, *handlers = bridge("effect_clock.inc").split("\nMATCH ")
+    text = out.source(path)
+    start = text.index("#define BMAGIC_TICK_ON_TIMER_ZERO(step)")
+    end = text.index("\n\n", start)
+    out.files[path] = header + text[:start] + countdown.rstrip() + text[end:]
+    for body in handlers:
+        signature = body[: body.index("(void)")]
+        unit = (
+            "CountUpSteps"
+            if signature.startswith("static ")
+            else signature.removeprefix("void Effect_")
+        )
+        path = f"{folder}/Effect_{unit}.inc.c"
+        if path not in out.files:
+            out.files[path] = header + out.source(path)
+        out.files[path] = replace_handler(out.files[path], signature, "MATCH " + body)
+    out.headers(folder, "effect_clock.h")
+
+
 def combat(out: Projection) -> None:
     """Leave hooks and RNG in the original callers on both battle overlays."""
+    effects(out)
     character = "src/engine/party/character"
     stats = f"{character}/char_stats_add.c"
     out.files[stats] = out.source(stats) + "\n" + bridge("vitals.inc")

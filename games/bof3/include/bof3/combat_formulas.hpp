@@ -79,6 +79,26 @@ struct BattleEntry {
     [[nodiscard]] bool valid() const noexcept { return prepare && ready && archive; }
 };
 
+// Magic effects sample the clock after the actor's update. The two breath
+// streams share a continuous timeline across impact, hold and fade.
+struct BattleEffects {
+    enum class Action { Wait, Play, Strike, FinishTarget, Release, Impact, Advance, Idle };
+    struct Cue {
+        Action action;
+        int tick{};
+        bool before{};
+
+        [[nodiscard]] constexpr Action sample(int clock) const noexcept {
+            const bool ready = before ? clock < tick : clock == tick;
+            return ready ? action : Action::Wait;
+        }
+    };
+
+    Cue start{Action::Play}, hit{Action::Strike}, idle_hit{Action::Strike}, finish{Action::FinishTarget};
+    Cue release{Action::Release}, underflow{Action::Release, 0, true};
+    Cue impact{Action::Impact, 24}, hold{Action::Advance, 120}, fade{Action::Idle, 136};
+};
+
 // Worlds can replace one rule without changing how combatants or RNG are stored.
 struct CombatFormulas {
     decltype(&is_agility_high_for_ex_turn) extra_turn{is_agility_high_for_ex_turn};
@@ -89,6 +109,7 @@ struct CombatFormulas {
 
     Vitals vitals{};
     BattleEntry entry{};
+    BattleEffects effects{};
 
     [[nodiscard]] bool valid() const noexcept {
         return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid() &&

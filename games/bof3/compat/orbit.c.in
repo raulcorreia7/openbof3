@@ -23,6 +23,7 @@ static _Thread_local void* world;
 static _Thread_local struct { u16 held; } g_PadStates[1];
 static _Thread_local u16 g_InputMasks[1];
 #define MATCH
+#define PORT(code) code
 #define FAKE_REG(type, name, reg) type name
 #define ONE 4096
 #define DEG(n) ((n) * ONE / 360)
