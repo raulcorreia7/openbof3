@@ -1,5 +1,7 @@
 #include <bof3/compat/input.hpp>
+#include <bof3/config_menu.hpp>
 #include <bof3/content.hpp>
+#include <bof3/whelp_scene.hpp>
 #include <openbof3/sdk/game_api.hpp>
 
 #include "camera/camera.hpp"
@@ -262,6 +264,51 @@ TEST_CASE("FieldCamera projects target to canvas center and wraps 90-degree yaw 
     CHECK(cam.angle_psx.z == doctest::Approx(1536.0f));
     cam.turn_yaw(-2048.0f);
     CHECK(cam.angle_psx.z == doctest::Approx(3584.0f));
+}
+
+TEST_CASE("Dauna Mine advances on scenario dispatches independently in each world") {
+    SimWorld player;
+    SimWorld guest;
+    auto& scene = player.registry().ctx().emplace<WhelpScene>();
+    auto& other = guest.registry().ctx().emplace<WhelpScene>();
+    using Action = WhelpScene::Action;
+    REQUIRE(scene.advance({}, false).action == Action::Begin);
+    for (unsigned remaining = 144; remaining; --remaining) {
+        const auto frame = scene.advance({}, false);
+        CHECK(frame.height == static_cast<int>(remaining * 8));
+        CHECK(frame.action == Action::Wait);
+    }
+    REQUIRE(scene.advance({}, false).action == Action::ResetCamera);
+    CHECK_FALSE(scene.needs_roll(16));
+    CHECK(scene.advance({.request = 12}, false).action == Action::Wait);
+    CHECK_FALSE(scene.needs_roll(15));
+    REQUIRE(scene.needs_roll(16));
+    const auto tremor = scene.advance({.quake = -1, .roll = 2}, true);
+    CHECK(tremor.signal == 4);
+    CHECK(tremor.focus == -4);
+    CHECK(scene.remaining == 59);
+    CHECK(scene.strength == 15);
+    CHECK(other.phase == WhelpScene::Start);
+    CHECK(other.remaining == 0);
+    CHECK(other.strength == 0);
+}
+
+TEST_CASE("Campaign config opens independent New Game and Camp menus") {
+    SimWorld player;
+    SimWorld guest;
+    auto& first = player.registry().ctx().emplace<ConfigMenu>();
+    auto& second = guest.registry().ctx().emplace<ConfigMenu>();
+    first.new_game = true;
+    first.speeds = 7;
+    first.settings.speed = 4;
+    CHECK(first.advance({.cancel = true}).first == ConfigMenu::Cue::None);
+    CHECK(first.phase == ConfigMenu::Phase::Header);
+    CHECK(second.advance({.cancel = true}).second == ConfigMenu::Cue::Back);
+    CHECK(second.phase == ConfigMenu::Phase::Close);
+    CHECK(first.advance({.down = true}).second == ConfigMenu::Cue::Move);
+    CHECK(first.advance({.editing = true, .right = true}).first == ConfigMenu::Cue::Change);
+    CHECK(first.settings.speed == 5);
+    CHECK(second.settings.speed == 0);
 }
 
 TEST_CASE("Campaign menu worlds keep independent cards and editable names beyond the original slot count") {

@@ -49,6 +49,15 @@ ChoiceView session_choice_step(int enabled, int vertical, int accept, int window
     return view;
 }
 
+ExitPath session_leave_start(int idle, const ExitRoster* roster) {
+    const auto& controls = *psx::ActiveConsole()->controls;
+    const bof3::StartingRoster rows{
+        {roster->rolls, roster->members}, {roster->bonuses, roster->members * roster->row_size}, roster->row_size};
+    const auto next = controls.leave_menu(*controls.choice, idle != 0, rows, roster->draw, roster->rebuild);
+    if (next == TitleChoice::Destination::Wait) return EXIT_WAIT;
+    return next == TitleChoice::Destination::NewGame ? EXIT_CONFIG : EXIT_RESUME;
+}
+
 void session_name_reset(const unsigned char* text, unsigned length) {
     const auto& controls = *psx::ActiveConsole()->controls;
     controls.reset_name(*controls.editor, {text, length});
@@ -77,4 +86,46 @@ NameView session_name_step(NameButtons buttons, const unsigned char* grid, unsig
             result.quit,
             result.press_start,
             result.confirmed};
+}
+
+void session_config_reset(int new_game, ConfigValues values, const unsigned char* ranges, unsigned button_count) {
+    auto& config = *psx::ActiveConsole()->controls->config;
+    config = {.new_game = new_game != 0,
+              .settings = {values.speed, values.style, values.color, values.mono != 0, values.run != 0},
+              .speeds = ranges[0],
+              .styles = ranges[1],
+              .colors = ranges[2],
+              .button_count = button_count};
+}
+
+ConfigView session_config_step(ConfigKeys keys) {
+    using Menu = bof3::ConfigMenu;
+    const auto& controls = *psx::ActiveConsole()->controls;
+    auto& config = *controls.config;
+    const auto before = config;
+    const auto effect = controls.advance_config(config, {keys.editing != 0,
+                                                         keys.up != 0,
+                                                         keys.down != 0,
+                                                         keys.left != 0,
+                                                         keys.right != 0,
+                                                         keys.accept != 0,
+                                                         keys.cancel != 0,
+                                                         keys.start != 0,
+                                                         keys.assignment,
+                                                         {keys.bindings, keys.count}});
+    constexpr std::array cues{-1, 0, 1, 2, 3, 4, 6};
+    return {static_cast<unsigned char>(1 + static_cast<unsigned>(config.phase)),
+            static_cast<unsigned char>(config.row),
+            static_cast<unsigned char>(config.timer),
+            effect.reset,
+            config.phase == Menu::Phase::Close,
+            before.phase == Menu::Phase::Options && config.phase == Menu::Phase::Bindings,
+            before.settings.mono != config.settings.mono && !effect.reset,
+            cues[static_cast<std::size_t>(effect.first)],
+            cues[static_cast<std::size_t>(effect.second)],
+            cues[static_cast<std::size_t>(effect.third)],
+            effect.binding,
+            static_cast<unsigned>(effect.swap),
+            {static_cast<unsigned char>(config.settings.speed), static_cast<unsigned char>(config.settings.style),
+             static_cast<unsigned char>(config.settings.color), config.settings.mono, config.settings.auto_run}};
 }

@@ -1,6 +1,11 @@
 #include <bof3/session.hpp>
 
 #include "console/bus/console.h"
+#include "whelp.hpp"
+
+WhelpUpdate session_whelp(WhelpDispatch input) {
+    return bof3::transition::dispatch_whelp(*psx::ActiveConsole()->controls, input);
+}
 
 // Called synchronously by the original input consumers on the running game fiber.
 extern "C" int session_repeat(unsigned held, unsigned pressed) noexcept {

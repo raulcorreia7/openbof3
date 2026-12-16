@@ -4,6 +4,18 @@
 extern "C" {
 #endif
 
+typedef struct {
+    const unsigned char* rolls;
+    unsigned members;
+    unsigned char* bonuses;
+    unsigned row_size;
+    int (*draw)(void);
+    void (*rebuild)(unsigned);
+} ExitRoster;
+
+typedef enum { EXIT_WAIT, EXIT_CONFIG, EXIT_RESUME } ExitPath;
+ExitPath session_leave_start(int idle, const ExitRoster* roster);
+
 // Values crossing from the campaign's world to the remaining original draw calls.
 typedef struct {
     unsigned char has_save, cursor, no_card, no_space;
@@ -24,6 +36,28 @@ typedef struct {
     int movement, selection, edit;
     unsigned char changed, quit, press_start, confirmed;
 } NameView;
+
+typedef struct {
+    unsigned char speed, style, color, mono, run;
+} ConfigValues;
+
+typedef struct {
+    unsigned char editing, up, down, left, right, accept, cancel, start;
+    unsigned short assignment;
+    const unsigned short* bindings;
+    unsigned count;
+} ConfigKeys;
+
+typedef struct {
+    unsigned char phase, row, timer, reset, closing, entering, audio;
+    int first, second, third;
+    unsigned short binding;
+    unsigned swap;
+    ConfigValues values;
+} ConfigView;
+
+void session_config_reset(int new_game, ConfigValues values, const unsigned char* ranges, unsigned button_count);
+ConfigView session_config_step(ConfigKeys keys);
 
 void session_name_reset(const unsigned char* text, unsigned length);
 NameView session_name_step(NameButtons buttons, const unsigned char* grid, unsigned rows, unsigned columns,
