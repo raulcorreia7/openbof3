@@ -22,7 +22,7 @@ set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ sub
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
-set(host_revision d0f05f03a6dffaa789d384ba44814aac2f1cb32d)
+set(host_revision 9e2fa0613df400231dd3e904fafe1b3719b3860a)
 
 # Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
 function(snapshot dir repo commit)
@@ -138,8 +138,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	set(raster "${enhanced}/src/platform/video/software_video.cpp")
 	add_custom_command(OUTPUT software.inc
 		COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/raster.py" "${raster}" software.inc
-		DEPENDS raster.py "${raster}"
+		DEPENDS raster.py quad.inc "${raster}"
 		VERBATIM)
+	target_sources(bof3_transition_boot_tests PRIVATE raster_test.cpp software.inc)
+	target_include_directories(bof3_transition_boot_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+	target_compile_definitions(bof3_transition_boot_tests PRIVATE BOF3_TEST_RASTER)
+	add_test(NAME boot_raster COMMAND bof3_transition_boot_tests raster)
 	add_library(bof3_transition SHARED session.cpp software.inc)
 	# The scalar rasterizer runs for every displayed pixel. Preserve explicit build modes.
 	if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)

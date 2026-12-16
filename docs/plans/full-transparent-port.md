@@ -53,10 +53,10 @@ The [machine ledger](../rewrite_leaves.json) records **974/974 Unit/Decoder and 
 | Evidence                                                                                     | Measured result                                                                       | Limit                                                                         |
 | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Clean Linux debug run                                                                        | 66 of 66 tests passed                                                                 | Disc was unset                                                                |
-| [Pinned definitions](../../games/bof3/compat/revision.txt) from decomp enhanced `691bf315a9` | 17 of 17 comparison tests passed with C enabled                                       | Selected definitions only                                                     |
-| Earlier matching build at `eca38cf67` with USA payloads                                      | 428 of 428 image hashes and byte comparisons passed                                   | Verifies the period build, independently of native behavior                   |
+| [Pinned definitions](../../games/bof3/compat/revision.txt) from decomp enhanced `db3bce5769` | 17 of 17 comparison tests passed with C enabled                                       | Selected definitions only                                                     |
+| Matching build at `db3bce5769` with USA payloads                                           | 428 of 428 image hashes and byte comparisons passed                                   | Verifies the period build, independently of native behavior                   |
 | Native source build                                                                          | 2,461 C files and 476 headers under `src/`. 425 images emitted native units           | Includes shared source fragments. Image count differs from the matching build |
-| Enhanced `d0f05f03a`                                                                         | The pinned submodule equals our decomp revision `691bf315a9`                          | The standalone replay reference is built separately                           |
+| Enhanced `9e2fa0613`                                                                         | The pinned submodule equals our decomp revision `db3bce5769`                          | The standalone replay reference is built separately                           |
 | Pinned `config/hooks.toml`                                                                   | 280 entries including 44 table bases, 63 value hooks, 61 events and 29 function hooks | Declarations alone do not prove reachable or replaceable behavior             |
 
 ### Try the transitional client on Linux
@@ -75,6 +75,10 @@ make test PRESET=linux-sdl-gpu JOBS=4
 Both modules reached the same per-module title state and captured matching logo and title pixels from five [source selections](../architecture/client.md#disc-sources) on the USA release. The CUE, containing folder, data BIN, extracted root and extracted BIN directory each passed. The pinned extractor verified all 887 files. Both bgfx test runs passed 73 of 73 tests. The image and directory inventories matched for paths, start sectors, logical sizes and decoded counts. The standalone provider passed the three idle, Start and mine tests with both the image folder and extracted tree.
 
 The 19 release SDL_GPU captures matched the bgfx captures on this machine. Against Enhanced's Vulkan output the 3,100-tick run matched all source PCM and checkpoints. The title at 883 matched exactly. At 1,901 and 2,501 each image differed at 39,772 pixels, and at 3,100 the difference was 8,596 pixels. The largest channel difference was one level. Keep strict comparison enabled. Tests on the private Enhanced build also matched four native-size bgfx captures against software and the five image installations against SDL_GPU.
+
+**Dauna Mine raster check.** The [private rasterizer](../../games/bof3/transition/raster.py) uses 24 fractional bits for triangle interpolation and Enhanced's polygon texture bias of 1/4096. Line colors use the separate 32-bit stepping scale. For a translucent textured quad that folds back on itself, [the adapter](../../games/bof3/transition/quad.inc) saves the clipped second triangle's background before drawing either triangle. Both sample the original mask and background. A discarded texel leaves the first triangle intact. The saved rows belong to one video instance and reuse their allocation. Run `ctest --test-dir build/linux-game/campaign -R boot_raster` for the [disc-free tests](../../games/bof3/transition/raster_test.cpp).
+
+At 7,187 the remaining large differences after the interpolation fix covered exactly the 16 overlapping native pixels of one quad. The background fix removed them. Across four inspected 1280×960 images in the [mine replay](../../games/bof3/tests/replays/dauna-exit.replay), 21,432 pixels previously differed by more than one level in at least one channel. Now zero do. All four still fail strict comparison against Enhanced Vulkan. The remaining counts are 57,444 at 7,187, 2,496 at 9,747, 2,108 at 12,253 and 324 at 15,338. Investigate output conversion and hardware blending separately. The 15,408-tick run reproduced the same image timeline and 11,359,398 stereo frames. This verifies selected captures and audio. Software VRAM can differ from the original integer rasterizer on other polygons.
 
 ### Reproduce a session
 
@@ -191,27 +195,27 @@ BOF3_DISC="/home/rcorreia/projects/bof3/decomp/inputs/external/Breath of Fire II
 
 | Origin                                  | Compiled units | Writable symbols | Replacement owner                         |
 | --------------------------------------- | -------------: | ---------------: | ----------------------------------------- |
-| Engine                                  |            353 |              214 | Clock, input, state, party, field systems |
+| Engine                                  |            353 |              216 | Clock, input, state, party, field systems |
 | Title                                   |              3 |                1 | Frontend state and presentation           |
 | Area                                    |            590 |            6,667 | AreaMap, FieldActor and area programs     |
 | Scenario                                |            237 |              341 | ScenarioState and actor VM                |
-| Menu                                    |             78 |              958 | Dialogue, menus, commerce and saves       |
+| Menu                                    |             78 |              966 | Dialogue, menus, commerce and saves       |
 | Battle                                  |             64 |              343 | BattleParty and turn resolution           |
 | Boss                                    |             72 |              334 | EnemyBattler and AI                       |
 | Battle magic                            |            411 |              711 | Effect timelines                          |
 | Character forms                         |            162 |              179 | DragonGene and animation                  |
 | Community                               |             24 |              217 | FairyJob and village state                |
-| Generated image data                    |            425 |              264 | Frozen records and instance resources     |
+| Generated image data                    |            425 |              249 | Frozen records and instance resources     |
 | Slot runtime                            |              1 |                4 | Per-world dispatch                        |
 | Enhanced base, console and formats      |             34 |               90 | Host services and optional importer       |
 | Enhanced game and runtime               |             18 |               39 | Instance, scheduler and overlay dispatch  |
 | PsyZ provider                           |            142 |              215 | Native math, audio, input and media       |
 | Session, controls, menus and rasterizer |              3 |                0 | Temporary input and display bridge        |
-| **Total**                               |      **2,617** |       **10,577** | **Five units retired**                    |
+| **Total**                               |      **2,617** |       **10,572** | **Five units retired**                    |
 
-The comparison build at `d50614f877` before the title transfer compiled 2,621 units with 10,578 writable symbols. Three title wrappers disappear from the object list and the writable `s_TitleStepHandlers` table disappears from the frontend. The [build](../../games/bof3/transition/CMakeLists.txt) records the exact omissions in `retired.txt`. The inventory fails on any other missing unit or a reintroduced wrapper. The upstream rename and data changes account for eleven fewer writable symbols than the earlier pin. They earn no migration credit.
+The comparison build at `d50614f877` before the title transfer compiled 2,621 units with 10,578 writable symbols. Three title wrappers disappear from the object list and the writable `s_TitleStepHandlers` table disappears from the frontend. The [build](../../games/bof3/transition/CMakeLists.txt) records the exact omissions in `retired.txt`. The inventory fails on any other missing unit or a reintroduced wrapper. The switch from `691bf315a9` to `db3bce5769` lowered the count by five more symbols. Fifteen data symbols disappeared and ten named objects appeared in engine and menu units. These upstream changes earn no migration credit.
 
-The [menu adapter](../../games/bof3/transition/menu.cpp) adds a support unit with no writable symbols. The menu exit and Whelp decisions removed two more compiled units. Their projection and effect calls still compile beside the active menu and scenario callbacks. The original choice, name and Config files retain other callbacks and remain counted. These counts include archive members the linker may discard. The 2,420 game and slot units account for 10,233 writable symbols. The rest belong to support libraries. The optimized Linux campaign compiled 2,617 units with 10,534 writable symbols. Trace actual writes separately. Changing optimization, renaming a symbol or unloading a library earns no retirement.
+The [menu adapter](../../games/bof3/transition/menu.cpp) adds a support unit with no writable symbols. The menu exit and Whelp decisions removed two more compiled units. Their projection and effect calls still compile beside the active menu and scenario callbacks. The original choice, name and Config files retain other callbacks and remain counted. These counts include archive members the linker may discard. The 2,420 game and slot units account for 10,228 writable symbols. The rest belong to support libraries. The optimized Linux campaign compiled 2,617 units with 10,529 writable symbols. Trace actual writes separately. Changing optimization, renaming a symbol or unloading a library earns no retirement.
 
 ## Shortest path to a playable build
 
@@ -281,7 +285,7 @@ For each defect record the failing replay, owner, first divergent observation, r
 ### Stage 0. Establish a repeatable reference
 
 1. Fetch `main` and `enhanced` into an OpenBOF-owned Git cache. Compare the pin, changed symbols, hooks and image manifests. Use a private copy for matching builds and generators. Keep the upstream tree unchanged.
-2. Run matching, native compilation, pinned C comparisons, the source-map tests and the normal build gate. The source index for this pin has 428 images, 20,128 symbols, 22,549 definitions, 47,221 edges and 106 mappings to surviving implementation and test files.
+2. Run matching, native compilation, pinned C comparisons, the source-map tests and the normal build gate. The source index for this pin has 428 images, 20,465 symbols, 22,559 definitions, 47,268 edges and 106 mappings to surviving implementation and test files.
 3. Build the Enhanced machine without its desktop application. Check the title overlay against the disc and compare a no-input run with a Start press. The [headless test](../../games/bof3/transition/boot.cpp) checks the two title paths. A separate local experiment reached the title overlay on vertical blank 633, matched the 4,404-byte payload and produced nonzero audio. At tick 1,613 idle stayed in title state 2 and Start reached 3. A third process replayed the opening of `dauna-exit-faithful` at normal disc speed with no recorded stub calls. It loaded Start at tick 1,328, Area 024 at 2,606, Boss 001 at 7,446, Magic 120 at 7,947 and Boss 004 at 12,238. The test locks these observed timings. Overlay installation does not establish battle outcomes or visual parity.
 
 The historical baseline at `e408c3b` produced all 17 command checkpoints, with the wrong scene at tick 3,100. Use the New Game recording above for current evidence.

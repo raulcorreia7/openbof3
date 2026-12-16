@@ -125,7 +125,14 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
 
 } // namespace
 
+#ifdef BOF3_TEST_RASTER
+bool verify_raster();
+#endif
+
 int main(int argc, char** argv) {
+#ifdef BOF3_TEST_RASTER
+    if (argc == 2 && std::string_view(argv[1]) == "raster") return verify_raster() ? 0 : 1;
+#endif
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path || argc != 2) {
         std::cerr << "Set BOF3_DISC to the USA disc image or directory and pass idle, start or mine\n";
