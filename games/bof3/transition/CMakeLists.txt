@@ -22,7 +22,7 @@ set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ sub
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
-set(host_revision 63cd713ad9a015156719de87cd015245ee00767d)
+set(host_revision f90ab0d3496e1719afd6ecc293fde4967c1db332)
 
 # Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
 function(snapshot dir repo commit)
