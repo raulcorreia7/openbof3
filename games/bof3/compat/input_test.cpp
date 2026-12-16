@@ -18,11 +18,42 @@
 #ifdef COMPAT_NATIVE_INPUT
   #include "config_probe.h"
   #include "menu_exit_oracle.h"
+  #include "motion_fixture.hpp"
   #include "name_editor_oracle.h"
   #include "session_diary.h"
   #include "session_field.h"
   #include "session_menu.h"
   #include "title_choice_probe.h"
+
+bof3::WalkingParty session_walkers() {
+    static thread_local bof3::transition::WalkingFixture fixture;
+    return fixture.bind();
+}
+
+// External edits to a walking entity must survive the next unmodified import.
+static bool check_walk_ownership() {
+    FieldMotionFrame pose{0, 0, 3, 65536, 0, -1, 4, 0};
+    (void)session_field_motion(0, 7, 1, 0, &pose);
+    auto [member, published] = session_walkers()(0);
+    if (!member.active || published.x != 1 || member.remaining != 4) return false;
+    member.dx = 0.5;
+    member.facing = 6;
+    member.remaining = 1000;
+    (void)session_field_motion(0, 7, 0, 0, &pose);
+    if (pose.x != 98304 || pose.z != 3 - 131072 || pose.facing != 6 || pose.remaining != 255 || member.remaining != 999)
+        return false;
+
+    // A script moved this actor before the next timer callback.
+    pose.x = -16384;
+    pose.remaining = 2;
+    (void)session_field_motion(0, 7, 0, 0, &pose);
+    if (pose.x != 49152 || pose.remaining != 1 || member.dx != 1) return false;
+    member.dx = -0.5;
+    (void)session_field_motion(0, 8, 0, 0, &pose);
+    if (member.character != 8 || pose.x != 114688 || pose.remaining) return false;
+    const auto arrival = session_field_motion(0, 8, 0, 0, &pose);
+    return arrival.end && !member.active && pose.x == 114688;
+}
 
 const bof3::FieldControls& session_field_controls() {
     static const bof3::FieldControls policy{};
@@ -44,6 +75,7 @@ int compat_check_diary(void);
 int compat_check_load_menu(void);
 int compat_check_save_record(void);
 int compat_check_field(void);
+int compat_check_contact(void);
 int compat_check_world_map(void);
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
 void compat_native_input_reset(std::uint16_t delay, std::uint16_t repeat_buttons);
@@ -167,7 +199,7 @@ bool check_name_pick(NameEditor& editor, NamePickSample sample, unsigned page, u
     sample.column = static_cast<std::int8_t>(editor.column);
     sample.slot = static_cast<std::uint8_t>(editor.slot);
     std::ranges::copy(editor.draft, sample.draft);
-    if (result.changed) sample.draft[length] = 0;
+    if (result.changed) sample.dimmed = 0;
     if (result.quit) {
         sample.step = 0;
         sample.substate = 1;
@@ -192,7 +224,9 @@ bool check_name_editor() {
         const unsigned buttons = (chord & 0xffu) | ((chord & 0x1f00u) << 3);
         for (const unsigned cell : {0u, 11u, 29u, 35u, 46u, 59u, 69u, 70u, 83u}) {
             NamePickSample sample{};
-            std::ranges::copy(drafts[(chord + cell) % 4], sample.draft);
+            const auto& data = drafts[(chord + cell) % 4];
+            std::ranges::copy_n(data, std::size(sample.draft), sample.draft);
+            sample.dimmed = data[std::size(sample.draft)];
             std::ranges::copy_n("Ryu\0", 5, sample.name);
             sample.row = static_cast<std::int8_t>(cell / 12);
             sample.column = static_cast<std::int8_t>(cell % 12);
@@ -347,11 +381,12 @@ int run_input_tests() {
     if (!compat_check_diary()) return 1;
     if (!compat_check_load_menu()) return 1;
     if (!compat_check_save_record()) return 1;
+    if (!compat_check_contact()) return 1;
     if (!compat_check_world_map()) {
         std::cerr << "World map requests differ from the original dispatch\n";
         return 1;
     }
-    if (!compat_check_field()) {
+    if (!compat_check_field() || !check_walk_ownership()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;
     }

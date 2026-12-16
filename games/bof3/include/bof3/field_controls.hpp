@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/field_contact.hpp>
 #include <bof3/field_path.hpp>
 #include <bof3/walk_step.hpp>
 #include <bof3/world_map_controls.hpp>
@@ -29,6 +30,7 @@ struct FieldControls {
     unsigned turn_ticks{2};
     FieldPath path{};
     WorldMapControls map{};
+    FieldContact contact{};
 
     unsigned (*directions)(unsigned, bool) noexcept = [](unsigned keys, bool confused) noexcept {
         if (!confused) return keys;
@@ -72,7 +74,7 @@ struct FieldControls {
     };
     [[nodiscard]] bool valid() const noexcept {
         return walk.test && walk.advance && path.step && directions && face && pace && stride && map.choose &&
-               map.camp && map.region && map.landmark;
+               map.camp && map.region && map.landmark && contact.valid();
     }
 };
 

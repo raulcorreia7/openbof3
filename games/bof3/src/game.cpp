@@ -2,6 +2,7 @@
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
+#include "sys/field_motion.hpp"
 #include "sys/input.hpp"
 
 #include <algorithm>
@@ -62,6 +63,8 @@ bool on_load(const EngineApi* api, bool) {
         bridge->frame.status_banner = "Could not open save cards. Check profile permissions and card data.";
         return false;
     }
+    if (!bof3::FieldParty::register_motion(api)) return false;
+    ctx.emplace<bof3::FieldParty>();
     ctx.emplace<InputDefaults>(InputDefaults{R"([keyboard]
 up = ["Up"]
 down = ["Down"]
@@ -94,6 +97,10 @@ right_stick = ["4"]
 void on_unload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
+    if (auto* party = ctx.find<bof3::FieldParty>()) {
+        party->clear(*static_cast<entt::registry*>(api->registry));
+        ctx.erase<bof3::FieldParty>();
+    }
     ctx.erase<InputDefaults>();
     ctx.erase<bof3::InputRepeat>();
     visit_session_resources([&]<typename T>(T* bof3::SessionControls::*) { ctx.erase<std::remove_const_t<T>>(); });
@@ -160,7 +167,11 @@ void on_tick(const EngineApi* api, f64) {
     auto controls = ctx.get<bof3::InputRepeat>().controls();
     visit_session_resources(
         [&]<typename T>(T* bof3::SessionControls::* member) { controls.*member = &ctx.get<std::remove_const_t<T>>(); });
-    tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>(), controls);
+    controls.walkers = bof3::FieldParty::bind(*static_cast<entt::registry*>(api->registry));
+    auto& host = ctx.get<HostBridge>();
+    tick_session(host, ctx.get<PlaybackStream>(), controls);
+    if (const auto updates = ctx.get<bof3::FieldParty>().dispatches; updates && !host.request_quit)
+        host.frame.counters.emplace_back("walk_updates", updates);
 }
 
 const GameApi kBof3Api{

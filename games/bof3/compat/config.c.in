@@ -53,8 +53,8 @@ enum { INPUT_SLOT_SPEAK, INPUT_SLOT_MOVE, INPUT_SLOT_MENU, INPUT_SLOT_VIEW, INPU
        INPUT_SLOT_UNUSED, INPUT_SLOT_ACTION, INPUT_SLOT_CONFIRM, INPUT_SLOT_CANCEL };
 #define MENU_INPUT_CONFIRM INPUT_SLOT_CONFIRM
 #define MENU_INPUT_CANCEL INPUT_SLOT_CANCEL
-static const u8 D_801ECD0C[16] = {0xbd,0,0,0,0xbc,0,0,0,0,1,6,2,3,4,0,0};
-#define D_801ECD14 (D_801ECD0C + 8)
+enum { @MENU_CONFIG_BUTTON_SLOTS@ };
+static const @config_slots@
 
 static void record(unsigned event) {
     sample->events = sample->events * 16 + event;

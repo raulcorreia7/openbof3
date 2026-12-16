@@ -212,6 +212,13 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                     controls.chapters != ctx.find<ChapterFlow>() || controls.cedar != ctx.find<CedarScene>() ||
                     controls.roster != ctx.find<PartyRoster>() || controls.woods != ctx.find<WoodsTriggers>())
                     return false;
+                auto [member, published] = controls.walkers(0);
+                if (!member.active) {
+                    member.dx = 0.25;
+                    member.remaining = 4;
+                }
+                (void)member.advance(*controls.field, !member.active, false);
+                published = member;
                 if (pad->confirm && !controls.advance_battle(*controls.battle,
                                                              {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
                     return false;
@@ -247,6 +254,20 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(ctx.get<ScriptedBattle>().encounter == 7);
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     auto& other = second.world.registry().ctx();
+    auto& registry = first.world.registry();
+    auto actors = registry.view<FieldMotion>();
+    auto peers = second.world.registry().view<FieldMotion>();
+    REQUIRE(actors.size() == 1);
+    REQUIRE(peers.size() == 1);
+    const auto actor = actors.front();
+    CHECK(actors.get<FieldMotion>(actor).x == 0.25);
+    actors.get<FieldMotion>(actor).dx = 1.5;
+    first.bridge.input.pressed_mask = 0;
+    first.host.tick(1.0 / 60.0);
+    second.host.tick(1.0 / 60.0);
+    CHECK(actors.get<FieldMotion>(actor).x == 1.75);
+    CHECK(first.bridge.frame.counter("walk_updates") == 2u);
+    CHECK(peers.get<FieldMotion>(peers.front()).x == 0.5);
     ctx.get<PartyRoster>().formation = [](std::size_t, unsigned current) noexcept { return current; };
     CHECK(ctx.get<PartyRoster>().formation(1, 200) == 200);
     CHECK(other.get<PartyRoster>().formation(1, 200) == 0);
@@ -280,6 +301,13 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(map.landmark({}, 14, 65)->area == 70000);
     CHECK_FALSE(other.get<FieldControls>().map.landmark({}, 14, 65).has_value());
     map.banners = 320;
+    auto& contact = ctx.get<FieldControls>().contact;
+    contact.push_ticks = 400;
+    CHECK(contact.push(FieldContact::Role::Garr, true, 400, contact.push_ticks) == FieldContact::Push::Start);
+    CHECK(other.get<FieldControls>().contact.push_ticks == 16);
+    contact.talk = nullptr;
+    CHECK_FALSE(ctx.get<FieldControls>().valid());
+    CHECK(other.get<FieldControls>().valid());
     ctx.get<CombatFormulas>().vitals.update = [](Vitals::Change change) noexcept {
         return Vitals::Result{change.current, false};
     };
@@ -321,6 +349,9 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(other.get<FieldControls>().map.next_banner(2) == 0);
     CHECK(other.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
     first.host.unload();
+    CHECK_FALSE(registry.valid(actor));
+    CHECK(registry.storage(entt::type_hash<FieldMotion>::value()) == nullptr);
+    CHECK(peers.get<FieldMotion>(peers.front()).x == 0.5);
     CHECK_FALSE(ctx.contains<WoodsTriggers>());
     CHECK_FALSE(ctx.contains<PartyRoster>());
     CHECK_FALSE(ctx.contains<CedarScene>());
@@ -345,6 +376,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(ctx.get<ShopPrices>().trade_delta(ShopSide::Sell, 45, 4) == 180);
     CHECK(ctx.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
     CHECK(ctx.get<FieldControls>().map.next_banner(2) == 0);
+    CHECK(ctx.get<FieldControls>().contact.push_ticks == 16);
     CHECK(ctx.get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     second.host.tick(1.0 / 60.0);
     CHECK_FALSE(second.bridge.request_quit);

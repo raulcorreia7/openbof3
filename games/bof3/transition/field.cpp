@@ -1,11 +1,14 @@
 #include <bof3/field_controls.hpp>
+#include <bof3/field_motion.hpp>
 
 #include "../legacy/src/world_map_layout.hpp"
+#include "session_contact.h"
 #include "session_field.h"
 #include "session_world.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
@@ -33,6 +36,47 @@ int session_field_pace(int poisoned, int locked, int walk_only, int held, unsign
 FieldStride session_field_stride(unsigned ticks, int running) {
     const auto step = session_field_controls().stride(ticks, running != 0);
     return {step.remaining, step.end, step.animate};
+}
+
+namespace {
+// A binary64 value represents every imported coordinate and a full step exactly.
+// Wrap only at the projection boundary, retaining the fractional height bits.
+constexpr double scale = 65536.0;
+
+int project_coordinate(double value, int fallback) {
+    if (!std::isfinite(value)) return fallback;
+    constexpr double half = scale / 2;
+    if (value >= -half && value < half) return static_cast<int>(value * scale);
+    double wrapped = std::fmod(value, scale);
+    if (wrapped >= half) wrapped -= scale;
+    if (wrapped < -half) wrapped += scale;
+    return static_cast<int>(wrapped * scale);
+}
+
+bof3::FieldMotion observe_motion(const FieldMotionFrame& frame, unsigned character) {
+    return {frame.x / scale,  frame.y / scale,
+            frame.z / scale,  frame.dx / scale,
+            frame.dy / scale, static_cast<double>(frame.dz),
+            character,        frame.facing,
+            frame.remaining,  true};
+}
+} // namespace
+
+FieldStride session_field_motion(unsigned slot, unsigned character, int first, int running, FieldMotionFrame* frame) {
+    auto [member, published] = session_walkers()(slot);
+    const auto incoming = observe_motion(*frame, character);
+    // Retain the component across ticks. An external teleport, party change or
+    // script taking over the route invalidates the last exported step.
+    if (first || !member.active || published != incoming) member = incoming;
+    const auto step = member.advance(session_field_controls(), first != 0, running != 0);
+    frame->x = project_coordinate(member.x, frame->x);
+    frame->y = project_coordinate(member.y, frame->y);
+    frame->z = project_coordinate(member.height, frame->z);
+    constexpr unsigned max_byte = std::numeric_limits<std::uint8_t>::max();
+    frame->remaining = std::min(step.remaining, max_byte);
+    if (member.facing <= max_byte) frame->facing = member.facing;
+    published = observe_motion(*frame, character);
+    return {frame->remaining, step.end, step.animate};
 }
 
 int session_field_path(int x0, int y0, int x1, int y1, unsigned (*clearance)(int, int), int single) {
@@ -91,4 +135,44 @@ unsigned session_camp_route(int locked, int unavailable_form, int desert, int ev
                   static_cast<unsigned>(Camp::DesertEvent) == CAMP_DESERT_EVENT);
     return static_cast<unsigned>(
         session_field_controls().map.camp({locked != 0, unavailable_form != 0, desert != 0, event != 0}));
+}
+
+using Contact = bof3::FieldContact;
+using Role = Contact::Role;
+static_assert(static_cast<unsigned>(Role::Other) == CONTACT_OTHER &&
+              static_cast<unsigned>(Role::Garr) == CONTACT_GARR && static_cast<unsigned>(Role::Rei) == CONTACT_REI &&
+              static_cast<unsigned>(Role::Teepo) == CONTACT_TEEPO &&
+              static_cast<unsigned>(Role::Peco) == CONTACT_PECO &&
+              static_cast<unsigned>(Role::Pajamas) == CONTACT_PAJAMAS &&
+              static_cast<unsigned>(Role::Whelp) == CONTACT_WHELP);
+
+int session_personal(unsigned role, int pressed, int on_map) {
+    return session_field_controls().contact.personal(static_cast<Role>(role), pressed != 0, on_map != 0);
+}
+
+int session_kick(unsigned role, int straight, int running) {
+    return session_field_controls().contact.kick(static_cast<Role>(role), straight != 0, running != 0);
+}
+
+unsigned session_push(unsigned role, int straight, unsigned elapsed) {
+    using Push = Contact::Push;
+    static_assert(static_cast<unsigned>(Push::None) == PUSH_NONE && static_cast<unsigned>(Push::Hold) == PUSH_HOLD &&
+                  static_cast<unsigned>(Push::Start) == PUSH_START);
+    const auto& policy = session_field_controls().contact;
+    return static_cast<unsigned>(policy.push(static_cast<Role>(role), straight != 0, elapsed, policy.push_ticks));
+}
+
+unsigned session_talk(int scripted, int silent, int on_map, int alternate) {
+    using Talk = Contact::Talk;
+    static_assert(
+        static_cast<unsigned>(Talk::Ignore) == TALK_IGNORE && static_cast<unsigned>(Talk::Route) == TALK_ROUTE &&
+        static_cast<unsigned>(Talk::Silent) == TALK_SILENT && static_cast<unsigned>(Talk::Direct) == TALK_DIRECT &&
+        static_cast<unsigned>(Talk::Alternate) == TALK_ALTERNATE);
+    return static_cast<unsigned>(
+        session_field_controls().contact.talk(scripted != 0, silent != 0, on_map != 0, alternate != 0));
+}
+
+int session_interact(int cooling, int pressed, unsigned facing, int (*actor)(unsigned, int), int (*event)(void),
+                     int (*inspect)(unsigned)) {
+    return session_field_controls().contact.interact(cooling != 0, pressed != 0, {facing, actor, event, inspect});
 }

@@ -61,6 +61,10 @@ const bof3::CombatFormulas& session_combat() {
     return *psx::ActiveConsole()->controls->combat;
 }
 
+bof3::WalkingParty session_walkers() {
+    return psx::ActiveConsole()->controls->walkers;
+}
+
 const bof3::FieldControls& session_field_controls() {
     return *psx::ActiveConsole()->controls->field;
 }

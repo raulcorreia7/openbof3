@@ -22,7 +22,7 @@ set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ sub
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
-set(host_revision 27b57d88cc5f28104545bb06eca337a7aa011563)
+set(host_revision 3181b1faf4a131939b2a9d5caa9d4cbade0e0118)
 
 # Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
 function(snapshot dir repo commit)
@@ -59,9 +59,11 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/ability.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ability_session.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/map_regions.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/contact.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_contact.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/world_map.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_world.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/cage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_cage.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/orbit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_orbit.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/field_health.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/vitals.inc" "${CMAKE_CURRENT_SOURCE_DIR}/vitals.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/party_damage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ex_turn.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"

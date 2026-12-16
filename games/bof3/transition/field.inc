@@ -37,27 +37,56 @@ MATCH static void Party_UpdateWalkSpeed(void) {
     if (pace >= 0) g_Game.current->u.field.counter.value = pace ? FIELD_RUN_RATE : FIELD_WALK_RATE;
 }
 
-static void field_move_actor(int animate) {
-    Actor_Move();
-    if (animate) Script_AnimStepLoop();
+static int field_running(void) {
+    return g_Game.current->u.field.counter.unsigned_value >= FIELD_RUN_RATE;
 }
 
 MATCH void Actor_MovementUpdate(void) {
-    // Shared by followers, scripted actors and the first, already debited leader step.
-    const int running = g_Game.current->u.field.counter.unsigned_value >= FIELD_RUN_RATE;
-    field_move_actor(session_field_stride(1, running).animate);
+    // Scripts, jumps and damage still own their own movement.
+    Actor_Move();
+    if (session_field_stride(1, field_running()).animate) Script_AnimStepLoop();
+}
+
+static int field_walk(int first) {
+    Actor* actor = SELF(Actor);
+    unsigned slot;
+    for (slot = 0; slot < PARTY_SLOT_COUNT; ++slot) {
+        if (SELF(void) == &g_Game.members[slot]) {
+            struct FieldMotionFrame frame = {actor->pos.x.fixed, actor->pos.y.fixed, actor->pos.z.fixed,
+                                             actor->vel.x,       actor->vel.y,       actor->vel.z,
+                                             actor->timer,       actor->direction};
+            const struct FieldStride step =
+                session_field_motion(slot, g_Game.members[slot].character_index, first, field_running(), &frame);
+            actor->pos.x.fixed = frame.x;
+            actor->pos.y.fixed = frame.y;
+            actor->pos.z.fixed = frame.z;
+            actor->timer = (u8)frame.remaining;
+            actor->direction = (u8)frame.facing;
+            if (!step.end && step.animate) Script_AnimStepLoop();
+            return step.end;
+        }
+    }
+    // A scene actor can use the same timer without being a party member.
+    if (!first) {
+        if (!actor->timer) return 1;
+        --actor->timer;
+    }
+    Actor_MovementUpdate();
+    return 0;
+}
+
+void field_begin_walk(void) {
+    // The accepted walk has already consumed its first tick, even when it was the last.
+    (void)field_walk(1);
 }
 
 MATCH void Party_LeaderMoveTimer(void) {
-    struct FieldStride step;
     g_Game.current->u.field.mode.unsigned_value = 1;
-    step = session_field_stride(SELF(Actor)->timer, g_Game.current->u.field.counter.unsigned_value >= FIELD_RUN_RATE);
-    if (step.end) {
-        Actor_EndFieldStep();
-    } else {
-        SELF(Actor)->timer = (u8)step.remaining;
-        field_move_actor(step.animate);
-    }
+    if (field_walk(0)) Actor_EndFieldStep();
+}
+
+MATCH void Area_StepIdleActorTimer(void) {
+    if (field_walk(0)) Area_UpdateIdleActor();
 }
 
 MATCH bool Area_CanStepBetween(s16 x0, s16 y0, s16 x1, s16 y1) {

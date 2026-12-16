@@ -41,11 +41,37 @@ struct Vitals {
         return status & ~mask;
     }
 
+    enum class Ailment : std::uint8_t { Poison, Confusion };
+    struct FieldTick {
+        std::uint64_t remaining, damage;
+        bool expired;
+    };
+    struct Equipment {
+        enum class Group : std::uint8_t { Armor, Accessory };
+        Group group;
+        std::uint64_t item, copies;
+    };
+
+    // A new condition starts its own timer. Poison repeats, confusion expires once.
+    [[nodiscard]] static constexpr FieldTick advance(Ailment effect, std::uint64_t remaining, bool start) noexcept {
+        constexpr std::uint64_t poison_period = 10;
+        const bool poison = effect == Ailment::Poison;
+        if (start) return {poison ? poison_period : 40u, 0, false};
+        if (!remaining) return {};
+        if (remaining > 1) return {remaining - 1, 0, false};
+        return poison ? FieldTick{poison_period, 1, true} : FieldTick{0, 0, true};
+    }
+
+    // Two copies of the same accessory grant a single recovery event.
+    [[nodiscard]] static constexpr std::int64_t regeneration(Equipment gear) noexcept { return gear.copies ? 1 : 0; }
+
     decltype(&adjust) update{adjust};
     decltype(&warning) low_hp{warning};
     decltype(&clear_bits) clear{clear_bits};
+    decltype(&advance) field_tick{advance};
+    decltype(&regeneration) regenerate{regeneration};
 
-    [[nodiscard]] bool valid() const noexcept { return update && low_hp && clear; }
+    [[nodiscard]] bool valid() const noexcept { return update && low_hp && clear && field_tick && regenerate; }
 };
 
 } // namespace bof3

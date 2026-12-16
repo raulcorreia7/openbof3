@@ -3,6 +3,7 @@
 #include "console/kernel/psyq_ext.h"
 #include "console/pad_bits.h"
 #include "game/descriptor.h"
+#include "motion_fixture.hpp"
 #include "runtime/machine.h"
 #include "sys/input.hpp"
 
@@ -254,6 +255,8 @@ int main(int argc, char** argv) {
     controls.roster = &roster;
     const bof3::FieldControls field;
     controls.field = &field;
+    bof3::transition::WalkingFixture walkers;
+    controls.walkers = walkers.bind();
     const bof3::InventoryRules inventory;
     controls.inventory = &inventory;
     const bof3::ShopPrices shop;
@@ -271,8 +274,13 @@ int main(int argc, char** argv) {
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
     psx::ActiveConsole()->controls = &controls;
-    if (input == "mine" || input == "look")
-        return verify_mine(*session, choice, editor, entry, battle, input == "look" ? &orbit : nullptr) ? 0 : 1;
+    if (input == "mine" || input == "look") {
+        const bool ok = verify_mine(*session, choice, editor, entry, battle, input == "look" ? &orbit : nullptr);
+        std::cout << input << " walk dispatches=" << walkers.dispatches << '\n';
+        // The held camera chord suppresses travel. The unmodified replay walks to both battles.
+        const unsigned expected = input == "look" ? 0u : 1093u;
+        return ok && walkers.dispatches == expected ? 0 : 1;
+    }
     const bool passed = verify_title(*session, input == "start", title);
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()
               << " gate=" << transition_title_gate() << " stubs=" << psx::StubHits().size() << '\n';
