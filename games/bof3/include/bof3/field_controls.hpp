@@ -71,7 +71,8 @@ struct FieldControls {
         return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
     };
     [[nodiscard]] bool valid() const noexcept {
-        return walk.test && walk.advance && path.step && directions && face && pace && stride && map.choose && map.camp;
+        return walk.test && walk.advance && path.step && directions && face && pace && stride && map.choose &&
+               map.camp && map.region && map.landmark;
     }
 };
 

@@ -65,7 +65,17 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
     return psx::StubHits().empty();
 }
 
-// Replay dauna-exit.replay at original disc speed.
+struct Hold {
+    unsigned ticks;
+    std::uint16_t buttons;
+};
+struct Install {
+    unsigned tick;
+    const char* name;
+};
+#include "mine_replay.inc"
+
+// Check the overlay boundary before issuing the next input, including idle spans.
 bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor,
                  const bof3::CampaignEntry& entry, const bof3::ScriptedBattle& battle, const bof3::CameraOrbit* look) {
     // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through the mine exit request.
@@ -102,10 +112,36 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
     std::size_t next_battle = 0;
     std::uint64_t camera = digest;
     std::size_t next = 0;
-    const auto hold = [&](unsigned ticks, std::uint16_t buttons = 0) {
-        for (unsigned tick = 0; tick < ticks; ++tick) {
-            if (!session.RunVBlank({.port1 = buttons}).running) return false;
-            const auto time = session.VSync();
+    std::size_t next_install = 0;
+    const auto& images = session.Images();
+    const auto* expected = images.Named(installs[0].name);
+    constexpr unsigned camera_start = 8562;
+    constexpr unsigned camera_release = camera_start + 192;
+    constexpr unsigned camera_end = camera_release + 96;
+    for (const auto& hold : holds) {
+        for (unsigned tick = 0; tick < hold.ticks; ++tick) {
+            const auto previous = session.VSync();
+            std::uint16_t buttons = hold.buttons;
+            if (look && previous >= camera_start) {
+                constexpr auto view = psx::PadBit::kR1 | psx::PadBit::kUp | psx::PadBit::kLeft;
+                buttons = previous < camera_release ? view : 0;
+            }
+            const auto step = session.RunVBlank({.port1 = buttons});
+            if (!step.running || step.vsync != previous + 1) return false;
+            const auto time = step.vsync;
+            if (next_install < std::size(installs)) {
+                const auto& event = installs[next_install];
+                if (!expected || images.IsInstalled(*expected) != (time == event.tick)) {
+                    std::cerr << event.name << " expected at tick " << event.tick << ", diverged at " << time << '\n';
+                    return false;
+                }
+                if (time == event.tick && ++next_install < std::size(installs))
+                    expected = images.Named(installs[next_install].name);
+            }
+            if (time == 1795 && (choice.phase != bof3::TitleChoice::Phase::Pick || !choice.new_game || choice.has_save))
+                return false;
+            if (time == 1955 && (choice.phase != bof3::TitleChoice::Phase::Fade || editor.draft.empty())) return false;
+            if (time == 2606 && entry.phase != bof3::CampaignEntry::Phase::Requested) return false;
             if (time < 1900) continue;
             const auto seed = psx::ActiveConsole()->events.RandSeed();
             digest = transition_mine_digest(digest, time, seed);
@@ -132,7 +168,16 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
                 return false;
             }
             movement = transition_leader_digest(movement);
-            if (look && time >= 8562) camera = transition_look_digest(camera, time);
+            // The camera test branches on field return. Compare all 289 ticks including idle.
+            if (look && time >= camera_start) {
+                camera = transition_look_digest(camera, time);
+                if (time == camera_release && (look->pitch != -440.0 / 4096 || look->yaw != 160.0 / 4096)) return false;
+                if (time == camera_end) {
+                    std::cout << "Field camera tick=" << time << " digest=" << std::hex << camera << '\n';
+                    return camera == 0x700443f8f62368bb && look->from_left && look->pitch == -682.0 / 4096 &&
+                           look->yaw == 512.0 / 4096 && psx::StubHits().empty();
+                }
+            }
             if (next < std::size(checkpoints) && time == checkpoints[next].tick) {
                 if (digest != checkpoints[next].hash) {
                     std::cerr << "Mine state diverged by tick " << time << ", got " << std::hex << digest
@@ -147,54 +192,10 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
                 ++next;
             }
         }
-        return true;
-    };
-    const auto loaded_at = [&](const char* name, unsigned expected) {
-        const auto* image = session.Images().Named(name);
-        if (!image) return false;
-        while (session.VSync() < expected && !session.Images().IsInstalled(*image)) {
-            if (!hold(1)) return false;
-        }
-        std::cout << name << " tick=" << session.VSync() << " expected=" << expected
-                  << " installed=" << session.Images().IsInstalled(*image) << '\n';
-        return session.VSync() == expected && session.Images().IsInstalled(*image);
-    };
-    using psx::PadBit::kCross;
-    using psx::PadBit::kStart;
-    constexpr auto diagonal = psx::PadBit::kRight | psx::PadBit::kDown;
-    const auto confirm_twice = [&](std::uint16_t held = 0) {
-        return hold(16, held | kCross) && hold(34, held) && hold(16, held | kCross);
-    };
-    if (!loaded_at("emi/etc/game/01", 633) || !hold(253) || !hold(30, kStart) || !hold(270) || !hold(30, kStart) ||
-        !loaded_at("emi/etc/start/09", 1328) || !hold(467))
-        return false;
-    if (choice.phase != bof3::TitleChoice::Phase::Pick || !choice.new_game || choice.has_save) return false;
-    if (!hold(30, kCross) || !hold(130) || choice.phase != bof3::TitleChoice::Phase::Fade || editor.draft.empty() ||
-        !hold(30, kStart))
-        return false;
-    const bool summoned = hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) &&
-                          entry.phase == bof3::CampaignEntry::Phase::Requested && hold(81) && hold(30, kCross) &&
-                          hold(270) && hold(30, kCross) && hold(3970) && hold(16, kCross) && hold(184) &&
-                          loaded_at("emi/boss/boss001/13", 7446) && hold(65) && confirm_twice() &&
-                          loaded_at("emi/bmagic/magic120/03", 7947);
-    if (!summoned) return false;
-    if (look) {
-        // Original field return at 8562. View engages at 8662, starts easing at 8756
-        // and restores field control at 8788. Compare all 289 ticks including idle.
-        constexpr auto view = psx::PadBit::kR1 | psx::PadBit::kUp | psx::PadBit::kLeft;
-        if (!hold(615) || !hold(192, view) || look->pitch != -440.0 / 4096 || look->yaw != 160.0 / 4096 || !hold(96))
-            return false;
-        std::cout << "Field camera tick=" << session.VSync() << " digest=" << std::hex << camera << '\n';
-        return camera == 0x700443f8f62368bb && look->from_left && look->pitch == -682.0 / 4096 &&
-               look->yaw == 512.0 / 4096 && psx::StubHits().empty();
     }
-    return hold(1200) && hold(140, psx::PadBit::kDown) && hold(180, diagonal) &&
-           hold(280, psx::PadBit::kUp | psx::PadBit::kRight) && hold(400, diagonal) && hold(750) && hold(16, kCross) &&
-           hold(134) && hold(16, kCross) && hold(84) && confirm_twice() && hold(334) && hold(350, diagonal) &&
-           confirm_twice(diagonal) && hold(234, diagonal) && loaded_at("emi/boss/boss004/13", 12238) && hold(415) &&
-           confirm_twice(diagonal) && hold(284, diagonal) && hold(1500) && hold(700, diagonal) &&
-           hold(205, psx::PadBit::kDown | psx::PadBit::kLeft) && session.VSync() == 15408 &&
-           next == std::size(checkpoints) && next_battle == std::size(battles) && psx::StubHits().empty();
+    return !look && next_install == std::size(installs) &&
+           session.VSync() == checkpoints[std::size(checkpoints) - 1].tick && next == std::size(checkpoints) &&
+           next_battle == std::size(battles) && psx::StubHits().empty();
 }
 
 } // namespace
@@ -231,6 +232,8 @@ int main(int argc, char** argv) {
     bof3::NameEditor editor;
     bof3::ConfigMenu config;
     controls.choice = &choice;
+    const bof3::ContinueMenu load;
+    controls.load = &load;
     controls.editor = &editor;
     controls.config = &config;
     bof3::CageEscape cage;
@@ -247,6 +250,8 @@ int main(int argc, char** argv) {
     controls.woods = &woods;
     const bof3::FieldControls field;
     controls.field = &field;
+    const bof3::ShopPrices shop;
+    controls.shop = &shop;
     const bof3::CombatFormulas combat;
     controls.combat = &combat;
     bof3::ScriptedBattle battle;

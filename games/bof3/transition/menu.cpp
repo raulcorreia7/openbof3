@@ -29,6 +29,10 @@ int sound(NameEditor::Cue event) {
 }
 } // namespace
 
+const bof3::ContinueMenu& session_continue() {
+    return *psx::ActiveConsole()->controls->load;
+}
+
 ChoiceView session_choice_begin(unsigned packed) {
     const auto& controls = *psx::ActiveConsole()->controls;
     const auto notice = controls.begin_choice(*controls.choice, static_cast<TitleChoice::Card>((packed >> 8) & 255),

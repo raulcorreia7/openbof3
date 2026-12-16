@@ -5,12 +5,14 @@
 #include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/content.hpp>
+#include <bof3/continue_menu.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/scripted_battle.hpp>
 #include <bof3/session.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
+#include <bof3/world_map_controls.hpp>
 #include <openbof3/sdk/game_api.hpp>
 
 #include "camera/camera.hpp"
@@ -25,6 +27,8 @@
 #include <cmath>
 #include <doctest/doctest.h>
 #include <memory>
+#include <optional>
+#include <span>
 
 namespace {
 
@@ -137,6 +141,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                 auto& ctx = static_cast<Campaign*>(owner)->world.registry().ctx();
                 const auto& controls = pad->controls;
                 if (!controls.valid() || controls.battle != ctx.find<ScriptedBattle>() ||
+                    controls.load != ctx.find<ContinueMenu>() || controls.shop != ctx.find<ShopPrices>() ||
                     controls.combat != ctx.find<CombatFormulas>() || controls.whelp != ctx.find<WhelpScene>() ||
                     controls.cage != ctx.find<CageEscape>() || controls.chapters != ctx.find<ChapterFlow>() ||
                     controls.cedar != ctx.find<CedarScene>() || controls.woods != ctx.find<WoodsTriggers>())
@@ -176,7 +181,22 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(ctx.get<ScriptedBattle>().encounter == 7);
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     auto& other = second.world.registry().ctx();
-    ctx.get<FieldControls>().map.banners = 320;
+    const auto& load = ctx.get<ContinueMenu>();
+    CHECK(load.slot(0, 320, true, true) == 319);
+    CHECK(load.slot(319, 320, false, true) == 0);
+    CHECK(load.slot(0, 0, true, false) == 0);
+    using Landmark = WorldMapControls::Landmark;
+    auto& map = ctx.get<FieldControls>().map;
+    map.landmark = [](std::span<const Landmark>, int x, int y) noexcept -> std::optional<Landmark> {
+        return Landmark{x, y, 70000, 512};
+    };
+    REQUIRE(map.landmark({}, 14, 65).has_value());
+    CHECK(map.landmark({}, 14, 65)->area == 70000);
+    CHECK_FALSE(other.get<FieldControls>().map.landmark({}, 14, 65).has_value());
+    map.banners = 320;
+    ctx.get<ShopPrices>().percent = [](ShopDiscounts) noexcept { return 50u; };
+    CHECK(ctx.get<ShopPrices>().percent({}) == 50u);
+    CHECK(other.get<ShopPrices>().percent({}) == 100u);
     ctx.get<WoodsTriggers>().rules.clear();
     CHECK(ctx.get<FieldControls>().map.next_banner(318) == 319);
     CHECK(other.get<FieldControls>().map.next_banner(2) == 0);
@@ -188,7 +208,9 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK_FALSE(ctx.contains<ScriptedBattle>());
     CHECK_FALSE(ctx.contains<PlaybackStream>());
     CHECK_FALSE(ctx.contains<CombatFormulas>());
+    CHECK_FALSE(ctx.contains<ShopPrices>());
     REQUIRE(first.start());
+    CHECK(ctx.get<ShopPrices>().percent({}) == 100u);
     CHECK(ctx.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
     CHECK(ctx.get<FieldControls>().map.next_banner(2) == 0);
     CHECK(ctx.get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);

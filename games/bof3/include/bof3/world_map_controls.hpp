@@ -1,6 +1,10 @@
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 
 namespace bof3 {
 
@@ -17,6 +21,26 @@ struct WorldMapControls {
         bool locked, unavailable_form, desert, event;
     };
 
+    struct Landmark {
+        int x{}, y{};
+        unsigned area{}, selector{};
+    };
+
+    // Both lookups preserve table order when two rows match.
+    [[nodiscard]] static constexpr std::size_t find_region(std::span<const unsigned> areas, unsigned current) noexcept {
+        return static_cast<std::size_t>(std::ranges::find(areas, current) - areas.begin());
+    }
+
+    [[nodiscard]] static constexpr std::optional<Landmark> find_landmark(std::span<const Landmark> points, int x,
+                                                                         int y) noexcept {
+        for (auto point : points) {
+            if (point.x == x && point.y == y) return point;
+        }
+        return std::nullopt;
+    }
+
+    decltype(&find_region) region{find_region};
+    decltype(&find_landmark) landmark{find_landmark};
     unsigned banners{3};
     Action (*choose)(Input) noexcept = [](Input in) noexcept {
         if (!in.on_map) return Action::None;

@@ -37,10 +37,12 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/map_geometry.hpp
 		include/bof3/combat_formulas.hpp
 		include/bof3/rpg_formulas.hpp
+		include/bof3/shop_prices.hpp
 		include/bof3/scripted_battle.hpp
 		include/bof3/session.hpp
 		include/bof3/title_sequence.hpp
 		include/bof3/title_choice.hpp
+		include/bof3/continue_menu.hpp
 		include/bof3/menu_exit.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/campaign_entry.hpp

@@ -1,0 +1,107 @@
+// Exercise the original START handlers and the bridge against the same card scan.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef uint16_t u16;
+typedef uint8_t u8;
+typedef int8_t s8;
+
+#define MATCH static
+#define PADLup (1u << 12)
+#define PADLdown (1u << 14)
+#define MENU_INPUT_CONFIRM 0
+#define MENU_INPUT_CANCEL 1
+#define GAME_NONE 255
+#define BYTE_MASK 255
+#define SHOP_SLOT_STRIDE 0x1C
+#define LOAD_SLOT_CAPACITY 3
+#define Menu_DrawClutStrip(...) ((void)0)
+#define MENU_DRAW_HEADER() ((void)0)
+#define WinDrawCueText(...) ((void)0)
+#define Menu_DrawCardPanel(...) (view.draw = g_SaveCardPort)
+#define UI_TextDraw(...) ((void)0)
+#define SAVE_DrawSlots(...) (view.draw = g_SaveSlotFirst)
+#define INPUT_REPEATED(pressed, mask) (((pressed) | repeat_keys) & (mask))
+#define EMI_SE_ID(bank, id) (id)
+
+typedef struct {
+    u8 port, row, phase, timer, prompt, resume, state, cursor, draw;
+    u8 sounds;
+} View;
+static _Thread_local View view;
+static _Thread_local struct { u16 pressed; } g_PadStates[1];
+static _Thread_local u16 g_InputMasks[2], repeat_keys;
+static _Thread_local u8 g_LoadGameFirstPort, g_LoadGameSecondPort, g_SaveSlotCount;
+static _Thread_local struct {
+    struct { u8 prefix[0x15], card_index, suffix[6]; } bytes;
+} g_SaveSlots[LOAD_SLOT_CAPACITY];
+_Static_assert(sizeof(g_SaveSlots[0]) == SHOP_SLOT_STRIDE, "save row stride");
+#define g_SaveCardPort view.port
+#define g_SaveSlotFirst view.row
+#define g_MenuCampStep view.phase
+#define g_MenuStartTimer view.timer
+#define g_LoadGamePromptMessage view.prompt
+#define g_MenuStartReturnStep view.resume
+#define g_GameEntrySubstate view.state
+#define g_MenuYesNoCursor view.cursor
+static void SND_SEPlay(int id) { view.sounds = (u8)(view.sounds * 10 + id); }
+
+#define Menu_LoadGameChooseCard original_card
+#define Menu_LoadGameChooseSlot original_slot
+@load_card@
+@load_slot@
+#undef Menu_LoadGameChooseCard
+#undef Menu_LoadGameChooseSlot
+#include "load_menu.inc"
+
+int compat_check_load_menu(void) {
+    unsigned cases = 0;
+    for (unsigned layout = 0; layout < 4; ++layout) {
+        g_InputMasks[0] = (layout & 1) ? PADLup : 1;
+        g_InputMasks[1] = (layout & 2) ? PADLdown : 2;
+        for (unsigned keys = 0; keys < 64; ++keys) {
+            g_PadStates[0].pressed = (u16)((keys & 3) | ((keys & 4) ? PADLup : 0) | ((keys & 8) ? PADLdown : 0));
+            repeat_keys = (u16)(((keys & 16) ? PADLup : 0) | ((keys & 32) ? PADLdown : 0));
+            for (unsigned ports = 0; ports < 8; ++ports) {
+                g_LoadGameFirstPort = ports & 1;
+                g_LoadGameSecondPort = (ports >> 1) & 1;
+                const View start = {.port = ports >> 2, .phase = 5};
+                view = start;
+                original_card();
+                const View expected = view;
+                view = start;
+                Menu_LoadGameChooseCard();
+                if (memcmp(&view, &expected, sizeof(View))) return 0;
+                ++cases;
+            }
+            for (unsigned mask = 0; mask < 8; ++mask) {
+                for (unsigned i = 0; i < LOAD_SLOT_CAPACITY; ++i)
+                    g_SaveSlots[i].bytes.card_index = (mask & (1u << i)) ? i : GAME_NONE;
+                for (g_SaveSlotCount = 1; g_SaveSlotCount <= LOAD_SLOT_CAPACITY; ++g_SaveSlotCount) {
+                    for (unsigned row = 0; row < g_SaveSlotCount; ++row) {
+                        const View start = {.row = row, .phase = 9};
+                        view = start;
+                        original_slot();
+                        const View expected = view;
+                        view = start;
+                        Menu_LoadGameChooseSlot();
+                        if (memcmp(&view, &expected, sizeof(View))) return 0;
+                        ++cases;
+                    }
+                }
+            }
+        }
+    }
+    // A malformed directory must never cause an out-of-range slot read.
+    g_SaveSlotCount = 255;
+    g_PadStates[0].pressed = g_InputMasks[0] = 1;
+    repeat_keys = 0;
+    view = (View){.row = 254, .phase = 9};
+    Menu_LoadGameChooseSlot();
+    if (view.sounds != 7 || view.phase != 9) return 0;
+    printf("Matched %u Continue card and slot choices\n", cases);
+    return 1;
+}

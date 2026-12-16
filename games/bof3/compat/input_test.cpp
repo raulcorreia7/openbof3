@@ -1,5 +1,6 @@
 #include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
+#include <bof3/continue_menu.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/menu_exit.hpp>
 #include <bof3/name_editor.hpp>
@@ -18,6 +19,7 @@
   #include "menu_exit_oracle.h"
   #include "name_editor_oracle.h"
   #include "session_field.h"
+  #include "session_menu.h"
   #include "title_choice_probe.h"
 
 const bof3::FieldControls& session_field_controls() {
@@ -25,7 +27,13 @@ const bof3::FieldControls& session_field_controls() {
     return policy;
 }
 
+const bof3::ContinueMenu& session_continue() {
+    static constexpr bof3::ContinueMenu policy{};
+    return policy;
+}
+
 extern "C" {
+int compat_check_load_menu(void);
 int compat_check_field(void);
 int compat_check_world_map(void);
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
@@ -327,6 +335,7 @@ int run_input_tests() {
     using namespace bof3::compat;
 
 #ifdef COMPAT_NATIVE_INPUT
+    if (!compat_check_load_menu()) return 1;
     if (!compat_check_world_map()) {
         std::cerr << "World map requests differ from the original dispatch\n";
         return 1;

@@ -1,9 +1,11 @@
-// Test-only bindings for the unmodified Enhanced shop calculations.
+// Test the original functions and the campaign bridge against the same inventory.
 #include <stdint.h>
+typedef uint8_t u8;
+typedef uint16_t u16;
 typedef int32_t s32;
 typedef uint32_t u32;
 typedef int ItemCategory;
-#define MATCH static
+#define MATCH
 #define HALF_MASK 0xffff
 #define BYTE_MASK 0xff
 #define PERCENT_FULL 100
@@ -11,17 +13,30 @@ typedef int ItemCategory;
 #define SHOP_ANTIQUE_FIRST 43
 #define SHOP_ANTIQUE_COUNT 12U
 #define SHOP_ANTIQUE_PRICE_MULTIPLIER 50
+#define ACCESSORY_COUPONS 27
+#define VITAL_ITEM_FLIER 1
+#define PARTY_ORDER_FIELD 0
+#define SHOP_GENMEL_EQUIPMENT 6
+#define SHOP_GENMEL_ITEMS 7
 #define HOOK_VALUE(id, original, ...) (original)
 
-static _Thread_local u32 price;
+typedef struct { struct { u8 accessories[2]; } equip; } Character;
+static _Thread_local struct { Character characters[4]; } g_SaveData;
+static _Thread_local struct { struct { u8 character_index; } members[3]; } g_Game;
+static _Thread_local u8 g_ShopStockParam;
+static _Thread_local u32 price, vital;
+static _Thread_local int count;
+
+static int Party_CountOrder(int order) { return order == PARTY_ORDER_FIELD ? count : 0; }
+static u32 Item_VitalHas(int id) { return id == VITAL_ITEM_FLIER ? vital : 0; }
 static u32 Item_GetPrice(s32 category, s32 id) {
     (void)category;
     (void)id;
     return price;
 }
 
+@pick_price@
 @apply_percent@
-
 @get_sell_price@
 
 s32 shop_reference_buy(s32 base, s32 percent) {
@@ -31,4 +46,33 @@ s32 shop_reference_buy(s32 base, s32 percent) {
 u32 shop_reference_sell(u32 base, int category, s32 item, s32 antique) {
     price = base;
     return Shop_GetSellPrice(category, item, antique);
+}
+
+#define Shop_PickPricePercent port_discount
+#define Shop_ApplyPercent port_buy_price
+#define Shop_GetSellPrice port_sell_price
+#include "shop.inc"
+#undef Shop_PickPricePercent
+#undef Shop_ApplyPercent
+#undef Shop_GetSellPrice
+
+int check_shop_discounts(void) {
+    // Character zero stays in reserve. Skip the first character in the save table.
+    for (unsigned i = 0; i < 3; ++i) g_Game.members[i].character_index = (u8)(3 - i);
+    for (unsigned mask = 0; mask < 256; ++mask) {
+        for (unsigned i = 0; i < 8; ++i)
+            g_SaveData.characters[i / 2].equip.accessories[i % 2] = (mask & (1u << i)) ? ACCESSORY_COUPONS : 0;
+        for (count = 0; count <= 3; ++count) {
+            for (vital = 256; vital <= 257; ++vital) {
+                for (unsigned shop = 0; shop < 256; ++shop) {
+                    u16 expected = 0, actual = 0;
+                    g_ShopStockParam = (u8)shop;
+                    Shop_PickPricePercent(&expected);
+                    port_discount(&actual);
+                    if (expected != actual) return 0;
+                }
+            }
+        }
+    }
+    return 1;
 }

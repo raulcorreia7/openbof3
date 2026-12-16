@@ -82,7 +82,21 @@ def cedar_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     scenario = "src/overlays/scenario/scena01/00"
     frame = f"{scenario}/scene_frame.c"
     text = source(decomp, revision, frame)
-    # Keep both entry checks in their original positions among the other areas.
+    # Preserve the order of entry checks and the interleaved providers.
+    marker = "    u32* scene_flags;\n"
+    if text.count(marker) != 1:
+        raise ValueError("unexpected farm flag storage")
+    text = text.replace(marker, "")
+    start = text.index("    if (g_GameAreaId == AREA_ID_MCNEIL_BEFORE_NUE) {")
+    end = text.index(
+        "    if (g_GameAreaId == AREA_ID_CEDAR_WOODS_BUNYAN_BEFORE_NUE) {", start
+    )
+    text = text[:start] + "    cedar_enter_mcneil();\n" + text[end:]
+    start = text.index("    if (g_GameAreaId == AREA_ID_FARM_BEFORE_NUE) {")
+    end = text.index(
+        "    if (g_GameAreaId == AREA_ID_MCNEIL_MANOR_AREA_BEFORE_NUE) {", start
+    )
+    text = text[:start] + "    cedar_enter_farm();\n" + text[end:]
     start = text.index("    if (g_GameAreaId == AREA_ID_CEDAR_WOODS_BEFORE_NUE) {")
     end = text.index("    if (g_GameAreaId == AREA_ID_FARM) {", start)
     text = text[:start] + "    cedar_enter_woods();\n" + text[end:]
@@ -131,6 +145,21 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
         + '\n#include "hooks/mods.h"\n'
         + (here / "world_map.inc").read_text()
     )
+    maps = "src/engine/worldmap"
+    path = f"{maps}/worldmap.c"
+    text = source(decomp, revision, path)
+    for signature in (
+        "u8 WorldMap_FindRegion",
+        "WorldMapPoint* WorldMap_GetPoints",
+        "void WorldMap_StepWalk",
+        "void WorldMap_StepEntry",
+        "void WorldMap_StepFlock",
+        "void WorldMap_StepScript",
+        "void WorldMap_DrawClouds",
+    ):
+        text = replace_handler(text, signature)
+    result[f"{maps}/session_world.h"] = result[f"{mode}/session_world.h"]
+    result[path] = text + "\n" + (here / "map_regions.inc").read_text()
     motion = "src/engine/actor/motion"
     staging = f"{motion}/actor_cell_staging.c"
     result[f"{motion}/session_walk.h"] = (here / "session_walk.h").read_text()
@@ -276,6 +305,17 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements = {frontend: title_frontend(source(decomp, revision, frontend))}
     menu = "src/overlays/menu/start/08"
     here = Path(__file__).parent
+    shop = "src/overlays/menu/shop/00"
+    prices = f"{shop}/shop.c"
+    text = source(decomp, revision, prices)
+    for signature in (
+        "static void Shop_PickPricePercent",
+        "s32 Shop_ApplyPercent",
+        "u32 Shop_GetSellPrice",
+    ):
+        text = replace_handler(text, signature)
+    replacements[prices] = text + "\n" + (here / "shop.inc").read_text()
+    replacements[f"{shop}/session_shop.h"] = (here / "session_shop.h").read_text()
     replacements.update(combat_sources(decomp, revision, here))
     replacements.update(chapter_sources(decomp, revision, here))
     replacements.update(cedar_sources(decomp, revision, here))
@@ -283,6 +323,21 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
     replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
+    # Bound retail row reads by the actual backing array, independently of the visible count.
+    storage = source(decomp, revision, f"{menu}/new_game_characters.c")
+    capacity = re.findall(r"SaveSlotRow\s+g_SaveSlots\[([1-9][0-9]*)\]", storage)
+    if len(capacity) != 1:
+        raise ValueError("unexpected save slot storage")
+    load = f"{menu}/menu_load_game.c"
+    text = replace_handler(
+        source(decomp, revision, load), "void Menu_LoadGameChooseSlot"
+    )
+    replacements[load] = replace_handler(
+        text,
+        "void Menu_LoadGameChooseCard",
+        f"#define LOAD_SLOT_CAPACITY {capacity[0]}u\n"
+        + (here / "load_menu.inc").read_text(),
+    )
     camp = f"{menu}/menu_camp.c"
     text = source(decomp, revision, camp)
     start = text.index("MATCH void Menu_CampChoiceScanCards(")
@@ -355,6 +410,8 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
         source(decomp, revision, triggers), "s8 Scene_CheckWoodsCell"
     )
     text = replace_handler(text, "s32 Scene_BunyanPlateBegin")
+    text = replace_handler(text, "void Scene_InitOpeningParty")
+    text = replace_handler(text, "void Scene_SetPartyRyuTeepoRei")
     replacements[triggers] = replace_handler(
         text, "s8 Scene_StartPositionEvent", (here / "woods.inc").read_text()
     )

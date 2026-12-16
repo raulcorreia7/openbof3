@@ -1,9 +1,14 @@
 #include <bof3/field_controls.hpp>
 
+#include "../legacy/src/world_map_layout.hpp"
 #include "session_field.h"
 #include "session_world.h"
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 
 unsigned session_field_directions(unsigned keys, int confused) {
@@ -37,6 +42,29 @@ int session_field_path(int x0, int y0, int x1, int y1, unsigned (*clearance)(int
     // A longer route can never complete in that budget, even with both axes advancing.
     if (std::abs(x0 - x1) + std::abs(y0 - y1) > std::numeric_limits<std::int8_t>::max()) return 0;
     return field.path.walk({x0, y0}, {x1, y1}, clearance);
+}
+
+unsigned session_map_region(const unsigned* areas, unsigned count, unsigned current) {
+    const auto index = session_field_controls().map.region({areas, count}, current);
+    return index < count ? static_cast<unsigned>(index) : count;
+}
+
+MapLandmark session_map_landmark(unsigned region, const unsigned char* records, int x, int y) {
+    using namespace bof3::legacy;
+    const auto* layout = std::ranges::find(regions, region, &RegionLayout::area);
+    if (!records || layout == std::end(regions)) return {};
+    // The pinned overlays pack four-byte fishing entries immediately before unrelated portal data.
+    constexpr auto capacity = std::ranges::max(regions, {}, &RegionLayout::fishing).fishing;
+    std::array<bof3::WorldMapControls::Landmark, capacity> points{};
+    for (std::size_t i = 0; i < layout->fishing; ++i) {
+        const auto* record = records + 4 * i;
+        points[i] = {record[0], record[1], record[2], record[3]};
+    }
+    const auto hit = session_field_controls().map.landmark(std::span{points}.first(layout->fishing), x, y);
+    if (!hit || hit->area > std::numeric_limits<std::uint16_t>::max() ||
+        hit->selector > std::numeric_limits<std::uint8_t>::max())
+        return {};
+    return {hit->area, hit->selector, 1};
 }
 
 unsigned session_map_action(int enabled, int enter, int banner, int camp, int guide, int cell, int crossing) {

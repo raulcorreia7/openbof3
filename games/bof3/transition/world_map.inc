@@ -1,5 +1,24 @@
 #include "session_world.h"
 
+static int stage_world_entry(void) {
+    // The route provider may have moved the leader after the initial input poll.
+    if ((Area_CellGetCode(COORD_INT(SELF(Actor)->pos.x), COORD_INT(SELF(Actor)->pos.y)) & BYTE_MASK) != 0xA0) return 1;
+    const WorldMapPoint* points = WorldMap_GetPoints();
+    const Actor* actor = SELF(Actor);
+    const struct MapLandmark entry = session_map_landmark(g_GameArea.area_id, (const unsigned char*)points,
+                                                         COORD_INT(actor->pos.x), COORD_INT(actor->pos.y));
+    if (!entry.found) return 0;
+    g_GameEntryPosX = TO_COORD(14) + COORD_HALF;
+    g_GameEntryPosY = TO_COORD(65);
+    g_GameEntryAreaId = (u16)entry.area;
+    g_GameEntryFacing = (u8)entry.selector;
+    return 1;
+}
+
+MATCH void Game_SetEntryFromWorldMapPoint(void) {
+    (void)stage_world_entry();
+}
+
 MATCH bool Game_WorldMapRequest(void) {
     const s32 cell = Area_CellGetCode(COORD_INT(SELF(Actor)->pos.x), COORD_INT(SELF(Actor)->pos.y));
     const u8 flags = g_GameRequestFlags;
@@ -9,7 +28,7 @@ MATCH bool Game_WorldMapRequest(void) {
                                cell, g_AreaWalkFlags & AREA_WALK_TRANSITION)) {
     case MAP_ENTER:
         if (!(flags & AREA_LOAD_FLAG_NO_ACTOR_SCRIPT)) Actor_RequestRoute(SELF(Actor)->direction);
-        Game_SetEntryFromWorldMapPoint();
+        if (!stage_world_entry()) return 0;
         (void)HOOK_EVENT(HOOK_WORLD_MAP_ENTER, g_GameEntryAreaId, g_GameAreaId);
         g_AreaWalkFlags &= ~AREA_WALK_TRANSITION;
         break;

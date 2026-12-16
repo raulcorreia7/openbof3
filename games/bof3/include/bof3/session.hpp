@@ -7,11 +7,13 @@
 #include <bof3/chapter_flow.hpp>
 #include <bof3/combat_formulas.hpp>
 #include <bof3/config_menu.hpp>
+#include <bof3/continue_menu.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/menu_exit.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/name_editor.hpp>
 #include <bof3/scripted_battle.hpp>
+#include <bof3/shop_prices.hpp>
 #include <bof3/title_choice.hpp>
 #include <bof3/title_sequence.hpp>
 #include <bof3/whelp_scene.hpp>
@@ -43,6 +45,7 @@ struct SessionControls {
     TitleSequence::Action (*advance_title)(TitleSequence&, const TitleSequence::Input&) noexcept =
         [](TitleSequence& sequence, const TitleSequence::Input& input) noexcept { return sequence.advance(input); };
     TitleChoice* choice{};
+    const ContinueMenu* load{};
     TitleChoice::Destination (*leave_menu)(const TitleChoice&, bool, StartingRoster, int (*)(),
                                            void (*)(unsigned)) = leave_start_menu;
     NameEditor* editor{};
@@ -85,6 +88,7 @@ struct SessionControls {
         [](const MineTriggers& triggers, unsigned area, unsigned room, int column,
            std::span<const std::uint8_t> flags) noexcept { return triggers.test(area, room, column, flags); };
     const FieldControls* field{};
+    const ShopPrices* shop{};
     const CombatFormulas* combat{};
     ScriptedBattle* battle{};
     bool (*advance_battle)(ScriptedBattle&, ScriptedBattle::Event) noexcept =
@@ -99,11 +103,11 @@ struct SessionControls {
         };
 
     [[nodiscard]] bool valid() const noexcept {
-        return cage && advance_cage && world && repeat && reset && title && advance_title && choice && begin_choice &&
-               choose && leave_menu && editor && reset_name && edit_name && config && advance_config && chapters &&
-               chapters->select && entry && advance_entry && woods && woods_hit && mine && mine_step && field &&
-               field->valid() && combat && combat->valid() && battle && advance_battle && cedar && advance_cedar &&
-               whelp && advance_whelp && orbit && advance_orbit;
+        return cage && advance_cage && world && repeat && reset && title && advance_title && choice && load &&
+               load->valid() && begin_choice && choose && leave_menu && editor && reset_name && edit_name && config &&
+               advance_config && chapters && chapters->select && entry && advance_entry && woods && woods_hit && mine &&
+               mine_step && field && field->valid() && shop && shop->valid() && combat && combat->valid() && battle &&
+               advance_battle && cedar && advance_cedar && whelp && advance_whelp && orbit && advance_orbit;
     }
 };
 
@@ -116,7 +120,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 12;
+    static constexpr std::uint32_t version = 13;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

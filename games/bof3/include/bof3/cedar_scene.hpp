@@ -7,19 +7,35 @@ namespace bof3 {
 // Area programs also write these values on arrival, after saves and while a
 // scene is waiting. The caller supplies the currently visible script state.
 struct CedarScene {
-    enum class Stage : std::uint8_t { EnterWoods, EnterCabin, EnterMap, Arrival, Waking };
+    enum class Stage : std::uint8_t {
+        EnterWoods,
+        EnterCabin,
+        EnterMap,
+        Arrival,
+        Waking,
+        EnterMcNeil,
+        EnterFarm,
+        OpeningParty,
+        FarmParty
+    };
     struct State {
         unsigned phase{}, request{}, route{}, signal{};
     } state;
     struct Position {
         int x{}, y{};
     };
+    struct Lineup {
+        enum class Ryu : std::uint8_t { Pajamas, Young } leader{};
+        bool release_whelp{}, teepo{}, rei{};
+    };
     struct Rules {
+        Lineup opening{Lineup::Ryu::Pajamas, true, false, false};
+        Lineup farm{Lineup::Ryu::Young, false, true, true};
         Position tree{71, 29}, cabin{43, 32}, bedside{82, 35}, doorway{79, 5}, dream{96, 18}, morning{95, 49};
     } rules;
     struct Input {
         Stage stage{};
-        bool complete{}, idle{}, moving{};
+        bool complete{}, idle{}, moving{}, invited{};
     };
     struct Cue {
         enum Kind : std::uint8_t {
@@ -40,9 +56,14 @@ struct CedarScene {
             Fade,
             Morning,
             Outside,
-            Control
+            Control,
+            Visit,
+            ClearFarm,
+            Recruit,
+            Assemble
         } kind{};
         Position target{};
+        Lineup lineup{};
     };
 
     [[nodiscard]] Cue advance(Input input) noexcept {
@@ -68,6 +89,24 @@ struct CedarScene {
         case Stage::EnterMap:
             state = {};
             return {Cue::WorldMap};
+        case Stage::EnterMcNeil:
+            if (input.complete) return {};
+            state.request = state.phase = 0;
+            return {Cue::Visit};
+        case Stage::EnterFarm:
+            if (state.signal != 0) return {};
+            if (!input.invited) {
+                state = {};
+                return {Cue::ClearFarm};
+            }
+            if (input.complete) return {};
+            // The camera descent continues at the previous sub-step.
+            state.request = state.route = 0;
+            return {Cue::Recruit};
+        case Stage::OpeningParty:
+            return {.kind = Cue::Assemble, .lineup = rules.opening};
+        case Stage::FarmParty:
+            return {.kind = Cue::Assemble, .lineup = rules.farm};
         case Stage::Arrival:
             return arrive();
         case Stage::Waking:
