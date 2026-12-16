@@ -96,16 +96,34 @@ int session_battle_position(unsigned character, unsigned slot, FormationPoint of
     return 0;
 }
 
+GatherState session_gather_state() {
+    const auto& gather = session_battle_party().gather;
+    FormationPoint origin{};
+    if (!project(gather.origin, origin)) return {};
+    return {gather.active, static_cast<unsigned>(gather.mode), gather.slot, origin};
+}
+
+void session_gather_begin(unsigned mode, int x, int y) {
+    session_battle_party().gather.begin(static_cast<bof3::PartyGather::Mode>(mode), point({x, y}));
+}
+
+void session_gather_stop() {
+    session_battle_party().gather.stop();
+}
+
+void session_gather_cursor(unsigned slot) {
+    session_battle_party().gather.slot = slot;
+}
+
 GatherPlan session_gather(GatherFrame frame) {
     using Gather = bof3::PartyGather;
     using Action = Gather::Action;
-    const auto slot = frame.slot;
-    if (frame.mode > static_cast<unsigned>(Gather::Mode::Drop) || slot >= std::numeric_limits<unsigned>::digits)
-        return {};
-    const auto plan = session_battle_party().gather.advance(
-        {static_cast<Gather::Mode>(frame.mode), slot, frame.count, point(frame.leader), point(frame.origin),
-         frame.forward != 0, (frame.skipped & (1U << slot)) != 0, slot && (frame.skipped & (1U << (slot - 1))),
-         frame.previous_ready != 0, frame.leader_ready != 0});
+    const auto& gather = session_battle_party().gather;
+    const auto slot = gather.slot;
+    if (gather.mode > Gather::Mode::Drop || slot >= std::numeric_limits<unsigned>::digits) return {};
+    const auto plan = gather.advance({frame.count, point(frame.leader), frame.forward != 0,
+                                      (frame.skipped & (1U << slot)) != 0, slot && (frame.skipped & (1U << (slot - 1))),
+                                      frame.previous_ready != 0, frame.leader_ready != 0});
     unsigned row = 0;
     switch (plan.action) {
     case Action::Followers:

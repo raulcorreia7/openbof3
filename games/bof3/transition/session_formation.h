@@ -24,9 +24,18 @@ void session_battle_lineup(unsigned encounter, struct FormationPoint origin);
 int session_battle_position(unsigned character, unsigned slot, struct FormationPoint offset, unsigned direction,
                             struct FormationPoint* output);
 
+struct GatherState {
+    unsigned active, mode, slot;
+    struct FormationPoint origin;
+};
+struct GatherState session_gather_state(void);
+void session_gather_begin(unsigned mode, int x, int y);
+void session_gather_stop(void);
+void session_gather_cursor(unsigned slot);
+
 struct GatherFrame {
-    unsigned mode, slot, count, skipped;
-    struct FormationPoint leader, origin;
+    unsigned count, skipped;
+    struct FormationPoint leader;
     int forward, previous_ready, leader_ready;
 };
 struct GatherPlan {

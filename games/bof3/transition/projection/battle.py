@@ -174,6 +174,7 @@ def events(out: Projection) -> None:
 
 def entry(out: Projection) -> None:
     """Keep the five entry steps and their camera deltas beside Game_UpdateBattle."""
+    gather_entry(out)
     gather(out)
     pattern = r"Step2 s_BattleScrollCellSteps\[CAMERA_DIR_COUNT\]\s*=\s*([^;]+);"
     steps = out.take_table(pattern, "battle camera step table")
@@ -184,6 +185,44 @@ def entry(out: Projection) -> None:
         + bridge("battle_entry.inc")
     )
     out.headers(MODE, "session_combat.h")
+
+
+def gather_entry(out: Projection) -> None:
+    """Reserve the native image layout without exposing a second live cursor."""
+    header = "include/game/state.h"
+    text = out.source(header)
+    field = "PartyGatherState gather;"
+    offset = "ASSERT_PSX_OFFSET(GameState, gather,"
+    if text.count(field) != 1 or text.count(offset) != 1:
+        raise ValueError("unexpected gather state layout")
+    out.files[header] = text.replace(
+        field, "u8 gather_reserved[sizeof(PartyGatherState)];"
+    ).replace(offset, "ASSERT_PSX_OFFSET(GameState, gather_reserved,")
+
+    path = f"{MODE}/game_area_change.c"
+    setup = """    D_80146260 = 1;
+    D_80146261 = entry_mode;
+    D_80146262 = 0;
+    D_80146264 = entry_index;
+    D_80146268 = entry_flags;
+"""
+    if out.files[path].count(setup) != 1:
+        raise ValueError("unexpected area entry setup")
+    out.files[path] = out.files[path].replace(setup, bridge("entry_begin.inc"))
+
+    sample = "src/overlays/scenario/scena15/00"
+    frame = f"{sample}/scene_frame.c"
+    out.files[frame] = out.source(frame)
+    for folder, source, zero in ((MODE, path, "0u"), (sample, frame, "0")):
+        reset = f"g_Game.gather.active = {zero};"
+        text = out.files[source]
+        if text.count(reset) != 1:
+            raise ValueError(f"unexpected gather reset in {source}")
+        out.files[source] = '#include "session_formation.h"\n' + text.replace(
+            reset, "session_gather_stop();"
+        )
+        out.headers(folder, "session_formation.h")
+    out.headers(PARTY, "session_formation.h")
 
 
 def gather(out: Projection) -> None:
