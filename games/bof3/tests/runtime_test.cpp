@@ -31,11 +31,17 @@
 #include <cmath>
 #include <cstdlib>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -273,18 +279,21 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
 #endif
         }
     };
+    constexpr auto quick = PACKS_DIR "/quick_menus";
+    constexpr auto label_pack = PACKS_DIR "/menu_labels";
+    constexpr auto plus = PACKS_DIR "/quick_menus_plus";
     {
         Campaign modded;
         auto& world = modded.world.registry().ctx();
-        modded.bridge.mod_path = QUICK_MENUS_DIR "/missing";
+        modded.bridge.mod_path = PACKS_DIR "/missing";
         CHECK_FALSE(modded.start());
         CHECK_FALSE(world.contains<InputRepeat>());
         CHECK_FALSE(modded.bridge.frame.status_banner.empty());
-        modded.bridge.mod_path = QUICK_MENUS_DIR;
+        modded.bridge.mod_path = quick;
         REQUIRE_MESSAGE(modded.start(), modded.bridge.frame.status_banner);
         Campaign vanilla;
         vanilla.bridge.perf.vanilla_mode = true;
-        vanilla.bridge.mod_path = QUICK_MENUS_DIR;
+        vanilla.bridge.mod_path = quick;
         REQUIRE(vanilla.start());
         auto& title = world.get<TitleSequence>();
         title.timing.banner = 100000;
@@ -306,7 +315,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
             CHECK(repeat.step(1, 0) == static_cast<unsigned>(poll >= 6 && poll % 2 == 0));
             CHECK(original.step(1, 0) == static_cast<unsigned>(poll == 12));
         }
-        modded.bridge.mod_path = QUICK_MENUS_DIR "/missing";
+        modded.bridge.mod_path = PACKS_DIR "/missing";
         modded.bridge.input.pressed_mask = HostInputReload;
         modded.host.tick(1.0 / 60.0);
         CHECK(modded.bridge.frame.reload_count == 0);
@@ -316,7 +325,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         CHECK(repeat.cadence.delay == 6);
         CHECK(world.get<InventoryRules>().rewards.duration == 0);
         repeat.cadence.interval = 9;
-        modded.bridge.mod_path = QUICK_MENUS_DIR;
+        modded.bridge.mod_path = quick;
         modded.host.tick(1.0 / 60.0);
         CHECK(modded.bridge.frame.reload_count == 1);
         CHECK(modded.bridge.frame.status_banner.empty());
@@ -327,7 +336,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         CHECK(repeat.step(1, 0) == 1);
 
         auto& labels = world.get<MenuLabels>();
-        modded.bridge.mod_path = MENU_LABELS_DIR;
+        modded.bridge.mod_path = label_pack;
         modded.host.tick(1.0 / 60.0);
         REQUIRE_MESSAGE(modded.bridge.frame.reload_count == 2, modded.bridge.frame.status_banner);
         CHECK(labels.get("inventory.item") == "PACK");
@@ -336,7 +345,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         CHECK(vanilla.world.registry().ctx().get<MenuLabels>().get("inventory.item") == "ITEM");
         CHECK(repeat.cadence.delay == original.cadence.delay);
 
-        modded.bridge.mod_path = QUICK_MENUS_DIR;
+        modded.bridge.mod_path = quick;
         modded.host.tick(1.0 / 60.0);
         CHECK(modded.bridge.frame.reload_count == 3);
         CHECK(labels.get("inventory.item") == "ITEM");
@@ -345,31 +354,73 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     {
         Campaign modded;
         auto& world = modded.world.registry().ctx();
-        auto& selection = world.emplace<ModSources>(ModSources{{MENU_LABELS_DIR, QUICK_MENUS_DIR}});
+        auto& selection = world.emplace<ModSources>(ModSources{{label_pack, plus, quick}});
         REQUIRE_MESSAGE(modded.start(), modded.bridge.frame.status_banner);
         auto& labels = world.get<MenuLabels>();
         auto& repeat = world.get<InputRepeat>();
+        auto& title = world.get<TitleSequence>();
         CHECK(labels.get("inventory.item") == "PACK");
-        CHECK(repeat.cadence.delay == 6);
+        CHECK(labels.get("command.quit") == "Done");
+        CHECK(repeat.cadence.delay == 4);
+        CHECK(repeat.cadence.interval == 2);
+        CHECK(title.timing.banner == 120);
+
+        // Dependencies still run first. A later independent pack wins even at a lower depth.
+        modded.bridge.input.pressed_mask = HostInputReload;
+        selection.paths = {quick, plus, label_pack};
+        modded.host.tick(1.0 / 60.0);
+        REQUIRE_MESSAGE(modded.bridge.frame.reload_count == 1, modded.bridge.frame.status_banner);
+        CHECK(labels.get("command.quit") == "Exit");
+        title.remaining = 71;
+        auto rejected = [&](std::vector<std::string> paths, std::string_view reason) {
+            selection.paths = std::move(paths);
+            modded.host.tick(1.0 / 60.0);
+            CHECK(modded.bridge.frame.reload_count == 1);
+            CHECK_MESSAGE(modded.bridge.frame.status_banner.contains(reason), modded.bridge.frame.status_banner);
+            CHECK(labels.get("inventory.item") == "PACK");
+            CHECK(labels.get("command.quit") == "Exit");
+            CHECK(repeat.cadence.delay == 4);
+            CHECK(title.timing.banner == 120);
+            CHECK(title.remaining == 71);
+        };
+        rejected({quick, PACKS_DIR "/missing"}, "missing");
+        rejected({label_pack, label_pack}, "duplicate");
+        rejected({plus}, "missing dependency");
+        rejected({quick, PACKS_DIR "/vanilla_caps"}, "bof3.vanilla_caps");
+        rejected({quick, ""}, "Empty");
 
         // A bad final pack must not publish the valid prefix or leave a stale binding.
-        modded.bridge.input.pressed_mask = HostInputReload;
-        selection.paths = {MENU_LABELS_DIR, QUICK_MENUS_DIR "/missing"};
+        const auto temp = engine::core::create_private_temp_dir();
+        REQUIRE(temp);
+        const auto dir = std::filesystem::path{*temp};
+        std::filesystem::create_directories(dir / "scripts");
+        std::ofstream(dir / "pack.toml")
+            << "[pack]\nid='test.bad'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'\n";
+        rejected({quick, *temp}, "has no campaign data");
+        const auto updates = dir / "scripts/data-updates.luau";
+        std::ofstream(updates) << R"(data.patch("timing","campaign",{repeat_delay=0}))";
+        rejected({quick, *temp}, "test.bad");
+        CHECK(modded.bridge.frame.status_banner.contains("timing/campaign.repeat_delay"));
+        std::ofstream(updates) << R"(data.extend({{type="other",id="ignored"}}))";
+        rejected({quick, *temp}, "unsupported campaign category");
+        std::ofstream(updates) << R"(data.patch("menu_label","command.quit",{text="Too long"}))";
+        rejected({label_pack, *temp}, "test.bad");
+        CHECK(modded.bridge.frame.status_banner.contains("command.quit"));
+        std::filesystem::create_directories(dir / "locales");
+        std::ofstream(dir / "locales/en.toml") << "hello='world'";
+        rejected({quick, *temp}, "unsupported campaign locales");
+        std::ofstream(dir / "pack.toml", std::ios::app) << "replaces=['bof3.base']\n";
+        rejected({quick, *temp}, "cannot replace");
+        std::filesystem::remove_all(dir);
+
+        selection.paths = {quick};
         modded.host.tick(1.0 / 60.0);
-        CHECK(modded.bridge.frame.reload_count == 0);
-        CHECK_FALSE(modded.bridge.frame.status_banner.empty());
-        CHECK(labels.get("inventory.item") == "PACK");
-        CHECK(repeat.cadence.delay == 6);
-        selection.paths = {MENU_LABELS_DIR, MENU_LABELS_DIR};
-        modded.host.tick(1.0 / 60.0);
-        CHECK(modded.bridge.frame.reload_count == 0);
-        CHECK(repeat.cadence.delay == 6);
-        selection.paths = {QUICK_MENUS_DIR};
-        modded.host.tick(1.0 / 60.0);
-        CHECK(modded.bridge.frame.reload_count == 1);
+        CHECK(modded.bridge.frame.reload_count == 2);
         CHECK(modded.bridge.frame.status_banner.empty());
         CHECK(labels.get("inventory.item") == "ITEM");
         CHECK(repeat.cadence.delay == 6);
+        CHECK(title.timing.banner == 360);
+        CHECK(title.remaining == 71);
     }
     Campaign first;
     Campaign second;

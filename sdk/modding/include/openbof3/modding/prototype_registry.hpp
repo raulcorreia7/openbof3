@@ -118,8 +118,9 @@ public:
     [[nodiscard]] Expected<usize, std::vector<ValidationIssue>> load_toml(StrView toml_text, StrView mod_id = "data");
 
     // Bridges Factorio Stage 1 Luau PrototypeDb records into this validated registry.
-    [[nodiscard]] Expected<usize, std::vector<ValidationIssue>> import_from_luau_db(const engine::sim::PrototypeDb& db,
-                                                                                    StrView default_mod_id = "luau");
+    // A synchronized import applies removals and preserves unchanged TOML values and provenance.
+    [[nodiscard]] Expected<usize, std::vector<ValidationIssue>>
+    import_from_luau_db(const engine::sim::PrototypeDb& db, StrView default_mod_id = "luau", bool synchronize = false);
     void export_to_luau_db(engine::sim::PrototypeDb& db) const;
 
     // Validates cross-category references (e.g. formation->enemy, recipe->item, area->formation).

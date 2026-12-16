@@ -21,6 +21,8 @@ struct LuauHost::Impl {
 
     lua_State* L = nullptr;
     PrototypeDb prototypes{};
+    // Luau validation errors can longjmp out of a C callback.
+    std::vector<PrototypeRecord> pending_prototypes;
 
     // Active mod_id during chunk execution / callbacks
     Str current_mod_id;

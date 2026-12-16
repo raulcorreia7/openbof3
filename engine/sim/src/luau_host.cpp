@@ -112,12 +112,25 @@ void deserialize_kv_blob(ByteSpan blob, ankerl::unordered_dense::map<Str, Str>& 
 
 // --- PrototypeDb ---
 
-void PrototypeDb::upsert(PrototypeRecord record) {
-    if (record.category.empty() || record.id.empty()) return;
-    categories_[record.category][record.id] = std::move(record);
+StrView PrototypeRecord::writer(StrView field) const {
+    if (writers.empty()) return {};
+    if (auto edit = edits.find(Str(field)); edit != edits.end()) return writers.at(edit->second);
+    return replacement ? writers.at(*replacement) : writers.back();
 }
 
-bool PrototypeDb::patch(StrView category, StrView id, const PrototypeRecord& delta) {
+void PrototypeDb::upsert(PrototypeRecord record, StrView writer) {
+    if (frozen_ || record.category.empty() || record.id.empty()) return;
+    auto& dst = categories_[record.category][record.id];
+    if (!writer.empty()) {
+        record.writers = std::move(dst.writers);
+        if (record.writers.empty() || record.writers.back() != writer) record.writers.emplace_back(writer);
+        record.replacement = record.writers.size() - 1;
+    }
+    dst = std::move(record);
+}
+
+bool PrototypeDb::patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer) {
+    if (frozen_) return false;
     const auto cat_it = categories_.find(Str(category));
     if (cat_it == categories_.end()) return false;
     const auto it = cat_it->second.find(Str(id));
@@ -125,8 +138,12 @@ bool PrototypeDb::patch(StrView category, StrView id, const PrototypeRecord& del
 
     PrototypeRecord& dst = it->second;
     // A later data phase can change the type. Only the last value reaches schema validation.
-    const auto apply = [](const auto& values, auto& target, auto& first, auto& second) {
+    const auto apply = [&](const auto& values, auto& target, auto& first, auto& second) {
         for (const auto& [key, value] : values) {
+            if (!writer.empty()) {
+                if (dst.writers.empty() || dst.writers.back() != writer) dst.writers.emplace_back(writer);
+                dst.edits.insert_or_assign(key, dst.writers.size() - 1);
+            }
             first.erase(key);
             second.erase(key);
             target.insert_or_assign(key, value);
@@ -139,6 +156,7 @@ bool PrototypeDb::patch(StrView category, StrView id, const PrototypeRecord& del
 }
 
 bool PrototypeDb::remove(StrView category, StrView id) {
+    if (frozen_) return false;
     const auto cat_it = categories_.find(Str(category));
     if (cat_it == categories_.end()) return false;
     return cat_it->second.erase(Str(id)) > 0;
@@ -154,6 +172,14 @@ const PrototypeRecord* PrototypeDb::find(StrView category, StrView id) const noe
 usize PrototypeDb::count(StrView category) const noexcept {
     const auto cat_it = categories_.find(Str(category));
     return cat_it != categories_.end() ? cat_it->second.size() : 0u;
+}
+
+std::vector<Str> PrototypeDb::categories() const {
+    std::vector<Str> keys;
+    keys.reserve(categories_.size());
+    for (const auto& [category, _] : categories_) keys.push_back(category);
+    std::ranges::sort(keys);
+    return keys;
 }
 
 std::vector<Str> PrototypeDb::ids(StrView category) const {
@@ -175,6 +201,7 @@ usize PrototypeDb::total_count() const noexcept {
 }
 
 void PrototypeDb::clear() {
+    frozen_ = false;
     categories_.clear();
 }
 
@@ -391,6 +418,10 @@ int LuauHost::Impl::call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nres
 LuauHost::LuauHost(SimWorld& world, LuauQuotas quotas) : impl_(std::make_unique<Impl>(world, quotas)) {}
 
 LuauHost::~LuauHost() = default;
+
+void LuauHost::reset() {
+    impl_ = std::make_unique<Impl>(impl_->world, impl_->quotas);
+}
 
 Expected<void, LuauError> LuauHost::eval_mod_chunk(StrView mod_id, StrView chunk_name, StrView source) {
     return impl_->compile_and_run(mod_id, chunk_name, source);

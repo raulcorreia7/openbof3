@@ -52,7 +52,7 @@ struct PackProblem {
 struct PlannedPack {
     Str id;
     PackKind kind = PackKind::Mod;
-    u32 priority_level = 0;
+    u32 priority_level = 0; // Dependency depth. For by_request mounting, use the index in PackPlan::order.
 
     auto operator<=>(const PlannedPack&) const = default;
 };
@@ -79,8 +79,9 @@ struct CookManifest {
 [[nodiscard]] Expected<std::shared_ptr<const foundation::io::mount>, PackError>
 wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text = nullptr);
 
-[[nodiscard]] Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest> packs,
-                                                                      foundation::io::version current_sdk_version);
+[[nodiscard]] Expected<PackPlan, PackProblem>
+resolve_pack_load_order(Span<const PackManifest> packs, foundation::io::version current_sdk_version,
+                        foundation::io::package_order order = foundation::io::package_order::by_level);
 
 // Key-level deep merge for TOML data/ and locales/ layers (higher-index layers patch keys without clobbering siblings).
 [[nodiscard]] Expected<Str, PackError> deep_merge_toml_layers(Span<const StrView> toml_layers);

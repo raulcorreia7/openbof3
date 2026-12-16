@@ -67,9 +67,10 @@ struct ModLoadReport {
 };
 
 // Loads a ModPackage from any foundation::io::mount (directory, .pk4 zip archive, or memory mount).
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& mount);
+[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& source);
 [[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_directory(const std::filesystem::path& dir);
 [[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_pk4(const std::filesystem::path& pk4_path);
+[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem::path& path);
 
 class TwoStageModLoader {
 public:
@@ -79,8 +80,9 @@ public:
     TwoStageModLoader& operator=(const TwoStageModLoader&) = delete;
 
     // Stage 0: Resolve dependencies, SDK API compatibility, conflicts, and TotalConversion replacements.
-    [[nodiscard]] Expected<PackPlan, ModLoadError> plan_mods(std::vector<ModPackage> packages,
-                                                             foundation::io::version sdk_version = {1, 0, 0});
+    [[nodiscard]] Expected<PackPlan, ModLoadError>
+    plan_mods(std::vector<ModPackage> packages, foundation::io::version sdk_version = {1, 0, 0},
+              foundation::io::package_order order = foundation::io::package_order::by_level);
 
     // Stage 1: Load data/*.toml + locales/*.toml, run data -> data-updates -> data-final-fixes, validate & freeze.
     [[nodiscard]] Expected<Stage1Report, ModLoadError> run_stage1_data();
@@ -89,8 +91,9 @@ public:
     [[nodiscard]] Expected<Stage2Report, ModLoadError> run_stage2_control();
 
     // Full convenience pipeline: Stage 0 -> Stage 1 -> Stage 2.
-    [[nodiscard]] Expected<ModLoadReport, ModLoadError> load_all(std::vector<ModPackage> packages,
-                                                                 foundation::io::version sdk_version = {1, 0, 0});
+    [[nodiscard]] Expected<ModLoadReport, ModLoadError>
+    load_all(std::vector<ModPackage> packages, foundation::io::version sdk_version = {1, 0, 0},
+             foundation::io::package_order order = foundation::io::package_order::by_level);
 
     // Live Stage 2 hot-reload for a single mod: preserves frozen PrototypeRegistry and isolated mod saves.
     [[nodiscard]] Expected<void, ModLoadError> reload_control(StrView mod_id, StrView new_control_source);
@@ -110,6 +113,8 @@ public:
     [[nodiscard]] Opt<StrView> merged_locale(StrView locale_key) const noexcept;
 
 private:
+    engine::sim::SimWorld& world_;
+    engine::sim::LuauQuotas quotas_;
     engine::sim::LuauHost luau_;
     PrototypeRegistry prototypes_;
     HookRegistry hooks_;

@@ -162,9 +162,7 @@ if(BUILD_TESTING)
 	)
 	target_compile_definitions(bof3_runtime_tests PRIVATE
 		GAME_LIB_PATH="$<TARGET_FILE:${native_module}>"
-		MENU_LABELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs/menu_labels"
-		QUICK_MENUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs/quick_menus"
-		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
+		PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs"
 	)
 	if(TARGET bof3_session)
 		target_compile_definitions(bof3_runtime_tests PRIVATE CAMPAIGN_LIB_PATH="$<TARGET_FILE:bof3_game>")

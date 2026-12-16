@@ -388,7 +388,7 @@ int ecs_query_relations(lua_State* L) {
 
 // A numeric string is still text. Converting keys while iterating would also
 // invalidate the key passed to lua_next.
-Str prototype_text(lua_State* state, int index) {
+StrView prototype_text(lua_State* state, int index) {
     luaL_checktype(state, index, LUA_TSTRING);
     size_t size{};
     const auto* text = lua_tolstring(state, index, &size);
@@ -396,61 +396,84 @@ Str prototype_text(lua_State* state, int index) {
     return {text, size};
 }
 
-PrototypeRecord read_proto_table(lua_State* L, int idx) {
-    PrototypeRecord rec{};
+void read_proto_table(lua_State* L, int idx, PrototypeRecord& rec, bool patch) {
+    rec = {};
     lua_pushnil(L);
     while (lua_next(L, idx) != 0) {
         const auto key = prototype_text(L, -2);
+        if (patch && (key == "type" || key == "id")) luaL_error(L, "A patch cannot change its prototype identity");
         if (key == "type") {
             rec.category = prototype_text(L, -1);
         } else if (key == "id") {
             rec.id = prototype_text(L, -1);
         } else if (lua_type(L, -1) == LUA_TNUMBER) {
-            rec.numbers[key] = lua_tonumber(L, -1);
+            rec.numbers[Str(key)] = lua_tonumber(L, -1);
         } else if (lua_type(L, -1) == LUA_TSTRING) {
-            rec.strings[key] = prototype_text(L, -1);
+            rec.strings[Str(key)] = prototype_text(L, -1);
         } else if (lua_isboolean(L, -1)) {
-            rec.flags[key] = lua_toboolean(L, -1) != 0;
+            rec.flags[Str(key)] = lua_toboolean(L, -1) != 0;
         } else {
-            luaL_error(L, "Expected number, text or boolean for prototype field '%s'", key.c_str());
+            luaL_error(L, "Expected number, text or boolean for prototype field '%s'", lua_tostring(L, -2));
         }
         lua_pop(L, 1);
     }
-    return rec;
 }
 
 int data_extend(lua_State* L) {
     auto* host = get_host(L);
-    const int tbl_idx = lua_istable(L, 1) ? 1 : 2;
+    if (host->prototypes.frozen()) luaL_error(L, "Prototype database is frozen");
+    // With data:extend(rows), both the receiver and the argument are tables.
+    const int tbl_idx = lua_gettop(L);
+    if (tbl_idx != 1 && tbl_idx != 2) luaL_error(L, "Expected a prototype array");
+    if (tbl_idx == 2) luaL_checktype(L, 1, LUA_TTABLE);
     luaL_checktype(L, tbl_idx, LUA_TTABLE);
     const int n = lua_objlen(L, tbl_idx);
+    int rows = 0;
+    lua_pushnil(L);
+    while (lua_next(L, tbl_idx) != 0) {
+        luaL_checktype(L, -2, LUA_TNUMBER);
+        const double key = lua_tonumber(L, -2);
+        if (key < 1 || key > n || std::trunc(key) != key) luaL_error(L, "Expected a dense prototype array");
+        ++rows;
+        lua_pop(L, 1);
+    }
+    if (rows != n) luaL_error(L, "Expected a dense prototype array");
+    // A mod can catch a validation error with pcall. Publish only complete batches.
+    auto& pending = host->pending_prototypes;
+    pending.clear();
     for (int i = 1; i <= n; ++i) {
         lua_rawgeti(L, tbl_idx, i);
         luaL_checktype(L, -1, LUA_TTABLE);
-        auto record = read_proto_table(L, lua_gettop(L));
+        auto& record = pending.emplace_back();
+        read_proto_table(L, lua_gettop(L), record, false);
         if (record.category.empty() || record.id.empty()) luaL_error(L, "Prototype requires a type and id");
-        host->prototypes.upsert(std::move(record));
         lua_pop(L, 1);
     }
+    for (auto& record : pending) host->prototypes.upsert(std::move(record), host->current_mod_id);
+    pending.clear();
     return 0;
 }
 
 int data_patch(lua_State* L) {
     auto* host = get_host(L);
+    if (host->prototypes.frozen()) luaL_error(L, "Prototype database is frozen");
     const int base = lua_isstring(L, 1) ? 1 : 2;
-    const char* cat = luaL_checkstring(L, base);
-    const char* id = luaL_checkstring(L, base + 1);
+    const auto cat = prototype_text(L, base);
+    const auto id = prototype_text(L, base + 1);
     luaL_checktype(L, base + 2, LUA_TTABLE);
-    const PrototypeRecord delta = read_proto_table(L, base + 2);
-    lua_pushboolean(L, host->prototypes.patch(cat, id, delta) ? 1 : 0);
+    host->pending_prototypes.clear();
+    auto& delta = host->pending_prototypes.emplace_back();
+    read_proto_table(L, base + 2, delta, true);
+    lua_pushboolean(L, host->prototypes.patch(cat, id, delta, host->current_mod_id) ? 1 : 0);
     return 1;
 }
 
 int data_remove(lua_State* L) {
     auto* host = get_host(L);
+    if (host->prototypes.frozen()) luaL_error(L, "Prototype database is frozen");
     const int base = lua_isstring(L, 1) ? 1 : 2;
-    const char* cat = luaL_checkstring(L, base);
-    const char* id = luaL_checkstring(L, base + 1);
+    const auto cat = prototype_text(L, base);
+    const auto id = prototype_text(L, base + 1);
     lua_pushboolean(L, host->prototypes.remove(cat, id) ? 1 : 0);
     return 1;
 }
