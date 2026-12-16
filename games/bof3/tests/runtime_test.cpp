@@ -269,6 +269,45 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
 #endif
         }
     };
+    {
+        Campaign modded;
+        auto& world = modded.world.registry().ctx();
+        modded.bridge.mod_path = QUICK_MENUS_DIR "/missing";
+        CHECK_FALSE(modded.start());
+        CHECK_FALSE(world.contains<InputRepeat>());
+        CHECK_FALSE(modded.bridge.frame.status_banner.empty());
+        modded.bridge.mod_path = QUICK_MENUS_DIR;
+        REQUIRE_MESSAGE(modded.start(), modded.bridge.frame.status_banner);
+        Campaign vanilla;
+        vanilla.bridge.perf.vanilla_mode = true;
+        vanilla.bridge.mod_path = QUICK_MENUS_DIR;
+        REQUIRE(vanilla.start());
+        auto& repeat = world.get<InputRepeat>();
+        auto& original = vanilla.world.registry().ctx().get<InputRepeat>();
+        CHECK(world.get<InventoryRules>().rewards.step(900) == 900);
+        CHECK(vanilla.world.registry().ctx().get<InventoryRules>().rewards.step(900) == 30);
+        REQUIRE(repeat.step(1, 1) == 1);
+        REQUIRE(original.step(1, 1) == 1);
+        for (unsigned poll = 1; poll <= 12; ++poll) {
+            CHECK(repeat.step(1, 0) == static_cast<unsigned>(poll >= 6 && poll % 2 == 0));
+            CHECK(original.step(1, 0) == static_cast<unsigned>(poll == 12));
+        }
+        modded.bridge.mod_path = QUICK_MENUS_DIR "/missing";
+        modded.bridge.input.pressed_mask = HostInputReload;
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 0);
+        CHECK_FALSE(modded.bridge.frame.status_banner.empty());
+        CHECK(repeat.cadence.delay == 6);
+        CHECK(world.get<InventoryRules>().rewards.duration == 0);
+        repeat.cadence.interval = 9;
+        modded.bridge.mod_path = QUICK_MENUS_DIR;
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 1);
+        CHECK(modded.bridge.frame.status_banner.empty());
+        CHECK(repeat.cadence.interval == 2);
+        CHECK(repeat.step(1, 0) == 0);
+        CHECK(repeat.step(1, 0) == 1);
+    }
     Campaign first;
     Campaign second;
     auto& ctx = first.world.registry().ctx();

@@ -4,6 +4,7 @@
 
 #include "sys/field_motion.hpp"
 #include "sys/input.hpp"
+#include "sys/timing.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +60,12 @@ bool on_load(const EngineApi* api, bool) {
         bridge->frame.status_banner = "Incompatible game session";
         return false;
     }
+    const auto timing =
+        bridge->perf.vanilla_mode ? bof3::CampaignTiming{} : bof3::CampaignTiming::load(bridge->mod_path);
+    if (!timing) {
+        bridge->frame.status_banner = "Campaign mod: " + timing.error();
+        return false;
+    }
     const auto& session = *static_cast<const bof3::Session*>(bridge->content.data.get());
     if (!session.bind_profile(session.instance, bridge->profile_dir.c_str())) {
         bridge->frame.status_banner = "Could not open save cards. Check profile permissions and card data.";
@@ -85,8 +92,9 @@ leader = ["2", "L"]
 left_stick = ["3"]
 right_stick = ["4"]
 )"});
-    ctx.emplace<bof3::InputRepeat>();
+    ctx.emplace<bof3::InputRepeat>().cadence = timing->repeat;
     visit_session_resources([&]<typename T>(T* bof3::SessionControls::*) { ctx.emplace<std::remove_const_t<T>>(); });
+    ctx.get<bof3::InventoryRules>().rewards = timing->rewards;
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
@@ -170,6 +178,17 @@ void on_tick(const EngineApi* api, f64) {
         [&]<typename T>(T* bof3::SessionControls::* member) { controls.*member = &ctx.get<std::remove_const_t<T>>(); });
     controls.walkers = bof3::FieldParty::bind(*static_cast<entt::registry*>(api->registry));
     auto& host = ctx.get<HostBridge>();
+    if ((host.input.pressed_mask & HostInputReload) && !host.perf.vanilla_mode && !host.mod_path.empty()) {
+        auto timing = bof3::CampaignTiming::load(host.mod_path);
+        if (timing) {
+            ctx.get<bof3::InputRepeat>().cadence = timing->repeat;
+            ctx.get<bof3::InventoryRules>().rewards = timing->rewards;
+            host.frame.status_banner.clear();
+            ++host.frame.reload_count;
+        } else {
+            host.frame.status_banner = "Campaign mod: " + timing.error();
+        }
+    }
     tick_session(host, ctx.get<PlaybackStream>(), controls);
     if (host.request_quit) return;
     const auto& party = ctx.get<bof3::FieldParty>();

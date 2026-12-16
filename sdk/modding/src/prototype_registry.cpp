@@ -767,7 +767,8 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::import_from_lua
                 const FieldRule* rule = rule_for(k);
                 if (rule != nullptr && rule->type == PrototypeFieldType::Int && std::isfinite(v) &&
                     std::trunc(v) == v && v >= static_cast<f64>(std::numeric_limits<i64>::min()) &&
-                    v <= static_cast<f64>(std::numeric_limits<i64>::max())) {
+                    // The largest signed integer rounds up to 2^63 as a double.
+                    v < -static_cast<f64>(std::numeric_limits<i64>::min())) {
                     proto.fields.insert_or_assign(k, PrototypeValue{static_cast<i64>(v)});
                 } else {
                     proto.fields.insert_or_assign(k, PrototypeValue{v});

@@ -386,23 +386,33 @@ int ecs_query_relations(lua_State* L) {
 
 // --- data.* (Factorio Stage 1 PrototypeDb) ---
 
+// A numeric string is still text. Converting keys while iterating would also
+// invalidate the key passed to lua_next.
+Str prototype_text(lua_State* state, int index) {
+    luaL_checktype(state, index, LUA_TSTRING);
+    size_t size{};
+    const auto* text = lua_tolstring(state, index, &size);
+    if (std::memchr(text, 0, size)) luaL_error(state, "Prototype text contains a null character");
+    return {text, size};
+}
+
 PrototypeRecord read_proto_table(lua_State* L, int idx) {
     PrototypeRecord rec{};
     lua_pushnil(L);
     while (lua_next(L, idx) != 0) {
-        if (lua_isstring(L, -2)) {
-            const char* key = lua_tostring(L, -2);
-            if (StrView{key} == "type" && lua_isstring(L, -1)) {
-                rec.category = lua_tostring(L, -1);
-            } else if (StrView{key} == "id" && lua_isstring(L, -1)) {
-                rec.id = lua_tostring(L, -1);
-            } else if (lua_isnumber(L, -1)) {
-                rec.numbers[key] = lua_tonumber(L, -1);
-            } else if (lua_isstring(L, -1)) {
-                rec.strings[key] = lua_tostring(L, -1);
-            } else if (lua_isboolean(L, -1)) {
-                rec.flags[key] = lua_toboolean(L, -1) != 0;
-            }
+        const auto key = prototype_text(L, -2);
+        if (key == "type") {
+            rec.category = prototype_text(L, -1);
+        } else if (key == "id") {
+            rec.id = prototype_text(L, -1);
+        } else if (lua_type(L, -1) == LUA_TNUMBER) {
+            rec.numbers[key] = lua_tonumber(L, -1);
+        } else if (lua_type(L, -1) == LUA_TSTRING) {
+            rec.strings[key] = prototype_text(L, -1);
+        } else if (lua_isboolean(L, -1)) {
+            rec.flags[key] = lua_toboolean(L, -1) != 0;
+        } else {
+            luaL_error(L, "Expected number, text or boolean for prototype field '%s'", key.c_str());
         }
         lua_pop(L, 1);
     }
@@ -416,9 +426,10 @@ int data_extend(lua_State* L) {
     const int n = lua_objlen(L, tbl_idx);
     for (int i = 1; i <= n; ++i) {
         lua_rawgeti(L, tbl_idx, i);
-        if (lua_istable(L, -1)) {
-            host->prototypes.upsert(read_proto_table(L, lua_gettop(L)));
-        }
+        luaL_checktype(L, -1, LUA_TTABLE);
+        auto record = read_proto_table(L, lua_gettop(L));
+        if (record.category.empty() || record.id.empty()) luaL_error(L, "Prototype requires a type and id");
+        host->prototypes.upsert(std::move(record));
         lua_pop(L, 1);
     }
     return 0;

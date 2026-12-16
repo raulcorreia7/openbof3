@@ -4,10 +4,11 @@
 
 namespace bof3 {
 
-// Retail INPUT_GetRepeatedButtons cadence (12-frame initial delay, 3-frame repeat).
+// Menu delays count polls while at least one of the original buttons remains held.
 struct InputRepeat {
-    static constexpr std::uint32_t kInitialDelay = 12u;
-    static constexpr std::uint32_t kRepeatInterval = 3u;
+    struct Cadence {
+        std::uint32_t delay{12}, interval{3};
+    } cadence;
 
     std::uint32_t repeat_delay = 0u;
     std::uint32_t repeat_buttons = 0u;

@@ -4,7 +4,7 @@ namespace bof3 {
 
 std::uint32_t InputRepeat::step(std::uint32_t held, std::uint32_t pressed_masked) noexcept {
     if (pressed_masked != 0u) {
-        repeat_delay = kInitialDelay;
+        repeat_delay = cadence.delay;
         repeat_buttons = held;
         return held;
     }
@@ -12,7 +12,7 @@ std::uint32_t InputRepeat::step(std::uint32_t held, std::uint32_t pressed_masked
         const std::uint32_t next = repeat_delay - 1u;
         repeat_delay = next;
         if (next == 0u) {
-            repeat_delay = kRepeatInterval;
+            repeat_delay = cadence.interval;
             repeat_buttons = held;
             return held;
         }

@@ -18,6 +18,26 @@ A profile's `input.toml` overrides the game defaults. For example, put `confirm 
 
 Use `make run-legacy` to check the native menus and camera. This comparison module still uses the original host defaults, including WASD, Enter to confirm and Tab for Start. See [disc playback](compatibility.md) for the independent external core option.
 
+## Change menu and reward timing
+
+With `BOF3_DISC` set, start the campaign from the repository root.
+
+```sh
+make run ARGS="--mod games/bof3/packs/quick_menus"
+```
+
+Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. This campaign loader accepts one data mod with a `timing` record named `campaign`. Include at least one setting. Omitted values use the game defaults.
+
+| Setting           | Default | Quick menus | Effect                                                                                     |
+| ----------------- | ------: | ----------: | ------------------------------------------------------------------------------------------ |
+| `repeat_delay`    |      12 |           6 | Menu input polls before the first repeat                                                   |
+| `repeat_interval` |       3 |           2 | Polls between subsequent repeats                                                           |
+| `reward_duration` |      30 |           0 | Divisor used to calculate each victory payout step. Zero grants the remainder immediately. |
+
+Use whole numbers. Both repeat values must be positive. Reward duration can be zero. Press F6 to apply an edit. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
+
+The campaign supports the SDK's three data phases. It rejects packs with a control script. Live replacement of the campaign library and general gameplay scripts remain separate work.
+
 ## Disc sources
 
 Both Linux modules accept the same USA data from any of the following locations.
