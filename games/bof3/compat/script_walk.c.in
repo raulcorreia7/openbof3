@@ -40,6 +40,7 @@ static Actor g_PartyActors[1];
 #define g_ScenarioState state.scenario
 #define SELF(type) (&state.actor)
 #define COORD_INT(v) ((v).part.high)
+#define COORD3_COPY(dst, src) ((dst).x.fixed = (src).x.fixed, (dst).y.fixed = (src).y.fixed, (dst).z.fixed = (src).z.fixed)
 #define ACTOR_CLEAR_STEP() (state.actor.header.step = 0)
 #define ACTOR_BEGIN_FADE_IN() emit(1, 0)
 #define PSX_UNPACK_ADDR(type, v) (v)

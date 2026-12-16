@@ -16,7 +16,7 @@ SHOP = "src/overlays/menu/shop/00"
 def title_frontend(text: str) -> str:
     """Keep the original yielding loader and both draw passes in the frontend."""
     table = re.compile(
-        r"/\*[^/]*\*/\s*static Callback s_TitleStepHandlers\[TITLE_STEP_COUNT\] = \{[^}]+\};"
+        r"/\*[^/]*\*/\s*static (?:PORT\(const\)\s+)?Callback s_TitleStepHandlers\[TITLE_STEP_COUNT\] = \{[^}]+\};"
     )
     title = bridge("title.inc")
     text, count = table.subn(lambda _: title, text)
@@ -97,7 +97,7 @@ def load_game(out: Projection) -> None:
         raise ValueError("missing card filename format")
     # Resolve the original order once. Keep the table read-only and local to dispatch.
     table = re.search(
-        r"Callback g_MenuLoadGameStepHandlers\[MENU_LOAD_GAME_STEP_COUNT\]\s*=\s*\{([^}]+)\};",
+        r"(?:PORT\(const\)\s+)?Callback g_MenuLoadGameStepHandlers\[MENU_LOAD_GAME_STEP_COUNT\]\s*=\s*\{([^}]+)\};",
         storage,
     )
     if not table:

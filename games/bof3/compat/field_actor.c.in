@@ -51,7 +51,7 @@ static _Thread_local unsigned sample, g_AreaWalkFlags, g_GameRequest;
 #define ARRAY_COUNT(a) (sizeof(a)/sizeof((a)[0]))
 #define COORD_INT(v) ((v).fixed)
 #define LOHU(id) (id)
-#define D_80146256 state.cooldown
+#define g_GameActionCooldown state.cooldown
 #define ACTOR_CLEAR_STEP() (SELF(Actor)->header.step = 0)
 
 static unsigned action(unsigned id) {

@@ -51,11 +51,12 @@ static _Thread_local struct { struct { u8 bytes[1]; } cells; } g_ScratchPad;
 #define g_Actors trace.actors
 #define g_SpawnedActors trace.spawned
 #define g_TextVariables trace.text
-#define D_801490E4 (&g_TextVariables[0][12])
+#define g_TextVariableNameEnd (&g_TextVariables[0][12])
 #define g_GameRequest trace.request
 #define CHAR_SPAWN_CUE_SCALE (input.adult ? SCALE_plp247 : SCALE_plp012)
 #define COORD_INT(v) ((v).high)
 #define TO_COORD(x) ((int)((u32)(x)<<16))
+#define COORD_SET_INT(c, n) ((c).fixed = TO_COORD(n))
 #define FIX_INT(x) ((x)>>16)
 #define EMI_SE_ID(bank,id) ((bank)*256 + (id))
 #define MATCH static

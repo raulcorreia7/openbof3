@@ -60,7 +60,7 @@ static const u16 g_InputMasks[] = {16, 32};
 #define g_UIPanelTasks trade.panels
 #define g_MenuYesNoCursor trade.cursor
 #define g_MenuPhaseState trade.phase
-#define D_80148340 trade.message
+#define g_ShopHeaderMessageId trade.message
 #define g_ItemCategoryIds trade.ids
 #define g_ItemCategoryCounts trade.counts
 #define g_ShopStockIndex trade.slot

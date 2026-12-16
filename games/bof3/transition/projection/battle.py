@@ -226,11 +226,11 @@ def gather_entry(out: Projection) -> None:
     ).replace(offset, "ASSERT_PSX_OFFSET(GameState, gather_reserved,")
 
     path = f"{MODE}/game_area_change.c"
-    setup = """    D_80146260 = 1;
-    D_80146261 = entry_mode;
-    D_80146262 = 0;
-    D_80146264 = entry_index;
-    D_80146268 = entry_flags;
+    setup = """    g_PartyGatherActive      = 1;
+    g_PartyGatherMode        = entry_mode;
+    g_PartyGatherMemberIndex = 0;
+    g_PartyGatherOriginX     = entry_index;
+    g_PartyGatherOriginY     = entry_flags;
 """
     if out.files[path].count(setup) != 1:
         raise ValueError("unexpected area entry setup")

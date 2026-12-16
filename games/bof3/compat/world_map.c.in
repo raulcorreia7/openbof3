@@ -50,7 +50,7 @@ static const u8 s_AreaCellTypes[] = {192, 160, 161, 174, 175, 145, 38, 39, 40, 4
 #define MATCH
 #define g_Game state.party
 #define g_SaveData state.save
-#define D_801454F2 state.banner
+#define g_WorldBannerState state.banner
 #define g_GameEntryFacing state.facing
 #define g_GameEntryAreaId state.destination
 #define g_GameEntryPosX state.x
@@ -89,7 +89,7 @@ static WorldMapRegion g_WorldMapRegions[WORLD_MAP_REGION_COUNT] = {
     {33, points, visit, visit, visit, visit, visit}, {87, points, visit, visit, visit, visit, visit},
     {.area_id = 104}, {.area_id = 33}};
 static const Callback g_WorldMapGuides[WORLD_MAP_REGION_COUNT] = {visit, visit};
-#define D_801C7F74 ((const u8*)g_WorldMapRegions)
+#define g_WorldMapRegionAreaIds ((const u8*)g_WorldMapRegions)
 
 static void on_enter(unsigned entry, unsigned area) {
     observe(5, entry + area);

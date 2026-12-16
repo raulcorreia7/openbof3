@@ -30,8 +30,8 @@ static void field_update_party(int follower) {
     unsigned slot;
     Party_RestoreFlashPalette();
     if (!follower) {
-        const u8 ticks = D_80146256;
-        if (ticks) D_80146256 = ticks - 1;
+        const u8 ticks = g_GameActionCooldown;
+        if (ticks) g_GameActionCooldown = ticks - 1;
         Party_ReadFieldInput();
     }
     slot = field_position();

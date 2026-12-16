@@ -37,17 +37,17 @@ def install(out: Projection) -> None:
     adapt(
         f"{area}/shared/Area_SpawnWeightedActor.inc.c",
         (
-            "g_EncounterSteps = D_80145FB8 - 5;",
+            "g_EncounterSteps = g_EncounterStepThreshold - 5;",
             "session_steps_set(session_threshold() - 5u);",
         ),
     )
     adapt(
         f"{area}/area189/13/area189_13.c",
         ("g_EncounterSteps           = 0;", "session_steps_set(0);"),
-        ("D_80145FB8 = value;", "session_threshold_set(value);"),
+        ("g_EncounterStepThreshold = value;", "session_threshold_set(value);"),
         ("g_EncounterSteps++;", "session_steps_set(session_steps() + 1);"),
         (
-            "(u16)g_EncounterSteps >= D_80145FB8",
+            "(u16)g_EncounterSteps >= g_EncounterStepThreshold",
             "session_steps() >= session_threshold()",
         ),
         ("g_EncounterSteps = 0;", "session_steps_set(0);"),
@@ -59,11 +59,11 @@ def install(out: Projection) -> None:
         f"{MODE}/game_update.c",
         (
             "case GAME_REQUEST_BATTLE:",
-            "case GAME_REQUEST_BATTLE:\n            D_80145FB8 = session_pace_release();",
+            "case GAME_REQUEST_BATTLE:\n            g_EncounterStepThreshold = session_pace_release();",
         ),
         (
             "g_AreaDrawFlags = AREA_DRAW_ALL_FLAGS;",
-            "session_pace_resume(D_80145FB8);\n    g_AreaDrawFlags = AREA_DRAW_ALL_FLAGS;",
+            "session_pace_resume(g_EncounterStepThreshold);\n    g_AreaDrawFlags = AREA_DRAW_ALL_FLAGS;",
         ),
     )
     # Sparring sorts complete actor rows, including the leader's threshold.
@@ -71,11 +71,11 @@ def install(out: Projection) -> None:
         "src/overlays/scenario/scena06/00/beyd_battles.c",
         (
             "member            = g_Game.members[i];",
-            "if (!i) D_80145FB8 = session_pace_release();\n                        member = g_Game.members[i];",
+            "if (!i) g_EncounterStepThreshold = session_pace_release();\n                        member = g_Game.members[i];",
         ),
         (
             "g_Game.members[j] = member;",
-            "g_Game.members[j] = member;\n                        if (!i) session_pace_resume(D_80145FB8);",
+            "g_Game.members[j] = member;\n                        if (!i) session_pace_resume(g_EncounterStepThreshold);",
         ),
     )
     actors(out)

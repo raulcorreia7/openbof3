@@ -583,14 +583,14 @@ for path, projected in out.files.items():
         string(REGEX MATCH "Callback g_GameGatherModeHandlers[^;]+;" gather_modes "${game_tables}")
         string(REGEX MATCH "SlotSource g_GameGatherMemberStates[^;]+;" gather_rows "${game_tables}")
         read_match(gather_begin engine/state/mode/game_area_change.c "static void Game_SetAreaEntry")
-        string(REGEX REPLACE "D_80146260 = 1;[^}]+D_80146268 = entry_flags;"
+        string(REGEX REPLACE "g_PartyGatherActive[ ]+= 1;[^}]+g_PartyGatherOriginY[ ]+= entry_flags;"
             "#include \"entry_begin.inc\"" migrated_entry "${gather_begin}")
         string(REGEX MATCH "u8 s_EntityModes[^;]+;" gather_modes_entry "${game_tables}")
         execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
             cat-file blob "${revision}:include/match/bss_aliases.h"
             OUTPUT_VARIABLE aliases COMMAND_ERROR_IS_FATAL ANY)
-        string(REGEX MATCH "#define D_80146264[^\n]+" gather_port_x "${aliases}")
-        string(REGEX MATCH "#define D_80146268[^\n]+" gather_port_y "${aliases}")
+        string(REGEX MATCH "#define g_PartyGatherOriginX[^\n]+" gather_port_x "${aliases}")
+        string(REGEX MATCH "#define g_PartyGatherOriginY[^\n]+" gather_port_y "${aliases}")
         read_match(sample_fight overlays/scenario/scena15/00/scene_frame.c "void Scene_BeginSampleFight")
         string(REGEX MATCH "g_Game[.]gather[.]active = 0u;[ \n]+Scene_SetupParty[^;]+;" area_reset "${enter_area}")
         string(REGEX MATCH "g_Game[.]gather[.]active = 0;[ \n]+Scene_SetupParty[^;]+;" sample_reset "${sample_fight}")
