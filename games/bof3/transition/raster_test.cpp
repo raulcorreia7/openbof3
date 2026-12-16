@@ -13,6 +13,20 @@ bool verify_raster() {
         return pair & 65535u;
     };
 
+    // A vertical ramp from 10 to 5 crosses the 7.5 red boundary at
+    // mid-height. The diagonal must not change its rounded color.
+    constexpr unsigned bottom = 6u << 16;
+    for (const bool flip : {false, true}) {
+        const unsigned x0 = flip ? 8 : 0;
+        const unsigned x1 = flip ? 0 : 8;
+        const unsigned ramp[]{0x3800000a, x0, 10, x1, 5, bottom | x0, 5, bottom | x1};
+        video->PushPrim(ramp, std::size(ramp));
+        if (pixel(1, 0) != 1 || pixel(1, 5) != 0 || pixel(1, 3) != pixel(6, 3)) {
+            std::cerr << "Vertical gradient has a diagonal color seam\n";
+            return false;
+        }
+    }
+
     // Page 8 is a direct-color texture outside the drawing area. A horizontal
     // gradient of 1/6 reaches the texel boundary at the third column.
     constexpr unsigned page = (8u | (1u << 5) | (2u << 7)) << 16;
