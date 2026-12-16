@@ -1,4 +1,5 @@
 #include <bof3/field_triggers.hpp>
+#include <bof3/mine_triggers.hpp>
 
 #include <algorithm>
 #include <array>
@@ -69,20 +70,19 @@ std::vector<FieldTrigger> build_chapter_triggers() {
     using P = TriggerPhase;
     using E = TriggerExtraRule;
 
-    // --- SCENA00: Dauna Mine ---
-    add({.chapter = 0,
-         .area = 2,
-         .phase = P::Step,
-         .x = R::half_open(43.0f, 44.0f),
-         .required_flags = flag_bit(6),
-         .effect = {.scene = 7}});
-    add({.chapter = 0,
-         .area = 24,
-         .phase = P::Step,
-         .x = R::half_open(20.0f, 21.0f),
-         .forbidden_flags = flag_bit(7),
-         .required_room = 0,
-         .effect = {.scene = 6, .blocks_step = true, .script_active = true}});
+    // SCENA00 uses the same columns and conditions as the campaign's step handler.
+    for (const auto& rule : MineTriggers::defaults) {
+        add({.chapter = 0,
+             .area = rule.area,
+             .phase = P::Step,
+             .x = R::cell(rule.column),
+             .required_flags = rule.required ? flag_bit(rule.flag) : 0u,
+             .forbidden_flags = rule.required ? 0u : flag_bit(rule.flag),
+             .required_room = rule.room,
+             .effect = {.scene = rule.effect.scene,
+                        .blocks_step = rule.effect.blocks_step,
+                        .script_active = rule.effect.script_active}});
+    }
 
     // --- SCENA01: Cedar Woods, Bunyan's Cabin, Mt. Glaus ---
     add({.chapter = 1,

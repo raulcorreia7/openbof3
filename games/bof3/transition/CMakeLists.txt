@@ -58,7 +58,10 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/new_game.inc" "${CMAKE_CURRENT_SOURCE_DIR}/first_area.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/session_entry.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_whelp.h" "${CMAKE_CURRENT_SOURCE_DIR}/whelp.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/mine_trigger.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/picker.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/menu_exit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_menu.h")
@@ -92,6 +95,7 @@ set(retired_units
 	emi+etc+game+01/overlays+title+game+01+title_wait_fade.c
 	emi+etc+game+01/overlays+title+game+01+title_selection.c
 	emi+etc+start+08/overlays+menu+start+08+menu_camp_exit.c
+	emi+etc+start+08/overlays+menu+start+08+menu_new_game.c
 	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c)
 foreach(unit IN LISTS retired_units)
 	set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native/${unit}"
