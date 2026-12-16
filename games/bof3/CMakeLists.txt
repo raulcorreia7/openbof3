@@ -31,6 +31,9 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/field_path.hpp
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
+		include/bof3/trigger_axis.hpp
+		include/bof3/woods_triggers.hpp
+		include/bof3/cedar_scene.hpp
 		include/bof3/map_geometry.hpp
 		include/bof3/combat_formulas.hpp
 		include/bof3/rpg_formulas.hpp
@@ -41,12 +44,14 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/menu_exit.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/campaign_entry.hpp
+		include/bof3/chapter_flow.hpp
 		include/bof3/cage_escape.hpp
 		include/bof3/camera_orbit.hpp
 		include/bof3/config_menu.hpp
 		include/bof3/whelp_scene.hpp
 		include/bof3/name_editor.hpp
 		include/bof3/ui_art.hpp
+		include/bof3/world_map_controls.hpp
 		include/bof3/world_map_content.hpp
 )
 target_link_libraries(bof3_slice

@@ -1,10 +1,35 @@
 #include <bof3/compat/woods.hpp>
 
+#ifdef COMPAT_NATIVE_CEDAR
+  #include "cedar.hpp"
+extern "C" int check_cedar_scene();
+CedarUpdate session_cedar(CedarInput input) {
+    bof3::CedarScene scene;
+    bof3::SessionControls controls{};
+    controls.cedar = &scene;
+    return bof3::transition::dispatch_cedar(controls, input);
+}
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+
+#ifdef COMPAT_NATIVE_WOODS
+  #include "woods.hpp"
+
+extern "C" int check_woods_dispatch(unsigned area, std::int32_t x, std::int32_t y, int facing, std::uint64_t flags,
+                                    WoodsHit (*dispatch)(WoodsInput));
+
+static WoodsHit dispatch(WoodsInput input) {
+    static const bof3::WoodsTriggers woods;
+    bof3::SessionControls controls{};
+    controls.woods = &woods;
+    return bof3::transition::dispatch_woods(controls, input);
+}
+#endif
 
 namespace {
 
@@ -30,12 +55,23 @@ bool check(unsigned area, float x, float y, std::uint64_t flags, WoodsTrigger ex
 }
 
 bool compare_point(unsigned area, float x, float y, std::uint64_t flags) {
+#ifdef COMPAT_NATIVE_WOODS
+    if (!check_woods_dispatch(area, static_cast<std::int32_t>(x / unit), static_cast<std::int32_t>(y / unit), -1, flags,
+                              dispatch)) {
+        std::fprintf(stderr, "SCENA01 campaign adapter mismatch area=%u (%f,%f)\n", area, static_cast<double>(x),
+                     static_cast<double>(y));
+        return false;
+    }
+#endif
     return check(area, x, y, flags, portable_woods_step(area, x, y, flags));
 }
 
 } // namespace
 
 bool check_woods_triggers() {
+#ifdef COMPAT_NATIVE_CEDAR
+    if (!check_cedar_scene()) return false;
+#endif
     // Area 10 (Cedar Woods house): flag 28 clear, exact X=105.5, integer Y in {6, 7}.
     const WoodsTrigger house_warning{20, 0, 0, 0.f, 0.f, 0, 0, true, true};
     if (!check(10, 105.5f, 6.f, 0, house_warning)) return false;
@@ -157,8 +193,10 @@ bool check_woods_triggers() {
             for (unsigned cy = 21; cy <= 23; ++cy) {
                 for (unsigned facing = 0; facing < 9; ++facing) {
                     for (std::uint64_t flags : {std::uint64_t{0}, bit(3), bit(4), bit(3) | bit(4)}) {
-                        if (woods_cell(area, cx, cy, facing, flags) !=
-                            portable_woods_cell(area, cx, cy, facing, flags)) {
+                        if (!check_woods_dispatch(area, static_cast<int>(cx), static_cast<int>(cy),
+                                                  static_cast<int>(facing), flags, dispatch) ||
+                            woods_cell(area, cx, cy, facing, flags) !=
+                                portable_woods_cell(area, cx, cy, facing, flags)) {
                             std::fprintf(stderr, "SCENA01 cell mismatch area=%u (%u,%u) f=%u flags=0x%llx\n", area, cx,
                                          cy, facing, static_cast<unsigned long long>(flags));
                             return false;

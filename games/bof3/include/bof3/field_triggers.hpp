@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/field_story.hpp>
+#include <bof3/trigger_axis.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/sim/world.hpp>
@@ -14,7 +15,6 @@ namespace bof3 {
 using namespace engine::types;
 using engine::core::StrView;
 
-inline constexpr f64 kSubTileQuantum = 1.0 / 65536.0;
 inline constexpr u32 kNoMessage = 0xffffu;
 inline constexpr u32 kNoSetupParty = 0xffu;
 
@@ -22,85 +22,6 @@ enum class TriggerPhase : u8 {
     Step = 0,
     Arrive,
     CellInteract,
-};
-
-enum class AxisTest : u8 {
-    Any = 0,
-    Exact,
-    Closed,
-    HalfOpen,
-    AtLeast,
-    GreaterThan,
-    AtMost,
-    LessThan,
-    CellRange,
-};
-
-struct AxisRange {
-    AxisTest kind = AxisTest::Any;
-    f32 lo = 0.0f;
-    f32 hi = 0.0f;
-    bool has_alt = false;
-    f32 alt = 0.0f;
-
-    [[nodiscard]] static constexpr AxisRange any() noexcept { return {}; }
-    [[nodiscard]] static constexpr AxisRange exact(f32 v) noexcept { return {AxisTest::Exact, v, v, false, 0.0f}; }
-    [[nodiscard]] static constexpr AxisRange exact_or(f32 a, f32 b) noexcept {
-        return {AxisTest::Exact, a, a, true, b};
-    }
-    [[nodiscard]] static constexpr AxisRange closed(f32 a, f32 b) noexcept {
-        return {AxisTest::Closed, a, b, false, 0.0f};
-    }
-    [[nodiscard]] static constexpr AxisRange half_open(f32 a, f32 b) noexcept {
-        return {AxisTest::HalfOpen, a, b, false, 0.0f};
-    }
-    [[nodiscard]] static constexpr AxisRange at_least(f32 a) noexcept { return {AxisTest::AtLeast, a, a, false, 0.0f}; }
-    [[nodiscard]] static constexpr AxisRange greater_than(f32 a) noexcept {
-        return {AxisTest::GreaterThan, a, a, false, 0.0f};
-    }
-    [[nodiscard]] static constexpr AxisRange at_most(f32 b) noexcept { return {AxisTest::AtMost, b, b, false, 0.0f}; }
-    [[nodiscard]] static constexpr AxisRange less_than(f32 b) noexcept {
-        return {AxisTest::LessThan, b, b, false, 0.0f};
-    }
-    [[nodiscard]] static constexpr AxisRange cell(u32 c) noexcept {
-        return {AxisTest::CellRange, static_cast<f32>(c), static_cast<f32>(c), false, 0.0f};
-    }
-    [[nodiscard]] static constexpr AxisRange cell_range(u32 a, u32 b) noexcept {
-        return {AxisTest::CellRange, static_cast<f32>(a), static_cast<f32>(b), false, 0.0f};
-    }
-
-    [[nodiscard]] bool matches(f32 value) const noexcept {
-        if (!std::isfinite(value) || value < 0.0f || value >= 32768.0f) return false;
-        const f64 v = static_cast<f64>(value);
-        switch (kind) {
-        case AxisTest::Any:
-            return true;
-        case AxisTest::Exact: {
-            const auto eq = [v](f32 target) noexcept {
-                const f64 t = static_cast<f64>(target);
-                return v >= t && v < t + kSubTileQuantum;
-            };
-            return eq(lo) || (has_alt && eq(alt));
-        }
-        case AxisTest::Closed:
-            return v >= static_cast<f64>(lo) && v < static_cast<f64>(hi) + kSubTileQuantum;
-        case AxisTest::HalfOpen:
-            return v >= static_cast<f64>(lo) && v < static_cast<f64>(hi);
-        case AxisTest::AtLeast:
-            return v >= static_cast<f64>(lo);
-        case AxisTest::GreaterThan:
-            return v >= static_cast<f64>(lo) + kSubTileQuantum;
-        case AxisTest::AtMost:
-            return v < static_cast<f64>(hi) + kSubTileQuantum;
-        case AxisTest::LessThan:
-            return v < static_cast<f64>(hi);
-        case AxisTest::CellRange: {
-            const f64 c = std::floor(v);
-            return c >= static_cast<f64>(lo) && c <= static_cast<f64>(hi);
-        }
-        }
-        return false;
-    }
 };
 
 struct TriggerEffect {
@@ -117,6 +38,11 @@ struct TriggerEffect {
     u32 script_var0 = 0;
     bool blocks_step = false;
     bool script_active = false;
+    bool preserve_sub_step = false;
+    bool write_script_var0 = false;
+    int script_var2 = -1;
+    bool door_sound = false;
+    bool switch_entry = false;
 
     [[nodiscard]] constexpr bool active() const noexcept {
         return blocks_step || script_active || scene != 0u || warp_area != 0u || set_flag != 0u || clear_flag != 0u ||

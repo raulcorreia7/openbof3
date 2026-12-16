@@ -55,6 +55,52 @@ def replace_handler(text: str, signature: str, body: str = "") -> str:
     return text[:start] + body.rstrip() + text[end:]
 
 
+def chapter_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    """Commit a deferred chapter change after the map is ready and before its setup stream."""
+    mode = "src/engine/state/mode"
+    path = f"{mode}/game_area_change.c"
+    text = source(decomp, revision, path)
+    marker = "    if (((s8)g_ScenarioState.flags_01 & SCENARIO_STATE_CHAPTER_ADVANCE)"
+    counter = "    u8        counter;\n"
+    if text.count(marker) != 1 or text.count(counter) != 1:
+        raise ValueError("unexpected area entry")
+    start = text.index(marker)
+    end = text.index("\n    }", start) + len("\n    }")
+    if "HOOK_CHAPTER_CHANGE" not in text[start:end]:
+        raise ValueError("missing chapter observer")
+    text = (text[:start] + "    advance_chapter_on_entry();" + text[end:]).replace(
+        counter, ""
+    )
+    entry = text.index("MATCH void Game_EnterArea(")
+    return {
+        path: text[:entry] + (here / "chapter.inc").read_text() + "\n" + text[entry:],
+        f"{mode}/session_chapter.h": (here / "session_chapter.h").read_text(),
+    }
+
+
+def cedar_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    scenario = "src/overlays/scenario/scena01/00"
+    frame = f"{scenario}/scene_frame.c"
+    text = source(decomp, revision, frame)
+    # Keep both entry checks in their original positions among the other areas.
+    start = text.index("    if (g_GameAreaId == AREA_ID_CEDAR_WOODS_BEFORE_NUE) {")
+    end = text.index("    if (g_GameAreaId == AREA_ID_FARM) {", start)
+    text = text[:start] + "    cedar_enter_woods();\n" + text[end:]
+    start = text.index("    if (g_GameAreaId == AREA_ID_YRAAL_WORLD_MAP_BEFORE_NUE ||")
+    end = text.index("    g_ScenarioState.mode = 2;", start)
+    text = text[:start] + "    cedar_enter_map();\n" + text[end:]
+    anchor = "MATCH static void Scene_EnterCedarRegion("
+    if text.count(anchor) != 1:
+        raise ValueError("unexpected Cedar Woods entry")
+    text = replace_handler(text, "void Scene_RunWoodsArrival")
+    text = replace_handler(text, "void Scene_RunWakingCabin")
+    text = text.replace(anchor, (here / "cedar.inc").read_text() + "\n" + anchor)
+    return {
+        frame: text,
+        f"{scenario}/session_cedar.h": (here / "session_cedar.h").read_text(),
+    }
+
+
 def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     # The same projection handles the leader and the camera's independent pad read.
     party = "src/engine/party/party"
@@ -76,6 +122,14 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
             delay, "SELF(Actor)->counter = (u8)session_turn_ticks();"
         )
         + (here / "field.inc").read_text()
+    )
+    mode = "src/engine/state/mode"
+    requests = f"{mode}/game_action_requests.c"
+    result[f"{mode}/session_world.h"] = (here / "session_world.h").read_text()
+    result[requests] = (
+        replace_handler(source(decomp, revision, requests), "bool Game_TryWorldMapExit")
+        + '\n#include "hooks/mods.h"\n'
+        + (here / "world_map.inc").read_text()
     )
     motion = "src/engine/actor/motion"
     staging = f"{motion}/actor_cell_staging.c"
@@ -102,10 +156,13 @@ def camera_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     result[f"{mode}/session_orbit.h"] = (here / "session_orbit.h").read_text()
     data = "src/engine/game/00/data.c"
     text = source(decomp, revision, data)
-    table = "Callback g_GameSceneCameraStepHandlers[3] = {Game_RunScene, Game_SceneCameraOrbit, Game_SceneCameraEnd};"
-    if text.count(table) != 1:
+    table = (
+        r"Callback g_GameSceneCameraStepHandlers\[GAME_SCENE_CAMERA_STEP_COUNT\]\s*=\s*"
+        r"\{\s*Game_RunScene,\s*Game_SceneCameraOrbit,\s*Game_SceneCameraEnd\s*\};"
+    )
+    result[data], count = re.subn(table, "", text)
+    if count != 1:
         raise ValueError("unexpected camera handler table")
-    result[data] = text.replace(table, "")
     return result
 
 
@@ -220,6 +277,8 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu = "src/overlays/menu/start/08"
     here = Path(__file__).parent
     replacements.update(combat_sources(decomp, revision, here))
+    replacements.update(chapter_sources(decomp, revision, here))
+    replacements.update(cedar_sources(decomp, revision, here))
     replacements.update(field_sources(decomp, revision, here))
     replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
@@ -289,6 +348,27 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
         (here / "cage.inc").read_text(),
     )
     replacements[f"{scenario}/session_cage.h"] = (here / "session_cage.h").read_text()
+    woods = "src/overlays/scenario/scena01/00"
+    replacements[f"{woods}/session_woods.h"] = (here / "session_woods.h").read_text()
+    triggers = f"{woods}/scenario_triggers.c"
+    text = replace_handler(
+        source(decomp, revision, triggers), "s8 Scene_CheckWoodsCell"
+    )
+    text = replace_handler(text, "s32 Scene_BunyanPlateBegin")
+    replacements[triggers] = replace_handler(
+        text, "s8 Scene_StartPositionEvent", (here / "woods.inc").read_text()
+    )
+    # Both original cell records point to the same plate event, now a world rule.
+    tables = f"{woods}/overlay_data_2.c"
+    text = source(decomp, revision, tables)
+    start = text.index("u8 g_SceneWoodsCellTriggers[")
+    end = text.index("\n};", start) + 3
+    if (
+        text[start:end].count("Scene_BunyanPlateBegin") != 2
+        or text[start:end].count(";") != 2
+    ):
+        raise ValueError("unexpected woods cell handlers")
+    replacements[tables] = text[:start] + text[end:]
     config = f"{menu}/menu_config.c"
     text = source(decomp, revision, config)
     start = text.index("MATCH void Menu_ConfigChooseHeader(")

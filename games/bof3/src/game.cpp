@@ -28,8 +28,11 @@ void visit_session_resources(auto visit) {
     visit(&Controls::editor);
     visit(&Controls::config);
     visit(&Controls::orbit);
+    visit(&Controls::chapters);
     visit(&Controls::entry);
     visit(&Controls::mine);
+    visit(&Controls::woods);
+    visit(&Controls::cedar);
     visit(&Controls::field);
     visit(&Controls::combat);
     visit(&Controls::battle);

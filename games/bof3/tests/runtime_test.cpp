@@ -1,5 +1,7 @@
 #include <bof3/camera_orbit.hpp>
 #include <bof3/campaign_entry.hpp>
+#include <bof3/cedar_scene.hpp>
+#include <bof3/chapter_flow.hpp>
 #include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/content.hpp>
@@ -8,6 +10,7 @@
 #include <bof3/scripted_battle.hpp>
 #include <bof3/session.hpp>
 #include <bof3/whelp_scene.hpp>
+#include <bof3/woods_triggers.hpp>
 #include <openbof3/sdk/game_api.hpp>
 
 #include "camera/camera.hpp"
@@ -135,7 +138,8 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                 const auto& controls = pad->controls;
                 if (!controls.valid() || controls.battle != ctx.find<ScriptedBattle>() ||
                     controls.combat != ctx.find<CombatFormulas>() || controls.whelp != ctx.find<WhelpScene>() ||
-                    controls.cage != ctx.find<CageEscape>())
+                    controls.cage != ctx.find<CageEscape>() || controls.chapters != ctx.find<ChapterFlow>() ||
+                    controls.cedar != ctx.find<CedarScene>() || controls.woods != ctx.find<WoodsTriggers>())
                     return false;
                 if (pad->confirm && !controls.advance_battle(*controls.battle,
                                                              {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
@@ -171,11 +175,22 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     REQUIRE_FALSE(second.bridge.request_quit);
     CHECK(ctx.get<ScriptedBattle>().encounter == 7);
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
+    auto& other = second.world.registry().ctx();
+    ctx.get<FieldControls>().map.banners = 320;
+    ctx.get<WoodsTriggers>().rules.clear();
+    CHECK(ctx.get<FieldControls>().map.next_banner(318) == 319);
+    CHECK(other.get<FieldControls>().map.next_banner(2) == 0);
+    CHECK(other.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
     first.host.unload();
+    CHECK_FALSE(ctx.contains<WoodsTriggers>());
+    CHECK_FALSE(ctx.contains<CedarScene>());
+    CHECK_FALSE(ctx.contains<ChapterFlow>());
     CHECK_FALSE(ctx.contains<ScriptedBattle>());
     CHECK_FALSE(ctx.contains<PlaybackStream>());
     CHECK_FALSE(ctx.contains<CombatFormulas>());
     REQUIRE(first.start());
+    CHECK(ctx.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
+    CHECK(ctx.get<FieldControls>().map.next_banner(2) == 0);
     CHECK(ctx.get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     second.host.tick(1.0 / 60.0);
     CHECK_FALSE(second.bridge.request_quit);
