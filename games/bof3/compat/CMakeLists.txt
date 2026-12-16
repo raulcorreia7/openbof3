@@ -420,6 +420,24 @@ print(target(out.source(path)).replace("BATTLE_INIT_TARGET_SIDE", "ORIGINAL_INIT
 print(target(out.files[path]))
 ]=] "${projection_dir}" "${COMPAT_DECOMP_DIR}" "${revision}"
             OUTPUT_VARIABLE target_macros COMMAND_ERROR_IS_FATAL ANY)
+        # Exercise the actual projected image definitions, including the per-image timer stride.
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${projection_dir}/projection/battle.py" "${projection_dir}/effect_clock.inc")
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B -c [=[
+import sys
+sys.path.insert(0, sys.argv[1])
+from projection import Projection, battle
+out = Projection(sys.argv[2], sys.argv[3])
+battle.effects(out)
+for path, projected in out.files.items():
+    if path.endswith(".inc.c"):
+        print(out.source(path).replace("void Effect_", "void oracle_"))
+        print("#undef BMAGIC_TICK_ON_TIMER_ZERO" if path.endswith("Effect_TickOnTimerZero.inc.c") else "")
+        print(projected)
+]=] "${projection_dir}" "${COMPAT_DECOMP_DIR}" "${revision}"
+            OUTPUT_VARIABLE shared_effects COMMAND_ERROR_IS_FATAL ANY)
+        configure_file(effects.c.in effects.c @ONLY)
+        target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/effects.c")
         configure_file(input.c.in input.c @ONLY)
         set(leader_source engine/party/party/party_leader.c)
         set(follower_source engine/party/party/party_follower.c)
@@ -699,6 +717,15 @@ print(target(out.files[path]))
                 cat-file blob "${revision}:src/engine/game/00/data.c"
             OUTPUT_VARIABLE game_data COMMAND_ERROR_IS_FATAL ANY
         )
+        include(../transition/actor_commands.cmake)
+        read_match(schedule_labels engine/actor/script/script_labels.c "u16 Script_FindLabel")
+        read_match(schedule_run engine/actor/script/script_run.c "u8 Script_Run")
+        read_match(schedule_flow engine/actor/ops/script_ops_flow.c "u8 Script_OpsUpdateFlow")
+        read_match(schedule_wait engine/actor/ops/script_ops_wait.c "u8 Script_OpsRunWait")
+        string(REGEX MATCH "u8 s_ActorScriptLengths[^;]+;" schedule_lengths "${game_data}")
+        configure_file(schedule.c.in schedule.c @ONLY)
+        target_sources(bof3_compat_tests PRIVATE ../transition/schedule.cpp "${CMAKE_CURRENT_BINARY_DIR}/schedule.c")
+        set_property(SOURCE ../transition/schedule.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
         set(script_source engine/party/party/party_script_walk.c)
         set(script_original "")
         set(script_effects "")
@@ -858,6 +885,7 @@ print(target(out.files[path]))
         set(party_modes_requests "${field_requests}")
         set(party_modes_actor_flags "${actor_flags}")
         set(party_modes_area_flags "${area_flags}")
+        include(area_collision.cmake)
         configure_file(party_modes.c.in party_modes.c @ONLY)
         target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/party_modes.c")
         string(REGEX MATCH "Callback g_GameSceneCameraStepHandlers[^;]+;" orbit_handlers "${game_data}")

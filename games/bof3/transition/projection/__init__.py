@@ -42,7 +42,13 @@ class Projection:
         matches = re.findall(pattern, self.files[DATA])
         if len(matches) != 1:
             raise ValueError(f"unexpected {name}")
-        self.files[DATA] = re.sub(pattern, "", self.files[DATA])
+        # Keep the caller's captures unqualified. A detached PORT(const)
+        # would silently qualify the next declaration in the native build.
+        declaration = rf"^[ \t]*(?:PORT\(const\)[ \t]+)?{pattern}"
+        text, removed = re.subn(declaration, "", self.files[DATA], flags=re.MULTILINE)
+        if removed != 1 or re.search(r"(?m)^[ \t]*PORT\(const\)[ \t]*;?[ \t]*$", text):
+            raise ValueError(f"{DATA}: malformed qualifier on {name}")
+        self.files[DATA] = text
         return matches[0]
 
 

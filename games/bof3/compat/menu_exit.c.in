@@ -22,7 +22,7 @@ static @panel_values@
 static _Thread_local ExitSample sample;
 static _Thread_local int window_idle;
 static _Thread_local u16 g_GameMode, g_GameEntrySubstate;
-static _Thread_local u8 g_TitleChoiceCursor, D_80148653, g_MenuSelectRow;
+static _Thread_local u8 g_TitleChoiceCursor, g_MenuConfigStep, g_MenuSelectRow;
 static _Thread_local struct { u8 state; } g_MenuStep;
 static _Thread_local struct { u8 characters[CHAR_INDEX_COUNT]; } g_SaveData;
 

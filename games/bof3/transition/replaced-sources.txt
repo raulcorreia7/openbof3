@@ -1,6 +1,7 @@
 emi+etc+game+00/engine+party+party+party_follower.c
 emi+etc+game+00/engine+area+encounter+area_encounter_build.c
 emi+etc+game+00/engine+actor+motion+actor_snap_facing.c
+emi+etc+game+00/engine+actor+ops+script_ops_flow.c
 emi+etc+game+00/engine+area+map+area_walk_turn.c
 emi+etc+game+00/engine+area+map+area_is_step_too_high.c
 emi+etc+game+00/engine+area+map+area_idle_actor.c
@@ -52,3 +53,9 @@ emi+etc+start+08/overlays+menu+start+08+menu_new_game.c
 emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c
 emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_adult.c
 emi+scenario+scena01+00/overlays+scenario+scena01+00+bunyan_plate.c
+emi+etc+game+00/engine+area+collision+area_cell_blocked.c
+emi+etc+game+00/engine+area+collision+area_climb.c
+emi+etc+game+00/engine+area+collision+area_climb_start.c
+emi+etc+game+00/engine+area+collision+area_is_within_reach.c
+emi+etc+game+00/engine+area+collision+area_reach_check.c
+emi+etc+game+00/engine+area+map+area_grab_ladder.c

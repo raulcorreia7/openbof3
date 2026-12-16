@@ -28,7 +28,7 @@ static void session_config_apply(ConfigView view) {
     g_MenuSelectRow = view.row;
     g_MenuSelectValue = view.timer;
     g_MenuPhaseState = view.phase;
-    if (view.closing) D_80148653 = 0;
+    if (view.closing) g_MenuConfigStep = 0;
 }
 
 static void session_config_values(ConfigView view) {

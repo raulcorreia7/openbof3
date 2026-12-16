@@ -25,6 +25,7 @@ extern "C" {
 int compat_check_vitals(void);
 int compat_check_field_health(void);
 int compat_check_combat(void);
+int compat_check_effects(void);
 int compat_check_scripted(void* owner);
 int compat_check_entry(void);
 std::uint8_t compat_party_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
@@ -126,7 +127,14 @@ bool check_battle_formulas() {
         }
     }
     if (!compat_check_vitals() || !compat_check_field_health()) return false;
-    if (!compat_check_combat()) return false;
+    // World timing is independent of the adapter's byte counters.
+    bof3::CombatFormulas alternate{};
+    alternate.effects.hold.tick = 1000;
+    using Action = bof3::BattleEffects::Action;
+    if (alternate.effects.hold.sample(1000) != Action::Advance || alternate.effects.hold.sample(120) != Action::Wait ||
+        session_combat().effects.hold.sample(120) != Action::Advance)
+        return false;
+    if (!compat_check_combat() || !compat_check_effects()) return false;
     std::puts("Matched native Battle_IsPartyAgilityHigh, Battle_IsEnemyAgilityHigh, Battle_CalcEscapeChance, "
               "Battle_CalcPartyDefense, and Battle_SetPoisonDamage");
 #endif

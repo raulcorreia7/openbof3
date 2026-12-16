@@ -1,0 +1,577 @@
+// Decomp @revision@. Compare Area_IsWithinReach, Area_CheckReach, Area_CellIsBlocked,
+// Area_IsStepTooHighAt, Area_CheckStepTooHigh, Area_GrabLadder, Area_Climb,
+// Area_ClimbFollower, Area_ClimbMount*, Area_ClimbLadder, Area_ClimbFollowerLadder,
+// Area_ClimbDismount*, and all 13 Area_ClimbStart* primitives against original C.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef int16_t s16;
+typedef uint16_t u16;
+typedef int8_t s8;
+typedef uint8_t u8;
+typedef void (*Callback)(void);
+typedef struct { s32 x, y; } Offset2;
+typedef union { s32 fixed; struct { u16 fraction; s16 integer; } part; } Coord;
+typedef union { u32 raw; u8 scene_flag; } ActorVoiceFlags;
+
+typedef struct {
+    struct { u8 mode, step, flags; } header;
+    struct { Coord x, y, z; } pos;
+    struct { s32 x, y, z; } vel;
+    ActorVoiceFlags voice_flags;
+    struct { u8 character_id; } chr;
+    struct {
+        struct {
+            struct { u8 unsigned_value; } mode;
+            struct { s8 value; u8 unsigned_value; } counter;
+        } field;
+    } u;
+    u8 direction, timer, counter, vars[4];
+    s8 gravity;
+} Actor;
+
+typedef struct {
+    Actor members[3];
+    u16 palette_mirror[3 * 32];
+    u16 flags, walk_flags, input;
+    u32 frame_count;
+    u8 palette_pending;
+    u8 active_slot;
+} State;
+
+typedef struct {
+    State state;
+    int kind, a, b;
+} Event;
+
+typedef struct {
+    State state;
+    Event events[24];
+    unsigned count;
+    int ret;
+} Trace;
+
+static _Thread_local Trace output;
+static _Thread_local struct {
+    Actor* current;
+    Actor* members;
+    u16 flags;
+    u16 walk_flags;
+    u16 input;
+} g_Game;
+static _Thread_local struct {
+    struct { u8 bytes[16]; } cells;
+} g_ScratchPad;
+static _Thread_local u8 s_width_val;
+static _Thread_local u8 s_cell_code;
+static _Thread_local s32 s_height_val;
+static _Thread_local u8 s_step_flag;
+static _Thread_local u8 s_anim_once_ret;
+static _Thread_local s16 s_height_read_a, s_height_read_b;
+static _Thread_local unsigned s_height_reads;
+static _Thread_local u8 s_walk_timer_out;
+
+enum {
+    BYTE_MASK = 0xFF,
+    HALF_MASK = 0x8000,
+    FACING_RIGHT = 3,
+    FACING_LEFT = 7,
+    FACING_COUNT = 8,
+    PADLup = 0x1000,
+    PADLdown = 0x4000,
+    FIELD_INPUT_INTERACT = 0,
+    GAME_FLAG_SCROLL_LOCK = 0x0100,
+    AREA_WALK_ENTRY_ACTIVE = 0x0008,
+    PARTY_MOVE_STEP_JUMP = 3,
+    PARTY_JUMP_STEP_FALL = 1,
+    AREA_CELL_TYPE_MASK = 0xF0,
+};
+
+@area_cell_types@
+@area_climb_actions@
+@area_climb_dismount_steps@
+@area_climb_mount_steps@
+@area_climb_step_count@
+@area_climb_mount_count@
+@area_climb_dismount_count@
+@area_climb_follower_count@
+
+static const u16 g_InputMasks[4] = {0x0040, 0x0020, 0x0010, 0x0080};
+static const Offset2 g_FacingStepOffsets[FACING_COUNT] = {
+    {-0x8000, -0x8000}, {0, -0x10000}, {0x8000, -0x8000}, {0x10000, 0},
+    {0x8000, 0x8000},   {0, 0x10000},  {-0x8000, 0x8000}, {-0x10000, 0},
+};
+static const s16 g_AreaClimbHeightOffsets[4] = {32, 48, 63, 24};
+static const u8 g_AreaClimbRiseSteps[4] = {8, 12, 16, 6};
+
+#define ABS(v) ((v) < 0 ? -(v) : (v))
+#define COORD_INT(v) ((v).part.integer)
+#define SELF(T) (&output.state.members[output.state.active_slot])
+#define ACTOR_CLEAR_STEP() (SELF(Actor)->header.step = 0)
+#define g_FrameCount output.state.frame_count
+#define g_GfxPalettePending output.state.palette_pending
+#define GAME_PALETTE_MIRROR_U16 (output.state.palette_mirror)
+#define GAME_PALETTE_STAGE ((u8*)0x1000u)
+#define FAKE_BARRIER() ((void)0)
+#define FAKE_ORDER_FENCE() ((void)0)
+
+static void sync_game_to_state(void) {
+    output.state.flags = g_Game.flags;
+    output.state.walk_flags = g_Game.walk_flags;
+    output.state.input = g_Game.input;
+}
+
+static void record(int kind, int a, int b) {
+    sync_game_to_state();
+    if (output.count < 24u) {
+        output.events[output.count++] = (Event){output.state, kind, a, b};
+    }
+}
+
+static u32 Area_GetWidth(s32 x, s32 y) {
+    record('W', x, y);
+    return s_width_val;
+}
+static s32 Area_CellGetCode(s16 x, s16 y) {
+    record('C', x, y);
+    return s_cell_code;
+}
+static s32 Area_HeightGet(s32 x, s32 y, u8 mode) {
+    record('G', x ^ y, mode);
+    g_ScratchPad.cells.bytes[0] = s_step_flag;
+    return s_height_val;
+}
+static s16 Area_HeightRead(s32 x, s32 y) {
+    record('H', x, y);
+    return (++s_height_reads == 1u) ? s_height_read_a : s_height_read_b;
+}
+static void Script_Request(s32 script) { record('R', script, 0); }
+static void Script_Select(s32 script) { record('S', script, 0); }
+static void Script_AnimStepLoop(void) { record('L', 0, 0); }
+static s32 Script_AnimStepOnce(void) {
+    record('O', s_anim_once_ret, 0);
+    return 0x100 | s_anim_once_ret;
+}
+static void Area_SetWalkVelocity(void) {
+    record('V', g_Game.current->u.field.counter.value, 0);
+    SELF(Actor)->timer = s_walk_timer_out;
+    SELF(Actor)->vel.x = 0x1000;
+    SELF(Actor)->vel.y = -0x800;
+    SELF(Actor)->vel.z = 77;
+}
+static void Actor_Move(void) {
+    SELF(Actor)->pos.x.fixed += SELF(Actor)->vel.x;
+    SELF(Actor)->pos.y.fixed += SELF(Actor)->vel.y;
+    record('M', SELF(Actor)->pos.x.fixed, SELF(Actor)->pos.y.fixed);
+}
+static void Actor_ClearVelocity(void) {
+    SELF(Actor)->vel.x = 0;
+    SELF(Actor)->vel.y = 0;
+    SELF(Actor)->vel.z = 0;
+    record('0', 0, 0);
+}
+static void GFX_PaletteLoad(const u8* ptr, s32 mode) {
+    record('P', (int)((uintptr_t)ptr - (uintptr_t)GAME_PALETTE_STAGE), mode);
+}
+static void Area_ScrollAdvance(s16 z) { record('A', z, 0); }
+static void Area_ScrollUpdateWalk(void) { record('U', 0, 0); }
+
+// --- Original decomp functions (prefixed with orig_ via macros) ---
+#define MATCH static
+#define Area_IsWithinReach orig_Area_IsWithinReach
+#define Area_CheckReach orig_Area_CheckReach
+#define Area_CellIsBlocked orig_Area_CellIsBlocked
+#define Area_IsStepTooHighAt orig_Area_IsStepTooHighAt
+#define Area_CheckStepTooHigh orig_Area_CheckStepTooHigh
+#define Area_GrabLadder orig_Area_GrabLadder
+#define Area_Climb orig_Area_Climb
+#define Area_ClimbMount orig_Area_ClimbMount
+#define Area_ClimbMountApproachBeginStep orig_Area_ClimbMountApproachBeginStep
+#define Area_ClimbMountApproachStep orig_Area_ClimbMountApproachStep
+#define Area_ClimbMountTurnStep orig_Area_ClimbMountTurnStep
+#define Area_ClimbMountTurnWaitStep orig_Area_ClimbMountTurnWaitStep
+#define Area_ClimbMountLowerStep orig_Area_ClimbMountLowerStep
+#define Area_ClimbLadder orig_Area_ClimbLadder
+#define Area_ClimbDismount orig_Area_ClimbDismount
+#define Area_ClimbDismountBeginStep orig_Area_ClimbDismountBeginStep
+#define Area_ClimbDismountRiseStep orig_Area_ClimbDismountRiseStep
+#define Area_ClimbDismountExitBeginStep orig_Area_ClimbDismountExitBeginStep
+#define Area_ClimbDismountExitStep orig_Area_ClimbDismountExitStep
+#define Area_ClimbFollower orig_Area_ClimbFollower
+#define Area_ClimbFollowerLadder orig_Area_ClimbFollowerLadder
+#define Area_ClimbStartGrab orig_Area_ClimbStartGrab
+#define Area_ClimbMountApproachBegin orig_Area_ClimbMountApproachBegin
+#define Area_ClimbMountApproach orig_Area_ClimbMountApproach
+#define Area_ClimbMountTurn orig_Area_ClimbMountTurn
+#define Area_ClimbMountTurnWait orig_Area_ClimbMountTurnWait
+#define Area_ClimbMountLower orig_Area_ClimbMountLower
+#define Area_ClimbDismountBegin orig_Area_ClimbDismountBegin
+#define Area_ClimbDismountRise orig_Area_ClimbDismountRise
+#define Area_ClimbDismountExitBegin orig_Area_ClimbDismountExitBegin
+#define Area_ClimbDismountExit orig_Area_ClimbDismountExit
+#define Area_ClimbUp orig_Area_ClimbUp
+#define Area_ClimbDown orig_Area_ClimbDown
+#define Area_ClimbJumpOff orig_Area_ClimbJumpOff
+
+static Callback g_AreaClimbStepHandlers[AREA_CLIMB_STEP_COUNT];
+static Callback g_AreaClimbMountStepHandlers[AREA_CLIMB_MOUNT_STEP_COUNT];
+static Callback g_AreaClimbDismountStepHandlers[AREA_CLIMB_DISMOUNT_STEP_COUNT];
+static Callback g_AreaClimbFollowerStepHandlers[AREA_CLIMB_FOLLOWER_STEP_COUNT];
+
+@orig_is_within_reach@
+@orig_check_reach@
+@orig_cell_is_blocked@
+@orig_is_step_too_high_at@
+@orig_check_step_too_high@
+@orig_climb_start_grab@
+@orig_climb_mount_approach_begin@
+@orig_climb_mount_approach@
+@orig_climb_mount_turn@
+@orig_climb_mount_turn_wait@
+@orig_climb_mount_lower@
+@orig_climb_dismount_begin@
+@orig_climb_dismount_rise@
+@orig_climb_dismount_exit_begin@
+@orig_climb_dismount_exit@
+@orig_climb_up@
+@orig_climb_down@
+@orig_climb_jump_off@
+@orig_grab_ladder@
+@orig_climb@
+@orig_climb_mount@
+@orig_climb_mount_approach_begin_step@
+@orig_climb_mount_approach_step@
+@orig_climb_mount_turn_step@
+@orig_climb_mount_turn_wait_step@
+@orig_climb_mount_lower_step@
+@orig_climb_ladder@
+@orig_climb_dismount@
+@orig_climb_dismount_begin_step@
+@orig_climb_dismount_rise_step@
+@orig_climb_dismount_exit_begin_step@
+@orig_climb_dismount_exit_step@
+@orig_climb_follower@
+@orig_climb_follower_ladder@
+
+static @orig_climb_step_table@
+static @orig_climb_mount_table@
+static @orig_climb_dismount_table@
+static @orig_climb_follower_table@
+
+#undef Area_IsWithinReach
+#undef Area_CheckReach
+#undef Area_CellIsBlocked
+#undef Area_IsStepTooHighAt
+#undef Area_CheckStepTooHigh
+#undef Area_GrabLadder
+#undef Area_Climb
+#undef Area_ClimbMount
+#undef Area_ClimbMountApproachBeginStep
+#undef Area_ClimbMountApproachStep
+#undef Area_ClimbMountTurnStep
+#undef Area_ClimbMountTurnWaitStep
+#undef Area_ClimbMountLowerStep
+#undef Area_ClimbLadder
+#undef Area_ClimbDismount
+#undef Area_ClimbDismountBeginStep
+#undef Area_ClimbDismountRiseStep
+#undef Area_ClimbDismountExitBeginStep
+#undef Area_ClimbDismountExitStep
+#undef Area_ClimbFollower
+#undef Area_ClimbFollowerLadder
+#undef Area_ClimbStartGrab
+#undef Area_ClimbMountApproachBegin
+#undef Area_ClimbMountApproach
+#undef Area_ClimbMountTurn
+#undef Area_ClimbMountTurnWait
+#undef Area_ClimbMountLower
+#undef Area_ClimbDismountBegin
+#undef Area_ClimbDismountRise
+#undef Area_ClimbDismountExitBegin
+#undef Area_ClimbDismountExit
+#undef Area_ClimbUp
+#undef Area_ClimbDown
+#undef Area_ClimbJumpOff
+
+#include "area_collision.inc"
+
+static void reset_trace(const State* in) {
+    memset(&output, 0, sizeof(output));
+    output.state = *in;
+    g_Game.members = output.state.members;
+    g_Game.current = &output.state.members[output.state.active_slot];
+    g_Game.flags = output.state.flags;
+    g_Game.walk_flags = output.state.walk_flags;
+    g_Game.input = output.state.input;
+    s_height_reads = 0;
+}
+
+static int compare_void(const State* in, Callback orig_fn, Callback live_fn, const char* tag) {
+    reset_trace(in);
+    orig_fn();
+    sync_game_to_state();
+    const Trace expected = output;
+    reset_trace(in);
+    live_fn();
+    sync_game_to_state();
+    if (memcmp(&expected, &output, sizeof(output)) != 0) {
+        fprintf(stderr, "collision mismatch in %s (orig count=%u, live count=%u)\n", tag, expected.count, output.count);
+        return 0;
+    }
+    return 1;
+}
+
+unsigned compat_check_area_collision(void) {
+    unsigned checks = 0;
+
+    // 1. Area_IsWithinReach: boundary, negative, asymmetric, and varied reaches.
+    static const s32 coords[] = {-0x50000, -0x18000, -0x10001, -0x10000, -0xFFFF, -0x8000, 0,
+                                 0x7FFF,   0x8000,   0x10000,  0x18000,  0x30000};
+    const unsigned ncoords = (unsigned)(sizeof(coords) / sizeof(coords[0]));
+    for (unsigned r1 = 0; r1 <= 4; ++r1) {
+        for (unsigned r2 = 0; r2 <= 4; ++r2) {
+            for (unsigned i = 0; i < ncoords; ++i) {
+                for (unsigned j = 0; j < ncoords; ++j) {
+                    const s32 fx = coords[i];
+                    const s32 fy = coords[(i + 3u) % ncoords];
+                    const s32 tx = coords[j];
+                    const s32 ty = coords[(j + 5u) % ncoords];
+                    const bool want = orig_Area_IsWithinReach(fx, fy, tx, ty, (u8)r1, (u8)r2);
+                    const bool got = Area_IsWithinReach(fx, fy, tx, ty, (u8)r1, (u8)r2);
+                    if (want != got) {
+                        fprintf(stderr, "Area_IsWithinReach mismatch r=(%u,%u) (%d,%d)->(%d,%d) want=%d got=%d\n",
+                                r1, r2, fx, fy, tx, ty, want, got);
+                        return 0;
+                    }
+                    ++checks;
+                }
+            }
+        }
+    }
+
+    // 2. Area_CheckReach: positive/negative coordinates across all half-cell quadrants, reaches, tile widths.
+    static const s32 pos_samples[] = {-0x20001, -0x20000, -0x18000, -0x10001, -0x8000, -1, 0, 0x7FFF, 0x8000, 0xFFFF,
+                                      0x18000,  0x34000};
+    const unsigned npos = (unsigned)(sizeof(pos_samples) / sizeof(pos_samples[0]));
+    State dummy;
+    memset(&dummy, 0, sizeof(dummy));
+    for (unsigned reach = 0; reach <= UINT8_MAX; ++reach) {
+        // Include the seven widths around each packed threshold, even when it wraps.
+        for (unsigned sample = 0; sample < 40; ++sample) {
+            const unsigned tile = sample <= 32 ? sample : (reach * 4 + sample - 33) & UINT8_MAX;
+            s_width_val = (u8)tile;
+            for (unsigned ix = 0; ix < npos; ++ix) {
+                for (unsigned iy = 0; iy < npos; ++iy) {
+                    reset_trace(&dummy);
+                    output.ret = orig_Area_CheckReach(pos_samples[ix], pos_samples[iy], (s32)reach);
+                    const Trace expected = output;
+                    reset_trace(&dummy);
+                    output.ret = Area_CheckReach(pos_samples[ix], pos_samples[iy], (s32)reach);
+                    if (memcmp(&expected, &output, sizeof(output)) != 0) {
+                        fprintf(stderr, "Area_CheckReach mismatch reach=%u tile=%u pos=(%d,%d) want=%d got=%d\n",
+                                reach, tile, pos_samples[ix], pos_samples[iy], expected.ret, output.ret);
+                        return 0;
+                    }
+                    ++checks;
+                }
+            }
+        }
+    }
+
+    // 3. Area_CellIsBlocked: all 256 cell codes.
+    for (unsigned code = 0; code < 256u; ++code) {
+        s_cell_code = (u8)code;
+        reset_trace(&dummy);
+        output.ret = orig_Area_CellIsBlocked(7, 13);
+        const Trace expected = output;
+        reset_trace(&dummy);
+        output.ret = Area_CellIsBlocked(7, 13);
+        if (memcmp(&expected, &output, sizeof(output)) != 0) {
+            fprintf(stderr, "Area_CellIsBlocked mismatch code=0x%02x want=%d got=%d\n", code, expected.ret, output.ret);
+            return 0;
+        }
+        ++checks;
+    }
+
+    // 4. Area_IsStepTooHighAt & Area_CheckStepTooHigh: step flag x facing x boundary heights.
+    // Retail Area_HeightGet returns ABS(...) >= 0 whenever step_flag != 0; negative heights
+    // only occur when step_flag == 0 (where the short-circuit avoids shifting a negative s32).
+    static const s32 heights[] = {-32768, -128, -1, 0, 1, 63, 64, 65, 128, 32767};
+    for (unsigned sf = 0; sf < 2; ++sf) {
+        s_step_flag = (u8)sf;
+        for (unsigned dir = 0; dir < 8; ++dir) {
+            dummy.members[0].direction = (u8)dir;
+            for (unsigned hi = 0; hi < sizeof(heights) / sizeof(heights[0]); ++hi) {
+                if (sf != 0 && heights[hi] < 0) continue;
+                s_height_val = heights[hi];
+                reset_trace(&dummy);
+                output.ret = orig_Area_IsStepTooHighAt(0x10000, 0x20000);
+                Trace expected = output;
+                reset_trace(&dummy);
+                output.ret = Area_IsStepTooHighAt(0x10000, 0x20000);
+                if (memcmp(&expected, &output, sizeof(output)) != 0) {
+                    fprintf(stderr, "Area_IsStepTooHighAt mismatch sf=%u dir=%u h=%d\n", sf, dir, heights[hi]);
+                    return 0;
+                }
+                reset_trace(&dummy);
+                output.ret = orig_Area_CheckStepTooHigh(0x10000, 0x20000);
+                expected = output;
+                reset_trace(&dummy);
+                output.ret = Area_CheckStepTooHigh(0x10000, 0x20000);
+                if (memcmp(&expected, &output, sizeof(output)) != 0) {
+                    fprintf(stderr, "Area_CheckStepTooHigh mismatch sf=%u dir=%u h=%d\n", sf, dir, heights[hi]);
+                    return 0;
+                }
+                checks += 2;
+            }
+        }
+    }
+
+    // 5. Area_Climb (leader) full multi-tick sequences: grab, mount, climb up/down/jump-off, dismount.
+    s_walk_timer_out = 5;
+    for (unsigned wide = 0; wide < 2; ++wide) {
+        for (unsigned facing_i = 0; facing_i < 2; ++facing_i) {
+            const u8 facing = facing_i ? FACING_LEFT : FACING_RIGHT;
+            for (unsigned lock = 0; lock < 2; ++lock) {
+                for (unsigned chr_id = 0; chr_id < 4; ++chr_id) {
+                    // 5a. Mount -> Ladder (Up -> Dismount -> Exit)
+                    State st;
+                    memset(&st, 0, sizeof(st));
+                    st.active_slot = 0;
+                    st.flags = lock ? GAME_FLAG_SCROLL_LOCK : 0;
+                    st.input = PADLup;
+                    Actor* a = &st.members[0];
+                    a->header.mode = 3;
+                    a->header.step = 1; // Mount
+                    a->vars[0] = 0;
+                    a->vars[2] = 0; // leader
+                    a->voice_flags.raw = wide;
+                    a->chr.character_id = (u8)chr_id;
+                    a->direction = facing;
+                    a->pos.x.fixed = 0x40000;
+                    a->pos.y.fixed = 0x30000;
+                    COORD_INT(a->pos.z) = 160;
+                    s_height_read_a = 140;
+                    s_height_read_b = 144;
+                    for (unsigned tick = 0; tick < 80 && a->header.mode == 3; ++tick) {
+                        st.frame_count = tick;
+                        s_anim_once_ret = (tick & 1u) ? 1u : 0u;
+                        if (a->header.step == 2) {
+                            s_height_read_a = 200;
+                            s_height_read_b = 200;
+                        } else if (a->header.step == 3) {
+                            s_height_read_a = 220;
+                            s_height_read_b = 224;
+                        }
+                        if (!compare_void(&st, orig_Area_Climb, Area_Climb, "Area_Climb(up)")) return 0;
+                        st = output.state;
+                        a = &st.members[0];
+                        ++checks;
+                    }
+                    if (a->header.mode != 1) {
+                        fprintf(stderr, "Area_Climb(up) did not finish dismount exit\n");
+                        return 0;
+                    }
+
+                    // 5b. Grab -> Ladder Down -> Land on floor
+                    memset(&st, 0, sizeof(st));
+                    st.active_slot = 0;
+                    st.flags = lock ? GAME_FLAG_SCROLL_LOCK : 0;
+                    st.input = PADLdown;
+                    a = &st.members[0];
+                    a->header.mode = 3;
+                    a->header.step = 0; // Grab
+                    a->vars[2] = 0;
+                    a->voice_flags.raw = wide;
+                    a->chr.character_id = (u8)chr_id;
+                    a->direction = facing;
+                    COORD_INT(a->pos.z) = 60;
+                    s_height_read_a = 10;
+                    s_height_read_b = 10;
+                    for (unsigned tick = 0; tick < 16 && a->header.mode == 3; ++tick) {
+                        st.frame_count = tick;
+                        if (!compare_void(&st, orig_Area_Climb, Area_Climb, "Area_Climb(down)")) return 0;
+                        st = output.state;
+                        a = &st.members[0];
+                        ++checks;
+                    }
+                    if (a->header.mode != 1 || COORD_INT(a->pos.z) != 10) {
+                        fprintf(stderr, "Area_Climb(down) did not land on floor\n");
+                        return 0;
+                    }
+
+                    // 5c. Ladder JumpOff & Idle input
+                    memset(&st, 0, sizeof(st));
+                    st.active_slot = 0;
+                    st.flags = lock ? GAME_FLAG_SCROLL_LOCK : 0;
+                    st.input = 0;
+                    a = &st.members[0];
+                    a->header.mode = 3;
+                    a->header.step = 2;
+                    a->direction = facing;
+                    COORD_INT(a->pos.z) = 80;
+                    if (!compare_void(&st, orig_Area_Climb, Area_Climb, "Area_Climb(idle)")) return 0;
+                    ++checks;
+                    st.input = g_InputMasks[FIELD_INPUT_INTERACT];
+                    if (!compare_void(&st, orig_Area_Climb, Area_Climb, "Area_Climb(jump_off)")) return 0;
+                    ++checks;
+                }
+            }
+        }
+    }
+
+    // 6. Area_ClimbFollower: all target modes (climbing vs not), height diffs around 128/129, plus mount/dismount.
+    static const s16 target_zs[] = {-200, -40, 0, 71, 72, 73, 200, 327, 328, 329, 450};
+    for (unsigned target_mode = 0; target_mode <= 4; ++target_mode) {
+        for (unsigned ti = 0; ti < sizeof(target_zs) / sizeof(target_zs[0]); ++ti) {
+            State st;
+            memset(&st, 0, sizeof(st));
+            st.active_slot = 1;
+            st.members[0].u.field.mode.unsigned_value = (u8)target_mode;
+            COORD_INT(st.members[0].pos.z) = target_zs[ti];
+            Actor* f = &st.members[1];
+            f->header.mode = 3;
+            f->header.step = 2;
+            f->vars[2] = 1; // follower slot
+            f->vars[3] = 0; // follows member 0
+            f->direction = (ti & 1u) ? FACING_LEFT : FACING_RIGHT;
+            COORD_INT(f->pos.z) = 200;
+            s_height_read_a = 100;
+            s_height_read_b = 100;
+            if (!compare_void(&st, orig_Area_ClimbFollower, Area_ClimbFollower, "Area_ClimbFollower(ladder)")) return 0;
+            ++checks;
+        }
+    }
+    // Follower Grab, Mount, Dismount steps
+    for (unsigned step = 0; step <= 3; ++step) {
+        if (step == 2) continue;
+        const unsigned max_phase = step == 1 ? 5u : (step == 3 ? 4u : 1u);
+        for (unsigned phase = 0; phase < max_phase; ++phase) {
+            State st;
+            memset(&st, 0, sizeof(st));
+            st.active_slot = 1;
+            Actor* f = &st.members[1];
+            f->header.mode = 3;
+            f->header.step = (u8)step;
+            f->vars[0] = (u8)phase;
+            f->vars[2] = 1;
+            f->vars[3] = 0;
+            f->direction = FACING_RIGHT;
+            f->timer = (phase & 1u) ? 2 : 0;
+            f->counter = 1;
+            COORD_INT(f->pos.z) = 100;
+            s_height_read_a = 100;
+            s_height_read_b = 100;
+            s_anim_once_ret = 1;
+            if (!compare_void(&st, orig_Area_ClimbFollower, Area_ClimbFollower, "Area_ClimbFollower(steps)")) return 0;
+            ++checks;
+        }
+    }
+
+    printf("Matched %u area clearance, cell, step and ladder comparisons\n", checks);
+    return checks;
+}

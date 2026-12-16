@@ -393,3 +393,110 @@ def modes(out: Projection) -> None:
 
     out.headers(PARTY, "session_party_modes.h")
     out.files[f"{PARTY}/party_leader.c"] += "\n" + bridge("party_modes.inc")
+
+
+def collision(out: Projection) -> None:
+    """Retire area reach/clearance/cell-blocking and in-area ladder climb handlers + dispatch tables."""
+    coll = "src/engine/area/collision"
+    for group, order in (
+        (
+            "ClimbStepHandlers",
+            "Area_GrabLadder Area_ClimbMount Area_ClimbLadder Area_ClimbDismount",
+        ),
+        (
+            "ClimbMountStepHandlers",
+            "Area_ClimbMountApproachBeginStep Area_ClimbMountApproachStep Area_ClimbMountTurnStep Area_ClimbMountTurnWaitStep Area_ClimbMountLowerStep",
+        ),
+        (
+            "ClimbDismountStepHandlers",
+            "Area_ClimbDismountBeginStep Area_ClimbDismountRiseStep Area_ClimbDismountExitBeginStep Area_ClimbDismountExitStep",
+        ),
+        (
+            "ClimbFollowerStepHandlers",
+            "Area_GrabLadder Area_ClimbMount Area_ClimbFollowerLadder Area_ClimbDismount",
+        ),
+    ):
+        pattern = rf"Callback g_Area{group}\[\w+\]\s*=\s*\{{[^}}]+\}};"
+        table = out.take_table(pattern, f"area {group}")
+        if re.findall(r"Area_\w+", table) != order.split():
+            raise ValueError(f"unexpected {group}")
+
+    for path, sigs in (
+        (f"{coll}/area_is_within_reach.c", ("bool Area_IsWithinReach",)),
+        (f"{coll}/area_reach_check.c", ("s32 Area_CheckReach",)),
+        (
+            f"{coll}/area_cell_blocked.c",
+            (
+                "u8 Area_CellIsBlocked",
+                "s32 Area_IsStepTooHighAt",
+                "s32 Area_CheckStepTooHigh",
+            ),
+        ),
+        ("src/engine/area/map/area_grab_ladder.c", ("void Area_GrabLadder",)),
+        (f"{coll}/area_climb.c", ("void Area_Climb",)),
+        (
+            f"{coll}/area_climb_start.c",
+            (
+                "void Area_ClimbStartGrab",
+                "void Area_ClimbMountApproachBegin",
+                "s32 Area_ClimbMountApproach",
+                "bool Area_ClimbMountTurn",
+                "bool Area_ClimbMountTurnWait",
+                "s32 Area_ClimbMountLower",
+                "void Area_ClimbDismountBegin",
+                "s32 Area_ClimbDismountRise",
+                "bool Area_ClimbDismountExitBegin",
+                "s32 Area_ClimbDismountExit",
+                "void Area_ClimbUp",
+                "void Area_ClimbDown",
+                "void Area_ClimbJumpOff",
+            ),
+        ),
+    ):
+        text = remove_handlers(out.source(path), *sigs)
+        if "MATCH " in text:
+            raise ValueError(f"unhandled collision provider in {path}")
+        out.files[path] = text
+
+    out.files[f"{coll}/area_climb_ladder.c"] = remove_handlers(
+        out.source(f"{coll}/area_climb_ladder.c"),
+        "void Area_ClimbMount",
+        "void Area_ClimbMountApproachBeginStep",
+        "void Area_ClimbMountApproachStep",
+        "void Area_ClimbMountTurnStep",
+        "void Area_ClimbMountTurnWaitStep",
+        "void Area_ClimbMountLowerStep",
+        "void Area_ClimbLadder",
+        "void Area_ClimbDismount",
+        "void Area_ClimbDismountBeginStep",
+        "void Area_ClimbDismountRiseStep",
+        "void Area_ClimbDismountExitBeginStep",
+        "void Area_ClimbDismountExitStep",
+    )
+    out.files[f"{coll}/area_climb_follower.c"] = remove_handlers(
+        out.source(f"{coll}/area_climb_follower.c"),
+        "void Area_ClimbFollower",
+        "void Area_ClimbFollowerLadder",
+    )
+    out.headers(coll, "session_collision.h")
+    out.files[f"{coll}/area_climb_ladder.c"] += "\n" + bridge("area_collision.inc")
+
+
+def actor_schedule(out: Projection) -> None:
+    """Keep wait provider effects, with all cursor holds owned by ActorSchedule."""
+    folder = "src/engine/actor/script"
+    out.headers(folder, "session_schedule.h")
+    run = f"{folder}/script_run.c"
+    out.files[run] = replace_handler(
+        out.source(run), "u8 Script_Run", bridge("schedule.inc")
+    )
+    wait = "src/engine/actor/ops/script_ops_wait.c"
+    body = out.source(wait)
+    for name in ("PARTY_SLOT_MOVE", "MESSAGE", "WINDOW_EFFECT", "BATTLE"):
+        tag = f"case ACTOR_SCRIPT_WAIT_WAIT_{name}:"
+        start = body.index(tag)
+        end = body.index("break;", start) + len("break;")
+        if "state->cursor--;" not in body[start:end]:
+            raise ValueError(f"unexpected wait handler for {name}")
+        body = body[:start] + body[end:]
+    out.files[wait] = body.replace("    u32       index;\n", "")

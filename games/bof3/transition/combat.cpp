@@ -1,5 +1,6 @@
 #include <bof3/combat_formulas.hpp>
 
+#include "effect_clock.h"
 #include "session_combat.h"
 #include "vitals.h"
 
@@ -90,4 +91,30 @@ int session_field_regeneration(int armor, unsigned item, unsigned copies) {
 
 unsigned session_vital_clear(unsigned status, unsigned mask) {
     return static_cast<unsigned>(session_combat().vitals.clear(status, mask));
+}
+
+int session_effect_ready(EffectCue cue, int clock_ticks) {
+    using Action = bof3::BattleEffects::Action;
+    const auto& rules = session_combat().effects;
+    switch (cue) {
+    case CUE_START:
+        return rules.start.sample(clock_ticks) != Action::Wait;
+    case CUE_HIT:
+        return rules.hit.sample(clock_ticks) != Action::Wait;
+    case CUE_IDLE_HIT:
+        return rules.idle_hit.sample(clock_ticks) != Action::Wait;
+    case CUE_FINISH:
+        return rules.finish.sample(clock_ticks) != Action::Wait;
+    case CUE_RELEASE:
+        return rules.release.sample(clock_ticks) != Action::Wait;
+    case CUE_UNDERFLOW:
+        return rules.underflow.sample(clock_ticks) != Action::Wait;
+    case CUE_IMPACT:
+        return rules.impact.sample(clock_ticks) != Action::Wait;
+    case CUE_HOLD:
+        return rules.hold.sample(clock_ticks) != Action::Wait;
+    case CUE_FADE:
+        return rules.fade.sample(clock_ticks) != Action::Wait;
+    }
+    return 0;
 }

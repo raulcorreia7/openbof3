@@ -13,7 +13,7 @@ MATCH void Menu_ConfigSlideOut(void) {
         session_draw_config(0);
         UI_ModeSet(UI_MODE_FADE_OUT);
         D_8014865F = (u8)session_entry_step(CLOSE_NEW_GAME).remaining;
-        D_80148653 += 1;
+        g_MenuConfigStep += 1;
     } else {
         const EntryStep step = session_entry_step(CLOSE_CAMP);
         session_draw_config((int)step.level - 1);

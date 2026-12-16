@@ -23,6 +23,6 @@ MATCH void Menu_ExitCamp(void) {
         break;
     }
     g_MenuStep.state = 0;
-    D_80148653 = 0;
+    g_MenuConfigStep = 0;
     g_MenuSelectRow = 0;
 }

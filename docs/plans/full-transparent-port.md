@@ -22,7 +22,7 @@ The [normal-speed route](../../games/bof3/tests/replays/save-and-load.replay) re
 
 ## What runs today
 
-- Session ABI 29 binds [24 typed resources](../../games/bof3/include/bof3/session_controls.hpp) to each world. Input, menus, story, field and combat borrow only for a tick. [Party dispatch](../../games/bof3/include/bof3/party_modes.hpp) uses live actor poses. The world owns encounter progress and the Whelp cursor. Native callbacks still perform placement, collision, battle and display work. [Checks and limits](migration-log.md#field-and-party-ownership) cover the handoffs.
+- Session ABI 30 binds [24 typed resources](../../games/bof3/include/bof3/session_controls.hpp) to each world. Input, menus, story, field and combat borrow only for a tick. [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) now owns [ActorSchedule](../../games/bof3/include/bof3/actor_schedule.hpp) plus reach, cell-blocked and climb policies, and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp) owns `BattleEffects` clock predicates. [Party dispatch](../../games/bof3/include/bof3/party_modes.hpp) uses live actor poses. The world owns encounter progress and the Whelp cursor. Native callbacks still perform placement, collision, battle and display work. [Checks and limits](migration-log.md#field-and-party-ownership) cover the handoffs.
 - [Personal actions](../../games/bof3/include/bof3/personal_actions.hpp) select turn, interaction and effect rules by character form. The disc adapter imports party combinations from the manifest and still executes actor, animation, collision and item callbacks. [Pinned comparisons](migration-log.md#personal-actions) cover each party slot. Later field scenes still need interactive checks.
 - The [opening and mine tests](../../games/bof3/transition/boot.cpp) exercise the title, Start and Dauna Mine through tick 15,408. The mine recording ends before Area 002 loads. Later [train, Cedar Woods and world map checks](migration-log.md#scripted-battles-and-the-train) cover individual handlers. A previous wrapped run through these areas does not establish independent EnTT ownership.
 - [Five earlier recordings](migration-log.md#recorded-route-results) at decomp `630e0b1c9` matched Enhanced’s source audio. The 85,000-tick run reached Camp Diary, defeat and Continue with identical card files. Bunyan’s cottage used a separate saved start. The earlier captures and generated cards were lost. Keep the expensive routes paused and use the short tests for routine changes.
@@ -99,7 +99,7 @@ Keep `engine/` and the public SDK game-agnostic and free of console assumptions.
 
 ## Reproducible inventory
 
-Use [the pinned definitions](../../games/bof3/compat/revision.txt) from decomp `2834f01ef4` with Enhanced `8b375e6479` and its PsyZ submodule. The matching build reproduced 428/428 images byte for byte. Set `BOF3_DISC` and point `DECOMP` to a local repository with that commit.
+Use [the pinned definitions](../../games/bof3/compat/revision.txt) from decomp `d224ef57da` with Enhanced `05543dee` and its PsyZ submodule. The matching build reproduced 428/428 images byte for byte. Set `BOF3_DISC` and point `DECOMP` to a local repository with that commit.
 
 ```sh
 export PATH="$HOME/.local/share/mise/shims:$PATH"
@@ -117,12 +117,12 @@ ctest --test-dir build/port/runtime -V
 
 | Origin                                   | Compiled units | Writable symbols | Replacement owner                         |
 | ---------------------------------------- | -------------: | ---------------: | ----------------------------------------- |
-| Engine                                   |            308 |              176 | Clock, input, state, party, field systems |
+| Engine                                   |            301 |              120 | Clock, input, state, party, field systems |
 | Title                                    |              3 |                1 | Frontend state and presentation           |
-| Area                                     |            437 |            6,794 | AreaMap, FieldActor and area programs     |
+| Area                                     |            437 |            6,792 | AreaMap, FieldActor and area programs     |
 | Scenario                                 |            150 |              323 | ScenarioState and actor VM                |
-| Menu                                     |             74 |              699 | Dialogue, menus, commerce and saves       |
-| Battle                                   |             63 |              327 | BattleParty and turn resolution           |
+| Menu                                     |             74 |              688 | Dialogue, menus, commerce and saves       |
+| Battle                                   |             63 |              320 | BattleParty and turn resolution           |
 | Boss                                     |             43 |              305 | EnemyBattler and AI                       |
 | Battle magic                             |            346 |              646 | Effect timelines                          |
 | Character forms                          |              0 |                0 | Personal actions and disc identifiers     |
@@ -132,10 +132,10 @@ ctest --test-dir build/port/runtime -V
 | Enhanced base, console and formats       |             34 |               90 | Host services and optional importer       |
 | Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch  |
 | PsyZ provider                            |            142 |              215 | Native math, audio, input and media       |
-| Session, controls, combat and rasterizer |             18 |                0 | Session adapters and field action rules   |
-| **Total**                                |      **1,663** |       **10,027** | **490 retired, 484 build omissions**      |
+| Session, controls, combat and rasterizer |             20 |                0 | Session adapters and field action rules   |
+| **Total**                                |      **1,658** |        **9,951** | **497 retired, 484 build omissions**      |
 
-[The replacement list](../../games/bof3/transition/replaced-sources.txt) records 54 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
+[The replacement list](../../games/bof3/transition/replaced-sources.txt) records 61 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
 
 The build separately omits 419 include-only wrappers and 65 scenario padding files. These omissions remove no gameplay or writable state. The exported padding in Scenario 15 remains compiled. Verify that `slots.c` and `native_slots.h` stay byte-identical across this change. Rebuild the private provider after changing the projection. Native snapshot region numbers can change across builds. Card saves use a separate format.
 
