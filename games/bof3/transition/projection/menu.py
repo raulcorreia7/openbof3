@@ -16,7 +16,7 @@ SHOP = "src/overlays/menu/shop/00"
 def title_frontend(text: str) -> str:
     """Keep the original yielding loader and both draw passes in the frontend."""
     table = re.compile(
-        r"/\*[^/]*\*/\s*static Callback s_TitleStepHandlers\[8\] = \{[^}]+\};"
+        r"/\*[^/]*\*/\s*static Callback s_TitleStepHandlers\[TITLE_STEP_COUNT\] = \{[^}]+\};"
     )
     title = bridge("title.inc")
     text, count = table.subn(lambda _: title, text)

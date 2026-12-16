@@ -7,6 +7,7 @@
 
 #ifdef COMPAT_NATIVE_RENDER
 extern "C" {
+int compat_ripple_history();
 std::uint32_t compat_native_area_palette_cycle(const std::uint32_t* records, std::uint32_t record_count,
                                                std::uint32_t frame_count, std::uint16_t* palette_dest_16x256);
 void compat_native_area_palette_apply_tint(const std::uint16_t* src_12x256, std::uint16_t* dst_12x256,
@@ -18,6 +19,9 @@ void compat_native_area_palette_apply_tint(const std::uint16_t* src_12x256, std:
 namespace bof3::compat {
 
 int run_render_tests() {
+#ifdef COMPAT_NATIVE_RENDER
+    if (!compat_ripple_history()) return 1;
+#endif
     // 1. PS1 semi-transparency & STP decoding (including AREA075 ABR=2 0x8000 transparent boundary check).
     {
         // 0x0000 is always transparent regardless of semi/abr.
