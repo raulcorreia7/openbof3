@@ -1,7 +1,6 @@
 #include <engine/sim/prefab.hpp>
 
 #include <ranges>
-#include <unordered_set>
 
 namespace engine::sim {
 
@@ -19,7 +18,7 @@ Opt<PrefabBlueprint> PrefabRegistry::resolve(StrId id) const {
 
     // Collect inheritance chain from root ancestor down to `id` (with cycle guard).
     std::vector<const PrefabBlueprint*> chain;
-    std::unordered_set<StrId> visited;
+    ankerl::unordered_dense::set<StrId> visited;
     StrId cur = id;
 
     while (!cur.empty()) {

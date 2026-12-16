@@ -16,7 +16,7 @@ Run [make run](../../README.md) with the USA CUE file and its BIN tracks togethe
 
 A profile's `input.toml` overrides the game defaults. For example, put `confirm = ["Z", "Space"]` under `[keyboard]`. A duplicate TOML key invalidates the override. A Start press skips the opening. Confirm leaves it running.
 
-Use `make run-legacy` to check the native menus and camera. This comparison module still uses the original host defaults, including WASD, Enter to confirm and Tab for Start. See [disc playback](compatibility.md) for the independent external core option.
+Use `make run` to play through Dauna Mine. The `make run-legacy` comparison stops at the mine camera and uses WASD, Enter to confirm and Tab for Start. See [disc playback](compatibility.md) for the independent external core option.
 
 ## Change menu and reward timing
 
@@ -26,7 +26,13 @@ With `BOF3_DISC` set, start the campaign from the repository root.
 make run ARGS="--mod games/bof3/packs/quick_menus"
 ```
 
-Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. One campaign data mod can supply timing, menu labels or both. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
+Repeat `--mod` to combine packs. Dependencies determine load order. Duplicate pack IDs, missing dependencies and invalid records reject the entire selection. F6 reloads all selected packs together. A failed reload keeps the last working settings. Use `--vanilla` to ignore the selection.
+
+```sh
+make run ARGS="--mod games/bof3/packs/quick_menus --mod games/bof3/packs/menu_labels"
+```
+
+Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. A campaign data mod can supply timing, menu labels or both. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
 
 | Setting           | Default | Quick menus | Effect                                                                                     |
 | ----------------- | ------: | ----------: | ------------------------------------------------------------------------------------------ |
@@ -66,7 +72,14 @@ The classic windows fit ASCII letters, digits and spaces. Include at least one l
 
 ## Disc sources
 
-Both Linux modules accept the same USA data from any of the following locations.
+Both launch commands use `BOF3_DISC` unless you pass `DISC` for one run. Quote folders with spaces. You can also paste a shell-escaped path.
+
+```sh
+make run DISC="$HOME/Downloads/Breath of Fire III (USA)"
+make run-legacy DISC='~/Downloads/Breath\ of\ Fire\ III\ \(USA\)/'
+```
+
+Make and the replay tool prefer an existing filename, then expand `~/` and remove backslashes before spaces and parentheses as needed. When running `openbof` directly, pass the shell-expanded path to `--disc`.
 
 | Source passed to `DISC` or `--disc`         | What it loads                                                                                                                        |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

@@ -13,7 +13,7 @@ extern "C" int check_roster_swap();
 extern "C" int check_cedar_scene();
 CedarUpdate session_cedar(CedarInput input) {
     bof3::CedarScene scene;
-    bof3::SessionControls controls{};
+    bof3::StoryBindings controls{};
     controls.cedar = &scene;
     return bof3::transition::dispatch_cedar(controls, input);
 }
@@ -33,7 +33,7 @@ extern "C" int check_woods_dispatch(unsigned area, std::int32_t x, std::int32_t 
 
 static WoodsHit dispatch(WoodsInput input) {
     static const bof3::WoodsTriggers woods;
-    bof3::SessionControls controls{};
+    bof3::StoryBindings controls{};
     controls.woods = &woods;
     return bof3::transition::dispatch_woods(controls, input);
 }

@@ -1,13 +1,13 @@
 #pragma once
 
-#include <bof3/session.hpp>
+#include <bof3/story_bindings.hpp>
 
 #include "session_entry.h"
 
 namespace bof3::transition {
 
 // The loader, hooks and script dispatcher can all yield. Only values travel back to them.
-inline EntryStep dispatch_entry(const SessionControls& controls, EntryEvent event) {
+inline EntryStep dispatch_entry(const StoryBindings& controls, EntryEvent event) {
     using Entry = CampaignEntry;
     auto& entry = *controls.entry;
     switch (event) {

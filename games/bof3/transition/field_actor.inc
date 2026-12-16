@@ -16,9 +16,14 @@ static void field_resume(int follower, unsigned slot) {
     if (slot >= PARTY_SLOT_COUNT || SELF(void) != (void*)&g_Game.members[slot]) return;
     actor = SELF(Actor);
     phase = session_field_resume(slot, g_Game.members[slot].character_index, follower,
-                                 (struct FieldPhase){actor->header.mode, actor->header.step});
+                                 (struct FieldPhase){actor->header.mode, actor->header.step, actor->direction,
+                                                     actor->pos.x.fixed, actor->pos.y.fixed, actor->pos.z.fixed});
     actor->header.mode = (u8)phase.mode;
     actor->header.step = (u8)phase.step;
+    actor->direction = (u8)phase.facing;
+    actor->pos.x.fixed = phase.x;
+    actor->pos.y.fixed = phase.y;
+    actor->pos.z.fixed = phase.z;
 }
 
 static void field_update_party(int follower) {

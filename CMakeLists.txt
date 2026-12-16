@@ -84,10 +84,12 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
 	add_subdirectory(engine/hosts/client)
 	if(TARGET bof3_session)
 		set(content_adapter bof3_session)
+		add_custom_target(openbof3_campaign DEPENDS openbof3_client bof3_game bof3_session)
+		add_custom_target(openbof3_comparison DEPENDS openbof3_client bof3_legacy)
 	else()
 		set(content_adapter bof3_legacy)
+		add_dependencies(openbof3_client bof3_game bof3_legacy)
 	endif()
-	add_dependencies(openbof3_client bof3_game ${content_adapter})
 	target_compile_definitions(openbof3_client PRIVATE
 		DEFAULT_GAME_PATH="$<TARGET_FILE:bof3_game>"
 		DEFAULT_ADAPTER_PATH="$<TARGET_FILE:${content_adapter}>"

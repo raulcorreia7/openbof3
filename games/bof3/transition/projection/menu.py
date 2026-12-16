@@ -257,16 +257,16 @@ MATCH s32 INPUT_GetRepeatedButtons(s32 button_mask) {
         raise ValueError("repeat input source missing")
 
 
-def repeat_storage(out: Projection) -> None:
+def resident_storage(out: Projection) -> None:
     """The native emitter allocates resident state from symbols even without C readers."""
     path = "config/symbols/exe+slus_004_22.toml"
     text = out.source(path)
-    for name in ("g_InputRepeatDelay", "g_InputRepeatButtons"):
+    for name in ("g_InputRepeatDelay", "g_InputRepeatButtons", "g_EncounterSteps"):
         text, removed = re.subn(
             rf"^{name} = \{{[^\n]+\}}\n", "", text, flags=re.MULTILINE
         )
         if removed != 1:
-            raise ValueError(f"unexpected repeat storage for {name}")
+            raise ValueError(f"unexpected resident storage for {name}")
     out.files[path] = text
 
 

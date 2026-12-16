@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bof3/session.hpp>
+#include <bof3/story_bindings.hpp>
 
 #include "session_cedar.h"
 
@@ -8,7 +8,7 @@
 
 namespace bof3::transition {
 
-inline CedarUpdate dispatch_cedar(const SessionControls& controls, CedarInput input) {
+inline CedarUpdate dispatch_cedar(const StoryBindings& controls, CedarInput input) {
     using Stage = CedarScene::Stage;
     using Cue = CedarScene::Cue;
     constexpr Stage stages[]{Stage::EnterWoods, Stage::EnterCabin,  Stage::EnterMap,    Stage::Arrival,

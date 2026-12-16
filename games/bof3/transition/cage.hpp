@@ -1,12 +1,12 @@
 #pragma once
 
-#include <bof3/session.hpp>
+#include <bof3/story_bindings.hpp>
 
 #include "session_cage.h"
 
 namespace bof3::transition {
 
-inline CageUpdate dispatch_cage(const SessionControls& controls, CageInput input) {
+inline CageUpdate dispatch_cage(const StoryBindings& controls, CageInput input) {
     auto& scene = *controls.cage;
     const auto& state = input.state;
     // The scenario pre-decrements a 16-bit timer and stores streaks in bytes.

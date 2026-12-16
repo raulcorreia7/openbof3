@@ -11,7 +11,7 @@
   #include "session_combat.h"
 
 extern "C" EncounterChanges compat_battle_dispatch(void* owner, EncounterEvent input) {
-    bof3::SessionControls controls{};
+    bof3::CombatBindings controls{};
     controls.battle = static_cast<bof3::ScriptedBattle*>(owner);
     return bof3::transition::dispatch_battle(controls, input);
 }

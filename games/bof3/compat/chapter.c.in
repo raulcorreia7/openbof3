@@ -1,4 +1,5 @@
 // GAME/00 @revision@. Exercise start, deferred advance and the overlay-only Continue path.
+#include "whelp_oracle.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -8,14 +9,8 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 enum { SCENARIO_STATE_CHAPTER_ADVANCE = 128, EMI_SLOT_SCENA = 661, GAME_REQUEST_AREA_CHANGE = 5 };
 
-typedef struct {
-    s8 scenario_id;
-    u8 flags_01, mode, staged_actor_slot;
-    s8 step;
-    u8 sub_step;
-    u16 timer, last_encounter_steps;
-    u8 reserved[6];
-} ScenarioState;
+@scene_padding@
+@scene_record@
 typedef struct {
     ScenarioState scene;
     _Alignas(u32) u8 scene_flag_rows[20][8];
@@ -74,6 +69,10 @@ static void original_enter(void) {
 static void run(Probe *state, unsigned operation, int original) {
     test = state;
     g_SceneFlags = (u32*)test->scene_flag_rows[0];
+    if (!original) {
+        session_phase_set(state->scene.last_encounter_steps);
+        state->scene.last_encounter_steps = 0;
+    }
     switch (operation) {
     case 0:
         if (original) original_request();
@@ -93,6 +92,7 @@ static void run(Probe *state, unsigned operation, int original) {
         else Scene_LoadOverlay();
         break;
     }
+    if (!original) state->scene.last_encounter_steps = (u16)session_phase();
     test = NULL;
     g_SceneFlags = NULL;
 }
@@ -114,7 +114,11 @@ int compat_check_chapters(void) {
                 // The original has no valid row for this transition. The bridge
                 // must leave the previous chapter and callback trace intact.
                 if (op != 2 || id != 19 || !(flags & SCENARIO_STATE_CHAPTER_ADVANCE)) run(&reference, op, 1);
+                const unsigned resets = compat_whelp_resets();
                 run(&migrated, op, 0);
+                // Only an actual overlay load discards the previous scene cursor.
+                const int loaded = op == 1 || op == 3 || (op == 2 && id != 19 && (flags & SCENARIO_STATE_CHAPTER_ADVANCE));
+                if (compat_whelp_resets() != resets + loaded) return 0;
                 if (memcmp(&reference, &migrated, sizeof(reference))) return 0;
             }
         }

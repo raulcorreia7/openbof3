@@ -36,7 +36,8 @@ typedef struct {
     struct { unsigned status; } characters[3];
     u16 walk_flags;
     u8 scripted, request, request_flags, entry_facing;
-    s32 speed, height, entry_x, entry_y, steps;
+    s32 speed, height, entry_x, entry_y;
+    int16_t steps;
     unsigned scenario, action, seed, calls, trace[24][7];
 } Walk;
 static _Thread_local Walk w;
@@ -54,6 +55,8 @@ static _Thread_local Walk w;
 #define g_AreaCameraSpeed w.speed
 #define g_AreaCameraHeightDelta w.height
 #define g_EncounterSteps w.steps
+#include "session_pace.h"
+static _Thread_local int projected;
 
 enum Event {
     PASS, INTERACT, SWITCH, MENU, PERSONAL, CAMERA, SCENE, RELEASE, STEP, CONTACT, KICK, PUSH, ROUTE, SCRIPT,
@@ -71,7 +74,7 @@ static int probe(unsigned event, int a, int b) {
     row[4] = actor->u.field.mode.unsigned_value | (actor->u.field.counter.unsigned_value << 8) |
              (actor->u.field.step.unsigned_value << 16);
     row[5] = w.walk_flags | (actor->header.step << 16);
-    row[6] = w.steps;
+    row[6] = projected ? session_steps() : (unsigned)w.steps;
     if (event == HEIGHT) actor->param.value = 9;
     if (event == RUN || event == VELOCITY) actor->vel.x = -12345;
     if (event == RESET || event == ENCOUNTER) w.seed = w.seed * 1103515245u + 12345u;
@@ -170,7 +173,11 @@ static int compare_walk(unsigned scenario, unsigned variant, unsigned action, un
     if (follower) native_follower(); else native_leader();
     const Walk expected = w;
     w = initial;
+    session_steps_set((u16)w.steps);
+    projected = 1;
     if (follower) Party_FollowerWalk(); else Party_LeaderWalk();
+    projected = 0;
+    w.steps = (int16_t)session_steps();
     if (!memcmp(&w, &expected, sizeof(w))) return 1;
     fprintf(stderr, "Walk dispatch mismatch follower=%u scenario=%u variant=%u action=%u\n",
             follower, scenario, variant, action);

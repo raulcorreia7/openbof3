@@ -74,10 +74,16 @@ def inventory(enhanced: Path) -> dict[Path, tuple[str, str]]:
         unit = wrapper.as_posix()
         units[obj] = (images.pop(unit), unit)
     retired = set(Path("retired.txt").read_text().splitlines())
-    if images.keys() != retired:
+    wrappers = set(Path("header-wrappers.txt").read_text().split())
+    if not wrappers.isdisjoint(retired) or any(
+        not unit.endswith("/data.c") for unit in wrappers
+    ):
+        raise ValueError("header-only wrappers must be separate from retired behavior")
+    omitted = retired | wrappers
+    if images.keys() != omitted:
         raise ValueError(
-            f"unexpected missing units {sorted(images.keys() - retired)}, "
-            f"unaccounted retirements {sorted(retired - images.keys())}"
+            f"unexpected missing units {sorted(images.keys() - omitted)}, "
+            f"unexpectedly compiled units {sorted(omitted - images.keys())}"
         )
     if set(units) != paths:
         raise ValueError("compiled objects do not match the native source manifest")

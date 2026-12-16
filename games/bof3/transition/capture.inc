@@ -43,5 +43,6 @@ MATCH static void Boss_ChooseBattleEnding(void) {
         g_SaveData.snd_bgm_id = (u8)ending.music;
     }
     g_ScenarioState.sub_step = (u8)ending.sub_step;
+    session_whelp_reset();
     Battle_EndToArea();
 }

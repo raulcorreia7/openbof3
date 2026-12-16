@@ -1,4 +1,5 @@
 #include "session_entry.h"
+#include "session_whelp.h"
 
 MATCH static void Scene_ModeStart(void) {
     Scene_RunScenario(0);

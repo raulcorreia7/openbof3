@@ -49,18 +49,21 @@ std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& 
 }
 } // namespace
 
-std::expected<CampaignData, std::string> CampaignData::load(const std::string& path) try {
-    if (path.empty()) return CampaignData{};
-    auto package = std::filesystem::path(path).extension() == ".pk4" ? load_package_from_pk4(path)
-                                                                     : load_package_from_directory(path);
-    if (!package) return std::unexpected(describe(package.error()));
-    if (package->manifest.kind != PackKind::Mod || !package->control_luau.empty())
-        return std::unexpected("Campaign data requires a data mod without a control script");
+std::expected<CampaignData, std::string> CampaignData::load(std::span<const std::string> paths) try {
+    if (paths.empty()) return CampaignData{};
     auto base = parse_pack_manifest(campaign_pack);
     if (!base) return std::unexpected(base.error().message);
     std::vector<ModPackage> packages;
+    packages.reserve(paths.size() + 1);
     packages.emplace_back().manifest = std::move(*base);
-    packages.push_back(std::move(*package));
+    for (const auto& path : paths) {
+        auto package = std::filesystem::path(path).extension() == ".pk4" ? load_package_from_pk4(path)
+                                                                         : load_package_from_directory(path);
+        if (!package) return std::unexpected(path + ": " + describe(package.error()));
+        if (package->manifest.kind != PackKind::Mod || !package->control_luau.empty())
+            return std::unexpected(path + " must be a data mod without a control script");
+        packages.push_back(std::move(*package));
+    }
 
     // Data scripts may touch world services. Only publish validated values after
     // all data phases finish, keeping the live scheduler and saves untouched.

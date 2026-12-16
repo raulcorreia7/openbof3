@@ -25,6 +25,7 @@ typedef struct { u8 character_id, party_flags, marker; } Character;
 typedef struct {
     struct { u8 flags, mode, step; } header;
     Character chr;
+    struct { struct { struct { u32 value; } action_flags; } turn; } u;
     u8 active_flags, vars[3], script_record, character_index, sheet_row, clut_select;
 } Member;
 typedef struct {
@@ -91,7 +92,9 @@ static void Party_MemberLoadSprite(int id, int slot) {
     const int expected = (reference); \
     const View after = view; \
     view = before; \
-    if ((actual) != expected || memcmp(&view, &after, sizeof(view))) { \
+    session_threshold_set((u16)g_Game.members[0].u.turn.action_flags.value); \
+    if ((actual) != expected || session_threshold() != (u16)after.game.members[0].u.turn.action_flags.value || \
+        memcmp(&view, &after, sizeof(view))) { \
         fprintf(stderr, "Party mismatch at %s case %u\n", #actual, cases); \
         return 0; \
     } \
@@ -117,6 +120,7 @@ int check_roster(void) {
                         g_SaveData.characters[g_CharSlot[id]].party_flags = (lock & (1u << i)) ? 0x82 : 0x80;
                         g_Game.members[i].chr.character_id = id;
                         g_Game.members[i].chr.marker = (u8)(i + 17);
+                        g_Game.members[i].u.turn.action_flags.value = 0xABCDFFFFu - i;
                         g_Game.members[i].header.flags = 7;
                     }
                     COMPARE(original_count(0), Party_CountOrder(0));

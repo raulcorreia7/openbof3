@@ -1,3 +1,5 @@
+#include <bof3/session_controls.hpp>
+
 #include "console/cdrom/disc.h"
 #include "console/gpu/video.h"
 #include "console/kernel/psyq_ext.h"
@@ -12,6 +14,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 
 extern "C" std::uint64_t transition_mine_digest(std::uint64_t hash, unsigned tick, unsigned seed);
 extern "C" std::uint64_t transition_leader_digest(std::uint64_t hash);
@@ -233,61 +237,27 @@ int main(int argc, char** argv) {
     auto video = psx::MakeHeadlessVideo();
     if (!video) return 1;
     bof3::InputRepeat repeat;
-    bof3::TitleSequence title;
-    auto controls = repeat.controls();
-    controls.title = &title;
-    const bof3::MenuLabels labels;
-    controls.labels = &labels;
-    bof3::TitleChoice choice;
-    bof3::NameEditor editor;
-    bof3::ConfigMenu config;
-    controls.choice = &choice;
-    const bof3::ContinueMenu load;
-    controls.load = &load;
-    const bof3::DiaryMenu diary;
-    controls.diary = &diary;
-    controls.editor = &editor;
-    controls.config = &config;
-    bof3::CageEscape cage;
-    controls.cage = &cage;
-    bof3::CameraOrbit orbit;
-    controls.orbit = &orbit;
-    const bof3::ChapterFlow chapters;
-    controls.chapters = &chapters;
-    bof3::CampaignEntry entry;
-    controls.entry = &entry;
-    bof3::MineTriggers mine;
-    controls.mine = &mine;
-    const bof3::WoodsTriggers woods;
-    controls.woods = &woods;
-    const bof3::PartyRoster roster;
-    controls.roster = &roster;
-    const bof3::FieldControls field;
-    controls.field = &field;
+    bof3::SessionControls controls{};
+    controls.input = repeat.controls();
     bof3::transition::WalkingFixture walkers;
-    controls.walkers = walkers.bind();
-    const bof3::InventoryRules inventory;
-    controls.inventory = &inventory;
-    const bof3::ShopPrices shop;
-    controls.shop = &shop;
-    const bof3::AbilityRules abilities;
-    controls.abilities = &abilities;
-    const bof3::CombatFormulas combat;
-    controls.combat = &combat;
-    bof3::BattleParty lineup;
-    controls.lineup = &lineup;
-    bof3::ScriptedBattle battle;
-    controls.battle = &battle;
-    bof3::CedarScene cedar;
-    controls.cedar = &cedar;
-    bof3::WhelpScene whelp;
-    controls.whelp = &whelp;
+    controls.field.walkers = walkers.bind();
+    // Use the same inventory as the game without linking the test to EnTT.
+    auto state =
+        std::apply([]<typename... T>(T*...) { return std::tuple<std::remove_const_t<T>...>{}; }, controls.resources());
+    controls.visit([&]<typename T>(T*& member) { member = &std::get<std::remove_const_t<T>>(state); });
+    if (!controls.valid()) return 1;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
-    psx::ActiveConsole()->controls = &controls;
+    auto& console = *psx::ActiveConsole();
+    struct Unbind {
+        psx::Console& console;
+        ~Unbind() { console.controls = nullptr; }
+    } unbind{console};
+    console.controls = &controls;
     if (input == "mine" || input == "look") {
-        const bool ok =
-            verify_mine(*session, choice, editor, entry, battle, lineup, input == "look" ? &orbit : nullptr);
+        const bool ok = verify_mine(*session, *controls.menu.choice, *controls.menu.editor, *controls.story.entry,
+                                    *controls.combat.battle, *controls.combat.lineup,
+                                    input == "look" ? controls.field.orbit : nullptr);
         std::cout << std::dec << input << " walk dispatches=" << walkers.dispatches
                   << " actor projections=" << walkers.projections << '\n';
         // The mine adds forced first steps at VBlanks 9,867 and 15,349. The camera chord suppresses travel.
@@ -297,7 +267,7 @@ int main(int argc, char** argv) {
         const unsigned projections = input == "look" ? 4748u : 9706u;
         return ok && walkers.dispatches == expected && walkers.projections == projections ? 0 : 1;
     }
-    const bool passed = verify_title(*session, input == "start", title);
+    const bool passed = verify_title(*session, input == "start", *controls.menu.title);
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()
               << " gate=" << transition_title_gate() << " stubs=" << psx::StubHits().size() << '\n';
     return passed ? 0 : 1;

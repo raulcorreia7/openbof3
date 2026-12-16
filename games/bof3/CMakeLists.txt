@@ -4,7 +4,8 @@ set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Use a separately built campaign runt
 add_subdirectory(compat)
 
 add_library(bof3_slice STATIC
-	src/field_triggers.cpp
+	src/field/triggers.cpp
+	src/field/chapter_triggers.cpp
 	src/sys/input.cpp
 	src/sys/flags.cpp
 	src/sys/fade.cpp
@@ -31,7 +32,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/encounter_layout.hpp
 		include/bof3/encounter_pacing.hpp
 		include/bof3/field_contact.hpp
-        include/bof3/field_forage.hpp
+		include/bof3/field_forage.hpp
 		include/bof3/field_actor.hpp
 		include/bof3/field_controls.hpp
 		include/bof3/field_motion.hpp
@@ -44,6 +45,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/party_gather.hpp
 		include/bof3/party_jump.hpp
 		include/bof3/party_ladder.hpp
+		include/bof3/party_modes.hpp
 		include/bof3/party_walk.hpp
 		include/bof3/script_walk.hpp
 		include/bof3/walk_cells.hpp
@@ -61,6 +63,12 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/inventory_rules.hpp
 		include/bof3/shop_prices.hpp
 		include/bof3/scripted_battle.hpp
+		include/bof3/combat_bindings.hpp
+		include/bof3/field_bindings.hpp
+		include/bof3/menu_bindings.hpp
+		include/bof3/repeat_binding.hpp
+		include/bof3/story_bindings.hpp
+		include/bof3/session_controls.hpp
 		include/bof3/session.hpp
 		include/bof3/title_sequence.hpp
 		include/bof3/title_choice.hpp

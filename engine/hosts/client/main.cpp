@@ -29,6 +29,7 @@
 #include <limits>
 #include <sstream>
 #include <thread>
+#include <vector>
 
 namespace {
 using namespace engine::client;
@@ -40,7 +41,8 @@ using Clock = std::chrono::steady_clock;
 struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str disc, profile, config, pcm_out, log_file, log_level = "info", mod, movie, font, core;
+    Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, core;
+    std::vector<Str> mods;
     UVec2 size{1280, 720};
     bool fullscreen = false;
     bool mute_audio = false;
@@ -173,7 +175,8 @@ Options parse_options(int argc, char** argv) {
         } else if (arg == "--profile") {
             opts.profile = argv[i];
         } else if (arg == "--mod") {
-            opts.mod = argv[i];
+            if (!*argv[i]) throw std::invalid_argument("missing value for --mod");
+            opts.mods.emplace_back(argv[i]);
         } else if (arg == "--movie") {
             opts.movie = argv[i];
         } else if (arg == "--font") {
@@ -185,7 +188,7 @@ Options parse_options(int argc, char** argv) {
     if (opts.disc.empty())
         throw std::invalid_argument(
             "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
-    if (!opts.core.empty() && (!opts.movie.empty() || !opts.mod.empty()))
+    if (!opts.core.empty() && (!opts.movie.empty() || !opts.mods.empty()))
         throw std::invalid_argument("--core is incompatible with --movie and --mod");
     if (opts.profile.empty()) {
         const char* home = std::getenv("HOME");
@@ -257,7 +260,8 @@ public:
         bridge.width = options.size.x;
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
-        bridge.mod_path = options.mod;
+        if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
+        if (options.mods.size() > 1) world.registry().ctx().emplace<ModSources>(ModSources{options.mods});
         engine::core::RuntimePerfConfig perf_cfg = options.fluid
                                                        ? engine::core::RuntimePerfConfig::fluid(options.present_hz)
                                                        : engine::core::RuntimePerfConfig{};
@@ -265,9 +269,11 @@ public:
         perf_cfg.deterministic_mode = options.offscreen;
         perf_cfg.vanilla_mode = options.vanilla;
         bridge.perf = perf_cfg.effective();
-        if (bridge.perf.mod_live_reload && !options.mod.empty()) {
-            mod_watcher = engine::vfs::make_polling_file_watcher(100u);
-            if (!mod_watcher->watch_directory(options.mod)) mod_watcher.reset();
+        if (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode) {
+            for (const auto& path : options.mods) {
+                auto watcher = engine::vfs::make_polling_file_watcher(100u);
+                if (watcher->watch_directory(path)) mod_watchers.push_back(std::move(watcher));
+            }
         }
         if (!options.pcm_out.empty() && (!options.offscreen || !options.core.empty()))
             throw std::invalid_argument("stream capture requires an offscreen game module");
@@ -468,8 +474,11 @@ public:
             const Vec2 stick = rebinding ? Vec2{} : window.analog_move();
             const u32 live_held = window.input_mask() & ~suppressed;
             u32 live_pressed = window.pressed_mask() & ~suppressed;
-            if (mod_watcher && effective_perf.mod_live_reload && !mod_watcher->poll_changes().empty())
-                live_pressed |= InputKeyReload;
+            if (effective_perf.mod_live_reload) {
+                for (auto& watcher : mod_watchers) {
+                    if (!watcher->poll_changes().empty()) live_pressed |= InputKeyReload;
+                }
+            }
             // Keep short taps until a simulation tick consumes them, including high refresh frames.
             late_input.publish(live_held, live_pressed, stick.x, stick.y);
             const auto size = window.framebuffer_size();
@@ -567,7 +576,7 @@ private:
     Renderer renderer;
     Opt<Retro> retro;
     LateLatchInput late_input;
-    std::unique_ptr<engine::vfs::IFileWatcher> mod_watcher;
+    std::vector<std::unique_ptr<engine::vfs::IFileWatcher>> mod_watchers;
     std::ofstream pcm;
     f64 tick_seconds = FrameSchedule::seconds;
     u64 shares = 0;
@@ -591,7 +600,7 @@ int main(int argc, char** argv) try {
                   << "  --fullscreen          Start in fullscreen mode\n"
                   << "  --windowed            Start in windowed mode (default)\n"
                   << "  --profile DIR         Keep saves and settings in this directory\n"
-                  << "  --mod DIR             Load a mod pack directory\n"
+                  << "  --mod PATH            Load a pack directory or .pk4 (repeat for multiple packs)\n"
                   << "  --mute-audio          Mute all audio output\n";
         if (options.help_all) {
             std::cout << "\nDisplay and content\n"

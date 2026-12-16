@@ -169,6 +169,12 @@ struct InputDefaults {
     Str bindings;
 };
 
+// Host-owned selection for games that support several packs. The game resolves
+// dependencies before publishing any changes to its live world.
+struct ModSources {
+    std::vector<Str> paths;
+};
+
 // Optional registry resource for games that mix their own continuous stereo stream.
 // The host consumes the borrowed block after each simulation tick, before the next game callback.
 struct PlaybackStream {

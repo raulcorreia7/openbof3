@@ -36,51 +36,50 @@ flowchart LR
 - **Sandbox quotas ([`engine/sim/src/luau_host.cpp`](../../engine/sim/src/luau_host.cpp)):** Every Luau VM enforces `64 MiB` memory ceiling (`luau_quota_alloc`), `200,000` interrupt ticks (`luau_interrupt_cb`), and safe `require` (rejects `/`, `\`, `..`, and `:`).
 - **Zero hardcoded console caps:** Classic PlayStation limits (3 active party members, 999 stats, level 99, 6 gear slots, 99 item stacks, 9,999,999 Zenny) are forbidden in C++ by [`rules/ast-grep/no-retail-caps-in-game-cpp.yml`](../../rules/ast-grep/no-retail-caps-in-game-cpp.yml) and implemented strictly as an opt-in Stage-2 mod in [`games/bof3/packs/vanilla_caps/scripts/control.luau`](../../games/bof3/packs/vanilla_caps/scripts/control.luau).
 
-## Unlimited Prototype Registry (`PrototypeDb` → `PrototypeRegistry`)
+## Unlimited Prototype Pipeline (`PrototypeDb` + `PrototypeRegistry`)
 
-Neither the engine nor `game` imposes fixed array sizes on characters, abilities, items, enemies, Masters, Dragon Genes, growth tables, or areas.
+Neither the engine nor `game` imposes fixed array sizes on characters, abilities, items, enemies, Masters, Dragon Genes, growth tables, or areas. [`TwoStageModLoader`](../../sdk/modding/include/openbof3/modding/mod_loader.hpp) orchestrates both structures across Stage 1:
 
-### Current Baseline (`PrototypeDb`)
+### Stage-1 Luau Buffer (`PrototypeDb`)
 
 Implemented in [`engine/sim/include/engine/sim/luau_host.hpp`](../../engine/sim/include/engine/sim/luau_host.hpp):
 
 - Backed by nested `ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>>` (`category` → `id` → typed `numbers`/`strings`/`flags` maps).
-- Pre-populated from mounted content before Stage 1 (for BOF3: `character`, `master`, `dragon_gene`, `dragon_form`, `dragon_splice`, `party_member`, `growth`; see [`games/bof3/packs/astral/scripts/data.luau`](../../games/bof3/packs/astral/scripts/data.luau) adding a 6-member party, level 500 leader, `astral` Master, and `aurora` Dragon Gene).
-- Mutated exclusively through `data.extend()`, `data.patch()`, and `data.remove()` during Stage 1.
+- Populated from TOML declarations (`PrototypeRegistry::export_to_luau_db`) and mutated through `data.extend()`, `data.patch()`, and `data.remove()` during `data.luau` → `data-updates.luau` → `data-final-fixes.luau` (see [`games/bof3/packs/astral/scripts/data.luau`](../../games/bof3/packs/astral/scripts/data.luau) and [`games/bof3/packs/quick_menus/scripts/data.luau`](../../games/bof3/packs/quick_menus/scripts/data.luau)).
 
-### Target Contract (`PrototypeRegistry`)
+### Validated Frozen Registry (`PrototypeRegistry`)
 
-To support large total conversions, save stability, and cooked runtime packs, `PrototypeDb` evolves into a schema-validated, freeze-enforced `PrototypeRegistry`:
+Implemented in [`sdk/modding/include/openbof3/modding/prototype_registry.hpp`](../../sdk/modding/include/openbof3/modding/prototype_registry.hpp) and already used by campaign data loading ([`games/bof3/src/sys/campaign_data.cpp`](../../games/bof3/src/sys/campaign_data.cpp)):
 
-| Property          | Baseline (`PrototypeDb`)                 | Target (`PrototypeRegistry`)                                                      |
-| ----------------- | ---------------------------------------- | --------------------------------------------------------------------------------- |
-| Lookup key        | String category + string ID              | Dense `PrototypeId` (`StrId` + dense index) with `O(1)` array lookup on hot paths |
-| Immutability      | Conventionally frozen after Stage 1      | Hard `freeze()` barrier after `data-final-fixes.luau`; runtime mutation rejected  |
-| Schema validation | Dynamic `numbers`/`strings`/`flags` maps | Per-category `SchemaDesc` validation with typed defaults and explicit error paths |
-| Provenance        | Not tracked per field                    | Records creating `pack_id` and ordered patch chain per prototype for diagnostics  |
-| Serialization     | Re-evaluated from Luau on every boot     | Supports cooked binary snapshot emitted by `openbof_cook` with hash verification  |
+| Property          | `PrototypeDb` (`engine/sim`)             | `PrototypeRegistry` (`sdk/modding`, implemented)                                                             |
+| ----------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Lookup key        | String category + string ID              | Dense `PrototypeHandle` (`u32` slot index) + `(category, id)` index map                                      |
+| Immutability      | Mutable during Stage 1 Luau phases       | Hard `freeze()` barrier after `import_from_luau_db()` + `validate_references()`; post-freeze writes rejected |
+| Schema validation | Untyped scalar maps (`f64`/`Str`/`bool`) | Per-category `PrototypeSchema` (`FieldRule` type/range/required/ref checks) + custom `ValidatorFn`           |
+| Provenance        | Not tracked per field                    | Records `source_mod`, ordered `override_history`, and `revision` per prototype                               |
+| Serialization     | Re-evaluated from Luau/TOML on boot      | Loads atomic TOML batches (`load_toml`); cooked binary snapshot emitted by cooker remains planned            |
 
 ## Typed Hook & Trigger Registries
 
-### Current Baseline (3-Tier Hooks + Replaceable Systems)
+### Engine Runtime Extension Points (`engine/sim`)
 
 Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/include/engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/include/engine/sim/scheduler.hpp), and [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau) provides four extension points:
 
 1. **Rule pipelines (`RulePipelineRegistry` / `rules.add`):** Synchronous `Before` → `Resolve` → `After` interceptors ordered deterministically by `(RuleStage, priority, StrId)`. A rule returning `cancelled = true` short-circuits remaining `Before`/`Resolve` hooks while still notifying `After` observers.
 2. **Deferred events (`EventQueue` / `events.subscribe` / `events.emit`):** Double-buffered channels flushed strictly at `SimPhase` barriers so listeners never observe mid-mutation state or cause unbounded recursion.
 3. **System replacement (`PhaseScheduler` / `systems.*`):** Mods can disable, enable, replace, or wrap named simulation systems by `StrId`.
-4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows persisted to `mod-<id hash>.toml` in the player profile directory (wired into the opt-in host overlay in Pass 3 per [`full-transparent-port.md`](../plans/full-transparent-port.md)).
+4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows queried through `LuauHost::options()` / `activate_option()` (host overlay wiring tracked in [`full-transparent-port.md`](../plans/full-transparent-port.md)).
 
-### Target Contract (Typed `HookRegistry` & `TriggerRegistry`)
+### SDK Hook & Trigger Registries (`sdk/modding`)
 
-Today, Luau rules pass a generic `LuauRuleContext` (`f64 value`, `Str tag`, `params` map) and events carry a single `f64 payload` (`LuauNamedEvent`). The target contract splits runtime extensibility into two schema-typed registries, both reflected into [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau) via `LuauHost::emit_dts()`:
+Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof3/modding/hook_registry.hpp) and [`trigger_registry.hpp`](../../sdk/modding/include/openbof3/modding/trigger_registry.hpp) and owned by `TwoStageModLoader`:
 
-| Registry          | Execution Model                                     | Payload Typing                                                             | Primary Use Cases                                                                        |
-| ----------------- | --------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `HookRegistry`    | Synchronous `Before` / `Resolve` / `After` + cancel | Registered POD `SchemaDesc` per hook ID                                    | Damage calculation, stat clamps, shop pricing, loot rolls, encounter rate modifiers      |
-| `TriggerRegistry` | Deferred at `SimPhase` barriers; predicate-matched  | Typed event struct + declarative filter (`area`, `flag`, `entity`, `step`) | Field step/cell/arrive triggers, scenario chapter transitions, quest hooks, achievements |
+| Registry          | Execution Model                                                                          | Payload Typing                                                                                          | Primary Use Cases                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `HookRegistry`    | Synchronous `Before` / `Main` / `After` + `Cancel`/`AbortAll`, fault limits, `HookGuard` | Typed C++ `Ctx` channels + script-friendly `HookPayload` (`bridge_luau_rule_pipeline`)                  | Damage calculation, stat clamps, shop pricing, loot rolls, encounter rate modifiers      |
+| `TriggerRegistry` | Event-bucket dispatch with priority, `once`, `cooldown_ticks`, and error isolation       | `TriggerContext` (`event_name`, `tick`, `PrototypeFieldMap`) + composable `TriggerCondition` predicates | Field step/cell/arrive triggers, scenario chapter transitions, quest hooks, achievements |
 
-**Design payoff:** Migrating BOF3's area/chapter triggers onto `TriggerRegistry` removes the remaining fixed-point step probes isolated in `games/bof3/compat/` ([`psx-free-refactor.md`](psx-free-refactor.md)) and lets mods add new area triggers, NPC interactions, and boss phase triggers purely in data/Luau.
+**Remaining integration work:** Wire live BOF3 gameplay hooks and area/chapter triggers onto `HookRegistry` and `TriggerRegistry` during Stage 2 ownership transfers ([`full-transparent-port.md`](../plans/full-transparent-port.md)), and emit typed hook/trigger definitions into [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau) via `LuauHost::emit_dts()`. (`games/bof3/compat/` holds test-only parity oracles, not runtime triggers.)
 
 ## Source Assets → `openbof_cook` Runtime Packs
 
@@ -101,9 +100,9 @@ Registered in [`engine/core/include/engine/core/format_adapters.hpp`](../../engi
 | Data & i18n     | UTF-8 JSON, TOML, CSV                                                                                    | `toml++`, JSON/CSV adapters + TOML deep merge                                                                   |
 | Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.750` compiler/AST + sandboxed VM                                                                        |
 
-### Target Offline Cooker Pipeline (`openbof_cook`)
+### Offline Cooker Pipeline (`openbof_cook`)
 
-Planned under `sdk/cook/` (already whitelisted for optional `content/retail/` import in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake)):
+The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); an optional native C++ cooker under `sdk/cook/` is whitelisted for `content/retail/` import in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake) but not yet implemented:
 
 ```text
 Modder Loose Source Tree                     Optional Retail Disc (BOF3)

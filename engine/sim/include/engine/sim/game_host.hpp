@@ -155,7 +155,7 @@ private:
                                               const std::vector<SchemaBuffer>* buffers, const HandoverState* handover);
 
     std::vector<SchemaBuffer> quiesce_and_snapshot(bool is_reload, HandoverState* out_handover = nullptr);
-    bool restore_and_migrate(const std::vector<SchemaBuffer>& buffers);
+    void restore_and_migrate(const std::vector<SchemaBuffer>& buffers);
     void cleanup_shadow_file() noexcept;
 
     SimWorld& world_;
@@ -165,6 +165,7 @@ private:
 
     core::DynLib dynlib_;
     Str shadow_dir_;
+    u64 shadow_sequence_{};
     Str shadow_path_;
     Str source_path_;
     Str active_entry_symbol_;

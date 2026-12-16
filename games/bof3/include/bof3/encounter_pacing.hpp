@@ -11,6 +11,38 @@ namespace bof3 {
 // only lowers the outstanding threshold and consumes no random value.
 struct EncounterPacing {
     EncounterLayout layout{};
+
+    enum class Cadence : std::uint8_t { Free, Single, Double, Alternate };
+    struct Beat {
+        unsigned moves;
+        bool ready, start;
+    };
+    struct Progress {
+        unsigned steps{}, threshold{}, phase{};
+        bool released{};
+
+        void arm(unsigned value) noexcept {
+            threshold = value;
+            released = false;
+        }
+
+        // Combat temporarily owns the slot. Normal returns roll a new value,
+        // but a defeat can jump straight to Continue without that roll.
+        [[nodiscard]] unsigned release() noexcept {
+            const auto prior = threshold;
+            threshold = 0;
+            released = true;
+            return prior;
+        }
+
+        [[nodiscard]] Beat actor(Cadence cadence, bool sample, bool start, bool pending) const noexcept {
+            if (cadence == Cadence::Free) return {0, true, start};
+            const unsigned mask = cadence == Cadence::Alternate ? 2u : 1u;
+            if (sample && ((steps ^ phase) & mask)) return {cadence == Cadence::Double ? 2u : 1u, true, false};
+            return {0, false, start && pending};
+        }
+    };
+
     struct Zone {
         unsigned left, top, right, bottom;
     };

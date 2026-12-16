@@ -1,3 +1,4 @@
+#include "session_pace.h"
 #include "session_party_walk.h"
 
 static int field_action(unsigned request);
@@ -23,7 +24,7 @@ static void walk_world_marker(void) {
         Actor* actor = SELF(Actor);
         actor->vars[3] = (s32)((u32)actor->vars[3] - 1u);
         if (party_walk_clear_marker(actor->vars[3], walk_marker_cell)) {
-            g_EncounterSteps = 0;
+            session_steps_set(0);
             g_AreaWalkFlags &= ~marker;
             Area_EncounterRollThreshold(0U);
         }

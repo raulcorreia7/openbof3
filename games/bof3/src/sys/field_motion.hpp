@@ -24,25 +24,25 @@ struct FieldParty {
         using engine::core::StrId;
         SchemaDesc actor{};
         actor.fields = {
-            FieldDesc{"character", {}, offsetof(FieldActor, character), sizeof(std::uint32_t), FieldKind::U32},
-            FieldDesc{"mode", {}, offsetof(FieldActor, mode), sizeof(std::uint32_t), FieldKind::U32},
-            FieldDesc{"step", {}, offsetof(FieldActor, step), sizeof(std::uint32_t), FieldKind::U32},
-            FieldDesc{"follower", {}, offsetof(FieldActor, follower), sizeof(bool), FieldKind::Bool},
+            FieldDesc{"character", {}, offsetof(FieldActor, character), sizeof(FieldActor::character), FieldKind::U32},
+            FieldDesc{"mode", {}, offsetof(FieldActor, mode), sizeof(FieldActor::mode), FieldKind::U32},
+            FieldDesc{"step", {}, offsetof(FieldActor, step), sizeof(FieldActor::step), FieldKind::U32},
+            FieldDesc{"follower", {}, offsetof(FieldActor, follower), sizeof(FieldActor::follower), FieldKind::Bool},
+            FieldDesc{"x", {}, offsetof(FieldActor, x), sizeof(FieldActor::x), FieldKind::F64},
+            FieldDesc{"y", {}, offsetof(FieldActor, y), sizeof(FieldActor::y), FieldKind::F64},
+            FieldDesc{"height", {}, offsetof(FieldActor, height), sizeof(FieldActor::height), FieldKind::F64},
+            FieldDesc{"facing", {}, offsetof(FieldActor, facing), sizeof(FieldActor::facing), FieldKind::U32},
         };
         if (!register_game_component<FieldActor>(api, StrId{"bof3.field_actor"}, "FieldActor", std::move(actor)))
             return false;
         SchemaDesc schema{};
         schema.fields = {
-            FieldDesc{"x", {}, offsetof(FieldMotion, x), sizeof(double), FieldKind::F64},
-            FieldDesc{"y", {}, offsetof(FieldMotion, y), sizeof(double), FieldKind::F64},
-            FieldDesc{"height", {}, offsetof(FieldMotion, height), sizeof(double), FieldKind::F64},
-            FieldDesc{"dx", {}, offsetof(FieldMotion, dx), sizeof(double), FieldKind::F64},
-            FieldDesc{"dy", {}, offsetof(FieldMotion, dy), sizeof(double), FieldKind::F64},
-            FieldDesc{"rise", {}, offsetof(FieldMotion, rise), sizeof(double), FieldKind::F64},
-            FieldDesc{"character", {}, offsetof(FieldMotion, character), sizeof(std::uint32_t), FieldKind::U32},
-            FieldDesc{"facing", {}, offsetof(FieldMotion, facing), sizeof(std::uint32_t), FieldKind::U32},
-            FieldDesc{"remaining", {}, offsetof(FieldMotion, remaining), sizeof(std::uint32_t), FieldKind::U32},
-            FieldDesc{"active", {}, offsetof(FieldMotion, active), sizeof(bool), FieldKind::Bool},
+            FieldDesc{"dx", {}, offsetof(FieldMotion, dx), sizeof(FieldMotion::dx), FieldKind::F64},
+            FieldDesc{"dy", {}, offsetof(FieldMotion, dy), sizeof(FieldMotion::dy), FieldKind::F64},
+            FieldDesc{"rise", {}, offsetof(FieldMotion, rise), sizeof(FieldMotion::rise), FieldKind::F64},
+            FieldDesc{
+                "remaining", {}, offsetof(FieldMotion, remaining), sizeof(FieldMotion::remaining), FieldKind::U32},
+            FieldDesc{"active", {}, offsetof(FieldMotion, active), sizeof(FieldMotion::active), FieldKind::Bool},
         };
         return register_game_component<FieldMotion>(api, StrId{"bof3.field_motion"}, "FieldMotion", std::move(schema));
     }
@@ -59,18 +59,16 @@ struct FieldParty {
     }
 
     static WalkingParty bind(entt::registry& registry) noexcept {
-        return {&registry,
-                [](void* world, unsigned index) {
+        return {&registry, [](void* world, unsigned index, bool moving) {
                     auto& reg = *static_cast<entt::registry*>(world);
-                    ++reg.ctx().get<FieldParty>().dispatches;
+                    auto& party = reg.ctx().get<FieldParty>();
+                    if (moving)
+                        ++party.dispatches;
+                    else
+                        ++party.projections;
                     auto& slot = position(reg, index);
-                    return FieldWalker{reg.get_or_emplace<FieldMotion>(slot.entity), slot.published};
-                },
-                [](void* world, unsigned index) {
-                    auto& reg = *static_cast<entt::registry*>(world);
-                    ++reg.ctx().get<FieldParty>().projections;
-                    auto& slot = position(reg, index);
-                    return FieldTask{reg.get_or_emplace<FieldActor>(slot.entity), slot.last_task};
+                    return FieldWalker{reg.get_or_emplace<FieldActor>(slot.entity), slot.last_task,
+                                       reg.get_or_emplace<FieldMotion>(slot.entity), slot.published};
                 }};
     }
 
@@ -78,6 +76,7 @@ struct FieldParty {
         for (const auto& slot : slots) {
             if (registry.valid(slot.entity)) registry.destroy(slot.entity);
         }
+        slots.clear();
     }
 };
 

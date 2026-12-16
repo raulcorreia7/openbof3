@@ -17,26 +17,19 @@ DISC ?=
 BOF3_DISC ?=
 ARGS ?=
 
-# Explicit disc path/folder or URL only (no auto-detection or hardcoded defaults; preserves spaces).
-RESOLVED_DISC := $(shell \
-	raw="$(or $(DISC),$(BOF3_DISC))"; \
-	if [ -n "$$raw" ]; then \
-		if [[ "$$raw" == *://* ]]; then \
-			printf '%s\n' "$$raw"; \
-		else \
-			realpath -m -- "$$raw"; \
-		fi; \
-	fi)
+# Pass paths as data. Quotes, spaces and shell metacharacters must survive Make.
+export OPENBOF_DISC := $(or $(value DISC),$(value BOF3_DISC))
+DISC_PATH = "$$(python3 -B games/bof3/tools/disc_source.py "$$OPENBOF_DISC")"
 
 HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
-	$(if $(RESOLVED_DISC),,-u BOF3_DISC) \
+	$(if $(OPENBOF_DISC),,-u BOF3_DISC) \
 	SDL_AUDIO_DRIVER=dummy \
 	SDL_AUDIODRIVER=dummy \
 	SDL_VIDEODRIVER=dummy \
 	PULSE_SERVER=/dev/null \
 	PIPEWIRE_REMOTE=/dev/null \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
-	$(if $(RESOLVED_DISC),BOF3_DISC="$(RESOLVED_DISC)")
+	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
 .PHONY: help presets configure build release game headless legacy extract run run-legacy test asan tsan hygiene format lint check clean distclean
 
@@ -63,41 +56,41 @@ build/%/build.ninja: CMakePresets.json $(if $(strip $(CMAKE_ARGS)),FORCE)
 .PHONY: FORCE
 FORCE:
 
-configure: ## Configure the campaign, or a specific PRESET.
+configure: ## Configure the release clients, or a specific PRESET.
 	cmake --preset $(BUILD_PRESET) $(CMAKE_ARGS)
 
-build: build/$(BUILD_PRESET)/build.ninja ## Build the campaign, or a specific PRESET.
+build: build/$(BUILD_PRESET)/build.ninja ## Build both campaign and legacy, or a specific PRESET.
 	cmake --build --preset $(BUILD_PRESET) -j $(JOBS)
 
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
 
-game: $(GAME_BUILD_DIR)/build.ninja ## Build the campaign client in build/linux-game/bin/openbof.
-	cmake --build --preset $(GAME_PRESET) --target openbof3_client -j $(JOBS)
+game: $(GAME_BUILD_DIR)/build.ninja ## Build the campaign and host only.
+	cmake --build --preset $(GAME_PRESET) --target openbof3_campaign -j $(JOBS)
 
 headless: $(BUILD_DIR)/build.ninja ## Build the standalone simulation host.
 	cmake --build --preset $(PRESET) --target openbof3_headless -j $(JOBS)
 
-legacy: $(GAME_BUILD_DIR)/build.ninja ## Build the host and game_legacy module.
-	cmake --build --preset $(GAME_PRESET) --target openbof3_client bof3_legacy -j $(JOBS)
+legacy: $(GAME_BUILD_DIR)/build.ninja ## Build the comparison module and host only.
+	cmake --build --preset $(GAME_PRESET) --target openbof3_comparison -j $(JOBS)
 
 extract: $(GAME_BUILD_DIR)/build.ninja ## Extract the verified USA disc into build/disc/usa.
-	@test -n "$(RESOLVED_DISC)" || { echo 'Set DISC or BOF3_DISC to the USA CUE, folder or Track 1 BIN.' >&2; exit 1; }
+	@test -n "$$OPENBOF_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, folder or Track 1 BIN.' >&2; exit 1; }
 	cmake --build --preset $(GAME_PRESET) --target campaign_runtime-configure -j $(JOBS)
-	python3 -B games/bof3/tools/disc_source.py "$(GAME_BUILD_DIR)/campaign" "$(RESOLVED_DISC)" build/disc/usa
+	python3 -B games/bof3/tools/disc_source.py "$(GAME_BUILD_DIR)/campaign" $(DISC_PATH) build/disc/usa
 
 ##@ Run and test
 run: ## Launch the campaign with DISC="<USA disc or folder>" or BOF3_DISC.
-run-legacy: ## Launch the native comparison client with the retail importer.
+run-legacy: ## Launch the native comparison through the Dauna camera.
 run-legacy: MODULE_ARGS = --game "$(GAME_BUILD_DIR)/lib/game_legacy.so" --adapter "$(GAME_BUILD_DIR)/lib/game_legacy.so"
 run run-legacy:
-	@if [ -z "$(RESOLVED_DISC)" ]; then \
+	@if [ -z "$$OPENBOF_DISC" ]; then \
 		echo "Error: DISC (or BOF3_DISC) is required." >&2; \
 		echo "Usage: make $@ DISC=\"<USA disc or folder>\" [ARGS=\"...\"]" >&2; \
 		exit 1; \
 	fi
 	@$(MAKE) --no-print-directory $(if $(filter run-legacy,$@),legacy,game) GAME_PRESET="$(GAME_PRESET)" JOBS="$(JOBS)"
-	./$(GAME_BUILD_DIR)/bin/openbof --disc "$(RESOLVED_DISC)" $(MODULE_ARGS) $(ARGS)
+	./$(GAME_BUILD_DIR)/bin/openbof --disc $(DISC_PATH) $(MODULE_ARGS) $(ARGS)
 
 test: $(BUILD_DIR)/build.ninja ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
 	cmake --build --preset $(PRESET) -j $(JOBS)

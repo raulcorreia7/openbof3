@@ -28,7 +28,7 @@ def chapter(out: Projection) -> None:
     )
     entry = text.index("MATCH void Game_EnterArea(")
     out.files[path] = text[:entry] + bridge("chapter.inc") + "\n" + text[entry:]
-    out.headers(MODE, "session_chapter.h")
+    out.headers(MODE, "session_chapter.h", "session_whelp.h")
 
 
 def cedar(out: Projection) -> None:
@@ -137,11 +137,17 @@ def opening(out: Projection) -> None:
     entry_header = bridge("session_entry.h")
     out.files[f"{MENU}/session_entry.h"] = entry_header
     out.files[f"{scenario}/session_entry.h"] = entry_header
+    # A new room can start at exactly the same cursor as the last active room.
+    text = out.source(frame)
+    entered = "    g_ScenarioMode = 2;"
+    if text.count(entered) != 1:
+        raise ValueError("unexpected SCENA00 area entry")
+    text = text.replace(entered, "    session_whelp_reset();\n" + entered)
     # Keep the trigger beside the dispatch table to validate the requested scene.
     out.files[frame] = "\n".join(
         (
             replace_handler(
-                out.source(frame),
+                text,
                 "static void Scene_ModeStart",
                 bridge("first_area.inc"),
             ),

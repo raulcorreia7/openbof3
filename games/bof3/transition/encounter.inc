@@ -1,3 +1,4 @@
+#include "session_pace.h"
 #include "session_encounter.h"
 
 // All area lists share one array. A gap in one area can reach a later
@@ -45,16 +46,16 @@ int encounter_equipped(unsigned slot, int mantle) {
 
 MATCH void Area_EncounterRollThreshold(u32 keep_armed) {
     if (g_Game.flags & ENCOUNTER_DISABLED) {
-        D_80145FB8 = 0;
+        session_threshold_set(0);
         return;
     }
     const unsigned index = 2 * encounter_rate();
     if (index + 1 >= ENCOUNTER_STEP_THRESHOLD_COUNT) {
-        D_80145FB8 = 0;
+        session_threshold_set(0);
         return;
     }
-    D_80145FB8 = session_encounter_arm(s_EncounterStepThresholds[index], s_EncounterStepThresholds[index + 1],
-                                       D_80145FB8, keep_armed & BYTE_MASK);
+    session_threshold_set(session_encounter_arm(s_EncounterStepThresholds[index], s_EncounterStepThresholds[index + 1],
+                                                session_threshold(), keep_armed & BYTE_MASK));
 }
 
 static s32 encounter_clearance(void) {
@@ -74,12 +75,13 @@ static s32 encounter_clearance(void) {
 
 MATCH s32 Area_EncounterCanStart(void) {
     HOOK_FUNC(HOOK_FUNC_AREA_ENCOUNTER_CAN_RUN, s32);
-    if (g_Game.flags & ENCOUNTER_DISABLED) D_80145FB8 = 0;
-    if (!encounter_rate()) D_80145FB8 = 0;
-    if (!D_80145FB8) return 0;
+    if (g_Game.flags & ENCOUNTER_DISABLED) session_threshold_set(0);
+    if (!encounter_rate()) session_threshold_set(0);
+    const unsigned armed = session_threshold();
+    if (!armed) return 0;
     const unsigned distance = session_encounter_distance(
-        (u16)g_EncounterSteps, g_Game.members[0].u.field.counter.unsigned_value >= ENCOUNTER_RUN_RATE);
-    const unsigned threshold = HOOK_VALUE(HOOK_ENCOUNTER, D_80145FB8, distance);
+        session_steps(), g_Game.members[0].u.field.counter.unsigned_value >= ENCOUNTER_RUN_RATE);
+    const unsigned threshold = HOOK_VALUE(HOOK_ENCOUNTER, armed, distance);
     unsigned i;
     if (g_Game.party_size > PARTY_SLOT_COUNT) return 0;
     for (i = 0; i < g_Game.party_size; ++i) {

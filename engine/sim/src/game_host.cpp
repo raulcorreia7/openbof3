@@ -1,7 +1,6 @@
 #include <engine/sim/game_host.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -10,16 +9,14 @@ namespace engine::sim {
 
 namespace {
 
-std::atomic<u64> g_shadow_counter{0};
-
-[[nodiscard]] Str make_shadow_copy_in_dir(StrView original_so_path, StrView private_dir, u64 generation) {
+[[nodiscard]] Str make_shadow_copy_in_dir(StrView original_so_path, StrView private_dir, u64 generation,
+                                          u64 unique_seq) {
     std::error_code ec;
     const std::filesystem::path src{Str(original_so_path)};
     if (!std::filesystem::exists(src, ec) || private_dir.empty()) {
         return {};
     }
 
-    const u64 unique_seq = g_shadow_counter.fetch_add(1, std::memory_order_relaxed) + 1u;
     const Str stem = src.stem().string();
     const Str ext = src.extension().string();
     const Str filename = stem + "_shadow_g" + std::to_string(generation) + "_" + std::to_string(unique_seq) + ext;
@@ -32,6 +29,25 @@ std::atomic<u64> g_shadow_counter{0};
 
 [[nodiscard]] bool is_module_symbol(StrView sym) noexcept {
     return sym == ENGINE_GAME_MODULE_SYMBOL;
+}
+
+[[nodiscard]] core::LogChannel clamp_log_channel(u8 channel) noexcept {
+    return channel < static_cast<u8>(core::LogChannel::Count) ? static_cast<core::LogChannel>(channel)
+                                                              : core::LogChannel::Game;
+}
+
+[[nodiscard]] core::LogLevel clamp_log_level(u8 level) noexcept {
+    return level <= static_cast<u8>(core::LogLevel::Off) ? static_cast<core::LogLevel>(level) : core::LogLevel::Info;
+}
+
+[[nodiscard]] PodBoundaryEvent make_pod_boundary_event(u64 event_type_id, const void* payload, usize payload_size) {
+    PodBoundaryEvent ev{};
+    ev.type_id = event_type_id;
+    if (payload_size > 0) {
+        ev.payload.resize(payload_size);
+        std::memcpy(ev.payload.data(), payload, payload_size);
+    }
+    return ev;
 }
 
 } // namespace
@@ -210,43 +226,24 @@ bool GameHost::cb_memory_telemetry(void* host_ptr, EngineMemoryTelemetry* out_te
 
 void GameHost::cb_log_write(u8 channel, u8 level, cstr file, u32 line, cstr message) {
     if (message == nullptr) return;
-    const auto ch = channel < static_cast<u8>(core::LogChannel::Count) ? static_cast<core::LogChannel>(channel)
-                                                                       : core::LogChannel::Game;
-    const auto lvl =
-        level <= static_cast<u8>(core::LogLevel::Off) ? static_cast<core::LogLevel>(level) : core::LogLevel::Info;
-    core::log_emit(ch, lvl, StrView{message}, file, line);
+    core::log_emit(clamp_log_channel(channel), clamp_log_level(level), StrView{message}, file, line);
 }
 
 bool GameHost::cb_log_should_emit(u8 channel, u8 level) {
-    const auto ch = channel < static_cast<u8>(core::LogChannel::Count) ? static_cast<core::LogChannel>(channel)
-                                                                       : core::LogChannel::Game;
-    const auto lvl =
-        level <= static_cast<u8>(core::LogLevel::Off) ? static_cast<core::LogLevel>(level) : core::LogLevel::Info;
-    return core::should_log(ch, lvl);
+    return core::should_log(clamp_log_channel(channel), clamp_log_level(level));
 }
 
 bool GameHost::cb_emit_event(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size) {
     if (host_ptr == nullptr || (payload_size > 0 && payload == nullptr)) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    PodBoundaryEvent ev{};
-    ev.type_id = event_type_id;
-    if (payload_size > 0) {
-        ev.payload.resize(payload_size);
-        std::memcpy(ev.payload.data(), payload, payload_size);
-    }
-    self.world_.event_bus().emit<PodBoundaryEvent>(std::move(ev));
+    self.world_.event_bus().emit<PodBoundaryEvent>(make_pod_boundary_event(event_type_id, payload, payload_size));
     return true;
 }
 
 bool GameHost::cb_trigger_event(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size) {
     if (host_ptr == nullptr || (payload_size > 0 && payload == nullptr)) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    PodBoundaryEvent ev{};
-    ev.type_id = event_type_id;
-    if (payload_size > 0) {
-        ev.payload.resize(payload_size);
-        std::memcpy(ev.payload.data(), payload, payload_size);
-    }
+    const PodBoundaryEvent ev = make_pod_boundary_event(event_type_id, payload, payload_size);
     self.world_.event_bus().trigger<PodBoundaryEvent>(ev);
     return true;
 }
@@ -392,7 +389,7 @@ std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reloa
     return buffers;
 }
 
-bool GameHost::restore_and_migrate(const std::vector<SchemaBuffer>& buffers) {
+void GameHost::restore_and_migrate(const std::vector<SchemaBuffer>& buffers) {
     for (const SchemaBuffer& sb : buffers) {
         const RegisteredComponent* target = nullptr;
         for (const RegisteredComponent& comp : registered_components_) {
@@ -446,7 +443,6 @@ bool GameHost::restore_and_migrate(const std::vector<SchemaBuffer>& buffers) {
             }
         }
     }
-    return true;
 }
 
 bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u64 generation, ResolvedModule& out) {
@@ -459,18 +455,24 @@ bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u6
         shadow_dir_ = std::move(*dir);
     }
 
-    const Str shadow = make_shadow_copy_in_dir(resolved_source, shadow_dir_, generation);
+    // Each host has a private directory. A failed reload can retry the same generation.
+    const Str shadow = make_shadow_copy_in_dir(resolved_source, shadow_dir_, generation, ++shadow_sequence_);
     if (shadow.empty()) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to create shadow copy for game module");
         return false;
     }
 
     core::DynLib lib;
-    if (!lib.open(shadow)) {
+    auto fail = [&](StrView message) {
+        lib.close();
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
-        ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to open shadow game module library");
+        ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
         return false;
+    };
+
+    if (!lib.open(shadow)) {
+        return fail("failed to open shadow game module library");
     }
 
     const GameModuleApi* mod_api = nullptr;
@@ -480,32 +482,20 @@ bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u6
     if (entry_symbol != nullptr && entry_symbol[0] != '\0') {
         void* sym = lib.symbol(entry_symbol);
         if (sym == nullptr) {
-            lib.close();
-            std::error_code ec;
-            std::filesystem::remove(shadow, ec);
-            ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "requested game module entry symbol not found");
-            return false;
+            return fail("requested game module entry symbol not found");
         }
         used_symbol = entry_symbol;
         if (is_module_symbol(entry_symbol)) {
             auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
             mod_api = fn();
             if (!engine_validate_game_module_abi(mod_api)) {
-                lib.close();
-                std::error_code ec;
-                std::filesystem::remove(shadow, ec);
-                ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "GameModuleApi ABI validation failed");
-                return false;
+                return fail("GameModuleApi ABI validation failed");
             }
         } else {
             auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
             leg_api = fn();
             if (!engine_validate_legacy_game_abi(leg_api)) {
-                lib.close();
-                std::error_code ec;
-                std::filesystem::remove(shadow, ec);
-                ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "GameApi ABI validation failed");
-                return false;
+                return fail("GameApi ABI validation failed");
             }
         }
     } else {
@@ -514,11 +504,7 @@ bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u6
             auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
             mod_api = fn();
             if (!engine_validate_game_module_abi(mod_api)) {
-                lib.close();
-                std::error_code ec;
-                std::filesystem::remove(shadow, ec);
-                ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "GameModuleApi ABI validation failed");
-                return false;
+                return fail("GameModuleApi ABI validation failed");
             }
             used_symbol = ENGINE_GAME_MODULE_SYMBOL;
         }
@@ -528,22 +514,14 @@ bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u6
                 auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
                 leg_api = fn();
                 if (!engine_validate_legacy_game_abi(leg_api)) {
-                    lib.close();
-                    std::error_code ec;
-                    std::filesystem::remove(shadow, ec);
-                    ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "GameApi ABI validation failed");
-                    return false;
+                    return fail("GameApi ABI validation failed");
                 }
                 used_symbol = "engine_game_get_api";
             }
         }
 
         if (mod_api == nullptr && leg_api == nullptr) {
-            lib.close();
-            std::error_code ec;
-            std::filesystem::remove(shadow, ec);
-            ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "no valid game module entry point exported");
-            return false;
+            return fail("no valid game module entry point exported");
         }
     }
 
@@ -574,6 +552,14 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, cons
         bind_meta_ctx_locator(&world_.meta_ctx());
     }
 
+    auto abort_activation = [&](StrView message) {
+        ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
+        (void)quiesce_and_snapshot(false);
+        dynlib_.close();
+        cleanup_shadow_file();
+        return false;
+    };
+
     bool load_ok = true;
     if (game_module_api_ != nullptr) {
         if (game_module_api_->on_load != nullptr) {
@@ -584,21 +570,11 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, cons
     }
 
     if (!load_ok) {
-        ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "game module on_load returned false");
-        (void)quiesce_and_snapshot(false);
-        dynlib_.close();
-        cleanup_shadow_file();
-        return false;
+        return abort_activation("game module on_load returned false");
     }
 
     if (buffers != nullptr && !buffers->empty()) {
-        if (!restore_and_migrate(*buffers)) {
-            ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "component schema migration failed");
-            (void)quiesce_and_snapshot(false);
-            dynlib_.close();
-            cleanup_shadow_file();
-            return false;
-        }
+        restore_and_migrate(*buffers);
     }
 
     if (is_reload && handover != nullptr && handover->present && game_module_api_ != nullptr &&
@@ -606,11 +582,7 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, cons
         const EngineStateView view{handover->schema_version, 0u,
                                    handover->bytes.empty() ? nullptr : handover->bytes.data(), handover->bytes.size()};
         if (!game_module_api_->deserialize_state(&services_, &view)) {
-            ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "game module deserialize_state returned false");
-            (void)quiesce_and_snapshot(false);
-            dynlib_.close();
-            cleanup_shadow_file();
-            return false;
+            return abort_activation("game module deserialize_state returned false");
         }
     }
 

@@ -159,7 +159,7 @@ def events(out: Projection) -> None:
         out.files[path] = replace_handler(
             text, ending, f"MATCH {ending}(void) {{ session_whelp_finish({pair}); }}"
         )
-        out.headers(Path(path).parent.as_posix(), "session_battle.h")
+        out.headers(Path(path).parent.as_posix(), "session_battle.h", "session_whelp.h")
     # Worker and Operator interrupt Breath with a message and a timed field return.
     train = "src/overlays/boss/boss007/16"
     script = f"{train}/boss007_16.c"
@@ -169,7 +169,7 @@ def events(out: Projection) -> None:
         "static u8 Boss_RunBattleEvent",
         hooks + "\n" + bridge("capture.inc"),
     )
-    out.headers(train, "session_battle.h")
+    out.headers(train, "session_battle.h", "session_whelp.h")
 
 
 def entry(out: Projection) -> None:

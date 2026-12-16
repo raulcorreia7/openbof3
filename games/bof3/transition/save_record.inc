@@ -1,3 +1,4 @@
+#include "session_pace.h"
 #include "session_menu.h"
 
 #include <string.h>
@@ -81,6 +82,8 @@ MATCH void SAVE_RunLoadRestore(void) {
             return;
         }
         g_ScenarioState = g_SaveData.scene_state;
+        session_phase_set(g_ScenarioState.last_encounter_steps);
+        g_ScenarioState.last_encounter_steps = 0;
         g_SceneFlags = (u32*)g_SaveData.scene_flag_rows[chapter];
         memcpy(g_ScriptVars, g_SaveData.script_vars, sizeof(g_SaveData.script_vars));
         Scene_LoadOverlay();

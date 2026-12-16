@@ -20,7 +20,7 @@ std::uint32_t InputRepeat::step(std::uint32_t held, std::uint32_t pressed_masked
     return 0u;
 }
 
-SessionControls InputRepeat::controls() noexcept {
+RepeatBinding InputRepeat::controls() noexcept {
     return {
         this,
         [](void* owner, std::uint32_t held, std::uint32_t pressed) noexcept {

@@ -84,6 +84,15 @@ struct WhelpScene {
     // This is the script's shared byte, which can also be changed by area programs.
     std::uint8_t strength{};
 
+    // A native script may change only one field between ticks. Compare its
+    // input with the last exported values, independently of live world edits.
+    struct Published {
+        unsigned phase{}, remaining{}, strength{};
+        bool active{};
+    } published{};
+
+    void invalidate() noexcept { published.active = false; }
+
     [[nodiscard]] bool needs_roll(unsigned frame) const noexcept {
         return sequence == Sequence::Awakening && phase >= Tremor && phase <= Burst && frame % 16 == 0;
     }

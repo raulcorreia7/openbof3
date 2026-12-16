@@ -33,21 +33,12 @@ static void train_hoist(void) {
 }
 
 static void train_dispatch(enum WhelpSequence sequence) {
-    WhelpDispatch frame = {0};
+    WhelpDispatch frame = whelp_prepare(sequence);
     WhelpUpdate update;
-    frame.sequence = sequence;
-    frame.phase = g_ScenarioState.sub_step;
-    frame.timer = g_ScenarioState.timer;
-    frame.request = g_ScriptVarsReq.byte;
-    frame.strength = g_ScriptVars[2];
     frame.blocked = g_GameRequest == GAME_REQUEST_MESSAGE;
     if (sequence == WHELP_RAILCAR && (frame.phase == 0 || frame.phase == 2))
         frame.idle = !Camera_StepAngle(frame.phase == 0 ? 45 : 15, 10);
-    if (sequence == WHELP_CAPTURE && frame.phase == 5) {
-        frame.idle = WINDOW_EFFECT_IDLE();
-        // Preserve the saved 16-bit pre-decrement at zero.
-        if (frame.idle && !frame.timer) frame.timer = 1u << 16;
-    }
+    if (sequence == WHELP_CAPTURE && frame.phase == 5) frame.idle = WINDOW_EFFECT_IDLE();
     update = session_whelp(frame);
     if (update.rattle) {
         g_PartyActors[3].pos.x.fixed = TO_COORD(26) + COORD_HALF + (RANDOM_MASK(7) - 3) * 1024;
@@ -106,10 +97,11 @@ static void train_dispatch(enum WhelpSequence sequence) {
         g_ScenarioState.step = 11;
         break;
     }
+    if (!session_whelp_commit(sequence, &update)) return;
     if (update.request_delta) g_ScriptVarsReq.byte += update.request_delta;
     if (frame.strength != update.strength) g_ScriptVars[2] = update.strength;
     if (frame.timer != update.timer) g_ScenarioState.timer = update.timer;
-    g_ScenarioState.sub_step = update.phase;
+    g_ScenarioState.sub_step = (u8)update.phase;
 }
 
 MATCH void Scene_RunWhelpCapture(void) {

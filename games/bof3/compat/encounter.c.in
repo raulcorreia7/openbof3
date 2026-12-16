@@ -1,5 +1,6 @@
 // The two original zone scans stop at the first matching rectangle. The last
 // supplied rectangle covers all byte coordinates, including gaps in earlier lists.
+#include "session_pace.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -100,13 +101,21 @@ static int compare(unsigned previous, int keep) {
     for (unsigned i = 0; i < 2; ++i) {
         events.count = 0;
         active = &g_Game.members[0];
-        D_80145FB8 = (u16)previous;
+        if (!i) D_80145FB8 = (u16)previous;
+        else {
+            session_threshold_set(previous);
+            session_steps_set((u16)g_EncounterSteps);
+            session_phase_set(0xABCD);
+            D_80145FB8 = (u16)~previous;
+        }
         if (keep < 0) result[i] = i ? Area_EncounterCanStart() : original_encounter_start();
         else {
             (i ? Area_EncounterRollThreshold : original_roll)((u32)keep);
             result[i] = 0;
         }
-        threshold[i] = D_80145FB8;
+        threshold[i] = i ? (int)session_threshold() : D_80145FB8;
+        if (i && (D_80145FB8 != (u16)~previous || session_steps() != (u16)g_EncounterSteps ||
+                  session_phase() != 0xABCD)) return 0;
         if (active != &g_Game.members[0]) return 0;
         if (!i) {
             count = events.count;
@@ -136,14 +145,14 @@ int compat_check_encounters(void) {
         g_AreaEncounterPlacement.party[i].x.fixed = (int)i * 37;
         g_AreaEncounterPlacement.party[i].y.fixed = -(int)i * 13;
     }
-    const unsigned limits[] = {0, 1, 23, 120, 256};
+    const unsigned limits[] = {0, 1, 23, 120, 256, 65535};
     for (unsigned rate = 0; rate < ENCOUNTER_STEP_THRESHOLD_COUNT / 2; ++rate) {
         zone->rate = (u8)rate;
         for (unsigned party = 0; party <= PARTY_SLOT_COUNT; ++party) {
             g_Game.party_size = (u8)party;
             for (mantle = 0; mantle < 8; ++mantle) for (collar = 0; collar < 8; ++collar)
                 for (random_word = 32; random_word < 64; ++random_word) {
-                    const unsigned previous = limits[random_word % 5];
+                    const unsigned previous = limits[random_word % (sizeof(limits) / sizeof(*limits))];
                     if (!compare(previous, 256) || !compare(previous, 1)) return 0;
                     cases += 2;
                 }
@@ -169,8 +178,8 @@ int compat_check_encounters(void) {
         for (behavior = 0; behavior < 32; ++behavior)
             for (unsigned i = 0; i < sizeof(steps)/sizeof(*steps); ++i) {
                 g_EncounterSteps = (s16)steps[i];
-                if (!compare(100, -1)) return 0;
-                ++cases;
+                if (!compare(100, -1) || !compare(0, -1) || !compare(65535, -1)) return 0;
+                cases += 3;
             }
     }
     *zone = saved;

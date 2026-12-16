@@ -1,3 +1,4 @@
+#include "session_pace.h"
 #include "session_arrival.h"
 
 enum { ARRIVAL_EDGE_EXIT = 2, ARRIVAL_FORCED_WALK = 0x20, ARRIVAL_MAP_SCRIPT = 0x2000 };
@@ -63,8 +64,8 @@ static int arrival_inside(void) {
 static int arrival_forced(void) { return g_AreaWalkFlags & ARRIVAL_FORCED_WALK; }
 
 static void arrival_complete(u8 pace) {
-    g_EncounterSteps = (s16)((u16)g_EncounterSteps + session_arrival_distance(SELF(Actor)->direction));
-    (void)HOOK_EVENT(HOOK_FIELD_STEP, g_EncounterSteps);
+    session_steps_set(session_steps() + session_arrival_distance(SELF(Actor)->direction));
+    (void)HOOK_EVENT(HOOK_FIELD_STEP, (s16)session_steps());
     Actor_ClearVelocity();
     g_AreaCameraSpeed = 0;
     g_AreaCameraHeightDelta = 0;

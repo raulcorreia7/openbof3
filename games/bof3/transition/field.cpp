@@ -10,6 +10,7 @@
 #include "session_forage.h"
 #include "session_jump.h"
 #include "session_ladder.h"
+#include "session_party_modes.h"
 #include "session_party_walk.h"
 #include "session_script_walk.h"
 #include "session_world.h"
@@ -61,29 +62,36 @@ int project_coordinate(double value, int fallback) {
     return static_cast<int>(wrapped * scale);
 }
 
-bof3::FieldMotion observe_motion(const FieldMotionFrame& frame, unsigned character) {
-    return {frame.x / scale,  frame.y / scale,
-            frame.z / scale,  frame.dx / scale,
-            frame.dy / scale, static_cast<double>(frame.dz),
-            character,        frame.facing,
-            frame.remaining,  true};
+bof3::FieldMotion observe_motion(const FieldMotionFrame& frame) {
+    return {frame.dx / scale, frame.dy / scale, static_cast<double>(frame.dz), frame.remaining, true};
+}
+
+bof3::FieldActor observe_actor(const FieldPhase& phase, unsigned character, bool follower) {
+    return {character,       phase.mode,      phase.step,      follower,
+            phase.x / scale, phase.y / scale, phase.z / scale, phase.facing};
 }
 } // namespace
 
 FieldStride session_field_motion(unsigned slot, unsigned character, int first, int running, FieldMotionFrame* frame) {
-    auto [member, published] = session_walkers()(slot);
-    const auto incoming = observe_motion(*frame, character);
-    // Retain the component across ticks. An external teleport, party change or
-    // script taking over the route invalidates the last exported step.
-    if (first || !member.active || published != incoming) member = incoming;
-    const auto step = member.advance(session_field_controls(), first != 0, running != 0);
-    frame->x = project_coordinate(member.x, frame->x);
-    frame->y = project_coordinate(member.y, frame->y);
-    frame->z = project_coordinate(member.height, frame->z);
+    const auto walker = session_walkers().motion(slot);
+    auto& actor = walker.current;
+    auto& route = walker.route;
+    const auto& last = walker.published;
+    // A movement callback observes the pose but does not publish task transitions.
+    const FieldPhase phase{last.mode, last.step, frame->facing, frame->x, frame->y, frame->z};
+    (void)walker.resume(observe_actor(phase, character, last.follower));
+    const auto incoming = observe_motion(*frame);
+    if (first || !route.active || walker.last_route != incoming) route = incoming;
+    const auto step = route.advance(actor, session_field_controls(), first != 0, running != 0);
+    frame->x = project_coordinate(actor.x, frame->x);
+    frame->y = project_coordinate(actor.y, frame->y);
+    frame->z = project_coordinate(actor.height, frame->z);
     constexpr unsigned max_byte = std::numeric_limits<std::uint8_t>::max();
     frame->remaining = std::min(step.remaining, max_byte);
-    if (member.facing <= max_byte) frame->facing = member.facing;
-    published = observe_motion(*frame, character);
+    if (actor.facing <= max_byte) frame->facing = actor.facing;
+    walker.published =
+        observe_actor({phase.mode, phase.step, frame->facing, frame->x, frame->y, frame->z}, character, last.follower);
+    walker.last_route = observe_motion(*frame);
     return {frame->remaining, step.end, step.animate};
 }
 
@@ -224,17 +232,25 @@ int session_arrival_rest(int moving, int walking) {
 }
 
 FieldPhase session_field_resume(unsigned slot, unsigned character, int follower, FieldPhase phase) {
-    const auto party = session_walkers();
-    const auto task = party.task(party.world, slot);
-    const bof3::FieldActor incoming{character, phase.mode, phase.step, follower != 0};
+    const auto task = session_walkers().task(slot);
+    const auto incoming = observe_actor(phase, character, follower != 0);
     const auto state = task.resume(incoming);
-    // Values wider than either imported selector cannot address an original handler.
+    // Values wider than an imported selector or non-finite pose coordinates
+    // cannot project cleanly back into the legacy actor record.
     constexpr auto limit = std::numeric_limits<std::uint8_t>::max();
-    if (state.mode > limit || state.step > limit) {
+    if (state.mode > limit || state.step > limit || state.facing > limit || !std::isfinite(state.x) ||
+        !std::isfinite(state.y) || !std::isfinite(state.height)) {
         task.current = task.published = incoming;
         return phase;
     }
-    return {state.mode, state.step};
+    const FieldPhase projected{state.mode,
+                               state.step,
+                               state.facing,
+                               project_coordinate(state.x, phase.x),
+                               project_coordinate(state.y, phase.y),
+                               project_coordinate(state.height, phase.z)};
+    task.published = observe_actor(projected, character, follower != 0);
+    return projected;
 }
 
 int session_field_begin(int script, int pending, int leaving, FieldRequests actions) {
@@ -473,4 +489,126 @@ void session_forage_probe(int x, int y, unsigned multiplier, ForageSpawn spawn) 
         return party_forage_cell(static_cast<short>(static_cast<int>(column)),
                                  static_cast<short>(static_cast<int>(row)), multiplier, spawn) != 0;
     });
+}
+
+void session_party_frame(void) {
+    using Modes = bof3::PartyModes;
+    static constexpr Modes::FrameEffects effects{
+        party_frame_gather, party_frame_size,     [](unsigned slot) { return party_frame_locked(slot) != 0; },
+        party_frame_leader, party_frame_follower,
+    };
+    const auto frame = session_field_controls().party_modes.frame;
+    frame(effects);
+}
+
+void session_leader_switch(unsigned step) {
+    using Modes = bof3::PartyModes;
+    if (step > static_cast<unsigned>(Modes::SwitchStep::End)) return;
+    const auto modes = session_field_controls().party_modes;
+    const Modes::SwitchEffects effects{
+        switch_party_size,
+        switch_leader_facing,
+        [] { return switch_leader_x() / scale; },
+        [] { return switch_leader_y() / scale; },
+        switch_leader_height,
+        [] { return switch_leader_on_map() != 0; },
+        switch_saved_flags,
+        switch_select_member,
+        [](bool reset_state) { switch_select_leader(reset_state ? 1 : 0); },
+        switch_member_mode,
+        switch_member_width,
+        switch_member_facing,
+        switch_member_tint,
+        [](double x, double y) { return switch_read_height(project_coordinate(x, 0), project_coordinate(y, 0)); },
+        [](double x, double y, unsigned width, int height) {
+            return switch_probe_spot(project_coordinate(x, 0), project_coordinate(y, 0), width, height) != 0;
+        },
+        [](double x, double y) { switch_stage_xy(project_coordinate(x, 0), project_coordinate(y, 0)); },
+        switch_stage_height,
+        [] { return switch_staged_x() / scale; },
+        [] { return switch_staged_y() / scale; },
+        switch_save_and_clear_timer,
+        switch_restore_timer,
+        switch_mark_switching,
+        switch_advance_step,
+        switch_set_step,
+        switch_spin_leader,
+        switch_leader_timer,
+        switch_set_member_tint,
+        switch_finish_member,
+        switch_swap_members,
+        switch_load_member,
+        switch_set_follower_facing,
+        [](unsigned slot, double x, double y) {
+            switch_set_member_xy(slot, project_coordinate(x, 0), project_coordinate(y, 0));
+        },
+        switch_set_member_height,
+        switch_select_script,
+        [] {
+            const auto cam = switch_camera();
+            return Modes::Camera{cam.x / scale, cam.y / scale, cam.height};
+        },
+        [](unsigned speed, double target_x, double target_y, int rise, unsigned steps) {
+            // Retail stores the scroll divisor in a single unsigned byte and the rise in s16.
+            const auto& policy = session_field_controls().party_modes;
+            const int delta = policy.camera_height_delta(static_cast<std::int16_t>(rise), steps & 0xffu);
+            switch_apply_camera(speed, project_coordinate(target_x, 0), project_coordinate(target_y, 0), delta);
+        },
+        switch_set_leader_timer,
+        [] { return switch_camera_moving() != 0; },
+        switch_finish,
+    };
+    modes.leader_switch(modes, static_cast<Modes::SwitchStep>(step), effects);
+}
+
+void session_menu_run(unsigned step) {
+    using Modes = bof3::PartyModes;
+    static constexpr Modes::MenuEffects effects{
+        menu_request,
+        [] { return menu_open() != 0; },
+        menu_close,
+    };
+    const auto menu = session_field_controls().party_modes.menu_run;
+    menu(step, effects);
+}
+
+void session_battle_gather(unsigned step) {
+    using Modes = bof3::PartyModes;
+    static constexpr Modes::BattleGatherEffects effects{
+        [] { return battle_gather_is_random() != 0; },
+        battle_gather_roll_preemptive,
+        [](bool waiting) { return battle_gather_party_size(waiting ? 1 : 0); },
+        battle_gather_prepare_follower,
+        battle_gather_clear_indicator,
+        battle_gather_set_wait_step,
+        [] { return battle_gather_indicator_pending() != 0; },
+        [] { return battle_gather_indicator_done() != 0; },
+        [](unsigned slot) { return battle_gather_follower_ready(slot) != 0; },
+        battle_gather_start_battle,
+    };
+    const auto gather = session_field_controls().party_modes.battle_gather;
+    gather(step, effects);
+}
+
+void session_personal_action(const PersonalContext* context) {
+    using Modes = bof3::PartyModes;
+    if (!context) return;
+    const auto modes = session_field_controls().party_modes;
+    const Modes::PersonalState state{
+        context->follower != 0,    context->cancel_input != 0, context->leader_busy != 0, context->request_active != 0,
+        context->walk_locked != 0, context->x / scale,         context->y / scale,        context->target_x / scale,
+        context->target_y / scale, context->target_wide != 0,
+    };
+    const Modes::PersonalEffects effects{
+        personal_clear_mode,
+        personal_run_handler,
+        [] { return personal_mode_cleared() != 0; },
+        context->follower ? static_cast<void (*)()>([] { personal_finish(1); })
+                          : static_cast<void (*)()>([] { personal_finish(0); }),
+    };
+    modes.personal_action(modes, state, effects);
+}
+
+int session_follower_resume(int active) {
+    return session_field_controls().party_modes.follower_resume(active != 0) ? 1 : 0;
 }

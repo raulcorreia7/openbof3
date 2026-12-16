@@ -212,11 +212,8 @@ LuauHost::Impl::~Impl() {
     }
     // saves.set writes through to the world. Teardown must not overwrite a restored snapshot.
     for (auto& [mod_id, rt] : mods) {
-        release_mod_hooks(mod_id, rt);
-        if (rt.env_ref != LUA_NOREF && L != nullptr) {
-            lua_unref(L, rt.env_ref);
-            rt.env_ref = LUA_NOREF;
-        }
+        detach_mod_hooks(mod_id, rt);
+        unref_mod_runtime(rt);
     }
     event_handlers.clear();
     mods.clear();
@@ -297,22 +294,6 @@ void LuauHost::Impl::unref_mod_runtime(ModRuntime& rt) const {
     rt.registered_systems.clear();
     rt.registered_rules.clear();
     rt.registered_events.clear();
-    rt.options.clear();
-    rt.option_callbacks.clear();
-}
-
-void LuauHost::Impl::release_mod_hooks(StrView mod_id, ModRuntime& rt) {
-    detach_mod_hooks(mod_id, rt);
-    rt.registered_systems.clear();
-    rt.registered_rules.clear();
-    rt.registered_events.clear();
-
-    for (const int ref : rt.lua_fn_refs) {
-        if (ref != LUA_NOREF && L != nullptr) {
-            lua_unref(L, ref);
-        }
-    }
-    rt.lua_fn_refs.clear();
     rt.options.clear();
     rt.option_callbacks.clear();
 }

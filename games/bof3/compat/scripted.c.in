@@ -1,6 +1,7 @@
 // GAME/00, BOSS001/13, BOSS004/13 and BOSS007/16 @revision@. Compare writes and callback ordering.
 #include "session_battle.h"
 
+#include "whelp_oracle.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -216,8 +217,10 @@ static int compare_pair(unsigned pair, u8 (*event)(u32), void (*ending)(void)) {
             memcpy(&migrated, &reference, sizeof(reference));
             ending();
             test = &migrated;
+            const unsigned resets = compat_whelp_resets();
             if (pair == WHELP_WORKER_OPERATOR) Boss_ChooseBattleEnding();
             else session_whelp_finish(pair);
+            if (compat_whelp_resets() != resets + 1) return 0;
             if (memcmp(&reference, &migrated, sizeof(reference))) return 0;
         }
     }

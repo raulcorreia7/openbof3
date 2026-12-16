@@ -1,3 +1,4 @@
+#include "session_pace.h"
 #include "session_menu.h"
 
 #include <string.h>
@@ -16,6 +17,7 @@ MATCH void SAVE_BuildSlotImage(void) {
 
     SaveData* data = &g_SaveData;
     data->scene_state = g_ScenarioState;
+    data->scene_state.last_encounter_steps = (u16)session_phase();
     data->checksum = 0;
     memcpy(data->script_vars, g_ScriptVars, sizeof(data->script_vars));
     data->entry_x = (u32)g_Game.members[0].pos.x.fixed;
