@@ -28,6 +28,12 @@ bool on_load(const EngineApi* api, bool reload) {
             bridge->frame.status_banner = "Incompatible game session";
             return false;
         }
+        const auto& session = *static_cast<const bof3::Session*>(bridge->content.data.get());
+        if (!session.bind_profile(session.instance, bridge->profile_dir.c_str())) {
+            bridge->frame.status_banner = "Could not open save cards. Check profile permissions and card data.";
+            return false;
+        }
+        ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
         bridge->frame = {};
         bridge->frame.active_mode = "Session";
         bridge->frame.background_music = 0u;
@@ -50,6 +56,10 @@ bool on_load(const EngineApi* api, bool reload) {
 void on_unload(const EngineApi* api, bool reload) {
     if (api == nullptr || api->registry == nullptr) return;
     auto& ctx = context(api);
+    if (auto* bridge = ctx.find<HostBridge>(); bridge && bridge->content.schema == bof3::Session::schema) {
+        ctx.erase<PlaybackStream>();
+        return;
+    }
     if (auto* runtime = ctx.find<bof3::Runtime>()) {
         if (auto* world = static_cast<SimWorld*>(api->world)) {
             world->event_bus().disconnect<RenderExtractEvent, &bof3::Runtime::on_render_extract>(*runtime);
@@ -60,7 +70,7 @@ void on_unload(const EngineApi* api, bool reload) {
 }
 
 // Render extraction may repeat between ticks. Only the simulation advances the session.
-void tick_session(HostBridge& host) {
+void tick_session(HostBridge& host, PlaybackStream& stream) {
     const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
     const auto& in = host.input;
     const auto active = [&](u32 mask) { return ((in.held_mask | in.pressed_mask) & mask) != 0; };
@@ -85,6 +95,7 @@ void tick_session(HostBridge& host) {
         host.request_quit = true;
         return;
     }
+    stream.stereo = {output.samples, output.sample_count};
     frame.location = output.last_image ? output.last_image : "";
     frame.counters.clear();
     frame.counters.emplace_back("ticks", output.ticks);
@@ -109,7 +120,7 @@ void on_tick(const EngineApi* api, f64 dt) {
     if (api == nullptr || api->registry == nullptr) return;
     auto* host = context(api).find<HostBridge>();
     if (host && host->content.schema == bof3::Session::schema) {
-        tick_session(*host);
+        tick_session(*host, context(api).get<PlaybackStream>());
         return;
     }
     if (auto* runtime = context(api).find<bof3::Runtime>()) {

@@ -1,8 +1,11 @@
 #include <bof3/session.hpp>
 
+#include "cards.hpp"
 #include "console/cdrom/disc.h"
 #include "console/kernel/psyq_ext.h"
+#include "console/kernel/vsync.h"
 #include "console/pad_bits.h"
+#include "console/spu/audio.h"
 #include "game/descriptor.h"
 #include "runtime/machine.h"
 #include "software.inc"
@@ -87,6 +90,12 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
         game.set_vanilla_mode(true);
         self->machine = machine::Machine::Create(*self->disc, game, self->video);
         if (!self->machine) return false;
+        session->sample_rate = psx::kAudioSampleRate;
+        session->tick_rate = static_cast<double>(psx::kNtscRateNum) / psx::kNtscRateDen;
+        session->bind_profile = [](void* opaque, const char* profile) noexcept {
+            const auto& playback = *static_cast<Playback*>(opaque);
+            return playback.machine->VSync() == 0 && bof3::transition::bind_cards(profile);
+        };
         session->tick = tick;
         session->destroy = [](void* opaque) noexcept { delete static_cast<Playback*>(opaque); };
         session->instance = self.release();

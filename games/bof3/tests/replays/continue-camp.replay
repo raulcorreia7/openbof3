@@ -1,0 +1,57 @@
+# bof3-replay-v1 vanilla=true fast_cd=false text=1 rollback=false desert=false no_encounters=false exp=1 zenny=1 drops=1 rng=original skip_logo=false
+# version = 1
+# serial = "SLUS-00422"
+# track_sha256 = ["94835d58c8b19c39b551039010ee9669861f1421958002b2f6927bb2d50f2f55", "ce5509fad13f6210656c9d29fb536b47abe5f824467177652c91b5c500470c77"]
+# tick_rate = [53693175, 897619]
+# soak_seed = 0
+# dimensions = [1280, 960]
+# audio_rate = 44100
+# ticks = 3595
+# pcm_sha256 = "2e9e4c695a955c250c560e31d30088d3de7dd997c13284b553bffb6cd515e0be"
+# start = "camp"
+# provenance = "Slot 1 from save-and-load.replay after normal-speed Camp Diary, cold process"
+# cards = ["8ec2794e00ad6ad710a7ce72f844a74b63ccf9132a1ad013465ba2b11c123ea7", "ac0dbcb89e54bcddf7c698fb6fe52cb0ca71977dba2d28e521d6ed556c7a11b5"]
+# images = [
+#   [1, "exe/slus_004_22"],
+#   [631, "emi/etc/game/00"],
+#   [633, "emi/etc/game/01"],
+#   [1327, "emi/etc/start/08"],
+#   [1328, "emi/etc/start/09"],
+#   [2263, "emi/plchar/plp034/00"],
+#   [2361, "emi/scenario/scena01/00"],
+#   [2579, "emi/world02/area090/13"],
+#   [3415, "emi/world00/area033/13"],
+# ]
+
+# shot 1883 continue_slot_list emi/etc/start/09
+# shot 2759 continue_camp_loaded emi/world02/area090/13
+# shot 3595 continue_world_map emi/world00/area033/13
+
+at 886 hold start for 30
+at 1186 hold start for 30
+at 1507 hold right for 12
+at 1559 hold cross for 12
+at 1691 hold cross for 12
+at 1883 hold cross for 12
+at 1985 hold cross for 12
+at 2759 hold down left for 90
+at 2939 hold right down for 24
+at 2963 hold down for 24
+at 2987 hold right for 24
+at 3011 hold down left for 24
+at 3035 hold up right for 24
+at 3059 hold down for 24
+at 3083 hold right for 24
+at 3107 hold down left for 24
+at 3131 hold up right for 24
+at 3155 hold down for 24
+at 3179 hold right for 24
+at 3203 hold down left for 24
+at 3227 hold up right for 24
+at 3251 hold down for 24
+at 3275 hold right for 24
+at 3299 hold down left for 24
+at 3323 hold up right for 24
+at 3347 hold down for 24
+at 3371 hold right for 24
+at 3395 hold down left for 20

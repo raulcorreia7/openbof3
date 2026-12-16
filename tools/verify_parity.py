@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import struct
 import subprocess
 import sys
+import wave
 import zlib
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -203,6 +205,22 @@ class Route(NamedTuple):
 
 def expand_enhanced_route(route_path: Path) -> Route:
     """Track the VBlank positions used by Enhanced's tools/route.py without importing it."""
+    raw = route_path.read_text(encoding="utf-8")
+    if raw.startswith("# bof3-replay-v1 "):
+        # Enhanced verifies the exact rules header and indexes absolute holds.
+        # All observation directives are comments so it can play the original file.
+        labels = {}
+        for line in raw.splitlines():
+            if line.startswith("# shot "):
+                _, _, tick, label, _ = line.split()
+                if (
+                    not tick.isdecimal()
+                    or label in labels
+                    or not re.fullmatch("[a-z0-9_]+", label)
+                ):
+                    raise ValueError(f"invalid replay marker {line}")
+                labels[label] = tick
+        return Route(raw, [], labels)
     lines: list[str] = []
     flags: list[str] = []
     shots: dict[str, str] = {}
@@ -293,6 +311,7 @@ def run_enhanced(
     route: Path | None,
     shots_override: str | None,
     frames: int | None,
+    audio: Path | None = None,
 ) -> dict[str, Any]:
     """Execute bof3-enhanced --vanilla --offscreen --unthrottled and return run metadata."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -325,6 +344,8 @@ def run_enhanced(
         args.extend(["--shot", ",".join(anchors)])
     if frames is not None:
         args.extend(["--frames", str(frames)])
+    if audio is not None:
+        args.extend(["--audio-out", str(audio)])
     args.append(str(disc))
 
     proc = subprocess.run(
@@ -362,6 +383,8 @@ def run_openbof(
     out_dir: Path,
     script_path: Path,
     adapter: Path | None = None,
+    audio: Path | None = None,
+    capture_only: bool = False,
 ) -> dict[str, Any]:
     """Execute openbof --vanilla --offscreen --mute-audio and parse FRAME checkpoints."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -381,6 +404,10 @@ def run_openbof(
         str(disc),
     ]
 
+    if capture_only:
+        args.append("--capture-only")
+    if audio is not None:
+        args.extend(["--pcm-out", str(audio)])
     if adapter is not None:
         args.extend(["--adapter", str(adapter)])
 
@@ -431,6 +458,11 @@ def run_openbof(
     report = {
         "returncode": proc.returncode,
         "frame_count": len(frames_out),
+        "timeline": [
+            [int(frame["ticks"]), frame.get("area", ""), int(frame.get("stubs", "0"))]
+            for frame in frames_out
+            if "ticks" in frame
+        ],
         "command_count": len(stdin_lines),
         "checkpoints": checkpoints,
         "shots": sorted(map(str, shots)),
@@ -506,13 +538,66 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--pairs", action="append", default=[], help="name=enhanced_png:openbof_png"
     )
     parser.add_argument("--checkpoints", type=Path)
+    parser.add_argument(
+        "--capture-audio",
+        action="store_true",
+        help="Record source PCM for a fresh replay directory.",
+    )
+    parser.add_argument("--capture-only", action="store_true")
     parser.add_argument("--strict", action="store_true")
     return parser.parse_args(argv)
+
+
+def compare_audio(directory: Path, rate: int) -> dict[str, Any]:
+    """Compare pre-device stereo samples, including silence, length and stereo order."""
+    left, right = hashlib.sha256(), hashlib.sha256()
+    offset = 0
+    mismatch = None
+    with (
+        wave.open(str(directory / "enhanced.wav"), "rb") as wav,
+        (directory / "openbof.pcm").open("rb") as raw,
+    ):
+        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (rate, 2, 2):
+            raise ValueError(f"expected stereo S16 at {rate} Hz")
+        while True:
+            a = wav.readframes(16384)
+            b = raw.read(65536)
+            if not a and not b:
+                break
+            if mismatch is None and a != b:
+                i = next(
+                    (i for i, (l, r) in enumerate(zip(a, b)) if l != r),
+                    min(len(a), len(b)),
+                )
+                mismatch = (offset + i) // 4
+            left.update(a)
+            right.update(b)
+            offset += len(a)
+        if offset == 0 or offset != wav.getnframes() * 4:
+            raise ValueError("empty or incomplete reference PCM")
+        return {
+            "rate": rate,
+            "frames": offset // 4,
+            "enhanced_sha256": left.hexdigest(),
+            "openbof_sha256": right.hexdigest(),
+            "first_different_frame": mismatch,
+        }
 
 
 def run_checks(
     args: argparse.Namespace, summary: dict[str, Any], failures: list[dict[str, Any]]
 ) -> None:
+    if args.capture_audio:
+        if (
+            sys.byteorder != "little"
+            or not args.openbof_script
+            or not args.enhanced_frames
+        ):
+            raise ValueError(
+                "audio comparison requires a little-endian host, timed script and reference frame count"
+            )
+        if any((args.out / name).exists() for name in ("enhanced.wav", "openbof.pcm")):
+            raise ValueError("use a new output directory for audio comparison")
     if (
         args.enhanced_route is not None
         or args.enhanced_shots is not None
@@ -525,6 +610,7 @@ def run_checks(
             args.enhanced_route,
             args.enhanced_shots,
             args.enhanced_frames,
+            args.out / "enhanced.wav" if args.capture_audio else None,
         )
     if args.openbof_script is not None:
         summary["openbof"] = run_openbof(
@@ -533,6 +619,8 @@ def run_checks(
             args.out / "openbof",
             args.openbof_script,
             args.openbof_adapter,
+            args.out / "openbof.pcm" if args.capture_audio else None,
+            args.capture_only,
         )
 
     produced = {}
@@ -563,6 +651,17 @@ def run_checks(
             )
 
     compare_captures(args, summary, failures, produced)
+    if args.capture_audio:
+        rates = {
+            int(cp["sample_rate"]) for cp in summary["openbof"]["checkpoints"].values()
+        }
+        if len(rates) != 1:
+            raise ValueError("expected one sample rate across audio checkpoints")
+        audio = summary["audio"] = compare_audio(args.out, rates.pop())
+        if audio["first_different_frame"] is not None:
+            failures.append(
+                {"error": "source PCM differs", "frame": audio["first_different_frame"]}
+            )
     if args.checkpoints is not None:
         expected = json.loads(args.checkpoints.read_text(encoding="utf-8"))
         actual = summary.get("openbof", {}).get("checkpoints", {})
@@ -640,7 +739,7 @@ def main(argv: list[str]) -> int:
     }
     try:
         run_checks(args, summary, failures)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, wave.Error, EOFError) as error:
         failures.append({"error": str(error)})
     summary["ok"] = not failures
     summary_path = args.out / "summary.json"

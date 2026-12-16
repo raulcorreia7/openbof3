@@ -14,11 +14,12 @@ public:
     Media& operator=(const Media&) = delete;
 
     [[nodiscard]] bool open(const core::DynLib& adapter, cstr source, cstr movie_path = nullptr,
-                            std::vector<Str>* catalog = nullptr, bool mute_audio = false);
+                            std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0);
+    void submit(Span<const i16> stereo, sim::RenderFrameOutput& frame);
     void update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
-    [[nodiscard]] u64 rendered_frames() const { return audio_.rendered_frames(); }
-    [[nodiscard]] u64 audible_frames() const { return audio_.audible_frames(); }
-    [[nodiscard]] u64 xrun_count() const { return audio_.xrun_count(); }
+    [[nodiscard]] u64 rendered_frames() const { return audio_ ? audio_->rendered_frames() : 0u; }
+    [[nodiscard]] u64 audible_frames() const { return audio_ ? audio_->audible_frames() : 0u; }
+    [[nodiscard]] u64 xrun_count() const { return audio_ ? audio_->xrun_count() : 0u; }
     [[nodiscard]] u64 movie_frames() const { return movie_frames_; }
     [[nodiscard]] u32 active_selection() const;
     [[nodiscard]] bool playing_movie() const;
@@ -34,7 +35,7 @@ private:
     u32 opening_skip_mask_ = 0;
     std::vector<AudioClip> clips_;
     // Close the callback stream before freeing the immutable clips and movie queue.
-    AudioEngine audio_;
+    std::unique_ptr<AudioEngine> audio_;
 };
 
 } // namespace engine::client

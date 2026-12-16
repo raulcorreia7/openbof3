@@ -40,13 +40,14 @@ using Clock = std::chrono::steady_clock;
 struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str disc, profile, config, log_file, log_level = "info", mod, movie, font, core;
+    Str disc, profile, config, pcm_out, log_file, log_level = "info", mod, movie, font, core;
     UVec2 size{1280, 720};
     bool fullscreen = false;
     bool mute_audio = false;
     bool verbose = false;
     bool quiet = false;
     bool offscreen = false;
+    bool capture_only = false;
     bool fluid = false;
     bool vanilla = false;
     u32 present_hz = 60u;
@@ -105,6 +106,10 @@ Options parse_options(int argc, char** argv) {
             opts.mute_audio = true;
             continue;
         }
+        if (arg == "--capture-only") {
+            opts.capture_only = true;
+            continue;
+        }
         if (arg == "--offscreen") {
             opts.offscreen = true;
             continue;
@@ -142,6 +147,8 @@ Options parse_options(int argc, char** argv) {
         } else if (arg == "--config") {
             opts.config = argv[i];
             if (opts.profile.empty()) opts.profile = argv[i];
+        } else if (arg == "--pcm-out") {
+            opts.pcm_out = argv[i];
         } else if (arg == "--log-file") {
             opts.log_file = argv[i];
         } else if (arg == "--log-level") {
@@ -239,6 +246,8 @@ public:
           host(world, &jobs, &assets, nullptr, &rng) {}
 
     void open() {
+        if (options.capture_only && !options.offscreen)
+            throw std::invalid_argument("capture-only mode requires offscreen commands");
         fs::create_directories(options.profile);
         load_input_bindings();
         bridge.width = options.size.x;
@@ -256,6 +265,8 @@ public:
             mod_watcher = engine::vfs::make_polling_file_watcher(100u);
             if (!mod_watcher->watch_directory(options.mod)) mod_watcher.reset();
         }
+        if (!options.pcm_out.empty() && (!options.offscreen || !options.core.empty()))
+            throw std::invalid_argument("stream capture requires an offscreen game module");
         if (options.core.empty()) open_game();
         if (!window.initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false, options.fullscreen}))
             throw std::runtime_error("window creation failed");
@@ -267,8 +278,19 @@ public:
             return;
         }
         const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
+        const auto* stream = world.registry().ctx().find<PlaybackStream>();
+        if (stream) {
+            if (!std::isfinite(stream->tick_rate) || stream->tick_rate < 1 || stream->tick_rate > 1000)
+                throw std::runtime_error("invalid stream tick rate");
+            tick_seconds = 1.0 / stream->tick_rate;
+        }
+        if (!options.pcm_out.empty()) {
+            if (!stream) throw std::invalid_argument("this game does not supply continuous PCM");
+            pcm.open(options.pcm_out, std::ios::binary | std::ios::noreplace);
+            if (!pcm) throw std::runtime_error("cannot create new PCM capture");
+        }
         if (!media.open(adapter, options.disc.c_str(), *movie ? movie : nullptr, &bridge.media_names,
-                        options.mute_audio))
+                        options.mute_audio, stream ? stream->sample_rate : 0u))
             throw std::runtime_error("media initialization failed");
     }
 
@@ -306,7 +328,7 @@ public:
             ++shares;
         }
         if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
-        constexpr f64 dt = FrameSchedule::seconds;
+        const f64 dt = tick_seconds;
         for (u32 i = 0; i < cmd.frames; ++i) {
             ENGINE_PROFILE_ZONE_NAMED("client_frame");
             if (media.should_skip(cmd.input)) {
@@ -319,6 +341,19 @@ public:
                 retro->tick(bridge);
             } else {
                 host.tick(dt);
+                if (auto* stream = world.registry().ctx().find<PlaybackStream>()) {
+                    if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
+                    if (pcm.is_open()) {
+                        const auto samples = stream->stereo;
+                        if (!samples.empty())
+                            pcm.write(reinterpret_cast<const char*>(samples.data()),
+                                      static_cast<std::streamsize>(samples.size_bytes()));
+                        if (!pcm) throw std::runtime_error("PCM capture write failed");
+                        bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
+                    }
+                    media.submit(stream->stereo, bridge.frame);
+                    stream->stereo = {};
+                }
                 media.update(bridge.frame, dt, bridge.width, bridge.height);
                 if (bridge.frame.rumble.duration_ms > 0u) {
                     window.rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
@@ -331,6 +366,7 @@ public:
             cmd.input.pressed_mask = 0;
             // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
             if (bridge.request_quit) break;
+            if (options.capture_only && (i + 1 != cmd.frames || cmd.capture.empty())) continue;
             if ((!options.offscreen || retro) && i + 1 != cmd.frames) continue;
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
                                i + 1 == cmd.frames && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr))
@@ -360,7 +396,7 @@ public:
     }
 
     void run() {
-        auto period = FrameSchedule::interval;
+        auto period = std::chrono::nanoseconds{std::llround(1e9 * tick_seconds)};
         if (retro) {
             const auto rate = retro->fps();
             if (!std::isfinite(rate) || rate < 1 || rate > 1000) throw std::runtime_error("invalid core frame rate");
@@ -374,7 +410,7 @@ public:
             decoupled_present
                 ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(effective_perf.present_hz))}
                 : period;
-        FixedTimestepClock fixed_clock(FrameSchedule::seconds, FrameSchedule::catch_up_limit);
+        FixedTimestepClock fixed_clock(tick_seconds, FrameSchedule::catch_up_limit);
         FrameSchedule present_schedule(Clock::now(), present_period);
         auto last_present = Clock::now();
         Str line;
@@ -389,6 +425,7 @@ public:
                     save_input_bindings();
                     bridge.last_rebind_status = "Controls reset to defaults";
                 }
+                if (pcm.is_open() && !pcm.flush()) throw std::runtime_error("PCM capture flush failed");
                 print_frame();
                 continue;
             }
@@ -508,6 +545,8 @@ private:
     Opt<Retro> retro;
     LateLatchInput late_input;
     std::unique_ptr<engine::vfs::IFileWatcher> mod_watcher;
+    std::ofstream pcm;
+    f64 tick_seconds = FrameSchedule::seconds;
     u64 shares = 0;
 };
 } // namespace
@@ -528,17 +567,13 @@ int main(int argc, char** argv) try {
                   << "  -V, --version         Show version information and exit\n"
                   << "  --fullscreen          Start in fullscreen mode\n"
                   << "  --windowed            Start in windowed mode (default)\n"
-                  << "  -v, --verbose         Enable verbose logging\n"
-                  << "  -q, --quiet           Suppress non-error log output\n"
-                  << "  --log-file PATH       Write log output to PATH\n"
-                  << "  --log-level LEVEL     Set log level (error|warn|info|debug|trace)\n"
-                  << "  --config PATH         Configuration and profile directory\n"
+                  << "  --profile DIR         Keep saves and settings in this directory\n"
+                  << "  --mod DIR             Load a mod pack directory\n"
                   << "  --mute-audio          Mute all audio output\n";
         if (options.help_all) {
-            std::cout << "\nInternal / Developer / Test Options:\n"
+            std::cout << "\nDisplay and content\n"
                       << "  --size WIDTHxHEIGHT   Initial window size (default 1280x720)\n"
-                      << "  --profile DIR         Override saves and settings directory\n"
-                      << "  --mod DIR             Load a mod pack directory\n"
+                      << "  --config PATH         Configuration and fallback profile directory\n"
                       << "  --movie FILE          Opening video, 'disc' for bundled movie, or 'none'\n"
                       << "  --font FILE           Override shaping fallback font\n"
                       << "  --game FILE           Override game module shared library\n"
@@ -547,6 +582,13 @@ int main(int argc, char** argv) try {
                       << "  --fluid               Enable high-Hz interpolation, late-latch input, and live mod reload\n"
                       << "  --present-hz N        Target presentation refresh rate in fluid mode (30..1000)\n"
                       << "  --vanilla             Force strict vanilla/deterministic mode (all fluidity toggles off)\n"
+                      << "\nDiagnostics and replay\n"
+                      << "  -v, --verbose         Enable verbose logging\n"
+                      << "  -q, --quiet           Suppress non-error log output\n"
+                      << "  --log-file PATH       Write log output to PATH\n"
+                      << "  --log-level LEVEL     Set log level (error|warn|info|debug|trace)\n"
+                      << "  --pcm-out FILE        Record signed 16-bit native stereo PCM before playback\n"
+                      << "  --capture-only        Draw only requested offscreen captures while advancing every tick\n"
                       << "  --offscreen           Read frame commands from standard input\n";
         }
         return 0;

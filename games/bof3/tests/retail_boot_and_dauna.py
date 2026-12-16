@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import struct
 import subprocess
+import sys
 import tempfile
 import zlib
 from pathlib import Path
@@ -86,13 +88,14 @@ def run_session(
     movie: str,
     commands: list[str],
     adapter: Path | None = None,
+    pcm: Path | None = None,
+    play_audio: bool = False,
 ) -> list[dict[str, str]]:
     """Run openbof offscreen with stdin commands and return parsed FRAME dicts."""
     args = [
         str(executable),
         "--vanilla",
         "--offscreen",
-        "--mute-audio",
         "--movie",
         movie,
         "--size",
@@ -102,6 +105,10 @@ def run_session(
         "--disc",
         disc,
     ]
+    if not play_audio:
+        args.append("--mute-audio")
+    if pcm is not None:
+        args.extend(["--pcm-out", str(pcm)])
     if adapter is not None:
         args.extend(["--adapter", str(adapter)])
     proc = subprocess.run(
@@ -124,9 +131,13 @@ def run_session(
 
 def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, output: Path) -> None:
     """Check that the real title input loads the Start overlay in the client."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    from replay import recording
+
+    fixture, timeline = recording(Path(__file__).parent / "replays/new-game.replay")
     commands = []
     shots = {}
-    for line in Path(__file__).with_name("new_game.inputs").read_text().splitlines():
+    for line in timeline:
         key, count, *label = line.split()
         command = f"{key} {count}"
         if label:
@@ -134,10 +145,16 @@ def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, 
             shots[len(commands)] = path
             command += f" {path}"
         commands.append(command)
-    frames = run_session(executable, disc, run_dir / "session", "1280x960", "none", commands, adapter)
+    pcm = run_dir / "new-game.pcm"
+    frames = run_session(executable, disc, run_dir / "session", "1280x960", "none", commands, adapter, pcm)
+    assert hashlib.sha256(pcm.read_bytes()).hexdigest() == fixture["pcm_sha256"]
+    for name in ("card1.mcr", "card2.mcr"):
+        card = (run_dir / "session" / "saves" / name).read_bytes()
+        assert len(card) == 131072 and card.startswith(b"MC")
     assert all(f["mode"] == "Session" and f["stubs"] == "0" for f in frames), frames
-    assert [int(frames[i]["ticks"]) for i in shots] == [883, 1901, 2501, 3100]
-    assert frames[0]["area"] == "emi/etc/game/01" and frames[-1]["area"] == "emi/etc/start/09", frames
+    assert {path.stem: [int(frames[i]["ticks"]), frames[i]["area"]] for i, path in shots.items()} == fixture["markers"]
+    by_tick = {int(f["ticks"]): f["area"] for f in frames}
+    assert all(by_tick[tick] == area for tick, area in fixture["images"])
     payloads = set()
     for i, path in shots.items():
         assert int(frames[i]["samples"]) > 0
@@ -150,12 +167,24 @@ def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, 
     # The uninterrupted movie fades to a uniform black frame before the title.
     movie = run_dir / "movie.png"
     fade = run_dir / "fade.png"
-    run_session(executable, disc, run_dir / "movie", "1280x960", "none",
-                [f"none 400 {movie}", f"none 200 {fade}"], adapter)
+    audio = run_session(executable, disc, run_dir / "movie", "1280x960", "none",
+                        [f"none 400 {movie}", f"none 200 {fade}"], adapter, play_audio=True)
+    assert int(audio[-1]["audible"]) > 0 and int(audio[-1]["pcm"]) > 0, audio
+    assert audio[-1]["xruns"] == "0", audio
     assert inspect_png(movie)[3] > 500
     assert inspect_png(fade)[3] == 0
     for path in (movie, fade):
         path.replace(output / path.name)
+
+    # Reject corrupt cards before a session can overwrite them with blank data.
+    bad_card = run_dir / "movie/saves/card1.mcr"
+    bad_card.write_bytes(b"damaged")
+    proc = subprocess.run(
+        [str(executable), "--adapter", str(adapter), "--disc", disc, "--profile", str(run_dir / "movie"),
+         "--offscreen", "--mute-audio"], input="", env=headless_env(), capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode != 0 and "Could not open save cards" in proc.stderr, proc.stderr
+    assert bad_card.read_bytes() == b"damaged"
 
 
 def main(executable: Path, output: Path, adapter: Path | None) -> int:

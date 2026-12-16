@@ -4,6 +4,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
@@ -45,6 +46,17 @@ class ParityTest(unittest.TestCase):
             self.route.write_text(invalid)
             with self.assertRaises(ValueError):
                 parity.expand_enhanced_route(self.route)
+
+    def test_native_recording_preserves_the_rules_header(self):
+        raw = "# bof3-replay-v1 vanilla=true\n# shot 18 title menu\nat 5 hold start for 2\n"
+        self.route.write_text(raw)
+        self.assertEqual(
+            parity.expand_enhanced_route(self.route),
+            parity.Route(raw, [], {"title": "18"}),
+        )
+        self.route.write_text(raw + "# shot 19 title field\n")
+        with self.assertRaises(ValueError):
+            parity.expand_enhanced_route(self.route)
 
     def test_fresh_pairs_and_one_frame_per_command(self):
         self.route.write_text("wait image menu\nwait vblanks 4\nshot title\n")
@@ -93,6 +105,24 @@ class ParityTest(unittest.TestCase):
                     report = json.loads((self.out / "summary.json").read_text())
                     self.assertEqual(report["ok"], case == "match")
                     self.assertEqual(len(report["comparisons"]), int(case != "stale"))
+
+    def test_stream_length_and_first_difference(self):
+        samples = bytes.fromhex("0001fffe") * 17000
+        with wave.open(str(self.out / "enhanced.wav"), "wb") as wav:
+            wav.setparams((2, 2, 44100, 0, "NONE", "not compressed"))
+            wav.writeframes(samples)
+        for data, frame in (
+            (samples, None),
+            (samples[:-4], 16999),
+            (samples + b"1234", 17000),
+            (samples[:-1] + b"x", 16999),
+        ):
+            (self.out / "openbof.pcm").write_bytes(data)
+            self.assertEqual(
+                parity.compare_audio(self.out, 44100)["first_different_frame"], frame
+            )
+        with self.assertRaises(ValueError):
+            parity.compare_audio(self.out, 48000)
 
     def test_standalone_pairs_compare_source_pixels(self):
         left, right = self.out / "left.png", self.out / "right.png"

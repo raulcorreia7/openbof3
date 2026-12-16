@@ -24,15 +24,19 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 1;
+    static constexpr std::uint32_t version = 2;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
+    std::uint32_t sample_rate{};
+    double tick_rate{};
     void* instance{};
+    bool (*bind_profile)(void*, const char*) noexcept {};
     bool (*tick)(void*, const SessionPad*, SessionFrame*) noexcept {};
     void (*destroy)(void*) noexcept {};
 
     [[nodiscard]] bool valid() const noexcept {
-        return abi_version == version && struct_size >= sizeof(Session) && instance && tick && destroy;
+        return abi_version == version && struct_size >= sizeof(Session) && sample_rate && tick_rate > 0 && instance &&
+               bind_profile && tick && destroy;
     }
 };
 } // namespace bof3

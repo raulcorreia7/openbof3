@@ -91,6 +91,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		DEPENDS raster.py "${raster}"
 		VERBATIM)
 	add_library(bof3_transition SHARED session.cpp software.inc)
+	# The scalar rasterizer runs for every displayed pixel. Preserve explicit build modes.
+	if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+		target_compile_options(bof3_transition PRIVATE "$<$<CXX_COMPILER_ID:GNU,Clang>:-O2>")
+	endif()
 	target_include_directories(bof3_transition PRIVATE ../include "${CMAKE_CURRENT_BINARY_DIR}")
 	target_link_libraries(bof3_transition PRIVATE bof3_game bof3_code bof3_machine
 		"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
