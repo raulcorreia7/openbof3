@@ -113,6 +113,7 @@ int compat_check_script_walk(void);
 int compat_check_contact(void);
 int compat_check_world_map(void);
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
+int compat_target_side(int enemy, void* world, void (*reset)(void*, bool));
 void compat_native_input_reset(std::uint16_t delay, std::uint16_t repeat_buttons);
 std::uint16_t compat_native_input_repeat_step(std::uint16_t held, std::uint16_t pressed_masked,
                                               std::uint16_t* out_delay, std::uint16_t* out_repeat_buttons);
@@ -128,6 +129,31 @@ struct InputFrame {
 };
 
 #ifdef COMPAT_NATIVE_INPUT
+bool check_target_side() {
+    constexpr std::uint16_t chord = kPadLdown | kPadL1;
+    for (const auto enemy : {0, 1}) {
+        for (const auto delay : std::array<std::uint16_t, 4>{0, 1, 3, 12}) {
+            InputRepeat input{};
+            input.repeat_delay = delay;
+            input.repeat_buttons = chord;
+            const auto controls = input.controls();
+            compat_native_input_reset(delay, chord);
+            if (!compat_target_side(enemy, controls.world, controls.reset) || input.repeat_buttons ||
+                input.repeat_delay != delay)
+                return false;
+            for (const InputFrame frame : {InputFrame{chord, 0}, InputFrame{kPadLright, kPadLright}}) {
+                std::uint16_t remaining{};
+                std::uint16_t buttons{};
+                const auto expected = compat_native_input_repeat_step(frame.held, frame.mask, &remaining, &buttons);
+                if (controls.repeat(controls.world, frame.held, frame.mask) != expected ||
+                    input.repeat_buttons != buttons || input.repeat_delay != remaining)
+                    return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool check_exit(std::uint32_t seed, unsigned cursor, bool idle) {
     const auto expected = compat_menu_exit(seed, cursor, idle);
     ExitSample actual{};
@@ -413,6 +439,10 @@ int run_input_tests() {
     using namespace bof3::compat;
 
 #ifdef COMPAT_NATIVE_INPUT
+    if (!check_target_side()) {
+        std::cerr << "Battle target selection or repeat state differs from the original macro\n";
+        return 1;
+    }
     if (!compat_check_diary()) return 1;
     if (!compat_check_load_menu()) return 1;
     if (!compat_check_save_record()) return 1;

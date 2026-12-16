@@ -193,6 +193,7 @@ void on_tick(const EngineApi* api, f64) {
     if (host.request_quit) return;
     const auto& party = ctx.get<bof3::FieldParty>();
     const auto& lineup = ctx.get<bof3::BattleParty>();
+    if (!controls.editor->draft.empty()) host.frame.counters.emplace_back("name_column", controls.editor->column);
     if (!lineup.members.empty()) host.frame.counters.emplace_back("scripted_formation", lineup.encounter);
     if (party.dispatches) host.frame.counters.emplace_back("walk_updates", party.dispatches);
     if (party.projections) host.frame.counters.emplace_back("actor_projections", party.projections);

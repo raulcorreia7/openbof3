@@ -3,7 +3,7 @@
   "families": 50,
   "total_leaves": 974,
   "unit_done_leaves": 974,
-  "interactive_done_leaves": 0,
+  "interactive_done_leaves": 1,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -250,10 +250,10 @@
       "family": "RW-03",
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/input/pad/input_repeated_buttons.c",
-      "note": "Core behavioral unit",
+      "note": "Per-world button repeat. See RW-03.001 in docs/plans/full-transparent-port.md for the windowed Name Entry check.",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + engine_client_platform + bof3_client_boot_title_controls",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_compat_input + bof3_runtime + bof3_client_retail_boot",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-03.002",

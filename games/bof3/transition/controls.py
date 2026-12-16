@@ -59,6 +59,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu.configuration(out)
     # The Diary also clears input repeat on exit. Keep the transformed reset.
     menu.repeat(out)
+    menu.repeat_storage(out)
     menu.save_diary(out)
     for path, text in out.files.items():
         publish(game / path, text)

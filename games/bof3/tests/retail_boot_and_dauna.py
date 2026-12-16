@@ -122,6 +122,10 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         result = run_session(executable, disc, profile, "1280x960", "none", inputs, options=options)
         assert all(frame["stubs"] == "0" for frame in result)
         assert int(result[-1]["reloads"]) == int(not vanilla)
+        # Count actual moves in the game module. A static cursor or an unrelated
+        # animation change must not pass the held-button comparison.
+        assert int(result[-4]["name_column"]) == 0
+        assert int(result[-2]["name_column"]) == (5 if vanilla else 9)
         assert inspect_png(before) == inspect_png(output / "name_entry.png")
         assert inspect_png(after)[3] > 500
     assert inspect_png(output / "normal-held.png") != inspect_png(output / "quick-held.png")
