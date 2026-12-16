@@ -204,7 +204,7 @@ TEST_CASE("logging_memory: five_tier_memory_context_frame_scratch_and_scene_rese
     cfg.frame_reserve_bytes = usize{2} * 1024 * 1024;
     cfg.scene_reserve_bytes = usize{4} * 1024 * 1024;
     cfg.commit_granularity = usize{64} * 1024;
-    cfg.tlsf_capacity_bytes = usize{512} * 1024;
+    cfg.tlsf_capacity_bytes = usize{512} * 1024 + 1;
 
     MemoryContext mem(cfg);
 
@@ -248,11 +248,17 @@ TEST_CASE("logging_memory: five_tier_memory_context_frame_scratch_and_scene_rese
     CHECK(t2.scene_used == 0u);
     CHECK(t2.scene_committed == 0u);
 
-    // Bounded TLSF pool allocation & free
+    // Pool telemetry is stable across first use and includes minimum size and alignment.
+    CHECK(t2.tlsf_capacity == TlsfPool(cfg.tlsf_capacity_bytes).capacity_bytes());
+    CHECK(t2.tlsf_used == 0u);
+    CHECK(t2.tlsf_live_blocks == 0u);
+    mem.tlsf_free(nullptr);
+
     void* blk = mem.tlsf_alloc(4096u, 64u);
     REQUIRE(blk != nullptr);
     CHECK((reinterpret_cast<uptr>(blk) % 64u) == 0u);
     std::memset(blk, 0x5A, 4096u);
+    CHECK(mem.tlsf_pool().capacity_bytes() == t2.tlsf_capacity);
     CHECK(mem.telemetry().tlsf_live_blocks == 1u);
     CHECK(mem.telemetry().tlsf_used >= 4096u);
     mem.tlsf_free(blk);

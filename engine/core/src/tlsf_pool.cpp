@@ -17,15 +17,22 @@ inline constexpr usize kAlignMin = alignof(std::max_align_t);
 
 } // namespace
 
-TlsfPool::TlsfPool(usize capacity_bytes) {
+TlsfPool::TlsfPool(usize capacity_bytes) : TlsfPool(capacity_bytes, Deferred{}) {
+    initialize();
+}
+
+TlsfPool::TlsfPool(usize capacity_bytes, Deferred) noexcept {
     const usize min_cap = kMinBlockSize * 4u + sizeof(BlockHeader) * 2u;
     const usize alloc_bytes = align_up(std::max(capacity_bytes, min_cap), kAlignMin);
-    storage_.resize(alloc_bytes + kAlignMin, byte{0});
+    capacity_ = alloc_bytes - sizeof(BlockHeader);
+}
+
+void TlsfPool::initialize() {
+    storage_.resize(capacity_ + sizeof(BlockHeader) + kAlignMin, byte{0});
 
     const uptr raw_addr = reinterpret_cast<uptr>(storage_.data());
     const uptr aligned_addr = align_up(raw_addr, kAlignMin);
     base_ = reinterpret_cast<byte*>(aligned_addr);
-    capacity_ = alloc_bytes - sizeof(BlockHeader);
 
     auto* first = reinterpret_cast<BlockHeader*>(base_);
     first->prev_phys = nullptr;

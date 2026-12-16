@@ -84,6 +84,8 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* ass
     services_.frame_alloc = &GameHost::cb_frame_alloc;
     services_.scene_alloc = &GameHost::cb_scene_alloc;
     services_.scene_reset = &GameHost::cb_scene_reset;
+    // Publish allocation callbacks only after the live world's fixed pool is ready.
+    (void)world_.tlsf_pool();
     services_.tlsf_alloc = &GameHost::cb_tlsf_alloc;
     services_.tlsf_free = &GameHost::cb_tlsf_free;
     services_.memory_telemetry = &GameHost::cb_memory_telemetry;
