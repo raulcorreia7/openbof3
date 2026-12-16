@@ -1,6 +1,6 @@
-#include <bof3/compat/cell.hpp>
 #include <bof3/compat/render.hpp>
 #include <bof3/legacy/retail_tables.hpp>
+#include <bof3/map_geometry.hpp>
 #include <content/retail/area.hpp>
 #include <content/retail/encounters.hpp>
 #include <content/retail/texture.hpp>
@@ -157,37 +157,6 @@ TextureCopy texture_copy(const WordGrid& image, u32 target, u32 source) {
         std::max(copy.y, copy.source_y) + copy.height > image.height)
         throw std::runtime_error("field animation outside texture upload");
     return copy;
-}
-
-bof3::CellFlags decode_cell_flags(u8 code) noexcept {
-    using bof3::CellFlags;
-    CellFlags flags = CellFlags::None;
-    if (bof3::compat::cell_is_blocked(code)) flags |= CellFlags::Blocked;
-    switch (code & 0xf0u) {
-    case 0x20u:
-        flags |= CellFlags::SplitLayer;
-        if ((code & 1u) != 0u) flags |= CellFlags::SplitLayerOdd;
-        break;
-    case 0x70u:
-        flags |= CellFlags::Ledge;
-        break;
-    case 0x80u:
-        flags |= CellFlags::Hazard;
-        break;
-    case 0xb0u:
-        flags |= CellFlags::Ladder;
-        for (u8 facing = 0u; facing < 8u; ++facing) {
-            if (bof3::compat::ladder_accepts_facing(code, facing)) flags |= bof3::ladder_facing_flag(facing);
-        }
-        break;
-    case 0xc0u:
-        flags |= CellFlags::Threshold;
-        break;
-    default:
-        break;
-    }
-    if (code != 0u && flags == CellFlags::None) flags |= CellFlags::Special;
-    return flags;
 }
 
 void apply_anim_gate(bof3::TileAnimation& animation, u16 gate) noexcept {
@@ -491,7 +460,7 @@ void decode_cell_patches(const MapLayout& layout, std::vector<u32>& descriptors,
             patch.gate = object.tag;
             patch.grid = base.grid < descriptors.size() ? base.grid : 0u;
             patch.code = base.code;
-            patch.flags = decode_cell_flags(base.code);
+            patch.flags = bof3::decode_cell_code_flags(base.code);
             patch.corners = {static_cast<f32>(base.corners[0]) / 16.0f, static_cast<f32>(base.corners[1]) / 16.0f,
                              static_cast<f32>(base.corners[2]) / 16.0f, static_cast<f32>(base.corners[3]) / 16.0f};
             cell_to_patch.emplace(key, area.cell_patches.size());
@@ -554,7 +523,7 @@ void decode_cell_patches(const MapLayout& layout, std::vector<u32>& descriptors,
                     const u8 patched_code = static_cast<u8>((words[i + 1u] >> 16u) & 0xffu);
                     auto& patch = get_or_create_patch(col, row);
                     patch.code = patched_code;
-                    patch.flags = decode_cell_flags(patched_code);
+                    patch.flags = bof3::decode_cell_code_flags(patched_code);
                 }
                 i += 2u;
                 break;
@@ -599,7 +568,7 @@ FieldTexture decode_terrain(const EmiArchive& archive, ByteSpan executable, Fiel
     area.grid.reserve(layout.tiles.size());
     area.colors.reserve(layout.tiles.size());
     for (const auto& tile : layout.tiles) {
-        const auto flags = decode_cell_flags(tile.code);
+        const auto flags = bof3::decode_cell_code_flags(tile.code);
         area.tiles.push_back(bof3::has_flag(flags, bof3::CellFlags::Blocked) ? 1u : 0u);
         area.cell_flags.push_back(flags);
         area.grid.push_back(tile.grid);
