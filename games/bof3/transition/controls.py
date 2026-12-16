@@ -175,17 +175,11 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     leader = f"{party}/party_leader.c"
     text = source(decomp, revision, leader)
     start = text.index("MATCH static void Party_UpdateWalkSpeed(void) {")
-    delay = "SELF(Actor)->counter      = 2;"
-    if text[start:].count("MATCH ") != 2 or text[:start].count(delay) != 1:
+    if text[start:].count("MATCH ") != 2:
         raise ValueError("unexpected leader walk dispatch")
     follower = f"{party}/party_follower.c"
     for path, body in (
-        (
-            leader,
-            text[:start].replace(
-                delay, "SELF(Actor)->counter = (u8)session_turn_ticks();"
-            ),
-        ),
+        (leader, text[:start]),
         (follower, source(decomp, revision, follower)),
     ):
         # Both walk handlers have already decremented the timer on this first step.
@@ -257,6 +251,16 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     return result
 
 
+def formation_sources(replacements: dict[str, str], here: Path) -> None:
+    area = "src/engine/area/encounter"
+    replacements[f"{area}/area_encounter_check.c"] += (
+        "\n" + (here / "formation.inc").read_text()
+    )
+    replacements[f"{area}/session_formation.h"] = (
+        here / "session_formation.h"
+    ).read_text()
+
+
 def encounter_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     area = "src/engine/area/encounter"
     check = f"{area}/area_encounter_check.c"
@@ -283,6 +287,52 @@ def encounter_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     }
 
 
+def actor_sources(replacements: dict[str, str], here: Path) -> None:
+    """Preserve the pinned dispatch order without writable function tables."""
+    data = "src/engine/game/00/data.c"
+    party = "src/engine/party/party"
+    leader = f"{party}/party_leader.c"
+    follower = f"{party}/party_follower.c"
+    for path, role in ((leader, "Leader"), (follower, "Follower")):
+        for name in (f"Update{role}", f"{role}Start", f"{role}Run"):
+            replacements[path] = replace_handler(
+                replacements[path], f"void Party_{name}"
+            )
+    replacements[leader] = replace_handler(
+        replacements[leader], "void Party_LeaderIdle"
+    )
+    dispatch = []
+    for group in ("Mode", "Step"):
+        dispatch.append(
+            f"static void field_{group.lower()}_dispatch(int follower, unsigned index) {{"
+        )
+        for role in ("Follower", "Leader"):
+            name = f"g_Party{role}{group}Handlers"
+            pattern = rf"Callback {name}\[\w+\]\s*=\s*\{{([^}}]+)\}};"
+            tables = re.findall(pattern, replacements[data])
+            if len(tables) != 1:
+                raise ValueError(f"unexpected field handlers for {name}")
+            replacements[data] = re.sub(pattern, "", replacements[data])
+            if role == "Follower":
+                dispatch.append("if (follower) {")
+            dispatch.append("switch (index) {")
+            for slot, token in enumerate(tables[0].strip().rstrip(",").split(",")):
+                handler = token.strip()
+                if handler == "0":
+                    continue
+                if not handler.isidentifier():
+                    raise ValueError(f"invalid {name} handler {handler}")
+                dispatch.append(f"case {slot}: {handler}(); return;")
+            dispatch.append("default: return; }")
+            if role == "Follower":
+                dispatch.append("}")
+        dispatch.append("}")
+    replacements[f"{party}/session_actor.h"] = (here / "session_actor.h").read_text()
+    replacements[leader] += (
+        "\n" + "\n".join(dispatch) + "\n" + (here / "field_actor.inc").read_text()
+    )
+
+
 def roster_sources(replacements: dict[str, str], here: Path) -> None:
     """The marker offsets are read only by the opening roll, beside the party order providers."""
     data = "src/engine/game/00/data.c"
@@ -297,6 +347,22 @@ def roster_sources(replacements: dict[str, str], here: Path) -> None:
     replacements["src/engine/party/party/party_order.c"] += (
         "\n" + offsets + (here / "roster_swap.inc").read_text()
     )
+
+
+def party_walk_sources(replacements: dict[str, str], here: Path) -> None:
+    """Both walk decisions share the first movement tick and the leader's speed provider."""
+    party = "src/engine/party/party"
+    for role in ("Leader", "Follower"):
+        path = f"{party}/party_{role.lower()}.c"
+        replacements[path] = replace_handler(
+            replacements[path], f"void Party_{role}Walk"
+        )
+    replacements[f"{party}/party_leader.c"] += (
+        "\n" + (here / "party_walk.inc").read_text()
+    )
+    replacements[f"{party}/session_party_walk.h"] = (
+        here / "session_party_walk.h"
+    ).read_text()
 
 
 def arrival_sources(replacements: dict[str, str], here: Path) -> None:
@@ -319,13 +385,23 @@ def arrival_sources(replacements: dict[str, str], here: Path) -> None:
     ).read_text()
 
 
-def walk_cell_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
-    """Keep the original single and wide samplers and their scratch-cell order."""
+def walk_cell_sources(
+    replacements: dict[str, str], decomp: str, revision: str, here: Path
+) -> None:
+    """Project the original scratch layout onto the per-world terrain policy."""
     party = "src/engine/party/party"
     walk = f"{party}/party_field_walk.c"
     text = source(decomp, revision, walk)
     for signature in (
+        "void Party_FloorDamageRun",
+        "void Party_FloorDamageStart",
+        "void Party_FloorDamageBlink",
+        "s32 Party_GetWalkType",
+        "static s32 Party_GetWalkTypeSingle",
+        "static s32 Party_GetWalkTypeWide",
+        "static u8 Party_EvalWalkCells3",
         "static s32 Party_EvalWalkCells5",
+        "s32 Party_ClassifyStepCell",
         "static bool Party_ResolveBlockedFacing",
         "static s32 Party_MapSpecialCellAction",
         "static bool Party_IsLedgeFacingMatch",
@@ -333,18 +409,35 @@ def walk_cell_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
         "static s32 Party_CellsSplitLayerMismatch",
     ):
         text = replace_handler(text, signature)
-    text = text.replace("static bool Party_IsLedgeFacingMatch(s32 command);", "")
-    text = replace_handler(
-        text, "s32 Party_ClassifyStepCell", (here / "walk_sample.inc").read_text()
+    if "MATCH " in text:
+        raise ValueError("unhandled party walk provider")
+    # Keep one overlay unit for the movement and damage projections.
+    replacements[walk] = text[: text.index("#define PARTY_WALK_CELL_3_COUNT")]
+    layout = "\n".join(
+        line
+        for line in text.splitlines()
+        if line.startswith(("#define PARTY_WALK_CELL_", "#define PAD_"))
     )
-    return {
-        walk: replace_handler(
-            text,
-            "static u8 Party_EvalWalkCells3",
+    replacements[f"{party}/party_walk_start.c"] += "\n".join(
+        (
+            "\n" + layout,
             (here / "walk_cells.inc").read_text(),
-        ),
-        f"{party}/walk_cells.h": (here / "walk_cells.h").read_text(),
-    }
+            (here / "walk_dispatch.inc").read_text(),
+            (here / "walk_sample.inc").read_text(),
+            (here / "walk_damage.inc").read_text(),
+        )
+    )
+    for header in ("walk_cells.h", "walk_dispatch.h"):
+        replacements[f"{party}/{header}"] = (here / header).read_text()
+
+    data = "src/engine/game/00/data.c"
+    table = (
+        r"Callback g_PartyFloorDamageStepHandlers\[PARTY_FLOOR_DAMAGE_STEP_COUNT\]\s*=\s*"
+        r"\{\s*Party_FloorDamageStart,\s*Party_FloorDamageBlink\s*\};"
+    )
+    replacements[data], removed = re.subn(table, "", replacements[data])
+    if removed != 1:
+        raise ValueError("unexpected floor damage dispatch")
 
 
 def contact_sources(replacements: dict[str, str], here: Path) -> None:
@@ -715,14 +808,17 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements.update(chapter_sources(decomp, revision, here))
     replacements.update(cedar_sources(decomp, revision, here))
     replacements.update(field_sources(decomp, revision, here))
+    party_walk_sources(replacements, here)
     replacements.update(encounter_sources(decomp, revision, here))
+    formation_sources(replacements, here)
     arrival_sources(replacements, here)
     replacements.update(velocity_sources(decomp, revision, here))
-    replacements.update(walk_cell_sources(decomp, revision, here))
     replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
+    actor_sources(replacements, here)
     roster_sources(replacements, here)
     contact_sources(replacements, here)
+    walk_cell_sources(replacements, decomp, revision, here)
     replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
     replacements.update(load_sources(decomp, revision, here, menu))
     camp = f"{menu}/menu_camp.c"

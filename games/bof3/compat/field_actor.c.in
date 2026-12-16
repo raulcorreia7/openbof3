@@ -1,0 +1,166 @@
+// Exercise the original leader and follower dispatches with ordered effects.
+// Action callbacks may move control to another party member or consume the pad.
+#include "session_field.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef int16_t s16;
+typedef void (*Callback)(void);
+typedef struct { int fixed; } Coord;
+typedef struct { int value; } Counter;
+typedef struct {
+    struct { u8 flags, mode, step; } header;
+    u8 direction, timer, args[2], vars[4], option_flags, counter, script_record;
+    int gravity;
+    Counter param;
+    struct { Coord x, y, z; } pos;
+    struct { struct { u8 r, g, b, flags; } rgb; } tint;
+} Actor;
+typedef struct {
+    Actor actor;
+    u8 character_index;
+    struct { struct { Counter counter, mode, step; } field; } u;
+    struct { struct { Counter flags; } field; } status;
+} Member;
+enum {
+    BYTE_MASK = 255, GAME_NONE = 255, PARTY_SLOT_COUNT = 2,
+    AREA_LOAD_FLAG_NO_ACTOR_SCRIPT = 2, AREA_ID_DESERT_OF_DEATH_MAP = 14, ACTOR_FLAG_HIDDEN = 4,
+    GAME_FLAG_SCRIPT_ACTIVE = 1, AREA_WALK_ENTRY_PENDING = 2, GAME_REQUEST_AREA_CHANGE = 4,
+    STATUS_CONFUSED = 32, FIELD_WALK_RATE = 3
+};
+typedef struct {
+    Member members[PARTY_SLOT_COUNT];
+    unsigned input, flags, active, count, events[24];
+    u8 cooldown;
+} Trace;
+static _Thread_local Trace state;
+static _Thread_local struct {
+    Member* current;
+    Member* members;
+    unsigned flags, input;
+} g_Game;
+static _Thread_local struct { unsigned request_flags, area_id; } g_GameArea;
+static _Thread_local struct { struct { unsigned status; } characters[2]; } g_SaveData;
+static _Thread_local unsigned sample, g_AreaWalkFlags, g_GameRequest;
+#define SELF(type) (&g_Game.current->actor)
+#define MATCH
+#define PORT(code) code
+#define FAKE_REG(type, name, reg) type name
+#define ARRAY_COUNT(a) (sizeof(a)/sizeof((a)[0]))
+#define COORD_INT(v) ((v).fixed)
+#define LOHU(id) (id)
+#define D_80146256 state.cooldown
+#define ACTOR_CLEAR_STEP() (SELF(Actor)->header.step = 0)
+
+static unsigned action(unsigned id) {
+    state.events[state.count++] = ((unsigned)g_Game.current->u.field.step.value << 16) | (state.active << 8) | id;
+    if ((sample & 0x80) && id == ((sample >> 8) & 15)) {
+        state.active ^= 1;
+        g_Game.current = &state.members[state.active];
+    }
+    if ((sample & 0x40) && id == ((sample >> 8) & 15)) g_Game.input ^= 1;
+    return 256 + ((sample & 15) == id);
+}
+#define Party_TestFloorDamageHeavy(arg) action(0)
+#define Party_TestFloorDamageMedium(arg) action(1)
+#define Area_TryLeaderIdleAction() action(2)
+#define Game_WorldMapRequest() action(3)
+#define Game_RequestInteract() action(4)
+#define Game_LeaderSwitchRequest() action(5)
+#define Game_MenuRequestField() action(6)
+#define Game_RequestPersonalAction() action(7)
+#define Game_CameraLookRequest() action(8)
+#define Game_SceneCameraRequest() action(9)
+#define Game_GetInput() action(10)
+#define Actor_RequestRoute(facing) action(11)
+#define Script_Select(facing) action(12)
+#define Actor_ClearVelocity() action(13)
+#define Party_RestoreFlashPalette() action(14)
+#define Party_ReadFieldInput() action(15)
+#define Script_AnimStepLoop() action(16)
+static s16 Area_HeightRead(int x, int y) { action(17); return (s16)(x - y); }
+static void leader(void) { action(18); }
+static void follower(void) { action(19); }
+static Callback const g_PartyLeaderModeHandlers[] = {leader, leader};
+static Callback const g_PartyFollowerModeHandlers[] = {follower, NULL};
+static Callback const g_PartyLeaderStepHandlers[] = {leader, leader};
+static Callback const g_PartyFollowerStepHandlers[] = {follower, follower};
+static void field_mode_dispatch(int other, unsigned mode) {
+    if (!other) leader();
+    else if (!mode) follower();
+}
+static void field_step_dispatch(int other, unsigned step) { (void)step; (other ? follower : leader)(); }
+
+#define Party_UpdateLeader original_leader_update
+#define Party_LeaderStart original_leader_start
+#define Party_LeaderRun original_leader_run
+#define Party_LeaderIdle original_leader_idle
+#define Party_UpdateFollower original_follower_update
+#define Party_FollowerStart original_follower_start
+#define Party_FollowerRun original_follower_run
+@leader_update@
+@leader_start@
+@leader_run@
+@leader_idle@
+@follower_update@
+@follower_start@
+@follower_run@
+#undef Party_UpdateLeader
+#undef Party_LeaderStart
+#undef Party_LeaderRun
+#undef Party_LeaderIdle
+#undef Party_UpdateFollower
+#undef Party_FollowerStart
+#undef Party_FollowerRun
+#include "field_actor.inc"
+
+static Trace run_actor(Callback run) {
+    memset(&state, 0, sizeof(state));
+    memset(state.members, 3, sizeof(state.members));
+    state.cooldown = sample & 255;
+    g_Game.members = state.members;
+    g_Game.current = state.members;
+    g_Game.flags = sample >> 12;
+    g_AreaWalkFlags = g_GameRequest = g_Game.flags;
+    g_Game.input = (sample >> 4) & 1;
+    g_GameArea.request_flags = (sample >> 4) & 2;
+    g_GameArea.area_id = (sample & 2) ? AREA_ID_DESERT_OF_DEATH_MAP : 0;
+    for (unsigned i = 0; i < PARTY_SLOT_COUNT; ++i) {
+        Member* member = &state.members[i];
+        member->character_index = (u8)i;
+        member->actor.header.mode = member->actor.header.step = (sample ^ i) & 1;
+        member->actor.vars[2] = (u8)i;
+        member->actor.pos.x.fixed = 12 + i;
+        member->actor.pos.y.fixed = 24;
+        member->u.field.step.value = 6 + i;
+        g_SaveData.characters[i].status = (sample ^ (i << 5)) & 32;
+    }
+    run();
+    state.input = g_Game.input;
+    return state;
+}
+
+int compat_check_actor(void) {
+    static const Callback pairs[][2] = {
+        {original_leader_update, Party_UpdateLeader}, {original_follower_update, Party_UpdateFollower},
+        {original_leader_start, Party_LeaderStart}, {original_follower_start, Party_FollowerStart},
+        {original_leader_run, Party_LeaderRun}, {original_follower_run, Party_FollowerRun},
+        {original_leader_idle, Party_LeaderIdle}
+    };
+    unsigned total = 0;
+    for (unsigned i = 0; i < ARRAY_COUNT(pairs); ++i) {
+        for (sample = 0; sample < 32768; ++sample) {
+            const Trace expected = run_actor(pairs[i][0]);
+            const Trace actual = run_actor(pairs[i][1]);
+            if (memcmp(&expected, &actual, sizeof(actual))) {
+                fprintf(stderr, "Actor dispatch mismatch handler=%u input=%u\n", i, sample);
+                return 0;
+            }
+            ++total;
+        }
+    }
+    printf("Matched %u leader and follower updates, entries, animation and idle sequences\n", total);
+    return 1;
+}

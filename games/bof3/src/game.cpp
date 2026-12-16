@@ -63,7 +63,7 @@ bool on_load(const EngineApi* api, bool) {
         bridge->frame.status_banner = "Could not open save cards. Check profile permissions and card data.";
         return false;
     }
-    if (!bof3::FieldParty::register_motion(api)) return false;
+    if (!bof3::FieldParty::register_components(api)) return false;
     ctx.emplace<bof3::FieldParty>();
     ctx.emplace<InputDefaults>(InputDefaults{R"([keyboard]
 up = ["Up"]
@@ -170,8 +170,10 @@ void on_tick(const EngineApi* api, f64) {
     controls.walkers = bof3::FieldParty::bind(*static_cast<entt::registry*>(api->registry));
     auto& host = ctx.get<HostBridge>();
     tick_session(host, ctx.get<PlaybackStream>(), controls);
-    if (const auto updates = ctx.get<bof3::FieldParty>().dispatches; updates && !host.request_quit)
-        host.frame.counters.emplace_back("walk_updates", updates);
+    if (host.request_quit) return;
+    const auto& party = ctx.get<bof3::FieldParty>();
+    if (party.dispatches) host.frame.counters.emplace_back("walk_updates", party.dispatches);
+    if (party.projections) host.frame.counters.emplace_back("actor_projections", party.projections);
 }
 
 const GameApi kBof3Api{

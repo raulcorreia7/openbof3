@@ -1,0 +1,83 @@
+#include <bof3/field_controls.hpp>
+
+#include "session_field.h"
+#include "session_formation.h"
+
+#include <limits>
+#include <span>
+
+namespace {
+using Layout = bof3::EncounterLayout;
+constexpr double cell = 65536;
+constexpr auto point(FormationPoint p) noexcept -> Layout::Point {
+    return {p.x / cell, p.y / cell};
+}
+bool project(Layout::Point p, FormationPoint& out) noexcept {
+    const auto fits = [](double n) {
+        return n >= std::numeric_limits<int>::min() / cell && n <= std::numeric_limits<int>::max() / cell;
+    };
+    if (!fits(p.x) || !fits(p.y)) return false;
+    out = {static_cast<int>(p.x * cell), static_cast<int>(p.y * cell)};
+    return true;
+}
+
+bool clear(bool enemy, unsigned slot, unsigned end, FormationPoint at, unsigned reach) {
+    return Layout::clear(
+        slot, end, [=](unsigned i) { return formation_occupied(enemy, i); },
+        [=](unsigned i) { return formation_separated(enemy, at, reach, i); });
+}
+} // namespace
+
+unsigned session_formation_pick(unsigned draw, const unsigned char* rows, unsigned stride, unsigned offset) {
+    const auto layout = session_field_controls().encounters.layout;
+    bool valid = true;
+    const auto count = [&valid] {
+        const unsigned n = formation_row_count();
+        valid = n <= std::numeric_limits<unsigned char>::max();
+        return valid ? n : 0u;
+    };
+    const auto selected = layout.pick(
+        draw, [=](unsigned i) { return rows[std::size_t{i} * stride + offset]; }, count,
+        [](unsigned sum) { return static_cast<unsigned char>(sum); });
+    return valid ? selected : std::numeric_limits<unsigned>::max();
+}
+
+int session_formation_spawn(unsigned chance, unsigned draw) {
+    return session_field_controls().encounters.layout.spawn(chance, draw);
+}
+
+int session_formation_order(unsigned char* order, unsigned count) {
+    return Layout::prioritize(std::span{order, count}, formation_large);
+}
+
+int session_formation_party(unsigned slot, FormationPoint origin, FormationPoint offset, unsigned facing, unsigned flip,
+                            unsigned capacity) {
+    const auto layout = session_field_controls().encounters.layout;
+    Layout::Point last{};
+    const auto reach = static_cast<unsigned>(formation_large(slot));
+    const auto placed = layout.party(last, point(origin), point(offset), facing, flip != 0, [=](Layout::Point pos) {
+        FormationPoint at{};
+        if (!project(pos, at)) return false;
+        formation_party_write(slot, at);
+        return clear(false, slot, capacity, at, reach) && formation_party_probe(slot, at);
+    });
+    // The failed search leaves the next (untested) position in scratch.
+    FormationPoint at{};
+    if (!placed && project(last, at)) formation_party_write(slot, at);
+    return placed;
+}
+
+int session_formation_enemy(unsigned slot, FormationPoint origin, FormationPoint offset, unsigned facing,
+                            unsigned probes, unsigned reach) {
+    const auto layout = session_field_controls().encounters.layout;
+    return layout.enemy(
+        point(origin), point(offset), facing, probes,
+        [](unsigned i) {
+            const auto delta = formation_spiral(i);
+            return Layout::Point{static_cast<double>(delta.x), static_cast<double>(delta.y)};
+        },
+        [=](Layout::Point pos) {
+            FormationPoint at{};
+            return project(pos, at) && formation_enemy_probe(slot, at, reach) && clear(true, slot, slot, at, reach);
+        });
+}

@@ -1,0 +1,29 @@
+#pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct FormationPoint {
+    int x, y;
+};
+
+unsigned session_formation_pick(unsigned draw, const unsigned char* rows, unsigned stride, unsigned offset);
+int session_formation_spawn(unsigned chance, unsigned draw);
+int session_formation_order(unsigned char* order, unsigned count);
+int session_formation_party(unsigned slot, struct FormationPoint origin, struct FormationPoint offset, unsigned facing,
+                            unsigned flip, unsigned capacity);
+int session_formation_enemy(unsigned slot, struct FormationPoint origin, struct FormationPoint offset, unsigned facing,
+                            unsigned probes, unsigned reach);
+
+unsigned formation_row_count(void);
+int formation_large(unsigned slot);
+int formation_occupied(int enemy, unsigned slot);
+int formation_separated(int enemy, struct FormationPoint at, unsigned reach, unsigned other);
+int formation_party_probe(unsigned slot, struct FormationPoint at);
+void formation_party_write(unsigned slot, struct FormationPoint at);
+struct FormationPoint formation_spiral(unsigned probe);
+int formation_enemy_probe(unsigned slot, struct FormationPoint at, unsigned reach);
+
+#ifdef __cplusplus
+}
+#endif

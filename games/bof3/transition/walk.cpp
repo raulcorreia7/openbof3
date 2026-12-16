@@ -3,6 +3,7 @@
 #include "session_field.h"
 #include "session_walk.h"
 #include "walk_cells.h"
+#include "walk_dispatch.h"
 
 #include <array>
 #include <cmath>
@@ -252,4 +253,70 @@ WalkSample walk_sample(unsigned cell, unsigned approach, unsigned facing, int fo
 
 int walk_step_high(int step, int height) {
     return step && height > session_field_controls().walk.rules.max_step;
+}
+
+unsigned session_walk_terrain(void) {
+    using Policy = bof3::WalkDispatch;
+    using Axis = Policy::Axis;
+    using Row = Policy::Row;
+    using Height = Policy::Height;
+    using Slot = Policy::Slot;
+    constexpr Policy::Effects effects{
+        [] {
+            const auto view = walk_actor();
+            return Policy::Actor{static_cast<Step::Facing>(view.facing),
+                                 view.wide != 0,
+                                 view.bypass != 0,
+                                 view.offset_x != 0,
+                                 view.offset_y != 0,
+                                 view.world_map != 0};
+        },
+        [](bool wide) {
+            const auto goal = walk_fill(wide);
+            return Policy::Target{goal.x, goal.y};
+        },
+        [](bool wide, Row row, Axis axis) {
+            walk_stage(wide, row == Row::Corner, row == Row::Leading, row == Row::Spread, axis == Axis::Horizontal);
+        },
+        [](Slot slot) {
+            constexpr unsigned slots[] = {8, 9, 10, 11, 2, 4};
+            const auto code = walk_cell(slots[static_cast<unsigned>(slot)]);
+            if (code == Blocked) return Cells::Cell{Kind::Blocked};
+            return decode_walk_cell(code);
+        },
+        [](Slot slot) { return static_cast<Step::Terrain>(walk_exit(8 + static_cast<unsigned>(slot))); },
+        [](Step::Facing facing) { walk_face(static_cast<unsigned>(facing)); },
+        [](Axis axis) { walk_snap(axis == Axis::Horizontal); },
+        [](bool wide) { return walk_resolve(wide) != 0; },
+        [](Axis axis, bool wide, Step::Facing facing, Cells::Cell match) {
+            const auto code =
+                !wide && match.kind == Kind::Blocked ? static_cast<unsigned>(Missing) : encode_walk_cell(match);
+            return walk_avoid(axis == Axis::Horizontal, wide, static_cast<unsigned>(facing), code) != 0;
+        },
+        [](Policy::Target goal, Axis axis, Height probe) {
+            const int offset = (probe == Height::Forward) - (probe == Height::Reverse);
+            return walk_high({goal.x, goal.y}, axis == Axis::Horizontal, offset, probe == Height::Offset) != 0;
+        },
+        [](Policy::Target goal) { walk_redirect({goal.x, goal.y}); }};
+    const auto dispatch = session_field_controls().movement.dispatch;
+    return static_cast<unsigned>(dispatch(effects));
+}
+
+void session_floor_reaction(int blinking) {
+    using Policy = bof3::WalkDispatch;
+    constexpr Policy::FloorEffects effects{
+        [] { return static_cast<Step::Facing>(floor_prepare()); },
+        [](Step::Facing facing) { return static_cast<Step::Terrain>(floor_probe(static_cast<unsigned>(facing))); },
+        floor_occupied,
+        floor_clear,
+        floor_begin,
+        floor_debit,
+        floor_move,
+        floor_apply,
+        [](Step::Facing facing, unsigned ticks) { floor_flash(static_cast<unsigned>(facing), ticks); },
+        floor_moving,
+        floor_remaining,
+        floor_display};
+    const auto movement = session_field_controls().movement;
+    movement.damage(blinking ? Policy::Phase::Blink : Policy::Phase::Impact, movement.blink_ticks, effects);
 }

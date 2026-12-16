@@ -27,14 +27,18 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/ability_rules.hpp
 		include/bof3/battle_animation.hpp
 		include/bof3/content.hpp
+		include/bof3/encounter_layout.hpp
 		include/bof3/encounter_pacing.hpp
 		include/bof3/field_contact.hpp
+		include/bof3/field_actor.hpp
 		include/bof3/field_controls.hpp
 		include/bof3/field_motion.hpp
 		include/bof3/roster.hpp
 		include/bof3/walk_step.hpp
 		include/bof3/walk_steering.hpp
+		include/bof3/walk_dispatch.hpp
 		include/bof3/walk_arrival.hpp
+		include/bof3/party_walk.hpp
 		include/bof3/walk_cells.hpp
 		include/bof3/walk_velocity.hpp
 		include/bof3/field_path.hpp

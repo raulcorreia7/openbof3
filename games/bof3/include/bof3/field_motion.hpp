@@ -40,8 +40,9 @@ struct FieldWalker {
 struct WalkingParty {
     void* world{};
     FieldWalker (*acquire)(void*, unsigned slot){};
+    FieldTask (*task)(void*, unsigned slot){};
 
-    [[nodiscard]] bool valid() const noexcept { return world && acquire; }
+    [[nodiscard]] bool valid() const noexcept { return world && acquire && task; }
     [[nodiscard]] FieldWalker operator()(unsigned slot) const { return acquire(world, slot); }
 };
 

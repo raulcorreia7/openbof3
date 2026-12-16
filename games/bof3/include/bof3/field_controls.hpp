@@ -1,10 +1,13 @@
 #pragma once
 
 #include <bof3/encounter_pacing.hpp>
+#include <bof3/field_actor.hpp>
 #include <bof3/field_contact.hpp>
 #include <bof3/field_path.hpp>
+#include <bof3/party_walk.hpp>
 #include <bof3/walk_arrival.hpp>
 #include <bof3/walk_cells.hpp>
+#include <bof3/walk_dispatch.hpp>
 #include <bof3/walk_steering.hpp>
 #include <bof3/walk_step.hpp>
 #include <bof3/walk_velocity.hpp>
@@ -32,8 +35,11 @@ struct FieldControls {
     };
 
     EncounterPacing encounters{};
+    FieldRoutine routine{};
     WalkArrival arrival{};
+    PartyWalk party_walk{};
     WalkCells cells{};
+    WalkDispatch movement{};
     WalkStep walk{};
     WalkVelocity velocity{};
     WalkSteering steering{};
@@ -83,9 +89,10 @@ struct FieldControls {
         return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
     };
     [[nodiscard]] bool valid() const noexcept {
-        return walk.test && walk.advance && velocity.valid() && steering.valid() && path.step && directions && face &&
-               pace && stride && map.choose && map.camp && map.region && map.landmark && contact.valid() &&
-               cells.valid() && arrival.valid() && encounters.valid();
+        return routine.valid() && walk.test && walk.advance && velocity.valid() && steering.valid() && path.step &&
+               directions && face && pace && stride && map.choose && map.camp && map.region && map.landmark &&
+               contact.valid() && cells.valid() && movement.dispatch && movement.damage && arrival.valid() &&
+               encounters.valid() && party_walk.valid();
     }
 };
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/encounter_layout.hpp>
+
 #include <algorithm>
 #include <cstdint>
 
@@ -8,6 +10,7 @@ namespace bof3 {
 // An encounter can be armed before the party changes zones. Keeping a roll
 // only lowers the outstanding threshold and consumes no random value.
 struct EncounterPacing {
+    EncounterLayout layout{};
     struct Zone {
         unsigned left, top, right, bottom;
     };
@@ -56,7 +59,9 @@ struct EncounterPacing {
         return a.on_map ? Route::World : Route::Field;
     };
 
-    [[nodiscard]] bool valid() const noexcept { return contains && arm && distance && route; }
+    [[nodiscard]] bool valid() const noexcept {
+        return contains && arm && distance && route && layout.roll_sides && layout.probes_per_axis;
+    }
 };
 
 } // namespace bof3
