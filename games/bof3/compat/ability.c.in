@@ -1,0 +1,135 @@
+// Both implementations use the same synthetic formation, battle copies and stock.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef int32_t s32;
+typedef uint32_t u32;
+enum {
+    ABILITY_TYPE_HEAL, ABILITY_TYPE_ASSIST, ABILITY_TYPE_ATTACK, ABILITY_TYPE_SKILL,
+    PARTY_ORDER_FIELD = 0, CHARACTER_ABILITY_COUNT = 10, ACCESSORY_SHAMANS_RING = 25,
+    ACCESSORY_SPIRIT_RING = 26, ELEM_ALL = 511
+};
+#define MATCH static
+#define BYTE_MASK 255
+#define AVOID_UB 1
+#define ARRAY_COUNT(row) (sizeof(row) / sizeof((row)[0]))
+
+typedef struct { u8 type, cost; } Ability;
+typedef struct { u16 mask; } BattleSelectionType;
+typedef struct {
+    struct { u8 accessories[2]; } equip;
+    struct { u8 healing[10], assist[10], attack[10], skill[10]; } abilities;
+} Character;
+typedef struct {
+    Character characters[4];
+    struct { u8 order[1][3]; } party;
+    u8 ability_stock[128];
+} Save;
+typedef struct { struct { Character chr; } members[3]; } Active;
+static _Thread_local Save g_SaveData;
+static _Thread_local Active g_Game;
+static _Thread_local Ability g_Abilities[256];
+static _Thread_local BattleSelectionType g_AbilityTraits[256];
+static const u8 g_CharSlot[] = {2, 0, 1, 3};
+
+// The function hook may terminate the query before a table read.
+static _Thread_local unsigned calls, intercept;
+#define HOOK_FUNC(id, ret, ...) do { ++calls; if (intercept) return 777; } while (0)
+#define HOOK_VALUE(id, value, member, ability) (++calls, (value) + (member) + (ability))
+
+#define Char_GetAbilities original_get
+#define Char_AbilityAdd original_add
+#define Char_AbilityGetCost original_cost
+#define Char_AbilityGetElement original_element
+#define Party_GetAbilities original_list
+#define Party_CountAbilities original_count
+@ability_get@
+@ability_add@
+@ability_get_cost@
+@ability_element@
+@ability_list@
+@ability_count@
+#undef Char_GetAbilities
+#undef Char_AbilityAdd
+#undef Char_AbilityGetCost
+#undef Char_AbilityGetElement
+#undef Party_GetAbilities
+#undef Party_CountAbilities
+#include "ability.inc"
+
+static int check_learning(void) {
+    unsigned cases = 0;
+    for (unsigned mode = 0; mode <= 1; ++mode) {
+        for (unsigned id = 0; id <= 255; ++id) {
+            g_Abilities[id].type = (u8)id;
+            if (original_get(1, id, mode) != Char_GetAbilities(1, id, mode)) return 0;
+            if (original_list(257, id + 256, mode + 256) != Party_GetAbilities(257, id + 256, mode + 256)) return 0;
+            if (Party_CountAbilities(1, id, mode) != original_count(1, id, mode)) return 0;
+            for (unsigned stock = 0; stock <= 1; ++stock) {
+                u8* row = stock ? g_SaveData.ability_stock : original_get(1, id, mode);
+                unsigned size = stock ? ARRAY_COUNT(g_SaveData.ability_stock) : CHARACTER_ABILITY_COUNT;
+                for (unsigned free_slot = 0; free_slot <= size; ++free_slot) {
+                    // Duplicate entries, a hole before occupied slots and a completely full table.
+                    memset(row, id ? (int)id : 1, size);
+                    if (free_slot < size) row[free_slot] = 0;
+                    if (free_slot + 2 < size) row[free_slot + 2] = 0;
+                    const Save save = g_SaveData;
+                    const Active battle = g_Game;
+                    const int expected = original_add(id + 256, 257, stock + 256, mode + 256);
+                    const Save after = g_SaveData;
+                    const Active active = g_Game;
+                    g_SaveData = save;
+                    g_Game = battle;
+                    if (Char_AbilityAdd(id + 256, 257, stock + 256, mode + 256) != expected ||
+                        memcmp(&after, &g_SaveData, sizeof(after)) || memcmp(&active, &g_Game, sizeof(active))) return 0;
+                    const u8 group = stock ? 255 : (id & 3);
+                    if (Party_CountAbilities(1, group, mode) != original_count(1, group, mode)) return 0;
+                    ++cases;
+                }
+            }
+        }
+    }
+    printf("Matched %u ability insertions and counts\n", cases);
+    return 1;
+}
+
+int check_abilities(void) {
+    g_SaveData.party.order[0][1] = 0; // Formation position 1 → character 0 → save slot 2.
+    if (!check_learning()) return 0;
+    for (unsigned flags = 0; flags <= UINT16_MAX; ++flags) {
+        g_AbilityTraits[7].mask = (u16)flags;
+        if (Char_AbilityGetElement(263) != original_element(263)) return 0;
+    }
+    const u8 rings[] = {0, ACCESSORY_SPIRIT_RING, ACCESSORY_SHAMANS_RING};
+    for (unsigned i = 0; i < ARRAY_COUNT(rings); ++i) {
+        for (unsigned j = 0; j < ARRAY_COUNT(rings); ++j) {
+            g_SaveData.characters[1].equip.accessories[0] = rings[i];
+            g_Game.members[1].chr.equip.accessories[1] = rings[(j + 1) % ARRAY_COUNT(rings)];
+            g_SaveData.characters[1].equip.accessories[1] = rings[j];
+            g_Game.members[1].chr.equip.accessories[0] = rings[(i + 1) % ARRAY_COUNT(rings)];
+            for (unsigned value = 0; value < 256; ++value) {
+                g_Abilities[7].cost = (u8)value;
+                for (unsigned path = 0; path < 3; ++path) {
+                    const u8 member = path == 2 ? 3 : 1;
+                    for (intercept = 0; intercept <= 1; ++intercept) {
+                        calls = 0;
+                        const int expected = original_cost(member, 7, path);
+                        const unsigned expected_calls = calls;
+                        calls = 0;
+                        if (Char_AbilityGetCost(member, 7, path) != expected || calls != expected_calls) return 0;
+                    }
+                }
+            }
+        }
+    }
+    // Empty and out-of-range slots have no personal panel or equipment.
+    g_SaveData.party.order[0][1] = UINT8_MAX;
+    intercept = 0;
+    calls = 0;
+    if (Party_GetAbilities(1, 0, 0) || Party_GetAbilities(255, 0, 0) || Char_GetAbilities(255, 1, 0) ||
+        Party_CountAbilities(255, 0, 0) || Char_AbilityAdd(1, 255, 0, 0)) return 0;
+    return Char_AbilityGetCost(255, 7, 0) == g_Abilities[7].cost + 255 + 7 && calls == 2;
+}

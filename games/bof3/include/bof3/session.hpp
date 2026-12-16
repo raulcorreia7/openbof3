@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/ability_rules.hpp>
 #include <bof3/cage_escape.hpp>
 #include <bof3/camera_orbit.hpp>
 #include <bof3/campaign_entry.hpp>
@@ -14,6 +15,7 @@
 #include <bof3/menu_exit.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/name_editor.hpp>
+#include <bof3/roster.hpp>
 #include <bof3/scripted_battle.hpp>
 #include <bof3/shop_prices.hpp>
 #include <bof3/title_choice.hpp>
@@ -90,9 +92,11 @@ struct SessionControls {
                                       std::span<const std::uint8_t>) noexcept =
         [](const MineTriggers& triggers, unsigned area, unsigned room, int column,
            std::span<const std::uint8_t> flags) noexcept { return triggers.test(area, room, column, flags); };
+    const PartyRoster* roster{};
     const FieldControls* field{};
     const InventoryRules* inventory{};
     const ShopPrices* shop{};
+    const AbilityRules* abilities{};
     const CombatFormulas* combat{};
     ScriptedBattle* battle{};
     bool (*advance_battle)(ScriptedBattle&, ScriptedBattle::Event) noexcept =
@@ -110,9 +114,10 @@ struct SessionControls {
         return cage && advance_cage && world && repeat && reset && title && advance_title && choice && load &&
                load->valid() && diary && diary->valid() && begin_choice && choose && leave_menu && editor &&
                reset_name && edit_name && config && advance_config && chapters && chapters->select && entry &&
-               advance_entry && woods && woods_hit && mine && mine_step && field && field->valid() && inventory &&
-               inventory->valid() && shop && shop->valid() && combat && combat->valid() && battle && advance_battle &&
-               cedar && advance_cedar && whelp && advance_whelp && orbit && advance_orbit;
+               advance_entry && woods && woods_hit && mine && mine_step && roster && roster->valid() && field &&
+               field->valid() && inventory && inventory->valid() && shop && shop->valid() && abilities &&
+               abilities->valid() && combat && combat->valid() && battle && advance_battle && cedar && advance_cedar &&
+               whelp && advance_whelp && orbit && advance_orbit;
     }
 };
 
@@ -125,7 +130,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 16;
+    static constexpr std::uint32_t version = 17;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

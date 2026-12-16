@@ -1,0 +1,157 @@
+// Feed both handlers the same layouts, including mismatched field and battle
+// order. Observe which state is visible to every sprite call and party hook.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int32_t s32;
+#define MATCH static
+#define PORT(code) code
+@cedar_party_slots@
+@cedar_character_slots@
+static @cedar_slots@
+enum {
+    BYTE_MASK = 255, GAME_NONE = 255, PARTY_ORDER_FIELD = 0, PARTY_ORDER_BATTLE = 1, PARTY_ORDER_COUNT = 2,
+    AREA_WALK_BUSY_ALL = 7, MENU_BATTLER_TYPE_COUNT = 4, PARTY_FLAG_JOINED = 1, PARTY_MEMBER_FLAG_OCCUPIED = 1,
+    GAME_REQUEST_SHOP = 6, HOOK_PARTY_JOIN = 1, HOOK_PARTY_LEAVE = 2
+};
+static const u8 s_MenuBattlerTypes[MENU_BATTLER_TYPE_COUNT] = {3, 6, 8, 0};
+
+typedef struct { u8 character_id, party_flags, marker; } Character;
+typedef struct {
+    struct { u8 flags, mode, step; } header;
+    Character chr;
+    u8 active_flags, vars[3], script_record, character_index, sheet_row, clut_select;
+} Member;
+typedef struct {
+    struct {
+        Character characters[8];
+        struct { u8 order[2][PARTY_SLOT_COUNT], formation; } party;
+    } save;
+    struct {
+        Member members[PARTY_SLOT_COUNT];
+        u8 party_size;
+        u16 flags, walk_flags;
+    } game;
+    u8 selected, request, events;
+    unsigned trace[12];
+} View;
+
+static _Thread_local View view;
+#define g_Game view.game
+#define g_SaveData view.save
+#define g_GameRequest view.request
+#define g_PartySize view.game.party_size
+#define g_PartyOrders view.save.party.order
+static void stamp(unsigned event) {
+    view.trace[view.events++] = (event << 24) | (g_PartySize << 16) |
+        (g_PartyOrders[0][view.selected] << 8) | g_PartyOrders[1][view.selected];
+}
+#define SELF_SET(member) do { view.selected = (u8)((member) - g_Game.members); stamp(10 + view.selected); } while (0)
+#define SELF(type) (&g_Game.members[view.selected])
+#define Char_ClearBattleAbilityCursors() stamp(1)
+#define HOOK_EVENT(event, index) stamp((event) * 32 + (index))
+static void Party_BattlersClearState(unsigned slot) {
+    stamp(2 + slot + (g_Game.members[slot].header.flags ? 8 : 0));
+    g_Game.members[slot].header.mode = 0;
+    g_Game.members[slot].header.step = 0;
+}
+static void Party_MemberLoadSprite(int id, int slot) {
+    stamp(80 + id + slot * 12 + SELF(Actor)->active_flags);
+    ++g_SaveData.characters[g_CharSlot[id]].marker;
+}
+
+@roster_missing@
+#define Psx_PartyRemoveGuardOrContinue(size, count, field, id) \
+    do { if (Psx_IsPartyMemberMissing(size, count, field, id)) return; } while (0)
+#define Party_CountOrder original_count
+#define Party_CanSwitchLeader original_switch
+#define Party_MemberAdd original_add
+#define Party_MemberJoin original_join
+#define Party_MemberRemove original_remove
+@roster_count@
+@roster_switch@
+@roster_add@
+@cedar_join@
+@roster_remove@
+#undef Party_CountOrder
+#undef Party_CanSwitchLeader
+#undef Party_MemberAdd
+#undef Party_MemberJoin
+#undef Party_MemberRemove
+#include "roster_add.inc"
+#include "roster.inc"
+
+#define COMPARE(reference, actual) do { \
+    const View before = view; \
+    const int expected = (reference); \
+    const View after = view; \
+    view = before; \
+    if ((actual) != expected || memcmp(&view, &after, sizeof(view))) { \
+        fprintf(stderr, "Party mismatch at %s case %u\n", #actual, cases); \
+        return 0; \
+    } \
+    view = before; \
+    ++cases; \
+} while (0)
+
+int check_roster(void) {
+    static const u8 groups[][3] = {{0, 3, 4}, {7, 0, 9}, {10, 8, 11}, {1, 2, 5}, {6, 6, 6}};
+    static const u8 permutations[][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    unsigned cases = 0;
+    for (unsigned size = 0; size <= PARTY_SLOT_COUNT; ++size) {
+        for (unsigned group = 0; group < sizeof(groups)/sizeof(*groups); ++group) {
+            for (unsigned layout = 0; layout <= 6; ++layout) {
+                for (unsigned lock = 0; lock < 8; ++lock) {
+                    memset(&view, 0, sizeof(view));
+                    g_PartySize = size;
+                    g_SaveData.party.formation = (u8)lock;
+                    for (unsigned i = 0; i < PARTY_SLOT_COUNT; ++i) {
+                        const u8 id = groups[group][i];
+                        g_PartyOrders[0][i] = i < size ? id : GAME_NONE;
+                        g_PartyOrders[1][i] = i >= size ? GAME_NONE : layout == 6 ? 6 : groups[group][permutations[layout][i]];
+                        g_SaveData.characters[g_CharSlot[id]].party_flags = (lock & (1u << i)) ? 0x82 : 0x80;
+                        g_Game.members[i].chr.character_id = id;
+                        g_Game.members[i].chr.marker = (u8)(i + 17);
+                        g_Game.members[i].header.flags = 7;
+                    }
+                    COMPARE(original_count(0), Party_CountOrder(0));
+                    COMPARE(original_count(1), Party_CountOrder(1));
+                    for (int id = 0; id < CHAR_ID_SLOT_COUNT; ++id) {
+                        COMPARE(original_add(id), Party_MemberAdd(id));
+                        COMPARE(original_join(256 + id), Party_MemberJoin(256 + id));
+                        COMPARE((original_remove(256 + id), 0), (Party_MemberRemove(256 + id), 0));
+                    }
+                }
+            }
+        }
+        for (unsigned busy = 0; busy < 16; ++busy) {
+            for (unsigned bits = 0; bits < 1024; ++bits) {
+                memset(&view, 0, sizeof(view));
+                g_PartySize = size;
+                g_Game.flags = busy & 3;
+                g_Game.walk_flags = busy & 12;
+                g_Game.members[0].header.mode = 2;
+                g_Game.members[1].header.mode = bits & 256 ? 2 : 1;
+                g_Game.members[2].header.mode = bits & 512 ? 2 : 1;
+                g_Game.members[1].header.step = bits & 15;
+                g_Game.members[2].header.step = (bits >> 4) & 15;
+                COMPARE(original_switch(), Party_CanSwitchLeader());
+            }
+        }
+    }
+    memset(&view, 0, sizeof(view));
+    g_PartySize = 3;
+    g_PartyOrders[0][0] = GAME_NONE;
+    g_PartyOrders[0][1] = g_PartyOrders[1][1] = 4;
+    COMPARE((original_remove(4), 0), (Party_MemberRemove(4), 0));
+    g_PartySize = 255;
+    COMPARE((original_remove(4), 0), (Party_MemberRemove(4), 0));
+    if (Party_MemberAdd(255) || Party_MemberJoin(255) != 1 || Party_CountOrder(2) || Party_CanSwitchLeader()) return 0;
+    printf("Roster matched %u pinned decisions and effects\n", cases);
+    return 1;
+}

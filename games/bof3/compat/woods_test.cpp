@@ -1,7 +1,14 @@
 #include <bof3/compat/woods.hpp>
+#include <bof3/roster.hpp>
 
 #ifdef COMPAT_NATIVE_CEDAR
   #include "cedar.hpp"
+  #include "roster.h"
+const bof3::PartyRoster& session_roster() {
+    static constexpr bof3::PartyRoster rules{};
+    return rules;
+}
+extern "C" int check_roster();
 extern "C" int check_cedar_scene();
 CedarUpdate session_cedar(CedarInput input) {
     bof3::CedarScene scene;
@@ -69,8 +76,21 @@ bool compare_point(unsigned area, float x, float y, std::uint64_t flags) {
 } // namespace
 
 bool check_woods_triggers() {
+    using Roster = bof3::PartyRoster;
+    std::array<unsigned, 513> field{};
+    std::array<unsigned, 513> battle{};
+    constexpr unsigned vacant = std::numeric_limits<unsigned>::max();
+    Roster::Orders<unsigned> rows{field, battle, field.size() - 1, vacant};
+    const Roster roster;
+    if (roster.add(rows, 70000u) != Roster::Placement::Appended || field.back() != 70000 || battle.back() != 70000)
+        return false;
+    ++rows.active;
+    if (!rows.remove(
+            70000, [](std::size_t) {}, [](std::size_t) {}) ||
+        field.back() != vacant || battle.back() != vacant)
+        return false;
 #ifdef COMPAT_NATIVE_CEDAR
-    if (!check_cedar_scene()) return false;
+    if (!check_roster() || !check_cedar_scene()) return false;
 #endif
     // Area 10 (Cedar Woods house): flag 28 clear, exact X=105.5, integer Y in {6, 7}.
     const WoodsTrigger house_warning{20, 0, 0, 0.f, 0.f, 0, 0, true, true};

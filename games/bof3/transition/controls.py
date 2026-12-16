@@ -158,6 +158,20 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
         ("src/engine/state/mode/game_requests.c", "bool Game_GetInput"),
     ):
         result[path] = replace_handler(source(decomp, revision, path), signature)
+    # Keep the EXE addition separate from the GAME overlay's actor providers.
+    order = f"{party}/party_order.c"
+    result[order] = (
+        replace_handler(result[order], "u8 Party_CountOrder")
+        + '\n#include "hooks/mods.h"\n'
+        + (here / "roster.inc").read_text()
+    )
+    battlers = f"{party}/party_battlers_clear.c"
+    result[battlers] = (
+        source(decomp, revision, battlers)
+        + "\n"
+        + (here / "roster_add.inc").read_text()
+    )
+    result[f"{party}/roster.h"] = (here / "roster.h").read_text()
     leader = f"{party}/party_leader.c"
     text = source(decomp, revision, leader)
     start = text.index("MATCH static void Party_UpdateWalkSpeed(void) {")
@@ -277,7 +291,14 @@ def battle_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
 
 def combat_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     """Leave hooks and RNG in the original callers on both battle overlays."""
-    result = {}
+    character = "src/engine/party/character"
+    stats = f"{character}/char_stats_add.c"
+    result = {
+        stats: source(decomp, revision, stats)
+        + "\n"
+        + (here / "vitals.inc").read_text(),
+        f"{character}/vitals.h": (here / "vitals.h").read_text(),
+    }
     for unit, adapter, signatures in (
         (
             "03/battle_damage",
@@ -384,6 +405,43 @@ def load_sources(decomp: str, revision: str, here: Path, menu: str) -> dict[str,
     return replacements
 
 
+def victory_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    """The two reward counters share timing. Retain the original effect and draw order."""
+    folder = "src/overlays/battle/batl_end/00"
+    path = f"{folder}/battle_victory.c"
+    header = f"{folder}/batl_end_00.h"
+    text = source(decomp, revision, path)
+    declarations = source(decomp, revision, header)
+    table = r"Callback( +g_BattleVictory\w+Handlers\[)"
+    for target in (text, declarations):
+        if len(re.findall(table, target)) != 4:
+            raise ValueError("unexpected victory dispatch tables")
+    text = re.sub(table, r"const Callback\1", text)
+    declarations = re.sub(table, r"const Callback\1", declarations)
+    text = replace_handler(text, "static void Battle_PayRewardZenny")
+    text = replace_handler(
+        text, "static void Battle_VictoryExpGive", (here / "rewards.inc").read_text()
+    )
+    for reward in ("exp", "zenny"):
+        prefix = "(u32)" if reward == "zenny" else ""
+        amount = f"{prefix}g_Battle.outcome.reward_{reward}"
+        counter = f"""if ({amount} < 30) {{
+        g_Battle.step_counter = 1;
+    }} else {{
+        g_Battle.step_counter = {amount} / 30;
+    }}"""
+        if text.count(counter) != 1:
+            raise ValueError(f"unexpected {reward} reward counter")
+        text = text.replace(
+            counter, f"g_Battle.step_counter = (u16)session_reward_step({amount});"
+        )
+    return {
+        path: '#include "session_inventory.h"\n' + text,
+        header: declarations,
+        f"{folder}/session_inventory.h": (here / "session_inventory.h").read_text(),
+    }
+
+
 def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> None:
     game = Path(f"decomp-{revision}")
     host = Path(f"enhanced-{host_revision}")
@@ -420,15 +478,28 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu = "src/overlays/menu/start/08"
     here = Path(__file__).parent
     shop = "src/overlays/menu/shop/00"
+    replacements.update(victory_sources(decomp, revision, here))
     items = "src/engine/party/item"
     record = f"{items}/item_record.c"
     replacements[record] = (
         source(decomp, revision, record)
         + '\n#include "hooks/mods.h"\n#include "platform/item.h"\n'
         + (here / "inventory.inc").read_text()
+        + "\n"
+        + (here / "wallet.inc").read_text()
     )
     replacements[f"{items}/session_inventory.h"] = (
         here / "session_inventory.h"
+    ).read_text()
+    characters = "src/engine/party/character"
+    abilities = f"{characters}/char_abilities.c"
+    replacements[abilities] = replace_handler(
+        source(decomp, revision, abilities),
+        "u8* Char_GetAbilities",
+        '#include "hooks/mods.h"\n' + (here / "ability.inc").read_text(),
+    )
+    replacements[f"{characters}/ability_session.h"] = (
+        here / "ability_session.h"
     ).read_text()
     prices = f"{shop}/shop.c"
     text = source(decomp, revision, prices)

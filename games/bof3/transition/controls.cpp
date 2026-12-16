@@ -1,9 +1,11 @@
 #include <bof3/session.hpp>
 
+#include "ability_session.h"
 #include "cage.hpp"
 #include "cedar.hpp"
 #include "console/bus/console.h"
 #include "orbit.hpp"
+#include "roster.h"
 #include "scripted.hpp"
 #include "session_chapter.h"
 #include "session_combat.h"
@@ -39,12 +41,20 @@ ChapterStart session_chapter_start(unsigned chapter, int advance) {
     return bof3::transition::chapter_start(*psx::ActiveConsole()->controls->chapters, chapter, advance != 0);
 }
 
+const bof3::PartyRoster& session_roster() {
+    return *psx::ActiveConsole()->controls->roster;
+}
+
 const bof3::InventoryRules& session_inventory() {
     return *psx::ActiveConsole()->controls->inventory;
 }
 
 const bof3::ShopPrices& session_shop() {
     return *psx::ActiveConsole()->controls->shop;
+}
+
+const bof3::AbilityRules& session_abilities() {
+    return *psx::ActiveConsole()->controls->abilities;
 }
 
 const bof3::CombatFormulas& session_combat() {

@@ -29,6 +29,7 @@ typedef struct {
     Character characters[CHAR_INDEX_COUNT];
     struct { u8 rod_id, lure_id, lure_count; } fishing_equipment;
     struct { u8 bytes[1]; } cells;
+    u32 zenny, total_zenny_earned, observed_balance[2], observed_total[2];
     int hook, category, item, amount, limits, event, args[3], at_event;
 } View;
 static _Thread_local View view;
@@ -84,6 +85,130 @@ static void observe(int event, const int* args) {
     view = before; \
     ++cases; \
 } while (0)
+
+// A limit provider can read both counters and change its answer on the
+// second query. Intercepted functions must leave both counters untouched.
+#undef HOOK_FUNC
+#undef HOOK_VALUE
+#define D_80145030 view.total_zenny_earned
+#define HOOK_CAP(name, value) (value)
+#define HOOK_VALUE(key, value) read_ceiling(value)
+#define HOOK_FUNC(key, type, ...) capture_##key(__VA_ARGS__)
+#define capture_HOOK_FUNC_PARTY_SPEND_ZENNY(amount) do { (void)unused; if (wallet_intercept(1, amount, 0)) return 1; } while (0)
+#define capture_HOOK_FUNC_PARTY_ADD_ZENNY(amount, skip) do { if (wallet_intercept(2, amount, skip)) return -3; } while (0)
+
+static int wallet_intercept(int hook, u32 amount, int skip) {
+    view.hook = hook;
+    view.amount = (int)amount;
+    view.category = skip;
+    return intercept;
+}
+static u32 read_ceiling(u32 fallback) {
+    unsigned call = view.limits++;
+    if (call > 1) return 0;
+    view.observed_balance[call] = view.zenny;
+    view.observed_total[call] = view.total_zenny_earned;
+    return hook_limit < 0 ? fallback : (u32)hook_limit + call;
+}
+#define Party_SpendZenny original_spend
+#define Party_AddZenny original_credit
+@spend_zenny@
+@add_zenny@
+#undef Party_SpendZenny
+#undef Party_AddZenny
+#include "wallet.inc"
+
+static int check_wallet(void) {
+    const u32 balances[] = {0, 1, 9999998, 9999999, 10000000, INT32_MAX, UINT32_MAX};
+    const int deltas[] = {INT32_MIN, -100, -1, 0, 1, 100, 9999999, INT32_MAX};
+    const int skips[] = {0, 1, 256, -1};
+    const int limits[] = {-1, 0, 100, INT32_MAX};
+    unsigned cases = 0;
+    for (unsigned i = 0; i < sizeof(balances) / sizeof(*balances); ++i) {
+        memset(&view, 0, sizeof(view));
+        view.zenny = balances[i];
+        view.total_zenny_earned = UINT32_MAX - balances[i];
+        for (intercept = 1; intercept >= 0; --intercept) {
+            for (unsigned j = 0; j < sizeof(deltas) / sizeof(*deltas); ++j) {
+                const s32 amount = deltas[j];
+                COMPARE(original_spend((u32)amount, 0), Party_SpendZenny((u32)amount, 0));
+                for (unsigned k = 0; k < sizeof(skips) / sizeof(*skips); ++k) {
+                    for (unsigned n = 0; n < sizeof(limits) / sizeof(*limits); ++n) {
+                        hook_limit = limits[n];
+                        COMPARE(original_credit(amount, skips[k]), Party_AddZenny(amount, skips[k]));
+                    }
+                }
+            }
+        }
+    }
+    printf("Zenny matched %u transfers and observable hook calls\n", cases);
+    return 1;
+}
+
+// Model a yielding reward provider, including a change to the visible
+// counter while the payment callback runs.
+typedef struct {
+    struct { u32 reward_exp; s32 reward_zenny; } outcome;
+    uint16_t step_counter;
+    u8 ui_mode, reserved;
+    unsigned ready, queries, calls, mutate;
+    s32 paid;
+} Victory;
+static _Thread_local Victory g_Battle;
+static _Thread_local struct { unsigned held; } g_PadStates[1];
+
+static int EMI_IsReady(void) {
+    ++g_Battle.queries;
+    return g_Battle.ready;
+}
+static void reward_paid(s32 amount) {
+    g_Battle.paid = amount;
+    ++g_Battle.calls;
+    if (g_Battle.mutate) {
+        ++g_Battle.step_counter;
+        ++g_Battle.ui_mode;
+        g_Battle.outcome.reward_exp = 200;
+        g_Battle.outcome.reward_zenny = 200;
+    }
+}
+#undef MATCH
+#define MATCH
+#define Battle_GivePartyExp reward_paid
+#define Party_AddZenny(amount, skip) reward_paid(amount)
+#define Battle_VictoryExpGive original_give_exp
+#define Battle_PayRewardZenny original_pay_cash
+@give_exp@
+@pay_cash@
+#undef Battle_VictoryExpGive
+#undef Battle_PayRewardZenny
+#include "rewards.inc"
+#undef Party_AddZenny
+
+static int check_victory(void) {
+    unsigned cases = 0;
+    const int pool[] = {-100, -1, 0, 1, 29, 30, 31, 59, 60, 61, 9999999, INT32_MAX};
+    const unsigned step[] = {0, 1, 2, 30, 65535};
+    for (unsigned i = 0; i < sizeof(pool) / sizeof(*pool); ++i) {
+        unsigned reward = (unsigned)pool[i];
+        if (session_reward_step(reward) != (reward < 30 ? 1 : reward / 30)) return 0;
+        for (unsigned j = 0; j < sizeof(step) / sizeof(*step); ++j) {
+            for (unsigned flags = 0; flags < 16; ++flags) {
+                Victory initial = {.outcome = {reward, pool[i]}, .step_counter = step[j],
+                                   .ready = flags & 2, .mutate = flags & 4};
+                g_PadStates[0].held = flags & 1;
+                g_Battle = initial;
+                if (flags & 8) original_give_exp(); else original_pay_cash();
+                const Victory expected = g_Battle;
+                g_Battle = initial;
+                if (flags & 8) Battle_VictoryExpGive(); else Battle_PayRewardZenny();
+                if (memcmp(&expected, &g_Battle, sizeof(expected))) return 0;
+                ++cases;
+            }
+        }
+    }
+    printf("Matched %u victory experience and zenny ticks\n", cases);
+    return 1;
+}
 
 int check_inventory(void) {
     unsigned cases = 0;
@@ -147,5 +272,5 @@ int check_inventory(void) {
     COMPARE(original_count(0, 1, 0), Item_Count(0, 1, 0));
     if (Item_Add(255,1,1,0) || Item_Remove(255,1,1,0) || Item_Count(255,1,0) || Item_CountHeld(255)) return 0;
     printf("Inventory matched %u pinned decisions and effects\n", cases);
-    return 1;
+    return check_wallet() && check_victory();
 }

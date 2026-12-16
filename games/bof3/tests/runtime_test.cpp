@@ -207,9 +207,10 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                 if (!controls.valid() || controls.battle != ctx.find<ScriptedBattle>() ||
                     controls.diary != ctx.find<DiaryMenu>() || controls.load != ctx.find<ContinueMenu>() ||
                     controls.inventory != ctx.find<InventoryRules>() || controls.shop != ctx.find<ShopPrices>() ||
-                    controls.combat != ctx.find<CombatFormulas>() || controls.whelp != ctx.find<WhelpScene>() ||
-                    controls.cage != ctx.find<CageEscape>() || controls.chapters != ctx.find<ChapterFlow>() ||
-                    controls.cedar != ctx.find<CedarScene>() || controls.woods != ctx.find<WoodsTriggers>())
+                    controls.abilities != ctx.find<AbilityRules>() || controls.combat != ctx.find<CombatFormulas>() ||
+                    controls.whelp != ctx.find<WhelpScene>() || controls.cage != ctx.find<CageEscape>() ||
+                    controls.chapters != ctx.find<ChapterFlow>() || controls.cedar != ctx.find<CedarScene>() ||
+                    controls.roster != ctx.find<PartyRoster>() || controls.woods != ctx.find<WoodsTriggers>())
                     return false;
                 if (pad->confirm && !controls.advance_battle(*controls.battle,
                                                              {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
@@ -246,6 +247,9 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(ctx.get<ScriptedBattle>().encounter == 7);
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     auto& other = second.world.registry().ctx();
+    ctx.get<PartyRoster>().formation = [](std::size_t, unsigned current) noexcept { return current; };
+    CHECK(ctx.get<PartyRoster>().formation(1, 200) == 200);
+    CHECK(other.get<PartyRoster>().formation(1, 200) == 0);
     auto& cedar = ctx.get<CedarScene>();
     cedar.rules.plates = 4;
     cedar.state = {12, 22};
@@ -276,6 +280,17 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(map.landmark({}, 14, 65)->area == 70000);
     CHECK_FALSE(other.get<FieldControls>().map.landmark({}, 14, 65).has_value());
     map.banners = 320;
+    ctx.get<CombatFormulas>().vitals.update = [](Vitals::Change change) noexcept {
+        return Vitals::Result{change.current, false};
+    };
+    constexpr Vitals::Change heal{Vitals::Gauge::Health, Vitals::Action::Gain, 70000, 90000, 12000};
+    CHECK(ctx.get<CombatFormulas>().vitals.update(heal).value == 70000);
+    CHECK(other.get<CombatFormulas>().vitals.update(heal).value == 82000);
+    ctx.get<InventoryRules>().rewards.duration = 0;
+    CHECK(ctx.get<InventoryRules>().rewards.step(900) == 900);
+    CHECK(other.get<InventoryRules>().rewards.step(900) == 30);
+    CHECK(ctx.get<InventoryRules>().rewards.finish(65536, 0, false));
+    CHECK_FALSE(other.get<InventoryRules>().rewards.finish(65536, 0, false));
     ctx.get<InventoryRules>().gain = [](std::uint64_t current, std::uint64_t, std::uint64_t) noexcept {
         return InventoryRules::Change{current, false};
     };
@@ -285,6 +300,14 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(ctx.get<InventoryRules>().add(inventory, 500u, 600) == InventoryRules::Result::Rejected);
     CHECK(other.get<InventoryRules>().add(inventory, 500u, 600) == InventoryRules::Result::Inserted);
     CHECK(inventory.count(500u) == 600);
+    using Panel = AbilityRules::Panel;
+    ctx.get<AbilityRules>().accept = [](std::uint64_t, Panel panel) noexcept { return panel != Panel::Stock; };
+    std::array<unsigned, 160> learned{};
+    learned.fill(3);
+    learned.back() = 0;
+    CHECK_FALSE(ctx.get<AbilityRules>().learn(std::span<unsigned>{learned}, 500u, Panel::Stock));
+    CHECK(other.get<AbilityRules>().learn(std::span<unsigned>{learned}, 500u, Panel::Stock));
+    CHECK(learned.back() == 500);
     ctx.get<ShopPrices>().percent = [](ShopDiscounts) noexcept { return 50u; };
     ctx.get<ShopPrices>().trade_delta = [](ShopSide, std::int32_t, std::uint32_t) noexcept -> std::int64_t {
         return 0;
@@ -299,12 +322,14 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(other.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
     first.host.unload();
     CHECK_FALSE(ctx.contains<WoodsTriggers>());
+    CHECK_FALSE(ctx.contains<PartyRoster>());
     CHECK_FALSE(ctx.contains<CedarScene>());
     CHECK_FALSE(ctx.contains<ChapterFlow>());
     CHECK_FALSE(ctx.contains<ScriptedBattle>());
     CHECK_FALSE(ctx.contains<PlaybackStream>());
     CHECK_FALSE(ctx.contains<CombatFormulas>());
     CHECK_FALSE(ctx.contains<InventoryRules>());
+    CHECK_FALSE(ctx.contains<AbilityRules>());
     CHECK_FALSE(ctx.contains<ShopPrices>());
     CHECK_FALSE(ctx.contains<DiaryMenu>());
     CHECK_FALSE(ctx.contains<ContinueMenu>());
@@ -314,6 +339,8 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(portraits == original);
     CHECK(ctx.get<InventoryRules>().add(inventory, 500u, 700) == InventoryRules::Result::Applied);
     CHECK(inventory.count(500u) == 1300);
+    CHECK(ctx.get<AbilityRules>().accept(500, Panel::Stock));
+    CHECK(ctx.get<PartyRoster>().formation(1, 200) == 0);
     CHECK(ctx.get<ShopPrices>().percent({}) == 100u);
     CHECK(ctx.get<ShopPrices>().trade_delta(ShopSide::Sell, 45, 4) == 180);
     CHECK(ctx.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());

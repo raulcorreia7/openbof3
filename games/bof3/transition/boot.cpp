@@ -250,12 +250,16 @@ int main(int argc, char** argv) {
     controls.mine = &mine;
     const bof3::WoodsTriggers woods;
     controls.woods = &woods;
+    const bof3::PartyRoster roster;
+    controls.roster = &roster;
     const bof3::FieldControls field;
     controls.field = &field;
     const bof3::InventoryRules inventory;
     controls.inventory = &inventory;
     const bof3::ShopPrices shop;
     controls.shop = &shop;
+    const bof3::AbilityRules abilities;
+    controls.abilities = &abilities;
     const bof3::CombatFormulas combat;
     controls.combat = &combat;
     bof3::ScriptedBattle battle;

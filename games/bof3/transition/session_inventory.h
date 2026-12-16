@@ -23,6 +23,14 @@ struct FishingGear {
     unsigned char rod, lure, bait;
 };
 
+struct RewardPayment {
+    int amount, finish;
+};
+unsigned session_reward_step(unsigned amount);
+struct RewardPayment session_payment(int pool, unsigned step, int skip);
+int session_wallet_spend(unsigned* held, unsigned amount);
+void session_wallet_credit(unsigned* held, unsigned* lifetime, unsigned amount, int earned);
+
 unsigned session_item_add(struct ItemRow row, unsigned char id, unsigned amount, unsigned limit);
 int session_item_remove(struct ItemRow row, unsigned char id, unsigned amount);
 unsigned session_item_count(struct ItemRow row, unsigned char id);

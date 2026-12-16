@@ -57,14 +57,16 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 	decomp psyz LICENSE)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/ability.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ability_session.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/map_regions.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/world_map.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_world.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/cage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_cage.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/orbit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_orbit.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/vitals.inc" "${CMAKE_CURRENT_SOURCE_DIR}/vitals.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/party_damage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ex_turn.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/woods.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_woods.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/inventory.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_inventory.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/rewards.inc" "${CMAKE_CURRENT_SOURCE_DIR}/wallet.inc" "${CMAKE_CURRENT_SOURCE_DIR}/inventory.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_inventory.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shop.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_shop.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/diary.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_diary.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/diary_write.inc" "${CMAKE_CURRENT_SOURCE_DIR}/diary_status.inc"
@@ -72,6 +74,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_battle.h" "${CMAKE_CURRENT_SOURCE_DIR}/scripted.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc" "${CMAKE_CURRENT_SOURCE_DIR}/capture.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/roster.inc" "${CMAKE_CURRENT_SOURCE_DIR}/roster_add.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/roster.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_field.h" "${CMAKE_CURRENT_SOURCE_DIR}/field.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/new_game.inc" "${CMAKE_CURRENT_SOURCE_DIR}/first_area.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/chapter.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_chapter.h"
@@ -110,18 +114,30 @@ add_machine()
 # World-owned systems replace these decisions. Keep generated wrappers in the manifest
 # so the retirement audit can detect both reintroduced and missing units.
 set(retired_units
+	exe+slus_004_22/engine+party+character+char_ability_add.c
+	exe+slus_004_22/engine+party+character+char_ability_get_cost.c
+	exe+slus_004_22/engine+party+character+char_ability_get_element.c
+	exe+slus_004_22/engine+party+party+party_abilities.c
+	exe+slus_004_22/engine+party+party+party_count_abilities.c
+	exe+slus_004_22/engine+party+party+party_zenny.c
 	exe+slus_004_22/engine+party+item+item_add.c
 	exe+slus_004_22/engine+party+item+item_remove.c
 	exe+slus_004_22/engine+party+item+item_count.c
 	exe+slus_004_22/engine+party+item+item_vital.c
 	emi+etc+game+00/engine+state+scene+scene_request_chapter_advance.c
 	emi+etc+game+00/engine+state+scene+scene_start.c
+	exe+slus_004_22/engine+party+party+party_member_add.c
+	emi+etc+game+00/engine+party+party+party_can_switch_leader.c
+	emi+etc+game+00/engine+party+party+party_join.c
 	emi+etc+game+00/engine+actor+motion+actor_walk_step.c
 	emi+etc+game+00/engine+area+collision+area_step_blocked.c
 	emi+etc+game+00/engine+actor+motion+actor_movement.c
 	emi+etc+game+00/engine+area+collision+area_can_step_between.c
 	emi+etc+game+00/engine+area+collision+area_can_walk_between.c
 	emi+etc+game+00/engine+state+battle+game_battle_start_scripted.c
+	exe+slus_004_22/engine+party+character+char_hp_ap.c
+	exe+slus_004_22/engine+party+character+char_clear_status.c
+	exe+slus_004_22/engine+party+character+char_restore.c
 	emi+etc+game+00/engine+state+mode+game_scene_camera.c
 	emi+etc+game+00/engine+state+mode+game_world_map_request.c
 	emi+etc+game+00/engine+state+mode+game_personal_requests.c
@@ -141,7 +157,7 @@ endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
 set(session_adapters
-	combat.cpp controls.cpp diary.cpp field.cpp inventory.cpp load_menu.cpp menu.cpp shop.cpp walk.cpp)
+	ability.cpp combat.cpp controls.cpp diary.cpp field.cpp inventory.cpp load_menu.cpp menu.cpp roster.cpp shop.cpp walk.cpp)
 target_sources(bof3_machine PRIVATE ${session_adapters})
 set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine
 	PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")

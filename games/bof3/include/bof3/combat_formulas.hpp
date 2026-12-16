@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/vitals.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -58,8 +60,10 @@ struct CombatFormulas {
     decltype(&battle_party_defense) party_defense{battle_party_defense};
     decltype(&battle_poison_damage) poison_damage{battle_poison_damage};
 
+    Vitals vitals{};
+
     [[nodiscard]] bool valid() const noexcept {
-        return extra_turn && escape_base && escape_points && party_defense && poison_damage;
+        return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid();
     }
 };
 
