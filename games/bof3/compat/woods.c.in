@@ -1,6 +1,8 @@
 // Decomp @revision@. Bind just the globals and stub callbacks read or written
 // by Scene_StartPositionEvent. Independent calls share no state.
 #include <stdint.h>
+#include <string.h>
+#include "session_woods.h"
 
 typedef int8_t s8;
 typedef uint8_t u8;
@@ -58,7 +60,7 @@ static _Thread_local unsigned s_warp_area;
 static _Thread_local s32 s_warp_x;
 static _Thread_local s32 s_warp_y;
 static _Thread_local unsigned s_warp_facing;
-static _Thread_local unsigned s_set_flag;
+static _Thread_local unsigned s_set_flag, s_sound;
 static _Thread_local u8 s_leader_facing;
 static _Thread_local u32 g_GameAreaId;
 
@@ -70,7 +72,7 @@ static void Game_RequestAreaChange(s32 area_id, s32 x, s32 y, s32 facing) {
 }
 
 static void SND_SEPlay(s32 se_id) {
-    (void)se_id;
+    s_sound = (unsigned)se_id;
 }
 
 @test_flag@
@@ -89,7 +91,8 @@ static s8 scene_bunyan_plate_shim(void) {
     return (s8)Scene_BunyanPlateBegin();
 }
 
-static u8 g_SceneWoodsCellTriggers[12] = {0x08, 0x32, 0x16, 0x07, 0x02, 0x08, 0x32, 0x16, 0x07, 0x02, 0x00, 0x00};
+#define ALIGNED(n)
+static @woods_doors@
 static s8 (*g_SceneWoodsCellHandlers[2])(void) = {scene_bunyan_plate_shim, scene_bunyan_plate_shim};
 
 @woods_cell@
@@ -106,75 +109,60 @@ struct NativeWoodsResult {
     unsigned script_active;
 };
 
-struct NativeWoodsResult compat_woods_step(unsigned area, s32 x, s32 y, uint64_t flags) {
+static void begin(unsigned area, uint64_t flags, unsigned facing) {
     g_GameArea.area_id = area;
     g_GameArea.cell_type = 0;
     g_GameAreaId = area;
-    for (unsigned i = 0; i < 8; ++i) g_SceneFlags[i] = (u8)((flags >> (i * 8u)) & 0xffu);
-    for (unsigned i = 0; i < 4; ++i) g_ScriptVars[i] = 0;
-    g_GameFlags = 0;
-    g_ScenarioState.flags_01 = 0;
-    g_ScenarioState.step = 0;
-    g_ScenarioState.sub_step = 0;
-    s_warp_area = 0;
-    s_warp_x = 0;
-    s_warp_y = 0;
-    s_warp_facing = 0;
-    s_set_flag = 0;
-    s_leader_facing = 0;
-
-    const s8 blocked = Scene_StartPositionEvent(x, y);
-    const unsigned active = ((g_GameFlags & GAME_FLAG_SCRIPT_ACTIVE) != 0 &&
-                             (g_ScenarioState.flags_01 & SCENARIO_STATE_SCRIPT_ACTIVE) != 0)
-                                ? 1u
-                                : 0u;
-    struct NativeWoodsResult out = {
-        g_ScenarioState.step,
-        g_ScenarioState.sub_step,
-        s_warp_area,
-        s_warp_x,
-        s_warp_y,
-        s_warp_facing,
-        s_set_flag,
-        blocked != 0 ? 1u : 0u,
-        active,
-    };
-    return out;
+    for (unsigned i = 0; i < 8; ++i) g_SceneFlags[i] = (u8)(flags >> (i * 8u));
+    memset(g_ScriptVars, 0, sizeof g_ScriptVars);
+    memset(&g_ScenarioState, 0, sizeof g_ScenarioState);
+    g_GameFlags = s_warp_area = s_warp_facing = s_set_flag = s_sound = 0;
+    s_warp_x = s_warp_y = 0;
+    s_leader_facing = (u8)facing;
 }
 
-struct NativeWoodsResult compat_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing,
-                                         uint64_t flags) {
-    g_GameArea.area_id = area;
-    g_GameArea.cell_type = 0;
-    g_GameAreaId = area;
-    for (unsigned i = 0; i < 8; ++i) g_SceneFlags[i] = (u8)((flags >> (i * 8u)) & 0xffu);
-    for (unsigned i = 0; i < 4; ++i) g_ScriptVars[i] = 0;
-    g_GameFlags = 0;
-    g_ScenarioState.flags_01 = 0;
-    g_ScenarioState.step = 0;
-    g_ScenarioState.sub_step = 0;
-    s_warp_area = 0;
-    s_warp_x = 0;
-    s_warp_y = 0;
-    s_warp_facing = 0;
-    s_set_flag = 0;
-    s_leader_facing = (u8)(facing & 0xffu);
+static struct NativeWoodsResult result(s8 hit) {
+    const unsigned active = (g_GameFlags & GAME_FLAG_SCRIPT_ACTIVE) && (g_ScenarioState.flags_01 & SCENARIO_STATE_SCRIPT_ACTIVE);
+    return (struct NativeWoodsResult){g_ScenarioState.step, g_ScenarioState.sub_step, s_warp_area, s_warp_x, s_warp_y,
+                                     s_warp_facing, s_set_flag, hit > 0, active};
+}
 
-    const s8 hit = Scene_CheckWoodsCell((s32)cell_x, (s32)cell_y);
-    const unsigned active = ((g_GameFlags & GAME_FLAG_SCRIPT_ACTIVE) != 0 &&
-                             (g_ScenarioState.flags_01 & SCENARIO_STATE_SCRIPT_ACTIVE) != 0)
-                                ? 1u
-                                : 0u;
-    struct NativeWoodsResult out = {
-        g_ScenarioState.step,
-        g_ScenarioState.sub_step,
-        s_warp_area,
-        s_warp_x,
-        s_warp_y,
-        s_warp_facing,
-        s_set_flag,
-        hit > 0 ? 1u : 0u,
-        active,
-    };
-    return out;
+struct NativeWoodsResult compat_woods_step(unsigned area, s32 x, s32 y, uint64_t flags) {
+    begin(area, flags, 0);
+    return result(Scene_StartPositionEvent(x, y));
+}
+
+struct NativeWoodsResult compat_woods_cell(unsigned area, unsigned cell_x, unsigned cell_y, unsigned facing, uint64_t flags) {
+    begin(area, flags, facing);
+    return result(Scene_CheckWoodsCell((s32)cell_x, (s32)cell_y));
+}
+
+// Compare the actual campaign adapter with nonzero continuation and script bytes.
+static _Thread_local WoodsHit (*trial)(WoodsInput);
+#define session_woods trial
+#define Scene_StartPositionEvent campaign_step
+#define Scene_CheckWoodsCell campaign_cell
+#include "woods.inc"
+#undef Scene_StartPositionEvent
+#undef Scene_CheckWoodsCell
+#undef session_woods
+
+int check_woods_dispatch(unsigned area, s32 x, s32 y, int facing, uint64_t flags, WoodsHit (*dispatch)(WoodsInput)) {
+    trial = dispatch;
+    u32 snapshot[2][15];
+    for (unsigned port = 0; port < 2; ++port) {
+        begin(area, flags, facing < 0 ? 0u : (unsigned)facing);
+        g_GameFlags = 0x86;
+        g_ScenarioState.step = 2;
+        g_ScenarioState.sub_step = 37;
+        g_ScriptVars[0] = 51;
+        g_ScriptVars[2] = 62;
+        const s8 status = facing < 0 ? (port ? campaign_step(x, y) : Scene_StartPositionEvent(x, y))
+                                     : (port ? campaign_cell(x, y) : Scene_CheckWoodsCell(x, y));
+        const u32 values[] = {(u32)status, g_ScenarioState.step, g_ScenarioState.sub_step, g_ScenarioState.flags_01,
+                             g_GameFlags, g_ScriptVars[0], g_ScriptVars[2], s_sound, s_warp_area, (u32)s_warp_x,
+                             (u32)s_warp_y, s_warp_facing, s_set_flag, g_SceneFlags[3], g_SceneFlags[0]};
+        memcpy(snapshot[port], values, sizeof values);
+    }
+    return memcmp(snapshot[0], snapshot[1], sizeof snapshot[0]) == 0;
 }

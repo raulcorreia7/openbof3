@@ -1,0 +1,123 @@
+// GAME/00 @revision@. Exercise start, deferred advance and the overlay-only Continue path.
+#include <stdint.h>
+#include <string.h>
+
+typedef int8_t s8;
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+enum { SCENARIO_STATE_CHAPTER_ADVANCE = 128, EMI_SLOT_SCENA = 661, GAME_REQUEST_AREA_CHANGE = 5 };
+
+typedef struct {
+    s8 scenario_id;
+    u8 flags_01, mode, staged_actor_slot;
+    s8 step;
+    u8 sub_step;
+    u16 timer, last_encounter_steps;
+    u8 reserved[6];
+} ScenarioState;
+typedef struct {
+    ScenarioState scene;
+    _Alignas(u32) u8 scene_flag_rows[20][8];
+    u16 area;
+    u8 request, delay, change_during_update;
+    unsigned archive, hook_before, hook_after, calls, bound;
+} Probe;
+
+static _Thread_local Probe *test;
+static _Thread_local u32 *g_SceneFlags;
+#define g_ScenarioState (test->scene)
+#define g_SaveData (*test)
+#define g_GameAreaId test->area
+#define g_GameRequest test->request
+#define MATCH static
+#define HOOK_EVENT(name, previous, current) observe(previous, current)
+
+static void EMI_ArchiveLoad(unsigned id) {
+    test->calls = 10 * test->calls + 1;
+    test->archive = id;
+    test->bound = g_SceneFlags == (u32*)test->scene_flag_rows[g_ScenarioState.scenario_id];
+}
+static int EMI_IsReady(void) { return !test->delay; }
+static void Area_RunLoadingFrame(void) { test->calls = 10 * test->calls + 2; }
+static void SYS_ThreadWait(unsigned ticks) {
+    test->calls = 10 * test->calls + 3;
+    test->delay -= ticks;
+    g_GameAreaId = 24;
+    g_GameRequest = g_GameRequest == GAME_REQUEST_AREA_CHANGE ? 0 : GAME_REQUEST_AREA_CHANGE;
+}
+static void Game_ScenarioUpdate(void) {
+    test->calls = 10 * test->calls + 4;
+    if (test->change_during_update) g_ScenarioState.scenario_id = 1;
+}
+static void observe(unsigned before, unsigned after) {
+    test->calls = 10 * test->calls + 5;
+    test->hook_before = before;
+    test->hook_after = after;
+}
+
+#define Scene_LoadOverlay original_load
+#define Scene_Start original_start
+#define Scene_RequestChapterAdvance original_request
+@load_chapter@
+@scene_start@
+@scene_request_chapter_advance@
+static void original_enter(void) {
+    u8 counter;
+    @advance_chapter@
+}
+#undef Scene_LoadOverlay
+#undef Scene_Start
+#undef Scene_RequestChapterAdvance
+#include "chapter.inc"
+
+static void run(Probe *state, unsigned operation, int original) {
+    test = state;
+    g_SceneFlags = (u32*)test->scene_flag_rows[0];
+    switch (operation) {
+    case 0:
+        if (original) original_request();
+        else Scene_RequestChapterAdvance();
+        break;
+    case 1:
+        if (original) original_start(g_ScenarioState.scenario_id);
+        else Scene_Start(g_ScenarioState.scenario_id);
+        break;
+    case 2:
+        if (original) original_enter();
+        else advance_chapter_on_entry();
+        break;
+    case 3:
+        g_SceneFlags = (u32*)test->scene_flag_rows[g_ScenarioState.scenario_id];
+        if (original) original_load();
+        else Scene_LoadOverlay();
+        break;
+    }
+    test = NULL;
+    g_SceneFlags = NULL;
+}
+
+int compat_check_chapters(void) {
+    for (unsigned id = 0; id < 20; ++id) {
+        for (unsigned flags = 0; flags < 256; ++flags) {
+            for (unsigned op = 0; op < 4; ++op) {
+                Probe reference, migrated;
+                memset(&reference, 0xA5, sizeof(reference));
+                reference.calls = 0;
+                reference.scene.scenario_id = (s8)id;
+                reference.scene.flags_01 = (u8)flags;
+                reference.area = (flags & 1) ? 24 : 0xFFFF;
+                reference.request = (flags & 2) ? GAME_REQUEST_AREA_CHANGE : 0;
+                reference.delay = (flags >> 2) & 3;
+                reference.change_during_update = flags & 16;
+                memcpy(&migrated, &reference, sizeof(reference));
+                // The original has no valid row for this transition. The bridge
+                // must leave the previous chapter and callback trace intact.
+                if (op != 2 || id != 19 || !(flags & SCENARIO_STATE_CHAPTER_ADVANCE)) run(&reference, op, 1);
+                run(&migrated, op, 0);
+                if (memcmp(&reference, &migrated, sizeof(reference))) return 0;
+            }
+        }
+    }
+    return 1;
+}

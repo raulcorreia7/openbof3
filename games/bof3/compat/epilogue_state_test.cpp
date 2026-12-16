@@ -6,6 +6,16 @@
 #include <cstdio>
 #include <initializer_list>
 
+#ifdef COMPAT_NATIVE_EPILOGUE_STATE
+  #include "session_chapter.h"
+
+extern "C" int compat_check_chapters(void);
+
+ChapterStart session_chapter_start(unsigned chapter, int advance) {
+    return bof3::transition::chapter_start({}, chapter, advance != 0);
+}
+#endif
+
 namespace {
 using namespace bof3::compat;
 } // namespace
@@ -38,7 +48,14 @@ bool check_epilogue_state() {
     });
 
 #ifdef COMPAT_NATIVE_EPILOGUE_STATE
-    if (!triggers_clear) return false;
+    if (!triggers_clear || !compat_check_chapters()) return false;
+    using Flow = bof3::ChapterFlow;
+    constexpr Flow custom{
+        [](unsigned chapter, Flow::Route) noexcept { return Flow::Opening{chapter + 1000, 3, 5, 120, 9}; }};
+    const auto opening = bof3::transition::chapter_start(custom, 15, true);
+    if (opening.chapter != 1015 || opening.scene != 3 || opening.step != 5 || opening.timer != 120 ||
+        opening.local_flags != 9 || session_chapter_start(15, 1).chapter != 17)
+        return false;
     for (unsigned slot = 0; slot < 4u; ++slot) {
         const auto selector = static_cast<std::uint8_t>(slot << 2);
         for (std::uint8_t cur : {std::uint8_t{0}, std::uint8_t{7}, std::uint8_t{255}}) {

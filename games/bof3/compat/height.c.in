@@ -12,6 +12,7 @@ typedef uint32_t u32;
 typedef uintptr_t uptr;
 typedef intptr_t sptr;
 
+@quad_vertices@
 #define MATCH static
 #define FIX_INT(x) ((x) >> 16)
 #define HALF_MASK 0x8000

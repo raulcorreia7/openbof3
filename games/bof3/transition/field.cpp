@@ -1,6 +1,7 @@
 #include <bof3/field_controls.hpp>
 
 #include "session_field.h"
+#include "session_world.h"
 
 #include <cstdlib>
 #include <limits>
@@ -36,4 +37,30 @@ int session_field_path(int x0, int y0, int x1, int y1, unsigned (*clearance)(int
     // A longer route can never complete in that budget, even with both axes advancing.
     if (std::abs(x0 - x1) + std::abs(y0 - y1) > std::numeric_limits<std::int8_t>::max()) return 0;
     return field.path.walk({x0, y0}, {x1, y1}, clearance);
+}
+
+unsigned session_map_action(int enabled, int enter, int banner, int camp, int guide, int cell, int crossing) {
+    using Action = bof3::WorldMapControls::Action;
+    static_assert(
+        static_cast<unsigned>(Action::None) == MAP_NONE && static_cast<unsigned>(Action::Enter) == MAP_ENTER &&
+        static_cast<unsigned>(Action::Spot) == MAP_SPOT && static_cast<unsigned>(Action::Banner) == MAP_BANNER &&
+        static_cast<unsigned>(Action::Camp) == MAP_CAMP && static_cast<unsigned>(Action::Guide) == MAP_GUIDE);
+    const auto code = static_cast<unsigned char>(cell);
+    return static_cast<unsigned>(
+        session_field_controls().map.choose({enabled != 0, enter != 0, banner != 0, camp != 0, guide != 0, code == 0xae,
+                                             (code & 0xf0) == 0xa0, crossing != 0, code == 0xa0 || code == 0xa1}));
+}
+
+unsigned session_map_banner(unsigned current) {
+    return session_field_controls().map.next_banner(current);
+}
+
+unsigned session_camp_route(int locked, int unavailable_form, int desert, int event) {
+    using Camp = bof3::WorldMapControls::Camp;
+    static_assert(static_cast<unsigned>(Camp::Blocked) == CAMP_BLOCKED &&
+                  static_cast<unsigned>(Camp::Region) == CAMP_REGION &&
+                  static_cast<unsigned>(Camp::Desert) == CAMP_DESERT &&
+                  static_cast<unsigned>(Camp::DesertEvent) == CAMP_DESERT_EVENT);
+    return static_cast<unsigned>(
+        session_field_controls().map.camp({locked != 0, unavailable_form != 0, desert != 0, event != 0}));
 }

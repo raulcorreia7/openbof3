@@ -27,6 +27,7 @@ const bof3::FieldControls& session_field_controls() {
 
 extern "C" {
 int compat_check_field(void);
+int compat_check_world_map(void);
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
 void compat_native_input_reset(std::uint16_t delay, std::uint16_t repeat_buttons);
 std::uint16_t compat_native_input_repeat_step(std::uint16_t held, std::uint16_t pressed_masked,
@@ -326,6 +327,10 @@ int run_input_tests() {
     using namespace bof3::compat;
 
 #ifdef COMPAT_NATIVE_INPUT
+    if (!compat_check_world_map()) {
+        std::cerr << "World map requests differ from the original dispatch\n";
+        return 1;
+    }
     if (!compat_check_field()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;

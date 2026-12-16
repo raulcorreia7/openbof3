@@ -56,6 +56,7 @@ static void Game_RunSceneFrame(void) {
 @orbit_run@
 @orbit_view@
 @orbit_end@
+@orbit_count@
 @orbit_handlers@
 @orbit_update@
 

@@ -1,5 +1,6 @@
 #include <bof3/field_triggers.hpp>
 #include <bof3/mine_triggers.hpp>
+#include <bof3/woods_triggers.hpp>
 
 #include <algorithm>
 #include <array>
@@ -84,126 +85,31 @@ std::vector<FieldTrigger> build_chapter_triggers() {
                         .script_active = rule.effect.script_active}});
     }
 
-    // --- SCENA01: Cedar Woods, Bunyan's Cabin, Mt. Glaus ---
-    add({.chapter = 1,
-         .area = 10,
-         .phase = P::Step,
-         .x = R::exact(105.5f),
-         .y = R::half_open(6.0f, 8.0f),
-         .forbidden_flags = flag_bit(28),
-         .effect = {.scene = 20, .blocks_step = true, .script_active = true}});
-    add({.chapter = 1,
-         .area = 7,
-         .phase = P::Step,
-         .x = R::exact_or(1.0f, 0.5f),
-         .y = R::closed(19.0f, 21.5f),
-         .forbidden_flags = flag_bit(27),
-         .effect = {.scene = 11, .sub_step = 10, .blocks_step = true, .script_active = true}});
-    add({.chapter = 1,
-         .area = 7,
-         .phase = P::Step,
-         .x = R::closed(21.0f, 22.5f),
-         .y = R::exact_or(1.0f, 0.5f),
-         .forbidden_flags = flag_bit(27),
-         .effect = {.scene = 11, .sub_step = 10, .blocks_step = true, .script_active = true}});
-    add({.chapter = 1,
-         .area = 7,
-         .phase = P::Step,
-         .x = R::exact_or(39.0f, 39.5f),
-         .y = R::closed(24.0f, 25.5f),
-         .forbidden_flags = flag_bit(27),
-         .effect = {.scene = 11, .sub_step = 10, .blocks_step = true, .script_active = true}});
-    add({.chapter = 1,
-         .area = 8,
-         .phase = P::Step,
-         .x = R::exact(84.5f),
-         .y = R::half_open(28.0f, 30.0f),
-         .forbidden_flags = flag_bit(6),
-         .effect = {.scene = 21, .blocks_step = true, .script_active = true}});
-    add({.chapter = 1,
-         .area = 8,
-         .phase = P::Step,
-         .x = R::closed(85.5f, 86.5f),
-         .y = R::closed(28.0f, 29.5f),
-         .required_flags = flag_bit(6),
-         .forbidden_flags = flag_bit(5),
-         .effect = {.warp_area = 8,
-                    .warp_pos = {52.0f, 23.5f},
-                    .warp_facing = 0x83u,
-                    .blocks_step = true,
-                    .script_active = true}});
-    add({.chapter = 1,
-         .area = 19,
-         .phase = P::Step,
-         .x = R::closed(26.0f, 28.5f),
-         .y = R::closed(26.0f, 29.5f),
-         .required_flags = flag_bit(27),
-         .forbidden_flags = flag_bit(2),
-         .effect = {.scene = 3, .blocks_step = true, .script_active = true}});
-    add({.chapter = 1,
-         .area = 19,
-         .phase = P::Step,
-         .x = R::exact(22.0f),
-         .y = R::closed(12.0f, 13.5f),
-         .required_flags = flag_bit(2),
-         .forbidden_flags = flag_bit(3),
-         .effect = {.scene = 3, .sub_step = 10, .blocks_step = true, .script_active = true}});
-    add({.chapter = 1,
-         .area = 23,
-         .phase = P::Step,
-         .x = R::closed(72.0f, 73.5f),
-         .y = R::closed(12.5f, 13.5f),
-         .forbidden_flags = flag_bit(10),
-         .effect = {.warp_area = 23,
-                    .warp_pos = {24.0f, 24.0f},
-                    .warp_facing = 0x82u,
-                    .blocks_step = true,
-                    .script_active = true}});
-    add({.chapter = 1,
-         .area = 22,
-         .phase = P::Step,
-         .x = R::closed(81.0f, 82.0f),
-         .y = R::closed(31.5f, 32.0f),
-         .required_flags = flag_bit(12),
-         .forbidden_flags = flag_bit(13),
-         .effect = {
-             .sub_step = 8, .warp_area = 22, .warp_pos = {5.5f, 20.0f}, .warp_facing = 0x80u, .blocks_step = true}});
-    add({.chapter = 1,
-         .area = 22,
-         .phase = P::Step,
-         .x = R::exact_or(2.5f, 48.0f),
-         .y = R::closed(7.0f, 8.5f),
-         .required_flags = flag_bit(12) | flag_bit(13),
-         .forbidden_flags = flag_bit(15),
-         .effect = {.sub_step = 11,
-                    .warp_area = 22,
-                    .warp_pos = {69.0f, 11.5f},
-                    .warp_facing = 0x81u,
-                    .blocks_step = true,
-                    .script_active = true}});
-    add({.chapter = 1,
-         .area = 22,
-         .phase = P::Step,
-         .x = R::exact(61.0f),
-         .y = R::closed(10.0f, 11.5f),
-         .required_flags = flag_bit(12) | flag_bit(13) | flag_bit(15),
-         .forbidden_flags = flag_bit(18) | flag_bit(16),
-         .effect = {.sub_step = 18, .blocks_step = true, .script_active = true}});
-    add({.chapter = 1,
-         .area = 96,
-         .phase = P::Step,
-         .x = R::exact_or(1.0f, 1.5f),
-         .y = R::closed(17.0f, 18.5f),
-         .effect = {.set_flag = 24}});
-    add({.chapter = 1,
-         .area = 8,
-         .phase = P::CellInteract,
-         .x = R::cell_range(50, 51),
-         .y = R::cell(22),
-         .required_flags = flag_bit(3),
-         .forbidden_flags = flag_bit(4),
-         .facing_mask = facing_bit(7),
-         .effect = {.scene = 5, .blocks_step = true, .script_active = true}});
+    for (const auto& rule : WoodsTriggers::defaults) {
+        const auto& hit = rule.effect;
+        add({.chapter = 1,
+             .area = rule.area,
+             .phase = rule.facing < 0 ? P::Step : P::CellInteract,
+             .x = rule.x,
+             .y = rule.y,
+             .required_flags = rule.required,
+             .forbidden_flags = rule.forbidden,
+             .facing_mask = rule.facing < 0 ? kFacingAny : facing_bit(static_cast<u32>(rule.facing)),
+             .effect = {.scene = hit.scene,
+                        .sub_step = hit.sub_step,
+                        .warp_area = hit.warp_area,
+                        .warp_pos = {hit.warp_x, hit.warp_y},
+                        .warp_facing = hit.warp_facing,
+                        .set_flag = hit.set_flag,
+                        .script_var0 = hit.request < 0 ? 0u : static_cast<u32>(hit.request),
+                        .blocks_step = hit.blocks_step,
+                        .script_active = hit.script_active,
+                        .preserve_sub_step = hit.preserve_sub_step,
+                        .write_script_var0 = hit.request >= 0,
+                        .script_var2 = hit.signal,
+                        .door_sound = hit.door_sound,
+                        .switch_entry = hit.switch_entry}});
+    }
 
     // --- SCENA02: McNeil Manor ---
     add({.chapter = 2,

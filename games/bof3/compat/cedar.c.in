@@ -1,0 +1,200 @@
+// SCENA01 @revision@. Observe script state, actor writes and provider order
+// through the first cabin visit. Unrelated area providers must stay unreachable.
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint32_t u32;
+typedef int32_t s32;
+
+enum {
+    AREA_ID_MCNEIL = 0, AREA_ID_CEDAR_WOODS_HOUSE = 5, AREA_ID_MCNEIL_BEFORE_NUE = 7,
+    AREA_ID_CEDAR_WOODS_BUNYAN_BEFORE_NUE = 8, AREA_ID_CEDAR_WOODS_BEFORE_NUE = 9,
+    AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE = 10, AREA_ID_FARM = 13, AREA_ID_FARM_BEFORE_NUE = 14,
+    AREA_ID_YRAAL_WORLD_MAP = 16, AREA_ID_MCNEIL_MANOR_AREA_BEFORE_NUE = 17, AREA_ID_NUE_CAVE = 22,
+    AREA_ID_MOUNT_GLAUS = 23, AREA_ID_YRAAL_WORLD_MAP_BEFORE_NUE = 33,
+    FACING_RIGHT = 3, FACING_DOWN = 5, AREA_ENTRY_MAP_LOADING = 128,
+    GAME_NONE = 255, ACTOR_SLOT_COUNT = 20, ACTOR_FLAG_IN_USE = 1, AREA_DRAW_ALL_FLAGS = 31,
+    UI_MODE_LONG_WHITE_OUT = 15, UI_MODE_LONG_WHITE_IN = 16
+};
+typedef struct {
+    struct { u8 flags; } header;
+    u8 type;
+} ActorSlot;
+typedef struct {
+    struct { u8 mode, step, sub_step, flags_01; u32 timer; } scene;
+    u32 flags[2], game_flags, draw, active, trace, area, x, y, facing;
+    struct { struct { u8 bytes[1]; } cells; } scratch;
+    u8 vars[4];
+    ActorSlot actors[ACTOR_SLOT_COUNT];
+} Observation;
+
+static _Thread_local Observation state;
+static _Thread_local unsigned area, idle, moving;
+static _Thread_local int after_ui;
+
+#define MATCH
+#define g_GameAreaId area
+#define g_GameCellType 0
+#define g_GameFlags state.game_flags
+#define g_ScenarioState state.scene
+#define g_SceneFlags state.flags
+#define g_AreaCameraMoving moving
+#define g_AreaCameraRefreshCount state.x
+#define g_AreaCameraOffsetZ state.y
+#define g_AreaDrawFlags state.draw
+#define g_ScratchPad state.scratch
+#define g_SpawnedActors state.actors
+#define g_ScriptVars state.vars
+#define TO_COORD(v) ((v) << 16)
+#define SCRIPT_VARS_CLEAR_ALL() memset(g_ScriptVars, 0, sizeof(g_ScriptVars))
+#define SCENARIO_RETURN_TO_START() (state.scene.step = state.scene.sub_step = 0)
+#define SYS_TestFlag(p, n) (((p)[(n)/32] >> ((n)%32)) & 1u)
+#define SYS_SetFlag(p, n) ((p)[(n)/32] |= 1u << ((n)%32))
+#define Game_SetScriptActive() (state.active = 1)
+#define Game_ClearScriptActive() (state.active = 0)
+#define WINDOW_EFFECT_IDLE() idle
+#define EMI_IsReady() 1
+#define SND_BGMRequest(id) abort()
+#define SYS_ThreadWait(n) abort()
+#define Area_BundleRunOpcodes() abort()
+#define Area_CellSetPalette(n, v) abort()
+#define Scene_RunScenario(id) abort()
+#define Area_ScrollStartRoute(n) stamp(10 + (n))
+#define SND_BGMPlay(id, level, shape) stamp(20 + (id))
+#define SND_SeqStop(channel, mode) stamp(40 + (mode))
+#define SND_SEPlay(id) stamp(50 + (id))
+#define EMI_SE_ID(bank, id) (id)
+
+static void stamp(unsigned event) {
+    state.trace = state.trace * 65537u + event * 256u + state.scene.sub_step;
+}
+
+static void Game_RequestAreaChange(unsigned id, s32 x, s32 y, unsigned facing) {
+    stamp(60);
+    state.area = id;
+    state.x = (u32)x;
+    state.y = (u32)y;
+    state.facing = facing;
+}
+
+static void UI_ModeSet(unsigned mode) {
+    stamp(mode);
+    if (after_ui >= 0) state.scratch.cells.bytes[0] = (u8)after_ui;
+}
+
+@cedar_slot@
+@cedar_region@
+@cedar_arrival@
+@cedar_waking@
+
+#define Scene_RunWoodsArrival port_arrival
+#define Scene_RunWakingCabin port_waking
+#include "cedar.inc"
+#undef Scene_RunWoodsArrival
+#undef Scene_RunWakingCabin
+
+static void port_region(void) {
+    cedar_enter_woods();
+    cedar_enter_map();
+    g_ScenarioState.mode = 2;
+}
+
+static void reset(unsigned phase, unsigned request, unsigned signal, unsigned mask) {
+    memset(&state, 0, sizeof(state));
+    state.scene.step = 2;
+    state.scene.sub_step = (u8)phase;
+    state.scene.timer = 1234;
+    state.flags[0] = mask & 3u;
+    state.game_flags = (mask & 1u) ? 128 : 0;
+    state.active = 1;
+    state.draw = 7;
+    state.vars[0] = (u8)request;
+    state.vars[1] = 64;
+    state.vars[2] = (u8)signal;
+    state.vars[3] = 99;
+    idle = (mask & 4u) != 0;
+    moving = (mask & 8u) != 0;
+    after_ui = -1;
+    for (unsigned i = 0; i < ACTOR_SLOT_COUNT; ++i) {
+        state.actors[i].header.flags = (u8)(i + 1);
+        state.actors[i].type = (u8)(i + 50);
+    }
+    if ((mask & 16u) == 0) state.actors[17].header.flags = 0;
+}
+
+static int compare(unsigned script) {
+    static void (*const handlers[][2])(void) = {
+        {Scene_EnterCedarRegion, port_region}, {Scene_RunWoodsArrival, port_arrival}, {Scene_RunWakingCabin, port_waking}
+    };
+    Observation before, expected;
+    memcpy(&before, &state, sizeof(state));
+    handlers[script][0]();
+    memcpy(&expected, &state, sizeof(state));
+    memcpy(&state, &before, sizeof(state));
+    handlers[script][1]();
+    if (memcmp(&expected, &state, sizeof(state)) == 0) return 1;
+    fprintf(stderr, "Cedar script %u area %u phase %u request %u signal %u idle %u moving %u slot %d\n",
+            script, area, before.scene.sub_step, before.vars[0], before.vars[2], idle, moving, after_ui);
+    return 0;
+}
+
+int check_cedar_scene(void) {
+    unsigned cases = 0;
+    static const unsigned maps[] = {9, 10, 16, 33};
+    for (unsigned a = 0; a < sizeof(maps)/sizeof(maps[0]); ++a) {
+        area = maps[a];
+        for (unsigned signal = 0; signal < 256; ++signal) {
+            for (unsigned mask = 0; mask < 32; ++mask) {
+                reset(5, 6, signal, mask);
+                if (!compare(0)) return 0;
+                ++cases;
+            }
+        }
+    }
+    for (unsigned script = 1; script <= 2; ++script) {
+        for (unsigned phase = 0; phase <= 12; ++phase) {
+            for (unsigned request = 0; request < 256; ++request) {
+                for (unsigned mask = 0; mask < 16; ++mask) {
+                    reset(phase, request, 7, mask);
+                    if (!compare(script)) return 0;
+                    ++cases;
+                }
+            }
+        }
+    }
+    // Fade-in can overwrite the scratch slot. The original handler reads the
+    // slot after UI_ModeSet, regardless of which actor was spawned on entry.
+    for (int slot = 0; slot < ACTOR_SLOT_COUNT; ++slot) {
+        reset(4, 1, 7, 4);
+        state.scratch.cells.bytes[0] = GAME_NONE;
+        after_ui = slot;
+        if (!compare(2)) return 0;
+        ++cases;
+    }
+    // A full pool leaves the no-slot sentinel in scratch through the fade.
+    area = AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE;
+    reset(3, 1, 7, 20);
+    port_region();
+    if (g_ScratchPad.cells.bytes[0] != GAME_NONE) return 0;
+    port_waking();
+    if (state.scene.sub_step != 4) return 0;
+    port_waking();
+    if (state.scene.sub_step != 8) return 0;
+    for (unsigned i = 0; i < ACTOR_SLOT_COUNT; ++i)
+        if (state.actors[i].header.flags != i + 1) return 0;
+    // Outside the declared actor array the original store is undefined.
+    // Exercise every such slot only on the adapter and require no actor write.
+    for (int slot = ACTOR_SLOT_COUNT; slot <= GAME_NONE; ++slot) {
+        reset(4, 1, 7, 4);
+        after_ui = slot;
+        ActorSlot before[ACTOR_SLOT_COUNT];
+        memcpy(before, state.actors, sizeof(before));
+        port_waking();
+        if (state.scene.sub_step != 8 || memcmp(before, state.actors, sizeof(before))) return 0;
+    }
+    printf("Matched %u native Cedar Woods dispatches and checked missing actor slots\n", cases);
+    return 1;
+}

@@ -2,6 +2,7 @@
 
 #include <bof3/field_path.hpp>
 #include <bof3/walk_step.hpp>
+#include <bof3/world_map_controls.hpp>
 
 #include <cstdint>
 
@@ -27,6 +28,7 @@ struct FieldControls {
     WalkStep walk{};
     unsigned turn_ticks{2};
     FieldPath path{};
+    WorldMapControls map{};
 
     unsigned (*directions)(unsigned, bool) noexcept = [](unsigned keys, bool confused) noexcept {
         if (!confused) return keys;
@@ -69,7 +71,7 @@ struct FieldControls {
         return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
     };
     [[nodiscard]] bool valid() const noexcept {
-        return walk.test && walk.advance && path.step && directions && face && pace && stride;
+        return walk.test && walk.advance && path.step && directions && face && pace && stride && map.choose && map.camp;
     }
 };
 

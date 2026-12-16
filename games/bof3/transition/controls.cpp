@@ -1,12 +1,15 @@
 #include <bof3/session.hpp>
 
 #include "cage.hpp"
+#include "cedar.hpp"
 #include "console/bus/console.h"
 #include "orbit.hpp"
 #include "scripted.hpp"
+#include "session_chapter.h"
 #include "session_combat.h"
 #include "session_field.h"
 #include "whelp.hpp"
+#include "woods.hpp"
 
 EncounterChanges session_battle(EncounterEvent input) {
     return bof3::transition::dispatch_battle(*psx::ActiveConsole()->controls, input);
@@ -20,10 +23,18 @@ OrbitUpdate session_orbit(OrbitInput input) {
     return bof3::transition::dispatch_orbit(*psx::ActiveConsole()->controls, input);
 }
 
+WoodsHit session_woods(WoodsInput input) {
+    return bof3::transition::dispatch_woods(*psx::ActiveConsole()->controls, input);
+}
+
 MineHit session_mine_step(unsigned area, unsigned room, int column, const unsigned char* flags, unsigned size) {
     const auto& controls = *psx::ActiveConsole()->controls;
     const auto hit = controls.mine_step(*controls.mine, area, room, column, {flags, size});
     return {hit.scene, hit.blocks_step, hit.script_active};
+}
+
+ChapterStart session_chapter_start(unsigned chapter, int advance) {
+    return bof3::transition::chapter_start(*psx::ActiveConsole()->controls->chapters, chapter, advance != 0);
 }
 
 const bof3::CombatFormulas& session_combat() {
@@ -32,6 +43,10 @@ const bof3::CombatFormulas& session_combat() {
 
 const bof3::FieldControls& session_field_controls() {
     return *psx::ActiveConsole()->controls->field;
+}
+
+CedarUpdate session_cedar(CedarInput input) {
+    return bof3::transition::dispatch_cedar(*psx::ActiveConsole()->controls, input);
 }
 
 WhelpUpdate session_whelp(WhelpDispatch input) {
