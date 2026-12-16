@@ -53,9 +53,7 @@ struct Playback {
 
 bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* frame) noexcept {
     try {
-        if (!instance || !input || !frame || !input->controls.world || !input->controls.repeat ||
-            !input->controls.reset || !input->controls.title || !input->controls.advance_title)
-            return false;
+        if (!instance || !input || !frame || !input->controls.valid()) return false;
         auto& self = *static_cast<Playback*>(instance);
         // A game fiber can suspend between ticks. Never retain a caller's context across a yield.
         auto& console = *psx::ActiveConsole();

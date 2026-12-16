@@ -14,7 +14,7 @@ def source(repo: str, revision: str, path: str) -> str:
 
 
 def publish(path: Path, text: str) -> None:
-    if path.read_text() != text:
+    if not path.exists() or path.read_text() != text:
         path.write_text(text)
 
 
@@ -76,6 +76,28 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     query = "src/engine/input/pad/input_repeated_buttons.c"
     frontend = "src/overlays/title/game/01/frontend.c"
     replacements = {frontend: title_frontend(source(decomp, revision, frontend))}
+    menu = "src/overlays/menu/start/08"
+    here = Path(__file__).parent
+    replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
+    camp = f"{menu}/menu_camp.c"
+    text = source(decomp, revision, camp)
+    start = text.index("MATCH void Menu_CampChoiceScanCards(")
+    end = text.index("MATCH void Menu_UpdateCamp(", start)
+    replacements[camp] = (
+        text[:start] + (here / "menu.inc").read_text() + "\n" + text[end:]
+    )
+    name = f"{menu}/menu_name_entry.c"
+    text = source(decomp, revision, name)
+    start = text.index("MATCH void Menu_NameEntryPick(")
+    end = text.index("MATCH void Menu_NameEntryEnd(", start)
+    text = text[:start] + (here / "picker.inc").read_text() + "\n" + text[end:]
+    anchor = "    Party_InitDefaults();"
+    if text.count(anchor) != 1:
+        raise ValueError("unexpected name entry initializer")
+    replacements[name] = '#include "session_menu.h"\n' + text.replace(
+        anchor,
+        anchor + "\n    session_name_reset(s_CampMenuState, CHARACTER_NAME_LENGTH);",
+    )
     for entry in files.splitlines():
         path = entry.split(":", 1)[1]
         text = source(decomp, revision, path)

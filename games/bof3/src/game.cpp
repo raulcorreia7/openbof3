@@ -55,6 +55,8 @@ right_stick = ["4"]
 )"});
     ctx.emplace<bof3::InputRepeat>();
     ctx.emplace<bof3::TitleSequence>();
+    ctx.emplace<bof3::TitleChoice>();
+    ctx.emplace<bof3::NameEditor>();
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
@@ -68,6 +70,8 @@ void on_unload(const EngineApi* api, bool) {
     context(api).erase<InputDefaults>();
     context(api).erase<bof3::InputRepeat>();
     context(api).erase<bof3::TitleSequence>();
+    context(api).erase<bof3::TitleChoice>();
+    context(api).erase<bof3::NameEditor>();
     context(api).erase<PlaybackStream>();
 }
 
@@ -130,6 +134,8 @@ void on_tick(const EngineApi* api, f64) {
     auto& ctx = context(api);
     auto controls = ctx.get<bof3::InputRepeat>().controls();
     controls.title = &ctx.get<bof3::TitleSequence>();
+    controls.choice = &ctx.get<bof3::TitleChoice>();
+    controls.editor = &ctx.get<bof3::NameEditor>();
     tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>(), controls);
 }
 
