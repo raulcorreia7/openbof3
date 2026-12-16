@@ -66,6 +66,27 @@ constexpr SimdKernels SelectSimdKernels() noexcept
         "static_cast<int>(((gradient * i) + kLineHalf) >> kLineFracBits)",
     )
 
+    # A vertical Gouraud rectangle is one color ramp. Both triangles must
+    # interpolate from the same edge or a half-step can leave a diagonal seam.
+    patch("    int clut;", "    bool vertical_gradient{};\n    int clut;")
+    patch(
+        "        DrawPolygon(std::span(v).first(cmd.vertices), paint);",
+        """        paint.vertical_gradient = cmd.vertices == kQuadVertices && cmd.shaded && !cmd.textured &&
+            v[0].x == v[2].x && v[1].x == v[3].x && v[0].y == v[1].y && v[2].y == v[3].y &&
+            v[0].attributes == v[1].attributes && v[2].attributes == v[3].attributes;
+        DrawPolygon(std::span(v).first(cmd.vertices), paint);""",
+    )
+    patch(
+        "    DispatchUntexturedTriangle(m_vram.data(), a, b, c, area, bounds, paint, st);",
+        """    if (paint.vertical_gradient && a.y != bottom)
+    {
+        // Rotate to the lower edge without changing winding or coverage.
+        std::swap(a, b.y == bottom ? b : c);
+        std::swap(b, c);
+    }
+    DispatchUntexturedTriangle(m_vram.data(), a, b, c, area, bounds, paint, st);""",
+    )
+
     backdrop = Path(__file__).with_name("quad.inc").read_text()
     patch("struct RasterState", backdrop + "\nstruct RasterState")
     patch(
