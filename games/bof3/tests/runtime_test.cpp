@@ -105,13 +105,19 @@ TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->
 }
 
 TEST_CASE("InputRepeat matches retail compat::InputRepeatOracle with zero drift") {
-    InputRepeat native{};
+    SimWorld player;
+    SimWorld independent;
+    auto& native = player.registry().ctx().emplace<InputRepeat>();
+    const auto controls = native.controls();
+    const auto other = independent.registry().ctx().emplace<InputRepeat>().controls();
     compat::InputRepeatOracle oracle{};
 
     const auto check_step = [&](u16 held, u16 pressed) {
-        const u32 got = native.step(held, pressed);
+        const u32 got = controls.repeat(controls.world, held, pressed);
         const u16 want = oracle.step(held, pressed);
         CHECK(got == want);
+        CHECK(native.repeat_delay == oracle.repeat_delay);
+        CHECK(native.repeat_buttons == oracle.repeat_buttons);
     };
 
     // Initial edge fires immediately, then waits 12 frames, then repeats every 3 frames.
@@ -119,11 +125,20 @@ TEST_CASE("InputRepeat matches retail compat::InputRepeatOracle with zero drift"
     for (u32 f = 0u; f < 30u; ++f) {
         check_step(compat::kPadLright, 0u);
     }
+    CHECK(other.repeat(other.world, compat::kPadLdown, 0) == 0);
+    CHECK(other.repeat(other.world, compat::kPadLdown, compat::kPadLdown) == compat::kPadLdown);
+    other.reset(other.world, true);
+    check_step(compat::kPadLright, 0u);
     // Chord addition triggers immediate repeat reset.
     check_step(compat::kPadLright | compat::kPadLdown, compat::kPadLdown);
     for (u32 f = 0u; f < 20u; ++f) {
         check_step(compat::kPadLright | compat::kPadLdown, 0u);
     }
+    controls.reset(controls.world, false);
+    oracle.repeat_buttons = 0;
+    check_step(compat::kPadLdown, 0u);
+    controls.reset(controls.world, true);
+    oracle = {};
     // Release clears output cleanly.
     check_step(0u, 0u);
     check_step(0u, 0u);

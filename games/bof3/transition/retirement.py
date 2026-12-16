@@ -55,8 +55,8 @@ def inventory(enhanced: Path) -> dict[Path, tuple[str, str]]:
         if obj not in paths:
             continue
         source = Path(entry["file"])
-        if source == Path(__file__).with_name("session.cpp").resolve():
-            units[obj] = ("support", "transition/session.cpp")
+        if source.parent == Path(__file__).resolve().parent:
+            units[obj] = ("support", f"transition/{source.name}")
             continue
         if source == Path("retail_movie.cpp").resolve():
             units[obj] = (

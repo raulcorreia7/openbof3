@@ -148,7 +148,8 @@ if(BUILD_TESTING)
                                     sea_voyage_ship_test.cpp dragnier_desert_myria_test.cpp
                                     epilogue_state_test.cpp height_test.cpp
                                     battle_test.cpp dragon_test.cpp progression_test.cpp emi_test.cpp input_test.cpp
-                                    render_test.cpp activities_test.cpp)
+                                    render_test.cpp activities_test.cpp ../src/sys/input.cpp)
+    target_include_directories(bof3_compat_tests PRIVATE ../src ../include)
     if(COMPAT_DECOMP_DIR)
         read_match(cell_blocked engine/area/collision/area_cell_blocked.c "u8 Area_CellIsBlocked")
         execute_process(

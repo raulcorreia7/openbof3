@@ -16,7 +16,15 @@ struct SessionFrame {
     std::uint32_t stub_count{};
 };
 
+// Borrowed only for one tick. Menus request repeats at their own cadence.
+struct SessionControls {
+    void* world{};
+    std::uint32_t (*repeat)(void*, std::uint32_t held, std::uint32_t pressed) noexcept {};
+    void (*reset)(void*, bool clear_delay) noexcept {};
+};
+
 struct SessionPad {
+    SessionControls controls{};
     bool up{}, down{}, left{}, right{};
     bool confirm{}, cancel{}, menu{}, select{}, west{}, north{};
     bool previous{}, next{}, action{}, leader{}, l3{}, r3{};
@@ -24,7 +32,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 3;
+    static constexpr std::uint32_t version = 4;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

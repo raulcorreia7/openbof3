@@ -1,5 +1,7 @@
 #include <bof3/compat/input.hpp>
 
+#include "sys/input.hpp"
+
 #include <array>
 #include <cstdint>
 #include <iostream>
@@ -112,6 +114,8 @@ int run_input_tests() {
             {kPadStart, kPadDirectional},
         }};
         std::uint32_t rng = 0x9E3779B9u;
+        InputRepeat world{};
+        const auto controls = world.controls();
         std::uint16_t prev = 0u;
         for (int step = 0; step < 2048; ++step) {
             rng = rng * 1664525u + 1013904223u;
@@ -122,7 +126,22 @@ int run_input_tests() {
             const auto pressed = static_cast<std::uint16_t>(held & static_cast<std::uint16_t>(~prev));
             prev = held;
             const auto masked = static_cast<std::uint16_t>(pressed & pat.mask);
+            // Battle clears the held mask. Save prompts clear the timer as well.
+            if (step % 41 == 0) {
+                const bool clear_delay = step % 82 == 0;
+                controls.reset(controls.world, clear_delay);
+                oracle.repeat_buttons = 0;
+                if (clear_delay) oracle.repeat_delay = 0;
+#ifdef COMPAT_NATIVE_INPUT
+                compat_native_input_reset(oracle.repeat_delay, oracle.repeat_buttons);
+#endif
+            }
             const std::uint16_t got = oracle.step(held, masked);
+            if (controls.repeat(controls.world, held, masked) != got || world.repeat_delay != oracle.repeat_delay ||
+                world.repeat_buttons != oracle.repeat_buttons) {
+                std::cerr << "World repeat mismatch at step " << step << '\n';
+                return 1;
+            }
 #ifdef COMPAT_NATIVE_INPUT
             std::uint16_t nd = 0u;
             std::uint16_t nb = 0u;
@@ -131,8 +150,6 @@ int run_input_tests() {
                 std::cerr << "INPUT_GetRepeatedButtons fuzz mismatch at step " << step << '\n';
                 return 1;
             }
-#else
-            (void)got;
 #endif
         }
     }

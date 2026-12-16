@@ -86,4 +86,4 @@ Run all 9 steps with `PATH="$HOME/.local/share/mise/shims:$PATH"` (do not skip s
    ! nm -D build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/openbof3_headless build/linux-debug/lib/game_legacy.so \
      | grep -E '^[0-9a-fA-F]+ u '
    ```
-9. Commit cleanly and push to `origin/main` and `origin main:openbof/entt` (when authorized for the task).
+9. When authorized, publish the verified release to `origin/main` only. Leave the retired migration branch deleted.
