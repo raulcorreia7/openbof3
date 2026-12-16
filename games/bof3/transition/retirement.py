@@ -58,6 +58,9 @@ def inventory(enhanced: Path) -> dict[Path, tuple[str, str]]:
         if source == Path(__file__).with_name("session.cpp").resolve():
             units[obj] = ("support", "transition/session.cpp")
             continue
+        if source == Path("retail_movie.cpp").resolve():
+            units[obj] = ("support", "src/console/cdrom/movie.cpp (retail skip)")
+            continue
         if source.is_relative_to(enhanced):
             units[obj] = ("support", source.relative_to(enhanced).as_posix())
             continue

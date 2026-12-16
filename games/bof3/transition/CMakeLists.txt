@@ -72,6 +72,20 @@ function(add_machine)
 endfunction()
 add_machine()
 
+# Retail Logo_Main reads only PADstart. Keep the pinned source intact and narrow
+# Enhanced's extra Confirm shortcut at the movie boundary, never in the pad driver.
+set(movie_dir "${enhanced}/src/console/cdrom")
+file(READ "${movie_dir}/movie.cpp" movie)
+string(REPLACE "kSkipButtons = PADstart | PADRdown;" "kSkipButtons = PADstart;" retail_movie "${movie}")
+if(movie STREQUAL retail_movie)
+	message(FATAL_ERROR "Review the opening skip policy for the new Enhanced revision.")
+endif()
+file(CONFIGURE OUTPUT retail_movie.cpp CONTENT "${retail_movie}" @ONLY)
+set_source_files_properties("${movie_dir}/movie.cpp" TARGET_DIRECTORY bof3_psx PROPERTIES HEADER_FILE_ONLY ON)
+target_sources(bof3_psx PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/retail_movie.cpp")
+set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/retail_movie.cpp" TARGET_DIRECTORY bof3_psx
+	PROPERTIES INCLUDE_DIRECTORIES "${movie_dir}")
+
 add_library(title_observer OBJECT observe.c)
 target_link_libraries(title_observer PRIVATE bof3_psyq_compat)
 target_compile_options(title_observer PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")

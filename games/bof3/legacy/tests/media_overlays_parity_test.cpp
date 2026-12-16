@@ -8,6 +8,7 @@
 #include <content/retail/sprite.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/sim/host_bridge.hpp>
+#include <foundation/base/hash.hpp>
 
 #include "../src/area_sprites.hpp"
 #include "../src/catalog.hpp"
@@ -142,13 +143,20 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
             CHECK(clip.pcm_interleaved.size() == kGeneTicks * clip.sample_rate * clip.channels / 60);
         }
     }
-    if (movie_id) {
+    REQUIRE(movie_id != 0u);
+    {
         play(movie_id);
         REQUIRE(frames.size() == 231);
         CHECK(fps == 30.0f);
         CHECK(frames.front().width == 320);
         CHECK(frames.front().height == 240);
-        CHECK(frames.front().rgba != frames[90].rgba);
+        // Independent 24-bit slice decode of all 231 USA frames, in STR order with opaque alpha.
+        auto digest = foundation::base::fnv1a64_offset_basis;
+        for (const auto& frame : frames) {
+            REQUIRE(frame.rgba.size() == 320 * 240 * 4);
+            digest = foundation::base::fnv1a64_update(digest, std::span{frame.rgba});
+        }
+        CHECK(digest == 0x0bcaa131f6d031baULL);
         CHECK(clip.pcm_interleaved.size() == 732160);
     }
     const char* audit = std::getenv("BOF3_AUDIT_MEDIA");

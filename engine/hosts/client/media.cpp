@@ -200,7 +200,7 @@ struct Media::Playlist {
             pending = true;
         }
 
-        const Track& current() const { return tracks[published.load(std::memory_order_relaxed)]; }
+        Track& current() { return tracks[published.load(std::memory_order_relaxed)]; }
 
         void publish(Track track) {
             const u32 next = published.load(std::memory_order_relaxed) ^ 1u;
@@ -368,6 +368,7 @@ bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
         if (!movie_->open(movie_path, *audio_)) return false;
     }
     if (!movie_ && !playlist_->attach(*audio_)) return false;
+    opening_ = playing_movie();
     return mute_audio ? true : audio_->open_sdl_stream();
 }
 
@@ -386,8 +387,12 @@ bool Media::should_skip(const sim::InputSnapshot& input) const {
 }
 
 void Media::skip_movie() {
+    opening_ = false;
     opening_skip_mask_ = 0;
     if (playlist_->video) {
+        // Only the main thread uses images. Release them now even if a muted device
+        // never acknowledges the audio slot change.
+        playlist_->preview.current().images.clear();
         playlist_->video = false;
         playlist_->preview.request(0);
     } else if (movie_ && movie_->decoder) {
@@ -415,7 +420,7 @@ void present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 } // namespace
 
 void Media::submit(Span<const i16> stereo, sim::RenderFrameOutput& frame) {
-    if (!playlist_->continuous || !audio_->is_sdl_stream_open() || movie_) return;
+    if (!playlist_->continuous || !audio_->is_sdl_stream_open() || (movie_ && movie_->decoder)) return;
     auto& sink = *playlist_;
     sink.submitted += stereo.size() / 2u;
     for (usize i = 0; i + 1 < stereo.size(); i += 2) {
@@ -429,21 +434,21 @@ void Media::submit(Span<const i16> stereo, sim::RenderFrameOutput& frame) {
     frame.counters.emplace_back("pcm_underruns", sink.underruns.load(std::memory_order_relaxed));
 }
 
-void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
+bool Media::present_opening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
+    return opening_ && present_video(frame, dt, width, height);
+}
+
+bool Media::present_video(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
     const auto elapsed = std::clamp(dt, 0.0, 0.25);
-    audio_->set_bus_mix(frame.audio_mix.master, frame.audio_mix.sfx, frame.audio_mix.mono);
-    playlist_->music_gain.store(std::clamp(frame.audio_mix.music, 0.0f, 2.0f), std::memory_order_relaxed);
-    (void)audio_->set_listener(frame.audio_mix.listener_pos, frame.audio_mix.listener_right);
     if (movie_ && movie_->decoder) {
         const bool active = movie_->step(elapsed);
         movie_frames_ = movie_->frames;
         if (active) {
             present(frame, movie_->image, width, height);
-            return;
+            return true;
         }
         skip_movie();
     }
-    playlist_->update(frame);
     if (playlist_->video) {
         const auto& track = playlist_->preview.current();
         const auto index = static_cast<usize>(playlist_->video_position);
@@ -451,10 +456,19 @@ void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height)
         if (index < track.images.size()) {
             movie_frames_ = index + 1;
             present(frame, track.images[index], width, height);
-            return;
+            return true;
         }
         skip_movie();
     }
+    return false;
+}
+
+void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
+    audio_->set_bus_mix(frame.audio_mix.master, frame.audio_mix.sfx, frame.audio_mix.mono);
+    playlist_->music_gain.store(std::clamp(frame.audio_mix.music, 0.0f, 2.0f), std::memory_order_relaxed);
+    (void)audio_->set_listener(frame.audio_mix.listener_pos, frame.audio_mix.listener_right);
+    playlist_->update(frame);
+    if (present_video(frame, dt, width, height)) return;
     for (const auto& trigger : frame.audio_triggers) {
         const usize index = static_cast<usize>(trigger.sound_id) + 1;
         const Vec3 pos = trigger.spatial ? trigger.world_pos : frame.audio_mix.listener_pos;

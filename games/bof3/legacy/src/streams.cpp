@@ -7,7 +7,6 @@
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <numbers>
 #include <stdexcept>
 
 namespace bof3::legacy {
@@ -92,21 +91,13 @@ private:
 // Standard PS1 MDEC specification (https://psx-spx.consoledev.net/macroblockdecodermdec/).
 class MdecDecoder {
 public:
-    MdecDecoder(u16 width, u16 height) : width_(width), height_(height) {
-        constexpr f64 kPi = std::numbers::pi;
-        for (usize u = 0; u < 8; ++u) {
-            const f64 alpha = (u == 0) ? (1.0 / std::numbers::sqrt2) : 1.0;
-            for (usize x = 0; x < 8; ++x) {
-                cos_table_[u][x] = static_cast<f32>(
-                    0.5 * alpha * std::cos(((2.0 * static_cast<f64>(x) + 1.0) * static_cast<f64>(u) * kPi) / 16.0));
-            }
-        }
-    }
+    MdecDecoder(u16 width, u16 height) : width_(width), height_(height) {}
 
     RenderImage decode(ByteSpan bytes) const {
         if (bytes.size() < 8u) throw std::runtime_error("truncated MDEC frame");
         const u16 qscale = rd16(bytes, 4u);
         const u16 version = rd16(bytes, 6u);
+        if (qscale > 63) throw std::runtime_error("invalid MDEC quantizer");
         if (version != 2u) throw std::runtime_error("unsupported MDEC bitstream version");
 
         BitReader bits(bytes.subspan(8u));
@@ -125,11 +116,9 @@ public:
         // PS1 MDEC macroblocks are ordered top-to-bottom, left-to-right (column-major).
         for (u32 mx = 0; mx < mb_w; ++mx) {
             for (u32 my = 0; my < mb_h; ++my) {
-                if (!decode_block(bits, qscale, cr) || !decode_block(bits, qscale, cb) ||
-                    !decode_block(bits, qscale, y_blk[0]) || !decode_block(bits, qscale, y_blk[1]) ||
-                    !decode_block(bits, qscale, y_blk[2]) || !decode_block(bits, qscale, y_blk[3])) {
-                    return image;
-                }
+                decode_block(bits, qscale, cr);
+                decode_block(bits, qscale, cb);
+                for (auto& block : y_blk) decode_block(bits, qscale, block);
                 write_macroblock(image, mx * 16u, my * 16u, cr, cb, y_blk);
             }
         }
@@ -164,10 +153,10 @@ private:
         {0x20, 8, 13, 1},  {0x21, 8, 0, 6},   {0x22, 8, 12, 1},  {0x23, 8, 11, 1},  {0x24, 8, 3, 2},
         {0x25, 8, 1, 3},   {0x26, 8, 0, 5},   {0x27, 8, 10, 1},  {0x08, 10, 16, 1}, {0x09, 10, 5, 2},
         {0x0A, 10, 0, 7},  {0x0B, 10, 2, 3},  {0x0C, 10, 1, 4},  {0x0D, 10, 15, 1}, {0x0E, 10, 14, 1},
-        {0x0F, 10, 4, 2},  {0x20, 12, 0, 11}, {0x21, 12, 8, 2},  {0x22, 12, 4, 3},  {0x23, 12, 0, 10},
-        {0x24, 12, 2, 4},  {0x25, 12, 7, 2},  {0x26, 12, 21, 1}, {0x27, 12, 20, 1}, {0x28, 12, 0, 9},
-        {0x29, 12, 19, 1}, {0x2A, 12, 18, 1}, {0x2B, 12, 1, 5},  {0x2C, 12, 3, 3},  {0x2D, 12, 0, 8},
-        {0x2E, 12, 6, 2},  {0x2F, 12, 17, 1}, {0x10, 13, 10, 2}, {0x11, 13, 9, 2},  {0x12, 13, 5, 3},
+        {0x0F, 10, 4, 2},  {0x10, 12, 0, 11}, {0x11, 12, 8, 2},  {0x12, 12, 4, 3},  {0x13, 12, 0, 10},
+        {0x14, 12, 2, 4},  {0x15, 12, 7, 2},  {0x16, 12, 21, 1}, {0x17, 12, 20, 1}, {0x18, 12, 0, 9},
+        {0x19, 12, 19, 1}, {0x1A, 12, 18, 1}, {0x1B, 12, 1, 5},  {0x1C, 12, 3, 3},  {0x1D, 12, 0, 8},
+        {0x1E, 12, 6, 2},  {0x1F, 12, 17, 1}, {0x10, 13, 10, 2}, {0x11, 13, 9, 2},  {0x12, 13, 5, 3},
         {0x13, 13, 3, 4},  {0x14, 13, 2, 5},  {0x15, 13, 1, 7},  {0x16, 13, 1, 6},  {0x17, 13, 0, 15},
         {0x18, 13, 0, 14}, {0x19, 13, 0, 13}, {0x1A, 13, 0, 12}, {0x1B, 13, 26, 1}, {0x1C, 13, 25, 1},
         {0x1D, 13, 24, 1}, {0x1E, 13, 23, 1}, {0x1F, 13, 22, 1}, {0x10, 14, 0, 31}, {0x11, 14, 0, 30},
@@ -183,11 +172,25 @@ private:
         {0x1F, 16, 27, 1},
     }};
 
+    // A short code must never consume the prefix of a longer code. Include the
+    // reserved end-of-block and escape prefixes in this invariant.
+    static_assert([] {
+        for (const auto& entry : kAcTable) {
+            if (entry.bits < 2 || entry.bits > 16 || entry.code >= (1 << entry.bits)) return false;
+            if ((entry.code >> (entry.bits - 2)) == 2) return false;
+            if (entry.bits < 6 ? entry.code == 0 : (entry.code >> (entry.bits - 6)) == 1) return false;
+            for (const auto& other : kAcTable) {
+                if (&entry != &other && other.bits >= entry.bits &&
+                    (other.code >> (other.bits - entry.bits)) == entry.code)
+                    return false;
+            }
+        }
+        return true;
+    }());
+
     class BitReader {
     public:
         explicit BitReader(ByteSpan data) : data_(data) {}
-
-        [[nodiscard]] bool eof() const noexcept { return word_idx_ * 2u >= data_.size() && bits_left_ == 0; }
 
         u32 peek(u32 n) {
             while (bits_left_ < n && word_idx_ * 2u + 1u < data_.size()) {
@@ -196,22 +199,14 @@ private:
                 buf_ = (buf_ << 16u) | w;
                 bits_left_ += 16u;
             }
-            if (bits_left_ < n) return 0u;
+            if (bits_left_ < n) throw std::runtime_error("truncated MDEC code");
             return static_cast<u32>((buf_ >> (bits_left_ - n)) & ((u64{1} << n) - 1u));
         }
 
-        void skip(u32 n) {
-            (void)peek(n);
-            if (bits_left_ >= n)
-                bits_left_ -= n;
-            else
-                bits_left_ = 0;
-        }
-
         u32 read(u32 n) {
-            const u32 v = peek(n);
-            skip(n);
-            return v;
+            const u32 value = peek(n);
+            bits_left_ -= n;
+            return value;
         }
 
     private:
@@ -230,81 +225,90 @@ private:
         return (v & 0x200u) != 0u ? static_cast<i32>(v | ~0x3FFu) : static_cast<i32>(v & 0x3FFu);
     }
 
-    bool decode_block(BitReader& bits, u16 qscale, std::array<i16, 64>& out_pixels) const {
-        if (bits.eof()) return false;
-        std::array<f32, 64> coeff{};
+    // Q15 cosine basis, floor(32768 * cos((2x+1)u*pi/16)), with DC scaled by 1/sqrt(2).
+    static constexpr std::array<i16, 64> kBasis = {
+        23170,  23170,  23170,  23170, 23170, 23170,  23170,  23170,  32138,  27245,  18204,  6392,   -6393,
+        -18205, -27246, -32139, 30273, 12539, -12540, -30274, -30274, -12540, 12539,  30273,  27245,  -6393,
+        -32139, -18205, 18204,  32138, 6392,  -27246, 23170,  -23171, -23171, 23170,  23170,  -23171, -23171,
+        23170,  18204,  -32139, 6392,  27245, -27246, -6393,  32138,  -18205, 12539,  -30274, 30273,  -12540,
+        -12540, 30273,  -30274, 12539, 6392,  -18205, 27245,  -32139, 32138,  -27246, 18204,  -6393};
 
-        // Skip 0xFE00 padding words if present
-        while (!bits.eof() && bits.peek(16u) == 0xFE00u) {
-            bits.skip(16u);
-        }
-        if (bits.eof()) return false;
+    static i32 wrap_signed(i32 value, i32 bits) {
+        const auto sign = 1 << (bits - 1);
+        return ((value + sign) & (2 * sign - 1)) - sign;
+    }
 
-        const i32 dc = sign_extend_10(bits.read(10u));
-        coeff[0] = static_cast<f32>(dc * kQuantTable[0]);
-
-        usize idx = 0;
-        while (!bits.eof()) {
-            // EOB = 10 (2 bits)
-            if (bits.peek(2u) == 0x02u) {
-                bits.skip(2u);
-                break;
-            }
-            // Escape = 000001 (6 bits) + 6-bit run + 10-bit signed level
-            if (bits.peek(6u) == 0x01u) {
-                bits.skip(6u);
-                const u32 run = bits.read(6u);
-                const i32 level = sign_extend_10(bits.read(10u));
-                idx += usize{run} + 1u;
-                if (idx >= 64u) break;
-                const usize pos = kZigZag[idx];
-                const i32 val = (level * static_cast<i32>(kQuantTable[pos]) * static_cast<i32>(qscale) + 4) / 8;
-                coeff[pos] = static_cast<f32>(std::clamp(val, -1024, 1023));
-                continue;
-            }
-            bool matched = false;
-            for (const AcVlc& e : kAcTable) {
-                if (bits.peek(e.bits) == e.code) {
-                    bits.skip(e.bits);
-                    const bool neg = bits.read(1u) != 0u;
-                    const i32 level = neg ? -static_cast<i32>(e.level) : static_cast<i32>(e.level);
-                    idx += usize{e.run} + 1u;
-                    if (idx < 64u) {
-                        const usize pos = kZigZag[idx];
-                        const i32 val = (level * static_cast<i32>(kQuantTable[pos]) * static_cast<i32>(qscale) + 4) / 8;
-                        coeff[pos] = static_cast<f32>(std::clamp(val, -1024, 1023));
-                    }
-                    matched = true;
-                    break;
+    // Each pass transposes the result. Hardware truncates every product before summing,
+    // with different precision on the two axes. A float IDCT loses the dark fade levels.
+    using Block = std::array<i16, 64>;
+    static Block transform(const Block& input, bool vertical) {
+        Block result{};
+        for (usize column = 0; column < 8; ++column) {
+            std::array<i32, 8> sums{};
+            for (usize frequency = 0; frequency < 8; ++frequency) {
+                const i32 value = input[frequency * 8 + column];
+                if (!value) continue;
+                for (usize x = 0; x < 8; ++x) {
+                    const i32 scale = kBasis[frequency * 8 + x] >> (vertical ? 3 : 4);
+                    sums[x] += (value * scale) >> 7;
                 }
             }
-            if (!matched) {
-                bits.skip(1u);
-                break;
-            }
-        }
-
-        // Separable 2D 8x8 IDCT
-        std::array<f32, 64> tmp{};
-        for (usize y = 0; y < 8; ++y) {
             for (usize x = 0; x < 8; ++x) {
-                f32 sum = 0.0f;
-                for (usize u = 0; u < 8; ++u) {
-                    sum += coeff[y * 8u + u] * cos_table_[u][x];
-                }
-                tmp[y * 8u + x] = sum;
+                result[column * 8 + x] =
+                    static_cast<i16>(vertical ? wrap_signed(sums[x] >> 4, 13)
+                                              : std::clamp((wrap_signed(sums[x], 17) + 128) >> 8, -128, 127));
             }
         }
-        for (usize x = 0; x < 8; ++x) {
-            for (usize y = 0; y < 8; ++y) {
-                f32 sum = 0.0f;
-                for (usize v = 0; v < 8; ++v) {
-                    sum += tmp[v * 8u + x] * cos_table_[v][y];
-                }
-                out_pixels[y * 8u + x] = static_cast<i16>(std::clamp(static_cast<i32>(std::lround(sum)), -128, 127));
-            }
+        return result;
+    }
+
+    static i16 coefficient(i32 level, usize pos, u16 qscale) {
+        if (!qscale) return static_cast<i16>(level * 4);
+        i32 magnitude = std::abs(level) * kQuantTable[pos];
+        if (pos) magnitude = (magnitude * qscale + (level < 0 ? 7 : 4)) >> 3;
+        const i32 odd = std::clamp(magnitude * 2 - 1, 0, 2047);
+        return static_cast<i16>(level < 0 ? -odd : odd);
+    }
+
+    static AcVlc read_ac(BitReader& bits) {
+        for (const auto& entry : kAcTable) {
+            if (bits.peek(entry.bits) != entry.code) continue;
+            bits.read(entry.bits);
+            return entry;
         }
-        return true;
+        throw std::runtime_error("invalid MDEC coefficient code");
+    }
+
+    static void decode_block(BitReader& bits, u16 qscale, Block& output) {
+        Block coeff{};
+        coeff[0] = coefficient(sign_extend_10(bits.read(10)), 0, qscale);
+        usize idx = 0;
+        // The compressed v2 stream has a mandatory two-bit terminator. Padding words
+        // belong to the expanded run-level stream and cannot be skipped here.
+        while (bits.peek(2) != 2) {
+            u32 run = 0;
+            i32 level = 0;
+            if (bits.peek(6) == 1) {
+                bits.read(6);
+                run = bits.read(6);
+                level = sign_extend_10(bits.read(10));
+            } else {
+                const auto code = read_ac(bits);
+                run = code.run;
+                level = bits.read(1) ? -code.level : code.level;
+            }
+            idx += run + 1;
+            if (idx >= coeff.size()) throw std::runtime_error("MDEC coefficient outside block");
+            const usize pos = qscale ? kZigZag[idx] : idx;
+            coeff[pos] = coefficient(level, pos, qscale);
+        }
+        bits.read(2);
+        output = transform(transform(coeff, true), false);
+    }
+
+    static byte channel(i32 luma, i32 chroma) {
+        const auto value = (wrap_signed(luma * 256 + chroma, 17) + 128) >> 8;
+        return static_cast<byte>(std::clamp(value + 128, 0, 255));
     }
 
     static void write_macroblock(RenderImage& image, u32 bx, u32 by, const std::array<i16, 64>& cr,
@@ -316,18 +320,13 @@ private:
                 const u32 px = bx + lx;
                 if (px >= image.width) continue;
                 const usize sub = (ly >= 8u ? 2u : 0u) + (lx >= 8u ? 1u : 0u);
-                const f32 yv = static_cast<f32>(y_blk[sub][(ly & 7u) * 8u + (lx & 7u)]) + 128.0f;
-                const f32 cbv = static_cast<f32>(cb[(ly >> 1u) * 8u + (lx >> 1u)]);
-                const f32 crv = static_cast<f32>(cr[(ly >> 1u) * 8u + (lx >> 1u)]);
-
-                const i32 r = std::clamp(static_cast<i32>(std::lround(yv + 1.402f * crv)), 0, 255);
-                const i32 g = std::clamp(static_cast<i32>(std::lround(yv - 0.344136f * cbv - 0.714136f * crv)), 0, 255);
-                const i32 b = std::clamp(static_cast<i32>(std::lround(yv + 1.772f * cbv)), 0, 255);
-
+                const i32 luma = y_blk[sub][(ly & 7u) * 8u + (lx & 7u)];
+                const i32 blue = cb[(ly >> 1u) * 8u + (lx >> 1u)];
+                const i32 red = cr[(ly >> 1u) * 8u + (lx >> 1u)];
                 const usize dst = (usize{py} * image.width + px) * 4u;
-                image.rgba[dst + 0u] = static_cast<byte>(r);
-                image.rgba[dst + 1u] = static_cast<byte>(g);
-                image.rgba[dst + 2u] = static_cast<byte>(b);
+                image.rgba[dst] = channel(luma, 359 * red);
+                image.rgba[dst + 1u] = channel(luma, -88 * blue + ((-183 * red) & ~31));
+                image.rgba[dst + 2u] = channel(luma, 454 * blue);
                 image.rgba[dst + 3u] = byte{255};
             }
         }
@@ -335,7 +334,6 @@ private:
 
     u16 width_ = 0;
     u16 height_ = 0;
-    std::array<std::array<f32, 8>, 8> cos_table_{};
 };
 
 void decode_frames(ByteSpan raw, std::vector<RenderImage>& frames, f32& fps) {

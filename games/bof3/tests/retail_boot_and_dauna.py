@@ -5,79 +5,23 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import struct
 import subprocess
 import sys
 import tempfile
-import zlib
 from pathlib import Path
 
-
-def headless_env() -> dict[str, str]:
-    """Isolated headless environment matching the repo's offscreen test discipline."""
-    env = dict(os.environ)
-    env.pop("DISPLAY", None)
-    env.pop("WAYLAND_DISPLAY", None)
-    env.update(
-        SDL_VIDEODRIVER="offscreen",
-        SDL_VIDEO_DRIVER="offscreen",
-        SDL_AUDIO_DRIVER="dummy",
-        SDL_AUDIODRIVER="dummy",
-        PULSE_SERVER="/dev/null",
-        PIPEWIRE_REMOTE="/dev/null",
-    )
-    return env
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from verify_parity import decode_png_rgba, headless_env
 
 
 def inspect_png(path: Path) -> tuple[int, int, bytes, int]:
-    """Decode PNG dimensions, raw compressed payload hash source, and count non-black pixels."""
-    data = path.read_bytes()
-    assert data.startswith(b"\x89PNG\r\n\x1a\n"), f"not a PNG: {path}"
-    width, height, depth, color_type = struct.unpack_from(">IIBB", data, 16)
-    assert depth == 8 and color_type in (2, 6), (width, height, depth, color_type)
-    bpp = 4 if color_type == 6 else 3
-    compressed = bytearray()
-    pos = 8
-    while pos < len(data):
-        size, chunk = struct.unpack_from(">I4s", data, pos)
-        if chunk == b"IDAT":
-            compressed.extend(data[pos + 8 : pos + 8 + size])
-        pos += size + 12
-    raw = zlib.decompress(compressed)
-    stride = width * bpp
-    assert len(raw) == height * (1 + stride), (path, len(raw), width, height, bpp)
-
-    # Check non-zero luminance pixels across unfiltered/filtered scanlines (fast full decode).
-    prev = bytearray(stride)
-    non_black = 0
-    for y in range(height):
-        start = y * (1 + stride)
-        flt = raw[start]
-        cur = bytearray(raw[start + 1 : start + 1 + stride])
-        if flt == 1:
-            for i in range(bpp, stride):
-                cur[i] = (cur[i] + cur[i - bpp]) & 0xFF
-        elif flt == 2:
-            for i in range(stride):
-                cur[i] = (cur[i] + prev[i]) & 0xFF
-        elif flt == 3:
-            for i in range(stride):
-                left = cur[i - bpp] if i >= bpp else 0
-                cur[i] = (cur[i] + ((left + prev[i]) >> 1)) & 0xFF
-        elif flt == 4:
-            for i in range(stride):
-                left = cur[i - bpp] if i >= bpp else 0
-                up = prev[i]
-                up_left = prev[i - bpp] if i >= bpp else 0
-                p = left + up - up_left
-                pa, pb, pc = abs(p - left), abs(p - up), abs(p - up_left)
-                pred = left if (pa <= pb and pa <= pc) else (up if pb <= pc else up_left)
-                cur[i] = (cur[i] + pred) & 0xFF
-        prev = cur
-        for x in range(0, stride, bpp):
-            if cur[x] > 8 or cur[x + 1] > 8 or cur[x + 2] > 8:
-                non_black += 1
-    return width, height, bytes(compressed), non_black
+    """Hash decoded pixels so PNG filter and compression choices cannot mask duplicates."""
+    width, height, rgba = decode_png_rgba(path)
+    non_black = sum(
+        r > 8 or g > 8 or b > 8
+        for r, g, b in zip(rgba[::4], rgba[1::4], rgba[2::4], strict=True)
+    )
+    return width, height, hashlib.sha256(rgba).digest(), non_black
 
 
 def run_session(
@@ -168,7 +112,11 @@ def check_transition(executable: Path, adapter: Path, disc: str, run_dir: Path, 
     movie = run_dir / "movie.png"
     fade = run_dir / "fade.png"
     audio = run_session(executable, disc, run_dir / "movie", "1280x960", "none",
-                        [f"none 400 {movie}", f"none 200 {fade}"], adapter, play_audio=True)
+                        ["none 200", "confirm 12", f"none 188 {movie}", f"none 200 {fade}"], adapter, play_audio=True)
+    assert audio[2]["area"] == "exe/slus_004_22", audio
+    skipped = run_session(executable, disc, run_dir / "movie", "320x240", "none",
+                          ["none 200", "menu 12", "none 188"], adapter)
+    assert skipped[-1]["area"] == "emi/etc/game/01", skipped
     assert int(audio[-1]["audible"]) > 0 and int(audio[-1]["pcm"]) > 0, audio
     assert audio[-1]["xruns"] == "0", audio
     assert inspect_png(movie)[3] > 500
@@ -200,6 +148,33 @@ def main(executable: Path, output: Path, adapter: Path | None) -> int:
         run_dir = Path(temp)
         profile = run_dir / "profile"
 
+        # Exercise every opening tick, including non-skip input, the final black and the first title tick.
+        # The independent 24-bit decoder supplies the expected native-size frame digests.
+        samples = {
+            1: "37173959fdf236e4fb21d147ad062dd375fdde0a5640a78187b9d9bd7b26aa75",
+            100: "5818b3b3fb16afef12b8e4d4426f6eeed786d70e920cba07590a19be3283d3b4",
+            150: "8ff2f315de7c42ab77f5268dfb5f14a0838bf733f2331a332b1acd7635e2432b",
+            220: "4d856b7a9008759aff68a0d1cde95b895fb952761719549f339d00d6eda9f543",
+        }
+        commands = []
+        for tick in range(1, 441):
+            command = "confirm 1" if tick == 50 else "none 1"
+            if tick % 2 == 0 and tick // 2 in samples:
+                command += f" {run_dir / f'logo-{tick // 2}.png'}"
+            commands.append(command)
+        opening = run_session(executable, disc, profile, "320x240", "disc", [*commands, "none 1"], play_audio=True)
+        for i, frame in enumerate(opening[:-1]):
+            assert frame["playing_movie"] == "1" and int(frame["movie"]) == i // 2 + 1, frame
+            assert frame["ticks"] == "0" and frame["title_state"] == "0", frame
+        assert int(opening[-2]["audible"]) > 0 and opening[-2]["xruns"] == "0", opening[-2]
+        assert opening[-1]["playing_movie"] == "0" and opening[-1]["ticks"] == "1", opening[-1]
+        assert opening[-1]["title_state"] == "1", opening[-1]
+        for number, expected in samples.items():
+            path = run_dir / f"logo-{number}.png"
+            w, h, digest, _ = inspect_png(path)
+            assert (w, h) == (320, 240) and digest.hex() == expected, path
+            path.replace(output / path.name)
+
         # Session 1: 1280x720 widescreen with real disc Capcom STR intro.
         s1_cmds = [
             "none 2",
@@ -218,6 +193,8 @@ def main(executable: Path, output: Path, adapter: Path | None) -> int:
         s1 = run_session(executable, disc, profile, "1280x720", "disc", s1_cmds)
 
         assert s1[0]["playing_movie"] == "1", s1[0]
+        assert s1[1]["playing_movie"] == "0" and s1[1]["ticks"] == "1", s1[1]
+        assert s1[1]["title_state"] == "1", s1[1]
         assert s1[2]["mode"] == "Title", s1[2]
         assert s1[3]["mode"] == "Title", s1[3]
         assert s1[5]["mode"] == "StartMenu", s1[5]
