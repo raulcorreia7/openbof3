@@ -52,14 +52,6 @@ namespace {
 
 } // namespace
 
-void bind_meta_ctx_locator(entt::meta_ctx* ctx) noexcept {
-    if (ctx != nullptr) {
-        entt::locator<entt::meta_ctx>::reset(ctx, +[](entt::meta_ctx*) noexcept {});
-    } else {
-        entt::locator<entt::meta_ctx>::reset();
-    }
-}
-
 GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* assets, core::StringInterner* interner,
                    core::RngHub* rng)
     : world_(world), rng_(rng) {
@@ -383,7 +375,6 @@ std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reloa
     }
     registered_components_.clear();
 
-    bind_meta_ctx_locator(nullptr);
     game_module_api_ = nullptr;
     game_api_ = nullptr;
     return buffers;
@@ -547,10 +538,6 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, cons
     std::error_code ec;
     source_mtime_ = std::filesystem::last_write_time(source_path_, ec);
     has_source_mtime_ = !ec;
-
-    if (game_api_ != nullptr) {
-        bind_meta_ctx_locator(&world_.meta_ctx());
-    }
 
     auto abort_activation = [&](StrView message) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
@@ -718,7 +705,6 @@ bool GameHost::load_static(EngineGameGetApiFn get_api_fn) {
     is_static_ = true;
     ++reload_generation_;
 
-    bind_meta_ctx_locator(&world_.meta_ctx());
     if (game_api_->on_load != nullptr && !game_api_->on_load(&api_, false)) {
         unload();
         return false;

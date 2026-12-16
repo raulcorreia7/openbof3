@@ -81,12 +81,10 @@ sequenceDiagram
         GH->>World: registry.reset(storage_id)
         GH->>World: reflection.unregister_type(type_id)
     end
-    GH->>GH: bind_meta_ctx_locator(nullptr)
     GH->>GH: DynLib::close() + delete shadow copy
     GH->>GH: verify !is_library_mapped(old_shadow)
     GH->>New: copy to 0700 shadow dir + DynLib::open()
     GH->>New: openbof3_game_get_api() + ABI check
-    GH->>GH: bind_meta_ctx_locator(&world.meta_ctx())
     GH->>New: on_load(api, is_reload=true)
     GH->>World: restore_and_migrate(SchemaBuffers)
     Host->>GH: tick(dt)
@@ -100,7 +98,7 @@ Every step runs in strict order before `DynLib::close()` unmaps the old code pag
 2. **System teardown:** All `StrId` entries in `registered_systems_` are removed from `PhaseScheduler`.
 3. **Observer teardown:** `game_connections_.disconnect_all()` drops every tracked `entt::scoped_connection`.
 4. **Component snapshot and pool destruction:** For each registered game component, `snapshot_fn` copies live POD instances into an engine-owned `SchemaBuffer`. Immediately afterward, `world_.registry().reset(comp.storage_id)` destroys the game-instantiated `entt::storage<GameT>` so zero game-DSO vtable pointers survive inside `entt::registry`.
-5. **Reflection cleanup:** `ReflectionCatalog::unregister_type()` clears `entt::meta` entries and `bind_meta_ctx_locator(nullptr)` detaches the locator.
+5. **Reflection cleanup:** `ReflectionCatalog::unregister_type()` clears per-world `entt::meta` entries via explicit `world_.meta_ctx()` without mutating any process-wide locator.
 6. **Unmap verification:** `DynLib::close()` invokes `dlclose()` / `FreeLibrary()`, deletes the old shadow file, and checks `!GameHost::is_library_mapped(old_shadow)`. Reload fails fast if a stray reference pins the old DSO in memory.
 7. **Shadow load and schema migration:** The new binary is copied into the process-private shadow directory, loaded, ABI-verified, and initialized via `on_load(&api_, true)`. `restore_and_migrate()` then restores entities:
    - **Fast path:** Identical `SchemaDesc::layout_hash` and `size` → direct bulk copy via `restore_fn`.
@@ -147,8 +145,8 @@ General-purpose `malloc`/`new` is banned from steady-state simulation and render
 
 EnTT relies on type indices and `entt::meta_ctx` internals that break across shared-library boundaries unless configured explicitly. OpenBOF enforces five rules:
 
-1. **Stable 64-bit type IDs across DSOs:** [`engine/sim/CMakeLists.txt`](../../engine/sim/CMakeLists.txt) sets `ENTT_ID_TYPE=std::uint64_t` `PUBLIC`, `ENTT_API_EXPORT` `PRIVATE` on `engine_sim`, and `ENTT_API_IMPORT` `INTERFACE` on all consumers. Core engine pools (`Transform`, `PrevTransform`, `WorldTransform`, `Teleported`, `Name`, `Parent`, `Children`, `PrefabRef`) are instantiated once inside [`SimWorld::SimWorld()`](../../engine/sim/src/world.cpp) so their vtables reside permanently in `libengine_sim`.
+1. **Stable 64-bit atomic type IDs across all targets:** [`cmake/entt.cmake`](../../cmake/entt.cmake) defines `ENTT_ID_TYPE=std::uint64_t` and `ENTT_USE_ATOMIC` `INTERFACE` on `EnTT::EnTT` so every target (including flat-C-ABI modules that do not link `engine_sim`) shares identical EnTT layout and thread-safe type-index counters, while [`engine/sim/CMakeLists.txt`](../../engine/sim/CMakeLists.txt) sets `ENTT_API_EXPORT` `PRIVATE` on `engine_sim` and `ENTT_API_IMPORT` `INTERFACE` on its consumers. Core engine pools (`Transform`, `PrevTransform`, `WorldTransform`, `Teleported`, `Name`, `Parent`, `Children`, `PrefabRef`) are instantiated once inside [`SimWorld::SimWorld()`](../../engine/sim/src/world.cpp) so their vtables reside permanently in `libengine_sim`.
 2. **Single world instance, zero global registries:** `SimWorld` ([`engine/sim/include/engine/sim/world.hpp`](../../engine/sim/include/engine/sim/world.hpp)) owns `entt::registry`, `entt::meta_ctx`, `RelationStore`, `ReflectionCatalog`, `DynamicPodStorage`, `PrefabRegistry`, `EventQueue`, `EventBus`, `core::MemoryContext`, `RulePipelineRegistry`, `PhaseScheduler`, and `ModSaveStore`. Multiple independent `SimWorld` instances can coexist in the same process (parallel tests, world cloning via `clone_world()`, headless servers).
-3. **Explicit `meta_ctx` binding:** Every `GameApi` module calls `bind_game_meta_context(api)` as its first action in `on_load` ([`games/bof3/src/game.cpp`](../../games/bof3/src/game.cpp), [`games/bof3/src/native_game.cpp`](../../games/bof3/src/native_game.cpp), [`games/sandbox/src/sandbox_game.cpp`](../../games/sandbox/src/sandbox_game.cpp)), pointing its local `entt::locator<entt::meta_ctx>` at the host's `meta_ctx` with a no-op deleter.
+3. **Explicit per-world `meta_ctx`:** Every `entt::meta_factory`, `entt::meta_reset`, and `entt::resolve` call passes `world.meta_ctx()` explicitly (zero `entt::locator<entt::meta_ctx>` globals). `bind_game_meta_context(api)` is kept as a no-op compatibility helper for legacy `GameApi` modules.
 4. **Zero mutable file-scope globals in game modules:** All module runtime state lives either as trivially copyable POD components registered via `register_game_component<GameT>()` (validated by `static_assert(std::is_trivially_copyable_v<GameT>)`), or in `registry.ctx()` with explicit construction in `on_load` and erasure in `on_unload`. (Because EnTT `v4.0.0`'s `registry_context` stores type-erased `basic_any<0u>` values whose vtable lives in the emplacing DSO, every module-emplaced `ctx` entry must be erased before `dlclose()`.)
 5. **BOF3 module state:** The campaign module ([`games/bof3/src/game.cpp`](../../games/bof3/src/game.cpp)) owns typed domain resources (`InputDefaults`, `InputRepeat`, session control resources, `FieldParty`, `PlaybackStream`) in `SimWorld::registry().ctx()` plus per-position `FieldActor` (`bof3.field_actor`) and `FieldMotion` (`bof3.field_motion`) POD components. The native comparison module ([`games/bof3/src/native_game.cpp`](../../games/bof3/src/native_game.cpp)) stores `bof3::Runtime` ([`games/bof3/src/runtime.hpp`](../../games/bof3/src/runtime.hpp)) in `registry.ctx()` and serializes versioned `HostBridge::reload_state` across `GameHost::reload_dynamic()` without nested worlds or mutable globals.

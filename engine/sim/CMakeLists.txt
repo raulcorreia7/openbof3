@@ -45,8 +45,6 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/rewind.hpp
 )
 target_compile_definitions(engine_sim
-	PUBLIC
-		ENTT_ID_TYPE=std::uint64_t
 	PRIVATE
 		ENTT_API_EXPORT
 	INTERFACE

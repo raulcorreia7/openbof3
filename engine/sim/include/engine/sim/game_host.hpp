@@ -19,7 +19,6 @@
 #include <engine/sim/world.hpp>
 
 #include <cstring>
-#include <entt/locator/locator.hpp>
 #include <entt/meta/factory.hpp>
 #include <filesystem>
 #include <type_traits>
@@ -224,13 +223,8 @@ template <class PodT>
 
 // --- Legacy EngineApi helpers (retained unchanged for existing EngineApi/GameApi modules) ---
 
-void bind_meta_ctx_locator(entt::meta_ctx* ctx) noexcept;
-
-inline void bind_game_meta_context(const EngineApi* api) noexcept {
-    if (api != nullptr && api->meta_ctx != nullptr) {
-        bind_meta_ctx_locator(static_cast<entt::meta_ctx*>(api->meta_ctx));
-    }
-}
+// EnTT meta operations pass world.meta_ctx() explicitly; retained as a no-op for legacy GameApi modules.
+inline void bind_game_meta_context(const EngineApi*) noexcept {}
 
 template <class GameT>
 [[nodiscard]] inline bool register_game_component(const EngineApi* api, StrId type_id, cstr name, SchemaDesc schema) {

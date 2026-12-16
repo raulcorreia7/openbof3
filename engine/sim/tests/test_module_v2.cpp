@@ -9,6 +9,11 @@
 #include <memory>
 #include <vector>
 
+static_assert(sizeof(entt::id_type) == sizeof(std::uint64_t), "flat C ABI modules must share 64-bit ENTT_ID_TYPE");
+#if !defined(ENTT_USE_ATOMIC)
+  #error "flat C ABI modules must share ENTT_USE_ATOMIC"
+#endif
+
 namespace {
 
 using namespace test_contract;
