@@ -9,7 +9,7 @@ typedef int32_t s32;
 typedef struct { s32 x,y; } Offset2;
 typedef struct { int8_t x,y; } Step2;
 typedef struct { u8 options,scroll_dir,enemy_group,boss_slot; } BattleEncounter;
-typedef union { s32 fixed; struct { uint16_t lo; int16_t hi; }; } Coord;
+typedef union { s32 fixed; struct { uint16_t fraction; int16_t integer; } part; } Coord;
 typedef struct { Coord x,y; } FormationPos;
 typedef struct {
     struct { Coord x,y,z; } pos;
@@ -19,6 +19,7 @@ typedef struct {
     struct { u8 sub_step; } sub;
     struct { u8 vars; } pick;
     struct { struct { struct { u8 unsigned_value; } flags; } field; } status;
+    struct { struct { struct { u8 unsigned_value; } mode; } field; } u;
     int gravity;
 } PartyMember;
 typedef PartyMember Actor;
@@ -31,7 +32,7 @@ enum { BATTLE_ENC_COUNT = sizeof(s_BattleEncounters) / sizeof(*s_BattleEncounter
 
 static struct { struct { u8 formation; } party; } g_SaveData;
 static u8 g_PartyBattleOrder[PARTY_SLOT_COUNT];
-typedef struct { u8 active,mode,member_index; Coord origin_x,origin_y; } PartyGatherState;
+typedef struct { u8 active,mode,member_index,pad; Coord origin_x,origin_y; } PartyGatherState;
 static struct Result {
     struct {
         PartyMember members[PARTY_SLOT_COUNT], *current;
@@ -54,7 +55,7 @@ static PartyMember *self;
 #define g_PartySize g_Game.party_size
 #define SELF_SET(p) (self=(PartyMember*)(p))
 #define SELF(t) self
-#define COORD_INT(c) ((c).hi)
+#define COORD_INT(c) ((c).part.integer)
 #define MATCH
 #define HOOK_EVENT(id,n) event(n)
 static void event(unsigned n) { result_state.events[result_state.count++]=n; }
@@ -87,21 +88,28 @@ typedef struct { u8 mode,step,sub_step,vars; } SlotSource;
 typedef void (*Callback)(void);
 enum { CHAR_INDEX_RYU=0,FACING_RIGHT=3,FACING_DOWN=5,ACTOR_FLAG_HIDDEN=64,
     PARTY_MOVE_STEP_JUMP=3,PARTY_JUMP_STEP_FALL=3,AREA_WALK_ENTRY_ACTIVE=8,AREA_WALK_ACCEPT_LOCK=16,
-    GAME_GATHER_MODE_COUNT=4,GAME_GATHER_MEMBER_STATE_COUNT=5 };
+    GAME_ENTRY_MODE_COUNT=4,GAME_GATHER_MODE_COUNT=4,GAME_GATHER_MEMBER_STATE_COUNT=5 };
 #define AVOID_UB 1
 #define PORT(code) code
 #define BIT(n) (1U<<(n))
+#define D_80146261 g_Game.gather.mode
 #define D_80146262 g_Game.gather.member_index
 #define D_80146260 g_Game.gather.active
 #define D_80146264 g_Game.gather.origin_x.fixed
 #define D_80146268 g_Game.gather.origin_y.fixed
-#define D_80146266 g_Game.gather.origin_x.hi
-#define D_8014626A g_Game.gather.origin_y.hi
+#define D_80146266 g_Game.gather.origin_x.part.integer
+#define D_8014626A g_Game.gather.origin_y.part.integer
 #define g_GameFlags g_Game.flags
 #define g_AreaWalkFlags g_Game.walk_flags
 static void Party_BattlersClearState(unsigned n) { event(n); event(g_Game.members[0].header.flags); }
-static void Area_CellClearPalette(int x,int y) { event(x); event(y); event(g_Game.gather.active); }
-static void Actor_ClearVelocity(void) { event(self->pos.z.fixed); event(g_Game.walk_flags); event(g_Game.gather.active); }
+static _Thread_local int world;
+static unsigned active(void) { return world ? session_gather_state().active : g_Game.gather.active; }
+static void Area_CellClearPalette(int x,int y) { event(x); event(y); event(active()); }
+static void Actor_ClearVelocity(void) { event(self->pos.z.fixed); event(g_Game.walk_flags); event(active()); }
+static @gather_modes_entry@
+#define Game_SetAreaEntry original_entry
+@gather_begin@
+#undef Game_SetAreaEntry
 static @gather_rows@
 @gather_advance@
 @gather_select@
@@ -113,15 +121,105 @@ static @gather_modes@
 #define Game_GatherUpdate original_gather
 @gather_update@
 #undef Game_GatherUpdate
+// Retail declares both addresses as signed words. Also compile the native
+// aliases to detect any change in their treatment of the integer halves.
+#undef D_80146264
+#undef D_80146268
+@gather_port_x@
+@gather_port_y@
+#define Game_SetAreaEntry port_entry
+#define Game_GatherStepFollow port_follow
+@gather_begin@
+@gather_follow@
+#undef Game_GatherStepFollow
+#undef Game_SetAreaEntry
 #define gather_states g_GameGatherMemberStates
 #include "gather.inc"
+
+@migrated_entry@
+
+// Poison the old storage to catch an accidental read or write on the world path.
+static const PartyGatherState stale={1,1,0,9,{.fixed=1234},{.fixed=-2345}};
+static int matches(const struct Result* expected) {
+    const struct GatherState state=session_gather_state();
+    const PartyGatherState* g=&expected->game.gather;
+    if (state.active!=g->active || state.mode!=g->mode || state.slot!=g->member_index ||
+        state.origin.x!=g->origin_x.fixed || state.origin.y!=g->origin_y.fixed) return 0;
+    struct Result projected=*expected;
+    projected.game.gather=stale;
+    return !memcmp(&result_state,&projected,sizeof(projected));
+}
+static void Scene_SetupParty(unsigned facing) { event(facing); event(active()); }
+static void original_reset(unsigned entry_facing) {
+    if (entry_facing) { @area_reset@ }
+    else { @sample_reset@ }
+}
+static int check_entry(unsigned mode,unsigned count,unsigned facing) {
+    const int x=-76543,y=246810;
+    memset(&result_state,0,sizeof(result_state));
+    g_Game.party_size=count;
+    g_Game.walk_flags=0x40;
+    const struct Result before=result_state;
+    world=0;
+    original_entry(mode,x,y);
+    const struct Result expected=result_state;
+    D_80146262=1;
+    original_reset(facing);
+    const struct Result stopped=result_state;
+    result_state=before;
+    g_Game.gather=stale;
+    world=1;
+    Game_SetAreaEntry(mode,x,y);
+    if(!matches(&expected)) return 0;
+    session_gather_cursor(1);
+    session_gather_stop();
+    Scene_SetupParty(facing & 0x7f);
+    Game_GatherUpdate();
+    return matches(&stopped);
+}
+
+static int check_origin_width(void) {
+    memset(&result_state,0,sizeof(result_state));
+    g_Game.party_size=2;
+    const int x=-76543,y=246810;
+    g_Game.members[0].pos.x.fixed=x;
+    g_Game.members[0].pos.y.fixed=y;
+    const struct Result before=result_state;
+    // A leader still at the starting point must wait. Discarding the high
+    // halves puts the origin several cells away, so the port releases early.
+    world=0;
+    port_entry(0,x,y);
+    if(g_Game.gather.origin_x.fixed!=(u16)x || g_Game.gather.origin_y.fixed!=(u16)y) return 0;
+    port_follow();
+    port_follow();
+    if(active() || D_80146262!=2) return 0;
+    result_state=before;
+    original_entry(0,x,y);
+    original_gather();
+    original_gather();
+    if(!active() || D_80146262!=1) return 0;
+    const struct Result waiting=result_state;
+    g_Game.members[0].pos.x.fixed+=65536;
+    original_gather();
+    const struct Result finished=result_state;
+    result_state=before;
+    g_Game.gather=stale;
+    world=1;
+    Game_SetAreaEntry(0,x,y);
+    Game_GatherUpdate();
+    Game_GatherUpdate();
+    if(!matches(&waiting)) return 0;
+    g_Game.members[0].pos.x.fixed+=65536;
+    Game_GatherUpdate();
+    return matches(&finished);
+}
 
 static int check_gather(unsigned mode,unsigned count,unsigned slot,unsigned flags,unsigned ready,int offset) {
     memset(&result_state,0,sizeof(result_state));
     g_Game.party_size=count;
     g_Game.flags=flags;
     g_Game.walk_flags=0xffff;
-    g_Game.gather=(PartyGatherState){1,mode,slot,{.fixed=-76543},{.fixed=246810}};
+    g_Game.gather=(PartyGatherState){1,mode,slot,0,{.fixed=-76543},{.fixed=246810}};
     for(unsigned i=0;i<count && i<PARTY_SLOT_COUNT;++i) {
         PartyMember* m=&g_Game.members[i];
         m->header.flags=m->status.field.flags.unsigned_value=255;
@@ -133,18 +231,30 @@ static int check_gather(unsigned mode,unsigned count,unsigned slot,unsigned flag
     }
     const struct Result before=result_state;
     self=NULL;
+    world=0;
     original_gather();
     const struct Result expected=result_state;
     PartyMember* expected_actor=self;
     result_state=before;
     self=NULL;
+    session_gather_begin(mode,g_Game.gather.origin_x.fixed,g_Game.gather.origin_y.fixed);
+    session_gather_cursor(slot);
+    g_Game.gather=stale;
+    world=1;
     Game_GatherUpdate();
-    if (expected_actor==self && !memcmp(&expected,&result_state,sizeof(result_state))) return 1;
+    if (expected_actor==self && matches(&expected)) return 1;
     fprintf(stderr,"Gather differs mode %u, count %u, cursor %u, flags %u, ready %u, offset %d\n",
             mode,count,slot,flags,ready,offset);
     return 0;
 }
 int compat_check_lineup(void) {
+    if(!check_origin_width()) {
+        fprintf(stderr,"Gather origin differs from the signed retail coordinates\n");
+        return 0;
+    }
+    for(unsigned mode=0;mode<GAME_ENTRY_MODE_COUNT;++mode)
+        for(unsigned size=1;size<=PARTY_SLOT_COUNT;++size)
+            if(!check_entry(mode,size,0) || !check_entry(mode,size,0x83)) return 0;
     if (!check_gather(0,PARTY_SLOT_COUNT+1,1,0,0,65536) ||
         !check_gather(0,3,16,0,0,65536) || !check_gather(0,3,255,0,0,65536)) return 0;
     for(unsigned mode=0;mode<GAME_GATHER_MODE_COUNT;++mode)

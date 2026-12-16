@@ -1,3 +1,4 @@
+#include "session_formation.h"
 #include "session_ladder.h"
 
 void ladder_advance(void) { ++SELF(Actor)->vars[1]; }
@@ -10,7 +11,10 @@ int ladder_shift(int delta) {
     return (s16)COORD_INT(actor->pos.z);
 }
 int ladder_floor(void) { return Area_HeightRead(SELF(Actor)->pos.x.fixed, SELF(Actor)->pos.y.fixed); }
-int ladder_target(void) { return Area_HeightRead(D_80146264, D_80146268); }
+int ladder_target(void) {
+    const struct FormationPoint origin = session_gather_state().origin;
+    return Area_HeightRead(origin.x, origin.y);
+}
 int ladder_grip(void) { return g_AreaClimbHeightOffsets[g_Game.current->chr.character_id]; }
 int ladder_fade(int delta) { return (u8)Area_StepFadeIn((s8)delta); }
 

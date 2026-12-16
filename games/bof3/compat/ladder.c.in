@@ -37,7 +37,8 @@ static _Thread_local unsigned mask, tick;
 @actor_flags@
 @area_flags@
 enum { FACING_RIGHT=3, FACING_LEFT=7, FACING_COUNT=8,
-       BYTE_MASK=255, D_80146264=175, D_80146268=83 };
+       BYTE_MASK=255 };
+static _Thread_local s32 D_80146264, D_80146268;
 static @jump_offsets@
 static const s16 g_AreaClimbHeightOffsets[] = {32, 63};
 #define SELF(type) (&output.state.actor)
@@ -134,9 +135,17 @@ static int sequence(unsigned down, unsigned facing) {
     return crossed == 1 && actor->header.mode == 1;
 }
 
-int compat_check_ladder(void) {
+static int check_ladder_origin(s32 x, s32 y) {
+    D_80146264=x;
+    D_80146268=y;
+    session_gather_begin(1,D_80146264,D_80146268);
+    session_gather_stop();
     for (mask = 0; mask < 32; ++mask)
         for (unsigned facing = 0; facing < FACING_COUNT; ++facing)
             if (!sequence(0,facing) || !sequence(1,facing)) return 0;
     return 1;
+}
+
+int compat_check_ladder(void) {
+    return check_ladder_origin(175,83) && check_ladder_origin(-76543,246810);
 }

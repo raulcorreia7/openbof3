@@ -24,27 +24,24 @@ static void GatherDrop(void) {
 
 MATCH void Game_GatherUpdate(void) {
     enum { DROP_LINK = 1 << 9 };
-    PartyGatherState* gather = &g_Game.gather;
-    const unsigned slot = gather->member_index;
+    const struct GatherState gather = session_gather_state();
+    const unsigned slot = gather.slot;
     const unsigned size = g_Game.party_size;
     PartyMember* leader = g_Game.members;
     unsigned index;
-    if (!gather->active || !size) return;
-    if (gather->mode && (size > PARTY_SLOT_COUNT || slot >= PARTY_SLOT_COUNT)) return;
+    if (!gather.active || !size) return;
+    if (gather.mode && (size > PARTY_SLOT_COUNT || slot >= PARTY_SLOT_COUNT)) return;
     const unsigned facing = slot < PARTY_SLOT_COUNT ? g_Game.members[slot].facing : 0;
     const struct GatherPlan plan = session_gather(
-        (struct GatherFrame){gather->mode,
-                             slot,
-                             size,
+        (struct GatherFrame){size,
                              g_Game.flags,
                              {leader->pos.x.fixed, leader->pos.y.fixed},
-                             {gather->origin_x.fixed, gather->origin_y.fixed},
                              facing == FACING_RIGHT || facing == FACING_DOWN,
                              slot && slot <= PARTY_SLOT_COUNT && g_Game.members[slot - 1].header.mode == 1,
                              leader->header.mode == 1});
     if (!plan.next) return;
     if (plan.land) {
-        gather->active = 0;
+        session_gather_stop();
         g_Game.walk_flags &= ~(DROP_LINK | AREA_WALK_ENTRY_ACTIVE);
         return;
     }
@@ -56,7 +53,7 @@ MATCH void Game_GatherUpdate(void) {
         for (index = 1; index < size; ++index) {
             const unsigned cursor = slot + index - 1;
             if (index >= PARTY_SLOT_COUNT || cursor >= sizeof(g_Game.flags) * 8) {
-                gather->member_index = (u8)cursor;
+                session_gather_cursor(cursor);
                 return;
             }
             const unsigned bit = BIT(cursor);
@@ -73,11 +70,11 @@ MATCH void Game_GatherUpdate(void) {
         } else if (plan.row)
             GatherReveal(&g_Game.members[slot], plan.row);
     }
-    gather->member_index = (u8)plan.next;
+    session_gather_cursor(plan.next);
     if (plan.complete) {
         if (plan.leader || plan.followers)
-            Area_CellClearPalette(COORD_INT(gather->origin_x), COORD_INT(gather->origin_y));
-        gather->active = 0;
+            Area_CellClearPalette(gather.origin.x >> 16, gather.origin.y >> 16);
+        session_gather_stop();
         g_Game.walk_flags &= ~AREA_WALK_ACCEPT_LOCK;
         if (plan.drop) g_Game.walk_flags &= ~(DROP_LINK | AREA_WALK_ENTRY_ACTIVE);
     }
