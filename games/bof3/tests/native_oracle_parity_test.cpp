@@ -560,8 +560,8 @@ TEST_CASE("native_oracle: RPG, battle, dragon, progression & shop formulas 0-dri
     // Battle combat formulas
     for (i32 diff = -64; diff <= 96; diff += 4) {
         for (const u8 attempt : {u8{1}, u8{2}}) {
-            for (const bool speed : {false, true}) {
-                CHECK(battle_escape_chance(diff, attempt, speed) == compat::escape_chance(diff, attempt, speed));
+            for (const bool low_hp : {false, true}) {
+                CHECK(battle_escape_chance(diff, attempt, low_hp) == compat::escape_chance(diff, attempt, low_hp));
             }
         }
     }

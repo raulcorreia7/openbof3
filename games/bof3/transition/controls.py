@@ -109,6 +109,69 @@ def camera_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     return result
 
 
+def battle_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    """Keep the original boss registration, enemy task tables and field return."""
+    entry = "src/engine/state/battle"
+    encounter = f"{entry}/game_battle_start.c"
+    bridge = (here / "session_battle.h").read_text()
+    hooks = (here / "whelp_battle.inc").read_text()
+    result = {
+        f"{entry}/session_battle.h": bridge,
+        encounter: source(decomp, revision, encounter)
+        + "\n"
+        + (here / "scripted.inc").read_text(),
+    }
+    for unit, name, pair in (
+        ("boss001/13/boss001_13.c", "Battle", "WHELP_GARY_MOGU"),
+        ("boss004/13/battle_hooks.c", "MinerEngineer", "WHELP_MINER_ENGINEER"),
+        ("boss004/13/battle_hooks2.c", "EngineerForeman", "WHELP_ENGINEER_FOREMAN"),
+        ("boss004/13/battle_hooks3.c", "MinerForeman", "WHELP_MINER_FOREMAN"),
+    ):
+        path = f"src/overlays/boss/{unit}"
+        event = f"static u8 Boss_Run{name}Event"
+        ending = f"static void Boss_Choose{name}Ending"
+        text = replace_handler(
+            source(decomp, revision, path),
+            event,
+            hooks
+            + f"\nMATCH {event}(u32 mode) {{ return session_whelp_event(mode, {pair}); }}",
+        )
+        result[path] = replace_handler(
+            text, ending, f"MATCH {ending}(void) {{ session_whelp_finish({pair}); }}"
+        )
+        result[Path(path).with_name("session_battle.h").as_posix()] = bridge
+    return result
+
+
+def combat_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    """Leave hooks and RNG in the original callers on both battle overlays."""
+    result = {}
+    for unit, adapter, signatures in (
+        (
+            "03/battle_damage",
+            "party_damage",
+            ("static u32 Battle_CalcPartyDefense", "void Battle_SetPoisonDamage"),
+        ),
+        (
+            "03/battle_turn_order",
+            "ex_turn",
+            (
+                "static u8 Battle_IsPartyAgilityHigh",
+                "static u8 Battle_IsEnemyAgilityHigh",
+            ),
+        ),
+        ("15/battle_escape", "escape", ("static u8 Battle_CalcEscapeChance",)),
+    ):
+        path = f"src/overlays/battle/battle/{unit}.c"
+        text = source(decomp, revision, path)
+        for signature in signatures:
+            text = replace_handler(text, signature)
+        result[path] = text + "\n" + (here / f"{adapter}.inc").read_text()
+        header = Path(path).with_name("session_combat.h")
+        result[header.as_posix()] = (here / header.name).read_text()
+    return result
+
+
 def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> None:
     game = Path(f"decomp-{revision}")
     host = Path(f"enhanced-{host_revision}")
@@ -144,7 +207,9 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements = {frontend: title_frontend(source(decomp, revision, frontend))}
     menu = "src/overlays/menu/start/08"
     here = Path(__file__).parent
+    replacements.update(combat_sources(decomp, revision, here))
     replacements.update(field_sources(decomp, revision, here))
+    replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
     replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
     camp = f"{menu}/menu_camp.c"

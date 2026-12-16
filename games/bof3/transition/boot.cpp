@@ -15,6 +15,7 @@
 extern "C" std::uint64_t transition_mine_digest(std::uint64_t hash, unsigned tick, unsigned seed);
 extern "C" std::uint64_t transition_leader_digest(std::uint64_t hash);
 extern "C" std::uint64_t transition_look_digest(std::uint64_t hash, unsigned tick);
+extern "C" std::uint64_t transition_battle_digest(std::uint64_t hash, unsigned tick, unsigned seed);
 extern "C" unsigned transition_title_state();
 extern "C" unsigned transition_title_gate();
 
@@ -64,10 +65,10 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
     return psx::StubHits().empty();
 }
 
-// Replay the opening of Enhanced's dauna-exit-faithful route at original disc speed.
+// Replay dauna-exit.replay at original disc speed.
 bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor,
-                 const bof3::CampaignEntry& entry, const bof3::CameraOrbit* look) {
-    // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through Boss 004.
+                 const bof3::CampaignEntry& entry, const bof3::ScriptedBattle& battle, const bof3::CameraOrbit* look) {
+    // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through the mine exit request.
     struct Checkpoint {
         unsigned tick;
         std::uint64_t hash;
@@ -77,10 +78,28 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
         {1990, 0x97cb340b53114f79, 0x6af2226bfdc69914},  {2300, 0x266af455414dc2a9, 0xf1b8d8e0f0311864},
         {2416, 0xee0232e4bab58ed6, 0xd5f2337abb3601f0},  {2722, 0x9fd11f17bdd369ea, 0xd25ccfa91ecbb289},
         {3012, 0xeecbb6e6dbd2a4c1, 0x97af328a81574763},  {5686, 0xa5f97de0d4d22242, 0x18c67023b01f1e14},
-        {7272, 0xea592d0485976c3d, 0x9387aca19f69c576},  {8562, 0xf4027c38af0b5d43, 0x7332f3d70a3ed7c1},
-        {12066, 0xa6171f5588bc2c28, 0x70173ec240a2b4fb}, {12238, 0xeb65b75a3c43558b, 0xfd8330db34269e95}};
+        {7272, 0xea592d0485976c3d, 0x9387aca19f69c576},  {7632, 0x3c1a91f54b0b6dad, 0x3474477a5f9a9fce},
+        {7824, 0xca452b32abf53db1, 0x6fc1e91e87eb567a},  {7947, 0x817d370780a9ef15, 0x50e59a9cd18fd375},
+        {8386, 0x00743617eaded604, 0xadf1a9f53e1d76f7},  {8562, 0xf4027c38af0b5d43, 0x7332f3d70a3ed7c1},
+        {12066, 0xa6171f5588bc2c28, 0x70173ec240a2b4fb}, {12238, 0xeb65b75a3c43558b, 0xfd8330db34269e95},
+        {13534, 0x37b85a17d1a3a211, 0x7cbf34b52d0a6b6d}, {13754, 0x9213250611d0517f, 0x28c188fba44a9ef9},
+        {15342, 0x586ca80ebe244cbc, 0x949a2563979f8212}, {15408, 0xe7c78c2b6c430052, 0x5af8d42b981cf5b5}};
     std::uint64_t digest = 14695981039346656037ull;
     std::uint64_t movement = digest;
+    // Commands, damage, Breath and field returns. The second pair also
+    // collapse together before the script advances from sub-step 12 to 13.
+    struct BattleCheckpoint {
+        unsigned tick;
+        std::uint64_t hash;
+    };
+    constexpr BattleCheckpoint battles[]{
+        {7568, 0xd6edb85ac4d8f9b0},  {7826, 0x8d44962b913298fd},  {7947, 0x0b0378c09214e8bc},
+        {8334, 0x1181ae549d4c7925},  {8562, 0x54aa8a7e35cc37e0},  {12238, 0x7e179fcb837fff12},
+        {12250, 0xb3a90e8b6845d32f}, {12706, 0x9d4c8173e4605931}, {12976, 0x438df324c640e0a3},
+        {13062, 0x514ea0b8f03677d6}, {13064, 0x457383ed616892e9}, {13366, 0x62428d7a4f5b5b51},
+        {13482, 0xa3d131cb6cf673d4}, {13754, 0x01447d07b111de05}};
+    std::uint64_t combat_hash = digest;
+    std::size_t next_battle = 0;
     std::uint64_t camera = digest;
     std::size_t next = 0;
     const auto hold = [&](unsigned ticks, std::uint16_t buttons = 0) {
@@ -88,7 +107,30 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
             if (!session.RunVBlank({.port1 = buttons}).running) return false;
             const auto time = session.VSync();
             if (time < 1900) continue;
-            digest = transition_mine_digest(digest, time, psx::ActiveConsole()->events.RandSeed());
+            const auto seed = psx::ActiveConsole()->events.RandSeed();
+            digest = transition_mine_digest(digest, time, seed);
+            combat_hash = transition_battle_digest(combat_hash, time, seed);
+            if (next_battle < std::size(battles) && time == battles[next_battle].tick) {
+                if (combat_hash != battles[next_battle].hash) {
+                    std::cerr << "Battle diverged by tick " << time << ", got " << std::hex << combat_hash
+                              << ", expected " << battles[next_battle].hash << '\n';
+                    return false;
+                }
+                ++next_battle;
+            }
+            // The world changes phase between cumulative hash checkpoints.
+            using Phase = bof3::ScriptedBattle::Phase;
+            if (((time == 7272 || time == 7274) && (battle.phase != Phase::Entering || battle.encounter != 1)) ||
+                (time == 7947 && battle.phase != Phase::Breath) || (time == 8386 && battle.phase != Phase::Cleared) ||
+                (time == 12068 && (battle.phase != Phase::Entering || battle.encounter != 4)) ||
+                (time == 12250 && battle.phase != Phase::Dragon) || (time == 13062 && battle.phase != Phase::Casting) ||
+                (time == 13064 && battle.phase != Phase::Breath) ||
+                (time == 13534 &&
+                 (battle.phase != Phase::Cleared || battle.resume.step != 6 || battle.resume.sub_step != 13))) {
+                std::cerr << "Scripted battle at tick " << time << ", encounter " << battle.encounter << ", phase "
+                          << static_cast<unsigned>(battle.phase) << '\n';
+                return false;
+            }
             movement = transition_leader_digest(movement);
             if (look && time >= 8562) camera = transition_look_digest(camera, time);
             if (next < std::size(checkpoints) && time == checkpoints[next].tick) {
@@ -120,6 +162,9 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
     using psx::PadBit::kCross;
     using psx::PadBit::kStart;
     constexpr auto diagonal = psx::PadBit::kRight | psx::PadBit::kDown;
+    const auto confirm_twice = [&](std::uint16_t held = 0) {
+        return hold(16, held | kCross) && hold(34, held) && hold(16, held | kCross);
+    };
     if (!loaded_at("emi/etc/game/01", 633) || !hold(253) || !hold(30, kStart) || !hold(270) || !hold(30, kStart) ||
         !loaded_at("emi/etc/start/09", 1328) || !hold(467))
         return false;
@@ -130,8 +175,8 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
     const bool summoned = hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) &&
                           entry.phase == bof3::CampaignEntry::Phase::Requested && hold(81) && hold(30, kCross) &&
                           hold(270) && hold(30, kCross) && hold(3970) && hold(16, kCross) && hold(184) &&
-                          loaded_at("emi/boss/boss001/13", 7446) && hold(65) && hold(16, kCross) && hold(34) &&
-                          hold(16, kCross) && loaded_at("emi/bmagic/magic120/03", 7947);
+                          loaded_at("emi/boss/boss001/13", 7446) && hold(65) && confirm_twice() &&
+                          loaded_at("emi/bmagic/magic120/03", 7947);
     if (!summoned) return false;
     if (look) {
         // Original field return at 8562. View engages at 8662, starts easing at 8756
@@ -145,10 +190,11 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
     }
     return hold(1200) && hold(140, psx::PadBit::kDown) && hold(180, diagonal) &&
            hold(280, psx::PadBit::kUp | psx::PadBit::kRight) && hold(400, diagonal) && hold(750) && hold(16, kCross) &&
-           hold(134) && hold(16, kCross) && hold(84) && hold(16, kCross) && hold(34) && hold(16, kCross) && hold(334) &&
-           hold(350, diagonal) && hold(16, diagonal | kCross) && hold(34, diagonal) && hold(16, diagonal | kCross) &&
-           hold(234, diagonal) && loaded_at("emi/boss/boss004/13", 12238) && next == std::size(checkpoints) &&
-           psx::StubHits().empty();
+           hold(134) && hold(16, kCross) && hold(84) && confirm_twice() && hold(334) && hold(350, diagonal) &&
+           confirm_twice(diagonal) && hold(234, diagonal) && loaded_at("emi/boss/boss004/13", 12238) && hold(415) &&
+           confirm_twice(diagonal) && hold(284, diagonal) && hold(1500) && hold(700, diagonal) &&
+           hold(205, psx::PadBit::kDown | psx::PadBit::kLeft) && session.VSync() == 15408 &&
+           next == std::size(checkpoints) && next_battle == std::size(battles) && psx::StubHits().empty();
 }
 
 } // namespace
@@ -195,13 +241,17 @@ int main(int argc, char** argv) {
     controls.mine = &mine;
     const bof3::FieldControls field;
     controls.field = &field;
+    const bof3::CombatFormulas combat;
+    controls.combat = &combat;
+    bof3::ScriptedBattle battle;
+    controls.battle = &battle;
     bof3::WhelpScene whelp;
     controls.whelp = &whelp;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
     psx::ActiveConsole()->controls = &controls;
     if (input == "mine" || input == "look")
-        return verify_mine(*session, choice, editor, entry, input == "look" ? &orbit : nullptr) ? 0 : 1;
+        return verify_mine(*session, choice, editor, entry, battle, input == "look" ? &orbit : nullptr) ? 0 : 1;
     const bool passed = verify_title(*session, input == "start", title);
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()
               << " gate=" << transition_title_gate() << " stubs=" << psx::StubHits().size() << '\n';

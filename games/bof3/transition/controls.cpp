@@ -2,8 +2,14 @@
 
 #include "console/bus/console.h"
 #include "orbit.hpp"
+#include "scripted.hpp"
+#include "session_combat.h"
 #include "session_field.h"
 #include "whelp.hpp"
+
+EncounterChanges session_battle(EncounterEvent input) {
+    return bof3::transition::dispatch_battle(*psx::ActiveConsole()->controls, input);
+}
 
 OrbitUpdate session_orbit(OrbitInput input) {
     return bof3::transition::dispatch_orbit(*psx::ActiveConsole()->controls, input);
@@ -13,6 +19,10 @@ MineHit session_mine_step(unsigned area, unsigned room, int column, const unsign
     const auto& controls = *psx::ActiveConsole()->controls;
     const auto hit = controls.mine_step(*controls.mine, area, room, column, {flags, size});
     return {hit.scene, hit.blocks_step, hit.script_active};
+}
+
+const bof3::CombatFormulas& session_combat() {
+    return *psx::ActiveConsole()->controls->combat;
 }
 
 const bof3::FieldControls& session_field_controls() {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/combat_formulas.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -43,32 +44,6 @@ inline constexpr u16 kElementDeath = 1u << 8u;
         return base * 50;
     }
     return base / 2;
-}
-
-// --- Battle combat math ---
-
-[[nodiscard]] constexpr bool is_agility_high_for_ex_turn(i32 agility, i32 opponent_avg_agility,
-                                                         i32 opponent_max_agility) noexcept {
-    return (opponent_avg_agility * 2) <= agility && agility >= opponent_max_agility;
-}
-
-[[nodiscard]] constexpr u8 battle_escape_chance(i32 agility_diff, u8 attempt, bool has_speed_status) noexcept {
-    const i32 bucket = std::clamp((agility_diff + 32) / 16, -1, 6);
-    u32 result = static_cast<u32>(32 + 4 * bucket);
-    if (attempt == 2u) result += 8u;
-    if (has_speed_status) result += 8u;
-    return static_cast<u8>(std::min<u32>(result, 64u));
-}
-
-[[nodiscard]] constexpr i64 battle_party_defense(i64 party_def_sum, usize party_count, i64 target_defense) noexcept {
-    if (party_count == 0u) return target_defense;
-    const i64 mean = party_def_sum / static_cast<i64>(party_count);
-    return (mean + target_defense) / 2;
-}
-
-[[nodiscard]] constexpr i64 battle_poison_damage(i64 hp) noexcept {
-    if (hp <= 0) return 0;
-    return hp / 10 + (hp % 10 >= 5 ? 1 : 0);
 }
 
 // --- Character progression & AP rings ---

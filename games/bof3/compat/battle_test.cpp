@@ -1,14 +1,32 @@
+#include <bof3/combat_formulas.hpp>
 #include <bof3/compat/battle.hpp>
 
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 
 #ifdef COMPAT_NATIVE_BATTLE
+  #include "scripted.hpp"
+  #include "session_combat.h"
+
+extern "C" EncounterChanges compat_battle_dispatch(void* owner, EncounterEvent input) {
+    bof3::SessionControls controls{};
+    controls.battle = static_cast<bof3::ScriptedBattle*>(owner);
+    return bof3::transition::dispatch_battle(controls, input);
+}
+
+const bof3::CombatFormulas& session_combat() {
+    static const bof3::CombatFormulas rules{};
+    return rules;
+}
+
 extern "C" {
+int compat_check_combat(void);
+int compat_check_scripted(void* owner);
 std::uint8_t compat_party_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
 std::uint8_t compat_enemy_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
-std::uint8_t compat_escape_chance(std::int32_t diff, std::uint8_t attempt, std::uint8_t has_speed);
+std::uint8_t compat_escape_chance(std::int32_t diff, std::uint8_t attempt, std::uint8_t low_hp);
 std::uint32_t compat_party_defense(const std::uint16_t* defs, std::uint8_t count, std::uint16_t target_def);
 std::int32_t compat_poison_damage(std::uint16_t hp, std::uint8_t is_enemy);
 }
@@ -17,12 +35,20 @@ std::int32_t compat_poison_damage(std::uint16_t hp, std::uint8_t is_enemy);
 bool check_battle_formulas() {
     using namespace bof3::compat;
 
+    constexpr auto upper = std::numeric_limits<std::int64_t>::max();
+    constexpr auto lower = std::numeric_limits<std::int64_t>::min();
+    static_assert(bof3::battle_party_defense(upper, 1, upper) == upper);
+    static_assert(bof3::battle_party_defense(lower, 1, lower) == lower);
+    static_assert(bof3::battle_party_defense(-9, 2, -3) == -3);
+    static_assert(bof3::battle_party_defense(lower, 1, upper) == 0);
+    static_assert(bof3::battle_party_defense(10, 3, 4) == 3);
+
     // EX turn threshold: agility >= 2 * avg_opp AND agility >= max_opp.
     if (!is_agility_high_for_ex_turn(32, 15, 20)) return false;
     if (is_agility_high_for_ex_turn(29, 15, 20)) return false;
     if (is_agility_high_for_ex_turn(32, 15, 33)) return false;
 
-    // Escape chance buckets, attempt 2 bonus, speed status bonus, and 0x40 cap.
+    // Escape chance buckets, attempt 2 bonus, low HP bonus, and 0x40 cap.
     if (escape_chance(-48, 1, false) != 0x1cu) return false;
     if (escape_chance(-40, 1, false) != 0x20u) return false;
     if (escape_chance(0, 1, false) != 0x28u) return false;
@@ -36,6 +62,11 @@ bool check_battle_formulas() {
     if (poison_damage(15) != 2 || poison_damage(14) != 1 || poison_damage(9999) != 1000) return false;
 
 #ifdef COMPAT_NATIVE_BATTLE
+    bof3::ScriptedBattle battle;
+    if (!compat_check_scripted(&battle)) {
+        std::fputs("Scripted battle mismatch\n", stderr);
+        return false;
+    }
     for (std::uint16_t avg = 0; avg <= 40; avg += 5) {
         for (std::uint16_t mx = avg; mx <= 60; mx += 7) {
             for (std::uint16_t agl = 0; agl <= 90; agl += 3) {
@@ -50,12 +81,12 @@ bool check_battle_formulas() {
     }
     for (std::int32_t diff = -80; diff <= 120; ++diff) {
         for (std::uint8_t attempt = 1; attempt <= 3; ++attempt) {
-            for (std::uint8_t speed = 0; speed <= 1; ++speed) {
-                const auto portable = escape_chance(diff, attempt, speed != 0);
-                const auto native = compat_escape_chance(diff, attempt, speed);
+            for (std::uint8_t low_hp = 0; low_hp <= 1; ++low_hp) {
+                const auto portable = escape_chance(diff, attempt, low_hp != 0);
+                const auto native = compat_escape_chance(diff, attempt, low_hp);
                 if (portable != native) {
-                    std::fprintf(stderr, "Escape chance mismatch diff=%d attempt=%u speed=%u: %u vs %u\n", diff,
-                                 attempt, speed, portable, native);
+                    std::fprintf(stderr, "Escape chance mismatch diff=%d attempt=%u low_hp=%u: %u vs %u\n", diff,
+                                 attempt, low_hp, portable, native);
                     return false;
                 }
             }
@@ -84,6 +115,7 @@ bool check_battle_formulas() {
             return false;
         }
     }
+    if (!compat_check_combat()) return false;
     std::puts("Matched native Battle_IsPartyAgilityHigh, Battle_IsEnemyAgilityHigh, Battle_CalcEscapeChance, "
               "Battle_CalcPartyDefense, and Battle_SetPoisonDamage");
 #endif

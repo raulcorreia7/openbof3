@@ -58,7 +58,11 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/orbit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_orbit.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/party_damage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ex_turn.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/session_battle.h" "${CMAKE_CURRENT_SOURCE_DIR}/scripted.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_field.h" "${CMAKE_CURRENT_SOURCE_DIR}/field.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/new_game.inc" "${CMAKE_CURRENT_SOURCE_DIR}/first_area.inc"
@@ -99,6 +103,7 @@ set(retired_units
 	emi+etc+game+00/engine+actor+motion+actor_movement.c
 	emi+etc+game+00/engine+area+collision+area_can_step_between.c
 	emi+etc+game+00/engine+area+collision+area_can_walk_between.c
+	emi+etc+game+00/engine+state+battle+game_battle_start_scripted.c
 	emi+etc+game+00/engine+state+mode+game_scene_camera.c
 	emi+etc+game+01/overlays+title+game+01+title_update_start_button.c
 	emi+etc+game+01/overlays+title+game+01+title_wait_fade.c
@@ -112,8 +117,8 @@ foreach(unit IN LISTS retired_units)
 endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
-target_sources(bof3_machine PRIVATE controls.cpp field.cpp menu.cpp walk.cpp)
-set_source_files_properties(controls.cpp field.cpp menu.cpp walk.cpp TARGET_DIRECTORY bof3_machine
+target_sources(bof3_machine PRIVATE combat.cpp controls.cpp field.cpp menu.cpp walk.cpp)
+set_source_files_properties(combat.cpp controls.cpp field.cpp menu.cpp walk.cpp TARGET_DIRECTORY bof3_machine
     PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
 # Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow

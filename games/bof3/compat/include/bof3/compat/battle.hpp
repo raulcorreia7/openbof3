@@ -17,7 +17,7 @@ namespace bof3::compat {
 // Battle_CalcEscapeChance (0x8009BACC, battle/15/battle_escape.c):
 // maps (avg_party_agl - avg_enemy_agl) to a 0..64 threshold compared against RANDOM_MASK(0x3F).
 [[nodiscard]] constexpr std::uint8_t escape_chance(std::int32_t agility_diff, std::uint8_t attempt,
-                                                   bool has_speed_status) noexcept {
+                                                   bool low_hp) noexcept {
     constexpr std::array<std::uint8_t, 6> table{0x20u, 0x24u, 0x28u, 0x2cu, 0x30u, 0x34u};
     const std::int32_t bucket = (agility_diff + 0x20) / 16;
     std::uint32_t result = 0;
@@ -29,7 +29,7 @@ namespace bof3::compat {
         result = table[static_cast<std::size_t>(bucket)];
     }
     if (attempt == 2u) result += 8u;
-    if (has_speed_status) result += 8u;
+    if (low_hp) result += 8u;
     return static_cast<std::uint8_t>(std::min<std::uint32_t>(result, 0x40u));
 }
 

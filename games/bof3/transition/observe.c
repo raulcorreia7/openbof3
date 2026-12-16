@@ -120,3 +120,66 @@ uint64_t transition_look_digest(uint64_t hash, unsigned tick) {
                                g_SysThreads[0].tail.game_entry.pad_29[0]};
     return hash_words(hash, fields, sizeof(fields) / sizeof(fields[0]));
 }
+
+// Both mine encounters run through their commands. Before Battle_Reset the
+// party's turn storage still aliases field movement counters and a script pointer.
+uint64_t transition_battle_digest(uint64_t hash, unsigned tick, unsigned seed) {
+    if (g_GameMode != GAME_MODE_BATTLE) return hash;
+    const BattleState* b = &g_Battle;
+    const uint32_t phase[] = {tick,          seed,          g_GameEntrySubstate, b->encounter,
+                              b->phase.mode, b->phase.step, b->phase.sub_step};
+    hash = hash_words(hash, phase, sizeof(phase) / sizeof(phase[0]));
+    if (b->phase.mode == BATTLE_MODE_ENTRANCE && b->phase.step == 0) return hash;
+    const uint32_t turn[] = {b->flags,
+                             b->boss_flags,
+                             b->step_counter,
+                             b->work,
+                             b->ui_mode,
+                             b->ui_step,
+                             b->selection_latch,
+                             b->command_count,
+                             b->turn_count,
+                             b->turn_cursor,
+                             b->active_battler,
+                             b->action_type,
+                             b->action_id,
+                             b->target_selector,
+                             b->target,
+                             b->pending_slot_flags,
+                             b->enemy_count,
+                             b->living_enemy_count,
+                             b->outcome.event_flags,
+                             b->outcome.result};
+    hash = hash_words(hash, turn, sizeof(turn) / sizeof(turn[0]));
+    for (unsigned i = 0; i < b->turn_count && i < BATTLE_TURN_SLOT_COUNT; ++i) {
+        const uint32_t slot = b->turn_order[i];
+        hash = hash_words(hash, &slot, 1);
+    }
+    const PartyMember* p = &g_Game.members[0];
+    const uint32_t hero[] = {p->chr.hp,
+                             p->u.turn.command.type,
+                             p->u.turn.command.id,
+                             p->u.turn.command.target,
+                             p->u.turn.damage_flags.value,
+                             p->u.turn.action_flags.value,
+                             p->u.turn.target_flags,
+                             p->u.turn.target_flags ? p->u.turn.hp_change : 0};
+    hash = hash_words(hash, hero, sizeof(hero) / sizeof(hero[0]));
+    for (unsigned i = 0; i < b->enemy_count && i < BATTLE_ENEMY_SLOT_COUNT; ++i) {
+        const EnemyBattler* e = &g_BattleEnemyBattlers[i];
+        const uint32_t enemy[] = {e->enemy_id.value,
+                                  e->choice_ai,
+                                  e->header.mode,
+                                  e->header.step,
+                                  e->script_record,
+                                  e->frame_cells,
+                                  e->hp,
+                                  e->stats.max_hp,
+                                  e->status,
+                                  e->turn.command.type,
+                                  e->turn.hp_change,
+                                  e->turn.damage_flags.value};
+        hash = hash_words(hash, enemy, sizeof(enemy) / sizeof(enemy[0]));
+    }
+    return hash;
+}

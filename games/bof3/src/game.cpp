@@ -62,6 +62,8 @@ right_stick = ["4"]
     ctx.emplace<bof3::CampaignEntry>();
     ctx.emplace<bof3::MineTriggers>();
     ctx.emplace<bof3::FieldControls>();
+    ctx.emplace<bof3::CombatFormulas>();
+    ctx.emplace<bof3::ScriptedBattle>();
     ctx.emplace<bof3::WhelpScene>();
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
@@ -83,6 +85,8 @@ void on_unload(const EngineApi* api, bool) {
     context(api).erase<bof3::CampaignEntry>();
     context(api).erase<bof3::MineTriggers>();
     context(api).erase<bof3::FieldControls>();
+    context(api).erase<bof3::CombatFormulas>();
+    context(api).erase<bof3::ScriptedBattle>();
     context(api).erase<bof3::WhelpScene>();
     context(api).erase<PlaybackStream>();
 }
@@ -153,6 +157,8 @@ void on_tick(const EngineApi* api, f64) {
     controls.entry = &ctx.get<bof3::CampaignEntry>();
     controls.mine = &ctx.get<bof3::MineTriggers>();
     controls.field = &ctx.get<bof3::FieldControls>();
+    controls.combat = &ctx.get<bof3::CombatFormulas>();
+    controls.battle = &ctx.get<bof3::ScriptedBattle>();
     controls.whelp = &ctx.get<bof3::WhelpScene>();
     tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>(), controls);
 }
