@@ -62,7 +62,7 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
 }
 
 // Replay the opening of Enhanced's dauna-exit-faithful route at original disc speed.
-bool verify_mine(machine::Machine& session) {
+bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor) {
     const auto hold = [&](unsigned ticks, std::uint16_t buttons = 0) {
         for (unsigned tick = 0; tick < ticks; ++tick) {
             if (!session.RunVBlank({.port1 = buttons}).running) return false;
@@ -82,9 +82,14 @@ bool verify_mine(machine::Machine& session) {
     using psx::PadBit::kCross;
     using psx::PadBit::kStart;
     constexpr auto diagonal = psx::PadBit::kRight | psx::PadBit::kDown;
-    return loaded_at("emi/etc/game/01", 633) && hold(253) && hold(30, kStart) && hold(270) && hold(30, kStart) &&
-           loaded_at("emi/etc/start/09", 1328) && hold(467) && hold(30, kCross) && hold(130) && hold(30, kStart) &&
-           hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) && hold(81) && hold(30, kCross) &&
+    if (!loaded_at("emi/etc/game/01", 633) || !hold(253) || !hold(30, kStart) || !hold(270) || !hold(30, kStart) ||
+        !loaded_at("emi/etc/start/09", 1328) || !hold(467))
+        return false;
+    if (choice.phase != bof3::TitleChoice::Phase::Pick || !choice.new_game || choice.has_save) return false;
+    if (!hold(30, kCross) || !hold(130) || choice.phase != bof3::TitleChoice::Phase::Fade || editor.draft.empty() ||
+        !hold(30, kStart))
+        return false;
+    return hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) && hold(81) && hold(30, kCross) &&
            hold(270) && hold(30, kCross) && hold(3970) && hold(16, kCross) && hold(184) &&
            loaded_at("emi/boss/boss001/13", 7446) && hold(65) && hold(16, kCross) && hold(34) && hold(16, kCross) &&
            loaded_at("emi/bmagic/magic120/03", 7947) && hold(1200) && hold(140, psx::PadBit::kDown) &&
@@ -118,10 +123,14 @@ int main(int argc, char** argv) {
     bof3::TitleSequence title;
     auto controls = repeat.controls();
     controls.title = &title;
+    bof3::TitleChoice choice;
+    bof3::NameEditor editor;
+    controls.choice = &choice;
+    controls.editor = &editor;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
     psx::ActiveConsole()->controls = &controls;
-    if (input == "mine") return verify_mine(*session) ? 0 : 1;
+    if (input == "mine") return verify_mine(*session, choice, editor) ? 0 : 1;
     const bool passed = verify_title(*session, input == "start", title);
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()
               << " gate=" << transition_title_gate() << " stubs=" << psx::StubHits().size() << '\n';

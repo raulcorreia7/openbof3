@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/name_editor.hpp>
+#include <bof3/title_choice.hpp>
 #include <bof3/title_sequence.hpp>
 
 #include <cstdint>
@@ -26,6 +28,25 @@ struct SessionControls {
     TitleSequence* title{};
     TitleSequence::Action (*advance_title)(TitleSequence&, const TitleSequence::Input&) noexcept =
         [](TitleSequence& sequence, const TitleSequence::Input& input) noexcept { return sequence.advance(input); };
+    TitleChoice* choice{};
+    NameEditor* editor{};
+    TitleChoice::Notice (*begin_choice)(TitleChoice&, TitleChoice::Card, TitleChoice::Card) noexcept =
+        [](TitleChoice& menu, TitleChoice::Card first, TitleChoice::Card second) noexcept {
+            return menu.begin(first, second);
+        };
+    TitleChoice::Step (*choose)(TitleChoice&, TitleChoice::Input) noexcept =
+        [](TitleChoice& menu, TitleChoice::Input input) noexcept { return menu.advance(input); };
+    void (*reset_name)(NameEditor&, std::span<const NameEditor::Glyph>) =
+        [](NameEditor& name, std::span<const NameEditor::Glyph> initial) { name.reset(initial); };
+    NameEditor::Effects (*edit_name)(NameEditor&, NameEditor::Grid, std::span<const NameEditor::Glyph>,
+                                     NameEditor::Input) noexcept =
+        [](NameEditor& name, NameEditor::Grid grid, std::span<const NameEditor::Glyph> fallback,
+           NameEditor::Input input) noexcept { return name.advance(grid, fallback, input); };
+
+    [[nodiscard]] bool valid() const noexcept {
+        return world && repeat && reset && title && advance_title && choice && begin_choice && choose && editor &&
+               reset_name && edit_name;
+    }
 };
 
 struct SessionPad {
@@ -37,7 +58,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 5;
+    static constexpr std::uint32_t version = 6;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

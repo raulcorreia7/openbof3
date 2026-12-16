@@ -22,7 +22,7 @@ set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ sub
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
-set(host_revision 5ed6ce38f6e226e8bd52bf67922f4bf4494944cc)
+set(host_revision d0f05f03a6dffaa789d384ba44814aac2f1cb32d)
 
 # Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
 function(snapshot dir repo commit)
@@ -57,7 +57,9 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 	decomp psyz LICENSE)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc")
+	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/picker.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/session_menu.h")
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
         "${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
@@ -93,8 +95,8 @@ foreach(unit IN LISTS retired_units)
 endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
-target_sources(bof3_machine PRIVATE controls.cpp)
-set_source_files_properties(controls.cpp TARGET_DIRECTORY bof3_machine
+target_sources(bof3_machine PRIVATE controls.cpp menu.cpp)
+set_source_files_properties(controls.cpp menu.cpp TARGET_DIRECTORY bof3_machine
     PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
 # Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow

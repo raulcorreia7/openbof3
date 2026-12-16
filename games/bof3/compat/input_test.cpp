@@ -1,13 +1,19 @@
 #include <bof3/compat/input.hpp>
+#include <bof3/name_editor.hpp>
+#include <bof3/title_choice.hpp>
 #include <bof3/title_sequence.hpp>
 
 #include "sys/input.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <iostream>
 
 #ifdef COMPAT_NATIVE_INPUT
+  #include "name_editor_oracle.h"
+  #include "title_choice_probe.h"
+
 extern "C" {
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
 void compat_native_input_reset(std::uint16_t delay, std::uint16_t repeat_buttons);
@@ -25,6 +31,124 @@ struct InputFrame {
 };
 
 #ifdef COMPAT_NATIVE_INPUT
+bool check_choice(unsigned cards, unsigned mask, unsigned gates, unsigned pressed, unsigned lead) {
+    TitleChoice choice;
+    const auto a = cards / 4;
+    const auto b = cards % 4;
+    const auto scan = compat_choice_scan(a, b);
+    const auto notice = choice.begin(static_cast<TitleChoice::Card>(a), static_cast<TitleChoice::Card>(b));
+    if (scan.notice != static_cast<unsigned>(notice) || scan.has_save != choice.has_save) return false;
+
+    const auto tick = [&](unsigned edges, bool enabled = true, bool idle = true) {
+        const auto expected = compat_choice_step(edges, mask, enabled, idle);
+        const auto actual = choice.advance({enabled, (edges & 0x5000u) != 0, (edges & (mask | 0x0800u)) != 0, idle});
+        const auto scene = 1u + static_cast<unsigned>(actual.destination);
+        const auto phase = scene == 1 ? 3u + static_cast<unsigned>(choice.phase) : 0u;
+        // Move (cue 1) precedes confirm (cue 5) when both edges arrive together.
+        const auto cues = actual.confirmed ? (actual.moved ? 15u : 5u) : (actual.moved ? 1u : 0u);
+        return expected.scene == scene && expected.phase == phase && expected.cues == cues &&
+               expected.cursor == (choice.has_save ? unsigned(choice.new_game) : 255u) && expected.top == choice.top &&
+               expected.bottom == choice.bottom && expected.shade == (choice.slide_ticks * 16u) % 256;
+    };
+    for (unsigned i = 0; i < 17; ++i) {
+        if (!tick(0xffffu)) return false;
+    }
+    for (unsigned i = 0; i < lead; ++i) {
+        if (!tick(i == 0 ? 0x1000u : 0u)) return false;
+    }
+    if (!tick(pressed, (gates & 1u) != 0, (gates & 2u) != 0)) return false;
+    if (choice.phase == TitleChoice::Phase::Pick && !tick(mask)) return false;
+    return tick(0xffffu, true, false) && tick(0xffffu);
+}
+
+bool check_choices() {
+    // All card pairs, two mappings, every direction/Start/Cross/Circle chord and both gates.
+    for (unsigned setup = 0; setup < 128; ++setup) {
+        const auto mask = (setup & 4u) ? 0x20u : 0x40u;
+        for (unsigned keys = 0; keys < 128; ++keys) {
+            const unsigned pressed = ((keys & 15u) << 12) | ((keys & 16u) << 7) | (keys & 96u);
+            for (unsigned lead = 0; lead <= 8; ++lead) {
+                if (check_choice(setup / 8, mask, setup % 4, pressed, lead)) continue;
+                std::cerr << "Title choice mismatch at setup " << setup << ", keys " << keys << ", lead " << lead
+                          << '\n';
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool check_name_pick(NameEditor& editor, NamePickSample sample, unsigned page, unsigned buttons) {
+    auto expected = sample;
+    const auto repeated = buttons & (kPadDirectional | kPadL1 | kPadL2 | kPadR1 | kPadR2);
+    compat_native_name_pick(&expected, page, repeated);
+
+    constexpr std::size_t length = sizeof(sample.name);
+    editor.reset({sample.draft, length});
+    editor.row = static_cast<std::size_t>(sample.row);
+    editor.column = static_cast<std::size_t>(sample.column);
+    editor.slot = sample.slot;
+    const auto held = [repeated](unsigned bit) { return (repeated & bit) != 0; };
+    const auto edge = [&sample](unsigned bit) { return (sample.pressed & bit) != 0; };
+    const auto result = editor.advance({{compat_native_name_grid(page), 8 * 12}, 12, 2}, sample.name,
+                                       {.up = held(kPadLup),
+                                        .down = held(kPadLdown),
+                                        .left = held(kPadLleft),
+                                        .right = held(kPadLright),
+                                        .choose = edge(kPadRdown),
+                                        .next = edge(kPadRright) || held(kPadR1 | kPadR2),
+                                        .back = edge(kPadRleft) || held(kPadL1 | kPadL2),
+                                        .erase = edge(kPadRup),
+                                        .start = edge(kPadStart)});
+    constexpr std::array<std::uint8_t, 7> ids{0, 0, 1, 3, 5, 6, 7};
+    for (const auto cue : {result.movement, result.selection, result.edit}) {
+        if (cue != NameEditor::Cue::None) sample.sounds[sample.count++] = ids[static_cast<unsigned>(cue)];
+    }
+    sample.row = static_cast<std::int8_t>(editor.row);
+    sample.column = static_cast<std::int8_t>(editor.column);
+    sample.slot = static_cast<std::uint8_t>(editor.slot);
+    std::ranges::copy(editor.draft, sample.draft);
+    if (result.changed) sample.draft[length] = 0;
+    if (result.quit) {
+        sample.step = 0;
+        sample.substate = 1;
+    }
+    if (result.press_start) sample.pressed |= kPadStart;
+    if (result.confirmed) {
+        std::ranges::copy(editor.draft, sample.name);
+        sample.fade = 1;
+        ++sample.step;
+    }
+    return sample == expected;
+}
+
+bool check_name_editor() {
+    NameEditor editor;
+    constexpr std::uint8_t drafts[][6] = {{255, 255, 255, 255, 255, 1},
+                                          {'A', 'B', 'C', 'D', 'E', 1},
+                                          {255, 'A', 255, 0, 255, 0},
+                                          {'A', 255, 'B', 255, 255, 1}};
+    // Exercise every button chord on glyphs, both halves of wide commands and the empty cell left of Quit.
+    for (unsigned chord = 0; chord < 8192; ++chord) {
+        const unsigned buttons = (chord & 0xffu) | ((chord & 0x1f00u) << 3);
+        for (const unsigned cell : {0u, 11u, 29u, 35u, 46u, 59u, 69u, 70u, 83u}) {
+            NamePickSample sample{};
+            std::ranges::copy(drafts[(chord + cell) % 4], sample.draft);
+            std::ranges::copy_n("Ryu\0", 5, sample.name);
+            sample.row = static_cast<std::int8_t>(cell / 12);
+            sample.column = static_cast<std::int8_t>(cell % 12);
+            sample.slot = static_cast<std::uint8_t>((chord + cell) % 5);
+            sample.step = sample.substate = 2;
+            sample.pressed = static_cast<std::uint16_t>(buttons);
+            if (!check_name_pick(editor, sample, 2, buttons)) {
+                std::cerr << "Name entry cell " << cell << " buttons " << buttons << '\n';
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool check_title(unsigned phase, unsigned ticks, unsigned input) {
     const auto set = [input](unsigned mask) { return (input & mask) != 0; };
     TitleSequence title{static_cast<TitleSequence::Phase>(phase), ticks};
@@ -56,6 +180,7 @@ int run_input_tests() {
     using namespace bof3::compat;
 
 #ifdef COMPAT_NATIVE_INPUT
+    if (!check_name_editor() || !check_choices()) return 1;
     for (unsigned phase = 0; phase <= static_cast<unsigned>(TitleSequence::Phase::Leave); ++phase) {
         for (const auto ticks : {1u, 2u, 360u, 900u}) {
             for (unsigned input = 0; input < 512; ++input) {

@@ -1,0 +1,59 @@
+// START.EMI name entry, @revision@. Input repeat is verified separately.
+#include "@CMAKE_CURRENT_SOURCE_DIR@/name_editor_oracle.h"
+#include <stddef.h>
+
+typedef uint8_t u8;
+typedef int8_t s8;
+typedef uint16_t u16;
+typedef int32_t s32;
+#define MATCH static
+#define BYTE_MASK 0xFFu
+#define PADL2 1u
+#define PADR2 2u
+#define PADL1 4u
+#define PADR1 8u
+#define PADRup (1u << 4)
+#define PADRright (1u << 5)
+#define PADRdown (1u << 6)
+#define PADRleft (1u << 7)
+#define PADstart (1u << 11)
+#define PADLup (1u << 12)
+#define PADLright (1u << 13)
+#define PADLdown (1u << 14)
+#define PADLleft (1u << 15)
+enum { NAME_ENTRY_NEXT = 1, NAME_ENTRY_BACK, NAME_ENTRY_QUIT, NAME_ENTRY_START };
+static @name_grid@
+
+static _Thread_local NamePickSample* g_PadStates;
+static _Thread_local struct {
+    NamePickSample* characters;
+} g_SaveData;
+static _Thread_local unsigned g_NameEntryGridPage;
+static _Thread_local s32 repeat;
+#define g_NameEntryGridRow g_PadStates[0].row
+#define g_NameEntryGridCol g_PadStates[0].column
+#define g_NameEntryCharIndex g_PadStates[0].slot
+#define s_CampMenuState g_PadStates[0].draft
+#define D_801ED105 s_CampMenuState[5]
+#define g_MenuCampStep g_PadStates[0].step
+#define g_GameEntrySubstate g_PadStates[0].substate
+#define Menu_DrawNameEntryScreen() ((void)0)
+#define INPUT_REPEATED(pressed, mask) repeat
+#define EMI_SE_ID(bank, id) (id)
+#define SND_SEPlay(id) (g_PadStates[0].sounds[g_PadStates[0].count++] = (id))
+#define UI_ModeSet(mode) (g_PadStates[0].fade = 1)
+
+@name_pick@
+
+const u8* compat_native_name_grid(unsigned page) {
+    return (const u8*)&g_NameEntryGrid[page];
+}
+
+void compat_native_name_pick(NamePickSample* sample, unsigned page, unsigned repeated) {
+    g_PadStates = sample;
+    g_SaveData.characters = sample;
+    g_NameEntryGridPage = page;
+    repeat = (s32)repeated;
+    Menu_NameEntryPick();
+    g_SaveData.characters = g_PadStates = NULL;
+}

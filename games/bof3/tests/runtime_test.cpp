@@ -9,6 +9,8 @@
 #include "sys/flags.hpp"
 #include "sys/input.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <doctest/doctest.h>
 #include <memory>
@@ -262,7 +264,40 @@ TEST_CASE("FieldCamera projects target to canvas center and wraps 90-degree yaw 
     CHECK(cam.angle_psx.z == doctest::Approx(3584.0f));
 }
 
-TEST_CASE("NameEntry retail 7x12 layout types, deletes, cancels, and confirms") {
+TEST_CASE("Campaign menu worlds keep independent cards and editable names beyond the original slot count") {
+    SimWorld player;
+    SimWorld guest;
+    auto& first = player.registry().ctx().emplace<TitleChoice>();
+    auto& second = guest.registry().ctx().emplace<TitleChoice>();
+    using Card = TitleChoice::Card;
+    CHECK(first.begin(Card::Free, Card::Saved) == TitleChoice::Notice::None);
+    CHECK(second.begin(Card::Missing, Card::Full) == TitleChoice::Notice::NoSpace);
+    CHECK_FALSE(first.new_game);
+    CHECK(second.new_game);
+
+    auto& draft = player.registry().ctx().emplace<NameEditor>();
+    auto& other = guest.registry().ctx().emplace<NameEditor>();
+    constexpr std::array<NameEditor::Glyph, 6> grid{'A', 0, 'B', 'C', 'D', 'E'};
+    constexpr NameEditor::Glyph fallback[] = "Longer";
+    std::array<NameEditor::Glyph, sizeof(fallback)> empty{};
+    empty.fill(0xff);
+    draft.reset(empty);
+    other.reset(empty);
+    const NameEditor::Grid layout{grid, 3, 0};
+    for (std::size_t i = 0; i < empty.size(); ++i) {
+        const auto result = draft.advance(layout, fallback, {.right = true, .choose = true});
+        REQUIRE(result.changed);
+        CHECK(draft.draft[i] == (i % 2 == 0 ? 'B' : 'A'));
+    }
+    CHECK(draft.slot == empty.size() - 1);
+    CHECK(draft.advance(layout, fallback, {.start = true}).confirmed);
+    CHECK(other.slot == 0);
+    CHECK(other.advance(layout, fallback, {.start = true}).confirmed);
+    CHECK(std::ranges::equal(other.draft, fallback));
+    CHECK(draft.draft.back() == 'B');
+}
+
+TEST_CASE("Comparison module NameEntry 7x12 layout types, deletes, cancels, and confirms") {
     NameEntry entry;
     Str hero = "Ryu";
     entry.reset(hero);

@@ -73,6 +73,26 @@ record_ports(
     },
 )
 record_ports(
+    "emi/etc/start/08",
+    "include/bof3/title_choice.hpp",
+    "compat/input_test.cpp",
+    {
+        "Menu_CampChoiceScanCards": "Selection and notice after both card reads",
+        "Menu_CampChoiceSetupSlide": "Initialize choice slide",
+        "Menu_CampChoiceSlideIn": "Slide progress and row brightness",
+        "Menu_CampChoicePick": "Input gate, cursor, selection and confirmation",
+        "Menu_CampChoiceEnd": "New Game or Continue when the fade ends",
+    },
+)
+record_ports(
+    "emi/etc/start/08",
+    "include/bof3/name_editor.hpp",
+    "compat/input_test.cpp",
+    {
+        "Menu_NameEntryPick": "Grid navigation, draft edits, sounds and name confirmation",
+    },
+)
+record_ports(
     WOODS,
     "compat/include/bof3/compat/woods.hpp",
     "compat/woods_test.cpp",

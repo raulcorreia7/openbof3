@@ -24,7 +24,11 @@ The [pinned C test](../../games/bof3/compat/input_test.cpp) compares 2,048 steps
 
 The [C comparison](../../games/bof3/compat/title.c.in) covers eight handlers and 16,384 combinations of phase, timer and inputs. It substitutes effects for the loader, sound and scheduler. The [disc test](../../games/bof3/transition/boot.cpp) checks the real effects. Without input the mural appears at 844, the banner at 908, the prompt at 1,628 and the fade at 3,428. The original closes input at 3,460 but stays in the fade until 3,628. The first implementation advanced the world as soon as the load started. The corrected test checks the world and the original observer throughout that wait. With early Start the prompt is already open at 1,613.
 
-**Next transfer.** Move New Game and Continue selection, then Name Entry and the transition to the first field script. Keep the menu's load waits and side effects on the original thread until the matching tests cover each one. The short New Game recording reaches Name Entry. The mine regression crosses it and reaches the second boss load.
+**New Game and Continue.** The [choice system](../../games/bof3/include/bof3/title_choice.hpp) runs after the original card scan returns. A valid save selects Load Game. With no save the cursor stays on New Game. Up or Down changes rows on a press. Right leaves the cursor alone. The 16 slide updates precede input. [The overlay](../../games/bof3/transition/menu.inc) draws before each change and applies sound and fade requests once, in order. The pinned comparison runs 147,456 traces across both card states, remapped confirm, press combinations and delays. A 1,883-tick check used Enhanced's one-slot test fixture in a private profile. The highlight stayed on Load Game at 1,507 and 1,559. The slot list opened by 1,883. The three client captures and 1,388,166 stereo frames matched the prior implementation. The fixture checks menu selection only.
+
+**Name Entry.** The [editor](../../games/bof3/include/bof3/name_editor.hpp) stores a per-world draft, cursor and slot. The [adapter](../../games/bof3/transition/picker.inc) supplies the active grid and save field width. It samples repeat once after drawing. The original picker permits movement and confirmation in the same dispatch, and moving left from Quit can land on a hole. Keep these cases in the [73,728 comparisons](../../games/bof3/compat/input_test.cpp). The world test also edits a seven-slot name on a custom grid. Legacy encoding, two-column commands, the display, card I/O, fades and character initialization remain adapter dependencies. The client matched its four prior New Game captures and 2,285,393 stereo frames. Six of seven paired images across New Game and the slot check still differ by up to one channel level against Enhanced Vulkan.
+
+**Next transfer.** Trace the exit from the menu into Config and the first field script. Preserve the random calls in `Menu_RollPanelIcons` even though the game clears the displayed values. Compare character stats, the next random draw, script position and actor state before switching writers. The short mine test crosses this boundary and reaches the second boss load.
 
 **Intentional changes.** Measure wall time and simulated ticks separately. A faster implementation can keep identical results at the same tick. An expanded ruleset can change outcomes. Record the ruleset, provider versions, pack order and seeds in the replay and save. Use the original rules for comparison against the supplied game. For expanded play, compare repeated runs of the same configuration, test boundaries above the former limits, and verify that loading an original save preserves its values. Refuse an unsupported conversion before writing a save. The current replay reader accepts only the pinned vanilla rules.
 
@@ -43,17 +47,17 @@ The [machine ledger](../rewrite_leaves.json) records **974/974 Unit/Decoder and 
 | Evidence                                                                                     | Measured result                                                                       | Limit                                                                         |
 | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Clean Linux debug run                                                                        | 66 of 66 tests passed                                                                 | Disc was unset                                                                |
-| [Pinned definitions](../../games/bof3/compat/revision.txt) from decomp enhanced `d50614f877` | 17 of 17 comparison tests passed with C enabled                                       | Selected definitions only                                                     |
+| [Pinned definitions](../../games/bof3/compat/revision.txt) from decomp enhanced `691bf315a9` | 17 of 17 comparison tests passed with C enabled                                       | Selected definitions only                                                     |
 | Earlier matching build at `eca38cf67` with USA payloads                                      | 428 of 428 image hashes and byte comparisons passed                                   | Verifies the period build, independently of native behavior                   |
 | Native source build                                                                          | 2,461 C files and 476 headers under `src/`. 425 images emitted native units           | Includes shared source fragments. Image count differs from the matching build |
-| Enhanced `5ed6ce38f`                                                                         | The pinned submodule equals our decomp revision `d50614f877`                          | The standalone replay reference is built separately                           |
-| Pinned `config/hooks.toml`                                                                   | 274 entries including 40 table bases, 63 value hooks, 59 events and 29 function hooks | Declarations alone do not prove reachable or replaceable behavior             |
+| Enhanced `d0f05f03a`                                                                         | The pinned submodule equals our decomp revision `691bf315a9`                          | The standalone replay reference is built separately                           |
+| Pinned `config/hooks.toml`                                                                   | 280 entries including 44 table bases, 63 value hooks, 61 events and 29 function hooks | Declarations alone do not prove reachable or replaceable behavior             |
 
 ### Try the transitional client on Linux
 
 Run `make run DISC="/path/to/Breath of Fire III (USA).cue"` after installing the [build requirements](../../README.md#build-requirements). This builds the private provider and the client together. Use `make run-legacy` with the same disc to compare the native menus and Dauna camera. It loads `game_legacy.so` as both game and asset importer. It has a separate profile.
 
-The Linux campaign loads [game.so](../../games/bof3/src/game.cpp) and [game_session.so](../../games/bof3/legacy/src/session.cpp) independently. The [session table](../../games/bof3/include/bof3/session.hpp) checks ABI version 5 and structure size. It carries all 16 digital buttons including L3 and R3. The [provider](../../games/bof3/transition/session.cpp) owns the CUE reader, software video, machine and card storage. It advances one vertical blank per tick and retains the previous image over pending ticks. Only the adapter links the private provider. The session supports one live machine at original speed. Concurrent sessions, hot reload and system replacement remain open.
+The Linux campaign loads [game.so](../../games/bof3/src/game.cpp) and [game_session.so](../../games/bof3/legacy/src/session.cpp) independently. The [session table](../../games/bof3/include/bof3/session.hpp) checks ABI version 6 and structure size. It carries all 16 digital buttons including L3 and R3. The [provider](../../games/bof3/transition/session.cpp) owns the CUE reader, software video, machine and card storage. It advances one vertical blank per tick and retains the previous image over pending ticks. Only the adapter links the private provider. The session supports one live machine at original speed. Concurrent sessions, hot reload and system replacement remain open.
 
 To test both modules with a separately built provider, use the commands under Reproducible inventory and then run the following.
 
@@ -85,7 +89,7 @@ The [recordings](../../games/bof3/tests/replays) use Enhanced’s native `# bof3
 - The runner hashes the files it used, records provider pins and captures Enhanced's install history. OpenBOF samples the last installed image at every listed tick, including the end of each hold. This cannot exclude transient extra installs between observations. Add full event and state traces before moving ownership of RNG draws, scripts, inventory or rewards.
 - Source PCM is interleaved signed 16-bit stereo at 44,100 Hz. Compare every frame including silence before device conversion. The paired tool accepts little-endian hosts. `--pcm-out` requires a new file and an offscreen streaming module. `--mute-audio` leaves source capture intact.
 
-The five recorded comparisons below used decomp `630e0b1c9`. The replay definitions are tracked. The previous local captures and generated cards were lost when the build directory disappeared. Regenerate the cards with Save and Load before either saved start. On `eca38cf67` and `d50614f877` the standalone boot, Start and mine tests and the shorter client opening checks passed. The long routes remain paused.
+The five recorded comparisons below used decomp `630e0b1c9`. The replay definitions are tracked. The previous local captures and generated cards were lost when the build directory disappeared. Regenerate the cards with Save and Load before either saved start. On `eca38cf67`, `d50614f877` and `691bf315a9` the standalone boot, Start and mine tests and the shorter client opening checks passed. The long routes remain paused.
 
 | Recording                                                            |  Ticks | Stereo frames | Evidence and limits                                                                                                                                        |
 | -------------------------------------------------------------------- | -----: | ------------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -111,7 +115,7 @@ Both paths now call the [same stateless decoder](../../games/bof3/legacy/src/mde
 
 ### Audio and profile ownership
 
-Session ABI 5 publishes its clock and sample rate and binds the profile before the first tick. [Card binding](../../games/bof3/transition/cards.hpp) validates both existing images for size, magic and frame-zero checksum before allowing writes. A nonempty profile creates missing `saves/card1.mcr` and `saves/card2.mcr` at 128 KiB each. An empty profile stays in memory. A malformed header fails startup. Directory chains and each game's slot checksum require separate validation. Disk cards remain separate from any future process snapshot. Do not bind a new store after a session advances.
+Session ABI 6 publishes its clock and sample rate and binds the profile before the first tick. [Card binding](../../games/bof3/transition/cards.hpp) validates both existing images for size, magic and frame-zero checksum before allowing writes. A nonempty profile creates missing `saves/card1.mcr` and `saves/card2.mcr` at 128 KiB each. An empty profile stays in memory. A malformed header fails startup. Directory chains and each game's slot checksum require separate validation. Disk cards remain separate from any future process snapshot. Do not bind a new store after a session advances.
 
 The session owns the initial movie, game score, voices and effects. The [game](../../games/bof3/src/game.cpp) publishes a borrowed block in the world’s `PlaybackStream` each tick. The host consumes it immediately, clears the view and transfers owned samples through a bounded queue to the existing SDL audio stream. The callback never executes game code. A combined stream permits master volume and mono output. Separate music and effects controls need independent sources. The client follows 53,693,175 / 897,619 ticks per second for this provider. The default module keeps its existing 60 Hz clock.
 
@@ -179,29 +183,29 @@ BOF3_DISC="/home/rcorreia/projects/bof3/decomp/inputs/external/Breath of Fire II
 
 [The inventory tool](../../games/bof3/transition/retirement.py) writes `build/port/runtime/retirement.tsv` from the exact object list and `native/sources.tsv`. Each unit gets a row, even with no writable storage. Additional rows identify symbols by image, wrapper, name, section and byte count. Compare the same compiler, configuration and source pins. [The source map](../architecture/source-map.md) supplies call sites, tables and dispatch edges. An unresolved indirect call requires a trace.
 
-| Origin                             | Compiled units | Writable symbols | Replacement owner                         |
-| ---------------------------------- | -------------: | ---------------: | ----------------------------------------- |
-| Engine                             |            353 |              214 | Clock, input, state, party, field systems |
-| Title                              |              3 |                1 | Frontend state and presentation           |
-| Area                               |            590 |            6,667 | AreaMap, FieldActor and area programs     |
-| Scenario                           |            238 |              341 | ScenarioState and actor VM                |
-| Menu                               |             79 |              958 | Dialogue, menus, commerce and saves       |
-| Battle                             |             64 |              343 | BattleParty and turn resolution           |
-| Boss                               |             72 |              334 | EnemyBattler and AI                       |
-| Battle magic                       |            411 |              711 | Effect timelines                          |
-| Character forms                    |            162 |              179 | DragonGene and animation                  |
-| Community                          |             24 |              217 | FairyJob and village state                |
-| Generated image data               |            425 |              264 | Frozen records and instance resources     |
-| Slot runtime                       |              1 |                4 | Per-world dispatch                        |
-| Enhanced base, console and formats |             34 |               90 | Host services and optional importer       |
-| Enhanced game and runtime          |             18 |               39 | Instance, scheduler and overlay dispatch  |
-| PsyZ provider                      |            142 |              215 | Native math, audio, input and media       |
-| Session, controls and rasterizer   |              2 |                0 | Temporary input and display bridge        |
-| **Total**                          |      **2,618** |       **10,577** | **Three title units retired**             |
+| Origin                                  | Compiled units | Writable symbols | Replacement owner                         |
+| --------------------------------------- | -------------: | ---------------: | ----------------------------------------- |
+| Engine                                  |            353 |              214 | Clock, input, state, party, field systems |
+| Title                                   |              3 |                1 | Frontend state and presentation           |
+| Area                                    |            590 |            6,667 | AreaMap, FieldActor and area programs     |
+| Scenario                                |            238 |              341 | ScenarioState and actor VM                |
+| Menu                                    |             79 |              958 | Dialogue, menus, commerce and saves       |
+| Battle                                  |             64 |              343 | BattleParty and turn resolution           |
+| Boss                                    |             72 |              334 | EnemyBattler and AI                       |
+| Battle magic                            |            411 |              711 | Effect timelines                          |
+| Character forms                         |            162 |              179 | DragonGene and animation                  |
+| Community                               |             24 |              217 | FairyJob and village state                |
+| Generated image data                    |            425 |              264 | Frozen records and instance resources     |
+| Slot runtime                            |              1 |                4 | Per-world dispatch                        |
+| Enhanced base, console and formats      |             34 |               90 | Host services and optional importer       |
+| Enhanced game and runtime               |             18 |               39 | Instance, scheduler and overlay dispatch  |
+| PsyZ provider                           |            142 |              215 | Native math, audio, input and media       |
+| Session, controls, menus and rasterizer |              3 |                0 | Temporary input and display bridge        |
+| **Total**                               |      **2,619** |       **10,577** | **Three title units retired**             |
 
 The comparison build at `d50614f877` before the title transfer compiled 2,621 units with 10,578 writable symbols. Three title wrappers disappear from the object list and the writable `s_TitleStepHandlers` table disappears from the frontend. The [build](../../games/bof3/transition/CMakeLists.txt) records the exact omissions in `retired.txt`. The inventory fails on any other missing unit or a reintroduced wrapper. The upstream rename and data changes account for eleven fewer writable symbols than the earlier pin. They earn no migration credit.
 
-These counts include archive members the linker may discard. The 2,422 game and slot units account for 10,233 writable symbols. The rest belong to support libraries. The optimized Linux campaign compiled 2,618 units with 10,534 writable symbols. Trace actual writes separately. Changing optimization, renaming a symbol or unloading a library earns no retirement.
+The [menu adapter](../../games/bof3/transition/menu.cpp) adds a support unit with no writable symbols. Both original menu units still contain callbacks and remain counted. These counts include archive members the linker may discard. The 2,422 game and slot units account for 10,233 writable symbols. The rest belong to support libraries. The optimized Linux campaign compiled 2,619 units with 10,534 writable symbols. Trace actual writes separately. Changing optimization, renaming a symbol or unloading a library earns no retirement.
 
 ## Shortest path to a playable build
 
@@ -271,7 +275,7 @@ For each defect record the failing replay, owner, first divergent observation, r
 ### Stage 0. Establish a repeatable reference
 
 1. Fetch `main` and `enhanced` into an OpenBOF-owned Git cache. Compare the pin, changed symbols, hooks and image manifests. Use a private copy for matching builds and generators. Keep the upstream tree unchanged.
-2. Run matching, native compilation, pinned C comparisons, the source-map tests and the normal build gate. The source index for this pin has 428 images, 20,128 symbols, 22,548 definitions, 47,290 edges and 100 mappings to surviving implementation and test files.
+2. Run matching, native compilation, pinned C comparisons, the source-map tests and the normal build gate. The source index for this pin has 428 images, 20,128 symbols, 22,549 definitions, 47,221 edges and 106 mappings to surviving implementation and test files.
 3. Build the Enhanced machine without its desktop application. Check the title overlay against the disc and compare a no-input run with a Start press. The [headless test](../../games/bof3/transition/boot.cpp) checks the two title paths. A separate local experiment reached the title overlay on vertical blank 633, matched the 4,404-byte payload and produced nonzero audio. At tick 1,613 idle stayed in title state 2 and Start reached 3. A third process replayed the opening of `dauna-exit-faithful` at normal disc speed with no recorded stub calls. It loaded Start at tick 1,328, Area 024 at 2,606, Boss 001 at 7,446, Magic 120 at 7,947 and Boss 004 at 12,238. The test locks these observed timings. Overlay installation does not establish battle outcomes or visual parity.
 
 The historical baseline at `e408c3b` produced all 17 command checkpoints, with the wrong scene at tick 3,100. Use the New Game recording above for current evidence.
