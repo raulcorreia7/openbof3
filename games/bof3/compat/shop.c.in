@@ -1,5 +1,7 @@
 // Test the original functions and the campaign bridge against the same inventory.
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef int32_t s32;
@@ -18,10 +20,9 @@ typedef int ItemCategory;
 #define PARTY_ORDER_FIELD 0
 #define SHOP_GENMEL_EQUIPMENT 6
 #define SHOP_GENMEL_ITEMS 7
-#define HOOK_VALUE(id, original, ...) (original)
 
 typedef struct { struct { u8 accessories[2]; } equip; } Character;
-static _Thread_local struct { Character characters[4]; } g_SaveData;
+static _Thread_local struct { Character characters[4]; u32 zenny; } g_SaveData;
 static _Thread_local struct { struct { u8 character_index; } members[3]; } g_Game;
 static _Thread_local u8 g_ShopStockParam;
 static _Thread_local u32 price, vital;
@@ -34,6 +35,67 @@ static u32 Item_GetPrice(s32 category, s32 id) {
     (void)id;
     return price;
 }
+
+enum {
+    MENU_INPUT_CONFIRM, MENU_INPUT_CANCEL, PADLright = 0x2000, PADLleft = 0x8000,
+    HOOK_PRICE_SELL, HOOK_LIMIT_ZENNY, ITEM_TYPE_FISHING_LURE = 10, ITEM_TYPE_FISHING_ROD = 11
+};
+#define EMI_SE_ID(bank, id) (id)
+#define HOOK_CAP(name, limit) (limit)
+#define HOOK_VALUE(id, original, ...) ((id) == HOOK_LIMIT_ZENNY ? shop_limit(original) : (original))
+typedef int8_t s8;
+typedef struct { u8 active; struct { int16_t vx, vy; } pos; } Panel;
+typedef struct {
+    u32 wallet, event[12], event_count;
+    u8 ids[2][4], counts[2][4], category, id, quantity, offers, phase;
+    s8 cursor, slot;
+    int16_t message;
+    Panel panels[22];
+    s32 unit_price, icon;
+    u32 limits;
+} Trade;
+static _Thread_local Trade trade;
+static _Thread_local struct { u16 pressed; } g_PadStates[1];
+static const u16 g_InputMasks[] = {16, 32};
+#define g_UIPanelTasks trade.panels
+#define g_MenuYesNoCursor trade.cursor
+#define g_MenuPhaseState trade.phase
+#define D_80148340 trade.message
+#define g_ItemCategoryIds trade.ids
+#define g_ItemCategoryCounts trade.counts
+#define g_ShopStockIndex trade.slot
+#define g_ShopItemCategory trade.category
+#define g_ShopItemId trade.id
+#define g_ShopItemPrice trade.unit_price
+#define g_ShopItemCount trade.quantity
+#define g_ShopHasEquipment trade.offers
+
+static void observe(u32 tag, u32 detail) {
+    trade.event[trade.event_count++] = ((tag * 31 + detail) * 31 + g_SaveData.zenny) * 31 + (u8)trade.cursor;
+}
+static void SND_SEPlay(int id) { observe(1, id); }
+static u32 Item_GetRecord(int category, int item) {
+    observe(2, category);
+    return item;
+}
+static void UI_MessageSetVariable(int index, int type, u32 record) {
+    observe(3, (index << 16) + (type << 8) + record);
+}
+static void Item_Add(int category, int item, int quantity, int storage) {
+    observe(4, (storage << 24) + (category << 16) + (item << 8) + quantity);
+}
+static s32 Item_GetIcon(int category, int item) {
+    observe(5, (category << 8) + item);
+    return trade.icon;
+}
+static u32 shop_limit(u32 fallback) {
+    observe(6, fallback);
+    // A second call must observe the uncapped balance and use its own return value.
+    return fallback - trade.limits++;
+}
+
+@buy_confirm@
+@sell_confirm@
 
 @pick_price@
 @apply_percent@
@@ -51,10 +113,63 @@ u32 shop_reference_sell(u32 base, int category, s32 item, s32 antique) {
 #define Shop_PickPricePercent port_discount
 #define Shop_ApplyPercent port_buy_price
 #define Shop_GetSellPrice port_sell_price
+#define Shop_BuyConfirm port_buy_confirm
+#define Shop_SellConfirm port_sell_confirm
 #include "shop.inc"
+#undef Shop_BuyConfirm
+#undef Shop_SellConfirm
 #undef Shop_PickPricePercent
 #undef Shop_ApplyPercent
 #undef Shop_GetSellPrice
+
+static void run_trade(Trade* state, void (*step)(void)) {
+    memcpy(&trade, state, sizeof(trade));
+    g_SaveData.zenny = trade.wallet;
+    step();
+    trade.wallet = g_SaveData.zenny;
+    memcpy(state, &trade, sizeof(trade));
+}
+
+int check_shop_trades(void) {
+    static const s32 prices[] = {0, 1, 37, 3276750};
+    static const s32 icons[] = {9, 10, 11, 12, 266};
+    static const u32 wallets[] = {0, 100, 9999998, 9999999, UINT32_MAX};
+    unsigned samples = 0;
+    for (unsigned flags = 0; flags < 2048; ++flags) {
+        const unsigned selling = flags & 1;
+        g_PadStates[0].pressed = ((flags & 2) ? PADLleft : 0) | ((flags & 4) ? PADLright : 0)
+                               | ((flags & 8) ? 16 : 0) | ((flags & 16) ? 32 : 0);
+        for (unsigned i = 0; i < sizeof(icons) / sizeof(*icons); ++i) {
+            for (unsigned j = 0; j < sizeof(wallets) / sizeof(*wallets); ++j) {
+                Trade expected, actual;
+                memset(&expected, 0, sizeof(expected));
+                expected.icon = icons[i];
+                expected.wallet = wallets[j];
+                expected.phase = 3;
+                expected.cursor = (flags >> 5) & 1;
+                expected.offers = (flags >> 6) & 1;
+                expected.category = (flags >> 7) & 1;
+                expected.quantity = (flags & 256) ? 1 : 99;
+                expected.unit_price = prices[flags >> 9];
+                expected.slot = 2;
+                expected.id = expected.ids[expected.category][2] = 42;
+                expected.counts[expected.category][2] = 99;
+                expected.panels[0].pos.vx = 31;
+                expected.panels[0].pos.vy = 23;
+                memcpy(&actual, &expected, sizeof(actual));
+                run_trade(&expected, selling ? Shop_SellConfirm : Shop_BuyConfirm);
+                run_trade(&actual, selling ? port_sell_confirm : port_buy_confirm);
+                if (memcmp(&expected, &actual, sizeof(expected))) {
+                    fprintf(stderr, "Shop mismatch flags=%u icon=%d wallet=%u\n", flags, icons[i], wallets[j]);
+                    return 0;
+                }
+                ++samples;
+            }
+        }
+    }
+    printf("Matched %u shop confirmations and provider traces\n", samples);
+    return 1;
+}
 
 int check_shop_discounts(void) {
     // Character zero stays in reserve. Skip the first character in the save table.

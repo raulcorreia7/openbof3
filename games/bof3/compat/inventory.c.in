@@ -1,0 +1,151 @@
+// Feed the original item functions and their adapter the same rows and hooks.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef uint8_t u8;
+#define FIX_HELPER
+#define MATCH static
+#define BYTE_MASK 255
+@row_capacity@
+@key_capacity@
+@item_guard@
+
+enum {
+    ITEM_CATEGORY_ITEM, ITEM_CATEGORY_WEAPON, ITEM_CATEGORY_ARMOR, ITEM_CATEGORY_ACCESSORY,
+    ITEM_CATEGORY_VITAL, ITEM_CATEGORY_COUNT, ITEM_STANDARD_CATEGORY_COUNT = 4,
+    ITEM_NOTHING = 0, ITEM_STACK_MAX = 99, CHAR_INDEX_COUNT = 8,
+    HOOK_FUNC_ITEM_ADD, HOOK_FUNC_ITEM_REMOVE, HOOK_ITEM_GAINED, HOOK_ITEM_REMOVED, HOOK_KEY_ITEM_GAINED
+};
+typedef struct { u8 weapon, shield, helmet, armor, accessories[2]; } Equipment;
+typedef struct { u8 party_flags; Equipment equip; } Character;
+typedef struct {
+    u8 ids[ITEM_STANDARD_CATEGORY_COUNT][INV_SLOTS_PER_CATEGORY];
+    u8 quantities[ITEM_STANDARD_CATEGORY_COUNT][INV_SLOTS_PER_CATEGORY];
+    u8 vital_item_ids[INV_VITAL_ITEM_SLOTS];
+    Character characters[CHAR_INDEX_COUNT];
+    struct { u8 rod_id, lure_id, lure_count; } fishing_equipment;
+    struct { u8 bytes[1]; } cells;
+    int hook, category, item, amount, limits, event, args[3], at_event;
+} View;
+static _Thread_local View view;
+static _Thread_local int hook_limit, intercept;
+static _Thread_local u8* g_ItemCategoryIds[ITEM_CATEGORY_COUNT];
+static _Thread_local u8* g_ItemCategoryCounts[ITEM_CATEGORY_COUNT];
+#define g_SaveData view
+#define g_ScratchPad view
+#define HOOK_FUNC(key,type,group,id,qty) do { \
+    (void)unused; view.hook = (key); view.category = (group); view.item = (id); view.amount = (qty); \
+    if (intercept) return (type)(intercept > 0); \
+} while (0)
+#define HOOK_VALUE(key,value) (++view.limits, hook_limit)
+static void observe(int event, const int* args) {
+    view.event = event;
+    memcpy(view.args, args, sizeof(view.args));
+    view.at_event = view.cells.bytes[0];
+}
+#define HOOK_EVENT(event,...) observe((event), (int[3]){__VA_ARGS__})
+
+#define Item_VitalHas original_has
+#define Item_VitalAdd original_key_add
+#define Item_VitalRemove original_key_remove
+#define Item_Add original_add
+#define Item_Remove original_remove
+#define Item_Count original_count
+#define Item_CountHeld original_held
+@vital_has@
+@vital_add@
+@vital_remove@
+@item_add@
+@item_remove@
+@item_count@
+@item_held@
+#undef Item_VitalHas
+#undef Item_VitalAdd
+#undef Item_VitalRemove
+#undef Item_Add
+#undef Item_Remove
+#undef Item_Count
+#undef Item_CountHeld
+#include "inventory.inc"
+
+#define COMPARE(reference, actual) do { \
+    const View before = view; \
+    const int expected = (reference); \
+    const View after = view; \
+    view = before; \
+    if ((actual) != expected || memcmp(&view, &after, sizeof(view))) { \
+        fprintf(stderr, "Inventory mismatch at %s line %d case %u\n", #actual, __LINE__, cases); \
+        return 0; \
+    } \
+    view = before; \
+    ++cases; \
+} while (0)
+
+int check_inventory(void) {
+    unsigned cases = 0;
+    const int amounts[] = {0, 1, 2, 98, 99, 100, 255, 256, 257, -1, INT32_MIN, INT32_MAX};
+    const int caps[] = {0, 1, 99, 255, 256};
+    g_ItemCategoryIds[ITEM_CATEGORY_VITAL] = view.vital_item_ids;
+    for (unsigned group = 0; group < ITEM_STANDARD_CATEGORY_COUNT; ++group) {
+        g_ItemCategoryIds[group] = view.ids[group];
+        g_ItemCategoryCounts[group] = view.quantities[group];
+    }
+    for (unsigned pattern = 0; pattern < 8; ++pattern) {
+        memset(&view, 0, sizeof(view));
+        view.cells.bytes[0] = 77;
+        for (unsigned i = 0; i < CHAR_INDEX_COUNT; ++i) {
+            view.characters[i].party_flags = (u8)(i + pattern);
+            view.characters[i].equip = (Equipment){1, 1, 1, 0, {1, 1}};
+        }
+        view.fishing_equipment.rod_id = view.fishing_equipment.lure_id = 1;
+        view.fishing_equipment.lure_count = 255;
+        for (unsigned group = 0; group < ITEM_CATEGORY_COUNT; ++group) {
+            u8* ids = g_ItemCategoryIds[group];
+            u8* counts = g_ItemCategoryCounts[group];
+            const unsigned last = (counts ? INV_SLOTS_PER_CATEGORY : INV_VITAL_ITEM_SLOTS) - 1;
+            memset(ids, pattern ? 2 : 0, last + 1);
+            if (counts) memset(counts, pattern ? 98 : 0, last + 1);
+            if (pattern >= 2) ids[last] = 1;
+            if (pattern == 3) ids[0] = 0;
+            if (pattern == 4 && counts) counts[0] = 0;
+            if (pattern == 5 && counts) counts[last] = 0;
+            if (pattern == 6) ids[0] = 1;
+            if (pattern == 7) ids[0] = ids[last] = 0;
+            COMPARE(original_held(256 + group), Item_CountHeld(256 + group));
+            for (unsigned key = 0; key < 4; ++key) {
+                const int id = (int[]){0, 1, 2, 255}[key];
+                COMPARE(original_count(group, 256 + id, 0), Item_Count(group, 256 + id, 0));
+                COMPARE(original_count(group, id, 2), Item_Count(group, id, 2));
+                if (group == ITEM_CATEGORY_VITAL) {
+                    COMPARE(original_has(id), Item_VitalHas(id));
+                    COMPARE(original_key_add(id), Item_VitalAdd(id));
+                    COMPARE(original_key_remove(256 + id), Item_VitalRemove(256 + id));
+                }
+                for (unsigned n = 0; n < sizeof(amounts)/sizeof(*amounts); ++n) {
+                    const int amount = amounts[n];
+                    for (unsigned cap = 0; cap < sizeof(caps)/sizeof(*caps); ++cap) {
+                        hook_limit = caps[cap];
+                        COMPARE(original_add(group + 256, id, amount, 0), Item_Add(group + 256, id, amount, 0));
+                    }
+                    COMPARE(original_remove(group + 256, id, amount, 0), Item_Remove(group + 256, id, amount, 0));
+                }
+                for (intercept = -1; intercept <= 1; ++intercept) {
+                    COMPARE(original_add(group, id, 1, 0), Item_Add(group, id, 1, 0));
+                    COMPARE(original_remove(group, id, 1, 0), Item_Remove(group, id, 1, 0));
+                }
+                intercept = 0;
+            }
+        }
+    }
+    g_ItemCategoryCounts[ITEM_CATEGORY_ITEM] = NULL;
+    COMPARE(original_add(0, 1, 1, 0), Item_Add(0, 1, 1, 0));
+    COMPARE(original_remove(0, 1, 1, 0), Item_Remove(0, 1, 1, 0));
+    COMPARE(original_count(0, 1, 0), Item_Count(0, 1, 0));
+    if (Item_Add(255,1,1,0) || Item_Remove(255,1,1,0) || Item_Count(255,1,0) || Item_CountHeld(255)) return 0;
+    printf("Inventory matched %u pinned decisions and effects\n", cases);
+    return 1;
+}

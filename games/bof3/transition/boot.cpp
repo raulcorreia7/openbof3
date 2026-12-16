@@ -252,6 +252,8 @@ int main(int argc, char** argv) {
     controls.woods = &woods;
     const bof3::FieldControls field;
     controls.field = &field;
+    const bof3::InventoryRules inventory;
+    controls.inventory = &inventory;
     const bof3::ShopPrices shop;
     controls.shop = &shop;
     const bof3::CombatFormulas combat;

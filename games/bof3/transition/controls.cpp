@@ -8,6 +8,7 @@
 #include "session_chapter.h"
 #include "session_combat.h"
 #include "session_field.h"
+#include "session_inventory.h"
 #include "session_shop.h"
 #include "whelp.hpp"
 #include "woods.hpp"
@@ -36,6 +37,10 @@ MineHit session_mine_step(unsigned area, unsigned room, int column, const unsign
 
 ChapterStart session_chapter_start(unsigned chapter, int advance) {
     return bof3::transition::chapter_start(*psx::ActiveConsole()->controls->chapters, chapter, advance != 0);
+}
+
+const bof3::InventoryRules& session_inventory() {
+    return *psx::ActiveConsole()->controls->inventory;
 }
 
 const bof3::ShopPrices& session_shop() {

@@ -14,6 +14,7 @@
 #include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world_map_controls.hpp>
+#include <engine/core/dynlib.hpp>
 #include <openbof3/sdk/game_api.hpp>
 
 #include "camera/camera.hpp"
@@ -26,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <doctest/doctest.h>
 #include <memory>
 #include <optional>
@@ -122,6 +124,67 @@ TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->
     host.unload();
 }
 
+#ifdef CAMPAIGN_ADAPTER_PATH
+TEST_CASE("Two campaigns take different inputs and one survives the other unloading") {
+    const char* disc = std::getenv("BOF3_DISC");
+    if (!disc || !*disc) return;
+
+    engine::core::DynLib adapter;
+    REQUIRE(adapter.open(CAMPAIGN_ADAPTER_PATH));
+    const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
+    REQUIRE(load != nullptr);
+    struct Campaign {
+        SimWorld world;
+        GameHost host{world};
+        HostBridge& bridge = world.registry().ctx().emplace<HostBridge>();
+
+        void start(LoadContent open, const char* source) {
+            bridge.width = 320;
+            bridge.height = 240;
+            engine::core::Str error;
+            REQUIRE_MESSAGE(open(source, &bridge.content, &error), error);
+            REQUIRE(host.load_dynamic(CAMPAIGN_LIB_PATH));
+        }
+
+        void advance(unsigned count, u32 keys = HostInputNone) {
+            bridge.input.held_mask = keys;
+            const auto time = world.registry().ctx().get<PlaybackStream>().tick_rate;
+            for (unsigned i = 0; i < count && !bridge.request_quit; ++i) host.tick(1.0 / time);
+            REQUIRE_FALSE(bridge.request_quit);
+            REQUIRE(bridge.frame.counter("stubs") == 0u);
+        }
+
+        auto samples() { return world.registry().ctx().get<PlaybackStream>().stereo; }
+    };
+
+    Campaign idle;
+    idle.start(load, disc);
+    idle.advance(201);
+    {
+        Campaign skip;
+        skip.start(load, disc);
+        skip.advance(201);
+        REQUIRE_FALSE(skip.samples().empty());
+        CHECK(skip.samples().data() != idle.samples().data());
+        CHECK(std::ranges::equal(skip.samples(), idle.samples()));
+        REQUIRE_FALSE(skip.bridge.frame.images.empty());
+        REQUIRE_FALSE(idle.bridge.frame.images.empty());
+        CHECK(skip.bridge.frame.images.front().rgba == idle.bridge.frame.images.front().rgba);
+
+        skip.advance(12, HostInputMenu);
+        idle.advance(199);
+        skip.advance(187);
+        CHECK(skip.bridge.frame.counter("ticks") == 400u);
+        CHECK(idle.bridge.frame.counter("ticks") == 400u);
+        CHECK(skip.bridge.frame.location == "emi/etc/game/01");
+        CHECK(idle.bridge.frame.location != skip.bridge.frame.location);
+    }
+    idle.advance(233);
+    CHECK(idle.bridge.frame.counter("ticks") == 633u);
+    CHECK(idle.bridge.frame.location == "emi/etc/game/01");
+}
+#endif
+
 TEST_CASE("Campaign resources follow their world across ticks, unload and restart") {
     struct Campaign {
         SimWorld world;
@@ -143,10 +206,10 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                 const auto& controls = pad->controls;
                 if (!controls.valid() || controls.battle != ctx.find<ScriptedBattle>() ||
                     controls.diary != ctx.find<DiaryMenu>() || controls.load != ctx.find<ContinueMenu>() ||
-                    controls.shop != ctx.find<ShopPrices>() || controls.combat != ctx.find<CombatFormulas>() ||
-                    controls.whelp != ctx.find<WhelpScene>() || controls.cage != ctx.find<CageEscape>() ||
-                    controls.chapters != ctx.find<ChapterFlow>() || controls.cedar != ctx.find<CedarScene>() ||
-                    controls.woods != ctx.find<WoodsTriggers>())
+                    controls.inventory != ctx.find<InventoryRules>() || controls.shop != ctx.find<ShopPrices>() ||
+                    controls.combat != ctx.find<CombatFormulas>() || controls.whelp != ctx.find<WhelpScene>() ||
+                    controls.cage != ctx.find<CageEscape>() || controls.chapters != ctx.find<ChapterFlow>() ||
+                    controls.cedar != ctx.find<CedarScene>() || controls.woods != ctx.find<WoodsTriggers>())
                     return false;
                 if (pad->confirm && !controls.advance_battle(*controls.battle,
                                                              {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
@@ -183,6 +246,11 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(ctx.get<ScriptedBattle>().encounter == 7);
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     auto& other = second.world.registry().ctx();
+    auto& cedar = ctx.get<CedarScene>();
+    cedar.rules.plates = 4;
+    cedar.state = {12, 22};
+    CHECK(cedar.advance({CedarScene::Stage::Plate}).plates == 4);
+    CHECK(other.get<CedarScene>().rules.plates == 1);
     ctx.get<DiaryMenu>().answer = [](bool, bool, bool, bool) noexcept { return DiaryMenu::Answer::Decline; };
     CHECK(ctx.get<DiaryMenu>().answer(true, true, false, false) == DiaryMenu::Answer::Decline);
     CHECK(other.get<DiaryMenu>().answer(true, true, false, false) == DiaryMenu::Answer::Write);
@@ -208,7 +276,21 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(map.landmark({}, 14, 65)->area == 70000);
     CHECK_FALSE(other.get<FieldControls>().map.landmark({}, 14, 65).has_value());
     map.banners = 320;
+    ctx.get<InventoryRules>().gain = [](std::uint64_t current, std::uint64_t, std::uint64_t) noexcept {
+        return InventoryRules::Change{current, false};
+    };
+    std::array<unsigned, 1> ids{};
+    std::array<unsigned, 1> counts{};
+    const InventoryRules::Row<unsigned> inventory{ids, counts};
+    CHECK(ctx.get<InventoryRules>().add(inventory, 500u, 600) == InventoryRules::Result::Rejected);
+    CHECK(other.get<InventoryRules>().add(inventory, 500u, 600) == InventoryRules::Result::Inserted);
+    CHECK(inventory.count(500u) == 600);
     ctx.get<ShopPrices>().percent = [](ShopDiscounts) noexcept { return 50u; };
+    ctx.get<ShopPrices>().trade_delta = [](ShopSide, std::int32_t, std::uint32_t) noexcept -> std::int64_t {
+        return 0;
+    };
+    CHECK(ctx.get<ShopPrices>().trade_delta(ShopSide::Buy, 45, 4) == 0);
+    CHECK(other.get<ShopPrices>().trade_delta(ShopSide::Buy, 45, 4) == -180);
     CHECK(ctx.get<ShopPrices>().percent({}) == 50u);
     CHECK(other.get<ShopPrices>().percent({}) == 100u);
     ctx.get<WoodsTriggers>().rules.clear();
@@ -222,6 +304,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK_FALSE(ctx.contains<ScriptedBattle>());
     CHECK_FALSE(ctx.contains<PlaybackStream>());
     CHECK_FALSE(ctx.contains<CombatFormulas>());
+    CHECK_FALSE(ctx.contains<InventoryRules>());
     CHECK_FALSE(ctx.contains<ShopPrices>());
     CHECK_FALSE(ctx.contains<DiaryMenu>());
     CHECK_FALSE(ctx.contains<ContinueMenu>());
@@ -229,7 +312,10 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     portraits = {4, 2, 1, 4};
     ctx.get<ContinueMenu>().record.summarize({{}, portraits}, 0);
     CHECK(portraits == original);
+    CHECK(ctx.get<InventoryRules>().add(inventory, 500u, 700) == InventoryRules::Result::Applied);
+    CHECK(inventory.count(500u) == 1300);
     CHECK(ctx.get<ShopPrices>().percent({}) == 100u);
+    CHECK(ctx.get<ShopPrices>().trade_delta(ShopSide::Sell, 45, 4) == 180);
     CHECK(ctx.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
     CHECK(ctx.get<FieldControls>().map.next_banner(2) == 0);
     CHECK(ctx.get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);

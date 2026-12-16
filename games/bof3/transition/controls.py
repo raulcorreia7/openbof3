@@ -139,6 +139,9 @@ def cedar_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
         raise ValueError("unexpected Cedar Woods entry")
     text = replace_handler(text, "void Scene_RunWoodsArrival")
     text = replace_handler(text, "void Scene_RunWakingCabin")
+    text = replace_handler(
+        text, "void Scene_RunYraallAmbush", (here / "ambush.inc").read_text()
+    )
     text = text.replace(anchor, (here / "cedar.inc").read_text() + "\n" + anchor)
     return {
         frame: text,
@@ -417,12 +420,24 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu = "src/overlays/menu/start/08"
     here = Path(__file__).parent
     shop = "src/overlays/menu/shop/00"
+    items = "src/engine/party/item"
+    record = f"{items}/item_record.c"
+    replacements[record] = (
+        source(decomp, revision, record)
+        + '\n#include "hooks/mods.h"\n#include "platform/item.h"\n'
+        + (here / "inventory.inc").read_text()
+    )
+    replacements[f"{items}/session_inventory.h"] = (
+        here / "session_inventory.h"
+    ).read_text()
     prices = f"{shop}/shop.c"
     text = source(decomp, revision, prices)
     for signature in (
         "static void Shop_PickPricePercent",
         "s32 Shop_ApplyPercent",
         "u32 Shop_GetSellPrice",
+        "void Shop_BuyConfirm",
+        "void Shop_SellConfirm",
     ):
         text = replace_handler(text, signature)
     replacements[prices] = text + "\n" + (here / "shop.inc").read_text()

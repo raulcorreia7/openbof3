@@ -10,6 +10,7 @@
 #include <bof3/continue_menu.hpp>
 #include <bof3/diary_menu.hpp>
 #include <bof3/field_controls.hpp>
+#include <bof3/inventory_rules.hpp>
 #include <bof3/menu_exit.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/name_editor.hpp>
@@ -90,6 +91,7 @@ struct SessionControls {
         [](const MineTriggers& triggers, unsigned area, unsigned room, int column,
            std::span<const std::uint8_t> flags) noexcept { return triggers.test(area, room, column, flags); };
     const FieldControls* field{};
+    const InventoryRules* inventory{};
     const ShopPrices* shop{};
     const CombatFormulas* combat{};
     ScriptedBattle* battle{};
@@ -108,9 +110,9 @@ struct SessionControls {
         return cage && advance_cage && world && repeat && reset && title && advance_title && choice && load &&
                load->valid() && diary && diary->valid() && begin_choice && choose && leave_menu && editor &&
                reset_name && edit_name && config && advance_config && chapters && chapters->select && entry &&
-               advance_entry && woods && woods_hit && mine && mine_step && field && field->valid() && shop &&
-               shop->valid() && combat && combat->valid() && battle && advance_battle && cedar && advance_cedar &&
-               whelp && advance_whelp && orbit && advance_orbit;
+               advance_entry && woods && woods_hit && mine && mine_step && field && field->valid() && inventory &&
+               inventory->valid() && shop && shop->valid() && combat && combat->valid() && battle && advance_battle &&
+               cedar && advance_cedar && whelp && advance_whelp && orbit && advance_orbit;
     }
 };
 
@@ -123,7 +125,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 15;
+    static constexpr std::uint32_t version = 16;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

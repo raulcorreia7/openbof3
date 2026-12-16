@@ -27,12 +27,14 @@ enum {
 };
 typedef struct {
     struct { u8 flags; } header;
-    u8 type;
+    u8 type, layer;
+    struct { int x, y, z; } camera_angle;
 } ActorSlot;
 typedef struct { u8 character_id, party_flags; } Character;
 typedef struct {
     struct { u8 flags; } header;
     Character chr;
+    struct { struct { s32 fixed; } y; } pos;
     u8 active_flags, vars[3], script_record, character_index;
 } Member;
 typedef struct {
@@ -40,6 +42,11 @@ typedef struct {
     u32 flags[2], game_flags, draw, active, trace, area, x, y, facing;
     struct { struct { u8 bytes[1]; } cells; } scratch;
     u8 vars[4];
+    struct { int vy; } angle;
+    struct { unsigned pressed; } pad[1];
+    int16_t offset_z;
+    int scroll_x, scroll_y, speed, cursor_x, cursor_y, reward;
+    unsigned previous, toggle;
     ActorSlot actors[ACTOR_SLOT_COUNT];
     struct {
         Character characters[CHAR_ID_SLOT_COUNT];
@@ -62,7 +69,7 @@ static _Thread_local int after_ui, adapter;
 #define g_SceneFlags state.flags
 #define g_AreaCameraMoving moving
 #define g_AreaCameraRefreshCount state.x
-#define g_AreaCameraOffsetZ state.y
+#define g_AreaCameraOffsetZ state.offset_z
 #define g_AreaDrawFlags state.draw
 #define g_ScratchPad state.scratch
 #define g_SpawnedActors state.actors
@@ -144,6 +151,39 @@ static void Scene_RunScenario(s32 id) {
 @cedar_arrival@
 @cedar_waking@
 
+enum {
+    FACING_UP = 1, GAME_REQUEST_MESSAGE = 2, GAME_FLAG_SCROLL_LOCK = 8, ANGLE_45 = 512,
+    MSG_SCENA01_007 = 7, MSG_SCENA01_008 = 8, ITEM_CATEGORY_ITEM = 0, ITEM_PLATE = 34
+};
+#define g_AreaCameraAngle state.angle
+#define g_AreaScrollTargetX state.scroll_x
+#define g_AreaScrollTargetY state.scroll_y
+#define g_AreaCameraSpeed state.speed
+#define g_PadStates state.pad
+#define g_GamePrevSelection state.previous
+#define SCRIPT_VARS_CLEAR_EXCEPT_CHOICE() memset(&g_ScriptVars[1], 0, sizeof(g_ScriptVars) - 1)
+#define SCENARIO_MESSAGE_WAIT(id, next) do { stamp(200 + (id)); g_GameRequest = GAME_REQUEST_MESSAGE; \
+    g_ScenarioState.sub_step = (u8)(next); } while (0)
+#define Scene_SetupParty(id) stamp(220 + (id))
+#define HOOK_VALUE(id, count, source, category, item) (stamp(230 + (item)), (count) + 2)
+#define Item_Add(category, item, count, notify) do { state.reward = (count); stamp(270 + (item)); } while (0)
+
+static void UI_CursorDraw(int x, int y, int flags) {
+    stamp((unsigned)(x + y + flags));
+    state.cursor_x = x;
+    state.cursor_y = y;
+    if (state.toggle) state.pad[0].pressed ^= 1;
+}
+
+@cedar_ambush@
+@cedar_plate@
+#define Scene_RunYraallAmbush port_ambush
+#define Scene_BunyanPlateRun port_plate
+#include "ambush.inc"
+#undef Scene_RunYraallAmbush
+#undef Scene_BunyanPlateRun
+
+
 #define Scene_InitOpeningParty port_open
 #define Scene_SetPartyRyuTeepoRei port_trio
 #define Scene_RunWoodsArrival port_arrival
@@ -191,7 +231,8 @@ static void reset(unsigned phase, unsigned request, unsigned signal, unsigned ma
 static int compare(unsigned script) {
     static void (*const handlers[][2])(void) = {
         {Scene_EnterCedarRegion, port_region}, {Scene_RunWoodsArrival, port_arrival}, {Scene_RunWakingCabin, port_waking},
-        {Scene_InitOpeningParty, port_open}, {Scene_SetPartyRyuTeepoRei, port_trio}
+        {Scene_InitOpeningParty, port_open}, {Scene_SetPartyRyuTeepoRei, port_trio},
+        {Scene_RunYraallAmbush, port_ambush}, {Scene_BunyanPlateRun, port_plate}
     };
     Observation before, expected;
     memcpy(&before, &state, sizeof(state));
@@ -238,6 +279,36 @@ int check_cedar_scene(void) {
                     ++cases;
                 }
             }
+        }
+    }
+    // Exercise every script request, both branches of the door conversation,
+    // a provider changing input during the prompt, and successful or full effect pools.
+    for (unsigned phase = 0; phase <= 23; ++phase) {
+        for (unsigned request = 0; request < 256; ++request) {
+            for (unsigned mask = 0; mask < 32; ++mask) {
+                reset(phase, request, 6, mask);
+                state.game_flags |= (mask & 1u) ? GAME_FLAG_SCROLL_LOCK : 0;
+                state.game.members[0].chr.character_id = (mask & 1u) ? CHAR_ID_REI : CHAR_ID_RYU_YOUNG;
+                state.request = (mask & 2u) ? GAME_REQUEST_MESSAGE : 0;
+                state.game.members[0].pos.y.fixed = -581779;
+                state.angle.vy = 921;
+                state.pad[0].pressed = mask & 1u;
+                state.toggle = mask & 2u;
+                state.vars[3] = phase == 21 ? 17 : (u8)(mask + 62);
+                Observation initial = state;
+                if (!compare(5)) return 0;
+                state = initial;
+                if (!compare(6)) return 0;
+                cases += 2;
+            }
+        }
+    }
+    for (unsigned timer = 0; timer < 256; ++timer) {
+        for (unsigned phase = 1; phase <= 2; ++phase) {
+            reset(phase, 31, 0, 0);
+            state.vars[3] = (u8)timer;
+            if (!compare(5)) return 0;
+            ++cases;
         }
     }
     // Fade-in can overwrite the scratch slot. The original handler reads the

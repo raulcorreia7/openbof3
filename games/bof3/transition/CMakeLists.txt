@@ -64,6 +64,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/party_damage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ex_turn.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/woods.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_woods.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/inventory.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_inventory.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shop.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_shop.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/diary.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_diary.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/diary_write.inc" "${CMAKE_CURRENT_SOURCE_DIR}/diary_status.inc"
@@ -75,6 +76,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/new_game.inc" "${CMAKE_CURRENT_SOURCE_DIR}/first_area.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/chapter.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_chapter.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_entry.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ambush.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_cedar.h" "${CMAKE_CURRENT_SOURCE_DIR}/cedar.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_whelp.h" "${CMAKE_CURRENT_SOURCE_DIR}/whelp.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/mine_trigger.inc" "${CMAKE_CURRENT_SOURCE_DIR}/train.inc"
@@ -108,6 +110,10 @@ add_machine()
 # World-owned systems replace these decisions. Keep generated wrappers in the manifest
 # so the retirement audit can detect both reintroduced and missing units.
 set(retired_units
+	exe+slus_004_22/engine+party+item+item_add.c
+	exe+slus_004_22/engine+party+item+item_remove.c
+	exe+slus_004_22/engine+party+item+item_count.c
+	exe+slus_004_22/engine+party+item+item_vital.c
 	emi+etc+game+00/engine+state+scene+scene_request_chapter_advance.c
 	emi+etc+game+00/engine+state+scene+scene_start.c
 	emi+etc+game+00/engine+actor+motion+actor_walk_step.c
@@ -126,16 +132,19 @@ set(retired_units
 	emi+etc+start+08/overlays+menu+start+08+menu_camp_exit.c
 	emi+etc+start+08/overlays+menu+start+08+menu_new_game.c
 	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c
-	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_adult.c)
+	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_adult.c
+	emi+scenario+scena01+00/overlays+scenario+scena01+00+bunyan_plate.c)
 foreach(unit IN LISTS retired_units)
 	set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native/${unit}"
 		TARGET_DIRECTORY native_game PROPERTIES HEADER_FILE_ONLY TRUE)
 endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
-target_sources(bof3_machine PRIVATE diary.cpp load_menu.cpp shop.cpp combat.cpp controls.cpp field.cpp menu.cpp walk.cpp)
-set_source_files_properties(diary.cpp load_menu.cpp shop.cpp combat.cpp controls.cpp field.cpp menu.cpp walk.cpp TARGET_DIRECTORY bof3_machine
-    PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+set(session_adapters
+	combat.cpp controls.cpp diary.cpp field.cpp inventory.cpp load_menu.cpp menu.cpp shop.cpp walk.cpp)
+target_sources(bof3_machine PRIVATE ${session_adapters})
+set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine
+	PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
 # Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow
 # Enhanced's extra Confirm shortcut, and share OpenBOF3's integer MDEC decoder.
