@@ -2,6 +2,13 @@
 
 #include <string.h>
 
+// Both character families must contain this index. The party lookup
+// table has an extra row with no corresponding disc archive.
+static int save_has_party_archive(void) {
+    const unsigned index = g_SaveData.emi_loaded_character_index & EMI_LOADED_INDEX_MASK;
+    return index < EMI_SLOT_PLP - EMI_SLOT_PL && index < EMI_DIR_SCENARIO - EMI_SLOT_PLP;
+}
+
 MATCH void SAVE_RunLoadVerify(void) {
     Menu_DrawClutStrip(g_SaveData.window_clut);
     MENU_DRAW_HEADER();
@@ -20,7 +27,7 @@ MATCH void SAVE_RunLoadVerify(void) {
             g_Game.flags = g_SaveData.game_flags;
             const LoadVerification check =
                 session_load_verify((const u8*)&g_SaveData, SAVE_CHECKSUM_LENGTH, stored, g_SaveData.snd_mono);
-            if (check.sound == LOAD_CORRUPT) {
+            if (check.sound == LOAD_CORRUPT || !save_has_party_archive()) {
                 SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, 7));
                 g_SaveCardStatus = SAVE_LOAD_STATUS_BAD_CHECKSUM;
             } else {
@@ -36,13 +43,17 @@ MATCH void SAVE_RunLoadVerify(void) {
     g_MenuCampStep = 0xD;
 }
 
-static void restore_party(void) {
+static int restore_party(void) {
+    if (!save_has_party_archive()) return 0;
     g_Game.party_size = Party_CountOrder(PARTY_ORDER_FIELD);
     EMI_ArchiveLoadFamily(g_SaveData.emi_loaded_character_index & EMI_LOADED_INDEX_MASK, EMI_FAMILY_PLP);
     while (!EMI_IsReady()) SYS_ThreadWait(1);
+    // Loading the code can yield and change the record before the data load.
+    if (!save_has_party_archive()) return 0;
     EMI_ArchiveLoadFamily(g_SaveData.emi_loaded_character_index & EMI_LOADED_INDEX_MASK, EMI_FAMILY_PL);
     while (!EMI_IsReady()) SYS_ThreadWait(1);
     Party_BattlersBuild(PARTY_ORDER_FIELD);
+    return 1;
 }
 
 MATCH void SAVE_RunLoadRestore(void) {
@@ -61,10 +72,10 @@ MATCH void SAVE_RunLoadRestore(void) {
             g_InputMasks[INPUT_SLOT_CANCEL] = PADRup;
             g_InputMasks[INPUT_SLOT_UNUSED] = PADselect;
         }
-        restore_party();
+        const int ready = restore_party();
         // Re-read the chapter after the yielding party loads before choosing its flag row.
         const unsigned chapter = (unsigned)g_SaveData.scene_state.scenario_id;
-        if (chapter >= sizeof(g_SaveData.scene_flag_rows) / sizeof(g_SaveData.scene_flag_rows[0])) {
+        if (!ready || chapter >= sizeof(g_SaveData.scene_flag_rows) / sizeof(g_SaveData.scene_flag_rows[0])) {
             g_SaveCardStatus = SAVE_LOAD_STATUS_BAD_CHECKSUM;
             g_MenuCampStep = 0xD;
             return;
