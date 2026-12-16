@@ -8,10 +8,38 @@ import os
 import subprocess
 import sys
 import tempfile
+from contextlib import chdir
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from disc_source import resolve_disc
 from verify_parity import decode_png_rgba, headless_env
+
+
+def check_disc_paths() -> None:
+    with (
+        tempfile.TemporaryDirectory() as temp,
+        chdir(temp),
+        patch.dict(os.environ, HOME=temp),
+    ):
+        folder = Path("Downloads/Breath of Fire III (USA)")
+        folder.mkdir(parents=True)
+        pasted = r"~/Downloads/Breath\ of\ Fire\ III\ \(USA\)/"
+        assert resolve_disc("") == ""
+        assert resolve_disc(pasted) == str(folder.resolve())
+        assert resolve_disc(str(folder)) == str(folder.resolve())
+        url = folder.resolve().as_uri()
+        assert resolve_disc(url) == url
+
+        # Existing names win even if their backslashes look like shell escapes.
+        exact = Path(pasted).expanduser()
+        exact.mkdir()
+        assert resolve_disc(pasted) == str(exact.resolve())
+        literal = folder / """$HOME "disc" '1' & (2); * [a] #.cue"""
+        literal.touch()
+        assert resolve_disc(str(literal)) == str(literal.resolve())
 
 
 def inspect_png(path: Path) -> tuple[int, int, bytes, int]:
@@ -171,7 +199,7 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         shot = output / f"{label}-config.png"
         commands = [*config[:-1], f"{config[-1]} {shot}"]
         result = run_session(executable, disc, run_dir / label, "320x240", "none", commands,
-                             options=("--capture-only", "--mod", str(labels), *flags))
+                             options=("--capture-only", "--mod", str(labels), "--mod", str(menu), *flags))
         assert result[-1]["ticks"] == "2235" and result[-1]["area"] == "emi/etc/start/09"
         assert all(frame["stubs"] == "0" for frame in result)
         w, h, rgba = decode_png_rgba(shot)
@@ -210,7 +238,8 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
 def main(executable: Path, output: Path, legacy: Path | None) -> int:
     if not __debug__:
         raise RuntimeError("This test requires Python assertions")
-    disc = os.getenv("BOF3_DISC", "")
+    check_disc_paths()
+    disc = resolve_disc(os.getenv("BOF3_DISC", ""))
     if not disc:
         print("Set BOF3_DISC to exercise the retail boot & Dauna Mine E2E test.")
         return 77

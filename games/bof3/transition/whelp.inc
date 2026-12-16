@@ -21,16 +21,32 @@ static void whelp_spawn(void) {
     g_SpawnedActors[slot].draw_layer = 0;
 }
 
+static WhelpDispatch whelp_prepare(enum WhelpSequence sequence) {
+    WhelpDispatch frame = {0};
+    frame.sequence = sequence;
+    frame.phase = g_ScenarioState.sub_step;
+    frame.timer = g_ScenarioState.timer;
+    frame.strength = g_ScriptVars[2];
+    frame.request = g_ScriptVarsReq.byte;
+    session_whelp_prepare(&frame);
+    g_ScenarioState.sub_step = (u8)frame.phase;
+    g_ScenarioState.timer = (u16)frame.timer;
+    g_ScriptVars[2] = (u8)frame.strength;
+    return frame;
+}
+
 static void whelp_dispatch(int escape) {
-    const unsigned phase = g_ScenarioState.sub_step;
-    const unsigned index = phase == 14 ? g_ScenarioState.timer : g_FrameCount;
-    const unsigned room = escape && !phase && g_GameArea.cell_type < sizeof(g_SceneWhelpRoomSteps)
-                            ? g_SceneWhelpRoomSteps[g_GameArea.cell_type] : 0;
-    const WhelpDispatch input = {
-        phase, g_ScenarioState.timer, g_ScriptVars[2], g_ScriptVarsReq.byte, g_FrameCount, room,
-        escape ? WHELP_ESCAPE : WHELP_AWAKENING, D_80145E91[0] == 2, WINDOW_EFFECT_IDLE(), (s8)g_SceneQuakeOffsets[index % sizeof(g_SceneQuakeOffsets)],
-        whelp_roll, whelp_ready
-    };
+    WhelpDispatch input = whelp_prepare(escape ? WHELP_ESCAPE : WHELP_AWAKENING);
+    const unsigned phase = input.phase;
+    const unsigned index = phase == 14 ? input.timer : g_FrameCount;
+    if (escape && !phase && g_GameArea.cell_type < sizeof(g_SceneWhelpRoomSteps))
+        input.room_step = g_SceneWhelpRoomSteps[g_GameArea.cell_type];
+    input.frame = g_FrameCount;
+    input.blocked = D_80145E91[0] == 2;
+    input.idle = WINDOW_EFFECT_IDLE();
+    input.quake = (s8)g_SceneQuakeOffsets[index % sizeof(g_SceneQuakeOffsets)];
+    input.roll = whelp_roll;
+    input.ready = whelp_ready;
     const WhelpUpdate update = session_whelp(input);
     if (update.signal) g_ScriptVars[3] = update.signal;
     g_ScriptVars[2] = update.strength;
@@ -46,7 +62,11 @@ static void whelp_dispatch(int escape) {
         g_AreaCameraOffsetZ = 0;
     }
     if (update.spawn) whelp_spawn();
-    if (update.white_out) UI_ModeSet(UI_MODE_WHITE_OUT);
+    if (update.white_out) {
+        // The white-out observer sees the decremented count, then the phase advances.
+        g_ScenarioState.timer = (u16)update.timer;
+        UI_ModeSet(UI_MODE_WHITE_OUT);
+    }
     if (update.hide) g_AreaDrawFlags = 0;
     if (update.stream) SND_XAStreamNoop(0, 1);
     if (update.enter) {
@@ -57,9 +77,9 @@ static void whelp_dispatch(int escape) {
     }
     if (update.music) SND_BGMPlay(3, 105, BGM_CUE_SHAPE_DEFAULT);
     if (update.shake) {
-        const s32 delta = update.shake * 2048;
-        g_Actors[2].pos.x.fixed += delta;
-        g_Actors[2].pos.y.fixed -= delta;
+        const u32 delta = (u32)update.shake * 2048u;
+        g_Actors[2].pos.x.fixed = (s32)((u32)g_Actors[2].pos.x.fixed + delta);
+        g_Actors[2].pos.y.fixed = (s32)((u32)g_Actors[2].pos.y.fixed - delta);
     }
     if (update.battle) {
         Game_BattleStartEncounter(g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed, update.battle);
@@ -85,8 +105,9 @@ static void whelp_dispatch(int escape) {
     } else if (update.request_delta) {
         g_ScriptVarsReq.byte += update.request_delta;
     }
-    if (input.timer != update.timer) g_ScenarioState.timer = update.timer;
-    g_ScenarioState.sub_step = update.phase;
+    if (!session_whelp_commit(input.sequence, &update)) return;
+    if (!update.white_out && input.timer != update.timer) g_ScenarioState.timer = (u16)update.timer;
+    g_ScenarioState.sub_step = (u8)update.phase;
 }
 
 MATCH void Scene_RunWhelpAwakening(void) {

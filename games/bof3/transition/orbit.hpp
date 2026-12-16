@@ -1,12 +1,12 @@
 #pragma once
 
-#include <bof3/session.hpp>
+#include <bof3/field_bindings.hpp>
 
 #include "session_orbit.h"
 
 namespace bof3::transition {
 
-inline OrbitUpdate dispatch_orbit(const SessionControls& controls, OrbitInput input) {
+inline OrbitUpdate dispatch_orbit(const FieldBindings& controls, OrbitInput input) {
     auto& orbit = *controls.orbit;
     const double turn = input.turn;
     // Scripts, map loads and camera pans can replace the pose between dispatches.

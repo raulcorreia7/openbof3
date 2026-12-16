@@ -8,6 +8,7 @@
 #include <bof3/field_path.hpp>
 #include <bof3/party_jump.hpp>
 #include <bof3/party_ladder.hpp>
+#include <bof3/party_modes.hpp>
 #include <bof3/party_walk.hpp>
 #include <bof3/script_walk.hpp>
 #include <bof3/walk_arrival.hpp>
@@ -44,6 +45,7 @@ struct FieldControls {
     WalkArrival arrival{};
     PartyJump jump{};
     PartyLadder ladder{};
+    PartyModes party_modes{};
     CellWalk cell_walk{};
     PartyWalk party_walk{};
     ScriptWalk script_walk{};
@@ -102,8 +104,8 @@ struct FieldControls {
         return routine.valid() && walk.test && walk.advance && velocity.valid() && steering.valid() && path.step &&
                directions && face && pace && stride && map.choose && map.camp && map.region && map.landmark &&
                contact.valid() && forage.valid() && cells.valid() && movement.dispatch && movement.damage &&
-               arrival.valid() && encounters.valid() && jump.update && ladder.valid() && cell_walk.valid() &&
-               party_walk.valid() && script_walk.valid();
+               arrival.valid() && encounters.valid() && jump.update && ladder.valid() && party_modes.valid() &&
+               cell_walk.valid() && party_walk.valid() && script_walk.valid();
     }
 };
 

@@ -1,4 +1,4 @@
-#include <bof3/session.hpp>
+#include <bof3/session_controls.hpp>
 
 #include "ability_session.h"
 #include "cage.hpp"
@@ -13,88 +13,105 @@
 #include "session_formation.h"
 #include "session_inventory.h"
 #include "session_labels.h"
+#include "session_pace.h"
 #include "session_shop.h"
 #include "whelp.hpp"
 #include "woods.hpp"
 
 const bof3::MenuLabels& session_labels() {
-    return *psx::ActiveConsole()->controls->labels;
+    return *psx::ActiveConsole()->controls->menu.labels;
 }
 
 EncounterChanges session_battle(EncounterEvent input) {
-    return bof3::transition::dispatch_battle(*psx::ActiveConsole()->controls, input);
+    return bof3::transition::dispatch_battle(psx::ActiveConsole()->controls->combat, input);
 }
 
 CageUpdate session_cage(CageInput input) {
-    return bof3::transition::dispatch_cage(*psx::ActiveConsole()->controls, input);
+    return bof3::transition::dispatch_cage(psx::ActiveConsole()->controls->story, input);
 }
 
 OrbitUpdate session_orbit(OrbitInput input) {
-    return bof3::transition::dispatch_orbit(*psx::ActiveConsole()->controls, input);
+    return bof3::transition::dispatch_orbit(psx::ActiveConsole()->controls->field, input);
 }
 
 WoodsHit session_woods(WoodsInput input) {
-    return bof3::transition::dispatch_woods(*psx::ActiveConsole()->controls, input);
+    return bof3::transition::dispatch_woods(psx::ActiveConsole()->controls->story, input);
 }
 
 MineHit session_mine_step(unsigned area, unsigned room, int column, const unsigned char* flags, unsigned size) {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->story;
     const auto hit = controls.mine_step(*controls.mine, area, room, column, {flags, size});
     return {hit.scene, hit.blocks_step, hit.script_active};
 }
 
 ChapterStart session_chapter_start(unsigned chapter, int advance) {
-    return bof3::transition::chapter_start(*psx::ActiveConsole()->controls->chapters, chapter, advance != 0);
+    return bof3::transition::chapter_start(*psx::ActiveConsole()->controls->story.chapters, chapter, advance != 0);
 }
 
 const bof3::PartyRoster& session_roster() {
-    return *psx::ActiveConsole()->controls->roster;
+    return *psx::ActiveConsole()->controls->field.roster;
 }
 
 const bof3::InventoryRules& session_inventory() {
-    return *psx::ActiveConsole()->controls->inventory;
+    return *psx::ActiveConsole()->controls->combat.inventory;
 }
 
 const bof3::ShopPrices& session_shop() {
-    return *psx::ActiveConsole()->controls->shop;
+    return *psx::ActiveConsole()->controls->combat.shop;
 }
 
 const bof3::AbilityRules& session_abilities() {
-    return *psx::ActiveConsole()->controls->abilities;
+    return *psx::ActiveConsole()->controls->combat.abilities;
 }
 
 const bof3::CombatFormulas& session_combat() {
-    return *psx::ActiveConsole()->controls->combat;
+    return *psx::ActiveConsole()->controls->combat.formulas;
 }
 
 bof3::BattleParty& session_battle_party() {
-    return *psx::ActiveConsole()->controls->lineup;
+    return *psx::ActiveConsole()->controls->combat.lineup;
 }
 
 bof3::WalkingParty session_walkers() {
-    return psx::ActiveConsole()->controls->walkers;
+    return psx::ActiveConsole()->controls->field.walkers;
+}
+
+bof3::EncounterPacing::Progress& session_pace() {
+    return *psx::ActiveConsole()->controls->field.pace;
 }
 
 const bof3::FieldControls& session_field_controls() {
-    return *psx::ActiveConsole()->controls->field;
+    return *psx::ActiveConsole()->controls->field.rules;
 }
 
 CedarUpdate session_cedar(CedarInput input) {
-    return bof3::transition::dispatch_cedar(*psx::ActiveConsole()->controls, input);
+    return bof3::transition::dispatch_cedar(psx::ActiveConsole()->controls->story, input);
+}
+
+void session_whelp_reset() {
+    psx::ActiveConsole()->controls->story.whelp->invalidate();
+}
+
+void session_whelp_prepare(WhelpDispatch* frame) {
+    bof3::transition::prepare_whelp(psx::ActiveConsole()->controls->story, *frame);
+}
+
+int session_whelp_commit(WhelpSequence sequence, const WhelpUpdate* update) {
+    return bof3::transition::commit_whelp(psx::ActiveConsole()->controls->story, sequence, *update);
 }
 
 WhelpUpdate session_whelp(WhelpDispatch input) {
-    return bof3::transition::dispatch_whelp(*psx::ActiveConsole()->controls, input);
+    return bof3::transition::dispatch_whelp(psx::ActiveConsole()->controls->story, input);
 }
 
 // Called synchronously by the original input consumers on the running game fiber.
 extern "C" int session_repeat(unsigned held, unsigned pressed) noexcept {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->input;
     return static_cast<int>(controls.repeat(controls.world, held, pressed));
 }
 
 extern "C" void session_repeat_reset(int clear_delay) noexcept {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->input;
     controls.reset(controls.world, clear_delay != 0);
 }
 
@@ -110,11 +127,11 @@ void session_title_select();
 void session_title_leave();
 
 void session_title_reset() noexcept {
-    psx::ActiveConsole()->controls->title->reset();
+    psx::ActiveConsole()->controls->menu.title->reset();
 }
 
 void session_title_commit(std::uint16_t phase, std::uint32_t timer) noexcept {
-    auto& title = *psx::ActiveConsole()->controls->title;
+    auto& title = *psx::ActiveConsole()->controls->menu.title;
     title.phase = static_cast<bof3::TitleSequence::Phase>(phase);
     title.remaining = timer;
 }
@@ -123,7 +140,7 @@ using TitleEffect = void (*)();
 
 TitleEffect session_title_step(int enabled, int start, int ready, int window_idle, int main_idle, int prompt_open,
                                int mural_complete, int action, std::uint16_t* phase, std::uint32_t* timer) noexcept {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->menu;
     // A load or scene change can suspend the effect for many ticks.
     // The current phase stays observable until the game thread resumes.
     auto title = *controls.title;

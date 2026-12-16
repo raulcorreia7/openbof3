@@ -1,5 +1,6 @@
 // SCENA00 @revision@. Bind one dispatch to caller-provided script, area and scheduler results.
 #include "whelp_oracle.h"
+#include "session_whelp.h"
 
 typedef int8_t s8;
 typedef uint8_t u8;
@@ -35,7 +36,8 @@ static _Thread_local Actor g_PartyActors[4];
 static _Thread_local struct { struct { u8 bytes[1]; } cells; } g_ScratchPad;
 static _Thread_local struct { Actor members[1]; } g_Game;
 static _Thread_local Actor g_Actors[3], g_SpawnedActors[1];
-static _Thread_local u8 g_SceneQuakeOffsets[16], D_80145E91[1];
+static _Thread_local u8 D_80145E91[1];
+#define g_SceneQuakeOffsets sample.quake
 static _Thread_local int16_t g_AreaCameraOffsetZ;
 static _Thread_local u8 g_AreaDrawFlags, g_GameRequestType;
 
@@ -57,7 +59,7 @@ static _Thread_local u8 g_AreaDrawFlags, g_GameRequestType;
 #define EMI_SE_ID(bank, id) (id)
 #define RANDOM_MASK(mask) (CALL(6), ((sample.roll + 3u * result.draws++) & (mask)))
 #define TO_COORD(n) ((n) << 16)
-#define g_ScenarioState result
+static _Thread_local struct { u8 step, sub_step; u16 timer; } g_ScenarioState;
 #define D_80146866 g_ScriptVars[2]
 #define g_FrameCount sample.frame
 #define g_GameFlags result.game_flags
@@ -79,8 +81,18 @@ static _Thread_local u8 g_SceneWhelpRoomSteps[1];
 #define Game_ClearScriptActive() (result.script = -1)
 #define Scene_SetupParty(n) (CALL(9), result.party = (n))
 #define Game_BattleStartEncounter(x, y, mode) (CALL(10), result.encounter = (mode))
-#define Game_BattleStartScripted(id) (CALL(11), result.battle = (id))
-#define SCENARIO_RETURN_TO_START() (result.sub_step = 0, result.step = 0)
+
+static void Game_BattleStartScripted(int id) {
+    CALL(11);
+    result.battle = id;
+    if (sample.replace_on_battle) {
+        session_whelp_reset();
+        g_ScenarioState.sub_step = 44;
+        g_ScenarioState.timer = 1234;
+    }
+}
+
+#define SCENARIO_RETURN_TO_START() (g_ScenarioState.sub_step = 0, g_ScenarioState.step = 0)
 
 static void Game_RequestAreaChange(int area, s32 x, s32 y, int facing) {
     CALL(12);
@@ -92,9 +104,6 @@ static void Game_RequestAreaChange(int area, s32 x, s32 y, int facing) {
 
 @whelp_awakening@
 @whelp_escape@
-// The train handlers take the address of the byte-sized sub-step.
-#undef g_ScenarioState
-static _Thread_local struct { u8 step, sub_step; u16 timer; } g_ScenarioState;
 @whelp_capture@
 @mine_breakout@
 @cage_dock@
@@ -107,9 +116,7 @@ static _Thread_local struct { u8 step, sub_step; u16 timer; } g_ScenarioState;
 #define Scene_BeginMineBreakout port_breakout
 #define Scene_EnterCageDock port_dock
 #define Scene_RattleTrainCage port_rattle
-#define g_ScenarioState result
 #include "whelp.inc"
-#undef g_ScenarioState
 #include "train.inc"
 #undef Scene_RunWhelpCapture
 #undef Scene_BeginMineBreakout
@@ -121,7 +128,7 @@ static _Thread_local struct { u8 step, sub_step; u16 timer; } g_ScenarioState;
 WhelpProbe compat_whelp(WhelpInput input, int port) {
     g_SceneWhelpRoomSteps[0] = input.room_step;
     sample = input;
-    result = (WhelpProbe){.step = 5u + input.sequence, .sub_step = input.sub_step, .timer = input.timer};
+    result = (WhelpProbe){0};
     if (input.sequence >= WHELP_CAPTURE) result.game_flags = 255;
     g_GameRequest = input.blocked ? GAME_REQUEST_MESSAGE : 0;
     g_ScriptVarsReq.word = 0xff00ff00u;
@@ -139,23 +146,19 @@ WhelpProbe compat_whelp(WhelpInput input, int port) {
     g_AreaFocus.z.fixed = 0;
     g_Actors[2] = (Actor){0};
     g_SpawnedActors[0] = (Actor){0};
-    g_SceneQuakeOffsets[input.frame & 15] = (u8)input.quake;
-    g_SceneQuakeOffsets[input.timer & 15] = (u8)input.quake;
 
     static void (*const handlers[][2])(void) = {
         {Scene_RunWhelpAwakening, port_awakening}, {Scene_RunWhelpEscape, port_escape},
         {Scene_RunWhelpCapture, port_capture}, {Scene_BeginMineBreakout, port_breakout},
         {Scene_EnterCageDock, port_dock}, {Scene_RattleTrainCage, port_rattle}
     };
-    g_ScenarioState.step = (u8)result.step;
+    g_ScenarioState.step = (u8)(5u + input.sequence);
     g_ScenarioState.sub_step = input.sub_step;
     g_ScenarioState.timer = input.timer;
     handlers[input.sequence][port]();
-    if (input.sequence >= WHELP_CAPTURE) {
-        result.step = g_ScenarioState.step;
-        result.sub_step = g_ScenarioState.sub_step;
-        result.timer = g_ScenarioState.timer;
-    }
+    result.step = g_ScenarioState.step;
+    result.sub_step = g_ScenarioState.sub_step;
+    result.timer = g_ScenarioState.timer;
 
     result.request = g_ScriptVarsReq.byte;
     result.strength = D_80146866;

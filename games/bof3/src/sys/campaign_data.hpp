@@ -7,6 +7,7 @@
 #include "input.hpp"
 
 #include <expected>
+#include <span>
 #include <string>
 
 namespace bof3 {
@@ -17,7 +18,7 @@ struct CampaignData {
     InputRepeat::Cadence repeat;
     InventoryRules::Rewards rewards;
 
-    [[nodiscard]] static std::expected<CampaignData, std::string> load(const std::string& path);
+    [[nodiscard]] static std::expected<CampaignData, std::string> load(std::span<const std::string> paths);
 };
 
 } // namespace bof3

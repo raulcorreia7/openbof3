@@ -1,12 +1,12 @@
 #pragma once
 
-#include <bof3/session.hpp>
+#include <bof3/combat_bindings.hpp>
 
 #include "session_battle.h"
 
 namespace bof3::transition {
 
-inline EncounterChanges dispatch_battle(const SessionControls& controls, EncounterEvent input) {
+inline EncounterChanges dispatch_battle(const CombatBindings& controls, EncounterEvent input) {
     using Battle = ScriptedBattle;
     using Pair = Battle::Pair;
     using Phase = Battle::Phase;

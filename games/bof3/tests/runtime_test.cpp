@@ -11,6 +11,7 @@
 #include <bof3/mine_triggers.hpp>
 #include <bof3/scripted_battle.hpp>
 #include <bof3/session.hpp>
+#include <bof3/session_controls.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world_map_controls.hpp>
@@ -21,6 +22,7 @@
 #include "menu/config_window.hpp"
 #include "menu/name_entry.hpp"
 #include "sys/fade.hpp"
+#include "sys/field_motion.hpp"
 #include "sys/flags.hpp"
 #include "sys/input.hpp"
 
@@ -33,6 +35,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <type_traits>
 
 namespace {
 
@@ -221,6 +224,8 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         HostBridge& bridge = world.registry().ctx().emplace<HostBridge>();
         std::shared_ptr<Session> session = std::make_shared<Session>();
 
+        FieldActor projected{7, 1, 0, false};
+
         Campaign() {
             bridge.profile_dir = "campaign";
             bridge.content = {Session::schema, session};
@@ -232,28 +237,27 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
             };
             session->tick = [](void* owner, const SessionPad* pad, SessionFrame* frame) noexcept {
                 auto& ctx = static_cast<Campaign*>(owner)->world.registry().ctx();
-                const auto& controls = pad->controls;
-                if (!controls.valid() || controls.battle != ctx.find<ScriptedBattle>() ||
-                    controls.lineup != ctx.find<BattleParty>() || controls.diary != ctx.find<DiaryMenu>() ||
-                    controls.load != ctx.find<ContinueMenu>() || controls.inventory != ctx.find<InventoryRules>() ||
-                    controls.shop != ctx.find<ShopPrices>() || controls.abilities != ctx.find<AbilityRules>() ||
-                    controls.combat != ctx.find<CombatFormulas>() || controls.whelp != ctx.find<WhelpScene>() ||
-                    controls.cage != ctx.find<CageEscape>() || controls.chapters != ctx.find<ChapterFlow>() ||
-                    controls.cedar != ctx.find<CedarScene>() || controls.roster != ctx.find<PartyRoster>() ||
-                    controls.woods != ctx.find<WoodsTriggers>())
-                    return false;
-                auto task = controls.walkers.task(controls.walkers.world, 0);
-                const auto actor = task.resume({7, 1, 0, false});
+                if (!pad || !pad->controls || !pad->controls->valid()) return false;
+                const auto& controls = *pad->controls;
+                bool same_world = true;
+                controls.visit(
+                    [&]<typename T>(T* resource) { same_world &= resource == ctx.find<std::remove_const_t<T>>(); });
+                if (!same_world) return false;
+                const auto task = controls.field.walkers.task(0);
+                auto& pose = static_cast<Campaign*>(owner)->projected;
+                const auto actor = task.resume(pose);
                 if (actor.character != 7 || actor.follower) return false;
-                auto [member, published] = controls.walkers(0);
-                if (!member.active) {
-                    member.dx = 0.25;
-                    member.remaining = 4;
+                const auto walker = controls.field.walkers.motion(0);
+                if (!walker.route.active) {
+                    walker.route.dx = 0.25;
+                    walker.route.remaining = 4;
                 }
-                (void)member.advance(*controls.field, !member.active, false);
-                published = member;
-                if (pad->confirm && !controls.advance_battle(*controls.battle,
-                                                             {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
+                (void)walker.route.advance(walker.current, *controls.field.rules, !walker.route.active, false);
+                pose = walker.published = walker.current;
+                walker.last_route = walker.route;
+                if (pad->confirm &&
+                    !controls.combat.advance_battle(*controls.combat.battle,
+                                                    {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
                     return false;
                 frame->ticks = 1;
                 return true;
@@ -338,6 +342,35 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         CHECK(labels.get("inventory.item") == "ITEM");
         CHECK(labels.get("command.drop") == "Drop");
     }
+    {
+        Campaign modded;
+        auto& world = modded.world.registry().ctx();
+        auto& selection = world.emplace<ModSources>(ModSources{{MENU_LABELS_DIR, QUICK_MENUS_DIR}});
+        REQUIRE_MESSAGE(modded.start(), modded.bridge.frame.status_banner);
+        auto& labels = world.get<MenuLabels>();
+        auto& repeat = world.get<InputRepeat>();
+        CHECK(labels.get("inventory.item") == "PACK");
+        CHECK(repeat.cadence.delay == 6);
+
+        // A bad final pack must not publish the valid prefix or leave a stale binding.
+        modded.bridge.input.pressed_mask = HostInputReload;
+        selection.paths = {MENU_LABELS_DIR, QUICK_MENUS_DIR "/missing"};
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 0);
+        CHECK_FALSE(modded.bridge.frame.status_banner.empty());
+        CHECK(labels.get("inventory.item") == "PACK");
+        CHECK(repeat.cadence.delay == 6);
+        selection.paths = {MENU_LABELS_DIR, MENU_LABELS_DIR};
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 0);
+        CHECK(repeat.cadence.delay == 6);
+        selection.paths = {QUICK_MENUS_DIR};
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 1);
+        CHECK(modded.bridge.frame.status_banner.empty());
+        CHECK(labels.get("inventory.item") == "ITEM");
+        CHECK(repeat.cadence.delay == 6);
+    }
     Campaign first;
     Campaign second;
     auto& ctx = first.world.registry().ctx();
@@ -376,20 +409,60 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     REQUIRE(actors.size() == 1);
     REQUIRE(peers.size() == 1);
     const auto actor = actors.front();
-    CHECK(actors.get<FieldMotion>(actor).x == 0.25);
+    CHECK(registry.get<FieldActor>(actor).x == 0.25);
     auto& task = registry.get<FieldActor>(actor);
     CHECK(task.character == 7);
     task.step = 2;
+    task.x = 6.5;
+    task.y = -2.25;
+    task.height = 1.5;
+    task.facing = 5;
+    auto& whelp = ctx.get<WhelpScene>();
+    whelp.phase = WhelpScene::Shake;
+    whelp.remaining = 70000;
+    whelp.strength = 19;
+    whelp.published = {WhelpScene::Shake, static_cast<std::uint16_t>(whelp.remaining), whelp.strength, true};
     actors.get<FieldMotion>(actor).dx = 1.5;
+    actors.get<FieldMotion>(actor).remaining = 12;
     first.bridge.input.pressed_mask = 0;
     first.host.tick(1.0 / 60.0);
     second.host.tick(1.0 / 60.0);
-    CHECK(actors.get<FieldMotion>(actor).x == 1.75);
+    CHECK(whelp.remaining == 70000);
+    CHECK(whelp.published.active);
+    CHECK_FALSE(other.get<WhelpScene>().published.active);
+    CHECK(other.get<WhelpScene>().phase == WhelpScene::Start);
+    CHECK(actors.get<FieldMotion>(actor).remaining == 11);
     CHECK(registry.get<FieldActor>(actor).step == 2);
+    CHECK(registry.get<FieldActor>(actor).x == 8.0);
+    CHECK(registry.get<FieldActor>(actor).facing == 5);
     CHECK(second.world.registry().get<FieldActor>(peers.front()).step == 0);
+    CHECK(second.world.registry().get<FieldActor>(peers.front()).x == 0.5);
     CHECK(first.bridge.frame.counter("walk_updates") == 2u);
     CHECK(first.bridge.frame.counter("actor_projections") == 2u);
-    CHECK(peers.get<FieldMotion>(peers.front()).x == 0.5);
+    CHECK(peers.get<FieldMotion>(peers.front()).remaining == 3);
+    // Per-world PartyModes supports uncapped party counts and custom rules without leaking across worlds.
+    auto& modes = ctx.get<FieldControls>().party_modes;
+    modes.spin_frames = 8;
+    modes.personal_range = 4.0;
+    CHECK(other.get<FieldControls>().party_modes.spin_frames == 4);
+    CHECK(other.get<FieldControls>().party_modes.personal_range == 1.5);
+    CHECK(modes.camera_height_delta(320, modes.camera_steps(40.0, 0.0)) == 1);
+    {
+        static thread_local unsigned visited_mask = 0;
+        static thread_local unsigned gathered = 0;
+        visited_mask = 0;
+        gathered = 0;
+        const PartyModes::FrameEffects frame_fx{
+            [] { ++gathered; },
+            [] { return 6u; },
+            [](unsigned slot) { return slot == 2u || slot == 4u; },
+            [] { visited_mask |= 1u; },
+            [](unsigned slot) { visited_mask |= (1u << slot); },
+        };
+        modes.frame(frame_fx);
+        CHECK(gathered == 1u);
+        CHECK(visited_mask == ((1u << 0) | (1u << 1) | (1u << 3) | (1u << 5)));
+    }
     ctx.get<PartyRoster>().formation = [](std::size_t, unsigned current) noexcept { return current; };
     CHECK(ctx.get<PartyRoster>().formation(1, 200) == 200);
     CHECK(other.get<PartyRoster>().formation(1, 200) == 0);
@@ -507,21 +580,15 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK_FALSE(registry.valid(actor));
     CHECK(registry.storage(entt::type_hash<FieldMotion>::value()) == nullptr);
     CHECK(registry.storage(entt::type_hash<FieldActor>::value()) == nullptr);
-    CHECK(peers.get<FieldMotion>(peers.front()).x == 0.5);
-    CHECK_FALSE(ctx.contains<WoodsTriggers>());
-    CHECK_FALSE(ctx.contains<PartyRoster>());
-    CHECK_FALSE(ctx.contains<CedarScene>());
-    CHECK_FALSE(ctx.contains<BattleParty>());
-    CHECK_FALSE(ctx.contains<ChapterFlow>());
-    CHECK_FALSE(ctx.contains<ScriptedBattle>());
+    CHECK(peers.get<FieldMotion>(peers.front()).remaining == 3);
+    SessionControls::for_each_resource([&]<typename T>() { CHECK_FALSE(ctx.contains<T>()); });
+    CHECK_FALSE(ctx.contains<InputRepeat>());
+    CHECK_FALSE(ctx.contains<InputDefaults>());
+    CHECK_FALSE(ctx.contains<FieldParty>());
     CHECK_FALSE(ctx.contains<PlaybackStream>());
-    CHECK_FALSE(ctx.contains<CombatFormulas>());
-    CHECK_FALSE(ctx.contains<InventoryRules>());
-    CHECK_FALSE(ctx.contains<AbilityRules>());
-    CHECK_FALSE(ctx.contains<ShopPrices>());
-    CHECK_FALSE(ctx.contains<DiaryMenu>());
-    CHECK_FALSE(ctx.contains<ContinueMenu>());
     REQUIRE(first.start());
+    CHECK_FALSE(ctx.get<WhelpScene>().published.active);
+    CHECK(ctx.get<WhelpScene>().remaining == 0);
     portraits = {4, 2, 1, 4};
     ctx.get<ContinueMenu>().record.summarize({{}, portraits}, 0);
     CHECK(portraits == original);

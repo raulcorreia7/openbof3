@@ -44,7 +44,10 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
+void session_whelp_reset(void);
+void session_whelp_prepare(WhelpDispatch* frame);
 WhelpUpdate session_whelp(WhelpDispatch input);
+int session_whelp_commit(enum WhelpSequence sequence, const WhelpUpdate* update);
 MineHit session_mine_step(unsigned area, unsigned room, int column, const unsigned char* flags, unsigned size);
 #ifdef __cplusplus
 }

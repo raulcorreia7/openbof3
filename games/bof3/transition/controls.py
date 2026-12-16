@@ -6,7 +6,7 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-from projection import Projection, battle, menu, party, world
+from projection import Projection, battle, menu, pace, party, world
 
 
 def publish(path: Path, text: str) -> None:
@@ -54,14 +54,16 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     party.jump(out)
     party.transit(out)
     party.ladder(out)
+    party.modes(out)
     menu.camp_menu(out)
     world.opening(out)
     menu.configuration(out)
     # The Diary also clears input repeat on exit. Keep the transformed reset.
     menu.repeat(out)
-    menu.repeat_storage(out)
+    menu.resident_storage(out)
     menu.save_diary(out)
     menu.labels(out)
+    pace.install(out)
     for path, text in out.files.items():
         publish(game / path, text)
 

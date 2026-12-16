@@ -6,6 +6,19 @@ import tempfile
 from pathlib import Path
 
 
+def resolve_disc(value: str) -> str:
+    """Accept an exact path first, then a quoted home path with shell escapes."""
+    if not value or "://" in value:
+        return value
+    source = Path(value)
+    if not source.exists():
+        if value.startswith("~/"):
+            source = source.expanduser()
+        if not source.exists():
+            source = Path(re.sub(r"\\([ ()])", r"\1", str(source)))
+    return str(source.resolve())
+
+
 def cue_tracks(source: Path) -> tuple[Path, list[Path]]:
     if source.is_dir():
         cues = [
@@ -69,6 +82,9 @@ def extract(campaign: Path, source: Path, output: Path) -> None:
 
 if __name__ == "__main__":
     try:
-        extract(*map(Path, sys.argv[1:]))
+        if len(sys.argv) == 2:
+            print(resolve_disc(sys.argv[1]))
+        else:
+            extract(*map(Path, sys.argv[1:]))
     except (OSError, ValueError) as error:
         sys.exit(str(error))

@@ -1,21 +1,69 @@
 #pragma once
 
-#include <bof3/session.hpp>
+#include <bof3/story_bindings.hpp>
 
 #include "session_whelp.h"
 
 namespace bof3::transition {
 
-inline WhelpUpdate dispatch_whelp(const SessionControls& controls, WhelpDispatch frame) {
-    auto& scene = *controls.whelp;
+inline WhelpScene::Sequence whelp_sequence(WhelpSequence sequence) {
     using Sequence = WhelpScene::Sequence;
-    constexpr Sequence sequences[]{Sequence::Awakening, Sequence::Escape, Sequence::Capture,
-                                   Sequence::Breakout,  Sequence::Dock,   Sequence::Railcar};
-    const auto sequence = sequences[frame.sequence];
-    // Saves, room loads and battle returns can replace the active script.
-    if (scene.sequence != sequence || scene.phase != frame.phase || scene.remaining != frame.timer ||
-        scene.strength != frame.strength)
-        scene = {sequence, frame.phase, frame.timer, static_cast<std::uint8_t>(frame.strength)};
+    switch (sequence) {
+    case WHELP_AWAKENING:
+        return Sequence::Awakening;
+    case WHELP_ESCAPE:
+        return Sequence::Escape;
+    case WHELP_CAPTURE:
+        return Sequence::Capture;
+    case WHELP_BREAKOUT:
+        return Sequence::Breakout;
+    case WHELP_DOCK:
+        return Sequence::Dock;
+    case WHELP_RAILCAR:
+        return Sequence::Railcar;
+    }
+    return Sequence::Awakening;
+}
+
+inline void publish_whelp(WhelpScene& scene) {
+    scene.published = {static_cast<std::uint8_t>(scene.phase), static_cast<std::uint16_t>(scene.remaining),
+                       scene.strength, true};
+}
+
+// Resolve the live cursor before choosing a room, quake sample or camera probe.
+inline void prepare_whelp(const StoryBindings& controls, WhelpDispatch& frame) {
+    auto& scene = *controls.whelp;
+    const auto sequence = whelp_sequence(frame.sequence);
+    const auto& last = scene.published;
+    const bool entry = !last.active || scene.sequence != sequence;
+    scene.sequence = sequence;
+    if (entry || frame.phase != last.phase) scene.phase = frame.phase;
+    if (entry || frame.timer != last.remaining) scene.remaining = frame.timer;
+    if (entry || frame.strength != last.strength) scene.strength = static_cast<std::uint8_t>(frame.strength);
+    frame.phase = scene.phase;
+    frame.timer = scene.remaining;
+    frame.strength = scene.strength;
+    publish_whelp(scene);
+}
+
+// An area change or battle can suspend the caller. Never hold an EnTT
+// reference across those providers or expose the next cursor prematurely.
+inline bool commit_whelp(const StoryBindings& controls, WhelpSequence sequence, const WhelpUpdate& update) {
+    auto& scene = *controls.whelp;
+    if (!scene.published.active || scene.sequence != whelp_sequence(sequence)) return false;
+    scene.phase = update.phase;
+    scene.remaining = update.timer;
+    scene.strength = static_cast<std::uint8_t>(update.strength);
+    publish_whelp(scene);
+    return true;
+}
+
+inline WhelpUpdate dispatch_whelp(const StoryBindings& controls, WhelpDispatch frame) {
+    auto scene = *controls.whelp;
+    // These two original predecrements wrap at 16 bits even on a zero timer.
+    if (!scene.remaining && ((frame.sequence == WHELP_AWAKENING && scene.phase == WhelpScene::AwaitFlash) ||
+                             (frame.sequence == WHELP_CAPTURE && scene.phase == 5 && frame.idle)))
+        scene.remaining = 1u << 16;
     const bool rolled = scene.needs_roll(frame.frame);
     const WhelpScene::Input input{frame.request,
                                   frame.room_step,

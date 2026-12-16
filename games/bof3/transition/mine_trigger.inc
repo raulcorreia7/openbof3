@@ -7,5 +7,6 @@ MATCH s8 Scene_TestStepTrigger(s32 x, s32 y) {
     if (hit.script_active) Game_SetScriptActive();
     g_ScenarioState.step = (u8)hit.scene;
     g_ScenarioState.sub_step = 0;
+    session_whelp_reset();
     return hit.blocks_step;
 }

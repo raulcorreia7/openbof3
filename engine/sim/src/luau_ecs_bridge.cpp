@@ -571,6 +571,18 @@ int systems_enable(lua_State* L) {
     return 1;
 }
 
+[[nodiscard]] SystemFn make_luau_system_fn(LuauHost::Impl* host, Str mod_id, int fn_ref) {
+    auto alive = host->alive_token;
+    return [host, alive = std::move(alive), mod_id = std::move(mod_id), fn_ref](entt::registry&, f64 dt) {
+        if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
+        lua_getref(host->L, fn_ref);
+        lua_pushnumber(host->L, dt);
+        if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
+            lua_pop(host->L, 1);
+        }
+    };
+}
+
 int systems_replace(lua_State* L) {
     auto* host = get_host(L);
     const char* name = luaL_checkstring(L, 1);
@@ -585,15 +597,7 @@ int systems_replace(lua_State* L) {
     auto& rt = host->mods[mod_id];
     rt.lua_fn_refs.push_back(fn_ref);
 
-    auto alive = host->alive_token;
-    SystemFn sys_fn = [host, alive, mod_id, fn_ref](entt::registry&, f64 dt) {
-        if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
-        lua_getref(host->L, fn_ref);
-        lua_pushnumber(host->L, dt);
-        if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
-            lua_pop(host->L, 1);
-        }
-    };
+    SystemFn sys_fn = make_luau_system_fn(host, mod_id, fn_ref);
     const bool ok = host->world.scheduler().replace_system(sys_id, sys_fn);
     if (ok) {
         (void)host->world.scheduler().enable_system(sys_id);
@@ -620,15 +624,7 @@ int systems_register(lua_State* L) {
     auto& rt = host->mods[mod_id];
     rt.lua_fn_refs.push_back(fn_ref);
 
-    auto alive = host->alive_token;
-    SystemFn sys_fn = [host, alive, mod_id, fn_ref](entt::registry&, f64 dt) {
-        if (!alive->load(std::memory_order_acquire) || host->L == nullptr) return;
-        lua_getref(host->L, fn_ref);
-        lua_pushnumber(host->L, dt);
-        if (host->call_lua_ref(mod_id, fn_ref, 1, 0) != 0) {
-            lua_pop(host->L, 1);
-        }
-    };
+    SystemFn sys_fn = make_luau_system_fn(host, mod_id, fn_ref);
     rt.registered_systems.push_back(LuauHost::Impl::SavedSystem{phase, sys_id, priority, sys_fn, false});
     host->world.scheduler().register_system(phase, sys_id, std::move(sys_fn), priority);
     return 0;

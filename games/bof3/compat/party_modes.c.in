@@ -1,0 +1,622 @@
+// Compare verbatim pinned decomp implementations of Party_RunFrame,
+// Game_LeaderSwitchUpdate, Game_MenuRun, Game_BattleGatherUpdate,
+// Game_PersonalActionUpdate and follower wait/personal modes against
+// transition/party_modes.inc backed by EnTT PartyModes.
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef int16_t s16;
+typedef uint16_t u16;
+typedef int8_t s8;
+typedef uint8_t u8;
+typedef void (*Callback)(void);
+
+typedef union {
+    s32 fixed;
+    struct {
+        u16 fraction;
+        s16 integer;
+    } part;
+} Coord;
+
+typedef struct {
+    u8 character_id;
+    u16 hp;
+} Character;
+
+typedef struct Member {
+    union {
+        struct {
+            u8 flags;
+            u8 mode;
+            u8 step;
+            u8 pad_03;
+        } header;
+        u32 raw_header;
+    };
+    u8 vars[4];
+    union {
+        u8 direction;
+        u8 facing;
+    };
+    union {
+        u8 timer;
+        struct {
+            u8 count;
+        } arg;
+    };
+    struct {
+        u8 value;
+    } param;
+    struct {
+        s32 x, y, z;
+    } vel;
+    s32 args[2];
+    s32 gravity;
+    s8 draw_layer;
+    struct {
+        Coord x, y, z;
+    } pos;
+    struct {
+        struct {
+            u8 flags, r, g, b;
+        } rgb;
+    } tint;
+    union {
+        u8 speed;
+        struct {
+            u8 scene_flag;
+        } voice_flags;
+    };
+    Character chr;
+    struct {
+        struct {
+            struct {
+                u8 unsigned_value;
+            } mode;
+        } field;
+    } u;
+    struct {
+        struct {
+            struct {
+                u8 unsigned_value;
+            } flags;
+        } field;
+    } status;
+    u8 character_index;
+} Member;
+
+typedef Member Actor;
+typedef Member PartyMember;
+
+typedef struct {
+    struct {
+        u8 flags;
+    } header;
+} SpawnedActor;
+
+@party_modes_requests@
+@party_modes_actor_flags@
+@party_modes_area_flags@
+@party_modes_menu_steps@
+@party_modes_battle_steps@
+@party_modes_offset_count@
+@party_modes_switch_count@
+@party_modes_menu_count@
+@party_modes_battle_count@
+
+enum {
+    BYTE_MASK = 0xFF,
+    GAME_NONE = 0xFF,
+    PARTY_SLOT_COUNT = 3,
+    CHAR_INDEX_RYU = 0,
+    CHAR_ID_TEEPO = 1,
+    CHAR_ID_PECO = 2,
+    EMI_LOADED_INDEX_MASK = 0x7F,
+    BATTLE_ENC_RANDOM = 0xFF,
+    GAME_PALETTE_STAGE = 0x100,
+    TO_COORD_1 = 0x10000,
+    TO_COORD_2 = 0x20000,
+    COORD_HALF = 0x8000,
+};
+
+#define BIT(n) (1u << (n))
+#define TO_COORD(n) ((s32)(n) << 16)
+#define FIX_INT(v) ((s16)((v) >> 16))
+#define COORD_INT(v) ((v).part.integer)
+#define ABS(v) ((v) < 0 ? -(v) : (v))
+#define ACTOR_CLEAR_STEP() (SELF(Actor)->header.step = 0)
+#define ACTOR_CLEAR_TINT() \
+    SELF(Actor)->tint.rgb.r = 0; \
+    SELF(Actor)->tint.rgb.g = 0; \
+    SELF(Actor)->tint.rgb.b = 0
+#define FAKE_STACK_PADS(type, count) ((void)0)
+#define BATTLE_IS_RANDOM() (g_Battle.encounter == BATTLE_ENC_RANDOM)
+#define MATCH static
+
+typedef struct {
+    Member members[PARTY_SLOT_COUNT];
+    u8 party_size;
+    u16 flags;
+    u16 walk_flags;
+    u16 input;
+    u8 request;
+    u8 battle_encounter;
+    u8 loaded_char;
+    u8 party_field_order[PARTY_SLOT_COUNT];
+    SpawnedActor spawned[8];
+    Coord scroll_x, scroll_y;
+    s16 cam_height;
+    s16 cam_speed;
+    s16 cam_height_delta;
+    u8 cam_moving;
+    s32 spad_words[4];
+    s16 spad_halves[8];
+    int self_slot;
+    int state_slot;
+    unsigned event_count;
+    u32 events[256];
+} ModeTrace;
+
+static _Thread_local ModeTrace state;
+static _Thread_local struct {
+    Member* members;
+    Member* current;
+    u8 party_size;
+    u16 flags;
+    u16 walk_flags;
+    u16 input;
+} g_Game;
+static _Thread_local struct {
+    u8 encounter;
+} g_Battle;
+static _Thread_local struct {
+    Character characters[8];
+    u8 emi_loaded_character_index;
+} g_SaveData;
+static _Thread_local const u8 g_CharSlot[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+static _Thread_local struct {
+    struct {
+        s32 words[4];
+    } cells;
+} g_ScratchPad;
+static _Thread_local unsigned case_id, probe_mask, height_seed;
+static _Thread_local Member* self_ptr;
+
+#define g_PartySize (g_Game.party_size)
+#define g_GameFlags (g_Game.flags)
+#define g_AreaWalkFlags (g_Game.walk_flags)
+#define g_GameState (g_Game.current)
+#define g_GameRequest (state.request)
+#define g_PartyFieldOrder (state.party_field_order)
+#define g_SpawnedActors (state.spawned)
+#define g_AreaScrollTargetCoordX (state.scroll_x)
+#define g_AreaScrollTargetCoordY (state.scroll_y)
+#define g_AreaCameraHeight (state.cam_height)
+#define g_AreaCameraSpeed (state.cam_speed)
+#define g_AreaCameraHeightDelta (state.cam_height_delta)
+#define g_AreaCameraMoving (state.cam_moving)
+#define D_80145EC8 (g_Game.members[0].pos.y.fixed)
+
+static int slot_of(const void* ptr) {
+    for (int i = 0; i < PARTY_SLOT_COUNT; ++i) {
+        if (ptr == (const void*)&state.members[i]) return i;
+    }
+    return -1;
+}
+
+#define SELF(type) ((type*)self_ptr)
+#define SELF_SET(ptr) (self_ptr = (Member*)(void*)(ptr))
+#define SPAD(offset) (&g_ScratchPad)
+#define SP_REF(type, offset) \
+    (*(type*)((offset) == 0x8 ? (void*)&g_ScratchPad.cells.words[2] \
+            : (offset) == 0xC ? (void*)&g_ScratchPad.cells.words[3] \
+                              : (void*)&state.spad_halves[(offset) / 2]))
+
+static void log_event(u32 tag, s32 a, s32 b) {
+    if (state.event_count < 256u) {
+        const u32 s = (u32)(slot_of(self_ptr) + 1) & 0xFu;
+        const u32 g = (u32)(slot_of(g_Game.current) + 1) & 0xFu;
+        const u32 t = self_ptr ? self_ptr->timer : 0u;
+        state.events[state.event_count++] =
+            (tag << 24) ^ (s << 20) ^ (g << 16) ^ (t << 8) ^ (u32)(a * 31 + b);
+    }
+}
+
+static void Game_GatherUpdate(void) {
+    log_event(1, g_PartySize, g_GameFlags | g_AreaWalkFlags);
+    if (probe_mask & 1u) g_GameFlags ^= BIT(1);
+    if (probe_mask & 2u) g_PartySize = (u8)((g_PartySize + 1u) % 4u);
+}
+static void Party_UpdateLeader(void) {
+    log_event(2, g_PartySize, SELF(Actor)->header.mode);
+    if (probe_mask & 4u) g_AreaWalkFlags ^= BIT(2);
+    if (probe_mask & 8u) g_PartySize = 3;
+}
+static void Party_UpdateFollower(void) {
+    log_event(3, slot_of(self_ptr), g_PartySize);
+    if (probe_mask & 16u) g_PartySize = (u8)((g_PartySize == 2u) ? 3u : 2u);
+}
+
+static s16 Area_HeightRead(s32 x, s32 y) {
+    log_event(4, x, y);
+    const s32 cell = (x >> 15) * 3 + (y >> 15) * 5 + (s32)height_seed;
+    if ((probe_mask & 1u) && (x != g_Game.members[0].pos.x.fixed || y != g_Game.members[0].pos.y.fixed))
+        return (s16)(COORD_INT(g_Game.members[0].pos.z) + ((probe_mask & 2u) ? 65 : -65));
+    return (s16)(COORD_INT(g_Game.members[0].pos.z) + ((cell & 7) * 8 - 24));
+}
+
+static s32 Game_TestPlacement(s32 x, s32 y, s32 width, s16 height) {
+    log_event(5, x ^ y, (width << 8) ^ height);
+    if ((probe_mask & 4u) && (x != g_Game.members[0].pos.x.fixed || y != g_Game.members[0].pos.y.fixed))
+        return 0x101;
+    if ((probe_mask & 8u) && x == g_Game.members[0].pos.x.fixed && y == g_Game.members[0].pos.y.fixed)
+        return 0x201;
+    if ((probe_mask & 16u) && x == g_Game.members[0].pos.x.fixed && y != g_Game.members[0].pos.y.fixed)
+        return 1;
+    if ((probe_mask & 32u) && x != g_Game.members[0].pos.x.fixed && y == g_Game.members[0].pos.y.fixed)
+        return 1;
+    return 0x100;
+}
+
+static void Party_BattlersClearState(u32 slot) {
+    log_event(6, (s32)slot, 0);
+}
+static void Actor_SetSemiTransparent(void) {
+    log_event(7, slot_of(self_ptr), 0);
+    SELF(Actor)->header.flags |= ACTOR_FLAG_SEMI_TRANSPARENT;
+}
+static void Script_Select(u8 facing) {
+    log_event(8, facing, slot_of(self_ptr));
+}
+static void Script_Request(u8 facing) {
+    log_event(9, facing, slot_of(self_ptr));
+}
+static void Party_BattlersSwapRows(s32 first, s32 second, s32 move_pose) {
+    log_event(10, first, (second << 4) | move_pose);
+    Member tmp = g_Game.members[first];
+    g_Game.members[first] = g_Game.members[second];
+    g_Game.members[second] = tmp;
+}
+static void Party_MemberLoadSprite(u8 char_id, s32 slot) {
+    log_event(11, char_id, slot);
+}
+static void GFX_PaletteLoad(u32 stage, s32 flag) {
+    log_event(12, (s32)stage, flag);
+}
+static void Actor_ClearVelocity(void) {
+    log_event(13, slot_of(self_ptr), 0);
+    SELF(Actor)->vel.x = SELF(Actor)->vel.y = SELF(Actor)->vel.z = 0;
+}
+static void Area_ScrollAdvance(s16 height) {
+    log_event(14, height, 0);
+}
+static void Party_RollPreemptiveBattle(void) {
+    log_event(15, g_Game.party_size, 0);
+    SELF(Actor)->param.value = (probe_mask & 1u) ? 2 : GAME_NONE;
+}
+static void Party_LeaderIdle(void) { log_event(16, SELF(Actor)->header.mode, 0); }
+static void Party_FollowerWalk(void) { log_event(17, SELF(Actor)->header.mode, 0); }
+
+static void personal_handler_clear(void) {
+    log_event(18, 0, g_SaveData.emi_loaded_character_index);
+    g_Game.current->u.field.mode.unsigned_value = 0u;
+}
+static void personal_handler_keep(void) {
+    log_event(18, 1, g_SaveData.emi_loaded_character_index);
+}
+static Callback g_PersonalActionHandlers[4] = {
+    personal_handler_clear, personal_handler_keep, personal_handler_clear, personal_handler_keep,
+};
+
+static @party_modes_offsets@
+static void Game_LeaderSwitchGather(void);
+static void Game_LeaderSwitchSpinDarken(void);
+static void Game_LeaderSwitchPlaceMembers(void);
+static void Game_LeaderSwitchSpinRestore(void);
+static void Game_LeaderSwitchEnd(void);
+static void Game_MenuRequest(void);
+static void Game_MenuWaitClose(void);
+static void Game_BattleGatherStart(void);
+static void Game_BattleGatherWait(void);
+static @party_modes_switch_handlers@
+static @party_modes_menu_handlers@
+static @party_modes_battle_handlers@
+
+#define Party_RunFrame original_run_frame
+#define Game_LeaderSwitchUpdate original_switch_update
+#define Game_MenuRun original_menu_run
+#define Game_BattleGatherUpdate original_battle_gather
+#define Game_PersonalActionUpdate original_leader_personal
+#define Area_WaitLeaderSwitch original_wait_switch
+#define Area_WaitMenu original_wait_menu
+#define Area_FollowerDoNothing original_follower_nothing
+#define Area_FollowerPersonalAction original_follower_personal
+
+@party_run_frame@
+@leader_switch_unit@
+@wait_leader_switch@
+@wait_menu@
+@follower_nothing@
+@follower_personal@
+
+#undef Party_RunFrame
+#undef Game_LeaderSwitchUpdate
+#undef Game_MenuRun
+#undef Game_BattleGatherUpdate
+#undef Game_PersonalActionUpdate
+#undef Area_WaitLeaderSwitch
+#undef Area_WaitMenu
+#undef Area_FollowerDoNothing
+#undef Area_FollowerPersonalAction
+
+#include "party_modes.inc"
+
+static void sync_out(void) {
+    state.party_size = g_Game.party_size;
+    state.flags = g_Game.flags;
+    state.walk_flags = g_Game.walk_flags;
+    state.input = g_Game.input;
+    state.battle_encounter = g_Battle.encounter;
+    state.loaded_char = g_SaveData.emi_loaded_character_index;
+    state.self_slot = slot_of(self_ptr);
+    state.state_slot = slot_of(g_Game.current);
+    memcpy(state.spad_words, g_ScratchPad.cells.words, sizeof(state.spad_words));
+}
+
+static void init_common(unsigned seed, unsigned psize) {
+    memset(&state, 0, sizeof(state));
+    memset(&g_ScratchPad, 0, sizeof(g_ScratchPad));
+    g_Game.members = state.members;
+    g_Game.current = &state.members[0];
+    g_Game.party_size = (u8)psize;
+    g_Game.flags = (u16)((seed >> 1) & 0x7u);
+    g_Game.walk_flags = (u16)(((seed >> 4) & 0x7u) | ((seed & 0x80u) ? AREA_WALK_LEADER_SWITCH_ACTIVE : 0u) |
+                              ((seed & 0x100u) ? AREA_WALK_MENU_ACTIVE : 0u) |
+                              ((seed & 0x200u) ? AREA_WALK_TRANSITION : 0u));
+    g_Game.input = (u16)(seed & 1u);
+    g_Battle.encounter = (seed & 0x40u) ? BATTLE_ENC_RANDOM : 4u;
+    g_SaveData.emi_loaded_character_index = (u8)(seed & 3u);
+    for (u8 i = 0; i < 8u; ++i) {
+        g_SaveData.characters[i].character_id = i;
+        g_SaveData.characters[i].hp = (u16)(50u + i * 10u);
+    }
+    for (u8 i = 0; i < PARTY_SLOT_COUNT; ++i) {
+        Member* m = &state.members[i];
+        m->header.flags = (u8)(ACTOR_FLAG_IN_USE | ((seed & 0x400u) ? ACTOR_FLAG_HIDDEN : 0u));
+        m->header.mode = 1;
+        m->header.step = 0;
+        m->vars[2] = i;
+        m->vars[3] = (u8)(i ? i - 1u : 0u);
+        m->direction = (u8)((seed + i) & 7u);
+        m->timer = (u8)((seed >> 2) & 7u);
+        m->param.value = (u8)((seed >> 5) & 7u);
+        m->vel.x = (s32)((seed & 1u) ? 0x4000 : -0x2000);
+        m->vel.y = (s32)((seed & 2u) ? -0x4000 : 0x2000);
+        m->pos.x.fixed = (s32)(0x100000 + ((seed & 8u) ? 0x8000 : 0) + i * 0x10000);
+        m->pos.y.fixed = (s32)(-0x080000 + ((seed & 16u) ? 0x4000 : 0) - i * 0x8000);
+        m->pos.z.fixed = 0x00401234;
+        m->speed = (u8)((seed >> (i + 3)) & 1u);
+        m->chr = g_SaveData.characters[i];
+        m->character_index = i;
+        m->u.field.mode.unsigned_value = (u8)((seed & 0x20u) ? 9u : 0u);
+        m->status.field.flags.unsigned_value = (u8)((seed >> 7) & 3u);
+    }
+    state.scroll_x.fixed = state.members[0].pos.x.fixed + ((seed & 0x800u) ? 0x200000 : 0x24000);
+    state.scroll_y.fixed = state.members[0].pos.y.fixed - ((seed & 0x1000u) ? 0x18000 : 0x200000);
+    state.cam_height = (s16)((seed & 0x2000u) ? -32000 : 120);
+    state.cam_moving = (u8)((seed & 0x4000u) != 0u);
+    SELF_SET(&state.members[0]);
+}
+
+static int compare_run(const char* name, unsigned id, Callback orig, Callback port, void (*setup)(unsigned)) {
+    setup(id);
+    orig();
+    sync_out();
+    const ModeTrace expected = state;
+    setup(id);
+    port();
+    sync_out();
+    if (memcmp(&expected, &state, sizeof(state)) != 0) {
+        fprintf(stderr, "party_modes mismatch in %s case=%u (events %u vs %u)\n", name, id, expected.event_count,
+                state.event_count);
+        return 0;
+    }
+    return 1;
+}
+
+static void setup_frame(unsigned id) {
+    probe_mask = (id >> 6) & 31u;
+    init_common(id, id % 5u);
+    g_Game.flags = (u16)(id & 7u);
+    g_Game.walk_flags = (u16)((id >> 3) & 7u);
+}
+
+static void setup_switch_step(unsigned id) {
+    const unsigned step = id % 5u;
+    const unsigned psize = (id / 5u) % 4u;
+    probe_mask = (id / 20u) & 63u;
+    height_seed = (id / 1280u) & 7u;
+    init_common(id, psize);
+    state.members[0].header.mode = 3;
+    state.members[0].header.step = (u8)step;
+    state.members[0].direction = (u8)((id / 3u) & 7u);
+    state.members[0].timer = (u8)((step == 1) ? ((id / 7u) & 3u) : (step == 3 ? ((id / 7u) % 4u) + 1u : 2u));
+    if (step >= 1 && psize >= 2) {
+        if ((id / 11u) & 1u) state.members[1].header.mode = 3;
+        if (psize >= 3 && ((id / 13u) & 1u)) state.members[2].header.mode = 3;
+        state.members[1].tint.rgb.r = (u8)(-((int)((id / 17u) & 7u) << 5));
+        state.members[2].tint.rgb.r = (u8)(-((int)((id / 19u) & 7u) << 5));
+    }
+    state.members[0].status.field.flags.unsigned_value = (u8)((id / 23u) & 3u);
+    if (step == 2 && psize < 2) {
+        g_Game.party_size = 2;
+        state.members[1].header.mode = 3;
+    }
+    SELF_SET(&state.members[0]);
+    g_Game.current = &state.members[0];
+}
+
+static void setup_menu(unsigned id) {
+    probe_mask = 0;
+    init_common(id, 3);
+    state.members[0].header.mode = 4;
+    state.members[0].header.step = (u8)(id & 1u);
+    state.request = (u8)(((id >> 1) & 1u) ? GAME_REQUEST_MENU : GAME_REQUEST_IDLE);
+}
+
+static void setup_battle(unsigned id) {
+    probe_mask = id & 1u;
+    const unsigned step = (id >> 1) & 1u;
+    const unsigned psize = ((id >> 2) % 3u) + 1u;
+    init_common(id, psize);
+    state.members[0].header.mode = 5;
+    state.members[0].header.step = (u8)step;
+    g_Battle.encounter = (u8)(((id >> 4) & 1u) ? BATTLE_ENC_RANDOM : 4u);
+    state.members[0].param.value = (u8)(((id >> 5) & 1u) ? 2u : GAME_NONE);
+    state.spawned[2].header.flags = (u8)(((id >> 6) & 1u) ? 1u : 0u);
+    state.members[1].header.mode = (u8)(((id >> 7) & 1u) ? 5u : 1u);
+    state.members[2].header.mode = (u8)(((id >> 8) & 1u) ? 5u : 1u);
+}
+
+static void setup_leader_personal(unsigned id) {
+    probe_mask = 0;
+    init_common(id, 3);
+    state.members[0].header.mode = 6;
+    g_Game.input = (u16)(id & 1u);
+    g_SaveData.emi_loaded_character_index = (u8)((id >> 1) & 3u);
+    state.members[0].u.field.mode.unsigned_value = (u8)(((id >> 3) & 1u) ? 9u : 0u);
+}
+
+static void setup_follower_wait(unsigned id) {
+    probe_mask = 0;
+    init_common(id, 3);
+    SELF_SET(&state.members[1]);
+    g_Game.current = &state.members[1];
+    state.members[1].header.mode = 3;
+    g_Game.walk_flags = (u16)((id & 1u ? AREA_WALK_LEADER_SWITCH_ACTIVE : 0u) |
+                              (id & 2u ? AREA_WALK_MENU_ACTIVE : 0u) | (id & 4u ? AREA_WALK_TRANSITION : 0u));
+}
+
+static void setup_follower_personal(unsigned id) {
+    static const s32 deltas[6] = {0, 0x17FFF, 0x18000, 0x18001, 0x20000, 0x20001};
+    probe_mask = 0;
+    init_common(id, 3);
+    const unsigned slot = (id & 1u) ? 2u : 1u;
+    const unsigned target = (id >> 1) & 1u;
+    SELF_SET(&state.members[slot]);
+    g_Game.current = &state.members[slot];
+    state.members[slot].header.mode = 6;
+    state.members[slot].vars[2] = (u8)slot;
+    state.members[slot].vars[3] = (u8)target;
+    state.members[0].chr.character_id = (u8)((id >> 2) % 3u);
+    state.members[0].header.mode = (u8)(((id >> 4) & 1u) ? 0x0Au : 1u);
+    state.members[0].header.step = (u8)(((id >> 5) & 1u) ? 1u : 0u);
+    state.request = (u8)(((id >> 6) & 1u) ? GAME_REQUEST_MENU : GAME_REQUEST_IDLE);
+    state.members[target].speed = (u8)((id >> 7) & 1u);
+    state.members[target].timer = (u8)((id >> 8) & 3u);
+    state.members[target].vel.x = 0x1000;
+    state.members[target].vel.y = -0x1000;
+    const s32 tx = state.members[target].pos.x.fixed + state.members[target].vel.x * state.members[target].timer;
+    const s32 ty = state.members[target].pos.y.fixed + state.members[target].vel.y * state.members[target].timer;
+    const s32 dx = deltas[(id >> 10) % 6u] * (((id >> 13) & 1u) ? -1 : 1);
+    const s32 dy = deltas[(id >> 14) % 6u] * (((id >> 17) & 1u) ? -1 : 1);
+    state.members[slot].pos.x.fixed = tx + dx;
+    state.members[slot].pos.y.fixed = ty + dy;
+    g_Game.walk_flags = (u16)(((id >> 18) & 1u) ? AREA_WALK_MENU_ACTIVE : 0u);
+    g_SaveData.emi_loaded_character_index = (u8)((id >> 19) & 1u);
+    state.members[slot].u.field.mode.unsigned_value = 9u;
+}
+
+static int compare_switch_sequence(unsigned seed) {
+    ModeTrace orig_state, port_state;
+    probe_mask = (seed >> 3) & 15u;
+    height_seed = seed & 7u;
+    init_common(seed, (seed & 1u) ? 3u : 2u);
+    state.members[0].header.mode = 3;
+    state.members[0].header.step = 0;
+    state.members[0].timer = 0;
+    state.cam_moving = 0;
+    g_Game.walk_flags |= AREA_WALK_LEADER_SWITCH_ACTIVE;
+    sync_out();
+    const ModeTrace start = state;
+
+    for (int impl = 0; impl < 2; ++impl) {
+        state = start;
+        memset(&g_ScratchPad, 0, sizeof(g_ScratchPad));
+        g_Game.members = state.members;
+        g_Game.current = &state.members[0];
+        g_Game.party_size = state.party_size;
+        g_Game.flags = state.flags;
+        g_Game.walk_flags = state.walk_flags;
+        g_Game.input = state.input;
+        g_Battle.encounter = state.battle_encounter;
+        g_SaveData.emi_loaded_character_index = state.loaded_char;
+        SELF_SET(&state.members[0]);
+        for (unsigned tick = 0; tick < 16u && state.members[0].header.mode == 3; ++tick) {
+            if (impl == 0) original_switch_update();
+            else Game_LeaderSwitchUpdate();
+        }
+        sync_out();
+        if (impl == 0) orig_state = state;
+        else port_state = state;
+    }
+    if (memcmp(&orig_state, &port_state, sizeof(port_state)) != 0) {
+        fprintf(stderr, "leader switch full sequence mismatch seed=%u\n", seed);
+        return 0;
+    }
+    return 1;
+}
+
+int compat_check_party_modes(void) {
+    unsigned total = 0;
+    for (case_id = 0; case_id < 2048u; ++case_id) {
+        if (!compare_run("Party_RunFrame", case_id, original_run_frame, Party_RunFrame, setup_frame)) return 0;
+        ++total;
+    }
+    for (case_id = 0; case_id < 10240u; ++case_id) {
+        if (!compare_run("Game_LeaderSwitchUpdate", case_id, original_switch_update, Game_LeaderSwitchUpdate,
+                         setup_switch_step))
+            return 0;
+        ++total;
+    }
+    for (case_id = 0; case_id < 256u; ++case_id) {
+        if (!compare_switch_sequence(case_id)) return 0;
+        ++total;
+    }
+    for (case_id = 0; case_id < 64u; ++case_id) {
+        if (!compare_run("Game_MenuRun", case_id, original_menu_run, Game_MenuRun, setup_menu)) return 0;
+        if (!compare_run("Area_WaitLeaderSwitch", case_id, original_wait_switch, Area_WaitLeaderSwitch,
+                         setup_follower_wait))
+            return 0;
+        if (!compare_run("Area_WaitMenu", case_id, original_wait_menu, Area_WaitMenu, setup_follower_wait)) return 0;
+        if (!compare_run("Area_FollowerDoNothing", case_id, original_follower_nothing, Area_FollowerDoNothing,
+                         setup_follower_wait))
+            return 0;
+        total += 4u;
+    }
+    for (case_id = 0; case_id < 512u; ++case_id) {
+        if (!compare_run("Game_BattleGatherUpdate", case_id, original_battle_gather, Game_BattleGatherUpdate,
+                         setup_battle))
+            return 0;
+        ++total;
+    }
+    for (case_id = 0; case_id < 64u; ++case_id) {
+        if (!compare_run("Game_PersonalActionUpdate", case_id, original_leader_personal, Game_PersonalActionUpdate,
+                         setup_leader_personal))
+            return 0;
+        ++total;
+    }
+    for (case_id = 0; case_id < 4096u; ++case_id) {
+        if (!compare_run("Area_FollowerPersonalAction", case_id, original_follower_personal,
+                         Area_FollowerPersonalAction, setup_follower_personal))
+            return 0;
+        ++total;
+    }
+    printf("Matched %u party frame, leader switch, menu, battle gather and personal action sequences\n", total);
+    return 1;
+}

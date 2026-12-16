@@ -25,7 +25,8 @@ struct FieldRequests {
 };
 
 struct FieldPhase {
-    unsigned mode, step;
+    unsigned mode, step, facing;
+    int x, y, z;
 };
 struct FieldPhase session_field_resume(unsigned slot, unsigned character, int follower, struct FieldPhase phase);
 int session_field_begin(int script, int pending, int leaving, struct FieldRequests actions);

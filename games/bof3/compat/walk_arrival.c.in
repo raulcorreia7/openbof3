@@ -52,6 +52,8 @@ static _Thread_local Walk w;
 #define g_GameRequest w.request
 #define g_AreaWalkFlags w.walk_flags
 #define g_EncounterSteps w.steps
+#include "session_pace.h"
+static _Thread_local int projected;
 #define g_AreaCameraSpeed w.speed
 #define g_AreaCameraHeightDelta w.height
 #define ACTOR_CLEAR_STEP() (w.current->header.step = 0)
@@ -68,7 +70,7 @@ enum Event {
 static void event(u32 kind, int a, int b, int c, int d) {
     u32* row = w.trace[w.calls++];
     row[0] = kind; row[1] = a; row[2] = b; row[3] = c; row[4] = d;
-    row[5] = (u16)w.steps | ((u32)w.current->u.field.counter.unsigned_value << 16) | ((u32)w.current->option_flags << 24);
+    row[5] = (projected ? session_steps() : (u16)w.steps) | ((u32)w.current->u.field.counter.unsigned_value << 16) | ((u32)w.current->option_flags << 24);
     row[6] = w.flags | ((u32)w.walk_flags << 16);
 }
 static int probe(u32 kind, int arg) {
@@ -166,7 +168,11 @@ int compat_check_walk_arrival(void) {
             native_leader();
             const Walk leader = w;
             w = initial;
+            session_steps_set((u16)w.steps);
+            projected = 1;
             Actor_EndFieldStep();
+            projected = 0;
+            w.steps = (s16)session_steps();
             if (memcmp(&leader, &w, sizeof(w))) {
                 fprintf(stderr, "Leader arrival mismatch scenario=%u variant=%u\n", scenario, variant);
                 return 0;
@@ -175,7 +181,11 @@ int compat_check_walk_arrival(void) {
             native_follower();
             const Walk follower = w;
             w = initial;
+            session_steps_set((u16)w.steps);
+            projected = 1;
             Area_UpdateIdleActor();
+            projected = 0;
+            w.steps = (s16)session_steps();
             if (memcmp(&follower, &w, sizeof(w))) {
                 fprintf(stderr, "Follower arrival mismatch scenario=%u variant=%u\n", scenario, variant);
                 return 0;

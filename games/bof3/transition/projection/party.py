@@ -352,3 +352,104 @@ def forage(out: Projection) -> None:
         "MATCH s32 PlChar_PickUpCell(s16 x, s16 y) {\n"
         "    return party_forage_cell(x, y, CHAR_SPAWN_CUE_SCALE, PlChar_SpawnActor);\n}",
     )
+
+
+def modes(out: Projection) -> None:
+    """Retire party frame dispatch and leader/follower switch, menu, gather and personal modes."""
+    frame = f"{PARTY}/party_run_frame.c"
+    text = replace_handler(out.source(frame), "void Party_RunFrame")
+    if "MATCH " in text:
+        raise ValueError("unhandled party frame provider")
+    out.files[frame] = text
+
+    switch_path = f"{MODE}/game_leader_switch.c"
+    text = remove_handlers(
+        out.source(switch_path),
+        "void Game_LeaderSwitchUpdate",
+        "static s32 Game_LeaderSwitchTestSpot",
+        "static s32 Game_LeaderSwitchTestPath",
+        "void Game_LeaderSwitchGather",
+        "void Game_LeaderSwitchSpinDarken",
+        "void Game_LeaderSwitchPlaceMembers",
+        "void Game_LeaderSwitchSpinRestore",
+        "void Game_LeaderSwitchEnd",
+        "void Game_MenuRun",
+        "void Game_MenuRequest",
+        "void Game_MenuWaitClose",
+        "void Game_BattleGatherUpdate",
+        "void Game_BattleGatherStart",
+        "void Game_BattleGatherWait",
+        "void Game_PersonalActionUpdate",
+    )
+    if "MATCH " in text:
+        raise ValueError("unhandled leader switch or mode provider")
+    out.files[switch_path] = text
+
+    follower_modes = "src/engine/area/map/area_idle_actor_update.c"
+    out.files[follower_modes] = remove_handlers(
+        out.source(follower_modes),
+        "void Area_WaitLeaderSwitch",
+        "void Area_WaitMenu",
+        "void Area_FollowerDoNothing",
+        "void Area_FollowerPersonalAction",
+    )
+
+    for group, order in (
+        (
+            "LeaderSwitch",
+            "LeaderSwitchGather LeaderSwitchSpinDarken LeaderSwitchPlaceMembers LeaderSwitchSpinRestore LeaderSwitchEnd",
+        ),
+        ("MenuRun", "MenuRequest MenuWaitClose"),
+        ("BattleGather", "BattleGatherStart BattleGatherWait"),
+    ):
+        pattern = rf"Callback g_Game{group}StepHandlers\[\w+\]\s*=\s*([^;]+);"
+        table = out.take_table(pattern, f"{group} dispatch")
+        if re.findall(r"Game_(\w+)", table) != order.split():
+            raise ValueError(f"unexpected {group} dispatch")
+
+    offsets_pattern = (
+        r"s8 s_EntityPlacementOffsets\[ENTITY_PLACEMENT_OFFSET_COUNT\]\s*=\s*([^;]+);"
+    )
+    offsets_raw = out.take_table(offsets_pattern, "leader switch placement offsets")
+    expected_offsets = [
+        0x00,
+        0x03,
+        0x03,
+        0x00,
+        0xFE,
+        0x02,
+        0x01,
+        0x04,
+        0xFD,
+        0x00,
+        0x00,
+        0x03,
+        0xFE,
+        0xFE,
+        0xFC,
+        0x01,
+        0x00,
+        0xFD,
+        0xFD,
+        0x00,
+        0x02,
+        0xFE,
+        0xFF,
+        0xFC,
+        0x03,
+        0x00,
+        0x00,
+        0xFD,
+        0x02,
+        0x02,
+        0x04,
+        0xFF,
+    ]
+    parsed_offsets = [
+        int(token, 0) for token in re.findall(r"0x[0-9A-Fa-f]+|-?\d+", offsets_raw)
+    ]
+    if parsed_offsets != expected_offsets:
+        raise ValueError("unexpected leader switch placement offsets")
+
+    out.headers(PARTY, "session_party_modes.h")
+    out.files[f"{PARTY}/party_leader.c"] += "\n" + bridge("party_modes.inc")

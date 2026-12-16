@@ -1,4 +1,5 @@
 #include <bof3/session.hpp>
+#include <bof3/session_controls.hpp>
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <entt/entity/registry.hpp>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -22,33 +24,12 @@ auto& context(const EngineApi* api) {
     return static_cast<entt::registry*>(api->registry)->ctx();
 }
 
-// Every resource has the same lifetime as the loaded game. Bind it again each
-// tick so a callback never retains a pointer across a world change or yield.
-void visit_session_resources(auto visit) {
-    using Controls = bof3::SessionControls;
-    visit(&Controls::title);
-    visit(&Controls::labels);
-    visit(&Controls::choice);
-    visit(&Controls::load);
-    visit(&Controls::diary);
-    visit(&Controls::editor);
-    visit(&Controls::config);
-    visit(&Controls::orbit);
-    visit(&Controls::chapters);
-    visit(&Controls::entry);
-    visit(&Controls::mine);
-    visit(&Controls::woods);
-    visit(&Controls::cedar);
-    visit(&Controls::roster);
-    visit(&Controls::field);
-    visit(&Controls::inventory);
-    visit(&Controls::shop);
-    visit(&Controls::abilities);
-    visit(&Controls::combat);
-    visit(&Controls::lineup);
-    visit(&Controls::battle);
-    visit(&Controls::whelp);
-    visit(&Controls::cage);
+// Older hosts pass a single path in the bridge. A world selection takes precedence.
+std::span<const Str> selected_packs(const EngineApi* api, const HostBridge& bridge) {
+    if (bridge.perf.vanilla_mode) return {};
+    if (const auto* selection = context(api).find<ModSources>()) return selection->paths;
+    if (bridge.mod_path.empty()) return {};
+    return {&bridge.mod_path, 1};
 }
 
 void apply_campaign_data(const EngineApi* api, bof3::CampaignData&& data) {
@@ -57,6 +38,19 @@ void apply_campaign_data(const EngineApi* api, bof3::CampaignData&& data) {
     ctx.get<bof3::TitleSequence>().timing = data.title;
     ctx.get<bof3::InputRepeat>().cadence = data.repeat;
     ctx.get<bof3::InventoryRules>().rewards = data.rewards;
+}
+
+void reload_packs(const EngineApi* api, HostBridge& host) {
+    const auto paths = selected_packs(api, host);
+    if (paths.empty()) return;
+    auto data = bof3::CampaignData::load(paths);
+    if (!data) {
+        host.frame.status_banner = "Campaign mod: " + data.error();
+        return;
+    }
+    apply_campaign_data(api, std::move(*data));
+    host.frame.status_banner.clear();
+    ++host.frame.reload_count;
 }
 
 bool on_load(const EngineApi* api, bool) {
@@ -70,7 +64,7 @@ bool on_load(const EngineApi* api, bool) {
         bridge->frame.status_banner = "Incompatible game session";
         return false;
     }
-    auto data = bridge->perf.vanilla_mode ? bof3::CampaignData{} : bof3::CampaignData::load(bridge->mod_path);
+    auto data = bof3::CampaignData::load(selected_packs(api, *bridge));
     if (!data) {
         bridge->frame.status_banner = "Campaign mod: " + data.error();
         return false;
@@ -102,7 +96,7 @@ left_stick = ["3"]
 right_stick = ["4"]
 )"});
     ctx.emplace<bof3::InputRepeat>();
-    visit_session_resources([&]<typename T>(T* bof3::SessionControls::*) { ctx.emplace<std::remove_const_t<T>>(); });
+    bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.emplace<T>(); });
     apply_campaign_data(api, std::move(*data));
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
@@ -121,7 +115,7 @@ void on_unload(const EngineApi* api, bool) {
     }
     ctx.erase<InputDefaults>();
     ctx.erase<bof3::InputRepeat>();
-    visit_session_resources([&]<typename T>(T* bof3::SessionControls::*) { ctx.erase<std::remove_const_t<T>>(); });
+    bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.erase<T>(); });
     ctx.erase<PlaybackStream>();
 }
 
@@ -134,7 +128,7 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
         if ((bits & pair) == pair) bits &= ~pair;
     }
     const auto active = [bits](u32 mask) { return (bits & mask) != 0; };
-    const bof3::SessionPad input{.controls = controls,
+    const bof3::SessionPad input{.controls = &controls,
                                  .up = active(HostInputUp),
                                  .down = active(HostInputDown),
                                  .left = active(HostInputLeft),
@@ -182,32 +176,25 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
 void on_tick(const EngineApi* api, f64) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
-    auto controls = ctx.get<bof3::InputRepeat>().controls();
-    visit_session_resources(
-        [&]<typename T>(T* bof3::SessionControls::* member) { controls.*member = &ctx.get<std::remove_const_t<T>>(); });
-    controls.walkers = bof3::FieldParty::bind(*static_cast<entt::registry*>(api->registry));
+    // A tick can resume a suspended script. Rebind every borrow to this world.
+    bof3::SessionControls controls{};
+    controls.input = ctx.get<bof3::InputRepeat>().controls();
+    controls.visit([&]<typename T>(T*& resource) { resource = &ctx.get<std::remove_const_t<T>>(); });
+    controls.field.walkers = bof3::FieldParty::bind(*static_cast<entt::registry*>(api->registry));
     auto& host = ctx.get<HostBridge>();
-    if ((host.input.pressed_mask & HostInputReload) && !host.perf.vanilla_mode && !host.mod_path.empty()) {
-        auto data = bof3::CampaignData::load(host.mod_path);
-        if (data) {
-            apply_campaign_data(api, std::move(*data));
-            host.frame.status_banner.clear();
-            ++host.frame.reload_count;
-        } else {
-            host.frame.status_banner = "Campaign mod: " + data.error();
-        }
-    }
+    if (host.input.pressed_mask & HostInputReload) reload_packs(api, host);
     tick_session(host, ctx.get<PlaybackStream>(), controls);
     if (host.request_quit) return;
     const auto& party = ctx.get<bof3::FieldParty>();
     const auto& lineup = ctx.get<bof3::BattleParty>();
     using Phase = bof3::TitleSequence::Phase;
-    const auto& title = *controls.title;
+    const auto& title = *controls.menu.title;
     if (title.phase == Phase::Mural || title.phase == Phase::Banner || title.phase == Phase::Prompt) {
         host.frame.counters.emplace_back("title_phase", static_cast<unsigned>(title.phase));
         host.frame.counters.emplace_back("title_ticks", title.remaining);
     }
-    if (!controls.editor->draft.empty()) host.frame.counters.emplace_back("name_column", controls.editor->column);
+    if (!controls.menu.editor->draft.empty())
+        host.frame.counters.emplace_back("name_column", controls.menu.editor->column);
     if (!lineup.members.empty()) host.frame.counters.emplace_back("scripted_formation", lineup.encounter);
     if (party.dispatches) host.frame.counters.emplace_back("walk_updates", party.dispatches);
     if (party.projections) host.frame.counters.emplace_back("actor_projections", party.projections);

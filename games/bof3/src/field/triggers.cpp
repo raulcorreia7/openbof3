@@ -1,0 +1,171 @@
+#include <bof3/field_triggers.hpp>
+
+#include "trigger_rules.hpp"
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace bof3 {
+namespace {
+
+constexpr bool extra_matches(TriggerExtraRule rule, const TriggerContext& ctx) noexcept {
+    constexpr u64 events = triggers::flag_bit(5) | triggers::flag_bit(6);
+    switch (rule) {
+    case TriggerExtraRule::None:
+        return true;
+    case TriggerExtraRule::RequireGarr:
+        return ctx.has_garr;
+    case TriggerExtraRule::RequireNoGarr:
+        return !ctx.has_garr;
+    case TriggerExtraRule::RequireFlameChrysm:
+        return ctx.has_flame_chrysm;
+    case TriggerExtraRule::RequireNoFlameChrysm:
+        return !ctx.has_flame_chrysm;
+    case TriggerExtraRule::RequireColonyEvent45:
+        return ctx.colony_event_45;
+    case TriggerExtraRule::RequireOasisSand:
+        return ctx.on_oasis_sand;
+    case TriggerExtraRule::RequireDreamEvent7a:
+        return ctx.dream_event_7a;
+    case TriggerExtraRule::RequireNoStationEvent81:
+        return !ctx.station_event_81;
+    case TriggerExtraRule::RequireCurrentStepNot8:
+        return ctx.current_step != 8u;
+    case TriggerExtraRule::RequireEventFlags5And6:
+        return (ctx.event_flags & events) == events;
+    case TriggerExtraRule::RequireNotEventFlags5And6:
+        return (ctx.event_flags & events) != events;
+    }
+    return false;
+}
+
+} // namespace
+
+bool FieldTrigger::matches(Vec2 pos, const TriggerContext& ctx) const noexcept {
+    if ((ctx.flags & required_flags) != required_flags) return false;
+    if ((ctx.flags & forbidden_flags) != 0u) return false;
+    if (required_room >= 0 && std::cmp_not_equal(ctx.room, required_room)) return false;
+    if (required_party_size >= 0 && std::cmp_not_equal(ctx.party_size, required_party_size)) return false;
+    if (required_script_var1 >= 0 && (ctx.script_var1 & 0xffu) != static_cast<u32>(required_script_var1)) return false;
+    if (required_leader >= 0 && std::cmp_not_equal(ctx.leader_id, required_leader)) return false;
+    if (forbidden_leader >= 0 && std::cmp_equal(ctx.leader_id, forbidden_leader)) return false;
+    if (facing_mask != triggers::kFacingAny && (facing_mask & triggers::facing_bit(ctx.facing)) == 0u) return false;
+    if (!extra_matches(extra, ctx)) return false;
+    if (std::isfinite(max_z)) {
+        if (!std::isfinite(ctx.z) || ctx.z < 0.0f || ctx.z >= 32768.0f) return false;
+        if (static_cast<f64>(ctx.z) >= static_cast<f64>(max_z) + kSubTileQuantum) return false;
+    }
+    return x.matches(pos.x) && y.matches(pos.y);
+}
+
+Opt<u32> parse_area_index(StrView area_id) noexcept {
+    if (area_id.size() != 7u || !area_id.starts_with("area")) return {};
+    u32 value = 0;
+    for (usize i = 4; i < 7; ++i) {
+        const char ch = area_id[i];
+        if (ch < '0' || ch > '9') return {};
+        value = value * 10u + static_cast<u32>(ch - '0');
+    }
+    return value;
+}
+
+u64 chapter_flag_mask(const FieldStory& story, u32 chapter) noexcept {
+    u64 mask = 0;
+    for (u32 bit = 0; bit < 64u; ++bit) {
+        if (story.test(static_cast<u16>(0x0200u | bit), chapter, 0u)) mask |= triggers::flag_bit(bit);
+    }
+    return mask;
+}
+
+void spawn_area_triggers(engine::sim::SimWorld& world, u32 chapter, u32 area_id) {
+    auto& reg = world.registry();
+    auto existing = reg.view<FieldTrigger>();
+    reg.destroy(existing.begin(), existing.end());
+    for (const FieldTrigger& trigger : all_chapter_triggers()) {
+        if (trigger.chapter == chapter && trigger.area == area_id) {
+            const entt::entity e = reg.create();
+            reg.emplace<FieldTrigger>(e, trigger);
+        }
+    }
+}
+
+TriggerEffect evaluate_trigger_point(u32 chapter, u32 area_id, TriggerPhase phase, Vec2 pos,
+                                     const TriggerContext& ctx) noexcept {
+    for (const FieldTrigger& trigger : all_chapter_triggers()) {
+        if (trigger.chapter != chapter || trigger.area != area_id || trigger.phase != phase) continue;
+        if (trigger.matches(pos, ctx)) return trigger.effect;
+    }
+    return {};
+}
+
+namespace {
+
+Opt<TriggerEffect> evaluate_spawned_phase(const engine::sim::SimWorld& world, TriggerPhase phase, Vec2 pos,
+                                          const TriggerContext& ctx) noexcept {
+    const FieldTrigger* best = nullptr;
+    auto view = world.registry().view<const FieldTrigger>();
+    for (const entt::entity e : view) {
+        const auto& trigger = view.get<const FieldTrigger>(e);
+        if (trigger.phase != phase) continue;
+        if (best && trigger.priority >= best->priority) continue;
+        if (trigger.matches(pos, ctx)) best = &trigger;
+    }
+    if (!best) return {};
+    return best->effect;
+}
+
+} // namespace
+
+Opt<TriggerHit> probe_field_triggers(const engine::sim::SimWorld& world, Vec2 from, Vec2 to,
+                                     const TriggerContext& ctx) noexcept {
+    if (world.registry().view<const FieldTrigger>().empty()) return {};
+
+    struct Sample {
+        f32 t;
+        Vec2 point;
+    };
+    std::array<Sample, 16> samples{};
+    usize count = 0;
+    const auto push_sample = [&](f32 t, Vec2 pt) {
+        if (count < samples.size()) samples[count++] = {t, pt};
+    };
+    const auto add_axis = [&](f32 a, f32 b, bool horizontal) {
+        const f32 delta = b - a;
+        if (std::abs(delta) < 1e-6f) return;
+        const i32 lo = static_cast<i32>(std::ceil(std::min(a, b) * 2.0f));
+        const i32 hi = static_cast<i32>(std::floor(std::max(a, b) * 2.0f));
+        for (i32 half = lo; half <= hi; ++half) {
+            const f32 coord = static_cast<f32>(half) * 0.5f;
+            const f32 t = (coord - a) / delta;
+            if (t <= 0.0f || t > 1.0f) continue;
+            const Vec2 point =
+                horizontal ? Vec2{coord, std::lerp(from.y, to.y, t)} : Vec2{std::lerp(from.x, to.x, t), coord};
+            push_sample(t, point);
+        }
+    };
+    add_axis(from.x, to.x, true);
+    add_axis(from.y, to.y, false);
+    push_sample(1.0f, to);
+    std::stable_sort(samples.begin(), samples.begin() + static_cast<isize>(count),
+                     [](const Sample& a, const Sample& b) { return a.t < b.t; });
+
+    for (usize i = 0; i < count; ++i) {
+        const Vec2 pt = samples[i].point;
+        if (const auto step_hit = evaluate_spawned_phase(world, TriggerPhase::Step, pt, ctx)) {
+            if (step_hit->active()) return TriggerHit{*step_hit, pt};
+        }
+        if (const auto arrive_hit = evaluate_spawned_phase(world, TriggerPhase::Arrive, pt, ctx)) {
+            if (arrive_hit->active()) return TriggerHit{*arrive_hit, pt};
+        }
+    }
+    return {};
+}
+
+Opt<TriggerEffect> probe_cell_triggers(const engine::sim::SimWorld& world, u32 cell_x, u32 cell_y,
+                                       const TriggerContext& ctx) noexcept {
+    const Vec2 pos{static_cast<f32>(cell_x), static_cast<f32>(cell_y)};
+    return evaluate_spawned_phase(world, TriggerPhase::CellInteract, pos, ctx);
+}
+
+} // namespace bof3

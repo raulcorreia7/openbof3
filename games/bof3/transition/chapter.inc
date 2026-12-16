@@ -1,4 +1,6 @@
+#include "session_pace.h"
 #include "session_chapter.h"
+#include "session_whelp.h"
 
 #include <string.h>
 
@@ -9,6 +11,7 @@ MATCH void Scene_RequestChapterAdvance(void) {
 
 MATCH void Scene_LoadOverlay(void) {
     // Continue restores the cursor and both flag words before entering here.
+    session_whelp_reset();
     EMI_ArchiveLoad(g_ScenarioState.scenario_id + EMI_SLOT_SCENA);
 }
 
@@ -25,7 +28,7 @@ static int begin_chapter(u8 current, int advance) {
     state->timer = (u16)opening.timer;
     state->sub_step = (u8)opening.step;
     state->flags_01 = 0;
-    state->last_encounter_steps = 0;
+    session_phase_set(0);
 
     // The upper flag word and six trailing save bytes must survive a new chapter.
     u8* row = g_SaveData.scene_flag_rows[state->scenario_id];

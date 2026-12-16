@@ -16,6 +16,7 @@
 #include <array>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <span>
 #include <string_view>
 
@@ -58,29 +59,53 @@ bof3::WalkingParty session_walkers() {
     return fixture.bind();
 }
 
-// External edits to a walking entity must survive the next unmodified import.
+// External edits to a walking entity must survive the next unmodified import,
+// while encounters, leader switches, role changes and scripts supersede stale edits.
 static bool check_walk_ownership() {
     const auto party = session_walkers();
-    const auto task = party.task(party.world, 0);
-    FieldPhase current{1, 0};
-    (void)session_field_resume(0, 7, 0, current);
-    task.current.step = 2;
+    const auto task = party.task(0);
+    FieldPhase current{1, 0, 3, 65536, -32768, 0x00401234};
     current = session_field_resume(0, 7, 0, current);
-    if (current.step != 2) return false;
+    if (current.facing != 3 || current.x != 65536 || current.y != -32768 || current.z != 0x00401234 ||
+        task.current.x != 1.0 || task.current.y != -0.5 || task.current.facing != 3)
+        return false;
+    // Unmodified provider preserves EnTT edits to task phase and live pose.
+    task.current.step = 2;
+    task.current.facing = 6;
+    task.current.x = 12.25;
+    task.current.y = -4.5;
+    task.current.height = 3.0;
+    current = session_field_resume(0, 7, 0, current);
+    if (current.step != 2 || current.facing != 6 || current.x != 12 * 65536 + 16384 ||
+        current.y != -4 * 65536 - 32768 || current.z != 3 * 65536)
+        return false;
+    // Leader switch changing the character in slot 0 supersedes stale local edits.
     task.current.mode = 4;
-    if (session_field_resume(0, 8, 0, current).mode != 1) return false;
+    task.current.x = 99.0;
+    const auto swapped = session_field_resume(0, 8, 0, current);
+    if (swapped.mode != 1 || swapped.x != current.x || task.current.x != 12.25) return false;
+    // Role change between leader and follower supersedes local edits.
     task.current.step = 1;
-    if (session_field_resume(0, 8, 1, current).step != 2) return false;
+    task.current.facing = 2;
+    if (session_field_resume(0, 8, 1, current).step != 2 || task.current.facing != 6) return false;
+    // Invalid byte selectors and non-finite pose edits are rejected safely.
     task.current.step = 1000;
     if (session_field_resume(0, 8, 1, current).step != 2 || task.current.step != 2) return false;
+    task.current.facing = 300;
+    if (session_field_resume(0, 8, 1, current).facing != 6 || task.current.facing != 6) return false;
+    task.current.x = std::numeric_limits<double>::quiet_NaN();
+    if (session_field_resume(0, 8, 1, current).x != current.x || task.current.x != 12.25) return false;
+    // Encounter or scene script takeover supersedes local edits.
     task.current.mode = 4;
-    if (session_field_resume(0, 8, 1, {9, 0}).mode != 9) return false;
+    task.current.y = 50.0;
+    const auto encounter = session_field_resume(0, 8, 1, {5, 0, 1, 2 * 65536, 4 * 65536, 0});
+    if (encounter.mode != 5 || encounter.x != 2 * 65536 || task.current.y != 4.0) return false;
     FieldMotionFrame pose{0, 0, 3, 65536, 0, -1, 4, 0};
     (void)session_field_motion(0, 7, 1, 0, &pose);
-    auto [member, published] = session_walkers()(0);
-    if (!member.active || published.x != 1 || member.remaining != 4) return false;
+    auto& member = task.route;
+    if (!member.active || task.current.x != 1 || member.remaining != 4) return false;
     member.dx = 0.5;
-    member.facing = 6;
+    task.current.facing = 6;
     member.remaining = 1000;
     (void)session_field_motion(0, 7, 0, 0, &pose);
     if (pose.x != 98304 || pose.z != 3 - 131072 || pose.facing != 6 || pose.remaining != 255 || member.remaining != 999)
@@ -93,9 +118,43 @@ static bool check_walk_ownership() {
     if (pose.x != 49152 || pose.remaining != 1 || member.dx != 1) return false;
     member.dx = -0.5;
     (void)session_field_motion(0, 8, 0, 0, &pose);
-    if (member.character != 8 || pose.x != 114688 || pose.remaining) return false;
+    if (task.current.character != 8 || pose.x != 114688 || pose.remaining) return false;
     const auto arrival = session_field_motion(0, 8, 0, 0, &pose);
-    return arrival.end && !member.active && pose.x == 114688;
+    if (!arrival.end || member.active || pose.x != 114688) return false;
+
+    // Replay the real pre-dispatch, timer and post-dispatch sequence on both roles.
+    for (unsigned slot : {0u, 1u}) {
+        const auto walker = party.task(slot);
+        const int follower = slot != 0;
+        FieldPhase phase = session_field_resume(slot, 3, follower, {1, 1, 2, 0, 0, 0});
+        FieldMotionFrame frame{0, 0, 0, 65536, 0, 0, 4, phase.facing};
+        (void)session_field_motion(slot, 3, 1, 0, &frame);
+        phase = session_field_resume(slot, 3, follower, {1, 2, frame.facing, frame.x, frame.y, frame.z});
+        if (!walker.route.active || walker.current.x != 1) return false;
+        walker.current.x = 6.5;
+        walker.current.facing = 5;
+        walker.route.dx = 1.5;
+        walker.route.remaining = 12;
+        phase = session_field_resume(slot, 3, follower, phase);
+        frame.x = phase.x;
+        frame.facing = phase.facing;
+        (void)session_field_motion(slot, 3, 0, 0, &frame);
+        phase = session_field_resume(slot, 3, follower, {1, 2, frame.facing, frame.x, frame.y, frame.z});
+        if (phase.x != 8 * 65536 || phase.facing != 5 || frame.remaining != 11 || walker.current.x != 8 ||
+            walker.route.dx != 1.5 || walker.route.remaining != 11)
+            return false;
+        // A native takeover must cancel an in-flight edit even with identical timer and velocity.
+        walker.route.remaining = 25;
+        phase.mode = 5;
+        (void)session_field_resume(slot, 3, follower, phase);
+        if (walker.route.active || walker.route.remaining || walker.route.dx) return false;
+    }
+    return true;
+}
+
+bof3::EncounterPacing::Progress& session_pace() {
+    static thread_local bof3::EncounterPacing::Progress fixture;
+    return fixture;
 }
 
 const bof3::FieldControls& session_field_controls() {
@@ -121,6 +180,7 @@ int compat_check_save_record(void);
 int compat_check_field(void);
 int compat_check_forage(void);
 int compat_check_actor(void);
+int compat_check_pace(void);
 int compat_check_encounters(void);
 int compat_check_lineup(void);
 int compat_check_formation(void);
@@ -130,6 +190,7 @@ int compat_check_ladder(void);
 int compat_check_transit(void);
 int compat_check_jump(void);
 int compat_check_party_walk(void);
+int compat_check_party_modes(void);
 int compat_check_script_walk(void);
 int compat_check_contact(void);
 int compat_check_world_map(void);
@@ -501,7 +562,7 @@ int run_input_tests() {
     if (!compat_check_load_menu()) return 1;
     if (!compat_check_save_record()) return 1;
     if (!compat_check_contact()) return 1;
-    if (!compat_check_encounters()) return 1;
+    if (!compat_check_encounters() || !compat_check_pace()) return 1;
     if (!compat_check_lineup() || !compat_check_formation()) return 1;
     if (!compat_check_world_map()) {
         std::cerr << "World map requests differ from the original dispatch\n";
@@ -509,7 +570,8 @@ int run_input_tests() {
     }
     if (!compat_check_jump() || !compat_check_cell_walk() || !compat_check_transit() || !compat_check_ladder() ||
         !compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() || !compat_check_party_walk() ||
-        !compat_check_script_walk() || !check_walk_ownership() || !compat_check_forage()) {
+        !compat_check_party_modes() || !compat_check_script_walk() || !check_walk_ownership() ||
+        !compat_check_forage()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;
     }

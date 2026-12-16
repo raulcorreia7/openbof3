@@ -1,3 +1,4 @@
+#include "session_pace.h"
 #include "roster.h"
 
 static struct RosterOrders roster_orders(void) {
@@ -51,6 +52,7 @@ static void roster_select(unsigned slot) {
 
 static void roster_move(unsigned slot) {
     g_Game.members[slot] = g_Game.members[slot + 1];
+    if (!slot) session_threshold_set((u16)g_Game.members[0].u.turn.action_flags.value);
     SELF(Actor)->vars[2] = (u8)slot;
     SELF(Actor)->sheet_row = (u8)(slot * 0x50);
     SELF(Actor)->clut_select = (u8)(slot + 0x78);

@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 import tomllib
-from disc_source import cue_tracks
+from disc_source import cue_tracks, resolve_disc
 
 ROOT = Path(__file__).resolve().parents[3]
 VANILLA = (
@@ -301,7 +301,7 @@ def main() -> int:
         parser.error(
             "provide the USA CUE, positive trial count, and --cards only for a saved start"
         )
-    args.disc = args.disc.resolve()
+    args.disc = Path(resolve_disc(str(args.disc)))
     args.enhanced_bin = args.enhanced_bin.resolve()
     args.build = args.build.resolve()
     try:

@@ -1,4 +1,4 @@
-#include <bof3/session.hpp>
+#include <bof3/session_controls.hpp>
 
 #include "console/bus/console.h"
 #include "entry.hpp"
@@ -31,15 +31,15 @@ int sound(NameEditor::Cue event) {
 } // namespace
 
 const bof3::DiaryMenu& session_diary() {
-    return *psx::ActiveConsole()->controls->diary;
+    return *psx::ActiveConsole()->controls->menu.diary;
 }
 
 const bof3::ContinueMenu& session_continue() {
-    return *psx::ActiveConsole()->controls->load;
+    return *psx::ActiveConsole()->controls->menu.load;
 }
 
 ChoiceView session_choice_begin(unsigned packed) {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->menu;
     const auto notice = controls.begin_choice(*controls.choice, static_cast<TitleChoice::Card>((packed >> 8) & 255),
                                               static_cast<TitleChoice::Card>(packed & 15));
     auto view = project(*controls.choice);
@@ -49,7 +49,7 @@ ChoiceView session_choice_begin(unsigned packed) {
 }
 
 ChoiceView session_choice_step(int enabled, int vertical, int accept, int window_idle) {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->menu;
     const auto result = controls.choose(*controls.choice, {enabled != 0, vertical != 0, accept != 0, window_idle != 0});
     auto view = project(*controls.choice);
     view.moved = result.moved;
@@ -60,7 +60,7 @@ ChoiceView session_choice_step(int enabled, int vertical, int accept, int window
 }
 
 ExitPath session_leave_start(int idle, const ExitRoster* roster) {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->menu;
     const bof3::StartingRoster rows{
         {roster->rolls, roster->members}, {roster->bonuses, roster->members * roster->row_size}, roster->row_size};
     const auto next = controls.leave_menu(*controls.choice, idle != 0, rows, roster->draw, roster->rebuild);
@@ -69,13 +69,13 @@ ExitPath session_leave_start(int idle, const ExitRoster* roster) {
 }
 
 void session_name_reset(const unsigned char* text, unsigned length) {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->menu;
     controls.reset_name(*controls.editor, {text, length});
 }
 
 NameView session_name_step(NameButtons buttons, const unsigned char* grid, unsigned rows, unsigned columns,
                            unsigned char* text, unsigned char* saved, unsigned length) {
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->menu;
     auto& editor = *controls.editor;
     const NameEditor::Input input{buttons.up != 0,    buttons.down != 0,   buttons.left != 0,
                                   buttons.right != 0, buttons.choose != 0, buttons.next != 0,
@@ -99,7 +99,7 @@ NameView session_name_step(NameButtons buttons, const unsigned char* grid, unsig
 }
 
 void session_config_reset(int new_game, ConfigValues values, const unsigned char* ranges, unsigned button_count) {
-    auto& config = *psx::ActiveConsole()->controls->config;
+    auto& config = *psx::ActiveConsole()->controls->menu.config;
     config = {.new_game = new_game != 0,
               .settings = {values.speed, values.style, values.color, values.mono != 0, values.run != 0},
               .speeds = ranges[0],
@@ -110,7 +110,7 @@ void session_config_reset(int new_game, ConfigValues values, const unsigned char
 
 ConfigView session_config_step(ConfigKeys keys) {
     using Menu = bof3::ConfigMenu;
-    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto& controls = psx::ActiveConsole()->controls->menu;
     auto& config = *controls.config;
     const auto before = config;
     const auto effect = controls.advance_config(config, {keys.editing != 0,
@@ -141,5 +141,5 @@ ConfigView session_config_step(ConfigKeys keys) {
 }
 
 EntryStep session_entry_step(EntryEvent event) {
-    return bof3::transition::dispatch_entry(*psx::ActiveConsole()->controls, event);
+    return bof3::transition::dispatch_entry(psx::ActiveConsole()->controls->story, event);
 }

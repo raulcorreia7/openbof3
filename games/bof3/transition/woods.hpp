@@ -1,12 +1,12 @@
 #pragma once
 
-#include <bof3/session.hpp>
+#include <bof3/story_bindings.hpp>
 
 #include "session_woods.h"
 
 namespace bof3::transition {
 
-inline WoodsHit dispatch_woods(const SessionControls& controls, WoodsInput input) {
+inline WoodsHit dispatch_woods(const StoryBindings& controls, WoodsInput input) {
     std::uint64_t flags = 0;
     for (unsigned i = 0; i < sizeof(flags); ++i) {
         flags |= static_cast<std::uint64_t>(input.flags[i]) << (8 * i);

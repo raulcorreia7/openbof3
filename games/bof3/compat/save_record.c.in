@@ -1,5 +1,6 @@
 // All handlers run against private records. The trace observes provider order
 // and state visible to effects, including reloads across yielding archive calls.
+#include "session_pace.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -25,7 +26,9 @@ enum {
     EMI_SLOT_PL = 618, EMI_SLOT_PLP = 637, EMI_DIR_SCENARIO = 656,
     PADselect = 256, PADstart = 2048, EMI_LOADED_INDEX_MASK = 127, EMI_FAMILY_PLP = 1, EMI_FAMILY_PL
 };
-typedef struct { s8 scenario_id; u8 rest[15]; } Scenario;
+@scene_padding@
+@scene_record@
+_Static_assert(offsetof(ScenarioState, last_encounter_steps) == 8 && sizeof(ScenarioState) == 16, "scenario record");
 typedef struct { u8 name[5], id, level, flags; u32 exp; u8 rest[0xA4 - 12]; } Character;
 typedef struct { u8 hours, minutes, seconds, thirtieths; } GameClock;
 typedef struct {
@@ -37,7 +40,7 @@ typedef struct {
 typedef union {
     u8 bytes[SAVE_CHECKSUM_LENGTH];
     struct {
-        Scenario scene_state;
+        ScenarioState scene_state;
         u8 before_vars[16], script_vars[4];
         u16 area_id;
         u8 reserved, entry_facing;
@@ -64,7 +67,7 @@ _Static_assert(sizeof(Record) == SAVE_CHECKSUM_LENGTH, "payload length");
 typedef struct {
     union { u32 words[SAVE_IMAGE_SIZE/4]; Record record; } staging;
     Record live;
-    Scenario scenario;
+    ScenarioState scenario;
     u32* row;
     struct {
         u16 flags;
@@ -77,6 +80,7 @@ typedef struct {
     u16 masks[9];
     u8 vars[4], status, phase, timer, reset, substate, delay, count, selection;
     u32 trace[48];
+    u16 phases[48];
 } View;
 
 static _Thread_local View view;
@@ -101,7 +105,9 @@ static _Thread_local struct { u16 held; } g_PadStates[1];
 #define g_SceneFlags view.row
 #define g_ScriptVars view.vars
 
+static _Thread_local int projected;
 static void event(u32 code) {
+    view.phases[view.count] = projected ? (u16)session_phase() : g_ScenarioState.last_encounter_steps;
     view.trace[view.count++] = (code << 16) | (view.status << 8) | view.game.flags;
 }
 #define Menu_DrawClutStrip(clut) event(0x100 + (clut))
@@ -172,7 +178,13 @@ static int compare(void (*reference)(void), void (*actual)(void)) {
     reference();
     const View after = view;
     view = before;
+    session_phase_set(view.scenario.last_encounter_steps);
+    view.scenario.last_encounter_steps = 0;
+    projected = 1;
     actual();
+    projected = 0;
+    if (view.scenario.last_encounter_steps) return 0;
+    view.scenario.last_encounter_steps = (u16)session_phase();
     return !memcmp(&after, &view, sizeof(view));
 }
 
@@ -223,6 +235,7 @@ int compat_check_save_record(void) {
                 if (fault == 5) file.bytes[sizeof(file) - 1] ^= 1;
                 memset(&view, 0, sizeof(view));
                 memset(&view.staging, 0xAA, sizeof(view.staging));
+                view.scenario.last_encounter_steps = 0x7FFF;
                 view.selection = 42;
                 view.game.flags = 23;
                 if (!compare(original_verify, SAVE_RunLoadVerify)) return 0;
@@ -237,6 +250,7 @@ int compat_check_save_record(void) {
                 for (unsigned i = 0; i < sizeof(view.live); ++i) view.live.bytes[i] = (u8)(i + chapter);
                 view.live.scene_state.scenario_id = (s8)chapter;
                 view.live.emi_loaded_character_index = (u8)(128 + chapter % 17);
+                view.scenario.last_encounter_steps = 0xFFFF;
                 view.phase = 17;
                 view.timer = (u8[]){0, 1, 30, 255}[mask & 3];
                 view.reset = mask & 4;

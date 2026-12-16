@@ -5,8 +5,8 @@
 typedef struct {
     uint8_t sequence, sub_step, request, strength;
     uint16_t timer;
-    uint8_t frame, roll, room_step, blocked, idle, ready, full;
-    int8_t quake;
+    uint8_t frame, roll, room_step, blocked, idle, ready, full, replace_on_battle;
+    int8_t quake[16];
 } WhelpInput;
 
 // Each observation covers one dispatch. Unrequested effects are zero.
@@ -32,6 +32,7 @@ typedef struct WhelpProbe {
 extern "C" {
 #endif
 WhelpProbe compat_whelp(WhelpInput input, int port);
+unsigned compat_whelp_resets(void);
 #ifdef __cplusplus
 }
 #endif

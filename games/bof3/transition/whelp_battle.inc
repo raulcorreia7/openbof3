@@ -1,4 +1,5 @@
 #include "session_battle.h"
+#include "session_whelp.h"
 
 static int session_whelp_breath(void) {
     // Only the active leader's ability command guarantees this record is readable.
@@ -74,9 +75,11 @@ static inline void session_whelp_finish(unsigned pair) {
         g_Battle.outcome.options |= BATTLE_OPT_RUN_SCENE_PARTY;
         Battle_EndToArea();
         g_ScenarioState.sub_step = (u8)ending.sub_step;
+        session_whelp_reset();
         return;
     }
     if (ending.defeat) g_ScenarioState.step = (u8)ending.step;
     g_ScenarioState.sub_step = (u8)ending.sub_step;
+    session_whelp_reset();
     Battle_EndToArea();
 }

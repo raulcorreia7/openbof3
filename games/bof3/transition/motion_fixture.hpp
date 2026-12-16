@@ -22,18 +22,14 @@ struct WalkingFixture {
     }
 
     [[nodiscard]] WalkingParty bind() noexcept {
-        return {this,
-                [](void* owner, unsigned slot) {
+        return {this, [](void* owner, unsigned slot, bool moving) {
                     auto& fixture = *static_cast<WalkingFixture*>(owner);
-                    ++fixture.dispatches;
+                    if (moving)
+                        ++fixture.dispatches;
+                    else
+                        ++fixture.projections;
                     auto& data = fixture.position(slot);
-                    return FieldWalker{data.member, data.published};
-                },
-                [](void* owner, unsigned slot) {
-                    auto& fixture = *static_cast<WalkingFixture*>(owner);
-                    ++fixture.projections;
-                    auto& data = fixture.position(slot);
-                    return FieldTask{data.actor, data.last_task};
+                    return FieldWalker{data.actor, data.last_task, data.member, data.published};
                 }};
     }
 };

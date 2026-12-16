@@ -74,7 +74,6 @@ struct LuauHost::Impl {
     void detach_mod_hooks(StrView mod_id, const ModRuntime& rt);
     void reattach_mod_hooks(StrView mod_id, const ModRuntime& rt);
     void unref_mod_runtime(ModRuntime& rt) const;
-    void release_mod_hooks(StrView mod_id, ModRuntime& rt);
     int call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults);
 };
 

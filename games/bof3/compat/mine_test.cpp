@@ -9,7 +9,7 @@ extern "C" int check_cage();
 
 CageUpdate session_cage(CageInput input) {
     bof3::CageEscape scene;
-    bof3::SessionControls controls{};
+    bof3::StoryBindings controls{};
     controls.cage = &scene;
     return bof3::transition::dispatch_cage(controls, input);
 }
@@ -21,7 +21,7 @@ CageUpdate session_cage(CageInput input) {
 extern "C" int check_orbit(void* owner);
 
 extern "C" OrbitUpdate orbit_probe_step(void* owner, OrbitInput input) {
-    bof3::SessionControls controls{};
+    bof3::FieldBindings controls{};
     controls.orbit = static_cast<bof3::CameraOrbit*>(owner);
     return bof3::transition::dispatch_orbit(controls, input);
 }
@@ -33,7 +33,7 @@ extern "C" OrbitUpdate orbit_probe_step(void* owner, OrbitInput input) {
 extern "C" int check_entry(void* owner, int new_game, int window, unsigned delays);
 
 extern "C" EntryStep entry_probe_step(void* owner, EntryEvent event) {
-    bof3::SessionControls controls{};
+    bof3::StoryBindings controls{};
     controls.entry = static_cast<bof3::CampaignEntry*>(owner);
     return bof3::transition::dispatch_entry(controls, event);
 }
@@ -43,11 +43,35 @@ extern "C" EntryStep entry_probe_step(void* owner, EntryEvent event) {
   #include "whelp.hpp"
   #include "whelp_oracle.h"
 
-WhelpUpdate session_whelp(WhelpDispatch input) {
+namespace {
+// Mirror the lifetime of the C oracle's thread-local overlay across callbacks.
+struct WhelpFixture {
     bof3::WhelpScene scene;
-    bof3::SessionControls controls{};
-    controls.whelp = &scene;
-    return bof3::transition::dispatch_whelp(controls, input);
+    bof3::StoryBindings controls{.whelp = &scene};
+    unsigned resets{};
+};
+thread_local WhelpFixture whelp;
+} // namespace
+
+unsigned compat_whelp_resets() {
+    return whelp.resets;
+}
+
+void session_whelp_reset() {
+    whelp.scene.invalidate();
+    ++whelp.resets;
+}
+
+void session_whelp_prepare(WhelpDispatch* frame) {
+    bof3::transition::prepare_whelp(whelp.controls, *frame);
+}
+
+WhelpUpdate session_whelp(WhelpDispatch input) {
+    return bof3::transition::dispatch_whelp(whelp.controls, input);
+}
+
+int session_whelp_commit(WhelpSequence sequence, const WhelpUpdate* update) {
+    return bof3::transition::commit_whelp(whelp.controls, sequence, *update);
 }
 #endif
 
@@ -63,7 +87,119 @@ extern "C" std::uint8_t Area_CellIsBlocked(std::uint16_t x, std::uint16_t y);
 namespace {
 
 #ifdef COMPAT_NATIVE_WHELP
+// The original receives the resolved cursor. The adapter receives the last
+// published bytes plus any changes made by an area script since dispatch.
+bool check_whelp_cursor() {
+    using Scene = bof3::WhelpScene;
+    auto& scene = whelp.scene;
+    WhelpInput bytes{};
+    bytes.sequence = WHELP_AWAKENING;
+    bytes.sub_step = Scene::AwaitShake;
+    bytes.timer = 42;
+    bytes.frame = 3;
+    bytes.quake[6] = -1;
+    auto tick = [&](std::uint8_t phase, std::uint16_t timer, std::uint8_t strength) {
+        auto resolved = bytes;
+        resolved.sub_step = phase;
+        resolved.timer = timer;
+        resolved.strength = strength;
+        const auto reference = compat_whelp(resolved, 0);
+        const auto actual = compat_whelp(bytes, 1);
+        if (reference != actual || scene.phase != reference.sub_step || scene.remaining != reference.timer ||
+            scene.strength != reference.strength) {
+            std::fprintf(stderr, "Whelp cursor sequence=%u phase=%u timer=%u strength=%u\n", bytes.sequence, phase,
+                         timer, strength);
+            return false;
+        }
+        bytes.sub_step = static_cast<std::uint8_t>(actual.sub_step);
+        bytes.timer = actual.timer;
+        bytes.strength = actual.strength;
+        bytes.request = actual.request;
+        return true;
+    };
+
+    session_whelp_reset();
+    if (!tick(Scene::AwaitShake, 42, 0)) return false;
+    scene.phase = Scene::Shake;
+    scene.remaining = 6;
+    scene.strength = 11;
+    bytes.strength = 19;
+    if (!tick(Scene::Shake, 6, 19)) return false;
+    scene.phase = Scene::AwaitFight;
+    scene.strength = 25;
+    bytes.timer = 27;
+    bytes.request = 7;
+    if (!tick(Scene::AwaitFight, 27, 25)) return false;
+    bytes.sub_step = Scene::Victory;
+    scene.remaining = 42;
+    if (!tick(Scene::Victory, 42, 25)) return false;
+
+    // A restore can supply exactly the same bytes as the last publication.
+    scene.phase = Scene::Shake;
+    scene.remaining = 6;
+    scene.strength = 99;
+    session_whelp_reset();
+    if (!tick(Scene::Start, 42, 25)) return false;
+    scene.phase = 0;
+    bytes.sequence = WHELP_ESCAPE;
+    bytes.room_step = 20;
+    if (!tick(1, 144, 25)) return false;
+    scene.phase = 0;
+    if (!tick(0, 144, 25)) return false;
+    bytes.sequence = WHELP_RAILCAR;
+    bytes.sub_step = 1;
+    bytes.strength = 0;
+    bytes.ready = 1;
+    if (!tick(1, 144, 0)) return false;
+    scene.phase = 2;
+    if (!tick(2, 144, 0)) return false;
+    scene.phase = 0;
+    if (!tick(0, 144, 4)) return false;
+
+    // A wide, inert world phase projects to railcar phase 2 but must never
+    // invoke its camera probe, including after reading back the narrow cursor.
+    scene.phase = 258;
+    scene.remaining = 70000;
+    for (unsigned i = 0; i < 2; ++i) {
+        const auto output = compat_whelp(bytes, 1);
+        if (output.calls || output.sub_step != 2 || output.timer != static_cast<std::uint16_t>(70000) ||
+            scene.phase != 258 || scene.remaining != 70000)
+            return false;
+        bytes.sub_step = static_cast<std::uint8_t>(output.sub_step);
+        bytes.timer = output.timer;
+    }
+    return true;
+}
+
+bool check_whelp_suspend() {
+    WhelpDispatch frame{};
+    frame.sequence = WHELP_AWAKENING;
+    frame.phase = bof3::WhelpScene::AwaitFight;
+    frame.request = 7;
+    session_whelp_prepare(&frame);
+    const auto pending = session_whelp(frame);
+    // A battle may suspend the caller and replace the script before commit.
+    if (!pending.battle || pending.phase == frame.phase || whelp.scene.phase != frame.phase) return false;
+    session_whelp_reset();
+    if (session_whelp_commit(frame.sequence, &pending) || whelp.scene.published.active ||
+        whelp.scene.phase != frame.phase)
+        return false;
+    // The displaced callback must also leave the replacement script's native cursor intact.
+    for (auto sequence : {WHELP_AWAKENING, WHELP_CAPTURE}) {
+        WhelpInput sample{};
+        sample.sequence = static_cast<std::uint8_t>(sequence);
+        sample.sub_step = sequence == WHELP_AWAKENING ? 15 : 1;
+        sample.request = sequence == WHELP_AWAKENING ? 7 : 13;
+        sample.replace_on_battle = 1;
+        const auto output = compat_whelp(sample, 1);
+        if (!output.battle || output.sub_step != 44 || output.timer != 1234 || whelp.scene.published.active)
+            return false;
+    }
+    return true;
+}
+
 bool check_whelp() {
+    if (!check_whelp_cursor() || !check_whelp_suspend()) return false;
     unsigned cases = 0;
     for (unsigned escape : {0u, 1u}) {
         for (unsigned phase = 0; phase <= (escape ? 50u : 17u); ++phase) {
@@ -85,10 +221,11 @@ bool check_whelp() {
                     constexpr std::array<unsigned, 4> strengths{0, 1, 54, 240};
                     sample.strength = static_cast<std::uint8_t>(strengths[(mask >> 3) % strengths.size()]);
                     sample.timer = static_cast<std::uint16_t>(timers[(mask >> 1) % timers.size()]);
-                    sample.quake = static_cast<std::int8_t>(static_cast<int>(mask % 3) - 1);
+                    sample.quake[sample.frame & 15u] = sample.quake[sample.timer & 15u] =
+                        static_cast<std::int8_t>(static_cast<int>(mask % 3) - 1);
                     const auto reference = compat_whelp(sample, 0);
                     const auto port = compat_whelp(sample, 1);
-                    if (reference != port) {
+                    if (reference != port || whelp.scene.remaining != reference.timer) {
                         std::fprintf(stderr, "Whelp escape=%u phase=%u request=%u mask=%u\n", escape, phase, request,
                                      mask);
                         return false;
@@ -115,7 +252,8 @@ bool check_whelp() {
                     sample.full = (mask & 8u) != 0;
                     sample.roll = static_cast<std::uint8_t>(mask % 8);
                     sample.timer = static_cast<std::uint16_t>(timers[mask >> 4]);
-                    if (compat_whelp(sample, 0) != compat_whelp(sample, 1)) {
+                    const auto reference = compat_whelp(sample, 0);
+                    if (reference != compat_whelp(sample, 1) || whelp.scene.remaining != reference.timer) {
                         std::fprintf(stderr, "Train sequence=%u phase=%u signal=%u mask=%u\n", sequence, phase, signal,
                                      mask);
                         return false;

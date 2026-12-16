@@ -131,6 +131,8 @@ private:
         ankerl::unordered_dense::map<entt::entity, usize> sparse_index;
     };
 
+    static bool remove_from_pool(Pool& pool, entt::entity entity) noexcept;
+
     ankerl::unordered_dense::segmented_map<StrId, Pool> pools_;
 };
 

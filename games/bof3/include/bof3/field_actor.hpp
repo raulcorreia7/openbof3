@@ -4,27 +4,15 @@
 
 namespace bof3 {
 
-// Position in the party selects the task. Reassigning that position to a
-// different character discards edits made for the previous occupant.
+// Position in the party selects the task and live pose. Reassigning that
+// position to a different character or role discards edits for the previous occupant.
 struct FieldActor {
     std::uint32_t character{}, mode{}, step{};
     bool follower{};
+    double x{}, y{}, height{};
+    std::uint32_t facing{};
 
     bool operator==(const FieldActor&) const = default;
-};
-
-struct FieldTask {
-    FieldActor& current;
-    FieldActor& published;
-
-    // Keep an edit to the current phase only while the scene still agrees
-    // with the last exported task. A script or party swap takes priority.
-    [[nodiscard]] FieldActor resume(FieldActor input) const noexcept {
-        if (input != published || input.character != current.character || input.follower != current.follower)
-            current = input;
-        published = current;
-        return current;
-    }
 };
 
 struct FieldRoutine {

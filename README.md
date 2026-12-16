@@ -11,13 +11,14 @@ export BOF3_DISC="$HOME/Downloads/Breath of Fire III (USA)"
 make run
 ```
 
-`make run` builds the game automatically. You can also pass `DISC="/path/to/game.cue"` on the command line. Press Enter to skip the opening. Use the arrow keys to move, Z to confirm and X to cancel. See the [control map](docs/architecture/client.md) for the other buttons.
+`make run` builds the campaign automatically. To choose a different disc for one launch, use `make run DISC="/path/to/game.cue"`. Press Enter to skip the opening. Use the arrow keys to move, Z to confirm and X to cancel. See the [control map](docs/architecture/client.md) for the other buttons.
 
 | Command           | Result                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `make build`      | Release client in `build/linux-game/bin/openbof` and campaign module in `build/linux-game/lib/game.so`              |
-| `make run`        | Start the campaign with the session adapter. Add `ARGS="--profile /path/to/profile"` for separate saves.            |
-| `make legacy`     | Build the same host and the separate `game_legacy.so` comparison module                                             |
+| `make build`      | Build both modes in `build/linux-game/`, with `bin/openbof` and the modules in `lib/`.                              |
+| `make game`       | Build the campaign client with `game.so` and `game_session.so`.                                                     |
+| `make run`        | Start the campaign. Add `ARGS="--profile /path/to/profile"` for separate saves.                                     |
+| `make legacy`     | Build the comparison client with `game_legacy.so`.                                                                  |
 | `make run-legacy` | Run the native importer, menus and Dauna Mine camera for regression testing. This path stops before field gameplay. |
 | `make extract`    | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                     |
 | `make headless`   | Build `build/linux-debug/bin/openbof3_headless` for standalone simulation and packs                                 |
@@ -34,7 +35,7 @@ Each preset stores programs in `bin/`, libraries in `lib/`, test executables in 
 
 Use C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, PhysFS, spdlog, GLM, zlib, Zstd, LZ4, simdjson, miniaudio, vorbisfile, opus, opusfile, dav1d, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. See the [vendor pins](third_party/vendor.toml) for bundled libraries.
 
-The campaign needs the supplied local Git repositories `../enhanced` with its PsyZ submodule initialized and `../decomp` with the [pinned enhanced commit](games/bof3/compat/revision.txt). A private bare repository in `build/port/decomp.git` takes precedence. The build reads pinned objects locally. To use different locations, run the following once before `make run`.
+The campaign needs `../enhanced` with its PsyZ submodule initialized and a local decomp repository containing the [pinned enhanced commit](games/bof3/compat/revision.txt). On first configuration CMake checks `.cache/port/decomp.git`, `build/port/decomp.git` and `../decomp` in that order. To use different locations, run the following once before `make run`.
 
 ```sh
 make configure CMAKE_ARGS="-DBOF3_DECOMP_DIR=/path/to/decomp -DBOF3_ENHANCED_DIR=/path/to/enhanced"

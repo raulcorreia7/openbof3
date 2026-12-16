@@ -38,13 +38,7 @@ An in-game memory card lives at `<profile>/compat/<disc name>.srm`. A quick stat
 
 ## Verify the disc path
 
-With the two environment variables set, run the focused integration test.
-
-```sh
-ctest --preset linux-sdl-gpu -R '^bof3_client_disc$' --output-on-failure
-```
-
-The libretro disc smoke test (`disc.py`, removed during the Pass 2A clean-slate reset) used a temporary profile to compare GPU captures before and after restoring a state. For current native-vs-`bof3-enhanced` parity verification, use [`tools/verify_parity.py`](../../tools/verify_parity.py).
+The libretro disc smoke test (`bof3_client_disc` / `disc.py`) was removed during the Pass 2A clean-slate reset. For current native-vs-`bof3-enhanced` parity verification, use [`tools/verify_parity.py`](../../tools/verify_parity.py) and [`games/bof3/tools/replay.py`](../../games/bof3/tools/replay.py).
 
 The [frontend](../../engine/hosts/client/retro.cpp) loads the [libretro ABI](https://github.com/libretro/libretro-common/blob/master/include/libretro.h) at runtime and accepts software video. The desktop loop follows the core's reported frame rate. In accelerated offscreen runs only the last frame of each input command is presented. A bounded audio queue can discard excess samples during these runs. The client reports this as `dropped_pcm`. The core's license and notices remain in its checkout.
 

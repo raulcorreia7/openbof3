@@ -518,10 +518,7 @@ bool DynamicPodStorage::has(StrId type_id, entt::entity entity) const noexcept {
     return it != pools_.end() && it->second.sparse_index.contains(entity);
 }
 
-bool DynamicPodStorage::remove(StrId type_id, entt::entity entity) noexcept {
-    const auto it = pools_.find(type_id);
-    if (it == pools_.end()) return false;
-    Pool& pool = it->second;
+bool DynamicPodStorage::remove_from_pool(Pool& pool, entt::entity entity) noexcept {
     const auto sp = pool.sparse_index.find(entity);
     if (sp == pool.sparse_index.end()) return false;
 
@@ -549,9 +546,15 @@ bool DynamicPodStorage::remove(StrId type_id, entt::entity entity) noexcept {
     return true;
 }
 
+bool DynamicPodStorage::remove(StrId type_id, entt::entity entity) noexcept {
+    const auto it = pools_.find(type_id);
+    if (it == pools_.end()) return false;
+    return remove_from_pool(it->second, entity);
+}
+
 void DynamicPodStorage::on_entity_destroyed(entt::entity entity) noexcept {
-    for (auto& [id, _] : pools_) {
-        (void)remove(id, entity);
+    for (auto& [_, pool] : pools_) {
+        (void)remove_from_pool(pool, entity);
     }
 }
 
