@@ -20,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -544,6 +545,53 @@ TEST_CASE("native_oracle: SCENA00-SCENA19 FieldTrigger exact 0-drift equivalence
     CHECK(hit->position.x == doctest::Approx(105.5f));
     CHECK(hit->effect.scene == 20u);
     CHECK(hit->effect.blocks_step);
+}
+
+TEST_CASE("FieldTrigger movement visits the first matching crossing, then the destination") {
+    engine::sim::SimWorld world;
+    auto& registry = world.registry();
+    const auto add = [&](FieldTrigger trigger) { registry.emplace<FieldTrigger>(registry.create(), trigger); };
+    const auto probe = [&](Vec2 from, Vec2 to) { return probe_field_triggers(world, from, to, {}); };
+
+    SUBCASE("Long diagonal paths merge both axes in travel order") {
+        add({.x = AxisRange::exact(20.5f), .effect = {.scene = 1}});
+        add({.y = AxisRange::exact(20.5f), .effect = {.scene = 2}});
+        const auto forward = probe({0, 0}, {32, 64});
+        REQUIRE(forward);
+        CHECK(forward->effect.scene == 2);
+        CHECK(forward->position.x == 10.25f);
+        const auto reverse = probe({32, 64}, {0, 0});
+        REQUIRE(reverse);
+        CHECK(reverse->effect.scene == 1);
+        CHECK(reverse->position.y == 41.0f);
+    }
+
+    SUBCASE("A non-lattice destination survives long and stationary moves") {
+        add({.phase = TriggerPhase::Arrive, .x = AxisRange::exact(75.25f), .effect = {.scene = 1}});
+        CHECK(probe({0, 0}, {75.25f, 0}));
+        CHECK(probe({75.25f, 0}, {75.25f, 0}));
+        CHECK_FALSE(probe({75.25f, 0}, {75.75f, 0}));
+    }
+
+    SUBCASE("Step precedes arrival and the X crossing is sampled first on ties") {
+        add({.phase = TriggerPhase::Arrive, .x = AxisRange::exact(0.5f), .effect = {.scene = 1}});
+        add({.x = AxisRange::exact(0.5f), .effect = {.scene = 2}});
+        add({.priority = 1, .y = AxisRange::exact(0.5f), .effect = {.scene = 3}});
+        const auto hit = probe({0.05f, 0.05f}, {1.1f, 1.1f});
+        REQUIRE(hit);
+        CHECK(hit->effect.scene == 2);
+        CHECK(hit->position.x == 0.5f);
+        CHECK_FALSE(probe({0.5f, 0.5f}, {0.6f, 0.6f}));
+    }
+
+    SUBCASE("Extreme endpoints are bounded by the matchable field") {
+        add({.x = AxisRange::exact(4.5f), .effect = {.scene = 1}});
+        constexpr auto far = std::numeric_limits<f32>::max();
+        CHECK(probe({-far, 1}, {far, 1}));
+        CHECK_FALSE(probe({far, 1}, {far, 1}));
+        CHECK_FALSE(probe({std::numeric_limits<f32>::infinity(), 1}, {4.5f, 1}));
+        CHECK_FALSE(probe({4, 1}, {5, std::numeric_limits<f32>::quiet_NaN()}));
+    }
 }
 
 TEST_CASE("native_oracle: RPG, battle, dragon, progression & shop formulas 0-drift parity") {

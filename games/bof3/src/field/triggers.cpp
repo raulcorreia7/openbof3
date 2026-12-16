@@ -3,7 +3,7 @@
 #include "trigger_rules.hpp"
 
 #include <algorithm>
-#include <array>
+#include <cmath>
 #include <utility>
 
 namespace bof3 {
@@ -53,7 +53,7 @@ bool FieldTrigger::matches(Vec2 pos, const TriggerContext& ctx) const noexcept {
     if (facing_mask != triggers::kFacingAny && (facing_mask & triggers::facing_bit(ctx.facing)) == 0u) return false;
     if (!extra_matches(extra, ctx)) return false;
     if (std::isfinite(max_z)) {
-        if (!std::isfinite(ctx.z) || ctx.z < 0.0f || ctx.z >= 32768.0f) return false;
+        if (!std::isfinite(ctx.z) || ctx.z < 0.0f || ctx.z >= kFieldCoordinateLimit) return false;
         if (static_cast<f64>(ctx.z) >= static_cast<f64>(max_z) + kSubTileQuantum) return false;
     }
     return x.matches(pos.x) && y.matches(pos.y);
@@ -101,6 +101,34 @@ TriggerEffect evaluate_trigger_point(u32 chapter, u32 area_id, TriggerPhase phas
 
 namespace {
 
+// Only crossings inside the matchable field can trigger an event. Half-cell
+// coordinates remain exact in both directions throughout this range.
+struct HalfCellCrossings {
+    f32 coordinate{}, limit{}, stride{};
+    f32 origin{}, delta{};
+
+    HalfCellCrossings(f32 from, f32 to) noexcept {
+        // Scale both ends before subtracting so even opposite finite extremes
+        // have a representable direction and interpolation parameter.
+        origin = from * 0.5f;
+        delta = to * 0.5f - origin;
+        if (std::abs(delta) < 0.5e-6f) return;
+        const f32 low = std::max(0.0f, std::min(from, to));
+        const f32 high = std::min(kFieldCoordinateLimit - 0.5f, std::max(from, to));
+        if (low > high) return;
+        stride = delta > 0 ? 0.5f : -0.5f;
+        coordinate = delta > 0 ? std::ceil(low * 2) * 0.5f : std::floor(high * 2) * 0.5f;
+        limit = delta > 0 ? high : low;
+        if (time() <= 0.0f) coordinate += stride;
+    }
+
+    [[nodiscard]] bool pending() const noexcept {
+        return stride > 0 ? coordinate <= limit : stride < 0 && coordinate >= limit;
+    }
+
+    [[nodiscard]] f32 time() const noexcept { return (coordinate * 0.5f - origin) / delta; }
+};
+
 Opt<TriggerEffect> evaluate_spawned_phase(const engine::sim::SimWorld& world, TriggerPhase phase, Vec2 pos,
                                           const TriggerContext& ctx) noexcept {
     const FieldTrigger* best = nullptr;
@@ -121,45 +149,30 @@ Opt<TriggerHit> probe_field_triggers(const engine::sim::SimWorld& world, Vec2 fr
                                      const TriggerContext& ctx) noexcept {
     if (world.registry().view<const FieldTrigger>().empty()) return {};
 
-    struct Sample {
-        f32 t;
-        Vec2 point;
-    };
-    std::array<Sample, 16> samples{};
-    usize count = 0;
-    const auto push_sample = [&](f32 t, Vec2 pt) {
-        if (count < samples.size()) samples[count++] = {t, pt};
-    };
-    const auto add_axis = [&](f32 a, f32 b, bool horizontal) {
-        const f32 delta = b - a;
-        if (std::abs(delta) < 1e-6f) return;
-        const i32 lo = static_cast<i32>(std::ceil(std::min(a, b) * 2.0f));
-        const i32 hi = static_cast<i32>(std::floor(std::max(a, b) * 2.0f));
-        for (i32 half = lo; half <= hi; ++half) {
-            const f32 coord = static_cast<f32>(half) * 0.5f;
-            const f32 t = (coord - a) / delta;
-            if (t <= 0.0f || t > 1.0f) continue;
-            const Vec2 point =
-                horizontal ? Vec2{coord, std::lerp(from.y, to.y, t)} : Vec2{std::lerp(from.x, to.x, t), coord};
-            push_sample(t, point);
-        }
-    };
-    add_axis(from.x, to.x, true);
-    add_axis(from.y, to.y, false);
-    push_sample(1.0f, to);
-    std::stable_sort(samples.begin(), samples.begin() + static_cast<isize>(count),
-                     [](const Sample& a, const Sample& b) { return a.t < b.t; });
+    if (!std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(to.x) || !std::isfinite(to.y)) return {};
 
-    for (usize i = 0; i < count; ++i) {
-        const Vec2 pt = samples[i].point;
-        if (const auto step_hit = evaluate_spawned_phase(world, TriggerPhase::Step, pt, ctx)) {
-            if (step_hit->active()) return TriggerHit{*step_hit, pt};
+    const auto hit_at = [&](Vec2 position) -> Opt<TriggerHit> {
+        for (const auto phase : {TriggerPhase::Step, TriggerPhase::Arrive}) {
+            if (const auto effect = evaluate_spawned_phase(world, phase, position, ctx); effect && effect->active())
+                return TriggerHit{*effect, position};
         }
-        if (const auto arrive_hit = evaluate_spawned_phase(world, TriggerPhase::Arrive, pt, ctx)) {
-            if (arrive_hit->active()) return TriggerHit{*arrive_hit, pt};
-        }
+        return {};
+    };
+
+    // Preserve insertion order on ties. X precedes Y, then the destination,
+    // which is also the only sample for a stationary party.
+    HalfCellCrossings x(from.x, to.x);
+    HalfCellCrossings y(from.y, to.y);
+    while (x.pending() || y.pending()) {
+        const bool horizontal = !y.pending() || (x.pending() && x.time() <= y.time());
+        auto& axis = horizontal ? x : y;
+        const f32 t = axis.time();
+        const Vec2 point = horizontal ? Vec2{x.coordinate, std::lerp(from.y, to.y, t)}
+                                      : Vec2{std::lerp(from.x, to.x, t), y.coordinate};
+        if (const auto hit = hit_at(point)) return hit;
+        axis.coordinate += axis.stride;
     }
-    return {};
+    return hit_at(to);
 }
 
 Opt<TriggerEffect> probe_cell_triggers(const engine::sim::SimWorld& world, u32 cell_x, u32 cell_y,

@@ -5,6 +5,7 @@
 
 namespace bof3 {
 
+inline constexpr float kFieldCoordinateLimit = 32768.0f;
 inline constexpr double kSubTileQuantum = 1.0 / 65536.0;
 
 enum class AxisTest : std::uint8_t {
@@ -55,7 +56,7 @@ struct AxisRange {
     }
 
     [[nodiscard]] constexpr bool matches(double value) const noexcept {
-        if (!std::isfinite(value) || value < 0.0f || value >= 32768.0f) return false;
+        if (!std::isfinite(value) || value < 0.0f || value >= kFieldCoordinateLimit) return false;
         const double v = value;
         switch (kind) {
         case AxisTest::Any:
