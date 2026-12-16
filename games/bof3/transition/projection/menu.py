@@ -206,6 +206,7 @@ def configuration(out: Projection) -> None:
 
 
 def repeat(out: Projection) -> None:
+    """Include header macros that reset the repeat mask on entering target selection."""
     files = out.git(
         "grep",
         "-l",
@@ -213,13 +214,21 @@ def repeat(out: Projection) -> None:
         "g_InputRepeat(Delay|Buttons)",
         out.revision,
         "--",
-        "src/*.c",
+        "src/*.[ch]",
     )
     query = "src/engine/input/pad/input_repeated_buttons.c"
     for entry in files.splitlines():
         path = entry.split(":", 1)[1]
         text = out.source(path)
-        if path == query:
+        if path == "src/engine/input/pad/pad.h":
+            text, declarations = re.subn(
+                r"/\* D_[0-9A-F]+ \*/\nextern u16 g_InputRepeat(?:Delay|Buttons);\n",
+                "",
+                text,
+            )
+            if declarations != 2 or "g_InputRepeat" in text:
+                raise ValueError("unexpected input repeat storage")
+        elif path == query:
             signature = "MATCH s32 INPUT_GetRepeatedButtons(s32 button_mask) {"
             if text.count(signature) != 1 or text.count("MATCH ") != 1:
                 raise ValueError("unexpected repeat implementation")
@@ -246,6 +255,19 @@ MATCH s32 INPUT_GetRepeatedButtons(s32 button_mask) {
         out.files[path] = text
     if query not in out.files:
         raise ValueError("repeat input source missing")
+
+
+def repeat_storage(out: Projection) -> None:
+    """The native emitter allocates resident state from symbols even without C readers."""
+    path = "config/symbols/exe+slus_004_22.toml"
+    text = out.source(path)
+    for name in ("g_InputRepeatDelay", "g_InputRepeatButtons"):
+        text, removed = re.subn(
+            rf"^{name} = \{{[^\n]+\}}\n", "", text, flags=re.MULTILINE
+        )
+        if removed != 1:
+            raise ValueError(f"unexpected repeat storage for {name}")
+    out.files[path] = text
 
 
 def save_diary(out: Projection) -> None:

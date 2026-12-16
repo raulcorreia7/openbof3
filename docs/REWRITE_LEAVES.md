@@ -1,6 +1,6 @@
 # OpenBOF Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 0 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 1 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
@@ -42,11 +42,11 @@
 
 ## RW-03
 
-**Input mapping, button repeat & action bindings** — Unit/Decoder: `2 / 2` · Interactive Playable: `0 / 2` · Closure: `Individual` · Parity test: `bof3_input_repeat_parity_test`
+**Input mapping, button repeat & action bindings** — Unit/Decoder: `2 / 2` · Interactive Playable: `1 / 2` · Closure: `Individual` · Parity test: `bof3_input_repeat_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-03.001` | `engine_module` | `decomp/src/engine/input/pad/input_repeated_buttons.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + engine_client_platform + bof3_client_boot_title_controls` |
+| `RW-03.001` | `engine_module` | `decomp/src/engine/input/pad/input_repeated_buttons.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_input + bof3_runtime + bof3_client_retail_boot` |
 | `RW-03.002` | `engine_module` | `decomp/src/engine/state/mode/game_read_command.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + engine_client_platform + bof3_client_boot_title_controls` |
 
 ## RW-04
