@@ -2,6 +2,7 @@
 // impossible directions. The scene camera writes raw input between reads.
 #include <stdbool.h>
 #include <stdint.h>
+#include "session_field.h"
 
 typedef uint8_t u8;
 typedef uint16_t u16;
@@ -9,9 +10,15 @@ typedef int32_t s32;
 typedef int8_t s8;
 typedef int16_t s16;
 typedef uint32_t u32;
-typedef struct { u8 direction, timer; } Actor;
+typedef union { s32 fixed; struct { u16 fraction; s16 integer; } part; } Coord;
+typedef struct {
+    u8 direction, timer;
+    struct { Coord x, y, z; } pos;
+    struct { s32 x, y, z; } vel;
+} Actor;
 typedef union { u8 unsigned_value; int8_t value; } Counter;
 typedef struct {
+    Actor base;
     u8 character_index;
     struct { struct { Counter counter, mode; } field; } u;
 } PartyMember;
@@ -28,38 +35,49 @@ static _Thread_local struct {
 } g_SaveData;
 static _Thread_local struct { u16 held; } g_PadStates[1];
 static _Thread_local struct { u8 request_flags; } g_GameArea;
-static _Thread_local Actor actor;
+static _Thread_local Actor actor, *active;
+static _Thread_local s32 observed_x;
 static _Thread_local unsigned actions;
 static const u8 g_CharSlot[] = {2, 0, 1};
 static const u16 g_InputMasks[] = {1u << 5};
-enum { PARTY_ORDER_FIELD, FIELD_INPUT_RUN = 0, AREA_LOAD_FLAG_WORLD_MAP = 1, STATUS_CONFUSED = 32, STATUS_POISONED = 128,
+enum { PARTY_ORDER_FIELD, PARTY_SLOT_COUNT = 3, FIELD_INPUT_RUN = 0, AREA_LOAD_FLAG_WORLD_MAP = 1, STATUS_CONFUSED = 32, STATUS_POISONED = 128,
        BYTE_MASK = 255, PADLup = 4096, PADLright = 8192, PADLdown = 16384, PADLleft = 32768,
        INPUT_DIRECTIONAL = 0xF000, INPUT_ACTION_BUTTONS = 0x09FF };
 enum { FACING_UP_LEFT, FACING_UP, FACING_UP_RIGHT, FACING_RIGHT,
        FACING_DOWN_RIGHT, FACING_DOWN, FACING_DOWN_LEFT, FACING_LEFT };
 #define MATCH
 #define FAKE_STACK_PADS(...)
-#define SELF(type) (&actor)
+#define SELF(type) ((type*)active)
+#define COORD_INT(c) ((c).part.integer)
 #define Party_CountOrder(order) g_Game.party_size
-static void Actor_EndFieldStep(void) { actions = actions * 10 + 1; }
-static void Actor_Move(void) { actions = actions * 10 + 2; }
-static void Script_AnimStepLoop(void) { actions = actions * 10 + 3; }
+static void record_action(unsigned kind) {
+    actions = actions * 10 + kind;
+    observed_x = active->pos.x.fixed;
+}
+static void Actor_EndFieldStep(void) { record_action(1); }
+static void Area_UpdateIdleActor(void) { record_action(2); }
+static void Script_AnimStepLoop(void) { record_action(3); }
+#define AREA_SCENE_TIMER_EXPIRED Area_UpdateIdleActor
+@actor_integrate@
 
 #define Party_ReadFieldInput retail_input
 #define Game_GetInput retail_facing
 #define Party_UpdateWalkSpeed retail_speed
 #define Actor_MovementUpdate retail_move
 #define Party_LeaderMoveTimer retail_tick
+#define Area_StepIdleActorTimer retail_follower
 @leader_read@
 @leader_facing@
 @leader_speed@
 @actor_move@
 @leader_tick@
+@follower_tick@
 #undef Party_ReadFieldInput
 #undef Game_GetInput
 #undef Party_UpdateWalkSpeed
 #undef Actor_MovementUpdate
 #undef Party_LeaderMoveTimer
+#undef Area_StepIdleActorTimer
 
 static _Thread_local unsigned pattern;
 static unsigned Area_GetWidth(int x, int y) {
@@ -76,7 +94,19 @@ static unsigned Area_GetWidth(int x, int y) {
 #undef Area_CanStepBetween
 #undef Area_CanWalkBetween
 
+static _Thread_local unsigned dispatches, target, record;
+static _Thread_local int started;
+static struct FieldStride trace_motion(unsigned slot, unsigned character, int first, int running,
+                                       struct FieldMotionFrame* frame) {
+    ++dispatches;
+    target = slot;
+    record = character;
+    started = first;
+    return session_field_motion(slot, character, first, running, frame);
+}
+#define session_field_motion trace_motion
 #include "field.inc"
+#undef session_field_motion
 
 static int check_paths(void) {
     for (pattern = 0; pattern < 256; ++pattern) {
@@ -110,19 +140,49 @@ static int check_pad(unsigned held) {
     return 1;
 }
 
-static int check_movement(void (*oracle)(void), void (*live)(void), unsigned ticks) {
-    unsigned state[2];
-    for (unsigned i = 0; i < 2; ++i) {
-        actions = 0;
-        actor.timer = (u8)ticks;
-        g_Game.current->u.field.mode.value = 0;
-        (i ? live : oracle)();
-        state[i] = (actions << 16) | (g_Game.current->u.field.mode.unsigned_value << 8) | actor.timer;
+// Compare ordered movement, extra running animation and arrival effects. Keep
+// the live component between dispatches, including a final zero-timer call.
+static int check_movement(void (*oracle)(void), void (*live)(void)) {
+    const Actor before = *active;
+    const u8 mode = g_Game.current->u.field.mode.unsigned_value;
+    actions = 0;
+    observed_x = 0;
+    oracle();
+    const Actor expected = *active;
+    const unsigned calls = actions;
+    const s32 x = observed_x;
+    const u8 expected_mode = g_Game.current->u.field.mode.unsigned_value;
+    *active = before;
+    g_Game.current->u.field.mode.unsigned_value = mode;
+    actions = dispatches = 0;
+    observed_x = 0;
+    live();
+    return active->timer == expected.timer && active->direction == expected.direction &&
+           active->pos.x.fixed == expected.pos.x.fixed && active->pos.y.fixed == expected.pos.y.fixed &&
+           active->pos.z.fixed == expected.pos.z.fixed && g_Game.current->u.field.mode.unsigned_value == expected_mode &&
+           actions == calls && observed_x == x;
+}
+
+static int check_walk(unsigned slot, unsigned rate, unsigned remaining) {
+    g_Game.current = &g_Game.members[slot];
+    g_Game.current->u.field.counter.unsigned_value = (u8)rate;
+    g_Game.current->u.field.mode.value = 0;
+    active = &g_Game.current->base;
+    *active = (Actor){.direction = 5, .timer = (u8)remaining,
+                      .pos = {.x.fixed = -70000, .y.fixed = 90000, .z.fixed = 0x165bad},
+                      .vel = {-13041, 64001, slot ? 3 : -5}};
+    for (unsigned i = 0; i < remaining + 2; ++i) {
+        const int matched = !i ? check_movement(retail_move, field_begin_walk)
+                               : slot ? check_movement(retail_follower, Area_StepIdleActorTimer)
+                                      : check_movement(retail_tick, Party_LeaderMoveTimer);
+        if (!matched || dispatches != 1 || target != slot || record != g_Game.current->character_index ||
+            started != !i) return 0;
     }
-    return state[0] == state[1];
+    return 1;
 }
 
 int compat_check_field(void) {
+    active = &actor;
     g_Game.current = &g_Game.members[0];
     for (unsigned size = 0; size <= 3; ++size) {
         g_Game.party_size = (u8)size;
@@ -155,8 +215,17 @@ int compat_check_field(void) {
     for (unsigned rate = 0; rate <= UINT8_MAX; ++rate) {
         g_Game.current->u.field.counter.unsigned_value = (u8)rate;
         for (unsigned ticks = 0; ticks <= UINT8_MAX; ++ticks) {
-            if (!check_movement(retail_tick, Party_LeaderMoveTimer, ticks) ||
-                !check_movement(retail_move, Actor_MovementUpdate, ticks)) return 0;
+            actor = (Actor){.timer = (u8)ticks, .vel = {1234, -4321, -3}};
+            if (!check_movement(retail_tick, Party_LeaderMoveTimer) || dispatches) return 0;
+            actor.timer = (u8)ticks;
+            if (!check_movement(retail_move, Actor_MovementUpdate) || dispatches) return 0;
+            if (!check_movement(retail_follower, Area_StepIdleActorTimer) || dispatches) return 0;
+        }
+    }
+    for (unsigned slot = 0; slot < PARTY_SLOT_COUNT; ++slot) {
+        for (unsigned rate = 3; rate <= 4; ++rate) {
+            for (unsigned ticks = 0; ticks <= UINT8_MAX; ++ticks)
+                if (!check_walk(slot, rate, ticks)) return 0;
         }
     }
     return session_turn_ticks() == 2 && check_paths();

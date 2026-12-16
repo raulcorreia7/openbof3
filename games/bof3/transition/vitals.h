@@ -14,6 +14,14 @@ VitalResult session_vital_update(VitalGauge gauge, VitalAction action, unsigned 
 int session_vital_low_hp(VitalAction action, unsigned hp, unsigned maximum);
 unsigned session_vital_clear(unsigned status, unsigned mask);
 
+struct FieldTick {
+    unsigned remaining, damage;
+    int expired;
+};
+
+struct FieldTick session_field_tick(int poison, unsigned remaining, int start);
+int session_field_regeneration(int armor, unsigned item, unsigned copies);
+
 #ifdef __cplusplus
 }
 #endif

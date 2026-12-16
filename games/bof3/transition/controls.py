@@ -178,12 +178,26 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     delay = "SELF(Actor)->counter      = 2;"
     if text[start:].count("MATCH ") != 2 or text[:start].count(delay) != 1:
         raise ValueError("unexpected leader walk dispatch")
-    result[leader] = (
-        '#include "session_field.h"\n'
-        + text[:start].replace(
-            delay, "SELF(Actor)->counter = (u8)session_turn_ticks();"
+    follower = f"{party}/party_follower.c"
+    for path, body in (
+        (
+            leader,
+            text[:start].replace(
+                delay, "SELF(Actor)->counter = (u8)session_turn_ticks();"
+            ),
+        ),
+        (follower, source(decomp, revision, follower)),
+    ):
+        # Both walk handlers have already decremented the timer on this first step.
+        if body.count("Actor_MovementUpdate();") != 1:
+            raise ValueError(f"unexpected walk start in {path}")
+        result[path] = '#include "session_field.h"\n' + body.replace(
+            "Actor_MovementUpdate();", "field_begin_walk();"
         )
-        + (here / "field.inc").read_text()
+    result[leader] += (here / "field.inc").read_text()
+    idle = "src/engine/area/map/area_idle_actor.c"
+    result[idle] = replace_handler(
+        source(decomp, revision, idle), "void Area_StepIdleActorTimer"
     )
     mode = "src/engine/state/mode"
     requests = f"{mode}/game_action_requests.c"
@@ -215,6 +229,31 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
         source(decomp, revision, staging) + "\n" + (here / "walk.inc").read_text()
     )
     return result
+
+
+def contact_sources(replacements: dict[str, str], here: Path) -> None:
+    """Preserve the pinned leader choices without the writable route table."""
+    data = "src/engine/game/00/data.c"
+    pattern = r"u8 s_RouteSlotAlternates\[CHAR_ID_SLOT_COUNT\]\s*=\s*([^;]+);"
+    values = re.findall(pattern, replacements[data])
+    if len(values) != 1:
+        raise ValueError("unexpected route slot table")
+    replacements[data] = re.sub(pattern, "", replacements[data])
+    mode = "src/engine/state/mode"
+    requests = f"{mode}/game_action_requests.c"
+    text = replacements[requests]
+    for signature in (
+        "bool Game_RequestPersonalAction",
+        "bool Game_RequestRockKick",
+        "bool Game_RequestGarrPush",
+        "static void Game_StartInteract",
+    ):
+        text = replace_handler(text, signature)
+    body = f"static const u8 contact_alternate[CHAR_ID_SLOT_COUNT] = {values[0]};\n"
+    replacements[requests] = replace_handler(
+        text, "bool Game_RequestInteract", body + (here / "contact.inc").read_text()
+    )
+    replacements[f"{mode}/session_contact.h"] = (here / "session_contact.h").read_text()
 
 
 def camera_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
@@ -299,6 +338,18 @@ def combat_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
         + (here / "vitals.inc").read_text(),
         f"{character}/vitals.h": (here / "vitals.h").read_text(),
     }
+    party = "src/engine/party/party"
+    walk = f"{party}/party_walk_start.c"
+    text = source(decomp, revision, walk)
+    for handler in (
+        "SetFieldFlagsByStatus",
+        "TickPoison",
+        "TickConfusion",
+        "RegenHPByEquipment",
+    ):
+        text = replace_handler(text, f"void Party_{handler}")
+    result[walk] = text + "\n" + (here / "field_health.inc").read_text()
+    result[f"{party}/vitals.h"] = result[f"{character}/vitals.h"]
     for unit, adapter, signatures in (
         (
             "03/battle_damage",
@@ -519,6 +570,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements.update(field_sources(decomp, revision, here))
     replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
+    contact_sources(replacements, here)
     replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
     replacements.update(load_sources(decomp, revision, here, menu))
     camp = f"{menu}/menu_camp.c"
@@ -550,7 +602,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
         raise ValueError("unexpected name entry initializer")
     replacements[name] = '#include "session_menu.h"\n' + text.replace(
         anchor,
-        anchor + "\n    session_name_reset(s_CampMenuState, CHARACTER_NAME_LENGTH);",
+        anchor + "\n    session_name_reset(g_NameEntryDraft, CHARACTER_NAME_LENGTH);",
     )
     # Compile only the effect adapter beside the live room and quake tables.
     scenario = "src/overlays/scenario/scena00/00"

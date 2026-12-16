@@ -94,6 +94,7 @@ static void SND_SEPlay(u16 id) { view.sound[view.sounds++] = id; }
 #define Menu_SaveReportResult original_report
 @diary_check@
 @diary_port@
+@diary_reset@
 @diary_report@
 #undef Menu_SaveCheckCards
 #undef Menu_SaveChoosePort

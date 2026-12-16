@@ -3,6 +3,9 @@
 #include "session_combat.h"
 #include "vitals.h"
 
+#include <algorithm>
+#include <limits>
+
 int session_extra_turn(int agility, int average, int maximum) {
     return session_combat().extra_turn(agility, average, maximum);
 }
@@ -37,6 +40,20 @@ VitalResult session_vital_update(VitalGauge gauge, VitalAction action, unsigned 
 
 int session_vital_low_hp(VitalAction action, unsigned hp, unsigned maximum) {
     return session_combat().vitals.low_hp(static_cast<bof3::Vitals::Action>(action), hp, maximum);
+}
+
+FieldTick session_field_tick(int poison, unsigned remaining, int start) {
+    using Ailment = bof3::Vitals::Ailment;
+    const auto tick =
+        session_combat().vitals.field_tick(poison ? Ailment::Poison : Ailment::Confusion, remaining, start != 0);
+    return {static_cast<unsigned char>(tick.remaining), static_cast<unsigned short>(tick.damage), tick.expired};
+}
+
+int session_field_regeneration(int armor, unsigned item, unsigned copies) {
+    using Group = bof3::Vitals::Equipment::Group;
+    const auto amount = session_combat().vitals.regenerate({armor ? Group::Armor : Group::Accessory, item, copies});
+    return static_cast<int>(
+        std::clamp<std::int64_t>(amount, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
 }
 
 unsigned session_vital_clear(unsigned status, unsigned mask) {

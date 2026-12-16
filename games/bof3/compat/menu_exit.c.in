@@ -14,6 +14,7 @@ typedef int32_t s32;
 #define WINDOW_EFFECT_IDLE() window_idle
 #define SYS_ThreadReplace(entry) do { sample.destination = 2; return; } while (0)
 #define g_CharStatBonuses sample.bonuses
+enum { @START_PANEL_ICON_VALUE_COUNT@ };
 static @panel_selectors@
 static @panel_values@
 

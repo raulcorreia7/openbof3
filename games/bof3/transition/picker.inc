@@ -15,11 +15,11 @@ MATCH void Menu_NameEntryPick(void) {
     };
     const NameView view = session_name_step(buttons, &g_NameEntryGrid[g_NameEntryGridPage][0][0],
                                             ARRAY_COUNT(g_NameEntryGrid[0]), ARRAY_COUNT(g_NameEntryGrid[0][0]),
-                                            s_CampMenuState, g_SaveData.characters[0].name, CHARACTER_NAME_LENGTH);
+                                            g_NameEntryDraft, g_SaveData.characters[0].name, CHARACTER_NAME_LENGTH);
     g_NameEntryGridRow = view.row;
     g_NameEntryGridCol = view.column;
     g_NameEntryCharIndex = view.slot;
-    if (view.changed) s_CampMenuState[CHARACTER_NAME_LENGTH] = 0;
+    if (view.changed) g_NameEntryDimmed = 0;
     if (view.movement >= 0) SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, view.movement));
     if (view.selection >= 0) SND_SEPlay(EMI_SE_ID(SND_BANK_COMMON, view.selection));
     if (view.quit) {

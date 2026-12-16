@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 typedef struct NamePickSample {
-    uint8_t draft[6], name[5];
+    uint8_t draft[5], dimmed, name[5];
     int8_t row, column;
     uint8_t slot, step, substate, fade;
     uint16_t pressed;

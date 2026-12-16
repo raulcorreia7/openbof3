@@ -23,6 +23,7 @@ const bof3::CombatFormulas& session_combat() {
 
 extern "C" {
 int compat_check_vitals(void);
+int compat_check_field_health(void);
 int compat_check_combat(void);
 int compat_check_scripted(void* owner);
 std::uint8_t compat_party_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
@@ -41,6 +42,8 @@ bool check_battle_formulas() {
     using Vitals = bof3::Vitals;
     static_assert(Vitals::adjust({Vitals::Gauge::Health, Vitals::Action::Gain, upper - 1, upper, 5}).value == upper);
     static_assert(Vitals::adjust({Vitals::Gauge::Ability, Vitals::Action::Gain, 7, upper, lower}).value == 0);
+    static_assert(Vitals::advance(Vitals::Ailment::Poison, 1000000, false).remaining == 999999);
+    static_assert(!Vitals::advance(Vitals::Ailment::Confusion, 0, false).expired);
     static_assert(Vitals::clear_bits(1ULL << 45, 1ULL << 44) == 1ULL << 45);
     static_assert(bof3::battle_party_defense(upper, 1, upper) == upper);
     static_assert(bof3::battle_party_defense(lower, 1, lower) == lower);
@@ -120,7 +123,7 @@ bool check_battle_formulas() {
             return false;
         }
     }
-    if (!compat_check_vitals()) return false;
+    if (!compat_check_vitals() || !compat_check_field_health()) return false;
     if (!compat_check_combat()) return false;
     std::puts("Matched native Battle_IsPartyAgilityHigh, Battle_IsEnemyAgilityHigh, Battle_CalcEscapeChance, "
               "Battle_CalcPartyDefense, and Battle_SetPoisonDamage");

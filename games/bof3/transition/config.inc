@@ -1,12 +1,12 @@
 #include "session_menu.h"
 
 // START.EMI stores the six remappable actions in both the binding and drawing tables.
-enum { CONFIG_BUTTON_COUNT = 6 };
+enum { CONFIG_FIRST_BUTTON = 8 };
 
 static void session_begin_config(void) {
     const ConfigValues initial = {g_SaveData.message_speed, g_SaveData.window_style, g_SaveData.window_clut, g_SndMono,
                                   g_SaveData.auto_run};
-    session_config_reset(g_GameMode == GAME_MODE_FIELD, initial, g_MenuConfigGroupLabelCounts, CONFIG_BUTTON_COUNT);
+    session_config_reset(g_GameMode == GAME_MODE_FIELD, initial, g_MenuConfigGroupLabelCounts, MENU_CONFIG_BUTTON_SLOTS);
 }
 
 static ConfigKeys session_config_keys(int editing, int buttons) {
@@ -96,23 +96,24 @@ MATCH void Menu_ConfigChooseButtons(void) {
     else
         WinDrawCueText(28, 19, g_SaveData.auto_run == 0 ? 0xC5 : 0xCA);
     Menu_DrawButtonConfigWindow(0xA8, 0x62);
-    UI_CursorDraw(176, (((s8)g_MenuSelectRow - 8) * 0x12 + 0x6A) & 0xFFFE, 0);
+    UI_CursorDraw(176, (((s8)g_MenuSelectRow - CONFIG_FIRST_BUTTON) * 0x12 + 0x6A) & 0xFFFE, 0);
 
     const u16 pressed = g_PadStates[0].pressed;
     ConfigKeys keys = session_config_keys(1, pressed);
     keys.assignment = pressed & (PADRup | PADRdown | PADRleft | PADRright | PADL1 | PADR1);
     if (keys.assignment) {
-        u16 bindings[CONFIG_BUTTON_COUNT];
+        u16 bindings[MENU_CONFIG_BUTTON_SLOTS];
         unsigned i;
-        for (i = 0; i < CONFIG_BUTTON_COUNT; ++i) bindings[i] = g_InputMasks[D_801ECD14[i]];
+        for (i = 0; i < MENU_CONFIG_BUTTON_SLOTS; ++i) bindings[i] = g_InputMasks[g_MenuConfigInputSlots[i]];
         keys.bindings = bindings;
-        keys.count = CONFIG_BUTTON_COUNT;
+        keys.count = MENU_CONFIG_BUTTON_SLOTS;
         const ConfigView edit = session_config_step(keys);
+        if (edit.row < CONFIG_FIRST_BUTTON || edit.row - CONFIG_FIRST_BUTTON >= MENU_CONFIG_BUTTON_SLOTS) return;
         session_config_apply(edit);
         g_InputMasks[INPUT_SLOT_SPEAK] &= ~(PADL2 | PADR2);
         g_InputMasks[INPUT_SLOT_CONFIRM] &= ~(PADL2 | PADR2);
-        const u8 selected = D_801ECD0C[edit.row];
-        if (edit.swap < CONFIG_BUTTON_COUNT) g_InputMasks[D_801ECD14[edit.swap]] = g_InputMasks[selected];
+        const u8 selected = g_MenuConfigInputSlots[edit.row - CONFIG_FIRST_BUTTON];
+        if (edit.swap < MENU_CONFIG_BUTTON_SLOTS) g_InputMasks[g_MenuConfigInputSlots[edit.swap]] = g_InputMasks[selected];
         g_InputMasks[selected] = edit.binding;
         g_InputMasks[INPUT_SLOT_SPEAK] |= PADL2 | PADR2;
         g_InputMasks[INPUT_SLOT_CONFIRM] |= PADL2 | PADR2;

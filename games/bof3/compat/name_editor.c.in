@@ -33,8 +33,8 @@ static _Thread_local s32 repeat;
 #define g_NameEntryGridRow g_PadStates[0].row
 #define g_NameEntryGridCol g_PadStates[0].column
 #define g_NameEntryCharIndex g_PadStates[0].slot
-#define s_CampMenuState g_PadStates[0].draft
-#define D_801ED105 s_CampMenuState[5]
+#define g_NameEntryDraft g_PadStates[0].draft
+#define g_NameEntryDimmed g_PadStates[0].dimmed
 #define g_MenuCampStep g_PadStates[0].step
 #define g_GameEntrySubstate g_PadStates[0].substate
 #define Menu_DrawNameEntryScreen() ((void)0)
