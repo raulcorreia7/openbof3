@@ -193,11 +193,12 @@ def ripple(out: Projection) -> None:
     path = f"{folder}/scene_frame.c"
     text = out.source(path)
     owner = out.source(f"{folder}/overlay_data_2.c")
+    shift = "    count = SCENA08_RIPPLE_WAVE_SHIFT_START;"
     if (
         "scena08_00_data[SCENE_RODATA_FILL_BYTES]" not in owner
-        or "count = 64;\n    do {\n        index = count & BYTE_MASK;" not in text
+        or text.count(shift) != 1
     ):
-        raise ValueError("review the pinned ripple buffer and its trailing camera bytes")
-    out.files[path] = replace_handler(
-        text, "static void Scene_PushRippleWave", bridge("ripple.inc")
-    )
+        raise ValueError(
+            "review the pinned ripple buffer and its trailing camera bytes"
+        )
+    out.files[path] = text.replace(shift, bridge("ripple.inc") + shift)

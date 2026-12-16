@@ -59,17 +59,22 @@ void compat_native_area_palette_apply_tint(const u16* src_12x256, u16* dst_12x25
 #undef MATCH
 #define MATCH
 @ripple_tail@
-enum { SCENA08_RIPPLE_WAVES_COUNT = @ripple_rows@ };
+enum { @ripple_count@ };
+@ripple_shift@
+#define PORT(x)
 static u16 history[SCENA08_RIPPLE_WAVES_COUNT + 1];
 #define g_SceneRippleWaves history
 #define Scene_PushRippleWave reference_push
 @ripple_push@
 #undef Scene_PushRippleWave
 #undef g_SceneRippleWaves
+#undef PORT
 
 static u16 g_SceneRippleWaves[SCENA08_RIPPLE_WAVES_COUNT];
 static u8 scena08_00_data[SCENE_RODATA_FILL_BYTES];
-#include "ripple.inc"
+#define PORT(x) x
+@ripple_push@
+#undef PORT
 
 int compat_ripple_history(void) {
     memset(history, 0, sizeof(history));
@@ -78,6 +83,7 @@ int compat_ripple_history(void) {
     for (u32 tick = 0; tick <= UINT16_MAX; ++tick) {
         const u16 phase = (u16)(tick * 7919u);
         reference_push(phase);
+#include "ripple.inc"
         Scene_PushRippleWave(phase);
         const u16 oldest = history[SCENA08_RIPPLE_WAVES_COUNT];
         if (memcmp(history, g_SceneRippleWaves, sizeof(g_SceneRippleWaves)) ||
