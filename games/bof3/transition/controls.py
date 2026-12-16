@@ -46,6 +46,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     world.camera(out)
     party.actors(out)
     party.script_walk(out)
+    party.forage(out)
     battle.entry(out)
     party.roster(out)
     world.contact(out)

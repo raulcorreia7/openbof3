@@ -292,3 +292,63 @@ def transit(out: Projection) -> None:
     out.files[f"{PARTY}/party_leader.c"] += "\n" + bridge(
         "cell_walk.inc", "transit.inc"
     )
+
+
+def forage(out: Projection) -> None:
+    """Replace only the three-step walking interaction, preserving each image's height probe."""
+    paths = out.git(
+        "grep",
+        "-l",
+        "g_PlCharWalkInteractStepHandlers",
+        out.revision,
+        "--",
+        "src/overlays/plchar/*.c",
+    )
+    dispatch = {}
+    starts = {}
+    table = (
+        r"Callback g_PlCharWalkInteractStepHandlers\[PLCHAR_WALK_INTERACT_STEPS\]\s*=\s*\{\s*"
+        r"(PlChar_StartFacingInteract|PlChar_WalkStep),\s*PlChar_RunFacingInteract,\s*PlChar_AdvanceScript\s*\};"
+    )
+    for entry in paths.splitlines():
+        path = entry.split(":", 1)[1]
+        folder = path.rsplit("/", 1)[0]
+        text = out.source(path)
+        if "SYS_DISPATCH_TASK(g_PlCharWalkInteractStepHandlers, step, g_Self);" in text:
+            if folder in dispatch:
+                raise ValueError(f"duplicate forage dispatch in {folder}")
+            dispatch[folder] = (path, text)
+            continue
+        found = re.findall(table, text)
+        if len(found) != 1 or folder in starts:
+            raise ValueError(f"unexpected forage handlers in {path}")
+        starts[folder] = found[0]
+        out.files[path] = re.sub(table, "", text)
+    if dispatch.keys() != starts.keys() or len(dispatch) != 18:
+        raise ValueError("unexpected forage image set")
+    overlay = bridge("forage_overlay.inc")
+    for folder, (path, text) in dispatch.items():
+        out.headers(folder, "session_forage.h")
+        out.files[path] = replace_handler(
+            text,
+            "void PlChar_RunWalkInteractMode",
+            f"#define PLCHAR_START_INTERACT() {starts[folder]}()\n" + overlay,
+        )
+    out.headers(PARTY, "session_forage.h")
+    out.files[f"{PARTY}/party_leader.c"] += '\n#include "hooks/mods.h"\n' + bridge(
+        "forage.inc"
+    )
+
+    # The native slot map exports this pickup at the same address as a route
+    # handler in plp012. Keep the image-specific entry point, sharing its effects.
+    probe = "src/overlays/plchar/plp678/00/plchar_probe_cell_spawn.c"
+    text = out.source(probe)
+    pickup = '#include "overlays/plchar/shared/PlChar_PickUpCell.inc.c"'
+    if text.count(pickup) != 1:
+        raise ValueError("unexpected plp678 pickup provider")
+    out.files[probe] = text.replace(
+        pickup,
+        '#include "session_forage.h"\n'
+        "MATCH s32 PlChar_PickUpCell(s16 x, s16 y) {\n"
+        "    return party_forage_cell(x, y, CHAR_SPAWN_CUE_SCALE, PlChar_SpawnActor);\n}",
+    )

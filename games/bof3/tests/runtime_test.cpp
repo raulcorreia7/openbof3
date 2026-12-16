@@ -397,6 +397,16 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     contact.push_ticks = 400;
     CHECK(contact.push(FieldContact::Role::Garr, true, 400, contact.push_ticks) == FieldContact::Push::Start);
     CHECK(other.get<FieldControls>().contact.push_ticks == 16);
+    auto& forage = ctx.get<FieldControls>().forage;
+    forage.coins = [](unsigned roll) noexcept { return roll * 100; };
+    forage.quantity = 400;
+    CHECK(forage.coins(15) == 1500);
+    CHECK(other.get<FieldControls>().forage.coins(15) == 5);
+    CHECK(other.get<FieldControls>().forage.quantity == 1);
+    lineup.gather.follow_distance = 2;
+    const PartyGather::State follow{PartyGather::Mode::Follow, 1, 12, {1, 0}, {}, false, false, false, true, true};
+    CHECK(lineup.gather.advance(follow).action == PartyGather::Action::Wait);
+    CHECK(other.get<BattleParty>().gather.advance(follow).next == 12);
     contact.talk = nullptr;
     CHECK_FALSE(ctx.get<FieldControls>().valid());
     CHECK(other.get<FieldControls>().valid());

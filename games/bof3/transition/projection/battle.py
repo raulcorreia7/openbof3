@@ -174,6 +174,7 @@ def events(out: Projection) -> None:
 
 def entry(out: Projection) -> None:
     """Keep the five entry steps and their camera deltas beside Game_UpdateBattle."""
+    gather(out)
     pattern = r"Step2 s_BattleScrollCellSteps\[CAMERA_DIR_COUNT\]\s*=\s*([^;]+);"
     steps = out.take_table(pattern, "battle camera step table")
     update = f"{MODE}/game_update.c"
@@ -183,3 +184,34 @@ def entry(out: Projection) -> None:
         + bridge("battle_entry.inc")
     )
     out.headers(MODE, "session_combat.h")
+
+
+def gather(out: Projection) -> None:
+    """Replace the mutable dispatch table and retain only immutable movement rows."""
+    path = "src/engine/state/battle/game_battle_start.c"
+    out.take_table(
+        r"Callback g_GameGatherModeHandlers\[GAME_GATHER_MODE_COUNT\] = "
+        r"\{Game_GatherStepFollow, Game_GatherStepByFacing,\s*Game_GatherStepMode4, Game_GatherDropMember\};",
+        "gather modes",
+    )
+    states = out.take_table(
+        r"SlotSource g_GameGatherMemberStates\[GAME_GATHER_MEMBER_STATE_COUNT\]\s*=\s*([^;]+);",
+        "gather states",
+    )
+    text = remove_handlers(
+        out.files[path],
+        "void Game_GatherStepFollow",
+        "void Game_GatherStepByFacing",
+        "void Game_GatherStepMode4",
+        "void Game_GatherDropMember",
+        "static s32 Game_GatherAdvanceMember",
+        "static s32 Game_GatherSelectMember",
+    )
+    text = re.sub(
+        r"^static s32 +Game_Gather\w+\([^;]+;\n", "", text, flags=re.MULTILINE
+    )
+    out.files[path] = replace_handler(
+        text,
+        "void Game_GatherUpdate",
+        f"static const SlotSource gather_states[] = {states};\n" + bridge("gather.inc"),
+    )

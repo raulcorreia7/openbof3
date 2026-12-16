@@ -95,3 +95,39 @@ int session_battle_position(unsigned character, unsigned slot, FormationPoint of
     party.members.pop_back();
     return 0;
 }
+
+GatherPlan session_gather(GatherFrame frame) {
+    using Gather = bof3::PartyGather;
+    using Action = Gather::Action;
+    const auto slot = frame.slot;
+    if (frame.mode > static_cast<unsigned>(Gather::Mode::Drop) || slot >= std::numeric_limits<unsigned>::digits)
+        return {};
+    const auto plan = session_battle_party().gather.advance(
+        {static_cast<Gather::Mode>(frame.mode), slot, frame.count, point(frame.leader), point(frame.origin),
+         frame.forward != 0, (frame.skipped & (1U << slot)) != 0, slot && (frame.skipped & (1U << (slot - 1))),
+         frame.previous_ready != 0, frame.leader_ready != 0});
+    unsigned row = 0;
+    switch (plan.action) {
+    case Action::Followers:
+        row = 1;
+        break;
+    case Action::LadderForward:
+        row = 2;
+        break;
+    case Action::LadderBack:
+        row = 3;
+        break;
+    case Action::Walk:
+        row = 4;
+        break;
+    default:
+        break;
+    }
+    return {plan.next,
+            row,
+            plan.action == Action::Leader,
+            plan.action == Action::Followers,
+            plan.action == Action::Drop,
+            plan.action == Action::Land,
+            plan.complete};
+}
