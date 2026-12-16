@@ -770,6 +770,33 @@ def load_sources(decomp: str, revision: str, here: Path, menu: str) -> dict[str,
     return replacements
 
 
+def fairy_sources(decomp: str, revision: str) -> dict[str, str]:
+    """Keep the native interior aliases as fallback values for Fairy Village hooks."""
+    folder = "src/overlays/commu/commu00/00"
+    header = f"{folder}/commu00_00.h"
+    reader = f"{folder}/fairy_village.c"
+    declarations = source(decomp, revision, header)
+    body = source(decomp, revision, reader)
+    # The emitter defines these aliases after including the header. Bind each
+    # read at the use site so its default still expands to the original offset.
+    for table in (
+        "g_FairyCultureThresholds",
+        "g_FairyJobProgressCaps",
+        "g_FairyMusicLevelCaps",
+    ):
+        binding = re.compile(
+            rf"^ +#define +{table} +(HOOK_TABLE_PTR\([^()]+, {table}\))\n", re.MULTILINE
+        )
+        hooks = binding.findall(declarations)
+        if len(hooks) != 1 or not re.search(rf"\b{table}\s*\[", body):
+            raise ValueError(f"unexpected Fairy Village binding for {table}")
+        declarations = binding.sub("", declarations)
+        # Also bind reads through pointers. The source declares these symbols
+        # only in the header, so every occurrence here consumes a table.
+        body = re.sub(rf"\b{table}\b", hooks[0], body)
+    return {header: declarations, reader: body}
+
+
 def victory_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     """The two reward counters share timing. Retain the original effect and draw order."""
     folder = "src/overlays/battle/batl_end/00"
@@ -843,6 +870,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu = "src/overlays/menu/start/08"
     here = Path(__file__).parent
     shop = "src/overlays/menu/shop/00"
+    replacements.update(fairy_sources(decomp, revision))
     replacements.update(victory_sources(decomp, revision, here))
     items = "src/engine/party/item"
     record = f"{items}/item_record.c"
