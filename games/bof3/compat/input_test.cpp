@@ -1,4 +1,6 @@
 #include <bof3/compat/input.hpp>
+#include <bof3/config_menu.hpp>
+#include <bof3/menu_exit.hpp>
 #include <bof3/name_editor.hpp>
 #include <bof3/title_choice.hpp>
 #include <bof3/title_sequence.hpp>
@@ -11,6 +13,8 @@
 #include <iostream>
 
 #ifdef COMPAT_NATIVE_INPUT
+  #include "config_probe.h"
+  #include "menu_exit_oracle.h"
   #include "name_editor_oracle.h"
   #include "title_choice_probe.h"
 
@@ -31,6 +35,35 @@ struct InputFrame {
 };
 
 #ifdef COMPAT_NATIVE_INPUT
+bool check_exit(std::uint32_t seed, unsigned cursor, bool idle) {
+    const auto expected = compat_menu_exit(seed, cursor, idle);
+    ExitSample actual{};
+    actual.seed = seed;
+    std::ranges::copy(expected.rolls, actual.rolls);
+    std::ranges::fill(actual.bonuses, 0xa5u);
+    const auto draw = [&] {
+        ++actual.count;
+        actual.seed = actual.seed * 1103515245u + 12345u;
+    };
+    bool ordered = true;
+    const auto rebuild = [&](unsigned member) {
+        const auto index = actual.rebuilt++;
+        actual.order[index] = member;
+        actual.before_rebuild[index] = actual.seed;
+        actual.draws[index] = actual.count;
+        // A hook must see the current member cleared and later members untouched.
+        for (unsigned i = 0; i < std::size(actual.bonuses); ++i) {
+            if (actual.bonuses[i] != (i < actual.rebuilt * 5 ? 0u : 0xa5u)) ordered = false;
+        }
+    };
+    const TitleChoice choice{.has_save = cursor != 255, .new_game = cursor != 0};
+    const auto result = leave_start_menu(choice, idle, {actual.rolls, actual.bonuses, 5}, draw, rebuild);
+    actual.destination = static_cast<unsigned>(result);
+    if (ordered && actual == expected) return true;
+    std::cerr << "Menu exit mismatch at seed " << seed << ", cursor " << cursor << ", idle " << idle << '\n';
+    return false;
+}
+
 bool check_choice(unsigned cards, unsigned mask, unsigned gates, unsigned pressed, unsigned lead) {
     TitleChoice choice;
     const auto a = cards / 4;
@@ -149,6 +182,111 @@ bool check_name_editor() {
     return true;
 }
 
+void advance_config_probe(ConfigProbe& frame) {
+    ConfigMenu menu{
+        .phase = static_cast<ConfigMenu::Phase>(frame.phase - 1),
+        .row = frame.row,
+        .timer = frame.timer,
+        .new_game = frame.new_game != 0,
+        .settings = {frame.message_speed, frame.window_style, frame.window_clut, frame.mono != 0, frame.auto_run != 0},
+        .speeds = 3,
+        .styles = 4,
+        .colors = 4,
+        .button_count = 6};
+    const auto record = [&frame](unsigned code) { frame.events = 16 * frame.events + code; };
+    const auto step = [&](ConfigMenu::Input input) {
+        const auto result = menu.advance(input);
+        constexpr unsigned cues[]{0, 1, 2, 3, 4, 5, 7};
+        for (auto cue : {result.first, result.second, result.third}) {
+            if (cue != ConfigMenu::Cue::None) record(cues[static_cast<unsigned>(cue)]);
+        }
+        return result;
+    };
+    const auto edge = [&frame](unsigned bit) { return (frame.pressed & bit) != 0; };
+    ConfigMenu::Input input{.left = edge(kPadLleft),
+                            .right = edge(kPadLright),
+                            .accept = edge(frame.masks[7]),
+                            .cancel = edge(frame.masks[8]),
+                            .start = edge(kPadStart)};
+    if (frame.phase != 1) {
+        constexpr std::array<unsigned, 6> slots{0, 1, 6, 2, 3, 4};
+        std::array<std::uint16_t, 6> bindings{};
+        for (std::size_t i = 0; i < slots.size(); ++i) bindings[i] = frame.masks[slots[i]];
+        auto edit = input;
+        edit.editing = true;
+        edit.assignment = frame.pressed & (kPadL1 | kPadR1 | kPadRup | kPadRdown | kPadRleft | kPadRright);
+        edit.bindings = bindings;
+        const auto action = step(edit);
+        if (menu.settings.mono != (frame.mono != 0)) record(menu.settings.mono ? 9 : 8);
+        if (action.binding) {
+            auto& target = frame.masks[slots[frame.row - 8u]];
+            frame.masks[0] &= 0xfffcu;
+            if (action.swap < slots.size()) frame.masks[slots[action.swap]] = target;
+            target = action.binding;
+            frame.masks[0] |= kPadL2 | kPadR2;
+            frame.masks[7] |= kPadL2 | kPadR2;
+        }
+    }
+    if (!(frame.phase == 2 && menu.phase == ConfigMenu::Phase::Bindings)) {
+        record(10);
+        input.up = (frame.repeated & kPadLup) != 0;
+        input.down = (frame.repeated & kPadLdown) != 0;
+        if (frame.phase == 1) {
+            input.left = (frame.repeated & kPadLleft) != 0;
+            input.right = (frame.repeated & kPadLright) != 0;
+        }
+        if (step(input).reset) {
+            const std::uint16_t defaults[]{kPadRdown | kPadL2 | kPadR2, kPadRright, kPadRleft, kPadR1, kPadL1};
+            std::ranges::copy(defaults, frame.masks);
+            frame.masks[6] = kPadRup;
+            frame.muted = frame.hidden = 0;
+        }
+    }
+    if (menu.phase == ConfigMenu::Phase::Close) frame.substep = 0;
+    frame.phase = static_cast<std::uint8_t>(1 + static_cast<unsigned>(menu.phase));
+    frame.row = static_cast<std::uint8_t>(menu.row);
+    frame.timer = static_cast<std::uint8_t>(menu.timer);
+    frame.message_speed = static_cast<std::uint8_t>(menu.settings.speed);
+    frame.window_style = static_cast<std::uint8_t>(menu.settings.style);
+    frame.window_clut = static_cast<std::uint8_t>(menu.settings.color);
+    frame.mono = menu.settings.mono;
+    frame.auto_run = menu.settings.auto_run;
+}
+
+bool check_config() {
+    for (unsigned chord = 0; chord < 8192; ++chord) {
+        for (std::uint8_t row = 0; row < 14; ++row) {
+            for (const int new_game : {0, 1}) {
+                ConfigProbe sample{};
+                sample.phase = row < 2 ? 1 : (row < 8 ? 2 : 3);
+                sample.row = row;
+                sample.timer = chord % 4;
+                sample.substep = 2;
+                sample.message_speed = static_cast<std::uint8_t>(chord % 3);
+                sample.window_style = row % 4;
+                sample.window_clut = (chord >> 2) % 4;
+                sample.mono = chord % 2;
+                sample.auto_run = (chord >> 1) % 2;
+                sample.hidden = sample.muted = 1;
+                const std::uint16_t masks[]{67, 32, 8, 128, 4, 0, 16, 67, 32};
+                std::ranges::copy(masks, sample.masks);
+                sample.pressed = static_cast<std::uint16_t>((chord & 255u) | ((chord & 0x1f00u) << 3));
+                sample.repeated = static_cast<std::uint16_t>((chord ^ (chord >> 9)) << 12);
+                sample.new_game = new_game;
+                auto expected = sample;
+                compat_config_pick(&expected);
+                advance_config_probe(sample);
+                if (sample != expected) {
+                    std::cerr << "Config row " << static_cast<unsigned>(row) << " buttons " << sample.pressed
+                              << " repeat " << sample.repeated << " new game " << new_game << '\n';
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool check_title(unsigned phase, unsigned ticks, unsigned input) {
     const auto set = [input](unsigned mask) { return (input & mask) != 0; };
     TitleSequence title{static_cast<TitleSequence::Phase>(phase), ticks};
@@ -180,7 +318,12 @@ int run_input_tests() {
     using namespace bof3::compat;
 
 #ifdef COMPAT_NATIVE_INPUT
-    if (!check_name_editor() || !check_choices()) return 1;
+    if (!check_config() || !check_name_editor() || !check_choices()) return 1;
+    for (const auto seed : {0u, 1u, 0x12345678u, 0xffffffffu}) {
+        for (const auto cursor : {0u, 1u, 255u}) {
+            if (!check_exit(seed, cursor, false) || !check_exit(seed, cursor, true)) return 1;
+        }
+    }
     for (unsigned phase = 0; phase <= static_cast<unsigned>(TitleSequence::Phase::Leave); ++phase) {
         for (const auto ticks : {1u, 2u, 360u, 900u}) {
             for (unsigned input = 0; input < 512; ++input) {

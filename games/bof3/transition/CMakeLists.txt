@@ -57,9 +57,11 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 	decomp psyz LICENSE)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/session_whelp.h" "${CMAKE_CURRENT_SOURCE_DIR}/whelp.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/picker.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_menu.h")
+	"${CMAKE_CURRENT_SOURCE_DIR}/menu_exit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_menu.h")
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
         "${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
@@ -83,12 +85,14 @@ function(add_machine)
 endfunction()
 add_machine()
 
-# TitleSequence owns these decisions. Keep generated wrappers in the manifest
+# World-owned systems replace these decisions. Keep generated wrappers in the manifest
 # so the retirement audit can detect both reintroduced and missing units.
 set(retired_units
 	emi+etc+game+01/overlays+title+game+01+title_update_start_button.c
 	emi+etc+game+01/overlays+title+game+01+title_wait_fade.c
-	emi+etc+game+01/overlays+title+game+01+title_selection.c)
+	emi+etc+game+01/overlays+title+game+01+title_selection.c
+	emi+etc+start+08/overlays+menu+start+08+menu_camp_exit.c
+	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c)
 foreach(unit IN LISTS retired_units)
 	set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native/${unit}"
 		TARGET_DIRECTORY native_game PROPERTIES HEADER_FILE_ONLY TRUE)
@@ -116,13 +120,13 @@ set_source_files_properties("${retail_movie}" TARGET_DIRECTORY bof3_psx
 		GENERATED TRUE
 		INCLUDE_DIRECTORIES "${movie_dir};${CMAKE_CURRENT_SOURCE_DIR}/../legacy/src")
 
-add_library(title_observer OBJECT observe.c)
-target_link_libraries(title_observer PRIVATE bof3_psyq_compat)
-target_compile_options(title_observer PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
+add_library(campaign_observer OBJECT observe.c)
+target_link_libraries(campaign_observer PRIVATE bof3_psyq_compat)
+target_compile_options(campaign_observer PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
 add_executable(bof3_transition_boot_tests boot.cpp ../src/sys/input.cpp)
 target_include_directories(bof3_transition_boot_tests PRIVATE ../include ../src)
 set_target_properties(bof3_transition_boot_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
-target_link_libraries(bof3_transition_boot_tests PRIVATE title_observer bof3_game bof3_code bof3_machine
+target_link_libraries(bof3_transition_boot_tests PRIVATE campaign_observer bof3_game bof3_code bof3_machine
 	"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 enable_testing()
 foreach(input idle start mine)

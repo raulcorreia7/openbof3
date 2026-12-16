@@ -1,6 +1,18 @@
 #include <bof3/compat/cell.hpp>
 #include <bof3/compat/mine.hpp>
 
+#ifdef COMPAT_NATIVE_WHELP
+  #include "whelp.hpp"
+  #include "whelp_oracle.h"
+
+WhelpUpdate session_whelp(WhelpDispatch input) {
+    bof3::WhelpScene scene;
+    bof3::SessionControls controls{};
+    controls.whelp = &scene;
+    return bof3::transition::dispatch_whelp(controls, input);
+}
+#endif
+
 #include <array>
 #include <cstdio>
 #include <limits>
@@ -11,6 +23,47 @@ extern "C" std::uint8_t Area_CellIsBlocked(std::uint16_t x, std::uint16_t y);
 #endif
 
 namespace {
+
+#ifdef COMPAT_NATIVE_WHELP
+bool check_whelp() {
+    unsigned cases = 0;
+    for (unsigned escape : {0u, 1u}) {
+        for (unsigned phase = 0; phase <= (escape ? 50u : 17u); ++phase) {
+            for (unsigned request = 0; request <= 21; ++request) {
+                for (unsigned mask = 0; mask < 128; ++mask) {
+                    constexpr std::array<unsigned, 4> rooms{10, 20, 30, 50};
+                    constexpr std::array<unsigned, 8> timers{0, 1, 2, 32, 33, 60, 132, 144};
+                    WhelpInput sample{};
+                    sample.escape = static_cast<std::uint8_t>(escape);
+                    sample.sub_step = static_cast<std::uint8_t>(phase);
+                    sample.request = static_cast<std::uint8_t>(request);
+                    sample.frame = (mask & 1u) ? 16 : 3;
+                    sample.blocked = (mask & 2u) != 0;
+                    sample.ready = (mask & 4u) != 0;
+                    sample.idle = (mask & 8u) != 0;
+                    sample.full = (mask & 16u) != 0;
+                    sample.room_step = static_cast<std::uint8_t>(rooms[mask >> 5]);
+                    sample.roll = static_cast<std::uint8_t>(mask % 3);
+                    constexpr std::array<unsigned, 4> strengths{0, 1, 54, 240};
+                    sample.strength = static_cast<std::uint8_t>(strengths[(mask >> 3) % strengths.size()]);
+                    sample.timer = static_cast<std::uint16_t>(timers[(mask >> 1) % timers.size()]);
+                    sample.quake = static_cast<std::int8_t>(static_cast<int>(mask % 3) - 1);
+                    const auto reference = compat_whelp(sample, 0);
+                    const auto port = compat_whelp(sample, 1);
+                    if (reference != port) {
+                        std::fprintf(stderr, "Whelp escape=%u phase=%u request=%u mask=%u\n", escape, phase, request,
+                                     mask);
+                        return false;
+                    }
+                    ++cases;
+                }
+            }
+        }
+    }
+    std::printf("Matched %u native awakening and escape dispatches\n", cases);
+    return true;
+}
+#endif
 
 bool check_cells() {
     constexpr std::string_view classes = ".XXXXX....XX...X";
@@ -100,6 +153,9 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "input") return bof3::compat::run_input_tests();
     if (argc == 2 && std::string_view{argv[1]} == "render") return bof3::compat::run_render_tests();
     if (argc == 2 && std::string_view{argv[1]} == "activities") return bof3::compat::run_activities_tests();
+#ifdef COMPAT_NATIVE_WHELP
+    if (!check_whelp()) return 1;
+#endif
     if (!check_cells()) {
         std::fputs("Area cell class mismatch\n", stderr);
         return 1;

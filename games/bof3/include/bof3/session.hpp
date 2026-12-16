@@ -1,8 +1,11 @@
 #pragma once
 
+#include <bof3/config_menu.hpp>
+#include <bof3/menu_exit.hpp>
 #include <bof3/name_editor.hpp>
 #include <bof3/title_choice.hpp>
 #include <bof3/title_sequence.hpp>
+#include <bof3/whelp_scene.hpp>
 
 #include <cstdint>
 
@@ -29,7 +32,12 @@ struct SessionControls {
     TitleSequence::Action (*advance_title)(TitleSequence&, const TitleSequence::Input&) noexcept =
         [](TitleSequence& sequence, const TitleSequence::Input& input) noexcept { return sequence.advance(input); };
     TitleChoice* choice{};
+    TitleChoice::Destination (*leave_menu)(const TitleChoice&, bool, StartingRoster, int (*)(),
+                                           void (*)(unsigned)) = leave_start_menu;
     NameEditor* editor{};
+    ConfigMenu* config{};
+    ConfigMenu::Step (*advance_config)(ConfigMenu&, ConfigMenu::Input) noexcept =
+        [](ConfigMenu& menu, ConfigMenu::Input input) noexcept { return menu.advance(input); };
     TitleChoice::Notice (*begin_choice)(TitleChoice&, TitleChoice::Card, TitleChoice::Card) noexcept =
         [](TitleChoice& menu, TitleChoice::Card first, TitleChoice::Card second) noexcept {
             return menu.begin(first, second);
@@ -43,9 +51,15 @@ struct SessionControls {
         [](NameEditor& name, NameEditor::Grid grid, std::span<const NameEditor::Glyph> fallback,
            NameEditor::Input input) noexcept { return name.advance(grid, fallback, input); };
 
+    WhelpScene* whelp{};
+    WhelpScene::Effects (*advance_whelp)(WhelpScene&, const WhelpScene::Input&, bool) noexcept =
+        [](WhelpScene& scene, const WhelpScene::Input& input, bool rolled) noexcept {
+            return scene.advance(input, rolled);
+        };
+
     [[nodiscard]] bool valid() const noexcept {
-        return world && repeat && reset && title && advance_title && choice && begin_choice && choose && editor &&
-               reset_name && edit_name;
+        return world && repeat && reset && title && advance_title && choice && begin_choice && choose && leave_menu &&
+               editor && reset_name && edit_name && config && advance_config && whelp && advance_whelp;
     }
 };
 
@@ -58,7 +72,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 6;
+    static constexpr std::uint32_t version = 7;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

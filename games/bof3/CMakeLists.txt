@@ -33,6 +33,9 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/session.hpp
 		include/bof3/title_sequence.hpp
 		include/bof3/title_choice.hpp
+		include/bof3/menu_exit.hpp
+		include/bof3/config_menu.hpp
+		include/bof3/whelp_scene.hpp
 		include/bof3/name_editor.hpp
 		include/bof3/ui_art.hpp
 		include/bof3/world_map_content.hpp

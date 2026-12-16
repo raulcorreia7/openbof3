@@ -12,6 +12,7 @@
 #include <iostream>
 #include <string_view>
 
+extern "C" std::uint64_t transition_mine_digest(std::uint64_t hash, unsigned tick, unsigned seed);
 extern "C" unsigned transition_title_state();
 extern "C" unsigned transition_title_gate();
 
@@ -63,9 +64,31 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
 
 // Replay the opening of Enhanced's dauna-exit-faithful route at original disc speed.
 bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor) {
+    // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through Boss 004.
+    struct Checkpoint {
+        unsigned tick;
+        std::uint64_t hash;
+    };
+    constexpr Checkpoint checkpoints[]{
+        {1990, 0x97cb340b53114f79},  {2300, 0x266af455414dc2a9}, {2416, 0xee0232e4bab58ed6}, {2722, 0x9fd11f17bdd369ea},
+        {3012, 0xeecbb6e6dbd2a4c1},  {5686, 0xa5f97de0d4d22242}, {7272, 0xea592d0485976c3d}, {8562, 0xf4027c38af0b5d43},
+        {12066, 0xa6171f5588bc2c28}, {12238, 0xeb65b75a3c43558b}};
+    std::uint64_t digest = 14695981039346656037ull;
+    std::size_t next = 0;
     const auto hold = [&](unsigned ticks, std::uint16_t buttons = 0) {
         for (unsigned tick = 0; tick < ticks; ++tick) {
             if (!session.RunVBlank({.port1 = buttons}).running) return false;
+            const auto time = session.VSync();
+            if (time < 1900) continue;
+            digest = transition_mine_digest(digest, time, psx::ActiveConsole()->events.RandSeed());
+            if (next < std::size(checkpoints) && time == checkpoints[next].tick) {
+                if (digest != checkpoints[next].hash) {
+                    std::cerr << "Mine state diverged by tick " << time << ", got " << std::hex << digest
+                              << ", expected " << checkpoints[next].hash << '\n';
+                    return false;
+                }
+                ++next;
+            }
         }
         return true;
     };
@@ -97,7 +120,7 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
            hold(750) && hold(16, kCross) && hold(134) && hold(16, kCross) && hold(84) && hold(16, kCross) && hold(34) &&
            hold(16, kCross) && hold(334) && hold(350, diagonal) && hold(16, diagonal | kCross) && hold(34, diagonal) &&
            hold(16, diagonal | kCross) && hold(234, diagonal) && loaded_at("emi/boss/boss004/13", 12238) &&
-           psx::StubHits().empty();
+           next == std::size(checkpoints) && psx::StubHits().empty();
 }
 
 } // namespace
@@ -125,8 +148,12 @@ int main(int argc, char** argv) {
     controls.title = &title;
     bof3::TitleChoice choice;
     bof3::NameEditor editor;
+    bof3::ConfigMenu config;
     controls.choice = &choice;
     controls.editor = &editor;
+    controls.config = &config;
+    bof3::WhelpScene whelp;
+    controls.whelp = &whelp;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
     psx::ActiveConsole()->controls = &controls;

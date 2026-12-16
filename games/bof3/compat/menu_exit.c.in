@@ -1,0 +1,55 @@
+// START.EMI @revision@. Record the stream position and member seen by each stat rebuild.
+#include "menu_exit_oracle.h"
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int32_t s32;
+#define MATCH
+#define BYTE_MASK 0xFFu
+#define CHAR_INDEX_COUNT 8
+#define MENU_CAMP_STEP_INIT 0
+#define RANDOM_MOD(range) (next_draw() % (range))
+#define WINDOW_EFFECT_IDLE() window_idle
+#define SYS_ThreadReplace(entry) do { sample.destination = 2; return; } while (0)
+#define g_CharStatBonuses sample.bonuses
+static @panel_selectors@
+static @panel_values@
+
+static _Thread_local ExitSample sample;
+static _Thread_local int window_idle;
+static _Thread_local u16 g_GameMode, g_GameEntrySubstate;
+static _Thread_local u8 g_TitleChoiceCursor, D_80148653, g_MenuSelectRow;
+static _Thread_local struct { u8 state; } g_MenuStep;
+static _Thread_local struct { u8 characters[CHAR_INDEX_COUNT]; } g_SaveData;
+
+static int next_draw(void) {
+    ++sample.count;
+    sample.seed = sample.seed * 1103515245u + 12345u;
+    return (sample.seed >> 16) & 0x7fffu;
+}
+
+static void Char_RebuildStats(u8* record) {
+    unsigned index = sample.rebuilt++;
+    sample.order[index] = (unsigned)(record - g_SaveData.characters);
+    sample.draws[index] = sample.count;
+    sample.before_rebuild[index] = sample.seed;
+}
+
+@roll_sum@
+@roll_icons@
+@exit_camp@
+
+ExitSample compat_menu_exit(uint32_t seed, unsigned cursor, int idle) {
+    sample = (ExitSample){.seed = seed};
+    memset(sample.bonuses, 0xA5, sizeof sample.bonuses);
+    for (unsigned i = 0; i < CHAR_INDEX_COUNT; ++i) sample.rolls[i] = s_PanelIconSelectors[i * 3 + 2];
+    g_GameMode = 1;
+    g_GameEntrySubstate = 4;
+    g_TitleChoiceCursor = (u8)cursor;
+    window_idle = idle;
+    Menu_ExitCamp();
+    if (g_GameMode == 2 && g_GameEntrySubstate == MENU_CAMP_STEP_INIT) sample.destination = 1;
+    return sample;
+}

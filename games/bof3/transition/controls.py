@@ -1,4 +1,4 @@
-"""Route title decisions, repeat queries and explicit menu resets in the private build snapshots."""
+"""Route menu and scenario decisions to per-world systems in the private build snapshots."""
 
 import re
 import subprocess
@@ -86,6 +86,18 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements[camp] = (
         text[:start] + (here / "menu.inc").read_text() + "\n" + text[end:]
     )
+    # The START overlay keeps one exit callback. Its decisions now come from the title choice.
+    replacements[camp] += "\n" + (here / "menu_exit.inc").read_text()
+    screen = f"{menu}/menu_camp_screen.c"
+    text = source(decomp, revision, screen)
+    start = text.index("MATCH static u8 Menu_RollSum(")
+    end = text.index("MATCH s32 Menu_ScanSaveCards(", start)
+    if (
+        text[start:end].count("MATCH ") != 2
+        or "Menu_RollPanelIcons(" not in text[start:end]
+    ):
+        raise ValueError("unexpected panel roll functions")
+    replacements[screen] = text[:start] + text[end:]
     name = f"{menu}/menu_name_entry.c"
     text = source(decomp, revision, name)
     start = text.index("MATCH void Menu_NameEntryPick(")
@@ -97,6 +109,30 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements[name] = '#include "session_menu.h"\n' + text.replace(
         anchor,
         anchor + "\n    session_name_reset(s_CampMenuState, CHARACTER_NAME_LENGTH);",
+    )
+    # Compile only the effect adapter beside the live room and quake tables.
+    scenario = "src/overlays/scenario/scena00/00"
+    frame = f"{scenario}/scene_frame.c"
+    replacements[frame] = (
+        source(decomp, revision, frame) + "\n" + (here / "whelp.inc").read_text()
+    )
+    replacements[f"{scenario}/session_whelp.h"] = (here / "session_whelp.h").read_text()
+    config = f"{menu}/menu_config.c"
+    text = source(decomp, revision, config)
+    start = text.index("MATCH void Menu_ConfigChooseHeader(")
+    end = text.index("MATCH void Menu_ConfigClose(", start)
+    # Both the new game fade and the Camp slide finish by opening the same header.
+    opening = text[:start]
+    anchor = "        g_MenuPhaseState += 1;"
+    if opening.count(anchor) != 2:
+        raise ValueError("unexpected configuration menu initializer")
+    opening = opening.replace(anchor, anchor + "\n        session_begin_config();")
+    replacements[config] = (
+        "static void session_begin_config(void);\n"
+        + opening
+        + (here / "config.inc").read_text()
+        + "\n"
+        + text[end:]
     )
     for entry in files.splitlines():
         path = entry.split(":", 1)[1]

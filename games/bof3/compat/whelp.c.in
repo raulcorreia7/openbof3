@@ -1,0 +1,112 @@
+// SCENA00 @revision@. Bind one dispatch to caller-provided script, area and scheduler results.
+#include "whelp_oracle.h"
+
+typedef int8_t s8;
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef int32_t s32;
+typedef uint32_t u32;
+
+enum {
+    BYTE_MASK = 255, GAME_NONE = 255, ACTOR_FLAG_IN_USE = 1,
+    AREA_ID_DAUNA_MINE_WHELP = 24, AREA_ID_TITLE_INTRO = 31, FACING_UP = 1, FACING_RIGHT = 3,
+    BATTLE_ENC_GARY_MOGU = 1, BATTLE_ENC_MINER_ENGINEER = 4,
+    BATTLE_ENC_ENGINEER_FOREMAN = 5, BATTLE_ENC_MINER_FOREMAN = 6,
+    UI_MODE_WHITE_OUT = 8, UI_MODE_WHITE_IN = 9
+};
+typedef struct {
+    struct { u8 flags; } header;
+    struct { struct { s32 fixed; } x, y, z; } pos;
+    u8 type, draw_layer;
+} Actor;
+
+static _Thread_local WhelpInput sample;
+static _Thread_local WhelpProbe result;
+static _Thread_local struct { u8 byte; } g_ScriptVarsReq;
+static _Thread_local struct { u16 z; } g_AreaFocus;
+static _Thread_local struct { struct { u8 bytes[1]; } cells; } g_ScratchPad;
+static _Thread_local struct { Actor members[1]; } g_Game;
+static _Thread_local Actor g_Actors[3], g_SpawnedActors[1];
+static _Thread_local u8 g_ScriptVars[4], g_SceneQuakeOffsets[16], D_80145E91[1];
+static _Thread_local int16_t g_AreaCameraOffsetZ;
+static _Thread_local u8 g_AreaDrawFlags, g_GameRequestType;
+
+#define MATCH static
+#define FAKE_ORDER_FENCE()
+#define COORD_INT(v) (v)
+#define TO_COORD(n) ((n) << 16)
+#define g_ScenarioState result
+#define D_80146866 g_ScriptVars[2]
+#define g_FrameCount sample.frame
+#define g_GameFlags result.game_flags
+#define g_AreaCameraRefreshCount result.refresh
+#define g_GameEntryMode result.entry_mode
+#define g_GamePrevSelection result.previous
+static _Thread_local u8 g_SceneWhelpRoomSteps[1];
+#define g_GameArea ((struct { unsigned cell_type; }){0})
+#define RANDOM_MOD(n) (++result.draws, sample.roll % (n))
+#define WINDOW_EFFECT_IDLE() sample.idle
+#define EMI_IsReady() sample.ready
+#define Actor_FindFreeSpawned() (++result.find_slot, (sample.full ? GAME_NONE : 0))
+#define Area_HeightSample(x, y) 1
+#define UI_ModeSet(mode) (result.white_out = (mode) == UI_MODE_WHITE_OUT)
+#define SND_XAStreamNoop(a, b) (result.xa = 1)
+#define SND_BGMPlay(id, level, shape) (result.bgm = (id), result.cue_level = (level))
+#define SYS_SetFlag(flags, n) (result.scene_flags |= 1u << (n))
+#define Game_SetScriptActive() (result.script = 1)
+#define Game_ClearScriptActive() (result.script = -1)
+#define Scene_SetupParty(n) (result.party = (n))
+#define Game_BattleStartEncounter(x, y, mode) (result.encounter = (mode))
+#define Game_BattleStartScripted(id) (result.battle = (id))
+#define SCENARIO_RETURN_TO_START() (result.sub_step = 0, result.step = 0)
+
+static void Game_RequestAreaChange(int area, s32 x, s32 y, int facing) {
+    result.area = area;
+    result.x = x >> 16;
+    result.y = y >> 16;
+    result.facing = facing;
+}
+
+@whelp_awakening@
+@whelp_escape@
+
+// Exercise the actual overlay adapter with exactly the same external calls.
+#define Scene_RunWhelpAwakening port_awakening
+#define Scene_RunWhelpEscape port_escape
+#include "whelp.inc"
+#undef Scene_RunWhelpAwakening
+#undef Scene_RunWhelpEscape
+
+WhelpProbe compat_whelp(WhelpInput input, int port) {
+    g_SceneWhelpRoomSteps[0] = input.room_step;
+    sample = input;
+    result = (WhelpProbe){.step = input.escape ? 6 : 5, .sub_step = input.sub_step, .timer = input.timer};
+    g_ScriptVarsReq.byte = input.request;
+    D_80146866 = input.strength;
+    g_ScriptVars[3] = 0;
+    D_80145E91[0] = input.blocked ? 2 : 0;
+    g_AreaDrawFlags = 1;
+    g_GameRequestType = 0;
+    g_AreaCameraOffsetZ = 0;
+    g_AreaFocus.z = 0;
+    g_Actors[2] = (Actor){0};
+    g_SpawnedActors[0] = (Actor){0};
+    g_SceneQuakeOffsets[input.frame & 15] = (u8)input.quake;
+    g_SceneQuakeOffsets[input.timer & 15] = (u8)input.quake;
+
+    if (port) { if (input.escape) port_escape(); else port_awakening(); }
+    else if (input.escape) Scene_RunWhelpEscape();
+    else Scene_RunWhelpAwakening();
+
+    result.request = g_ScriptVarsReq.byte;
+    result.strength = D_80146866;
+    result.bit = g_ScriptVars[3];
+    result.camera_z = g_AreaCameraOffsetZ;
+    result.focus_z = (int16_t)g_AreaFocus.z;
+    result.actor_x = g_Actors[2].pos.x.fixed;
+    result.actor_y = g_Actors[2].pos.y.fixed;
+    result.spawn_type = g_SpawnedActors[0].type;
+    result.white_in = g_GameRequestType == UI_MODE_WHITE_IN;
+    result.hide = !g_AreaDrawFlags;
+    return result;
+}
