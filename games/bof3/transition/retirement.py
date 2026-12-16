@@ -24,6 +24,9 @@ def select_units() -> None:
     """Keep every generated registration, including exports from alignment fills."""
     retired = Path(__file__).with_name("replaced-sources.txt").read_text().splitlines()
     native = Path("game/decomp/native")
+    for unit in retired:
+        if re.search(r"\bnative_(?:state|ptrs|export)_", (native / unit).read_text()):
+            raise ValueError(f"retired unit still registers native symbols: {unit}")
     actions, modules, wrappers, fills = [], [], [], []
     with (native / "sources.tsv").open() as manifest:
         for unit, directory, image in csv.reader(manifest, delimiter="\t"):

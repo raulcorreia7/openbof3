@@ -123,7 +123,7 @@ ctest --test-dir build/port/runtime -V
 | Scenario                                 |            150 |              323 | ScenarioState and actor VM                |
 | Menu                                     |             74 |              688 | Dialogue, menus, commerce and saves       |
 | Battle                                   |             63 |              320 | BattleParty and turn resolution           |
-| Boss                                     |             43 |              305 | EnemyBattler and AI                       |
+| Boss                                     |             28 |              224 | EnemyBattler and AI                       |
 | Battle magic                             |            346 |              646 | Effect timelines                          |
 | Character forms                          |              0 |                0 | Personal actions and disc identifiers     |
 | Community                                |             20 |              166 | FairyJob and village state                |
@@ -132,10 +132,10 @@ ctest --test-dir build/port/runtime -V
 | Enhanced base, console and formats       |             34 |               90 | Host services and optional importer       |
 | Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch  |
 | PsyZ provider                            |            142 |              215 | Native math, audio, input and media       |
-| Session, controls, combat and rasterizer |             20 |                0 | Session adapters and field action rules   |
-| **Total**                                |      **1,658** |        **9,951** | **497 retired, 484 build omissions**      |
+| Session, controls, combat and rasterizer |             22 |                0 | Session adapters and field action rules   |
+| **Total**                                |      **1,645** |        **9,870** | **512 retired, 484 build omissions**      |
 
-[The replacement list](../../games/bof3/transition/replaced-sources.txt) records 61 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
+[The replacement list](../../games/bof3/transition/replaced-sources.txt) records 76 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
 
 The build separately omits 419 include-only wrappers and 65 scenario padding files. These omissions remove no gameplay or writable state. The exported padding in Scenario 15 remains compiled. Verify that `slots.c` and `native_slots.h` stay byte-identical across this change. Rebuild the private provider after changing the projection. Native snapshot region numbers can change across builds. Card saves use a separate format.
 

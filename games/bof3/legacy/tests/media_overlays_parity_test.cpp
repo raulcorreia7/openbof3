@@ -1,3 +1,4 @@
+#include <bof3/boss_rules.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
 #include <content/localization/text.hpp>
 #include <content/retail/abilities.hpp>
@@ -273,6 +274,39 @@ TEST_CASE("media_overlays_parity_test: 35 boss, 124 bmagic, and 19 plchar overla
     };
     for (const StrView name : kBossOverlays) {
         CHECK(verify_emi("bin/boss/" + Str(name) + ".emi") >= 2u);
+    }
+
+    // Verify all 19 BossRules script and sound table variants match the retail USA overlay payloads byte-for-byte.
+    struct BossDiscCheck {
+        StrView archive;
+        usize entry_index;
+        unsigned ai_id;
+        u8 var2;
+    };
+    constexpr std::array<BossDiscCheck, 19> kBossDiscChecks{{
+        {"boss014", 16u, 15u, 0u}, {"boss014", 16u, 53u, 0u}, {"boss015", 16u, 16u, 0u}, {"boss017", 16u, 18u, 0u},
+        {"boss022", 13u, 27u, 0u}, {"boss023", 16u, 28u, 0u}, {"boss023", 16u, 28u, 3u}, {"boss023", 16u, 28u, 4u},
+        {"boss024", 16u, 29u, 0u}, {"boss029", 16u, 34u, 0u}, {"boss030", 16u, 35u, 0u}, {"boss030", 16u, 36u, 0u},
+        {"boss031", 13u, 37u, 0u}, {"boss032", 16u, 38u, 0u}, {"boss037", 16u, 44u, 0u}, {"boss038", 16u, 45u, 0u},
+        {"boss040", 16u, 47u, 0u}, {"boss042", 16u, 49u, 0u}, {"boss049", 16u, 52u, 0u},
+    }};
+    for (const auto& check : kBossDiscChecks) {
+        const auto spec = bof3::BossRules::enemy_spec(check.ai_id, check.var2);
+        REQUIRE(spec.parameterized);
+        const auto emi = read_archive(disc, "bin/boss/" + Str(check.archive) + ".emi");
+        REQUIRE(check.entry_index < emi.entries.size());
+        const auto& payload = emi.entries[check.entry_index].payload;
+        const auto contains_bytes = [&](std::span<const std::byte> needle) {
+            return !needle.empty() && !std::ranges::search(payload, needle).empty();
+        };
+        CHECK(contains_bytes(std::as_bytes(spec.scripts)));
+        std::vector<std::byte> sound_bytes;
+        sound_bytes.reserve(spec.sound_ids.size() * 2u);
+        for (const u16 sound_id : spec.sound_ids) {
+            sound_bytes.push_back(static_cast<std::byte>(sound_id & 0xFFu));
+            sound_bytes.push_back(static_cast<std::byte>((sound_id >> 8u) & 0xFFu));
+        }
+        CHECK(contains_bytes(sound_bytes));
     }
 
     // 124 bmagic spell overlays (matching src/overlays/bmagic/magic* in pinned enhanced decomp) + Kaiser packs.

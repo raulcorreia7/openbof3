@@ -840,6 +840,15 @@ for path, projected in out.files.items():
         target_compile_definitions(bof3_compat_tests PRIVATE COMPAT_NATIVE_PERSONAL_ACTIONS=1)
         add_test(NAME bof3_compat_personal_actions COMMAND bof3_compat_tests personal_actions)
         target_sources(bof3_compat_tests PRIVATE ../transition/families/plchar.cpp "${CMAKE_CURRENT_BINARY_DIR}/personal_actions.c")
+        set(boss_oracle "${CMAKE_CURRENT_SOURCE_DIR}/boss_oracle.py")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${boss_oracle}")
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B "${boss_oracle}" "${COMPAT_DECOMP_DIR}" "${revision}"
+            OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/boss_pin.inc" COMMAND_ERROR_IS_FATAL ANY)
+        configure_file(boss.c.in boss.c @ONLY)
+        target_sources(bof3_compat_tests PRIVATE boss_test.cpp ../src/battle/boss_rules.cpp ../transition/families/boss.cpp
+            "${CMAKE_CURRENT_BINARY_DIR}/boss.c")
+        target_compile_definitions(bof3_compat_tests PRIVATE COMPAT_NATIVE_BOSS=1)
+        add_test(NAME bof3_compat_boss COMMAND bof3_compat_tests boss)
         configure_file(forage.c.in forage.c @ONLY)
         target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/forage.c")
         configure_file(field_actions.c.in field_actions.c @ONLY)
