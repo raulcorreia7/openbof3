@@ -5,6 +5,7 @@
 #include <string.h>
 
 typedef int32_t s32;
+typedef uint32_t u32;
 typedef uint16_t u16;
 typedef uint8_t u8;
 typedef int8_t s8;
@@ -26,14 +27,20 @@ typedef int8_t s8;
 
 typedef struct {
     u16 sound[3], cursor_x;
-    u8 row, count, phase, timer, prompt, resume, status, cue[2], draw, active, sounds, headers;
+    s32 status;
+    union { u8 phase; struct { u8 state; } step; };
+    u8 row, count, timer, prompt, resume, cue[2], draw, active, sounds, headers;
+    u8 port, mask, first, second, reads, tabs, message, done, exit, reset, free;
+    struct { struct { u8 card_index; } bytes; } slots[DIARY_SLOT_CAPACITY];
     s8 cursor;
+    u8 reserved;
 } View;
 static _Thread_local View view;
 static _Thread_local struct { u16 pressed; } g_PadStates[1];
 static _Thread_local u16 g_InputMasks[2], repeat_keys;
-static _Thread_local u8 g_SaveCardFreeBlocks;
-static _Thread_local struct { struct { u8 card_index; } bytes; } g_SaveSlots[DIARY_SLOT_CAPACITY];
+static _Thread_local s32 cards[2];
+#define g_SaveCardFreeBlocks view.free
+#define g_SaveSlots view.slots
 
 #define g_SaveSlotFirst view.row
 #define g_SaveSlotCount view.count
@@ -50,6 +57,47 @@ static _Thread_local struct { struct { u8 card_index; } bytes; } g_SaveSlots[DIA
 #define INPUT_GetRepeatedButtons(keys) ((keys) | repeat_keys)
 static void SND_SEPlay(u16 id) { view.sound[view.sounds++] = id; }
 
+#define CARD_EVENT_OK 0
+#define CARD_EVENT_TIMEOUT 1
+#define CARD_EVENT_NEW 2
+#define CARD_EVENT_ERROR 3
+#define SAVE_WAIT_SCAN 25
+#define SAVE_WRITE_STATUS_NO_FILE 5
+#define SAVE_WRITE_STATUS_WRITE_FAILED 6
+#define SAVE_WRITE_STATUS_FORMAT_FAILED 7
+#define SAVE_WRITE_STATUS_SAVED 8
+#define SAVE_WRITE_STATUS_FORMATTED 9
+#define SAVE_WRITE_STATUS_CREATED 10
+#define GAME_TEXT_MEMORY_CARD 133
+#define GAME_TEXT_CARD_FULL 139
+#define GAME_TEXT_SAVE_COMPLETE 143
+#define GAME_TEXT_INIT_COMPLETE 149
+#define GAME_TEXT_FILE_CREATED 150
+#define GAME_TEXT_NO_SAVE_FILE 151
+#define g_SaveCardPort view.port
+#define g_SaveCardPortMask view.mask
+#define g_SaveCardFirstPort view.first
+#define g_SaveCardSecondPort view.second
+#define g_MenuStep view.step
+#define g_SaveSlotsExitFlag view.exit
+#define g_SaveCompleted view.done
+#define D_801E607C view.reset
+#define SAVE_AccessFile(...) do { \
+    view.reads = (u8)(view.reads * 10 + view.port + 1); \
+    view.status = cards[view.port]; \
+} while (0)
+#define SAVE_DrawPortTabs(x, y, mask, id, type) (view.tabs = 1 + (id))
+#define UI_TextDraw(x, y, mode, size, id) (view.message = (id))
+#define UI_MessageGetText(id) (id)
+#define Menu_SaveCheckCards original_scan
+#define Menu_SaveChoosePort original_port
+#define Menu_SaveReportResult original_report
+@diary_check@
+@diary_port@
+@diary_report@
+#undef Menu_SaveCheckCards
+#undef Menu_SaveChoosePort
+#undef Menu_SaveReportResult
 #define Menu_SaveChooseSlot original_slot
 #define Menu_SaveConfirmCreate original_create
 #define Menu_SaveConfirmOverwrite original_overwrite
@@ -61,8 +109,11 @@ static void SND_SEPlay(u16 id) { view.sound[view.sounds++] = id; }
 #undef Menu_SaveConfirmCreate
 #undef Menu_SaveConfirmOverwrite
 #include "diary.inc"
+#include "diary_status.inc"
 
 static int compare(View start, void (*original)(void), void (*campaign)(void)) {
+    start.free = view.free;
+    memcpy(start.slots, view.slots, sizeof(start.slots));
     view = start;
     original();
     const View expected = view;
@@ -71,7 +122,43 @@ static int compare(View start, void (*original)(void), void (*campaign)(void)) {
     return memcmp(&view, &expected, sizeof(View)) == 0;
 }
 
+static int check_diary_status(void) {
+    unsigned cases = 0;
+    for (cards[0] = -1; cards[0] <= 4; ++cards[0]) {
+        for (cards[1] = -1; cards[1] <= 4; ++cards[1]) {
+            if (!compare((View){.phase = 2, .mask = 7}, original_scan, Menu_SaveCheckCards)) return 0;
+            ++cases;
+        }
+    }
+    for (unsigned pressed = 0; pressed < 16; ++pressed) {
+        g_InputMasks[0] = 1;
+        g_InputMasks[1] = 2;
+        g_PadStates[0].pressed = (u16)((pressed & 3) | ((pressed & 4) ? PADLup : 0) | ((pressed & 8) ? PADLdown : 0));
+        for (unsigned ports = 0; ports < 8; ++ports) {
+            const View start = {.port = ports >> 2, .first = ports & 1, .second = (ports >> 1) & 1, .phase = 4};
+            if (!compare(start, original_port, Menu_SaveChoosePort)) return 0;
+            ++cases;
+        }
+    }
+    for (int status = -1; status <= 12; ++status) {
+        for (unsigned time = 0; time <= 255; ++time) {
+            for (unsigned pressed = 0; pressed < 2; ++pressed) {
+                g_PadStates[0].pressed = pressed;
+                view = (View){0};
+                const View start = {.row = 2, .phase = 12, .timer = time, .status = status, .reset = 1, .cursor = 1};
+                if (!compare(start, original_report, Menu_SaveReportResult)) return 0;
+                ++cases;
+            }
+        }
+    }
+    printf("Matched %u Diary scans, ports and status responses\n", cases);
+    return 1;
+}
+
+int compat_check_diary_write(void);
+
 int compat_check_diary(void) {
+    if (!compat_check_diary_write() || !check_diary_status()) return 0;
     unsigned cases = 0;
     for (unsigned layout = 0; layout < 4; ++layout) {
         g_InputMasks[0] = (layout & 1) ? PADLleft : 1;

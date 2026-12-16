@@ -78,7 +78,7 @@ struct ContinueMenu {
     SaveRecord record{};
 
     [[nodiscard]] bool valid() const noexcept {
-        return scan && report && card && slot && choose && record.verify && record.restore;
+        return scan && report && card && slot && choose && record.summarize && record.verify && record.restore;
     }
 };
 

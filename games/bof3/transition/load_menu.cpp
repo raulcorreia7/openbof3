@@ -74,3 +74,13 @@ LoadRestore session_load_restore(unsigned remaining, int reset) {
                   static_cast<int>(Restore::DefaultControls) == LOAD_DEFAULTS);
     return static_cast<LoadRestore>(session_continue().record.restore(remaining, reset != 0));
 }
+
+void session_record_summary(unsigned char* name, unsigned length, unsigned char* portraits, unsigned count,
+                            unsigned archive) {
+    session_continue().record.summarize({{name, length}, {portraits, count}}, archive);
+}
+
+RecordSlot session_record_build(const unsigned char* payload, unsigned length, unsigned row, unsigned count) {
+    const auto slot = bof3::SaveRecord::build({payload, length}, row, count);
+    return {slot.checksum, slot.append};
+}

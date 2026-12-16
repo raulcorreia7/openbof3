@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <numeric>
 #include <span>
@@ -29,6 +30,31 @@ struct SaveRecord {
         return reset ? Restore::DefaultControls : Restore::SavedControls;
     }
 
+    struct Summary {
+        std::span<std::uint8_t> name;
+        std::span<std::uint8_t> portraits;
+    };
+
+    // Save names use NUL padding. Rei has an alternate portrait in all but
+    // two character archives, independently of his field position.
+    static constexpr void original_summary(Summary summary, unsigned archive) noexcept {
+        std::ranges::fill(std::ranges::find(summary.name, 0), summary.name.end(), 0);
+        constexpr std::uint8_t rei = 4;
+        constexpr std::uint8_t alternate = 11;
+        if (archive != 5 && archive != 12) std::ranges::replace(summary.portraits, rei, alternate);
+    }
+
+    struct Slot {
+        std::uint16_t checksum;
+        bool append;
+    };
+
+    [[nodiscard]] static constexpr Slot build(std::span<const std::uint8_t> payload, unsigned row,
+                                              unsigned count) noexcept {
+        return {checksum(payload), row == count};
+    }
+
+    decltype(&original_summary) summarize{original_summary};
     decltype(&verify_payload) verify{verify_payload};
     decltype(&restore_controls) restore{restore_controls};
     unsigned confirmation_ticks{60};

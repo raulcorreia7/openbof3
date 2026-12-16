@@ -64,12 +64,25 @@ def slot_capacity(storage: str) -> int:
 
 
 def diary_source(text: str, storage: str, here: Path) -> str:
-    for name in ("ChooseSlot", "ConfirmCreate", "ConfirmOverwrite"):
+    for name in (
+        "ChooseSlot",
+        "ConfirmCreate",
+        "ConfirmOverwrite",
+        "CreateSlot",
+        "OverwriteSlot",
+        "CheckCards",
+        "ChoosePort",
+        "ReportResult",
+    ):
         text = replace_handler(text, f"void Menu_Save{name}")
     return (
         text
         + f"\n#define DIARY_SLOT_CAPACITY {slot_capacity(storage)}u\n"
         + (here / "diary.inc").read_text()
+        + "\n"
+        + (here / "diary_write.inc").read_text()
+        + "\n"
+        + (here / "diary_status.inc").read_text()
     )
 
 
@@ -567,6 +580,14 @@ MATCH s32 INPUT_GetRepeatedButtons(s32 button_mask) {
     storage = source(decomp, revision, f"{shop}/shop_message_step_handlers.c")
     replacements[diary] = diary_source(replacements[diary], storage, here)
     replacements[f"{shop}/session_diary.h"] = (here / "session_diary.h").read_text()
+    slots = f"{shop}/menu_save_slots.c"
+    replacements[slots] = replace_handler(
+        source(decomp, revision, slots),
+        "void SAVE_BuildSlotImage",
+        f"#define DIARY_SLOT_CAPACITY {slot_capacity(storage)}u\n"
+        + (here / "write_record.inc").read_text(),
+    )
+    replacements[f"{shop}/session_menu.h"] = (here / "session_menu.h").read_text()
     for path, text in replacements.items():
         publish(game / path, text)
 

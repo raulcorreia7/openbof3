@@ -1,5 +1,6 @@
-// Both handlers run against private records. The trace observes provider order
+// All handlers run against private records. The trace observes provider order
 // and state visible to effects, including reloads across yielding archive calls.
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,8 @@ typedef int32_t s32;
 #define MATCH static
 #define FAKE_REG(type, name, reg) type name
 enum {
+    CHARACTER_NAME_LENGTH = 5, PARTY_SLOT_COUNT = 3, PARTY_ORDER_FIELD = 0, CHAR_INDEX_RYU = 0,
+    DIARY_SLOT_CAPACITY = 3, SAVE_BLOCK_SIZE = 0x10B0,
     BYTE_MASK = 255, SAVE_IMAGE_SIZE = 0x1E00, SAVE_CHECKSUM_FIRST = 0x200,
     SAVE_CHECKSUM_LENGTH = 0x10B0, SAVE_CHECKSUM_MASK = 65535, SAVE_FILE_SIZE = 0x12B0,
     CARD_EVENT_OK = 0, SAVE_LOAD_STATUS_LOADED = 5, SAVE_LOAD_STATUS_BAD_CHECKSUM = 7,
@@ -21,25 +24,54 @@ enum {
     PADselect = 256, PADstart = 2048, EMI_LOADED_INDEX_MASK = 127, EMI_FAMILY_PLP = 1, EMI_FAMILY_PL
 };
 typedef struct { s8 scenario_id; u8 rest[15]; } Scenario;
+typedef struct { u8 name[5], id, level, flags; u32 exp; u8 rest[0xA4 - 12]; } Character;
+typedef struct { u8 hours, minutes, seconds, thirtieths; } GameClock;
+typedef struct {
+    u8 name[5], party_order[3], level, window_style, window_clut, pad;
+    GameClock play_clock;
+    u32 exp;
+    u8 event_flag, reserved[7];
+} SaveSlotSummary;
 typedef union {
     u8 bytes[SAVE_CHECKSUM_LENGTH];
     struct {
         Scenario scene_state;
-        u8 before_vars[16], script_vars[4], before_sum[0x70 - 0x24];
+        u8 before_vars[16], script_vars[4];
+        u16 area_id;
+        u8 reserved, entry_facing;
+        u32 entry_x, entry_y;
+        u8 before_sum[0x70 - 0x30];
         u16 checksum;
-        u8 before_mono[7], snd_mono, style, window_clut, before_rows[0x5B0 - 0x7C];
-        u8 scene_flag_rows[20][8], before_family[0x74C - 0x650], emi_loaded_character_index, game_flags;
-        u8 before_controls[0xCBC - 0x74E];
+        u8 before_mono[7], snd_mono, window_style, window_clut, before_characters[0x90 - 0x7C];
+        Character characters[8];
+        u8 scene_flag_rows[20][8], scene_event_flags[40], before_party[8];
+        struct { u8 formation, menu_flags, order[2][3]; } party;
+        u8 before_clock[0x6E8 - 0x688];
+        GameClock play_clock;
+        u8 before_family[0x74C - 0x6EC], emi_loaded_character_index, game_flags;
+        u8 before_summary[0xCA0 - 0x74E];
+        SaveSlotSummary summary;
         u16 input_masks[9];
     };
 } Record;
+typedef Record SaveData;
+_Static_assert(offsetof(Record, checksum) == 0x70 && offsetof(Record, characters) == 0x90 &&
+               offsetof(Record, party) == 0x680 && offsetof(Record, game_flags) == 0x74D &&
+               offsetof(Record, summary) == 0xCA0 && offsetof(Record, input_masks) == 0xCBC, "save offsets");
 _Static_assert(sizeof(Record) == SAVE_CHECKSUM_LENGTH, "payload length");
 typedef struct {
     union { u32 words[SAVE_IMAGE_SIZE/4]; Record record; } staging;
     Record live;
     Scenario scenario;
     u32* row;
-    struct { u8 flags, party_size; } game;
+    struct {
+        u16 flags;
+        u8 party_size;
+        struct { struct { struct { s32 fixed; } x, y; } pos; u8 facing; } members[1];
+    } game;
+    struct { u16 area_id; } area;
+    SaveSlotSummary rows[DIARY_SLOT_CAPACITY];
+    u8 slot, slots;
     u16 masks[9];
     u8 vars[4], status, phase, timer, reset, substate, delay, count, selection;
     u32 trace[48];
@@ -102,6 +134,22 @@ static void SYS_ThreadWait(int ticks) {
 #define WINDOW_EFFECT_BUSY() (event(16), busy)
 #define UI_TextDraw(...) event(17)
 
+#define g_SaveSlotFirst view.slot
+#define g_SaveSlotCount view.slots
+#define g_GameArea view.area
+#define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define MEM_PTR(type, address) ((type*)&view.staging)
+#define SAVE_FormatSlot() event(18)
+#define SAVE_BuildFileHeader(block, type, title) event(((block) << 8) | (type))
+static int SYS_TestFlag(const u8* flags, unsigned bit) {
+    event(19);
+    return (flags[bit / 8] >> (bit % 8)) & 1;
+}
+static void Menu_SaveCopySlotRow(u8 row, const u8* source) {
+    event(20 + (view.slots << 8));
+    memcpy(&view.rows[row], source + 0xCA0, sizeof(SaveSlotSummary));
+}
+
 #define SAVE_RunLoadVerify original_verify
 #define SAVE_RunLoadRestore original_restore
 @load_verify@
@@ -109,6 +157,13 @@ static void SYS_ThreadWait(int ticks) {
 #undef SAVE_RunLoadVerify
 #undef SAVE_RunLoadRestore
 #include "save_record.inc"
+
+#define SAVE_BuildSlotImage original_build
+#define s8 char
+@build_slot@
+#undef s8
+#undef SAVE_BuildSlotImage
+#include "write_record.inc"
 
 static int compare(void (*reference)(void), void (*actual)(void)) {
     const View before = view;
@@ -121,6 +176,35 @@ static int compare(void (*reference)(void), void (*actual)(void)) {
 
 int compat_check_save_record(void) {
     unsigned cases = 0;
+    for (unsigned bank = 0; bank < 256; ++bank) {
+        for (unsigned variant = 0; variant < 6; ++variant) {
+            memset(&view, 0, sizeof(view));
+            memset(&view.staging, 0xA5, sizeof(view.staging));
+            for (unsigned i = 0; i < sizeof(view.live); ++i) view.live.bytes[i] = (u8)(i * 43 + variant + bank);
+            view.live.emi_loaded_character_index = (u8)bank;
+            for (unsigned i = 0; i < 5; ++i) view.live.characters[0].name[i] = i == variant ? 0 : (u8)(0xF0 + i);
+            view.slot = variant % DIARY_SLOT_CAPACITY;
+            view.slots = variant < DIARY_SLOT_CAPACITY ? view.slot : DIARY_SLOT_CAPACITY;
+            view.live.party.order[0][view.slot] = 4;
+            view.live.party.order[0][(view.slot + 1) % DIARY_SLOT_CAPACITY] = 255;
+            view.area.area_id = (u16)(0xCA00 + bank);
+            view.game.members[0].pos.x.fixed = INT32_MIN + (s32)bank;
+            view.game.members[0].pos.y.fixed = INT32_MAX - (s32)variant;
+            view.game.members[0].facing = (u8)bank;
+            view.game.flags = (u16)(0xAB00 + variant);
+            memset(&view.scenario, bank, sizeof(view.scenario));
+            memset(view.vars, 0xCD, sizeof(view.vars));
+            for (unsigned i = 0; i < ARRAY_COUNT(view.masks); ++i) view.masks[i] = (u16)(0xAB00 + i);
+            if (!compare(original_build, SAVE_BuildSlotImage)) return 0;
+            ++cases;
+        }
+    }
+    // A malformed selection cannot append a row outside the imported table.
+    memset(&view, 0, sizeof(view));
+    view.slot = view.slots = DIARY_SLOT_CAPACITY;
+    SAVE_BuildSlotImage();
+    if (view.slots != DIARY_SLOT_CAPACITY) return 0;
+
     for (unsigned fill = 0; fill < 4; ++fill) {
         for (unsigned mono = 0; mono < 3; ++mono) {
             for (unsigned fault = 0; fault < 6; ++fault) {
@@ -167,6 +251,6 @@ int compat_check_save_record(void) {
         SAVE_RunLoadRestore();
         if (view.status != SAVE_LOAD_STATUS_BAD_CHECKSUM || view.phase != 13 || view.row) return 0;
     }
-    printf("Save verification and restore: %u pinned comparisons\n", cases);
+    printf("Save construction, verification and restore: %u pinned comparisons\n", cases);
     return 1;
 }
