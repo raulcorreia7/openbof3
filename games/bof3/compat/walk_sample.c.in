@@ -1,0 +1,111 @@
+// The map and height providers record every read. A callback may change the next facing or step flag.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef int16_t s16;
+typedef uint8_t u8;
+typedef union { s32 fixed; struct { uint16_t fraction; s16 integer; } part; } Coord;
+typedef struct {
+    u8 direction, vars[3];
+    struct { u8 scene_flag; } voice_flags;
+    struct { Coord x, y; } pos;
+    struct { u8 value; } param;
+    struct { struct { struct { u8 unsigned_value; } flags; } field; } status;
+} Actor;
+typedef struct { int result, count, events[16], step, direction; } Trace;
+static _Thread_local Trace trace;
+static _Thread_local struct { Actor current, indicator; } g_Game;
+static _Thread_local struct { struct { u8 bytes[16]; } cells; Actor* self; } g_ScratchPad;
+static _Thread_local struct { u8 request_flags; } g_GameArea;
+static _Thread_local unsigned mode;
+
+@cell_classes@
+enum { FACING_RIGHT = 3, FACING_DOWN = 5, GAME_NONE = 255, BYTE_MASK = 255, AREA_LOAD_FLAG_WORLD_MAP = 1 };
+#define MATCH
+#define AVOID_UB 1
+#define FAKE_USE(v) ((void)(v))
+#define FAKE_REG(T, name, reg) T name
+#define FAKE_ORDER_FENCE() ((void)0)
+#define g_Self g_ScratchPad.self
+#define SELF(type) g_Self
+#define g_GameState (&g_Game.current)
+#define COORD_INT(v) ((v).part.integer)
+#define COORD_FRAC(v) ((v).part.fraction)
+#define TO_COORD(n) ((n) << 16)
+#define COORD_ONE TO_COORD(1)
+#define AREA_CELL_CODE_S16(x, y) Area_CellGetCode((s16)(x), (s16)(y))
+
+static void record(int kind, int x, int y, int facing) {
+    trace.events[trace.count++] = kind;
+    trace.events[trace.count++] = x;
+    trace.events[trace.count++] = y;
+    trace.events[trace.count++] = facing;
+}
+static s32 Area_CellGetCode(s32 x, s32 y) {
+    record(1, x, y, g_Self->direction);
+    COORD_FRAC(g_Self->pos.x) ^= 0x8000;
+    g_Self->direction = (g_Self->direction + 1) & 7;
+    return g_ScratchPad.cells.bytes[trace.count / 4];
+}
+static s32 Area_HeightReadStep(s32 x, s32 y, u8 facing) {
+    record(2, x, y, facing);
+    g_Self->direction ^= 4;
+    g_ScratchPad.cells.bytes[0] = (mode & 3) != 0;
+    return trace.count == 12 && (mode & 3) == 1 ? 64 : 65;
+}
+
+#define Party_ClassifyStepCell original_sample
+#define Party_IsStepTooHighRead original_high
+@ladder_facing@
+@walk_height_check@
+@walk_classify@
+@walk_split@
+#undef Party_IsStepTooHighRead
+#undef Party_ClassifyStepCell
+#include "walk_sample.inc"
+
+static Trace run_sample(bool original) {
+    memset(&trace, 0, sizeof(trace));
+    g_GameArea.request_flags = mode & 1;
+    g_ScratchPad.cells.bytes[0] = 0;
+    g_Game.indicator.param.value = (mode >> 1) & 1;
+    g_Game.current.status.field.flags.unsigned_value = !g_Game.indicator.param.value;
+    g_Self = mode & 4 ? &g_Game.indicator : &g_Game.current;
+    g_Self->direction = (u8)(mode & 7);
+    g_Self->vars[2] = (mode >> 1) & 1;
+    g_Self->voice_flags.scene_flag = (mode >> 2) & 1;
+    COORD_FRAC(g_Self->pos.x) = mode & 1 ? 0x8000 : 0;
+    COORD_FRAC(g_Self->pos.y) = mode & 2 ? 0 : 0x8000;
+    trace.result = original ? original_sample(65535, 7, 4, 10) : Party_ClassifyStepCell(65535, 7, 4, 10);
+    trace.step = g_ScratchPad.cells.bytes[0];
+    trace.direction = g_Self->direction;
+    return trace;
+}
+
+int compat_check_walk_sample(void) {
+    static const u8 pair[] = {1, 2};
+    u8* cells = g_ScratchPad.cells.bytes;
+    unsigned cases = 0;
+    for (unsigned a = 0; a <= BYTE_MASK; ++a)
+    for (unsigned b = 0; b <= BYTE_MASK; ++b) {
+        cells[1] = (u8)a;
+        cells[2] = (u8)b;
+        const unsigned combined = walk_cells(cells, sizeof(g_ScratchPad.cells.bytes), pair, 2, 0, 0);
+        if (Party_CellsSplitLayerMismatch(257, 258) != (combined == AREA_CELL_SPLIT_LAYER)) goto mismatch;
+        for (mode = 0; mode < 8; ++mode) {
+            const Trace expected = run_sample(true);
+            const Trace actual = run_sample(false);
+            if (memcmp(&expected, &actual, sizeof(Trace))) goto mismatch;
+            ++cases;
+        }
+    }
+    printf("Matched %u terrain sample traces and all split-layer pairs\n", cases);
+    return 1;
+mismatch:
+    fprintf(stderr, "Terrain mismatch tile=%02x approach=%02x mode=%u\n", cells[1], cells[2], mode);
+    return 0;
+}

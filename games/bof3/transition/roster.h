@@ -8,6 +8,25 @@ const bof3::PartyRoster& session_roster();
 extern "C" {
 #endif
 
+// Only these fields transfer between actors. The command's ability id,
+// task headers and remaining work variables stay at their original slots.
+struct RosterRow {
+    unsigned char character;
+    struct {
+        unsigned char facing;
+        signed char layer;
+        unsigned char flags;
+        int x, y, z;
+    } placement;
+    struct {
+        int vars[3];
+        unsigned char type, target;
+    } command;
+};
+void roster_exchange(struct RosterRow* first, struct RosterRow* second, int hold_position);
+unsigned roster_initiative(unsigned active, unsigned (*draw)(void), unsigned (*chance)(unsigned),
+                           void (*mark)(unsigned));
+
 struct RosterOrders {
     unsigned char *field, *battle;
     unsigned capacity, active;

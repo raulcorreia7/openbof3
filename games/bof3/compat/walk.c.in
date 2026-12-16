@@ -38,7 +38,8 @@ typedef struct {
 } Trace;
 static Trace trace;
 static unsigned mask, terrain;
-static int height, speed_test;
+static int height, speed_test, steering_test;
+static unsigned height_probe;
 #define MATCH
 #define COORD_INT(v) ((v).fixed >> 16)
 #define ABS(v) ((v) < 0 ? -(v) : (v))
@@ -68,6 +69,11 @@ static s8 Area_RunCellHook(int x,int y) { visit(3,x,y); return mask & 2 ?  9 : 0
 static s8 Scene_RunReturnPointHook(int x,int y) { visit(4,x,y); return mask & 2 ? -7 : 0; }
 static s32 Area_HeightReadStep(int x,int y,int facing) {
     record(5); record(x); record(y); record(facing);
+    if (steering_test) {
+        const unsigned edge = height_probe++;
+        g_ScratchPad.cells.bytes[0] = !!(mask & (1u << edge));
+        return 64 + (int)(mask & (1u << edge));
+    }
     g_ScratchPad.cells.bytes[0] = !!(mask & 4);
     if (speed_test) {
         record(g_Self->timer); record(g_Self->vel.x); record(g_Self->vel.y);
@@ -232,6 +238,101 @@ enum { PARTY_WALK_CELL_3_COUNT = 3, PARTY_WALK_CELL_5_COUNT = 5, GAME_NONE = 255
 #define Actor_SnapFacing pinned_snap
 @walk_snap@
 #undef Actor_SnapFacing
+typedef uint16_t u16;
+@height_pad@
+enum { FACING_UP_LEFT = 0, FACING_UP = 1 };
+static s32 Party_ClassifyStepCell(s32 x0, s32 y0, s32 x1, s32 y1) {
+    record(x0); record(y0); record(x1); record(y1);
+    // A later probe must see a changed actor position.
+    if (mask & 16) g_Self->pos.x.fixed += 65536;
+    if (mask & 32) g_Self->pos.y.fixed -= 65536;
+    return x0 + 2 * y0 + 3 * x1 + 4 * y1;
+}
+
+#define Actor_SnapFacing pinned_snap
+#define Actor_SnapFacingByCells original_avoid
+#define Area_IsStepTooHigh original_high
+#define Area_WalkTurnFromHighStep original_turn
+#define Area_CheckWalkCells original_single
+#define Area_FillWideWalkCells original_wide
+@walk_avoid@
+@walk_high@
+@walk_edge@
+@walk_single@
+@walk_wide@
+#undef Actor_SnapFacing
+#undef Actor_SnapFacingByCells
+#undef Area_IsStepTooHigh
+#undef Area_WalkTurnFromHighStep
+#undef Area_CheckWalkCells
+#undef Area_FillWideWalkCells
+
+#define Actor_SnapFacing migrated_snap
+#include "walk_steering.inc"
+#undef Actor_SnapFacing
+
+static Trace steer(int pinned, unsigned facing, unsigned variant) {
+    trace = (Trace){0};
+    g_Self = &trace.actor;
+    g_Self->direction = (u8)facing;
+    g_Self->pos.x.fixed = 12 * 65536;
+    g_Self->pos.y.fixed = 38 * 65536;
+    const s16 x = 11 + (variant % 3), y = 37 + (variant / 3);
+    height_probe = 0;
+    if (pinned) {
+        original_single(x, y);
+        original_wide(x, y, -13, -39);
+        original_turn(x, y);
+    } else {
+        Area_CheckWalkCells(x, y);
+        Area_FillWideWalkCells(x, y, -13, -39);
+        Area_WalkTurnFromHighStep(x, y);
+    }
+    return trace;
+}
+
+static int check_steering(void) {
+    unsigned cases = 0;
+    for (unsigned facing = 0; facing < 8; ++facing) {
+        for (unsigned target = 0; target < 8; ++target) {
+            for (unsigned other = 0; other < 64; ++other) {
+                g_Self = &trace.actor;
+                g_Self->direction = (u8)facing;
+                pinned_snap(other / 8, other % 8, target);
+                u8 expected = g_Self->direction;
+                g_Self->direction = (u8)facing;
+                migrated_snap(other / 8, other % 8, target);
+                if (g_Self->direction != expected) return 0;
+                ++cases;
+            }
+            for (unsigned pair = 0; pair < 4; ++pair) {
+                g_ScratchPad.cells.bytes[2] = pair & 1;
+                g_ScratchPad.cells.bytes[3] = pair >> 1;
+                g_Self->direction = (u8)facing;
+                const int blocked = original_avoid(258, -253, target, 257);
+                const u8 expected = g_Self->direction;
+                g_Self->direction = (u8)facing;
+                if (Actor_SnapFacingByCells(258, -253, target, 257) != blocked || expected != g_Self->direction) return 0;
+                ++cases;
+            }
+        }
+        for (mask = 0; mask < 64; ++mask) {
+            for (unsigned variant = 0; variant < 9; ++variant) {
+                const Trace expected = steer(1, facing, variant);
+                const Trace actual = steer(0, facing, variant);
+                if (memcmp(&expected, &actual, sizeof(Trace))) {
+                    fprintf(stderr, "Walk probe mismatch facing=%u mask=%u variant=%u\n", facing, mask, variant);
+                    for (int i=0;i<expected.count;i++) if (expected.events[i]!=actual.events[i]) fprintf(stderr, "event %d expected %d got %d\n", i, expected.events[i], actual.events[i]);
+                    return 0;
+                }
+                ++cases;
+            }
+        }
+    }
+    printf("Matched %u steering decisions and ordered footprint traces\n", cases);
+    return 1;
+}
+
 static void Actor_SnapFacing(u8 first, u8 second, u8 facing) {
     record(g_Self->direction); record(first); record(second); record(facing);
     pinned_snap(first, second, facing);
@@ -309,8 +410,13 @@ mismatch:
     return 0;
 }
 
+int compat_check_walk_sample(void);
+
 int compat_check_walk(void) {
-    if (!check_cells()) return 0;
+    steering_test = 1;
+    if (!check_steering()) return 0;
+    steering_test = 0;
+    if (!compat_check_walk_sample() || !check_cells()) return 0;
     static const int samples[] = {-129,-128,64,65,128,129};
     unsigned cases = 0;
     for (terrain = 0; terrain <= 8; ++terrain)

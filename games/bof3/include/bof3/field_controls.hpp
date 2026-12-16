@@ -1,9 +1,11 @@
 #pragma once
 
+#include <bof3/encounter_pacing.hpp>
 #include <bof3/field_contact.hpp>
 #include <bof3/field_path.hpp>
 #include <bof3/walk_arrival.hpp>
 #include <bof3/walk_cells.hpp>
+#include <bof3/walk_steering.hpp>
 #include <bof3/walk_step.hpp>
 #include <bof3/walk_velocity.hpp>
 #include <bof3/world_map_controls.hpp>
@@ -29,10 +31,12 @@ struct FieldControls {
         bool end, animate;
     };
 
+    EncounterPacing encounters{};
     WalkArrival arrival{};
     WalkCells cells{};
     WalkStep walk{};
     WalkVelocity velocity{};
+    WalkSteering steering{};
     unsigned turn_ticks{2};
     FieldPath path{};
     WorldMapControls map{};
@@ -79,9 +83,9 @@ struct FieldControls {
         return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
     };
     [[nodiscard]] bool valid() const noexcept {
-        return walk.test && walk.advance && velocity.valid() && path.step && directions && face && pace && stride &&
-               map.choose && map.camp && map.region && map.landmark && contact.valid() && cells.valid() &&
-               arrival.valid();
+        return walk.test && walk.advance && velocity.valid() && steering.valid() && path.step && directions && face &&
+               pace && stride && map.choose && map.camp && map.region && map.landmark && contact.valid() &&
+               cells.valid() && arrival.valid() && encounters.valid();
     }
 };
 

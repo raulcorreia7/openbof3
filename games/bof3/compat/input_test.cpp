@@ -75,6 +75,7 @@ int compat_check_diary(void);
 int compat_check_load_menu(void);
 int compat_check_save_record(void);
 int compat_check_field(void);
+int compat_check_encounters(void);
 int compat_check_walk_arrival(void);
 int compat_check_contact(void);
 int compat_check_world_map(void);
@@ -383,6 +384,7 @@ int run_input_tests() {
     if (!compat_check_load_menu()) return 1;
     if (!compat_check_save_record()) return 1;
     if (!compat_check_contact()) return 1;
+    if (!compat_check_encounters()) return 1;
     if (!compat_check_world_map()) {
         std::cerr << "World map requests differ from the original dispatch\n";
         return 1;
