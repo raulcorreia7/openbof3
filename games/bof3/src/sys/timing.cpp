@@ -26,6 +26,8 @@ std::expected<CampaignTiming, std::string> read_timing(const PrototypeRegistry& 
     if (!timing || timing->fields.empty() || prototypes.count("timing") != 1)
         return std::unexpected("Expected one timing prototype named campaign with at least one setting");
     CampaignTiming settings;
+    if (auto ticks = timing->get_int("title_banner")) settings.title.banner = static_cast<std::uint32_t>(*ticks);
+    if (auto ticks = timing->get_int("title_prompt")) settings.title.prompt = static_cast<std::uint32_t>(*ticks);
     if (auto delay = timing->get_int("repeat_delay")) settings.repeat.delay = static_cast<std::uint32_t>(*delay);
     if (auto interval = timing->get_int("repeat_interval"))
         settings.repeat.interval = static_cast<std::uint32_t>(*interval);
@@ -55,6 +57,8 @@ std::expected<CampaignTiming, std::string> CampaignTiming::load(const std::strin
     constexpr double limit = std::numeric_limits<std::uint32_t>::max();
     loader.prototypes().register_schema({"timing",
                                          {
+                                             {"title_banner", PrototypeFieldType::Int, false, 1, limit, false, {}},
+                                             {"title_prompt", PrototypeFieldType::Int, false, 1, limit, false, {}},
                                              {"repeat_delay", PrototypeFieldType::Int, false, 1, limit, false, {}},
                                              {"repeat_interval", PrototypeFieldType::Int, false, 1, limit, false, {}},
                                              {"reward_duration", PrototypeFieldType::Int, false, 0, limit, false, {}},

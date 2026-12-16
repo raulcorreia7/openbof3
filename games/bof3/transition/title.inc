@@ -1,9 +1,9 @@
 /* The game world chooses the next action. Effects run on the game thread after
  * the callback returns, so a disc wait never suspends a borrowed world. */
 extern void session_title_reset(void);
-extern void session_title_commit(u16 phase, u16 timer);
+extern void session_title_commit(u16 phase, u32 timer);
 extern Callback session_title_step(int enabled, int start, int ready, int window_idle, int main_idle, int prompt_open,
-                                   int mural_complete, int action, u16* phase, u16* timer);
+                                   int mural_complete, int action, u16* phase, u32* timer);
 
 void session_title_load(void) {
     Title_Begin();
@@ -63,7 +63,8 @@ void session_title_select(void) {
 }
 
 static void session_title_dispatch(void) {
-    u16 phase, timer;
+    u16 phase;
+    u32 timer;
     Callback effect = session_title_step(
         g_UITitleInputGate != 0u, (g_PadStates[0].pressed & INPUT_START) != 0u, EMI_IsReady(), WINDOW_EFFECT_IDLE(),
         g_SysThreads[0].state == 0u,
@@ -74,7 +75,8 @@ static void session_title_dispatch(void) {
     /* Keep observers synchronized after the disc load or other yielding effect. */
     session_title_commit(phase, timer);
     g_UITitleState = phase;
-    g_UITitleTimer = timer;
+    /* This field is only an observer. The world retains the full countdown. */
+    g_UITitleTimer = (u16)(timer > HALF_MASK ? HALF_MASK : timer);
     if (effect == session_title_end) Title_DrawChoicePrompt();
     if (effect == session_title_select && WINDOW_EFFECT_IDLE()) session_title_leave();
 }

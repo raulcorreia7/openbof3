@@ -1,7 +1,7 @@
 # OpenBOF Master Full-Rewrite Checklist (`REWRITE.md`)
 
 **Unit / Retail-Decoder Parity: 974 / 974 leaves (50 / 50 families)**
-**Interactive Playable Runtime: 1 / 974 leaves (0 / 50 families)**
+**Interactive Playable Runtime: 3 / 974 leaves (0 / 50 families)**
 
 Generated from the Decomp `src/` tree by `plans/openbof3/validation/generate_rewrite_checklist.py`.
 Full leaf-by-leaf table: [`REWRITE_LEAVES.md`](REWRITE_LEAVES.md) (canonical machine state: [`rewrite_leaves.json`](rewrite_leaves.json)).
@@ -20,7 +20,7 @@ Only the native game module earns interactive credit. External disc playback, ar
 | Family                             | System / Mechanic                                                | Unit / Decoder Tested | Interactive Playable | Closure Mode | OpenBOF Design                                                   | Data Source                                                 | Parity Test                       |
 | ---------------------------------- | ---------------------------------------------------------------- | :-------------------: | :------------------: | ------------ | ---------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------- |
 | [`RW-01`](REWRITE_LEAVES.md#rw-01) | Boot sequence & frontend state machine                           |      **14 / 14**      |      **0 / 14**      | Individual   | `GameStateMachine` on `PhaseScheduler`                           | Pack boot manifest (`games/bof3/pack.toml`)                 | `bof3_boot_title_parity_test`     |
-| [`RW-02`](REWRITE_LEAVES.md#rw-02) | Title screen, New Game & Name Entry                              |      **10 / 10**      |      **0 / 10**      | Individual   | Flexbox Title/NameEntry UI (`sdk/ui.hpp`) + UTF-8 `ActorName`    | Title sprites/CLUTs cooked via `game_legacy.{dll,so,dylib}` | `bof3_boot_title_parity_test`     |
+| [`RW-02`](REWRITE_LEAVES.md#rw-02) | Title screen, New Game & Name Entry                              |      **10 / 10**      |      **2 / 10**      | Individual   | Flexbox Title/NameEntry UI (`sdk/ui.hpp`) + UTF-8 `ActorName`    | Title sprites/CLUTs cooked via `game_legacy.{dll,so,dylib}` | `bof3_boot_title_parity_test`     |
 | [`RW-03`](REWRITE_LEAVES.md#rw-03) | Input mapping, button repeat & action bindings                   |       **2 / 2**       |      **1 / 2**       | Individual   | Rebindable `InputActionMap` in `engine/client` + `sdk/input.hpp` | Config pack (`input.toml`)                                  | `bof3_input_repeat_parity_test`   |
 | [`RW-04`](REWRITE_LEAVES.md#rw-04) | Global flags, scenario progress & script variables               |       **5 / 5**       |      **0 / 5**       | Individual   | Uncapped `FlagStore` (`StrId -> bool/i64`) + `ScenarioProgress`  | Scenario flag schema + cooked initial state                 | `bof3_flags_progress_parity_test` |
 | [`RW-05`](REWRITE_LEAVES.md#rw-05) | Game clock, play timer & fade/lock transitions                   |       **2 / 2**       |      **0 / 2**       | Individual   | `FixedStepClock` + `PlayTime` + `FadeOverlayPass`                | Runtime state                                               | `bof3_clock_fade_parity_test`     |

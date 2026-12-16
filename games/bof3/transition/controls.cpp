@@ -105,17 +105,19 @@ void session_title_select();
 void session_title_leave();
 
 void session_title_reset() noexcept {
-    *psx::ActiveConsole()->controls->title = {};
+    psx::ActiveConsole()->controls->title->reset();
 }
 
-void session_title_commit(std::uint16_t phase, std::uint16_t timer) noexcept {
-    *psx::ActiveConsole()->controls->title = {static_cast<bof3::TitleSequence::Phase>(phase), timer};
+void session_title_commit(std::uint16_t phase, std::uint32_t timer) noexcept {
+    auto& title = *psx::ActiveConsole()->controls->title;
+    title.phase = static_cast<bof3::TitleSequence::Phase>(phase);
+    title.remaining = timer;
 }
 
 using TitleEffect = void (*)();
 
 TitleEffect session_title_step(int enabled, int start, int ready, int window_idle, int main_idle, int prompt_open,
-                               int mural_complete, int action, std::uint16_t* phase, std::uint16_t* timer) noexcept {
+                               int mural_complete, int action, std::uint16_t* phase, std::uint32_t* timer) noexcept {
     const auto& controls = *psx::ActiveConsole()->controls;
     // A load or scene change can suspend the effect for many ticks.
     // The current phase stays observable until the game thread resumes.
@@ -124,7 +126,7 @@ TitleEffect session_title_step(int enabled, int start, int ready, int window_idl
         controls.advance_title(title, {enabled != 0, start != 0, ready != 0, window_idle != 0, main_idle != 0,
                                        prompt_open != 0, mural_complete != 0, action != 0});
     *phase = static_cast<std::uint16_t>(title.phase);
-    *timer = static_cast<std::uint16_t>(title.remaining);
+    *timer = title.remaining;
     using enum bof3::TitleSequence::Action;
     switch (effect) {
     case Wait:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/inventory_rules.hpp>
+#include <bof3/title_sequence.hpp>
 
 #include "input.hpp"
 
@@ -10,6 +11,7 @@
 namespace bof3 {
 
 struct CampaignTiming {
+    TitleSequence::Timing title;
     InputRepeat::Cadence repeat;
     InventoryRules::Rewards rewards;
 

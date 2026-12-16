@@ -1,6 +1,6 @@
 # OpenBOF Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 1 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 3 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
@@ -25,7 +25,7 @@
 
 ## RW-02
 
-**Title screen, New Game & Name Entry** — Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
+**Title screen, New Game & Name Entry** — Unit/Decoder: `10 / 10` · Interactive Playable: `2 / 10` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -37,8 +37,8 @@
 | `RW-02.006` | `title_module` | `decomp/src/overlays/title/game/01/title_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
 | `RW-02.007` | `title_module` | `decomp/src/overlays/title/game/01/title_draw.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
 | `RW-02.008` | `title_module` | `decomp/src/overlays/title/game/01/title_selection.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_input + boot_idle + boot_start + bof3_client_retail_boot` |
+| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_input + boot_idle + boot_start + bof3_client_retail_boot` |
 
 ## RW-03
 

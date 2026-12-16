@@ -31,8 +31,19 @@ struct TitleSequence {
         bool action;
     };
 
+    struct Timing {
+        std::uint32_t banner{360};
+        std::uint32_t prompt{900};
+    };
+
     Phase phase = Phase::Load;
     std::uint32_t remaining = 0;
+    Timing timing{};
+
+    void reset() noexcept {
+        phase = Phase::Load;
+        remaining = 0;
+    }
 
     [[nodiscard]] Action advance(const Input& input) noexcept {
         if (input.enabled && input.start && input.ready && input.window_idle && input.main_idle) {
@@ -51,13 +62,13 @@ struct TitleSequence {
         case Phase::Mural:
             if (input.mural_complete) {
                 phase = Phase::Banner;
-                remaining = 360;
+                remaining = timing.banner;
             }
             break;
         case Phase::Banner:
             if (--remaining == 0) {
                 phase = Phase::Prompt;
-                remaining = 900;
+                remaining = timing.prompt;
                 return Action::OpenPrompt;
             }
             break;

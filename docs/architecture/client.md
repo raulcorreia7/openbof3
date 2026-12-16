@@ -30,11 +30,15 @@ Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory 
 
 | Setting           | Default | Quick menus | Effect                                                                                     |
 | ----------------- | ------: | ----------: | ------------------------------------------------------------------------------------------ |
+| `title_banner`    |     360 |         360 | Title updates from the end of the mural fade to the Start prompt                           |
+| `title_prompt`    |     900 |         900 | Title updates before the idle demo begins to fade in                                       |
 | `repeat_delay`    |      12 |           6 | Menu input polls before the first repeat                                                   |
 | `repeat_interval` |       3 |           2 | Polls between subsequent repeats                                                           |
 | `reward_duration` |      30 |           0 | Divisor used to calculate each victory payout step. Zero grants the remainder immediately. |
 
-Use whole numbers. Both repeat values must be positive. Reward duration can be zero. Press F6 to apply an edit. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
+Use whole numbers up to 4,294,967,295. Only reward duration accepts zero. The title updates every other display tick. Press Start during the banner to show the prompt early. Press Start again when the prompt is open to select it.
+
+Press F6 to apply an edit. A running title countdown finishes with its original duration. The next phase uses the new value. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
 
 The campaign supports the SDK's three data phases. It rejects packs with a control script. Live replacement of the campaign library and general gameplay scripts remain separate work.
 

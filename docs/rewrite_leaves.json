@@ -3,7 +3,7 @@
   "families": 50,
   "total_leaves": 974,
   "unit_done_leaves": 974,
-  "interactive_done_leaves": 1,
+  "interactive_done_leaves": 3,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -230,20 +230,20 @@
       "family": "RW-02",
       "kind": "title_module",
       "decomp_ref": "decomp/src/overlays/title/game/01/title_update_start_button.c",
-      "note": "Title screen unit",
+      "note": "Start opens the title prompt or selects it. See RW-02.009 in docs/plans/full-transparent-port.md.",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_compat_input + boot_idle + boot_start + bof3_client_retail_boot",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-02.010",
       "family": "RW-02",
       "kind": "title_module",
       "decomp_ref": "decomp/src/overlays/title/game/01/title_wait_fade.c",
-      "note": "Title screen unit",
+      "note": "The completed mural arms the banner timer. See RW-02.010 in docs/plans/full-transparent-port.md.",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_compat_input + boot_idle + boot_start + bof3_client_retail_boot",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-03.001",
