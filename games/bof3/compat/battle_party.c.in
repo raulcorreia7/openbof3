@@ -185,15 +185,9 @@ static int check_origin_width(void) {
     g_Game.members[0].pos.x.fixed=x;
     g_Game.members[0].pos.y.fixed=y;
     const struct Result before=result_state;
-    // A leader still at the starting point must wait. Discarding the high
-    // halves puts the origin several cells away, so the port releases early.
+    // A leader standing at the signed entry coordinates must wait. A
+    // low-half alias would place the leader several cells from the origin.
     world=0;
-    port_entry(0,x,y);
-    if(g_Game.gather.origin_x.fixed!=(u16)x || g_Game.gather.origin_y.fixed!=(u16)y) return 0;
-    port_follow();
-    port_follow();
-    if(active() || D_80146262!=2) return 0;
-    result_state=before;
     original_entry(0,x,y);
     original_gather();
     original_gather();
@@ -202,6 +196,15 @@ static int check_origin_width(void) {
     g_Game.members[0].pos.x.fixed+=65536;
     original_gather();
     const struct Result finished=result_state;
+    result_state=before;
+    port_entry(0,x,y);
+    if(g_Game.gather.origin_x.fixed!=x || g_Game.gather.origin_y.fixed!=y) return 0;
+    port_follow();
+    port_follow();
+    if(memcmp(&waiting,&result_state,sizeof(waiting))) return 0;
+    g_Game.members[0].pos.x.fixed+=65536;
+    port_follow();
+    if(memcmp(&finished,&result_state,sizeof(finished))) return 0;
     result_state=before;
     g_Game.gather=stale;
     world=1;
