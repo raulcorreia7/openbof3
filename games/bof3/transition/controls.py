@@ -64,6 +64,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu.save_diary(out)
     menu.labels(out)
     pace.install(out)
+    families.overlay_headers(out)
     for path, text in out.files.items():
         publish(game / path, text)
 

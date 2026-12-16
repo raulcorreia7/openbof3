@@ -8,6 +8,7 @@
 #include <content/retail/sprite.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/sim/host_bridge.hpp>
+#include <foundation/base/bytes.hpp>
 #include <foundation/base/hash.hpp>
 
 #include "../src/area_sprites.hpp"
@@ -208,45 +209,43 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
     CHECK(audio.xrun_count() == 0);
 
     const auto all_files = disc.list_files("");
-    std::vector<DiscFileEntry> battle_emis;
-
+    std::vector<DiscFileEntry> archives;
     for (const auto& f : all_files) {
-        if (f.path.ends_with(".emi") &&
-            (f.path.contains("bmagic") || f.path.contains("boss") || f.path.contains("plchar") ||
-             f.path.contains("batl") || f.path.contains("commu"))) {
-            battle_emis.push_back(f);
-        }
+        if (f.path.ends_with(".emi")) archives.push_back(f);
     }
 
     engine::core::JobSystem jobs(4);
-    std::atomic<usize> decoded_emis{0};
+    std::atomic<usize> verified_words{0};
     std::atomic<usize> failed{0};
 
-    jobs.parallel_for(static_cast<u32>(battle_emis.size()), 4u, [&](u32 start, u32 end, u32) {
+    jobs.parallel_for(static_cast<u32>(archives.size()), 4u, [&](u32 start, u32 end, u32) {
         for (u32 idx = start; idx < end; ++idx) {
-            const auto raw = disc.read_file(battle_emis[idx].path);
+            const auto raw = disc.read_file(archives[idx].path);
             if (!raw) {
                 failed.fetch_add(1u, std::memory_order_relaxed);
                 continue;
             }
             try {
                 const auto emi = content::retail::parse_emi(*raw);
-                if (!emi.entries.empty()) {
-                    decoded_emis.fetch_add(1u, std::memory_order_relaxed);
+                usize words = 0;
+                for (const auto& entry : emi.entries) {
+                    if (entry.payload.size() < sizeof(u32)) continue;
+                    if (foundation::base::read_le<u32>(std::span{entry.payload}, 0) != entry.first_word) {
+                        failed.fetch_add(1u, std::memory_order_relaxed);
+                        break;
+                    }
+                    ++words;
                 }
+                verified_words.fetch_add(words, std::memory_order_relaxed);
             } catch (const std::exception&) {
                 failed.fetch_add(1u, std::memory_order_relaxed);
             }
         }
     });
 
-    const usize ok_emis = decoded_emis.load(std::memory_order_relaxed);
-    const usize fail_count = failed.load(std::memory_order_relaxed);
-    std::cout << "[games_bof3_media_overlays_parity] total_disc_files=" << all_files.size()
-              << " battle_commu_emis=" << ok_emis << "/" << battle_emis.size() << " failed=" << fail_count << '\n';
-
-    REQUIRE_MESSAGE(fail_count == 0u, "one or more retail battle/commu EMIs failed to decode");
-    REQUIRE_MESSAGE(all_files.size() >= 300u, "expected >= 300 files on retail BOF3 disc");
+    CHECK(archives.size() == 880);
+    CHECK(failed.load() == 0);
+    CHECK(verified_words.load() == 6344);
 }
 
 TEST_CASE("media_overlays_parity_test: 35 boss, 124 bmagic, and 19 plchar overlays") {

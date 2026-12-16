@@ -156,6 +156,28 @@ foreach(row IN LISTS actions)
     list(APPEND retired_units "${unit}")
 endforeach()
 
+# Project only complete single-word declarations before slot generation.
+# A generated state region, pointer table or export makes the unit mandatory.
+file(STRINGS "${native_dir}/sources.tsv" headers REGEX "[+]overlay_header[.]c\t")
+set(module_ids)
+foreach(row IN LISTS headers)
+    string(REGEX MATCH "^([^\t]+)\t([^\t]+)\t" match "${row}")
+    set(unit "${CMAKE_MATCH_1}")
+    file(STRINGS "${CMAKE_MATCH_2}/overlay_header.c" marker LIMIT_COUNT 1)
+    if(marker STREQUAL "/* EMI identifier only */")
+        file(STRINGS "${native_dir}/${unit}" registrations REGEX "native_(state|ptrs|export)_")
+        if(registrations)
+            message(FATAL_ERROR "Retired unit ${unit} still has native registrations")
+        endif()
+        list(APPEND module_ids "${unit}")
+    endif()
+endforeach()
+list(LENGTH module_ids module_count)
+if(NOT module_count EQUAL 293)
+    message(FATAL_ERROR "Review the changed set of ${module_count} identifier-only overlays against the pinned disc.")
+endif()
+list(APPEND retired_units ${module_ids})
+
 # native.py emits a data wrapper for every image. Some contain dispatch
 # functions or storage. Skip only files made entirely of header includes.
 # Keep this separate from code retired by transferring gameplay ownership.
@@ -213,7 +235,7 @@ set_target_properties(bof3_transition_boot_tests PROPERTIES RUNTIME_OUTPUT_DIREC
 target_link_libraries(bof3_transition_boot_tests PRIVATE campaign_observer bof3_game bof3_code bof3_machine
 	"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 enable_testing()
-foreach(input idle start mine look)
+foreach(input images idle start mine look)
 	add_test(NAME boot_${input} COMMAND bof3_transition_boot_tests "${input}")
 	set_tests_properties(boot_${input} PROPERTIES TIMEOUT 30)
 endforeach()
