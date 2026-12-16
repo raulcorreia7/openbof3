@@ -840,11 +840,16 @@ if(BUILD_TESTING)
         read_match(area_palette_apply_tint engine/area/map/area_draw_parts.c "void Area_PaletteApplyTint")
         read_match(ripple_push overlays/scenario/scena08/00/scene_frame.c "static void Scene_PushRippleWave")
         read_numeric_define(ripple_tail src/overlays/scenario/scenario.h SCENE_RODATA_FILL_BYTES)
-        string(REGEX MATCH "count = ([0-9]+);" ripple_count "${ripple_push}")
-        if(NOT ripple_count)
-            message(FATAL_ERROR "Missing scenario ripple history length")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
+                cat-file blob "${revision}:src/overlays/scenario/scena08/00/scena08_00.h"
+            OUTPUT_VARIABLE ripple_header COMMAND_ERROR_IS_FATAL ANY
+        )
+        string(REGEX MATCH "SCENA08_RIPPLE_WAVES_COUNT[ ]*=[ ]*[0-9]+" ripple_count "${ripple_header}")
+        string(REGEX MATCH "#define SCENA08_RIPPLE_WAVE_SHIFT_START[^\n]+" ripple_shift "${ripple_header}")
+        if(NOT ripple_count OR NOT ripple_shift)
+            message(FATAL_ERROR "Missing scenario ripple history length or shift")
         endif()
-        set(ripple_rows "${CMAKE_MATCH_1}")
         configure_file(render.c.in render.c @ONLY)
         target_compile_definitions(bof3_compat_tests PRIVATE COMPAT_NATIVE_RENDER=1)
         target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/render.c")
