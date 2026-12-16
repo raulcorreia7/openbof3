@@ -11,15 +11,17 @@ inline EncounterChanges dispatch_battle(const SessionControls& controls, Encount
     using Pair = Battle::Pair;
     using Phase = Battle::Phase;
     using Moment = Battle::Moment;
-    static_assert(
-        static_cast<int>(Moment::Begin) == ENCOUNTER_BEGIN && static_cast<int>(Moment::Reset) == WHELP_RESET &&
-        static_cast<int>(Moment::BeforeSwap) == WHELP_BEFORE_SWAP &&
-        static_cast<int>(Moment::AfterSwap) == WHELP_AFTER_SWAP && static_cast<int>(Moment::Action) == WHELP_ACTION &&
-        static_cast<int>(Moment::Tick) == WHELP_TICK && static_cast<int>(Moment::End) == WHELP_END);
+    static_assert(static_cast<int>(Moment::Begin) == ENCOUNTER_BEGIN &&
+                  static_cast<int>(Moment::Reset) == WHELP_RESET &&
+                  static_cast<int>(Moment::BeforeSwap) == WHELP_BEFORE_SWAP &&
+                  static_cast<int>(Moment::AfterSwap) == WHELP_AFTER_SWAP &&
+                  static_cast<int>(Moment::Action) == WHELP_ACTION && static_cast<int>(Moment::Tick) == WHELP_TICK &&
+                  static_cast<int>(Moment::TurnEnd) == WHELP_TURN_END && static_cast<int>(Moment::End) == WHELP_END);
     static_assert(static_cast<int>(Pair::GaryMogu) == WHELP_GARY_MOGU &&
                   static_cast<int>(Pair::MinerEngineer) == WHELP_MINER_ENGINEER &&
                   static_cast<int>(Pair::EngineerForeman) == WHELP_ENGINEER_FOREMAN &&
-                  static_cast<int>(Pair::MinerForeman) == WHELP_MINER_FOREMAN);
+                  static_cast<int>(Pair::MinerForeman) == WHELP_MINER_FOREMAN &&
+                  static_cast<int>(Pair::WorkerOperator) == WHELP_WORKER_OPERATOR);
     auto& battle = *controls.battle;
     Battle::Event event{.moment = static_cast<Battle::Moment>(input.moment),
                         .pair = static_cast<Pair>(input.pair),
@@ -31,7 +33,8 @@ inline EncounterChanges dispatch_battle(const SessionControls& controls, Encount
                         .leader_breath = input.leader_breath != 0,
                         .knocked_out = input.knocked_out != 0,
                         .defeat = input.defeat != 0,
-                        .current = {input.step, input.sub_step}};
+                        .current = {input.step, input.sub_step},
+                        .countdown = input.countdown};
     if (!controls.advance_battle(battle, event)) return {};
     return {battle.encounter,
             battle.options,
@@ -46,7 +49,11 @@ inline EncounterChanges dispatch_battle(const SessionControls& controls, Encount
             battle.scene_order,
             battle.rules.charred_hp,
             battle.resume.step,
-            battle.resume.sub_step};
+            battle.resume.sub_step,
+            battle.phase == Phase::Captured,
+            battle.phase == Phase::Waiting && battle.countdown != 0,
+            battle.countdown,
+            battle.rules.capture_music};
 }
 
 } // namespace bof3::transition

@@ -8,7 +8,10 @@ namespace bof3::transition {
 
 inline WhelpUpdate dispatch_whelp(const SessionControls& controls, WhelpDispatch frame) {
     auto& scene = *controls.whelp;
-    const auto sequence = frame.escape ? WhelpScene::Sequence::Escape : WhelpScene::Sequence::Awakening;
+    using Sequence = WhelpScene::Sequence;
+    constexpr Sequence sequences[]{Sequence::Awakening, Sequence::Escape, Sequence::Capture,
+                                   Sequence::Breakout,  Sequence::Dock,   Sequence::Railcar};
+    const auto sequence = sequences[frame.sequence];
     // Saves, room loads and battle returns can replace the active script.
     if (scene.sequence != sequence || scene.phase != frame.phase || scene.remaining != frame.timer ||
         scene.strength != frame.strength)
@@ -27,6 +30,7 @@ inline WhelpUpdate dispatch_whelp(const SessionControls& controls, WhelpDispatch
     view.timer = scene.remaining;
     view.strength = scene.strength;
     view.signal = result.signal;
+    view.rattle = result.rattle;
     view.height = result.height;
     view.focus = result.focus;
     view.shake = result.shake;
@@ -88,6 +92,42 @@ inline WhelpUpdate dispatch_whelp(const SessionControls& controls, WhelpDispatch
         break;
     case Leave:
         view.leave = true;
+        break;
+    case OpenRoute:
+        view.train = TRAIN_ROUTE;
+        break;
+    case WorkerAndOperator:
+        view.train = TRAIN_BATTLE;
+        break;
+    case CaptureMessage:
+        view.train = TRAIN_MESSAGE;
+        break;
+    case FocusCage:
+        view.train = TRAIN_FOCUS;
+        break;
+    case Hoist:
+        view.train = TRAIN_HOIST;
+        break;
+    case Pan:
+        view.train = TRAIN_PAN;
+        break;
+    case RestoreMusic:
+        view.train = TRAIN_MUSIC;
+        break;
+    case EnterDock:
+        view.train = TRAIN_DOCK;
+        break;
+    case Breakout:
+        view.train = TRAIN_BREAKOUT;
+        break;
+    case LeaveDock:
+        view.train = TRAIN_LEAVE_DOCK;
+        break;
+    case Approach:
+        view.train = TRAIN_APPROACH;
+        break;
+    case Board:
+        view.train = TRAIN_BOARD;
         break;
     }
     return view;

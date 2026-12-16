@@ -1,5 +1,11 @@
 #include "session_battle.h"
 
+static int session_whelp_breath(void) {
+    // Only the active leader's ability command guarantees this record is readable.
+    return g_Battle.active_battler == 0 && g_Battle.action_type == BATTLE_ACTION_ABILITY &&
+           g_Battle.action->ability_id == ABILITY_WHELP_BREATH;
+}
+
 static u8 session_whelp_event(u32 mode, unsigned pair) {
     struct EncounterEvent event = {.pair = pair};
     struct EncounterChanges effects;
@@ -23,9 +29,7 @@ static u8 session_whelp_event(u32 mode, unsigned pair) {
         break;
     case BOSS_EVENT_ACTION_START:
         event.moment = WHELP_ACTION;
-        // Only the active leader's ability command guarantees this record is readable.
-        event.leader_breath = g_Battle.active_battler == 0 && g_Battle.action_type == BATTLE_ACTION_ABILITY &&
-                              g_Battle.action->ability_id == ABILITY_WHELP_BREATH;
+        event.leader_breath = session_whelp_breath();
         break;
     default:
         return 0;
@@ -34,29 +38,36 @@ static u8 session_whelp_event(u32 mode, unsigned pair) {
     if (effects.dragon) g_Game.members[0].u.turn.action_flags.value |= BATTLER_ACTION_DRAGON_FORM;
     if (effects.arm) g_Battle.boss_flags |= 1;
     if (effects.cast) {
-        g_Game.members[0].u.turn.command.type = BATTLE_COMMAND_ABILITY;
+        g_Game.members[0].u.turn.command.type =
+            pair == WHELP_WORKER_OPERATOR ? BATTLE_ACTION_ABILITY : BATTLE_COMMAND_ABILITY;
         g_Battle.action_type = BATTLE_ACTION_ABILITY;
         g_Game.members[0].u.turn.command.target = BATTLE_TARGET_ENEMY_SIDE;
         g_Battle.target_selector = BATTLE_TARGET_ENEMY_SIDE;
         g_Game.members[0].u.turn.command.id = ABILITY_WHELP_BREATH;
     }
-    if (effects.weaken) {
+    if (pair != WHELP_WORKER_OPERATOR && effects.weaken) {
         g_BattleEnemyBattlers[0].hp = (u16)effects.hp;
         g_BattleEnemyBattlers[0].stats.max_hp = (u16)effects.hp;
         g_BattleEnemyBattlers[1].hp = (u16)effects.hp;
         g_BattleEnemyBattlers[1].stats.max_hp = (u16)effects.hp;
     }
-    if (effects.weaken || effects.fallen) g_Game.members[0].u.turn.action_flags.value &= ~BATTLER_ACTION_DRAGON_FORM;
+    if (effects.fallen && pair == WHELP_WORKER_OPERATOR)
+        g_Game.members[0].u.turn.action_flags.volatile_value &= ~BATTLER_ACTION_DRAGON_FORM;
+    else if (effects.weaken || effects.fallen)
+        g_Game.members[0].u.turn.action_flags.value &= ~BATTLER_ACTION_DRAGON_FORM;
     return 0;
 }
 
-static void session_whelp_finish(unsigned pair) {
-    const struct EncounterChanges ending =
-        session_battle((struct EncounterEvent){.moment = WHELP_END,
-                                               .pair = pair,
-                                               .defeat = (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0,
-                                               .step = g_ScenarioState.step,
-                                               .sub_step = g_ScenarioState.sub_step});
+static struct EncounterChanges session_whelp_ending(unsigned pair) {
+    return session_battle((struct EncounterEvent){.moment = WHELP_END,
+                                                  .pair = pair,
+                                                  .defeat = (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0,
+                                                  .step = g_ScenarioState.step,
+                                                  .sub_step = g_ScenarioState.sub_step});
+}
+
+static inline void session_whelp_finish(unsigned pair) {
+    const struct EncounterChanges ending = session_whelp_ending(pair);
     if (ending.restore_scene_party) {
         // The escape script publishes sub-step 50 only after the field handler returns.
         g_Game.battle_order = (u8)ending.scene_order;

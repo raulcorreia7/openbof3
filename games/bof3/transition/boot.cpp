@@ -233,6 +233,8 @@ int main(int argc, char** argv) {
     controls.choice = &choice;
     controls.editor = &editor;
     controls.config = &config;
+    bof3::CageEscape cage;
+    controls.cage = &cage;
     bof3::CameraOrbit orbit;
     controls.orbit = &orbit;
     bof3::CampaignEntry entry;

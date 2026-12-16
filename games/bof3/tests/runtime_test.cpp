@@ -6,6 +6,7 @@
 #include <bof3/field_controls.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/scripted_battle.hpp>
+#include <bof3/session.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <openbof3/sdk/game_api.hpp>
 
@@ -111,6 +112,73 @@ TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->
     CHECK(bridge.frame.active_mode == "Field");
 
     host.unload();
+}
+
+TEST_CASE("Campaign resources follow their world across ticks, unload and restart") {
+    struct Campaign {
+        SimWorld world;
+        GameHost host{world};
+        HostBridge& bridge = world.registry().ctx().emplace<HostBridge>();
+        std::shared_ptr<Session> session = std::make_shared<Session>();
+
+        Campaign() {
+            bridge.profile_dir = "campaign";
+            bridge.content = {Session::schema, session};
+            session->sample_rate = 44100;
+            session->tick_rate = 60;
+            session->instance = this;
+            session->bind_profile = [](void* owner, const char* dir) noexcept {
+                return static_cast<Campaign*>(owner)->bridge.profile_dir == dir;
+            };
+            session->tick = [](void* owner, const SessionPad* pad, SessionFrame* frame) noexcept {
+                auto& ctx = static_cast<Campaign*>(owner)->world.registry().ctx();
+                const auto& controls = pad->controls;
+                if (!controls.valid() || controls.battle != ctx.find<ScriptedBattle>() ||
+                    controls.combat != ctx.find<CombatFormulas>() || controls.whelp != ctx.find<WhelpScene>() ||
+                    controls.cage != ctx.find<CageEscape>())
+                    return false;
+                if (pad->confirm && !controls.advance_battle(*controls.battle,
+                                                             {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
+                    return false;
+                frame->ticks = 1;
+                return true;
+            };
+            session->destroy = [](void*) noexcept {};
+        }
+
+        bool start() {
+#if defined(CAMPAIGN_LIB_PATH)
+            return host.load_dynamic(CAMPAIGN_LIB_PATH);
+#else
+            return host.load_static(openbof3_game_get_api);
+#endif
+        }
+    };
+    Campaign first;
+    Campaign second;
+    auto& ctx = first.world.registry().ctx();
+    --first.session->abi_version;
+    CHECK_FALSE(first.start());
+    CHECK_FALSE(ctx.contains<ScriptedBattle>());
+    first.session->abi_version = Session::version;
+    REQUIRE(first.start());
+    REQUIRE(second.start());
+    CHECK_FALSE(first.bridge.frame.reload_safe);
+    first.bridge.input.pressed_mask = HostInputConfirm;
+    first.host.tick(1.0 / 60.0);
+    second.host.tick(1.0 / 60.0);
+    REQUIRE_FALSE(first.bridge.request_quit);
+    REQUIRE_FALSE(second.bridge.request_quit);
+    CHECK(ctx.get<ScriptedBattle>().encounter == 7);
+    CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
+    first.host.unload();
+    CHECK_FALSE(ctx.contains<ScriptedBattle>());
+    CHECK_FALSE(ctx.contains<PlaybackStream>());
+    CHECK_FALSE(ctx.contains<CombatFormulas>());
+    REQUIRE(first.start());
+    CHECK(ctx.get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
+    second.host.tick(1.0 / 60.0);
+    CHECK_FALSE(second.bridge.request_quit);
 }
 
 TEST_CASE("InputRepeat matches retail compat::InputRepeatOracle with zero drift") {
@@ -378,6 +446,35 @@ TEST_CASE("The Whelp counterattack follows the current battle flags and resumes 
     CHECK(battle.resume.step == 400);
     CHECK(battle.resume.sub_step == 900);
     CHECK(other.rules.defeat.step == 6);
+}
+
+TEST_CASE("Train escape counts distinct presses and applies the active world's timing") {
+    CageEscape cage;
+    cage.rules = {.settle = 2, .timeout = 80000, .reset_after = 400, .presses = 320};
+    cage.state = {.phase = CageEscape::Prompt, .timer = 1};
+    const CageEscape::Input right{.right = true};
+    const auto prompt = cage.advance(right);
+    CHECK(prompt.kind == CageEscape::Cue::Tilt);
+    CHECK(cage.state.phase == CageEscape::Rock);
+    CHECK(cage.state.taps == 0);
+    CHECK(cage.state.timer == 80000);
+    for (unsigned i = 0; i < 319; ++i) {
+        REQUIRE_FALSE(cage.advance(right).won);
+    }
+    for (unsigned i = 0; i < 399; ++i) {
+        REQUIRE_FALSE(cage.advance({}).won);
+    }
+    CHECK(cage.state.taps == 319);
+    const auto escape = cage.advance(right);
+    CHECK(escape.won);
+    CHECK(escape.during.taps == 320);
+    CHECK(cage.state.phase == CageEscape::Shake);
+    CHECK(cage.state.timer == 0);
+
+    cage.state = {.phase = CageEscape::Rock, .timer = 500, .taps = 319, .idle = 399};
+    CHECK_FALSE(cage.advance({}).won);
+    CHECK(cage.state.taps == 0);
+    CHECK(cage.state.phase == CageEscape::Rock);
 }
 
 TEST_CASE("Dauna Mine advances on scenario dispatches independently in each world") {

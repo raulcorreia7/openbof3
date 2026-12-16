@@ -1,5 +1,6 @@
 #include <bof3/session.hpp>
 
+#include "cage.hpp"
 #include "console/bus/console.h"
 #include "orbit.hpp"
 #include "scripted.hpp"
@@ -9,6 +10,10 @@
 
 EncounterChanges session_battle(EncounterEvent input) {
     return bof3::transition::dispatch_battle(*psx::ActiveConsole()->controls, input);
+}
+
+CageUpdate session_cage(CageInput input) {
+    return bof3::transition::dispatch_cage(*psx::ActiveConsole()->controls, input);
 }
 
 OrbitUpdate session_orbit(OrbitInput input) {

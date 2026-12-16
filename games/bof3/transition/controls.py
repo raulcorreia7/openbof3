@@ -140,6 +140,18 @@ def battle_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
             text, ending, f"MATCH {ending}(void) {{ session_whelp_finish({pair}); }}"
         )
         result[Path(path).with_name("session_battle.h").as_posix()] = bridge
+    # Worker and Operator interrupt Breath with a message and a timed field return.
+    train = "src/overlays/boss/boss007/16"
+    script = f"{train}/boss007_16.c"
+    text = replace_handler(
+        source(decomp, revision, script), "static void Boss_ChooseBattleEnding"
+    )
+    result[script] = replace_handler(
+        text,
+        "static u8 Boss_RunBattleEvent",
+        hooks + "\n" + (here / "capture.inc").read_text(),
+    )
+    result[f"{train}/session_battle.h"] = bridge
     return result
 
 
@@ -258,14 +270,25 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
                 (here / "first_area.inc").read_text(),
             ),
             (here / "whelp.inc").read_text(),
+            (here / "train.inc").read_text(),
             (here / "mine_trigger.inc").read_text(),
         )
     )
     replacements[f"{scenario}/session_whelp.h"] = (here / "session_whelp.h").read_text()
     triggers = f"{scenario}/scenario_triggers.c"
-    replacements[triggers] = replace_handler(
+    text = replace_handler(
         source(decomp, revision, triggers), "s8 Scene_TestStepTrigger"
     )
+    text = replace_handler(text, "static void Scene_RockTrainCage")
+    declaration = "static void Scene_RockTrainCage(void);"
+    if text.count(declaration) != 1:
+        raise ValueError("unexpected cage rocking declaration")
+    replacements[triggers] = replace_handler(
+        text.replace(declaration, ""),
+        "void Scene_RunCageEscape",
+        (here / "cage.inc").read_text(),
+    )
+    replacements[f"{scenario}/session_cage.h"] = (here / "session_cage.h").read_text()
     config = f"{menu}/menu_config.c"
     text = source(decomp, revision, config)
     start = text.index("MATCH void Menu_ConfigChooseHeader(")
