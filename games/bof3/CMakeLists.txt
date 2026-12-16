@@ -93,9 +93,21 @@ add_library(bof3_game SHARED)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
 target_include_directories(bof3_game PRIVATE include src)
 target_link_libraries(bof3_game PRIVATE openbof3::sdk_api foundation::host openbof3::warnings)
+# The game can launch from any working directory. Embed the base dependency
+# manifest in the module so a mod resolves against the version being played.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml" campaign_manifest)
+configure_file(src/sys/campaign_pack.hpp.in campaign_pack.hpp @ONLY)
+function(add_campaign_entry target)
+    target_sources(${target} PRIVATE src/game.cpp src/sys/timing.cpp)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(${target} PRIVATE openbof3::sdk_modding)
+endfunction()
+
 if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY)
 	include(campaign.cmake)
-	target_sources(bof3_game PRIVATE src/game.cpp src/sys/input.cpp)
+	add_campaign_entry(bof3_game)
+	target_sources(bof3_game PRIVATE src/sys/input.cpp)
 	set(native_module bof3_legacy)
 else()
 	target_sources(bof3_game PRIVATE src/native_game.cpp)
@@ -135,6 +147,7 @@ if(BUILD_TESTING)
 	)
 	target_compile_definitions(bof3_runtime_tests PRIVATE
 		GAME_LIB_PATH="$<TARGET_FILE:${native_module}>"
+		QUICK_MENUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs/quick_menus"
 		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
 	if(TARGET bof3_session)
@@ -145,7 +158,7 @@ if(BUILD_TESTING)
 		add_dependencies(bof3_runtime_tests bof3_game bof3_session)
 	else()
 		# Exercise the campaign entry under sanitizers without linking the disc provider.
-		target_sources(bof3_runtime_tests PRIVATE src/game.cpp)
+		add_campaign_entry(bof3_runtime_tests)
 	endif()
 	add_dependencies(bof3_runtime_tests ${native_module})
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)

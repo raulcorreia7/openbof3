@@ -16,6 +16,37 @@ PackManifest must_manifest(StrView toml_src) {
     return std::move(*res);
 }
 
+TEST_CASE("two_stage_loader: preserve scalar types through patches and reject invalid fields before freeze") {
+    engine::sim::SimWorld world;
+    for (const auto* value : {"0", "false", "'99'", "{}", "2^63", "1.5", "0/0"}) {
+        CAPTURE(value);
+        ModPackage mod;
+        mod.manifest = must_manifest(R"toml(
+[pack]
+id = "test.typed"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+)toml");
+        mod.data_luau = R"(data.extend({{type="item", id="herb", name="001", price=10}}))";
+        mod.data_updates_luau = R"(data.patch("item","herb",{price="free"}))";
+        mod.data_final_fixes_luau = Str{R"(data.patch("item","herb",{price=)"} + value + "})";
+        TwoStageModLoader loader(world);
+        REQUIRE(loader.plan_mods({mod}).has_value());
+        const auto result = loader.run_stage1_data();
+        if (StrView{value} == "0") {
+            REQUIRE_MESSAGE(result.has_value(), (result ? "" : result.error().message.c_str()));
+            const auto* herb = loader.prototypes().find("item", "herb");
+            REQUIRE(herb);
+            CHECK(herb->get_string("name") == "001");
+            CHECK(herb->get_int("price") == 0);
+        } else {
+            CHECK_FALSE(result.has_value());
+            CHECK(loader.stage() == ModLoaderStage::Planned);
+        }
+    }
+}
+
 TEST_CASE("two_stage_loader: end-to-end Stage 0 -> Stage 1 (TOML+Luau+freeze) -> Stage 2 (control+hot-reload)") {
     engine::sim::SimWorld world;
     TwoStageModLoader loader{world};

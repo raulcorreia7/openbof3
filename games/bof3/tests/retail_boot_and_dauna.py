@@ -34,11 +34,12 @@ def run_session(
     legacy: Path | None = None,
     pcm: Path | None = None,
     play_audio: bool = False,
+    options: tuple[str, ...] = ("--vanilla",),
 ) -> list[dict[str, str]]:
     """Run openbof offscreen with stdin commands and return parsed FRAME dicts."""
     args = [
         str(executable),
-        "--vanilla",
+        *options,
         "--offscreen",
         "--movie",
         movie,
@@ -107,6 +108,23 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         payloads.add(payload)
         path.replace(output / path.name)
     assert len(payloads) == 4
+
+    # Replay the same title input through Name Entry. Only a held direction
+    # should reveal the new cadence. Compare pixels after the cursor settles.
+    menu = Path(__file__).resolve().parents[1] / "packs/quick_menus"
+    for label, vanilla in (("normal", True), ("quick", False)):
+        profile = run_dir / label
+        before, after = output / f"{label}-start.png", output / f"{label}-held.png"
+        inputs = [" ".join(line.split()[:2]) for line in timeline]
+        inputs[-1] += f" {before}"
+        inputs.extend(["right 45", f"none 8 {after}", "reload 1"])
+        options = ("--capture-only", "--mod", str(menu)) + (("--vanilla",) if vanilla else ())
+        result = run_session(executable, disc, profile, "1280x960", "none", inputs, options=options)
+        assert all(frame["stubs"] == "0" for frame in result)
+        assert int(result[-1]["reloads"]) == int(not vanilla)
+        assert inspect_png(before) == inspect_png(output / "name_entry.png")
+        assert inspect_png(after)[3] > 500
+    assert inspect_png(output / "normal-held.png") != inspect_png(output / "quick-held.png")
 
     # The uninterrupted movie fades to a uniform black frame before the title.
     movie = run_dir / "movie.png"

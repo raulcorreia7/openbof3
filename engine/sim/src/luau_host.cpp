@@ -124,9 +124,17 @@ bool PrototypeDb::patch(StrView category, StrView id, const PrototypeRecord& del
     if (it == cat_it->second.end()) return false;
 
     PrototypeRecord& dst = it->second;
-    for (const auto& [k, v] : delta.numbers) dst.numbers[k] = v;
-    for (const auto& [k, v] : delta.strings) dst.strings[k] = v;
-    for (const auto& [k, v] : delta.flags) dst.flags[k] = v;
+    // A later data phase can change the type. Only the last value reaches schema validation.
+    const auto apply = [](const auto& values, auto& target, auto& first, auto& second) {
+        for (const auto& [key, value] : values) {
+            first.erase(key);
+            second.erase(key);
+            target.insert_or_assign(key, value);
+        }
+    };
+    apply(delta.numbers, dst.numbers, dst.strings, dst.flags);
+    apply(delta.strings, dst.strings, dst.numbers, dst.flags);
+    apply(delta.flags, dst.flags, dst.numbers, dst.strings);
     return true;
 }
 
