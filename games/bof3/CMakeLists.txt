@@ -32,7 +32,9 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
 		include/bof3/map_geometry.hpp
+		include/bof3/combat_formulas.hpp
 		include/bof3/rpg_formulas.hpp
+		include/bof3/scripted_battle.hpp
 		include/bof3/session.hpp
 		include/bof3/title_sequence.hpp
 		include/bof3/title_choice.hpp

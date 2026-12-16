@@ -1,0 +1,161 @@
+// GAME/00, BOSS001/13 and BOSS004/13 @revision@. Compare writes and callback ordering.
+#include "session_battle.h"
+
+#include <stdint.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+enum { BYTE_MASK = 255, AREA_WALK_TRANSITION = 1 << 12, BATTLE_STATE_REPRISAL_PENDING = 1 << 6,
+       BATTLE_ACTION_ABILITY = 4, BATTLE_COMMAND_ABILITY = 4, ABILITY_WHELP_BREATH = 120,
+       BATTLER_ACTION_DRAGON_FORM = 2, BATTLE_TARGET_ENEMY_SIDE = 64, BATTLE_RESULT_DEFEAT = 1,
+       BATTLE_OPT_RUN_SCENE_PARTY = 1 << 7 };
+enum { BOSS_EVENT_RESTART_BEGIN, BOSS_EVENT_ACTION_START, BOSS_EVENT_TURN_END, BOSS_EVENT_TICK,
+       BOSS_EVENT_EFFECTS_LOADED, BOSS_EVENT_RESTART_END, BOSS_EVENT_BATTLE_RESET };
+
+typedef struct { u16 ability_id; } Action;
+typedef struct {
+    struct { u16 hp; } chr;
+    struct { u8 mode, step; } header;
+    struct { u8 sub_step; } sub;
+    struct { u8 vars; } pick;
+    struct {
+        struct {
+            struct { u32 value; } action_flags;
+            struct { u8 type, target; u16 id; } command;
+        } turn;
+    } u;
+} Member;
+typedef struct {
+    struct { Member members[1]; u8 battle_order; } game;
+    struct {
+        u8 encounter, active_battler, action_type, target_selector, boss_flags;
+        u16 flags;
+        Action *action;
+        struct { u8 surprise, options, result; } outcome;
+    } battle;
+    struct { u16 hp; struct { u16 max_hp; } stats; } enemies[3];
+    struct { u8 step, sub_step; } scene;
+    u16 walk;
+    unsigned calls, observed;
+} Probe;
+static _Thread_local Probe *test;
+static _Thread_local void *world;
+static _Thread_local struct { u8 options; } s_BattleEncounters[56];
+extern struct EncounterChanges compat_battle_dispatch(void *, struct EncounterEvent);
+#define session_battle(...) compat_battle_dispatch(world, (__VA_ARGS__))
+#define MATCH
+#define g_Battle (test->battle)
+#define g_Game (test->game)
+#define g_ScenarioState (test->scene)
+#define g_AreaWalkFlags (test->walk)
+#define g_BattleBossFlags g_Battle.boss_flags
+#define g_BattleEnemyBattlers (test->enemies)
+#define D_80145E91 (&g_Game.members[0].header.mode)
+#define D_80145E92 (&g_Game.members[0].header.step)
+#define g_PartyLeaderSubStep (&g_Game.members[0].sub.sub_step)
+#define D_80145E94 (&g_Game.members[0].pick.vars)
+#define HOOK_EVENT(name, id) before_battle(id)
+static void before_battle(u8 id) {
+    ++test->calls;
+    test->observed = g_Battle.encounter | (g_Game.members[0].header.mode << 8);
+    s_BattleEncounters[id].options ^= 0x80;
+}
+static void Battle_EndToArea(void) {
+    ++test->calls;
+    test->observed = g_ScenarioState.step | ((u32)g_ScenarioState.sub_step << 8)
+                     | ((u32)g_Game.battle_order << 16) | ((u32)g_Battle.outcome.options << 24);
+    // A provider can change the cursor. Only escape defeat must publish it after return.
+    g_ScenarioState.sub_step ^= 0x80;
+}
+
+#define Game_BattleStartScripted original_start
+#define Boss_RunBattleEvent original_event
+#define Boss_ChooseBattleEnding original_ending
+@scripted_begin@
+@gary_event@
+@gary_result@
+#undef Game_BattleStartScripted
+#undef Boss_RunBattleEvent
+#undef Boss_ChooseBattleEnding
+
+#include "scripted.inc"
+#include "whelp_battle.inc"
+@mine_event_body@
+@miner_engineer_event@
+@miner_engineer_ending@
+@engineer_foreman_event@
+@engineer_foreman_ending@
+@miner_foreman_event@
+@miner_foreman_ending@
+
+static int compare_pair(unsigned pair, u8 (*event)(u32), void (*ending)(void));
+
+int compat_check_scripted(void *owner) {
+    Probe reference, migrated;
+    int pass = 0;
+    world = owner;
+    for (unsigned id = 0; id < 56; ++id) {
+        for (unsigned mask = 0; mask <= BYTE_MASK; ++mask) {
+            memset(&reference, 0x5A, sizeof(reference));
+            memcpy(&migrated, &reference, sizeof(reference));
+            test = &reference;
+            s_BattleEncounters[id].options = (u8)mask;
+            original_start((u8)id);
+            test = &migrated;
+            s_BattleEncounters[id].options = (u8)mask;
+            Game_BattleStartScripted((u8)id);
+            if (memcmp(&reference, &migrated, sizeof(reference))) goto finish;
+        }
+    }
+    pass = compare_pair(WHELP_GARY_MOGU, original_event, original_ending)
+        && compare_pair(WHELP_MINER_ENGINEER, Boss_RunMinerEngineerEvent, Boss_ChooseMinerEngineerEnding)
+        && compare_pair(WHELP_ENGINEER_FOREMAN, Boss_RunEngineerForemanEvent, Boss_ChooseEngineerForemanEnding)
+        && compare_pair(WHELP_MINER_FOREMAN, Boss_RunMinerForemanEvent, Boss_ChooseMinerForemanEnding);
+finish:
+    test = NULL;
+    world = NULL;
+    return pass;
+}
+
+static int compare_pair(unsigned pair, u8 (*event)(u32), void (*ending)(void)) {
+    Probe reference, migrated;
+    for (unsigned mode = 0; mode <= BYTE_MASK; ++mode) {
+        for (unsigned bits = 0; bits < 128; ++bits) {
+            Action action = {(bits & 1) ? ABILITY_WHELP_BREATH : 119};
+            memset(&reference, 0xA5, sizeof(reference));
+            test = &reference;
+            g_Game.members[0].chr.hp = (bits & 64) ? 0 : 1;
+            if (mode != BOSS_EVENT_BATTLE_RESET)
+                g_Game.members[0].u.turn.action_flags.value |= BATTLER_ACTION_DRAGON_FORM;
+            g_Battle.active_battler = (bits & 2) ? 3 : 0;
+            g_Battle.action_type = (bits & 4) ? BATTLE_ACTION_ABILITY : 1;
+            g_Battle.action = mode == BOSS_EVENT_ACTION_START && (bits & 6) == 4 ? &action : NULL;
+            g_Battle.flags = (bits & 8) ? BATTLE_STATE_REPRISAL_PENDING : 0;
+            g_Battle.target_selector = (bits & 16) ? 0 : 1;
+            g_Battle.boss_flags = (bits & 32) ? 0x81 : 0x80;
+            memcpy(&migrated, &reference, sizeof(reference));
+            const u8 expected = event(mode | 0x100u);
+            test = &migrated;
+            if (session_whelp_event(mode | 0x100u, pair) != expected || memcmp(&reference, &migrated, sizeof(reference))) return 0;
+        }
+    }
+    for (unsigned result = 0; result <= BYTE_MASK; ++result) {
+        for (unsigned cursor = 0; cursor <= BYTE_MASK; ++cursor) {
+            memset(&reference, 0, sizeof(reference));
+            test = &reference;
+            g_Battle.outcome.result = (u8)result;
+            g_Battle.outcome.options = (u8)cursor;
+            g_Game.battle_order = 19;
+            g_ScenarioState.step = pair == WHELP_GARY_MOGU ? 5 : 6;
+            g_ScenarioState.sub_step = (u8)cursor;
+            memcpy(&migrated, &reference, sizeof(reference));
+            ending();
+            test = &migrated;
+            session_whelp_finish(pair);
+            if (memcmp(&reference, &migrated, sizeof(reference))) return 0;
+        }
+    }
+    return 1;
+}

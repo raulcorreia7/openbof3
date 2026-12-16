@@ -5,6 +5,7 @@
 #include <bof3/content.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/mine_triggers.hpp>
+#include <bof3/scripted_battle.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <openbof3/sdk/game_api.hpp>
 
@@ -346,6 +347,37 @@ TEST_CASE("Field movement and encounter paths use the rules of the active world"
     const auto corner = [](int x, int y) { return x == 1 && y == 0 ? 0u : 5u; };
     CHECK_FALSE(original.path.step({1, 0}, {1, 1}, corner));
     CHECK(original.path.walk({0, 0}, {1, 1}, corner));
+}
+
+TEST_CASE("The Whelp counterattack follows the current battle flags and resumes the local script") {
+    SimWorld player;
+    SimWorld guest;
+    auto& battle = player.registry().ctx().emplace<ScriptedBattle>();
+    auto& other = guest.registry().ctx().emplace<ScriptedBattle>();
+    using Moment = ScriptedBattle::Moment;
+    using Phase = ScriptedBattle::Phase;
+    battle.rules.defeat = {400, 900};
+    REQUIRE(battle.advance({.moment = Moment::Begin, .encounter = 1, .options = 4}));
+    REQUIRE(battle.advance({.moment = Moment::Reset}));
+    CHECK_FALSE(battle.advance({.moment = Moment::BeforeSwap, .reprisal = true}));
+    CHECK(battle.phase == Phase::Dragon);
+    REQUIRE(battle.advance({.moment = Moment::BeforeSwap, .reprisal = true, .targets_leader = true}));
+    CHECK_FALSE(battle.advance({.moment = Moment::AfterSwap, .armed = false}));
+    REQUIRE(battle.advance({.moment = Moment::AfterSwap, .armed = true}));
+    CHECK_FALSE(battle.advance({.moment = Moment::Action}));
+    CHECK(battle.phase == Phase::Casting);
+    REQUIRE(battle.advance({.moment = Moment::Action, .leader_breath = true}));
+    CHECK(battle.phase == Phase::Breath);
+    CHECK(other.phase == Phase::Idle);
+    REQUIRE(battle.advance({.moment = Moment::End, .current = {5, 16}}));
+    CHECK(battle.resume.step == 5);
+    CHECK(battle.resume.sub_step == 17);
+    REQUIRE(battle.advance({.moment = Moment::Begin, .encounter = 1}));
+    CHECK(battle.resume.sub_step == 0);
+    REQUIRE(battle.advance({.moment = Moment::End, .defeat = true}));
+    CHECK(battle.resume.step == 400);
+    CHECK(battle.resume.sub_step == 900);
+    CHECK(other.rules.defeat.step == 6);
 }
 
 TEST_CASE("Dauna Mine advances on scenario dispatches independently in each world") {
