@@ -1,0 +1,3103 @@
+# bof3-replay-v1 vanilla=true fast_cd=false text=1 rollback=false desert=false no_encounters=false exp=1 zenny=1 drops=1 rng=original skip_logo=false
+# version = 1
+# serial = "SLUS-00422"
+# track_sha256 = ["94835d58c8b19c39b551039010ee9669861f1421958002b2f6927bb2d50f2f55", "ce5509fad13f6210656c9d29fb536b47abe5f824467177652c91b5c500470c77"]
+# tick_rate = [53693175, 897619]
+# soak_seed = 0
+# dimensions = [1280, 960]
+# audio_rate = 44100
+# ticks = 85000
+# pcm_sha256 = "d7b3ad4e16bdc41a4f9ed6dd9bf64ea1a897150cca3a14419b2789acf6b2e197"
+# start = "blank"
+# final_cards = ["8ec2794e00ad6ad710a7ce72f844a74b63ccf9132a1ad013465ba2b11c123ea7", "ac0dbcb89e54bcddf7c698fb6fe52cb0ca71977dba2d28e521d6ed556c7a11b5"]
+# images = [
+#   [1, "exe/slus_004_22"],
+#   [631, "emi/etc/game/00"],
+#   [633, "emi/etc/game/01"],
+#   [1327, "emi/etc/start/08"],
+#   [1328, "emi/etc/start/09"],
+#   [2316, "emi/scenario/scena00/00"],
+#   [2334, "emi/plchar/plp27a/00"],
+#   [2606, "emi/world00/area024/14"],
+#   [7385, "emi/battle/battle/03"],
+#   [7445, "emi/battle/battle/15"],
+#   [7446, "emi/boss/boss001/13"],
+#   [7947, "emi/bmagic/magic120/03"],
+#   [12238, "emi/boss/boss004/13"],
+#   [15493, "emi/world00/area002/09"],
+#   [17493, "emi/boss/boss007/16"],
+#   [19469, "emi/world00/area031/13"],
+#   [20064, "emi/world00/area001/13"],
+#   [21798, "emi/world00/area025/13"],
+#   [26145, "emi/world00/area009/13"],
+#   [26168, "emi/scenario/scena01/00"],
+#   [26186, "emi/plchar/plp349/00"],
+#   [32747, "emi/world00/area010/13"],
+#   [46709, "emi/world00/area008/13"],
+#   [48200, "emi/world00/area033/13"],
+#   [49497, "emi/world00/area007/13"],
+#   [56240, "emi/world00/area014/13"],
+#   [56260, "emi/plchar/plp034/00"],
+#   [60289, "emi/etc/start/08"],
+#   [62327, "emi/world00/area007/13"],
+#   [63101, "emi/etc/shop/00"],
+#   [63130, "emi/etc/start/09"],
+#   [64738, "emi/world00/area033/13"],
+#   [65432, "emi/world02/area090/13"],
+#   [67844, "emi/world00/area033/13"],
+#   [70523, "emi/world02/area096/13"],
+#   [70885, "emi/battle/battle/03"],
+#   [72351, "emi/bmagic/magic008/00"],
+#   [80349, "emi/battle/batl_ovr/00"],
+#   [81387, "emi/etc/game/01"],
+#   [82533, "emi/etc/start/08"],
+#   [82534, "emi/etc/start/09"],
+#   [83735, "emi/world02/area090/13"],
+# ]
+
+# shot 7187 dauna_exit emi/world00/area024/14
+# shot 9747 summon emi/bmagic/magic120/03
+# shot 12253 dauna_boss emi/boss/boss004/13
+# shot 16300 train_exit emi/world00/area002/09
+# shot 18100 train_fade emi/boss/boss007/16
+# shot 21100 train_cage emi/world00/area001/13
+# shot 33000 cedar_night emi/world00/area010/13
+# shot 48500 yraall emi/world00/area033/13
+# shot 51000 mcneil emi/world00/area007/13
+# shot 63250 shop emi/etc/start/09
+# shot 66153 diary_menu emi/world02/area090/13
+# shot 66927 create_file_yes emi/etc/start/09
+# shot 67265 camp_saved emi/etc/start/09
+# shot 71000 mtglaus_battle emi/battle/battle/15
+# shot 80949 game_over emi/battle/batl_ovr/00
+# shot 82821 load_menu emi/etc/start/09
+# shot 83013 load_slot_list emi/etc/start/09
+# shot 84327 loaded_camp emi/world02/area090/13
+
+at 886 hold start for 30
+at 1186 hold start for 30
+at 1795 hold cross for 30
+at 1955 hold start for 30
+at 2235 hold cross for 30
+at 2687 hold cross for 30
+at 2987 hold cross for 30
+at 6987 hold cross for 16
+at 7511 hold cross for 16
+at 7561 hold cross for 16
+at 9147 hold down for 140
+at 9287 hold right down for 180
+at 9467 hold up right for 280
+at 9747 hold right down for 400
+at 10897 hold cross for 16
+at 11047 hold cross for 16
+at 11147 hold cross for 16
+at 11197 hold cross for 16
+at 11547 hold right down for 350
+at 11897 hold cross right down for 16
+at 11913 hold right down for 34
+at 11947 hold cross right down for 16
+at 11963 hold right down for 234
+at 12653 hold cross right down for 16
+at 12669 hold right down for 34
+at 12703 hold cross right down for 16
+at 12719 hold right down for 284
+at 14503 hold right down for 700
+at 15203 hold down left for 205
+at 15493 hold cross for 8
+at 15513 hold cross for 8
+at 15533 hold cross for 8
+at 15553 hold cross for 8
+at 15573 hold cross for 8
+at 15593 hold cross for 8
+at 15613 hold cross for 8
+at 15633 hold cross for 8
+at 15653 hold cross for 8
+at 15673 hold cross for 8
+at 15693 hold cross for 8
+at 15713 hold cross for 8
+at 15733 hold cross for 8
+at 15753 hold cross for 8
+at 15773 hold cross for 8
+at 15793 hold cross for 8
+at 15813 hold cross for 8
+at 15833 hold cross for 8
+at 15853 hold cross for 8
+at 15873 hold cross for 8
+at 15893 hold cross for 8
+at 15913 hold cross for 8
+at 15933 hold cross for 8
+at 15953 hold cross for 8
+at 15973 hold cross for 8
+at 15993 hold cross for 8
+at 16013 hold cross for 8
+at 16033 hold cross for 8
+at 16053 hold cross for 8
+at 16073 hold cross for 8
+at 16093 hold cross for 8
+at 16113 hold cross for 8
+at 16133 hold cross for 8
+at 16153 hold cross for 8
+at 16173 hold cross for 8
+at 16193 hold cross for 8
+at 16213 hold cross for 8
+at 16233 hold cross for 8
+at 16253 hold cross for 8
+at 16273 hold cross for 8
+at 16293 hold cross for 8
+at 16313 hold cross for 8
+at 16333 hold cross for 8
+at 16353 hold cross for 8
+at 16373 hold cross for 8
+at 16393 hold down left for 100
+at 16493 hold right down for 24
+at 16517 hold down for 24
+at 16541 hold right for 24
+at 16565 hold down left for 24
+at 16589 hold up right for 24
+at 16613 hold down for 48
+at 16661 hold right for 24
+at 16685 hold down left for 24
+at 16709 hold up right for 24
+at 16733 hold down for 24
+at 16757 hold right for 24
+at 16781 hold down left for 24
+at 16805 hold up right for 24
+at 16829 hold down for 24
+at 16853 hold right for 48
+at 16901 hold down left for 24
+at 16925 hold up right for 24
+at 16949 hold down for 24
+at 16973 hold right for 24
+at 16997 hold down left for 24
+at 17021 hold up right for 24
+at 17045 hold down for 24
+at 17069 hold right for 24
+at 17093 hold down left for 24
+at 17117 hold up right for 24
+at 17141 hold down for 24
+at 17165 hold right for 24
+at 17189 hold down left for 24
+at 17213 hold up right for 24
+at 17237 hold down for 24
+at 17261 hold right for 24
+at 17285 hold down left for 24
+at 17309 hold up right for 24
+at 17333 hold down for 24
+at 17357 hold right for 24
+at 17381 hold down left for 24
+at 17405 hold up right for 24
+at 17429 hold down for 24
+at 17453 hold right for 24
+at 17477 hold down left for 16
+at 17493 hold cross for 8
+at 17513 hold cross for 8
+at 17533 hold cross for 8
+at 17553 hold cross for 8
+at 17573 hold cross for 8
+at 17593 hold cross for 8
+at 17613 hold cross for 8
+at 17633 hold cross for 8
+at 17653 hold cross for 8
+at 17673 hold cross for 8
+at 17693 hold cross for 8
+at 17713 hold cross for 8
+at 17733 hold cross for 8
+at 17753 hold cross for 8
+at 17773 hold cross for 8
+at 17793 hold cross for 8
+at 17813 hold cross for 8
+at 17833 hold cross for 8
+at 17853 hold cross for 8
+at 17873 hold cross for 8
+at 17893 hold cross for 8
+at 17913 hold cross for 8
+at 17933 hold cross for 8
+at 17953 hold cross for 8
+at 17973 hold cross for 8
+at 17993 hold cross for 8
+at 18013 hold cross for 8
+at 18033 hold cross for 8
+at 18053 hold cross for 8
+at 18073 hold cross for 8
+at 18093 hold cross for 8
+at 18113 hold cross for 8
+at 18133 hold cross for 8
+at 18153 hold cross for 8
+at 18173 hold cross for 8
+at 18193 hold cross for 8
+at 18213 hold cross for 8
+at 18233 hold cross for 8
+at 18253 hold cross for 8
+at 18273 hold cross for 8
+at 18293 hold cross for 8
+at 18313 hold cross for 8
+at 18333 hold cross for 8
+at 18353 hold cross for 8
+at 18373 hold cross for 8
+at 18393 hold cross for 8
+at 18413 hold cross for 8
+at 18433 hold cross for 8
+at 18453 hold cross for 8
+at 18473 hold cross for 8
+at 18493 hold cross for 8
+at 18513 hold cross for 8
+at 18533 hold cross for 8
+at 18553 hold cross for 8
+at 18573 hold cross for 8
+at 18593 hold cross for 8
+at 18613 hold cross for 8
+at 18633 hold cross for 8
+at 18653 hold cross for 8
+at 18673 hold cross for 8
+at 18693 hold cross for 8
+at 18713 hold cross for 8
+at 18733 hold cross for 8
+at 18753 hold cross for 8
+at 18773 hold cross for 8
+at 18793 hold cross for 8
+at 18813 hold cross for 8
+at 18833 hold cross for 8
+at 18853 hold cross for 8
+at 18873 hold cross for 8
+at 18893 hold cross for 8
+at 18913 hold cross for 8
+at 18933 hold cross for 8
+at 18953 hold cross for 8
+at 18973 hold cross for 8
+at 18993 hold cross for 8
+at 19013 hold cross for 8
+at 19033 hold cross for 8
+at 19053 hold cross for 8
+at 19073 hold cross for 8
+at 19093 hold cross for 8
+at 19113 hold cross for 8
+at 19133 hold cross for 8
+at 19153 hold cross for 8
+at 19173 hold cross for 8
+at 19193 hold cross for 8
+at 19213 hold cross for 8
+at 19233 hold cross for 8
+at 19253 hold cross for 8
+at 19273 hold cross for 8
+at 19293 hold cross for 8
+at 19313 hold cross for 8
+at 19333 hold cross for 8
+at 19353 hold cross for 8
+at 19373 hold cross for 8
+at 19393 hold cross for 8
+at 19413 hold cross for 8
+at 19433 hold cross for 8
+at 19453 hold cross for 8
+at 19473 hold cross for 8
+at 19493 hold cross for 8
+at 19513 hold cross for 8
+at 19533 hold cross for 8
+at 19553 hold cross for 8
+at 19573 hold cross for 8
+at 19593 hold cross for 8
+at 19613 hold cross for 8
+at 19633 hold cross for 8
+at 19653 hold cross for 8
+at 19673 hold cross for 8
+at 19693 hold cross for 8
+at 19713 hold cross for 8
+at 19733 hold cross for 8
+at 19753 hold cross for 8
+at 19773 hold cross for 8
+at 19793 hold cross for 8
+at 19813 hold cross for 8
+at 19833 hold cross for 8
+at 19853 hold cross for 8
+at 19873 hold cross for 8
+at 19893 hold cross for 8
+at 19913 hold cross for 8
+at 19933 hold cross for 8
+at 19953 hold cross for 8
+at 19973 hold cross for 8
+at 19993 hold cross for 8
+at 20013 hold cross for 8
+at 20033 hold cross for 8
+at 20053 hold cross for 8
+at 20273 hold cross for 8
+at 20288 hold cross for 8
+at 20303 hold cross for 8
+at 20318 hold cross for 8
+at 20333 hold cross for 8
+at 20348 hold cross for 8
+at 20363 hold cross for 8
+at 20378 hold cross for 8
+at 20393 hold cross for 8
+at 20408 hold cross for 8
+at 20423 hold cross for 8
+at 20438 hold cross for 8
+at 20453 hold cross for 8
+at 20468 hold cross for 8
+at 20483 hold cross for 8
+at 20498 hold cross for 8
+at 20513 hold cross for 8
+at 20528 hold cross for 8
+at 20543 hold cross for 8
+at 20558 hold cross for 8
+at 20573 hold cross for 8
+at 20588 hold cross for 8
+at 20603 hold cross for 8
+at 20618 hold cross for 8
+at 20633 hold cross for 8
+at 20648 hold cross for 8
+at 20663 hold cross for 8
+at 20678 hold cross for 8
+at 20693 hold cross for 8
+at 20708 hold cross for 8
+at 20723 hold cross for 8
+at 20738 hold cross for 8
+at 20753 hold cross for 8
+at 20768 hold cross for 8
+at 20783 hold cross for 8
+at 20798 hold cross for 8
+at 20813 hold cross for 8
+at 20828 hold cross for 8
+at 20843 hold cross for 8
+at 20858 hold cross for 8
+at 20873 hold cross for 8
+at 20888 hold cross for 8
+at 20903 hold cross for 8
+at 20918 hold cross for 8
+at 20933 hold cross for 8
+at 20948 hold cross for 8
+at 20963 hold cross for 8
+at 20978 hold cross for 8
+at 20993 hold cross for 8
+at 21008 hold cross for 8
+at 21023 hold cross for 8
+at 21038 hold cross for 8
+at 21053 hold cross for 8
+at 21068 hold cross for 8
+at 21083 hold cross for 8
+at 21098 hold cross for 8
+at 21113 hold cross for 8
+at 21128 hold cross for 8
+at 21143 hold cross for 8
+at 21158 hold cross for 8
+at 21173 hold cross for 8
+at 21188 hold cross for 8
+at 21203 hold cross for 8
+at 21218 hold cross for 8
+at 21233 hold cross for 8
+at 21248 hold cross for 8
+at 21263 hold cross for 8
+at 21278 hold cross for 8
+at 21293 hold cross for 8
+at 21308 hold cross for 8
+at 21323 hold cross for 8
+at 21338 hold cross for 8
+at 21353 hold cross for 8
+at 21368 hold cross for 8
+at 21383 hold cross for 8
+at 21398 hold cross for 8
+at 21413 hold cross for 8
+at 21428 hold cross for 8
+at 21443 hold cross for 8
+at 21458 hold cross for 8
+at 21473 hold cross for 8
+at 21488 hold cross for 8
+at 21503 hold cross for 8
+at 21518 hold cross for 8
+at 21533 hold cross for 8
+at 21548 hold cross for 8
+at 21563 hold cross for 8
+at 21578 hold cross for 8
+at 21593 hold cross for 8
+at 21608 hold cross for 8
+at 21623 hold cross for 8
+at 21638 hold cross for 8
+at 21653 hold cross for 8
+at 21668 hold cross for 8
+at 21683 hold cross for 8
+at 21698 hold cross for 8
+at 21713 hold cross for 8
+at 21728 hold cross for 8
+at 21743 hold cross for 8
+at 21758 hold cross for 8
+at 21773 hold cross for 8
+at 21788 hold cross for 8
+at 21803 hold cross for 8
+at 21818 hold cross for 8
+at 21833 hold cross for 8
+at 21848 hold cross for 8
+at 21863 hold cross for 8
+at 21878 hold cross for 8
+at 21893 hold cross for 8
+at 21908 hold cross for 8
+at 21923 hold cross for 8
+at 21938 hold cross for 8
+at 21953 hold cross for 8
+at 21968 hold cross for 8
+at 21983 hold cross for 8
+at 21998 hold cross for 8
+at 22013 hold cross for 8
+at 22028 hold cross for 8
+at 22043 hold cross for 8
+at 22058 hold cross for 8
+at 22073 hold cross for 8
+at 22088 hold cross for 8
+at 22103 hold cross for 8
+at 22118 hold cross for 8
+at 22133 hold cross for 8
+at 22148 hold cross for 8
+at 22163 hold cross for 8
+at 22178 hold cross for 8
+at 22193 hold cross for 8
+at 22208 hold cross for 8
+at 22223 hold cross for 8
+at 22238 hold cross for 8
+at 22253 hold cross for 8
+at 22268 hold cross for 8
+at 22283 hold cross for 8
+at 22298 hold cross for 8
+at 22313 hold cross for 8
+at 22328 hold cross for 8
+at 22343 hold cross for 8
+at 22358 hold cross for 8
+at 22373 hold cross for 8
+at 22388 hold cross for 8
+at 22403 hold cross for 8
+at 22418 hold cross for 8
+at 22433 hold cross for 8
+at 22448 hold cross for 8
+at 22463 hold cross for 8
+at 22478 hold cross for 8
+at 22493 hold cross for 8
+at 22508 hold cross for 8
+at 22523 hold cross for 8
+at 22538 hold cross for 8
+at 22553 hold cross for 8
+at 22568 hold cross for 8
+at 22583 hold cross for 8
+at 22598 hold cross for 8
+at 22613 hold cross for 8
+at 22628 hold cross for 8
+at 22643 hold cross for 8
+at 22658 hold cross for 8
+at 22673 hold cross for 8
+at 22688 hold cross for 8
+at 22703 hold cross for 8
+at 22718 hold cross for 8
+at 22733 hold cross for 8
+at 22748 hold cross for 8
+at 22763 hold cross for 8
+at 22778 hold cross for 8
+at 22793 hold cross for 8
+at 22808 hold cross for 8
+at 22823 hold cross for 8
+at 22838 hold cross for 8
+at 22853 hold cross for 8
+at 22868 hold cross for 8
+at 22883 hold cross for 8
+at 22898 hold cross for 8
+at 22913 hold cross for 8
+at 22928 hold cross for 8
+at 22943 hold cross for 8
+at 22958 hold cross for 8
+at 22973 hold cross for 8
+at 22988 hold cross for 8
+at 23003 hold cross for 8
+at 23018 hold cross for 8
+at 23033 hold cross for 8
+at 23048 hold cross for 8
+at 23063 hold cross for 8
+at 23078 hold cross for 8
+at 23093 hold cross for 8
+at 23108 hold cross for 8
+at 23123 hold cross for 8
+at 23138 hold cross for 8
+at 23153 hold cross for 8
+at 23168 hold cross for 8
+at 23183 hold cross for 8
+at 23198 hold cross for 8
+at 23213 hold cross for 8
+at 23228 hold cross for 8
+at 23243 hold cross for 8
+at 23258 hold cross for 8
+at 23273 hold cross for 8
+at 23288 hold cross for 8
+at 23303 hold cross for 8
+at 23318 hold cross for 8
+at 23333 hold cross for 8
+at 23348 hold cross for 8
+at 23363 hold cross for 8
+at 23378 hold cross for 8
+at 23393 hold cross for 8
+at 23408 hold cross for 8
+at 23423 hold cross for 8
+at 23438 hold cross for 8
+at 23453 hold cross for 8
+at 23468 hold cross for 8
+at 23483 hold cross for 8
+at 23498 hold cross for 8
+at 23513 hold cross for 8
+at 23528 hold cross for 8
+at 23543 hold cross for 8
+at 23558 hold cross for 8
+at 23573 hold cross for 8
+at 23588 hold cross for 8
+at 23603 hold cross for 8
+at 23618 hold cross for 8
+at 23633 hold cross for 8
+at 23648 hold cross for 8
+at 23663 hold cross for 8
+at 23678 hold cross for 8
+at 23693 hold cross for 8
+at 23708 hold cross for 8
+at 23723 hold cross for 8
+at 23738 hold cross for 8
+at 23753 hold cross for 8
+at 23768 hold cross for 8
+at 23783 hold cross for 8
+at 23798 hold cross for 8
+at 23813 hold cross for 8
+at 23828 hold cross for 8
+at 23843 hold cross for 8
+at 23858 hold cross for 8
+at 23873 hold cross for 8
+at 23888 hold cross for 8
+at 23903 hold cross for 8
+at 23918 hold cross for 8
+at 23933 hold cross for 8
+at 23948 hold cross for 8
+at 23963 hold cross for 8
+at 23978 hold cross for 8
+at 23993 hold cross for 8
+at 24008 hold cross for 8
+at 24023 hold cross for 8
+at 24038 hold cross for 8
+at 24053 hold cross for 8
+at 24068 hold cross for 8
+at 24083 hold cross for 8
+at 24098 hold cross for 8
+at 24113 hold cross for 8
+at 24128 hold cross for 8
+at 24143 hold cross for 8
+at 24158 hold cross for 8
+at 24173 hold cross for 8
+at 24188 hold cross for 8
+at 24203 hold cross for 8
+at 24218 hold cross for 8
+at 24233 hold cross for 8
+at 24248 hold cross for 8
+at 24263 hold cross for 8
+at 24278 hold cross for 8
+at 24293 hold cross for 8
+at 24308 hold cross for 8
+at 24323 hold cross for 8
+at 24338 hold cross for 8
+at 24353 hold cross for 8
+at 24368 hold cross for 8
+at 24383 hold cross for 8
+at 24398 hold cross for 8
+at 24413 hold cross for 8
+at 24428 hold cross for 8
+at 24443 hold cross for 8
+at 24458 hold cross for 8
+at 24473 hold cross for 8
+at 24488 hold cross for 8
+at 24503 hold cross for 8
+at 24518 hold cross for 8
+at 24533 hold cross for 8
+at 24548 hold cross for 8
+at 24563 hold cross for 8
+at 24578 hold cross for 8
+at 24593 hold cross for 8
+at 24608 hold cross for 8
+at 24623 hold cross for 8
+at 24638 hold cross for 8
+at 24653 hold cross for 8
+at 24668 hold cross for 8
+at 24683 hold cross for 8
+at 24698 hold cross for 8
+at 24713 hold cross for 8
+at 24728 hold cross for 8
+at 24743 hold cross for 8
+at 24758 hold cross for 8
+at 24773 hold cross for 8
+at 24788 hold cross for 8
+at 24803 hold cross for 8
+at 24818 hold cross for 8
+at 24833 hold cross for 8
+at 24848 hold cross for 8
+at 24863 hold cross for 8
+at 24878 hold cross for 8
+at 24893 hold cross for 8
+at 24908 hold cross for 8
+at 24923 hold cross for 8
+at 24938 hold cross for 8
+at 24953 hold cross for 8
+at 24968 hold cross for 8
+at 24983 hold cross for 8
+at 24998 hold cross for 8
+at 25013 hold cross for 8
+at 25028 hold cross for 8
+at 25043 hold cross for 8
+at 25058 hold cross for 8
+at 25073 hold cross for 8
+at 25088 hold cross for 8
+at 25103 hold cross for 8
+at 25118 hold cross for 8
+at 25133 hold cross for 8
+at 25148 hold cross for 8
+at 25163 hold cross for 8
+at 25178 hold cross for 8
+at 25193 hold cross for 8
+at 25208 hold cross for 8
+at 25223 hold cross for 8
+at 25238 hold cross for 8
+at 25253 hold cross for 8
+at 25268 hold cross for 8
+at 25283 hold cross for 8
+at 25298 hold cross for 8
+at 25313 hold cross for 8
+at 25328 hold cross for 8
+at 25343 hold cross for 8
+at 25358 hold cross for 8
+at 25373 hold cross for 8
+at 25388 hold cross for 8
+at 25403 hold cross for 8
+at 25418 hold cross for 8
+at 25433 hold cross for 8
+at 25448 hold cross for 8
+at 25463 hold cross for 8
+at 25478 hold cross for 8
+at 25493 hold cross for 8
+at 25508 hold cross for 8
+at 25523 hold cross for 8
+at 25538 hold cross for 8
+at 25553 hold cross for 8
+at 25568 hold cross for 8
+at 25583 hold cross for 8
+at 25598 hold cross for 8
+at 25613 hold cross for 8
+at 25628 hold cross for 8
+at 25643 hold cross for 8
+at 25658 hold cross for 8
+at 25673 hold cross for 8
+at 25688 hold cross for 8
+at 25703 hold cross for 8
+at 25718 hold cross for 8
+at 25733 hold cross for 8
+at 25748 hold cross for 8
+at 25763 hold cross for 8
+at 25778 hold cross for 8
+at 25793 hold cross for 8
+at 25808 hold cross for 8
+at 25823 hold cross for 8
+at 25838 hold cross for 8
+at 25853 hold cross for 8
+at 25868 hold cross for 8
+at 25883 hold cross for 8
+at 25898 hold cross for 8
+at 25913 hold cross for 8
+at 25928 hold cross for 8
+at 25943 hold cross for 8
+at 25958 hold cross for 8
+at 25973 hold cross for 8
+at 25988 hold cross for 8
+at 26003 hold cross for 8
+at 26018 hold cross for 8
+at 26033 hold cross for 8
+at 26048 hold cross for 8
+at 26063 hold cross for 8
+at 26078 hold cross for 8
+at 26093 hold cross for 8
+at 26108 hold cross for 8
+at 26123 hold cross for 8
+at 26138 hold cross for 8
+at 26153 hold cross for 8
+at 26168 hold cross for 8
+at 26183 hold cross for 8
+at 26198 hold cross for 8
+at 26213 hold cross for 8
+at 26228 hold cross for 8
+at 26243 hold cross for 8
+at 26258 hold cross for 8
+at 26273 hold cross for 8
+at 26288 hold cross for 8
+at 26303 hold cross for 8
+at 26318 hold cross for 8
+at 26333 hold cross for 8
+at 26348 hold cross for 8
+at 26363 hold cross for 8
+at 26378 hold cross for 8
+at 26393 hold cross for 8
+at 26408 hold cross for 8
+at 26423 hold cross for 8
+at 26438 hold cross for 8
+at 26453 hold cross for 8
+at 26468 hold cross for 8
+at 26483 hold cross for 8
+at 26498 hold cross for 8
+at 26513 hold cross for 8
+at 26528 hold cross for 8
+at 26543 hold cross for 8
+at 26558 hold cross for 8
+at 26573 hold cross for 8
+at 26588 hold cross for 8
+at 26603 hold cross for 8
+at 26618 hold cross for 8
+at 26633 hold cross for 8
+at 26648 hold cross for 8
+at 26663 hold cross for 8
+at 26678 hold cross for 8
+at 26693 hold cross for 8
+at 26708 hold cross for 8
+at 26723 hold cross for 8
+at 26738 hold cross for 8
+at 26753 hold cross for 8
+at 26768 hold cross for 8
+at 26783 hold cross for 8
+at 26798 hold cross for 8
+at 26813 hold cross for 8
+at 26828 hold cross for 8
+at 26843 hold cross for 8
+at 26858 hold cross for 8
+at 26873 hold cross for 8
+at 26888 hold cross for 8
+at 26903 hold cross for 8
+at 26918 hold cross for 8
+at 26933 hold cross for 8
+at 26948 hold cross for 8
+at 26963 hold cross for 8
+at 26978 hold cross for 8
+at 26993 hold cross for 8
+at 27008 hold cross for 8
+at 27023 hold cross for 8
+at 27038 hold cross for 8
+at 27053 hold cross for 8
+at 27068 hold cross for 8
+at 27083 hold cross for 8
+at 27098 hold cross for 8
+at 27113 hold cross for 8
+at 27128 hold cross for 8
+at 27143 hold cross for 8
+at 27158 hold cross for 8
+at 27173 hold cross for 8
+at 27188 hold cross for 8
+at 27203 hold cross for 8
+at 27218 hold cross for 8
+at 27233 hold cross for 8
+at 27248 hold cross for 8
+at 27263 hold cross for 8
+at 27278 hold cross for 8
+at 27293 hold cross for 8
+at 27308 hold cross for 8
+at 27323 hold cross for 8
+at 27338 hold cross for 8
+at 27353 hold cross for 8
+at 27368 hold cross for 8
+at 27383 hold cross for 8
+at 27398 hold cross for 8
+at 27413 hold cross for 8
+at 27428 hold cross for 8
+at 27443 hold cross for 8
+at 27458 hold cross for 8
+at 27473 hold cross for 8
+at 27488 hold cross for 8
+at 27503 hold cross for 8
+at 27518 hold cross for 8
+at 27533 hold cross for 8
+at 27548 hold cross for 8
+at 27563 hold cross for 8
+at 27578 hold cross for 8
+at 27593 hold cross for 8
+at 27608 hold cross for 8
+at 27623 hold cross for 8
+at 27638 hold cross for 8
+at 27653 hold cross for 8
+at 27668 hold cross for 8
+at 27683 hold cross for 8
+at 27698 hold cross for 8
+at 27713 hold cross for 8
+at 27728 hold cross for 8
+at 27743 hold cross for 8
+at 27758 hold cross for 8
+at 27773 hold cross for 8
+at 27788 hold cross for 8
+at 27803 hold cross for 8
+at 27818 hold cross for 8
+at 27833 hold cross for 8
+at 27848 hold cross for 8
+at 27863 hold cross for 8
+at 27878 hold cross for 8
+at 27893 hold cross for 8
+at 27908 hold cross for 8
+at 27923 hold cross for 8
+at 27938 hold cross for 8
+at 27953 hold cross for 8
+at 27968 hold cross for 8
+at 27983 hold cross for 8
+at 27998 hold cross for 8
+at 28013 hold cross for 8
+at 28028 hold cross for 8
+at 28043 hold cross for 8
+at 28058 hold cross for 8
+at 28073 hold cross for 8
+at 28088 hold cross for 8
+at 28103 hold cross for 8
+at 28118 hold cross for 8
+at 28133 hold cross for 8
+at 28148 hold cross for 8
+at 28163 hold cross for 8
+at 28178 hold cross for 8
+at 28193 hold cross for 8
+at 28208 hold cross for 8
+at 28223 hold cross for 8
+at 28238 hold cross for 8
+at 28253 hold cross for 8
+at 28268 hold cross for 8
+at 28283 hold cross for 8
+at 28298 hold cross for 8
+at 28313 hold cross for 8
+at 28328 hold cross for 8
+at 28343 hold cross for 8
+at 28358 hold cross for 8
+at 28373 hold cross for 8
+at 28388 hold cross for 8
+at 28403 hold cross for 8
+at 28418 hold cross for 8
+at 28433 hold cross for 8
+at 28448 hold cross for 8
+at 28463 hold cross for 8
+at 28478 hold cross for 8
+at 28493 hold cross for 8
+at 28508 hold cross for 8
+at 28523 hold cross for 8
+at 28538 hold cross for 8
+at 28553 hold cross for 8
+at 28568 hold cross for 8
+at 28583 hold cross for 8
+at 28598 hold cross for 8
+at 28613 hold cross for 8
+at 28628 hold cross for 8
+at 28643 hold cross for 8
+at 28658 hold cross for 8
+at 28673 hold cross for 8
+at 28688 hold cross for 8
+at 28703 hold cross for 8
+at 28718 hold cross for 8
+at 28733 hold cross for 8
+at 28748 hold cross for 8
+at 28763 hold cross for 8
+at 28778 hold cross for 8
+at 28793 hold cross for 8
+at 28808 hold cross for 8
+at 28823 hold cross for 8
+at 28838 hold cross for 8
+at 28853 hold cross for 8
+at 28868 hold cross for 8
+at 28883 hold cross for 8
+at 28898 hold cross for 8
+at 28913 hold cross for 8
+at 28928 hold cross for 8
+at 28943 hold cross for 8
+at 28958 hold cross for 8
+at 28973 hold cross for 8
+at 28988 hold cross for 8
+at 29003 hold cross for 8
+at 29018 hold cross for 8
+at 29033 hold cross for 8
+at 29048 hold cross for 8
+at 29063 hold cross for 8
+at 29078 hold cross for 8
+at 29093 hold cross for 8
+at 29108 hold cross for 8
+at 29123 hold cross for 8
+at 29138 hold cross for 8
+at 29153 hold cross for 8
+at 29168 hold cross for 8
+at 29183 hold cross for 8
+at 29198 hold cross for 8
+at 29213 hold cross for 8
+at 29228 hold cross for 8
+at 29243 hold cross for 8
+at 29258 hold cross for 8
+at 29273 hold cross for 8
+at 29288 hold cross for 8
+at 29303 hold cross for 8
+at 29318 hold cross for 8
+at 29333 hold cross for 8
+at 29348 hold cross for 8
+at 29363 hold cross for 8
+at 29378 hold cross for 8
+at 29393 hold cross for 8
+at 29408 hold cross for 8
+at 29423 hold cross for 8
+at 29438 hold cross for 8
+at 29453 hold cross for 8
+at 29468 hold cross for 8
+at 29483 hold cross for 8
+at 29498 hold cross for 8
+at 29513 hold cross for 8
+at 29528 hold cross for 8
+at 29543 hold cross for 8
+at 29558 hold cross for 8
+at 29573 hold cross for 8
+at 29588 hold cross for 8
+at 29603 hold cross for 8
+at 29618 hold cross for 8
+at 29633 hold cross for 8
+at 29648 hold cross for 8
+at 29663 hold cross for 8
+at 29678 hold cross for 8
+at 29693 hold cross for 8
+at 29708 hold cross for 8
+at 29723 hold cross for 8
+at 29738 hold cross for 8
+at 29753 hold cross for 8
+at 29768 hold cross for 8
+at 29783 hold cross for 8
+at 29798 hold cross for 8
+at 29813 hold cross for 8
+at 29828 hold cross for 8
+at 29843 hold cross for 8
+at 29858 hold cross for 8
+at 29873 hold cross for 8
+at 29888 hold cross for 8
+at 29903 hold cross for 8
+at 29918 hold cross for 8
+at 29933 hold cross for 8
+at 29948 hold cross for 8
+at 29963 hold cross for 8
+at 29978 hold cross for 8
+at 29993 hold cross for 8
+at 30008 hold cross for 8
+at 30023 hold cross for 8
+at 30038 hold cross for 8
+at 30053 hold cross for 8
+at 30068 hold cross for 8
+at 30083 hold cross for 8
+at 30098 hold cross for 8
+at 30113 hold cross for 8
+at 30128 hold cross for 8
+at 30143 hold cross for 8
+at 30158 hold cross for 8
+at 30173 hold cross for 8
+at 30188 hold cross for 8
+at 30203 hold cross for 8
+at 30218 hold cross for 8
+at 30233 hold cross for 8
+at 30248 hold cross for 8
+at 30263 hold cross for 8
+at 30278 hold cross for 8
+at 30293 hold cross for 8
+at 30308 hold cross for 8
+at 30323 hold cross for 8
+at 30338 hold cross for 8
+at 30353 hold cross for 8
+at 30368 hold cross for 8
+at 30383 hold cross for 8
+at 30398 hold cross for 8
+at 30413 hold cross for 8
+at 30428 hold cross for 8
+at 30443 hold cross for 8
+at 30458 hold cross for 8
+at 30473 hold cross for 8
+at 30488 hold cross for 8
+at 30503 hold cross for 8
+at 30518 hold cross for 8
+at 30533 hold cross for 8
+at 30548 hold cross for 8
+at 30563 hold cross for 8
+at 30578 hold cross for 8
+at 30593 hold cross for 8
+at 30608 hold cross for 8
+at 30623 hold cross for 8
+at 30638 hold cross for 8
+at 30653 hold cross for 8
+at 30668 hold cross for 8
+at 30683 hold cross for 8
+at 30698 hold cross for 8
+at 30713 hold cross for 8
+at 30728 hold cross for 8
+at 30743 hold cross for 8
+at 30758 hold cross for 8
+at 30773 hold cross for 8
+at 30788 hold cross for 8
+at 30803 hold cross for 8
+at 30818 hold cross for 8
+at 30833 hold cross for 8
+at 30848 hold cross for 8
+at 30863 hold cross for 8
+at 30878 hold cross for 8
+at 30893 hold cross for 8
+at 30908 hold cross for 8
+at 30923 hold cross for 8
+at 30938 hold cross for 8
+at 30953 hold cross for 8
+at 30968 hold cross for 8
+at 30983 hold cross for 8
+at 30998 hold cross for 8
+at 31013 hold cross for 8
+at 31028 hold cross for 8
+at 31043 hold cross for 8
+at 31058 hold cross for 8
+at 31073 hold cross for 8
+at 31088 hold cross for 8
+at 31103 hold cross for 8
+at 31118 hold cross for 8
+at 31133 hold cross for 8
+at 31148 hold cross for 8
+at 31163 hold cross for 8
+at 31178 hold cross for 8
+at 31193 hold cross for 8
+at 31208 hold cross for 8
+at 31223 hold cross for 8
+at 31238 hold cross for 8
+at 31253 hold cross for 8
+at 31268 hold cross for 8
+at 31283 hold cross for 8
+at 31298 hold cross for 8
+at 31313 hold cross for 8
+at 31328 hold cross for 8
+at 31343 hold cross for 8
+at 31358 hold cross for 8
+at 31373 hold cross for 8
+at 31388 hold cross for 8
+at 31403 hold cross for 8
+at 31418 hold cross for 8
+at 31433 hold cross for 8
+at 31448 hold cross for 8
+at 31463 hold cross for 8
+at 31478 hold cross for 8
+at 31493 hold cross for 8
+at 31508 hold cross for 8
+at 31523 hold cross for 8
+at 31538 hold cross for 8
+at 31553 hold cross for 8
+at 31568 hold cross for 8
+at 31583 hold cross for 8
+at 31598 hold cross for 8
+at 31613 hold cross for 8
+at 31628 hold cross for 8
+at 31643 hold cross for 8
+at 31658 hold cross for 8
+at 31673 hold cross for 8
+at 31688 hold cross for 8
+at 31703 hold cross for 8
+at 31718 hold cross for 8
+at 31733 hold cross for 8
+at 31748 hold cross for 8
+at 31763 hold cross for 8
+at 31778 hold cross for 8
+at 31793 hold cross for 8
+at 31808 hold cross for 8
+at 31823 hold cross for 8
+at 31838 hold cross for 8
+at 31853 hold cross for 8
+at 31868 hold cross for 8
+at 31883 hold cross for 8
+at 31898 hold cross for 8
+at 31913 hold cross for 8
+at 31928 hold cross for 8
+at 31943 hold cross for 8
+at 31958 hold cross for 8
+at 31973 hold cross for 8
+at 31988 hold cross for 8
+at 32003 hold cross for 8
+at 32018 hold cross for 8
+at 32033 hold cross for 8
+at 32048 hold cross for 8
+at 32063 hold cross for 8
+at 32078 hold cross for 8
+at 32093 hold cross for 8
+at 32108 hold cross for 8
+at 32123 hold cross for 8
+at 32138 hold cross for 8
+at 32153 hold cross for 8
+at 32168 hold cross for 8
+at 32183 hold cross for 8
+at 32198 hold cross for 8
+at 32213 hold cross for 8
+at 32228 hold cross for 8
+at 32243 hold cross for 8
+at 32258 hold cross for 8
+at 32273 hold cross for 8
+at 32288 hold cross for 8
+at 32303 hold cross for 8
+at 32318 hold cross for 8
+at 32333 hold cross for 8
+at 32348 hold cross for 8
+at 32363 hold cross for 8
+at 32378 hold cross for 8
+at 32393 hold cross for 8
+at 32408 hold cross for 8
+at 32423 hold cross for 8
+at 32438 hold cross for 8
+at 32453 hold cross for 8
+at 32468 hold cross for 8
+at 32483 hold cross for 8
+at 32498 hold cross for 8
+at 32513 hold cross for 8
+at 32528 hold cross for 8
+at 32543 hold cross for 8
+at 32558 hold cross for 8
+at 32573 hold cross for 8
+at 32588 hold cross for 8
+at 32603 hold cross for 8
+at 32618 hold cross for 8
+at 32633 hold cross for 8
+at 32648 hold cross for 8
+at 32663 hold cross for 8
+at 32678 hold cross for 8
+at 32693 hold cross for 8
+at 32708 hold cross for 8
+at 32723 hold cross for 8
+at 32738 hold cross for 8
+at 32753 hold cross for 8
+at 32768 hold cross for 8
+at 32783 hold cross for 8
+at 32798 hold cross for 8
+at 32813 hold cross for 8
+at 32828 hold cross for 8
+at 32843 hold cross for 8
+at 32858 hold cross for 8
+at 32873 hold cross for 8
+at 32888 hold cross for 8
+at 32903 hold cross for 8
+at 32918 hold cross for 8
+at 32933 hold cross for 8
+at 32948 hold cross for 8
+at 32963 hold cross for 8
+at 32978 hold cross for 8
+at 32993 hold cross for 8
+at 33008 hold cross for 8
+at 33023 hold cross for 8
+at 33038 hold cross for 8
+at 33053 hold cross for 8
+at 33068 hold cross for 8
+at 33083 hold cross for 8
+at 33098 hold cross for 8
+at 33113 hold cross for 8
+at 33128 hold cross for 8
+at 33143 hold cross for 8
+at 33158 hold cross for 8
+at 33173 hold cross for 8
+at 33188 hold cross for 8
+at 33203 hold cross for 8
+at 33218 hold cross for 8
+at 33233 hold cross for 8
+at 33248 hold cross for 8
+at 33263 hold cross for 8
+at 33278 hold cross for 8
+at 33293 hold cross for 8
+at 33308 hold cross for 8
+at 33323 hold cross for 8
+at 33338 hold cross for 8
+at 33353 hold cross for 8
+at 33368 hold cross for 8
+at 33383 hold cross for 8
+at 33398 hold cross for 8
+at 33413 hold cross for 8
+at 33428 hold cross for 8
+at 33443 hold cross for 8
+at 33458 hold cross for 8
+at 33473 hold cross for 8
+at 33488 hold cross for 8
+at 33503 hold cross for 8
+at 33518 hold cross for 8
+at 33533 hold cross for 8
+at 33548 hold cross for 8
+at 33563 hold cross for 8
+at 33578 hold cross for 8
+at 33593 hold cross for 8
+at 33608 hold cross for 8
+at 33623 hold cross for 8
+at 33638 hold cross for 8
+at 33653 hold cross for 8
+at 33668 hold cross for 8
+at 33683 hold cross for 8
+at 33698 hold cross for 8
+at 33713 hold cross for 8
+at 33728 hold cross for 8
+at 33743 hold cross for 8
+at 33758 hold cross for 8
+at 33773 hold cross for 8
+at 33788 hold cross for 8
+at 33803 hold cross for 8
+at 33818 hold cross for 8
+at 33833 hold cross for 8
+at 33848 hold cross for 8
+at 33863 hold cross for 8
+at 33878 hold cross for 8
+at 33893 hold cross for 8
+at 33908 hold cross for 8
+at 33923 hold cross for 8
+at 33938 hold cross for 8
+at 33953 hold cross for 8
+at 33968 hold cross for 8
+at 33983 hold cross for 8
+at 33998 hold cross for 8
+at 34013 hold cross for 8
+at 34028 hold cross for 8
+at 34043 hold cross for 8
+at 34058 hold cross for 8
+at 34073 hold cross for 8
+at 34088 hold cross for 8
+at 34103 hold cross for 8
+at 34118 hold cross for 8
+at 34133 hold cross for 8
+at 34148 hold cross for 8
+at 34163 hold cross for 8
+at 34178 hold cross for 8
+at 34193 hold cross for 8
+at 34208 hold cross for 8
+at 34223 hold cross for 8
+at 34238 hold cross for 8
+at 34253 hold cross for 8
+at 34268 hold cross for 8
+at 34283 hold cross for 8
+at 34298 hold cross for 8
+at 34313 hold cross for 8
+at 34328 hold cross for 8
+at 34343 hold cross for 8
+at 34358 hold cross for 8
+at 34373 hold cross for 8
+at 34388 hold cross for 8
+at 34403 hold cross for 8
+at 34418 hold cross for 8
+at 34433 hold cross for 8
+at 34448 hold cross for 8
+at 34463 hold cross for 8
+at 34478 hold cross for 8
+at 34493 hold cross for 8
+at 34508 hold cross for 8
+at 34523 hold cross for 8
+at 34538 hold cross for 8
+at 34553 hold cross for 8
+at 34568 hold cross for 8
+at 34583 hold cross for 8
+at 34598 hold cross for 8
+at 34613 hold cross for 8
+at 34628 hold cross for 8
+at 34643 hold cross for 8
+at 34658 hold cross for 8
+at 34673 hold cross for 8
+at 34688 hold cross for 8
+at 34703 hold cross for 8
+at 34718 hold cross for 8
+at 34733 hold cross for 8
+at 34748 hold cross for 8
+at 34763 hold cross for 8
+at 34778 hold cross for 8
+at 34793 hold cross for 8
+at 34808 hold cross for 8
+at 34823 hold cross for 8
+at 34838 hold cross for 8
+at 34853 hold cross for 8
+at 34868 hold cross for 8
+at 34883 hold cross for 8
+at 34898 hold cross for 8
+at 34913 hold cross for 8
+at 34928 hold cross for 8
+at 34943 hold cross for 8
+at 34958 hold cross for 8
+at 34973 hold cross for 8
+at 34988 hold cross for 8
+at 35003 hold cross for 8
+at 35018 hold cross for 8
+at 35033 hold cross for 8
+at 35048 hold cross for 8
+at 35063 hold cross for 8
+at 35078 hold cross for 8
+at 35093 hold cross for 8
+at 35108 hold cross for 8
+at 35123 hold cross for 8
+at 35138 hold cross for 8
+at 35153 hold cross for 8
+at 35168 hold cross for 8
+at 35183 hold cross for 8
+at 35198 hold cross for 8
+at 35213 hold cross for 8
+at 35228 hold cross for 8
+at 35243 hold cross for 8
+at 35258 hold cross for 8
+at 35273 hold cross for 8
+at 35288 hold cross for 8
+at 35303 hold cross for 8
+at 35318 hold cross for 8
+at 35333 hold cross for 8
+at 35348 hold cross for 8
+at 35363 hold cross for 8
+at 35378 hold cross for 8
+at 35393 hold cross for 8
+at 35408 hold cross for 8
+at 35423 hold cross for 8
+at 35438 hold cross for 8
+at 35453 hold cross for 8
+at 35468 hold cross for 8
+at 35483 hold cross for 8
+at 35498 hold cross for 8
+at 35513 hold cross for 8
+at 35528 hold cross for 8
+at 35543 hold cross for 8
+at 35558 hold cross for 8
+at 35573 hold cross for 8
+at 35588 hold cross for 8
+at 35603 hold cross for 8
+at 35618 hold cross for 8
+at 35633 hold cross for 8
+at 35648 hold cross for 8
+at 35663 hold cross for 8
+at 35678 hold cross for 8
+at 35693 hold cross for 8
+at 35708 hold cross for 8
+at 35723 hold cross for 8
+at 35738 hold cross for 8
+at 35753 hold cross for 8
+at 35768 hold cross for 8
+at 35783 hold cross for 8
+at 35798 hold cross for 8
+at 35813 hold cross for 8
+at 35828 hold cross for 8
+at 35843 hold cross for 8
+at 35858 hold cross for 8
+at 35873 hold cross for 8
+at 35888 hold cross for 8
+at 35903 hold cross for 8
+at 35918 hold cross for 8
+at 35933 hold cross for 8
+at 35948 hold cross for 8
+at 35963 hold cross for 8
+at 35978 hold cross for 8
+at 35993 hold cross for 8
+at 36008 hold cross for 8
+at 36023 hold cross for 8
+at 36038 hold cross for 8
+at 36053 hold cross for 8
+at 36068 hold cross for 8
+at 36083 hold cross for 8
+at 36098 hold cross for 8
+at 36113 hold cross for 8
+at 36128 hold cross for 8
+at 36143 hold cross for 8
+at 36158 hold cross for 8
+at 36173 hold cross for 8
+at 36188 hold cross for 8
+at 36203 hold cross for 8
+at 36218 hold cross for 8
+at 36233 hold cross for 8
+at 36248 hold cross for 8
+at 36263 hold cross for 8
+at 36278 hold cross for 8
+at 36293 hold cross for 8
+at 36308 hold cross for 8
+at 36323 hold cross for 8
+at 36338 hold cross for 8
+at 36353 hold cross for 8
+at 36368 hold cross for 8
+at 36383 hold cross for 8
+at 36398 hold cross for 8
+at 36413 hold cross for 8
+at 36428 hold cross for 8
+at 36443 hold cross for 8
+at 36458 hold cross for 8
+at 36473 hold cross for 8
+at 36488 hold cross for 8
+at 36503 hold cross for 8
+at 36518 hold cross for 8
+at 36533 hold cross for 8
+at 36548 hold cross for 8
+at 36563 hold cross for 8
+at 36578 hold cross for 8
+at 36593 hold cross for 8
+at 36608 hold cross for 8
+at 36623 hold cross for 8
+at 36638 hold cross for 8
+at 36653 hold cross for 8
+at 36668 hold cross for 8
+at 36683 hold cross for 8
+at 36698 hold cross for 8
+at 36713 hold cross for 8
+at 36728 hold cross for 8
+at 36743 hold cross for 8
+at 36758 hold cross for 8
+at 36773 hold cross for 8
+at 36788 hold cross for 8
+at 36803 hold cross for 8
+at 36818 hold cross for 8
+at 36833 hold cross for 8
+at 36848 hold cross for 8
+at 36863 hold cross for 8
+at 36878 hold cross for 8
+at 36893 hold cross for 8
+at 36908 hold cross for 8
+at 36923 hold cross for 8
+at 36938 hold cross for 8
+at 36953 hold cross for 8
+at 36968 hold cross for 8
+at 36983 hold cross for 8
+at 36998 hold cross for 8
+at 37013 hold cross for 8
+at 37028 hold cross for 8
+at 37043 hold cross for 8
+at 37058 hold cross for 8
+at 37073 hold cross for 8
+at 37088 hold cross for 8
+at 37103 hold cross for 8
+at 37118 hold cross for 8
+at 37133 hold cross for 8
+at 37148 hold cross for 8
+at 37163 hold cross for 8
+at 37178 hold cross for 8
+at 37193 hold cross for 8
+at 37208 hold cross for 8
+at 37223 hold cross for 8
+at 37238 hold cross for 8
+at 37253 hold cross for 8
+at 37268 hold cross for 8
+at 37283 hold cross for 8
+at 37298 hold cross for 8
+at 37313 hold cross for 8
+at 37328 hold cross for 8
+at 37343 hold cross for 8
+at 37358 hold cross for 8
+at 37373 hold cross for 8
+at 37388 hold cross for 8
+at 37403 hold cross for 8
+at 37418 hold cross for 8
+at 37433 hold cross for 8
+at 37448 hold cross for 8
+at 37463 hold cross for 8
+at 37478 hold cross for 8
+at 37493 hold cross for 8
+at 37508 hold cross for 8
+at 37523 hold cross for 8
+at 37538 hold cross for 8
+at 37553 hold cross for 8
+at 37568 hold cross for 8
+at 37583 hold cross for 8
+at 37598 hold cross for 8
+at 37613 hold cross for 8
+at 37628 hold cross for 8
+at 37643 hold cross for 8
+at 37658 hold cross for 8
+at 37673 hold cross for 8
+at 37688 hold cross for 8
+at 37703 hold cross for 8
+at 37718 hold cross for 8
+at 37733 hold cross for 8
+at 37748 hold cross for 8
+at 37763 hold cross for 8
+at 37778 hold cross for 8
+at 37793 hold cross for 8
+at 37808 hold cross for 8
+at 37823 hold cross for 8
+at 37838 hold cross for 8
+at 37853 hold cross for 8
+at 37868 hold cross for 8
+at 37883 hold cross for 8
+at 37898 hold cross for 8
+at 37913 hold cross for 8
+at 37928 hold cross for 8
+at 37943 hold cross for 8
+at 37958 hold cross for 8
+at 37973 hold cross for 8
+at 37988 hold cross for 8
+at 38003 hold cross for 8
+at 38018 hold cross for 8
+at 38033 hold cross for 8
+at 38048 hold cross for 8
+at 38063 hold cross for 8
+at 38078 hold cross for 8
+at 38093 hold cross for 8
+at 38108 hold cross for 8
+at 38123 hold cross for 8
+at 38138 hold cross for 8
+at 38153 hold cross for 8
+at 38168 hold cross for 8
+at 38183 hold cross for 8
+at 38198 hold cross for 8
+at 38213 hold cross for 8
+at 38228 hold cross for 8
+at 38243 hold cross for 8
+at 38258 hold cross for 8
+at 38273 hold cross for 8
+at 38288 hold cross for 8
+at 38303 hold cross for 8
+at 38318 hold cross for 8
+at 38333 hold cross for 8
+at 38348 hold cross for 8
+at 38363 hold cross for 8
+at 38378 hold cross for 8
+at 38393 hold cross for 8
+at 38408 hold cross for 8
+at 38423 hold cross for 8
+at 38438 hold cross for 8
+at 38453 hold cross for 8
+at 38468 hold cross for 8
+at 38483 hold cross for 8
+at 38498 hold cross for 8
+at 38513 hold cross for 8
+at 38528 hold cross for 8
+at 38543 hold cross for 8
+at 38558 hold cross for 8
+at 38573 hold cross for 8
+at 38588 hold cross for 8
+at 38603 hold cross for 8
+at 38618 hold cross for 8
+at 38633 hold cross for 8
+at 38648 hold cross for 8
+at 38663 hold cross for 8
+at 38678 hold cross for 8
+at 38693 hold cross for 8
+at 38708 hold cross for 8
+at 38723 hold cross for 8
+at 38738 hold cross for 8
+at 38753 hold cross for 8
+at 38768 hold cross for 8
+at 38783 hold cross for 8
+at 38798 hold cross for 8
+at 38813 hold cross for 8
+at 38828 hold cross for 8
+at 38843 hold cross for 8
+at 38858 hold cross for 8
+at 38873 hold cross for 8
+at 38888 hold cross for 8
+at 38903 hold cross for 8
+at 38918 hold cross for 8
+at 38933 hold cross for 8
+at 38948 hold cross for 8
+at 38963 hold cross for 8
+at 38978 hold cross for 8
+at 38993 hold cross for 8
+at 39008 hold cross for 8
+at 39023 hold cross for 8
+at 39038 hold cross for 8
+at 39053 hold cross for 8
+at 39068 hold cross for 8
+at 39083 hold cross for 8
+at 39098 hold cross for 8
+at 39113 hold cross for 8
+at 39128 hold cross for 8
+at 39143 hold cross for 8
+at 39158 hold cross for 8
+at 39173 hold cross for 8
+at 39188 hold cross for 8
+at 39203 hold cross for 8
+at 39218 hold cross for 8
+at 39233 hold cross for 8
+at 39248 hold cross for 8
+at 39263 hold cross for 8
+at 39278 hold cross for 8
+at 39293 hold cross for 8
+at 39308 hold cross for 8
+at 39323 hold cross for 8
+at 39338 hold cross for 8
+at 39353 hold cross for 8
+at 39368 hold cross for 8
+at 39383 hold cross for 8
+at 39398 hold cross for 8
+at 39413 hold cross for 8
+at 39428 hold cross for 8
+at 39443 hold cross for 8
+at 39458 hold cross for 8
+at 39473 hold cross for 8
+at 39488 hold cross for 8
+at 39503 hold cross for 8
+at 39518 hold cross for 8
+at 39533 hold cross for 8
+at 39548 hold cross for 8
+at 39563 hold cross for 8
+at 39578 hold cross for 8
+at 39593 hold cross for 8
+at 39608 hold cross for 8
+at 39623 hold cross for 8
+at 39638 hold cross for 8
+at 39653 hold cross for 8
+at 39668 hold cross for 8
+at 39683 hold cross for 8
+at 39698 hold cross for 8
+at 39713 hold cross for 8
+at 39728 hold cross for 8
+at 39743 hold cross for 8
+at 39758 hold cross for 8
+at 39773 hold cross for 8
+at 39788 hold cross for 8
+at 39803 hold cross for 8
+at 39818 hold cross for 8
+at 39833 hold cross for 8
+at 39848 hold cross for 8
+at 39863 hold cross for 8
+at 39878 hold cross for 8
+at 39893 hold cross for 8
+at 39908 hold cross for 8
+at 39923 hold cross for 8
+at 39938 hold cross for 8
+at 39953 hold cross for 8
+at 39968 hold cross for 8
+at 39983 hold cross for 8
+at 39998 hold cross for 8
+at 40013 hold cross for 8
+at 40028 hold cross for 8
+at 40043 hold cross for 8
+at 40058 hold cross for 8
+at 40073 hold cross for 8
+at 40088 hold cross for 8
+at 40103 hold cross for 8
+at 40118 hold cross for 8
+at 40133 hold cross for 8
+at 40148 hold cross for 8
+at 40163 hold cross for 8
+at 40178 hold cross for 8
+at 40193 hold cross for 8
+at 40208 hold cross for 8
+at 40223 hold cross for 8
+at 40238 hold cross for 8
+at 40253 hold cross for 8
+at 40268 hold cross for 8
+at 40283 hold cross for 8
+at 40298 hold cross for 8
+at 40313 hold cross for 8
+at 40328 hold cross for 8
+at 40343 hold cross for 8
+at 40358 hold cross for 8
+at 40373 hold cross for 8
+at 40388 hold cross for 8
+at 40403 hold cross for 8
+at 40418 hold cross for 8
+at 40433 hold cross for 8
+at 40448 hold cross for 8
+at 40463 hold cross for 8
+at 40478 hold cross for 8
+at 40493 hold cross for 8
+at 40508 hold cross for 8
+at 40523 hold cross for 8
+at 40538 hold cross for 8
+at 40553 hold cross for 8
+at 40568 hold cross for 8
+at 40583 hold cross for 8
+at 40598 hold cross for 8
+at 40613 hold cross for 8
+at 40628 hold cross for 8
+at 40643 hold cross for 8
+at 40658 hold cross for 8
+at 40673 hold cross for 8
+at 40688 hold cross for 8
+at 40703 hold cross for 8
+at 40718 hold cross for 8
+at 40733 hold cross for 8
+at 40748 hold cross for 8
+at 40763 hold cross for 8
+at 40778 hold cross for 8
+at 40793 hold cross for 8
+at 40808 hold cross for 8
+at 40823 hold cross for 8
+at 40838 hold cross for 8
+at 40853 hold cross for 8
+at 40868 hold cross for 8
+at 40883 hold cross for 8
+at 40898 hold cross for 8
+at 40913 hold cross for 8
+at 40928 hold cross for 8
+at 40943 hold cross for 8
+at 40958 hold cross for 8
+at 40973 hold cross for 8
+at 40988 hold cross for 8
+at 41003 hold cross for 8
+at 41018 hold cross for 8
+at 41033 hold cross for 8
+at 41048 hold cross for 8
+at 41063 hold cross for 8
+at 41078 hold cross for 8
+at 41093 hold cross for 8
+at 41108 hold cross for 8
+at 41123 hold cross for 8
+at 41138 hold cross for 8
+at 41153 hold cross for 8
+at 41168 hold cross for 8
+at 41183 hold cross for 8
+at 41198 hold cross for 8
+at 41213 hold cross for 8
+at 41228 hold cross for 8
+at 41243 hold cross for 8
+at 41258 hold cross for 8
+at 41273 hold cross for 8
+at 41288 hold cross for 8
+at 41303 hold cross for 8
+at 41318 hold cross for 8
+at 41333 hold cross for 8
+at 41348 hold cross for 8
+at 41363 hold cross for 8
+at 41378 hold cross for 8
+at 41393 hold cross for 8
+at 41408 hold cross for 8
+at 41423 hold cross for 8
+at 41438 hold cross for 8
+at 41453 hold cross for 8
+at 41468 hold cross for 8
+at 41483 hold cross for 8
+at 41498 hold cross for 8
+at 41513 hold cross for 8
+at 41528 hold cross for 8
+at 41543 hold cross for 8
+at 41558 hold cross for 8
+at 41573 hold cross for 8
+at 41588 hold cross for 8
+at 41603 hold cross for 8
+at 41618 hold cross for 8
+at 41633 hold cross for 8
+at 41648 hold cross for 8
+at 41663 hold cross for 8
+at 41678 hold cross for 8
+at 41693 hold cross for 8
+at 41708 hold cross for 8
+at 41723 hold cross for 8
+at 41738 hold cross for 8
+at 41753 hold cross for 8
+at 41768 hold cross for 8
+at 41783 hold cross for 8
+at 41798 hold cross for 8
+at 41813 hold cross for 8
+at 41828 hold cross for 8
+at 41843 hold cross for 8
+at 41858 hold cross for 8
+at 41873 hold cross for 8
+at 41888 hold cross for 8
+at 41903 hold cross for 8
+at 41918 hold cross for 8
+at 41933 hold cross for 8
+at 41948 hold cross for 8
+at 41963 hold cross for 8
+at 41978 hold cross for 8
+at 41993 hold cross for 8
+at 42008 hold cross for 8
+at 42023 hold cross for 8
+at 42038 hold cross for 8
+at 42053 hold cross for 8
+at 42068 hold cross for 8
+at 42083 hold cross for 8
+at 42098 hold cross for 8
+at 42113 hold cross for 8
+at 42128 hold cross for 8
+at 42143 hold cross for 8
+at 42158 hold cross for 8
+at 42173 hold cross for 8
+at 42188 hold cross for 8
+at 42203 hold cross for 8
+at 42218 hold cross for 8
+at 42233 hold cross for 8
+at 42248 hold cross for 8
+at 42263 hold cross for 8
+at 42278 hold cross for 8
+at 42293 hold cross for 8
+at 42308 hold cross for 8
+at 42323 hold cross for 8
+at 42338 hold cross for 8
+at 42353 hold cross for 8
+at 42368 hold cross for 8
+at 42383 hold cross for 8
+at 42398 hold cross for 8
+at 42413 hold cross for 8
+at 42428 hold cross for 8
+at 42443 hold cross for 8
+at 42458 hold cross for 8
+at 42473 hold cross for 8
+at 42488 hold cross for 8
+at 42503 hold cross for 8
+at 42518 hold cross for 8
+at 42533 hold cross for 8
+at 42548 hold cross for 8
+at 42563 hold cross for 8
+at 42578 hold cross for 8
+at 42593 hold cross for 8
+at 42608 hold cross for 8
+at 42623 hold cross for 8
+at 42638 hold cross for 8
+at 42653 hold cross for 8
+at 42668 hold cross for 8
+at 42683 hold cross for 8
+at 42698 hold cross for 8
+at 42713 hold cross for 8
+at 42728 hold cross for 8
+at 42743 hold cross for 8
+at 42758 hold cross for 8
+at 42773 hold cross for 8
+at 42788 hold cross for 8
+at 42803 hold cross for 8
+at 42818 hold cross for 8
+at 42833 hold cross for 8
+at 42848 hold cross for 8
+at 42863 hold cross for 8
+at 42878 hold cross for 8
+at 42893 hold cross for 8
+at 42908 hold cross for 8
+at 42923 hold cross for 8
+at 42938 hold cross for 8
+at 42953 hold cross for 8
+at 42968 hold cross for 8
+at 42983 hold cross for 8
+at 42998 hold cross for 8
+at 43013 hold cross for 8
+at 43028 hold cross for 8
+at 43043 hold cross for 8
+at 43053 hold down left for 35
+at 43088 hold up left for 45
+at 43133 hold down left for 45
+at 43178 hold right down for 80
+at 43338 hold down for 70
+at 43408 hold right down for 80
+at 43488 hold up right for 50
+at 43538 hold right down for 60
+at 43678 hold up right for 100
+at 43778 hold up left for 180
+at 43958 hold down left for 180
+at 44138 hold right down for 320
+at 44458 hold right for 120
+at 44578 hold right down for 180
+at 44758 hold down left for 220
+at 44978 hold right down for 240
+at 45218 hold down left for 280
+at 45498 hold right down for 350
+at 45848 hold down left for 220
+at 46068 hold right down for 24
+at 46092 hold down for 24
+at 46116 hold right for 24
+at 46140 hold down left for 24
+at 46164 hold up right for 24
+at 46188 hold down for 24
+at 46212 hold right for 24
+at 46236 hold down left for 24
+at 46260 hold up right for 24
+at 46284 hold down for 24
+at 46308 hold right for 24
+at 46332 hold down left for 24
+at 46356 hold up right for 24
+at 46380 hold down for 24
+at 46404 hold right for 24
+at 46428 hold down left for 24
+at 46452 hold up right for 24
+at 46476 hold down for 24
+at 46500 hold right for 24
+at 46524 hold down left for 24
+at 46548 hold up right for 24
+at 46572 hold down for 24
+at 46596 hold right for 24
+at 46620 hold down left for 24
+at 46644 hold up right for 24
+at 46668 hold down for 24
+at 46692 hold right for 17
+at 46769 hold right down for 200
+at 46969 hold up right for 300
+at 47269 hold up left for 45
+at 47314 hold up right for 300
+at 47614 hold right for 90
+at 47704 hold up left for 350
+at 48290 hold up right for 140
+at 48430 hold right down for 200
+at 48630 hold up right for 40
+at 48670 hold right down for 250
+at 48920 hold down for 120
+at 49040 hold down left for 120
+at 49190 hold cross for 8
+at 49205 hold cross for 8
+at 49220 hold cross for 8
+at 49235 hold cross for 8
+at 49250 hold cross for 8
+at 49265 hold cross for 8
+at 49280 hold cross for 8
+at 49295 hold cross for 8
+at 49310 hold cross for 8
+at 49325 hold cross for 8
+at 49340 hold cross for 8
+at 49355 hold cross for 8
+at 49370 hold cross for 8
+at 49385 hold cross for 8
+at 49400 hold cross for 8
+at 49415 hold cross for 8
+at 49430 hold cross for 8
+at 49445 hold cross for 8
+at 49460 hold cross for 8
+at 49475 hold cross for 8
+at 49490 hold cross for 8
+at 49505 hold cross for 8
+at 49520 hold cross for 8
+at 49535 hold cross for 8
+at 49550 hold cross for 8
+at 49565 hold cross for 8
+at 49580 hold cross for 8
+at 49595 hold cross for 8
+at 49610 hold cross for 8
+at 49625 hold cross for 8
+at 49640 hold cross for 8
+at 49655 hold cross for 8
+at 49670 hold cross for 8
+at 49685 hold cross for 8
+at 49700 hold cross for 8
+at 49715 hold cross for 8
+at 49730 hold cross for 8
+at 49745 hold cross for 8
+at 49760 hold cross for 8
+at 49775 hold cross for 8
+at 49790 hold cross for 8
+at 49805 hold cross for 8
+at 49820 hold cross for 8
+at 49835 hold cross for 8
+at 49850 hold cross for 8
+at 49865 hold cross for 8
+at 49880 hold cross for 8
+at 49895 hold cross for 8
+at 49910 hold cross for 8
+at 49925 hold cross for 8
+at 49940 hold cross for 8
+at 49955 hold cross for 8
+at 49970 hold cross for 8
+at 49985 hold cross for 8
+at 50000 hold cross for 8
+at 50015 hold cross for 8
+at 50030 hold cross for 8
+at 50045 hold cross for 8
+at 50060 hold cross for 8
+at 50075 hold cross for 8
+at 50090 hold cross for 8
+at 50105 hold cross for 8
+at 50120 hold cross for 8
+at 50135 hold cross for 8
+at 50150 hold cross for 8
+at 50165 hold cross for 8
+at 50180 hold cross for 8
+at 50195 hold cross for 8
+at 50210 hold cross for 8
+at 50225 hold cross for 8
+at 50240 hold cross for 8
+at 50255 hold cross for 8
+at 50270 hold cross for 8
+at 50285 hold cross for 8
+at 50300 hold cross for 8
+at 50315 hold cross for 8
+at 50330 hold cross for 8
+at 50345 hold cross for 8
+at 50360 hold cross for 8
+at 50375 hold cross for 8
+at 50390 hold cross for 8
+at 50405 hold cross for 8
+at 50420 hold cross for 8
+at 50435 hold cross for 8
+at 50450 hold cross for 8
+at 50465 hold cross for 8
+at 50480 hold cross for 8
+at 50495 hold cross for 8
+at 50510 hold cross for 8
+at 50525 hold cross for 8
+at 50540 hold cross for 8
+at 50555 hold cross for 8
+at 50570 hold cross for 8
+at 50585 hold cross for 8
+at 50600 hold cross for 8
+at 50615 hold cross for 8
+at 50630 hold cross for 8
+at 50645 hold cross for 8
+at 50660 hold cross for 8
+at 50675 hold cross for 8
+at 50690 hold cross for 8
+at 50705 hold cross for 8
+at 50720 hold cross for 8
+at 50735 hold cross for 8
+at 50750 hold cross for 8
+at 50765 hold cross for 8
+at 50780 hold cross for 8
+at 50795 hold cross for 8
+at 50810 hold cross for 8
+at 50825 hold cross for 8
+at 50840 hold cross for 8
+at 50855 hold cross for 8
+at 50870 hold cross for 8
+at 50885 hold cross for 8
+at 50900 hold cross for 8
+at 50915 hold cross for 8
+at 50930 hold cross for 8
+at 50945 hold cross for 8
+at 50960 hold cross for 8
+at 50975 hold cross for 8
+at 50990 hold cross for 8
+at 51005 hold cross for 8
+at 51020 hold cross for 8
+at 51035 hold cross for 8
+at 51050 hold cross for 8
+at 51065 hold cross for 8
+at 51080 hold cross for 8
+at 51095 hold cross for 8
+at 51110 hold cross for 8
+at 51125 hold cross for 8
+at 51140 hold cross for 8
+at 51155 hold cross for 8
+at 51170 hold cross for 8
+at 51185 hold cross for 8
+at 51200 hold cross for 8
+at 51215 hold cross for 8
+at 51230 hold cross for 8
+at 51245 hold cross for 8
+at 51260 hold cross for 8
+at 51275 hold cross for 8
+at 51290 hold cross for 8
+at 51305 hold cross for 8
+at 51320 hold cross for 8
+at 51335 hold cross for 8
+at 51350 hold cross for 8
+at 51365 hold cross for 8
+at 51380 hold cross for 8
+at 51395 hold cross for 8
+at 51410 hold cross for 8
+at 51425 hold cross for 8
+at 51440 hold cross for 8
+at 51455 hold cross for 8
+at 51470 hold cross for 8
+at 51485 hold cross for 8
+at 51500 hold cross for 8
+at 51515 hold cross for 8
+at 51530 hold cross for 8
+at 51545 hold cross for 8
+at 51560 hold cross for 8
+at 51575 hold cross for 8
+at 51590 hold cross for 8
+at 51605 hold cross for 8
+at 51620 hold cross for 8
+at 51635 hold cross for 8
+at 51650 hold cross for 8
+at 51665 hold cross for 8
+at 51680 hold cross for 8
+at 51695 hold cross for 8
+at 51710 hold cross for 8
+at 51725 hold cross for 8
+at 51740 hold cross for 8
+at 51755 hold cross for 8
+at 51770 hold cross for 8
+at 51785 hold cross for 8
+at 51800 hold cross for 8
+at 51815 hold cross for 8
+at 51830 hold cross for 8
+at 51845 hold cross for 8
+at 51860 hold cross for 8
+at 51875 hold cross for 8
+at 51890 hold cross for 8
+at 51905 hold cross for 8
+at 51920 hold cross for 8
+at 51935 hold cross for 8
+at 51950 hold cross for 8
+at 51965 hold cross for 8
+at 51980 hold cross for 8
+at 51995 hold cross for 8
+at 52010 hold cross for 8
+at 52025 hold cross for 8
+at 52040 hold cross for 8
+at 52055 hold cross for 8
+at 52070 hold cross for 8
+at 52085 hold cross for 8
+at 52100 hold cross for 8
+at 52115 hold cross for 8
+at 52130 hold cross for 8
+at 52145 hold cross for 8
+at 52160 hold cross for 8
+at 52175 hold cross for 8
+at 52190 hold cross for 8
+at 52205 hold cross for 8
+at 52220 hold cross for 8
+at 52235 hold cross for 8
+at 52250 hold cross for 8
+at 52265 hold cross for 8
+at 52280 hold cross for 8
+at 52295 hold cross for 8
+at 52310 hold cross for 8
+at 52325 hold cross for 8
+at 52340 hold cross for 8
+at 52355 hold cross for 8
+at 52370 hold cross for 8
+at 52385 hold cross for 8
+at 52400 hold cross for 8
+at 52415 hold cross for 8
+at 52430 hold cross for 8
+at 52445 hold cross for 8
+at 52460 hold cross for 8
+at 52475 hold cross for 8
+at 52490 hold cross for 8
+at 52505 hold cross for 8
+at 52520 hold cross for 8
+at 52535 hold cross for 8
+at 52550 hold cross for 8
+at 52565 hold cross for 8
+at 52580 hold cross for 8
+at 52595 hold cross for 8
+at 52610 hold cross for 8
+at 52625 hold cross for 8
+at 52640 hold cross for 8
+at 52655 hold cross for 8
+at 52670 hold cross for 8
+at 52685 hold cross for 8
+at 52700 hold cross for 8
+at 52715 hold cross for 8
+at 52730 hold cross for 8
+at 52745 hold cross for 8
+at 52760 hold cross for 8
+at 52775 hold cross for 8
+at 52790 hold cross for 8
+at 52805 hold cross for 8
+at 52820 hold cross for 8
+at 52835 hold cross for 8
+at 52850 hold cross for 8
+at 52865 hold cross for 8
+at 52880 hold cross for 8
+at 52895 hold cross for 8
+at 52910 hold cross for 8
+at 52925 hold cross for 8
+at 52940 hold cross for 8
+at 52955 hold cross for 8
+at 52970 hold cross for 8
+at 52985 hold cross for 8
+at 53000 hold cross for 8
+at 53015 hold cross for 8
+at 53030 hold cross for 8
+at 53045 hold cross for 8
+at 53060 hold cross for 8
+at 53075 hold cross for 8
+at 53090 hold cross for 8
+at 53105 hold cross for 8
+at 53120 hold cross for 8
+at 53135 hold cross for 8
+at 53150 hold cross for 8
+at 53165 hold cross for 8
+at 53180 hold cross for 8
+at 53195 hold cross for 8
+at 53210 hold cross for 8
+at 53225 hold cross for 8
+at 53240 hold cross for 8
+at 53255 hold cross for 8
+at 53270 hold cross for 8
+at 53285 hold cross for 8
+at 53300 hold cross for 8
+at 53315 hold cross for 8
+at 53330 hold cross for 8
+at 53345 hold cross for 8
+at 53360 hold cross for 8
+at 53375 hold cross for 8
+at 53390 hold cross for 8
+at 53405 hold cross for 8
+at 53420 hold cross for 8
+at 53435 hold cross for 8
+at 53450 hold cross for 8
+at 53465 hold cross for 8
+at 53480 hold cross for 8
+at 53495 hold cross for 8
+at 53510 hold cross for 8
+at 53525 hold cross for 8
+at 53540 hold cross for 8
+at 53555 hold cross for 8
+at 53570 hold cross for 8
+at 53585 hold cross for 8
+at 53600 hold cross for 8
+at 53615 hold cross for 8
+at 53630 hold cross for 8
+at 53645 hold cross for 8
+at 53660 hold cross for 8
+at 53675 hold cross for 8
+at 53690 hold cross for 8
+at 53705 hold cross for 8
+at 53720 hold cross for 8
+at 53735 hold cross for 8
+at 53750 hold cross for 8
+at 53765 hold cross for 8
+at 53780 hold cross for 8
+at 53795 hold cross for 8
+at 53810 hold cross for 8
+at 53825 hold cross for 8
+at 53840 hold cross for 8
+at 53855 hold cross for 8
+at 53870 hold cross for 8
+at 53885 hold cross for 8
+at 53900 hold cross for 8
+at 53915 hold cross for 8
+at 53930 hold cross for 8
+at 53945 hold cross for 8
+at 53960 hold cross for 8
+at 53975 hold cross for 8
+at 53990 hold cross for 8
+at 54005 hold right down for 130
+at 54135 hold down for 60
+at 54195 hold right down for 180
+at 54375 hold cross for 6
+at 54381 hold circle for 8
+at 54396 hold circle for 8
+at 54411 hold circle for 8
+at 54426 hold circle for 8
+at 54441 hold circle for 8
+at 54456 hold circle for 8
+at 54471 hold circle for 8
+at 54486 hold circle for 8
+at 54501 hold circle for 8
+at 54516 hold circle for 8
+at 54531 hold circle for 8
+at 54546 hold circle for 8
+at 54561 hold circle for 8
+at 54576 hold circle for 8
+at 54591 hold circle for 8
+at 54606 hold circle for 8
+at 54621 hold circle for 8
+at 54636 hold circle for 8
+at 54651 hold circle for 8
+at 54666 hold circle for 8
+at 54681 hold circle for 8
+at 54696 hold circle for 8
+at 54711 hold circle for 8
+at 54726 hold circle for 8
+at 54741 hold circle for 8
+at 54756 hold circle for 8
+at 54771 hold circle for 8
+at 54786 hold circle for 8
+at 54801 hold circle for 8
+at 54816 hold circle for 8
+at 54831 hold circle for 8
+at 54846 hold circle for 8
+at 54861 hold circle for 8
+at 54876 hold circle for 8
+at 54891 hold circle for 8
+at 54906 hold circle for 8
+at 54921 hold circle for 8
+at 54936 hold circle for 8
+at 54951 hold circle for 8
+at 54966 hold circle for 8
+at 54981 hold circle for 8
+at 54996 hold circle for 8
+at 55011 hold circle for 8
+at 55026 hold circle for 8
+at 55041 hold circle for 8
+at 55056 hold circle for 8
+at 55071 hold circle for 8
+at 55086 hold circle for 8
+at 55101 hold circle for 8
+at 55116 hold circle for 8
+at 55131 hold circle for 8
+at 55146 hold circle for 8
+at 55161 hold circle for 8
+at 55176 hold circle for 8
+at 55191 hold circle for 8
+at 55206 hold circle for 8
+at 55221 hold circle for 8
+at 55236 hold circle for 8
+at 55251 hold circle for 8
+at 55266 hold circle for 8
+at 55281 hold circle for 8
+at 55296 hold circle for 8
+at 55311 hold circle for 8
+at 55326 hold circle for 8
+at 55341 hold circle for 8
+at 55356 hold circle for 8
+at 55371 hold circle for 8
+at 55386 hold circle for 8
+at 55401 hold circle for 8
+at 55416 hold circle for 8
+at 55431 hold circle for 8
+at 55446 hold circle for 8
+at 55461 hold circle for 8
+at 55476 hold circle for 8
+at 55491 hold circle for 8
+at 55506 hold circle for 8
+at 55521 hold circle for 8
+at 55536 hold circle for 8
+at 55551 hold circle for 8
+at 55566 hold circle for 8
+at 55581 hold circle for 8
+at 55596 hold circle for 8
+at 55611 hold circle for 8
+at 55626 hold circle for 8
+at 55641 hold circle for 8
+at 55656 hold circle for 8
+at 55671 hold circle for 8
+at 55686 hold circle for 8
+at 55701 hold circle for 8
+at 55716 hold circle for 8
+at 55731 hold circle for 8
+at 55746 hold circle for 8
+at 55761 hold circle for 8
+at 55776 hold circle for 8
+at 55791 hold circle for 8
+at 55806 hold circle for 8
+at 55821 hold circle for 8
+at 55836 hold circle for 8
+at 55851 hold circle for 8
+at 55866 hold circle for 8
+at 55881 hold circle for 8
+at 55896 hold circle for 8
+at 55911 hold circle for 8
+at 55926 hold circle for 8
+at 55941 hold circle for 8
+at 55956 hold circle for 8
+at 55971 hold circle for 8
+at 55986 hold circle for 8
+at 56001 hold circle for 8
+at 56016 hold circle for 8
+at 56031 hold circle for 8
+at 56046 hold circle for 8
+at 56061 hold circle for 8
+at 56076 hold circle for 8
+at 56091 hold circle for 8
+at 56106 hold circle for 8
+at 56121 hold circle for 8
+at 56136 hold circle for 8
+at 56151 hold circle for 8
+at 56166 hold circle for 8
+at 56181 hold circle for 8
+at 56196 hold circle for 8
+at 56211 hold circle for 8
+at 56226 hold circle for 8
+at 56241 hold cross for 8
+at 56256 hold cross for 8
+at 56271 hold cross for 8
+at 56286 hold cross for 8
+at 56301 hold cross for 8
+at 56316 hold cross for 8
+at 56331 hold cross for 8
+at 56346 hold cross for 8
+at 56361 hold cross for 8
+at 56376 hold cross for 8
+at 56391 hold cross for 8
+at 56406 hold cross for 8
+at 56421 hold cross for 8
+at 56436 hold cross for 8
+at 56451 hold cross for 8
+at 56466 hold cross for 8
+at 56481 hold cross for 8
+at 56496 hold cross for 8
+at 56511 hold cross for 8
+at 56526 hold cross for 8
+at 56541 hold cross for 8
+at 56556 hold cross for 8
+at 56571 hold cross for 8
+at 56586 hold cross for 8
+at 56601 hold cross for 8
+at 56616 hold cross for 8
+at 56631 hold cross for 8
+at 56646 hold cross for 8
+at 56661 hold cross for 8
+at 56676 hold cross for 8
+at 56691 hold cross for 8
+at 56706 hold cross for 8
+at 56721 hold cross for 8
+at 56736 hold cross for 8
+at 56751 hold cross for 8
+at 56766 hold cross for 8
+at 56781 hold cross for 8
+at 56796 hold cross for 8
+at 56811 hold cross for 8
+at 56826 hold cross for 8
+at 56841 hold cross for 8
+at 56856 hold cross for 8
+at 56871 hold cross for 8
+at 56886 hold cross for 8
+at 56901 hold cross for 8
+at 56916 hold cross for 8
+at 56931 hold cross for 8
+at 56946 hold cross for 8
+at 56961 hold cross for 8
+at 56976 hold cross for 8
+at 56991 hold cross for 8
+at 57006 hold cross for 8
+at 57021 hold cross for 8
+at 57036 hold cross for 8
+at 57051 hold cross for 8
+at 57066 hold cross for 8
+at 57081 hold cross for 8
+at 57096 hold cross for 8
+at 57111 hold cross for 8
+at 57126 hold cross for 8
+at 57141 hold cross for 8
+at 57156 hold cross for 8
+at 57171 hold cross for 8
+at 57186 hold cross for 8
+at 57201 hold cross for 8
+at 57216 hold cross for 8
+at 57231 hold cross for 8
+at 57246 hold cross for 8
+at 57261 hold cross for 8
+at 57276 hold cross for 8
+at 57291 hold cross for 8
+at 57306 hold cross for 8
+at 57321 hold cross for 8
+at 57336 hold cross for 8
+at 57351 hold cross for 8
+at 57366 hold cross for 8
+at 57381 hold cross for 8
+at 57396 hold cross for 8
+at 57411 hold cross for 8
+at 57426 hold cross for 8
+at 57441 hold cross for 8
+at 57456 hold cross for 8
+at 57471 hold cross for 8
+at 57486 hold cross for 8
+at 57501 hold cross for 8
+at 57516 hold cross for 8
+at 57531 hold cross for 8
+at 57546 hold cross for 8
+at 57561 hold cross for 8
+at 57576 hold cross for 8
+at 57591 hold cross for 8
+at 57606 hold cross for 8
+at 57621 hold cross for 8
+at 57636 hold cross for 8
+at 57651 hold cross for 8
+at 57666 hold cross for 8
+at 57681 hold cross for 8
+at 57696 hold cross for 8
+at 57711 hold cross for 8
+at 57726 hold cross for 8
+at 57741 hold cross for 8
+at 57756 hold cross for 8
+at 57771 hold cross for 8
+at 57786 hold cross for 8
+at 57801 hold cross for 8
+at 57816 hold cross for 8
+at 57831 hold cross for 8
+at 57846 hold cross for 8
+at 57861 hold cross for 8
+at 57876 hold cross for 8
+at 57891 hold cross for 8
+at 57906 hold cross for 8
+at 57921 hold cross for 8
+at 57936 hold cross for 8
+at 57951 hold cross for 8
+at 57966 hold cross for 8
+at 57981 hold cross for 8
+at 57996 hold cross for 8
+at 58011 hold cross for 8
+at 58026 hold cross for 8
+at 58041 hold cross for 8
+at 58056 hold cross for 8
+at 58071 hold cross for 8
+at 58086 hold cross for 8
+at 58101 hold cross for 8
+at 58116 hold cross for 8
+at 58131 hold cross for 8
+at 58146 hold cross for 8
+at 58161 hold cross for 8
+at 58176 hold cross for 8
+at 58191 hold cross for 8
+at 58206 hold cross for 8
+at 58221 hold cross for 8
+at 58236 hold cross for 8
+at 58251 hold cross for 8
+at 58266 hold cross for 8
+at 58281 hold cross for 8
+at 58296 hold cross for 8
+at 58311 hold cross for 8
+at 58326 hold cross for 8
+at 58341 hold cross for 8
+at 58356 hold cross for 8
+at 58371 hold cross for 8
+at 58386 hold cross for 8
+at 58401 hold cross for 8
+at 58416 hold cross for 8
+at 58431 hold cross for 8
+at 58446 hold cross for 8
+at 58461 hold cross for 8
+at 58476 hold cross for 8
+at 58491 hold cross for 8
+at 58506 hold cross for 8
+at 58521 hold cross for 8
+at 58536 hold cross for 8
+at 58551 hold cross for 8
+at 58566 hold cross for 8
+at 58581 hold cross for 8
+at 58596 hold cross for 8
+at 58611 hold cross for 8
+at 58626 hold cross for 8
+at 58641 hold cross for 8
+at 58656 hold cross for 8
+at 58671 hold cross for 8
+at 58686 hold cross for 8
+at 58701 hold cross for 8
+at 58716 hold cross for 8
+at 58731 hold cross for 8
+at 58746 hold cross for 8
+at 58761 hold cross for 8
+at 58776 hold cross for 8
+at 58791 hold cross for 8
+at 58806 hold cross for 8
+at 58821 hold cross for 8
+at 58836 hold cross for 8
+at 58851 hold cross for 8
+at 58866 hold cross for 8
+at 58881 hold cross for 8
+at 58896 hold cross for 8
+at 58911 hold cross for 8
+at 58926 hold cross for 8
+at 58941 hold cross for 8
+at 58956 hold cross for 8
+at 58971 hold cross for 8
+at 58986 hold cross for 8
+at 59001 hold cross for 8
+at 59016 hold cross for 8
+at 59031 hold cross for 8
+at 59046 hold cross for 8
+at 59061 hold cross for 8
+at 59076 hold cross for 8
+at 59091 hold cross for 8
+at 59106 hold cross for 8
+at 59121 hold cross for 8
+at 59136 hold cross for 8
+at 59151 hold cross for 8
+at 59166 hold cross for 8
+at 59181 hold cross for 8
+at 59196 hold cross for 8
+at 59211 hold cross for 8
+at 59226 hold cross for 8
+at 59241 hold cross for 8
+at 59256 hold cross for 8
+at 59271 hold cross for 8
+at 59286 hold cross for 8
+at 59301 hold cross for 8
+at 59316 hold cross for 8
+at 59331 hold cross for 8
+at 59346 hold cross for 8
+at 59361 hold cross for 8
+at 59376 hold cross for 8
+at 59391 hold cross for 8
+at 59406 hold cross for 8
+at 59421 hold cross for 8
+at 59436 hold cross for 8
+at 59451 hold cross for 8
+at 59466 hold cross for 8
+at 59481 hold cross for 8
+at 59496 hold cross for 8
+at 59511 hold cross for 8
+at 59526 hold cross for 8
+at 59541 hold cross for 8
+at 59556 hold cross for 8
+at 59571 hold cross for 8
+at 59586 hold cross for 8
+at 59601 hold cross for 8
+at 59616 hold cross for 8
+at 59631 hold cross for 8
+at 59646 hold cross for 8
+at 59661 hold cross for 8
+at 59676 hold cross for 8
+at 59691 hold cross for 8
+at 59706 hold cross for 8
+at 59721 hold cross for 8
+at 59736 hold cross for 8
+at 59751 hold cross for 8
+at 59766 hold cross for 8
+at 59781 hold cross for 8
+at 59796 hold cross for 8
+at 59811 hold cross for 8
+at 59826 hold cross for 8
+at 59841 hold cross for 8
+at 59856 hold cross for 8
+at 59871 hold cross for 8
+at 59886 hold cross for 8
+at 59901 hold cross for 8
+at 59916 hold cross for 8
+at 59931 hold cross for 8
+at 59946 hold cross for 8
+at 59961 hold cross for 8
+at 59976 hold cross for 8
+at 59991 hold cross for 8
+at 60006 hold cross for 8
+at 60021 hold cross for 8
+at 60036 hold cross for 8
+at 60051 hold cross for 8
+at 60066 hold cross for 8
+at 60081 hold cross for 8
+at 60096 hold cross for 8
+at 60111 hold cross for 8
+at 60126 hold cross for 8
+at 60141 hold cross for 8
+at 60156 hold cross for 8
+at 60171 hold cross for 8
+at 60186 hold cross for 8
+at 60201 hold cross for 8
+at 60216 hold cross for 8
+at 60231 hold cross for 8
+at 60241 hold square for 6
+at 60337 hold cross for 6
+at 60433 hold triangle for 6
+at 60499 hold right for 6
+at 60535 hold cross for 6
+at 60586 hold cross for 6
+at 60682 hold triangle for 6
+at 60733 hold triangle for 6
+at 60799 hold right for 6
+at 60835 hold cross for 6
+at 60886 hold cross for 6
+at 60982 hold triangle for 6
+at 61033 hold triangle for 6
+at 61099 hold right for 6
+at 61135 hold cross for 6
+at 61231 hold triangle for 6
+at 61297 hold right for 6
+at 61333 hold cross for 6
+at 61384 hold cross for 6
+at 61480 hold triangle for 6
+at 61531 hold triangle for 6
+at 61597 hold right for 6
+at 61633 hold cross for 6
+at 61729 hold triangle for 6
+at 61795 hold triangle for 6
+at 61891 hold up left for 560
+at 62541 hold up right for 90
+at 62721 hold up right for 80
+at 62801 hold cross for 6
+at 62927 hold cross for 6
+at 63053 hold cross for 6
+at 63191 hold cross for 6
+at 63257 hold triangle for 6
+at 63308 hold right for 6
+at 63344 hold cross for 6
+at 63410 hold triangle for 6
+at 63461 hold triangle for 6
+at 63527 hold triangle for 6
+at 63593 hold down left for 110
+at 63793 hold up left for 450
+at 64243 hold up right for 30
+at 64273 hold up left for 537
+at 64900 hold up left for 40
+at 64940 hold up right for 180
+at 65150 hold start for 6
+at 65612 hold up right for 90
+at 65792 hold up right for 55
+at 65847 hold right down for 42
+at 65899 hold cross for 12
+at 66031 hold cross for 12
+at 66133 hold down for 6
+at 66169 hold cross for 12
+at 66421 hold cross for 12
+at 66553 hold cross for 12
+at 66805 hold cross for 12
+at 66907 hold left for 6
+at 66933 hold cross for 12
+at 67245 hold up left for 30
+at 67275 hold down left for 90
+at 67455 hold right down for 200
+at 68255 hold right for 110
+at 68365 hold up right for 140
+at 68505 hold up left for 400
+at 68905 hold up for 300
+at 69205 hold down left for 40
+at 69245 hold left for 200
+at 69445 hold down left for 250
+at 69695 hold up right for 500
+at 70225 hold cross for 12
+at 70643 hold up right for 200
+at 71083 hold down for 6
+at 71093 hold cross for 6
+at 71115 hold down for 6
+at 71125 hold cross for 6
+at 71147 hold down for 6
+at 71157 hold cross for 6
+at 71179 hold down for 6
+at 71189 hold cross for 6
+at 71211 hold down for 6
+at 71221 hold cross for 6
+at 71243 hold down for 6
+at 71253 hold cross for 6
+at 71275 hold down for 6
+at 71285 hold cross for 6
+at 71307 hold down for 6
+at 71317 hold cross for 6
+at 71339 hold down for 6
+at 71349 hold cross for 6
+at 71371 hold down for 6
+at 71381 hold cross for 6
+at 71403 hold down for 6
+at 71413 hold cross for 6
+at 71435 hold down for 6
+at 71445 hold cross for 6
+at 71467 hold down for 6
+at 71477 hold cross for 6
+at 71499 hold down for 6
+at 71509 hold cross for 6
+at 71531 hold down for 6
+at 71541 hold cross for 6
+at 71563 hold down for 6
+at 71573 hold cross for 6
+at 71595 hold down for 6
+at 71605 hold cross for 6
+at 71627 hold down for 6
+at 71637 hold cross for 6
+at 71659 hold down for 6
+at 71669 hold cross for 6
+at 71691 hold down for 6
+at 71701 hold cross for 6
+at 71723 hold down for 6
+at 71733 hold cross for 6
+at 71755 hold down for 6
+at 71765 hold cross for 6
+at 71787 hold down for 6
+at 71797 hold cross for 6
+at 71819 hold down for 6
+at 71829 hold cross for 6
+at 71851 hold down for 6
+at 71861 hold cross for 6
+at 71883 hold down for 6
+at 71893 hold cross for 6
+at 71915 hold down for 6
+at 71925 hold cross for 6
+at 71947 hold down for 6
+at 71957 hold cross for 6
+at 71979 hold down for 6
+at 71989 hold cross for 6
+at 72011 hold down for 6
+at 72021 hold cross for 6
+at 72043 hold down for 6
+at 72053 hold cross for 6
+at 72075 hold down for 6
+at 72085 hold cross for 6
+at 72107 hold down for 6
+at 72117 hold cross for 6
+at 72139 hold down for 6
+at 72149 hold cross for 6
+at 72171 hold down for 6
+at 72181 hold cross for 6
+at 72203 hold down for 6
+at 72213 hold cross for 6
+at 72235 hold down for 6
+at 72245 hold cross for 6
+at 72267 hold down for 6
+at 72277 hold cross for 6
+at 72299 hold down for 6
+at 72309 hold cross for 6
+at 72331 hold down for 6
+at 72341 hold cross for 6
+at 72363 hold down for 6
+at 72373 hold cross for 6
+at 72395 hold down for 6
+at 72405 hold cross for 6
+at 72427 hold down for 6
+at 72437 hold cross for 6
+at 72459 hold down for 6
+at 72469 hold cross for 6
+at 72491 hold down for 6
+at 72501 hold cross for 6
+at 72523 hold down for 6
+at 72533 hold cross for 6
+at 72555 hold down for 6
+at 72565 hold cross for 6
+at 72587 hold down for 6
+at 72597 hold cross for 6
+at 72619 hold down for 6
+at 72629 hold cross for 6
+at 72651 hold down for 6
+at 72661 hold cross for 6
+at 72683 hold down for 6
+at 72693 hold cross for 6
+at 72715 hold down for 6
+at 72725 hold cross for 6
+at 72747 hold down for 6
+at 72757 hold cross for 6
+at 72779 hold down for 6
+at 72789 hold cross for 6
+at 72811 hold down for 6
+at 72821 hold cross for 6
+at 72843 hold down for 6
+at 72853 hold cross for 6
+at 72875 hold down for 6
+at 72885 hold cross for 6
+at 72907 hold down for 6
+at 72917 hold cross for 6
+at 72939 hold down for 6
+at 72949 hold cross for 6
+at 72971 hold down for 6
+at 72981 hold cross for 6
+at 73003 hold down for 6
+at 73013 hold cross for 6
+at 73035 hold down for 6
+at 73045 hold cross for 6
+at 73067 hold down for 6
+at 73077 hold cross for 6
+at 73099 hold down for 6
+at 73109 hold cross for 6
+at 73131 hold down for 6
+at 73141 hold cross for 6
+at 73163 hold down for 6
+at 73173 hold cross for 6
+at 73195 hold down for 6
+at 73205 hold cross for 6
+at 73227 hold down for 6
+at 73237 hold cross for 6
+at 73259 hold down for 6
+at 73269 hold cross for 6
+at 73291 hold down for 6
+at 73301 hold cross for 6
+at 73323 hold down for 6
+at 73333 hold cross for 6
+at 73355 hold down for 6
+at 73365 hold cross for 6
+at 73387 hold down for 6
+at 73397 hold cross for 6
+at 73419 hold down for 6
+at 73429 hold cross for 6
+at 73451 hold down for 6
+at 73461 hold cross for 6
+at 73483 hold down for 6
+at 73493 hold cross for 6
+at 73515 hold down for 6
+at 73525 hold cross for 6
+at 73547 hold down for 6
+at 73557 hold cross for 6
+at 73579 hold down for 6
+at 73589 hold cross for 6
+at 73611 hold down for 6
+at 73621 hold cross for 6
+at 73643 hold down for 6
+at 73653 hold cross for 6
+at 73675 hold down for 6
+at 73685 hold cross for 6
+at 73707 hold down for 6
+at 73717 hold cross for 6
+at 73739 hold down for 6
+at 73749 hold cross for 6
+at 73771 hold down for 6
+at 73781 hold cross for 6
+at 73803 hold down for 6
+at 73813 hold cross for 6
+at 73835 hold down for 6
+at 73845 hold cross for 6
+at 73867 hold down for 6
+at 73877 hold cross for 6
+at 73899 hold down for 6
+at 73909 hold cross for 6
+at 73931 hold down for 6
+at 73941 hold cross for 6
+at 73963 hold down for 6
+at 73973 hold cross for 6
+at 73995 hold down for 6
+at 74005 hold cross for 6
+at 74027 hold down for 6
+at 74037 hold cross for 6
+at 74059 hold down for 6
+at 74069 hold cross for 6
+at 74091 hold down for 6
+at 74101 hold cross for 6
+at 74123 hold down for 6
+at 74133 hold cross for 6
+at 74155 hold down for 6
+at 74165 hold cross for 6
+at 74187 hold down for 6
+at 74197 hold cross for 6
+at 74219 hold down for 6
+at 74229 hold cross for 6
+at 74251 hold down for 6
+at 74261 hold cross for 6
+at 74283 hold down for 6
+at 74293 hold cross for 6
+at 74315 hold down for 6
+at 74325 hold cross for 6
+at 74347 hold down for 6
+at 74357 hold cross for 6
+at 74379 hold down for 6
+at 74389 hold cross for 6
+at 74411 hold down for 6
+at 74421 hold cross for 6
+at 74443 hold down for 6
+at 74453 hold cross for 6
+at 74475 hold down for 6
+at 74485 hold cross for 6
+at 74507 hold down for 6
+at 74517 hold cross for 6
+at 74539 hold down for 6
+at 74549 hold cross for 6
+at 74571 hold down for 6
+at 74581 hold cross for 6
+at 74603 hold down for 6
+at 74613 hold cross for 6
+at 74635 hold down for 6
+at 74645 hold cross for 6
+at 74667 hold down for 6
+at 74677 hold cross for 6
+at 74699 hold down for 6
+at 74709 hold cross for 6
+at 74731 hold down for 6
+at 74741 hold cross for 6
+at 74763 hold down for 6
+at 74773 hold cross for 6
+at 74795 hold down for 6
+at 74805 hold cross for 6
+at 74827 hold down for 6
+at 74837 hold cross for 6
+at 74859 hold down for 6
+at 74869 hold cross for 6
+at 74891 hold down for 6
+at 74901 hold cross for 6
+at 74923 hold down for 6
+at 74933 hold cross for 6
+at 74955 hold down for 6
+at 74965 hold cross for 6
+at 74987 hold cross down for 8
+at 75019 hold cross down for 8
+at 75051 hold cross down for 8
+at 75083 hold cross down for 8
+at 75115 hold cross down for 8
+at 75147 hold cross down for 8
+at 75179 hold cross down for 8
+at 75211 hold cross down for 8
+at 75243 hold cross down for 8
+at 75275 hold cross down for 8
+at 75307 hold cross down for 8
+at 75339 hold cross down for 8
+at 75371 hold cross down for 8
+at 75403 hold cross down for 8
+at 75435 hold cross down for 8
+at 75467 hold cross down for 8
+at 75499 hold cross down for 8
+at 75531 hold cross down for 8
+at 75563 hold cross down for 8
+at 75595 hold cross down for 8
+at 75627 hold cross down for 8
+at 75659 hold cross down for 8
+at 75691 hold cross down for 8
+at 75723 hold cross down for 8
+at 75755 hold cross down for 8
+at 75787 hold cross down for 8
+at 75819 hold cross down for 8
+at 75851 hold cross down for 8
+at 75883 hold cross down for 8
+at 75915 hold cross down for 8
+at 75947 hold cross down for 8
+at 75979 hold cross down for 8
+at 76011 hold cross down for 8
+at 76043 hold cross down for 8
+at 76075 hold cross down for 8
+at 76107 hold cross down for 8
+at 76139 hold cross down for 8
+at 76171 hold cross down for 8
+at 76203 hold cross down for 8
+at 76235 hold cross down for 8
+at 76267 hold cross down for 8
+at 76299 hold cross down for 8
+at 76331 hold cross down for 8
+at 76363 hold cross down for 8
+at 76395 hold cross down for 8
+at 76427 hold cross down for 8
+at 76459 hold cross down for 8
+at 76491 hold cross down for 8
+at 76523 hold cross down for 8
+at 76555 hold cross down for 8
+at 76587 hold cross down for 8
+at 76619 hold cross down for 8
+at 76651 hold cross down for 8
+at 76683 hold cross down for 8
+at 76715 hold cross down for 8
+at 76747 hold cross down for 8
+at 76779 hold cross down for 8
+at 76811 hold cross down for 8
+at 76843 hold cross down for 8
+at 76875 hold cross down for 8
+at 76907 hold cross down for 8
+at 76939 hold cross down for 8
+at 76971 hold cross down for 8
+at 77003 hold cross down for 8
+at 77035 hold cross down for 8
+at 77067 hold cross down for 8
+at 77099 hold cross down for 8
+at 77131 hold cross down for 8
+at 77163 hold cross down for 8
+at 77195 hold cross down for 8
+at 77227 hold cross down for 8
+at 77259 hold cross down for 8
+at 77291 hold cross down for 8
+at 77323 hold cross down for 8
+at 77355 hold cross down for 8
+at 77387 hold cross down for 8
+at 77419 hold cross down for 8
+at 77451 hold cross down for 8
+at 77483 hold cross down for 8
+at 77515 hold cross down for 8
+at 77547 hold cross down for 8
+at 77579 hold cross down for 8
+at 77611 hold cross down for 8
+at 77643 hold cross down for 8
+at 77675 hold cross down for 8
+at 77707 hold cross down for 8
+at 77739 hold cross down for 8
+at 77771 hold cross down for 8
+at 77803 hold cross down for 8
+at 77835 hold cross down for 8
+at 77867 hold cross down for 8
+at 77899 hold cross down for 8
+at 77931 hold cross down for 8
+at 77963 hold cross down for 8
+at 77995 hold cross down for 8
+at 78027 hold cross down for 8
+at 78059 hold cross down for 8
+at 78091 hold cross down for 8
+at 78123 hold cross down for 8
+at 78155 hold cross down for 8
+at 78187 hold cross down for 8
+at 78219 hold cross down for 8
+at 78251 hold cross down for 8
+at 78283 hold cross down for 8
+at 78315 hold cross down for 8
+at 78347 hold cross down for 8
+at 78379 hold cross down for 8
+at 78411 hold cross down for 8
+at 78443 hold cross down for 8
+at 78475 hold cross down for 8
+at 78507 hold cross down for 8
+at 78539 hold cross down for 8
+at 78571 hold cross down for 8
+at 78603 hold cross down for 8
+at 78635 hold cross down for 8
+at 78667 hold cross down for 8
+at 78699 hold cross down for 8
+at 78731 hold cross down for 8
+at 78763 hold cross down for 8
+at 78795 hold cross down for 8
+at 78827 hold cross down for 8
+at 78859 hold cross down for 8
+at 78891 hold cross down for 8
+at 78923 hold cross down for 8
+at 78955 hold cross down for 8
+at 78987 hold cross down for 8
+at 79019 hold cross down for 8
+at 79051 hold cross down for 8
+at 79083 hold cross down for 8
+at 79115 hold cross down for 8
+at 79147 hold cross down for 8
+at 79179 hold cross down for 8
+at 79211 hold cross down for 8
+at 79243 hold cross down for 8
+at 79275 hold cross down for 8
+at 79307 hold cross down for 8
+at 79339 hold cross down for 8
+at 79371 hold cross down for 8
+at 79403 hold cross down for 8
+at 79435 hold cross down for 8
+at 79467 hold cross down for 8
+at 79499 hold cross down for 8
+at 79531 hold cross down for 8
+at 79563 hold cross down for 8
+at 79595 hold cross down for 8
+at 79627 hold cross down for 8
+at 79659 hold cross down for 8
+at 79691 hold cross down for 8
+at 79723 hold cross down for 8
+at 79755 hold cross down for 8
+at 79787 hold cross down for 8
+at 79819 hold cross down for 8
+at 79851 hold cross down for 8
+at 79883 hold cross down for 8
+at 79915 hold cross down for 8
+at 79947 hold cross down for 8
+at 79979 hold cross down for 8
+at 80011 hold cross down for 8
+at 80043 hold cross down for 8
+at 80075 hold cross down for 8
+at 80107 hold cross down for 8
+at 80139 hold cross down for 8
+at 80171 hold cross down for 8
+at 80203 hold cross down for 8
+at 80235 hold cross down for 8
+at 80267 hold cross down for 8
+at 80299 hold cross down for 8
+at 80331 hold cross down for 8
+at 81113 hold start for 30
+at 82243 hold start for 30
+at 82393 hold start for 30
+at 82663 hold right for 12
+at 82715 hold cross for 12
+at 82847 hold cross for 12
+at 83039 hold cross for 12
+at 83141 hold cross for 12

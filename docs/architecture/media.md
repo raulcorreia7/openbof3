@@ -1,5 +1,7 @@
 # Disc media playback
 
+The [optional session](../plans/full-transparent-port.md#audio-and-profile-ownership) supplies its own movie and continuous 44.1 kHz mix. The rest of this page describes the default importer.
+
 ## Listen to a track or play the opening
 
 Start the [client](client.md) with the USA CUE file in `BOF3_DISC`. Open **Media** in the field menu. Up and Down move one row, Left and Right move nine, and the shoulder buttons or Q and E move 100. Confirm starts the selected asset. Browsing leaves playback unchanged. A selected music sequence loops. A preview pauses the current score. The score resumes at the same sample after a one-shot effect, XA track or movie, or when you close the picker.

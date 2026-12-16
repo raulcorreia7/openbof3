@@ -1,0 +1,62 @@
+# bof3-replay-v1 vanilla=true fast_cd=false text=1 rollback=false desert=false no_encounters=false exp=1 zenny=1 drops=1 rng=original skip_logo=false
+# version = 1
+# serial = "SLUS-00422"
+# track_sha256 = ["94835d58c8b19c39b551039010ee9669861f1421958002b2f6927bb2d50f2f55", "ce5509fad13f6210656c9d29fb536b47abe5f824467177652c91b5c500470c77"]
+# tick_rate = [53693175, 897619]
+# soak_seed = 0
+# dimensions = [1280, 960]
+# audio_rate = 44100
+# ticks = 15408
+# pcm_sha256 = "85db265ca6e7bd7ee0662ca0baff6a5575c5a65f9c92d0ac95d244ff7c2e129c"
+# start = "blank"
+# images = [
+#   [1, "exe/slus_004_22"],
+#   [631, "emi/etc/game/00"],
+#   [633, "emi/etc/game/01"],
+#   [1327, "emi/etc/start/08"],
+#   [1328, "emi/etc/start/09"],
+#   [2316, "emi/scenario/scena00/00"],
+#   [2334, "emi/plchar/plp27a/00"],
+#   [2606, "emi/world00/area024/14"],
+#   [7385, "emi/battle/battle/03"],
+#   [7445, "emi/battle/battle/15"],
+#   [7446, "emi/boss/boss001/13"],
+#   [7947, "emi/bmagic/magic120/03"],
+#   [12238, "emi/boss/boss004/13"],
+# ]
+
+# shot 7187 area_exit emi/world00/area024/14
+# shot 9747 summon emi/bmagic/magic120/03
+# shot 12253 boss_start emi/boss/boss004/13
+# shot 15338 boss_end emi/bmagic/magic120/03
+
+at 886 hold start for 30
+at 1186 hold start for 30
+at 1795 hold cross for 30
+at 1955 hold start for 30
+at 2235 hold cross for 30
+at 2687 hold cross for 30
+at 2987 hold cross for 30
+at 6987 hold cross for 16
+at 7511 hold cross for 16
+at 7561 hold cross for 16
+at 9147 hold down for 140
+at 9287 hold right down for 180
+at 9467 hold up right for 280
+at 9747 hold right down for 400
+at 10897 hold cross for 16
+at 11047 hold cross for 16
+at 11147 hold cross for 16
+at 11197 hold cross for 16
+at 11547 hold right down for 350
+at 11897 hold right down cross for 16
+at 11913 hold right down for 34
+at 11947 hold right down cross for 16
+at 11963 hold right down for 234
+at 12653 hold right down cross for 16
+at 12669 hold right down for 34
+at 12703 hold right down cross for 16
+at 12719 hold right down for 284
+at 14503 hold right down for 700
+at 15203 hold down left for 135
+at 15338 hold down left for 70

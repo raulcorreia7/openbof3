@@ -264,6 +264,13 @@ struct Media::Playlist {
 
     // Pause the game score during previews so cancelling resumes at the same sample.
     Stream score, preview;
+    // The device callback sees only owned samples. It never calls into a game module.
+    SpscRingBuffer<Vec2, 16384> pcm;
+    u64 submitted = 0;
+    u64 dropped = 0;
+    std::atomic<u64> underruns{0};
+    bool primed = false;
+    bool continuous = false;
     std::atomic<f32> music_gain{1.0f};
 
     void update(const sim::RenderFrameOutput& frame) {
@@ -280,6 +287,22 @@ struct Media::Playlist {
     static void mix(void* user, float* output, u32 count, u32 channels, u32) {
         if (channels != 2) return;
         auto& self = *static_cast<Playlist*>(user);
+        if (self.continuous) {
+            // Accumulate a short lead on startup and after a missed callback.
+            if (!self.primed && self.pcm.size() < 2048) return;
+            self.primed = true;
+            Vec2 value{};
+            for (usize i = 0; i < count; ++i) {
+                if (!self.pcm.pop(value)) {
+                    self.underruns.fetch_add(1, std::memory_order_relaxed);
+                    self.primed = false;
+                    break;
+                }
+                output[2 * i] = value.x;
+                output[2 * i + 1] = value.y;
+            }
+            return;
+        }
         const auto& background = self.score.acquire();
         const auto& selection = self.preview.acquire();
         const auto samples = usize{count} * channels;
@@ -299,9 +322,11 @@ struct Media::Playlist {
 Media::Media() : playlist_(std::make_unique<Playlist>()) {}
 Media::~Media() = default;
 
-bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog,
-                 bool mute_audio) {
-    if (audio_.is_sdl_stream_open()) return false;
+bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog, bool mute_audio,
+                 u32 stream_rate) {
+    if (audio_ && audio_->is_sdl_stream_open()) return false;
+    playlist_->continuous = stream_rate != 0;
+    audio_ = std::make_unique<AudioEngine>(stream_rate ? stream_rate : 48000u);
     using LoadAudio = bool (*)(cstr, std::vector<AudioClip>*, Str*);
     if (source && *source && adapter.is_loaded()) {
         const auto load = reinterpret_cast<LoadAudio>(adapter.symbol("engine_load_audio"));
@@ -340,10 +365,10 @@ bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
         playlist_->video = true;
     } else if (!movie.empty() && movie != "none") {
         movie_ = std::make_unique<Movie>();
-        if (!movie_->open(movie_path, audio_)) return false;
+        if (!movie_->open(movie_path, *audio_)) return false;
     }
-    if (!movie_ && !playlist_->attach(audio_)) return false;
-    return mute_audio ? true : audio_.open_sdl_stream();
+    if (!movie_ && !playlist_->attach(*audio_)) return false;
+    return mute_audio ? true : audio_->open_sdl_stream();
 }
 
 u32 Media::active_selection() const {
@@ -367,7 +392,7 @@ void Media::skip_movie() {
         playlist_->preview.request(0);
     } else if (movie_ && movie_->decoder) {
         movie_->decoder.reset();
-        (void)playlist_->attach(audio_);
+        (void)playlist_->attach(*audio_);
     }
 }
 
@@ -389,11 +414,26 @@ void present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 }
 } // namespace
 
+void Media::submit(Span<const i16> stereo, sim::RenderFrameOutput& frame) {
+    if (!playlist_->continuous || !audio_->is_sdl_stream_open() || movie_) return;
+    auto& sink = *playlist_;
+    sink.submitted += stereo.size() / 2u;
+    for (usize i = 0; i + 1 < stereo.size(); i += 2) {
+        if (!sink.pcm.push({static_cast<f32>(stereo[i]) / 32768.0f, static_cast<f32>(stereo[i + 1]) / 32768.0f})) {
+            sink.dropped += (stereo.size() - i) / 2u;
+            break;
+        }
+    }
+    frame.counters.emplace_back("pcm", sink.submitted);
+    frame.counters.emplace_back("dropped_pcm", sink.dropped);
+    frame.counters.emplace_back("pcm_underruns", sink.underruns.load(std::memory_order_relaxed));
+}
+
 void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
     const auto elapsed = std::clamp(dt, 0.0, 0.25);
-    audio_.set_bus_mix(frame.audio_mix.master, frame.audio_mix.sfx, frame.audio_mix.mono);
+    audio_->set_bus_mix(frame.audio_mix.master, frame.audio_mix.sfx, frame.audio_mix.mono);
     playlist_->music_gain.store(std::clamp(frame.audio_mix.music, 0.0f, 2.0f), std::memory_order_relaxed);
-    (void)audio_.set_listener(frame.audio_mix.listener_pos, frame.audio_mix.listener_right);
+    (void)audio_->set_listener(frame.audio_mix.listener_pos, frame.audio_mix.listener_right);
     if (movie_ && movie_->decoder) {
         const bool active = movie_->step(elapsed);
         movie_frames_ = movie_->frames;
@@ -418,7 +458,7 @@ void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height)
     for (const auto& trigger : frame.audio_triggers) {
         const usize index = static_cast<usize>(trigger.sound_id) + 1;
         const Vec3 pos = trigger.spatial ? trigger.world_pos : frame.audio_mix.listener_pos;
-        if (index < clips_.size()) (void)audio_.play_clip(&clips_[index], pos, trigger.gain);
+        if (index < clips_.size()) (void)audio_->play_clip(&clips_[index], pos, trigger.gain);
     }
 }
 

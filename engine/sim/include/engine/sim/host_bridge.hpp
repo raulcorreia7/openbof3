@@ -159,6 +159,14 @@ struct ContentPackage {
 
 using LoadContent = bool (*)(const char*, ContentPackage*, Str*);
 
+// Optional registry resource for games that mix their own continuous stereo stream.
+// The host consumes the borrowed block after each simulation tick, before the next game callback.
+struct PlaybackStream {
+    u32 sample_rate{};
+    f64 tick_rate{};
+    Span<const i16> stereo{};
+};
+
 struct HostBridge {
     ContentPackage content;
     std::vector<Str> media_names;
