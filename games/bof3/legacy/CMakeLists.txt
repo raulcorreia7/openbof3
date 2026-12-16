@@ -50,6 +50,7 @@ if(BUILD_TESTING)
 	target_link_libraries(bof3_legacy_tests PRIVATE
 		bof3::compat
 		bof3::legacy
+		bof3::slice
 		openbof3::sdk_client
 		openbof3::sdk_content_retail
 		openbof3::test_main

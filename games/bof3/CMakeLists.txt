@@ -4,6 +4,7 @@ set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Use a separately built campaign runt
 add_subdirectory(compat)
 
 add_library(bof3_slice STATIC
+	src/battle/boss_rules.cpp
 	src/field/triggers.cpp
 	src/field/personal_actions.cpp
 	src/field/chapter_triggers.cpp
@@ -30,6 +31,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/actor_schedule.hpp
 		include/bof3/battle_animation.hpp
 		include/bof3/battle_party.hpp
+		include/bof3/boss_rules.hpp
 		include/bof3/content.hpp
 		include/bof3/encounter_layout.hpp
 		include/bof3/encounter_pacing.hpp
@@ -178,6 +180,7 @@ if(BUILD_TESTING)
 	add_dependencies(bof3_runtime_tests ${native_module})
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_area_collision tests/area_collision_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_boss_rules tests/boss_rules_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_personal_actions tests/personal_actions_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_native_oracle_parity tests/native_oracle_parity_test.cpp)
 endif()

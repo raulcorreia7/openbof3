@@ -107,6 +107,7 @@ endforeach()
 
 include(actor_commands.cmake)
 set(session_adapters
+	families/boss.cpp ../src/battle/boss_rules.cpp
 	families/plchar.cpp ../src/field/personal_actions.cpp
 	ability.cpp collision.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp schedule.cpp shop.cpp walk.cpp)
 target_sources(bof3_machine PRIVATE ${session_adapters})

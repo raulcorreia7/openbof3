@@ -57,6 +57,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     party.collision(out)
     party.modes(out)
     families.plchar(out)
+    families.boss(out)
     menu.camp_menu(out)
     world.opening(out)
     menu.configuration(out)

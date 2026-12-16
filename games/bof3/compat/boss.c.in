@@ -1,0 +1,582 @@
+/* Verbatim decomp C oracle for bof3::BossRules (all 16 retired simple bosses + Dauna Mine fallback). */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef int8_t s8;
+typedef int16_t s16;
+typedef int32_t s32;
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef void (*Callback)(void);
+typedef void (*EnemyScriptCallback)(s32);
+typedef u8 (*BossEventCallback)(u32);
+
+typedef union {
+    s32 fixed;
+    struct {
+        u16 low;
+        s16 high;
+    };
+} Coord;
+
+typedef struct {
+    struct {
+        u8 step, flags, mode;
+    } header;
+    union {
+        struct {
+            u8 sub_step;
+        } sub;
+        u8 vars[4];
+    };
+    struct {
+        Coord x, y, z;
+    } pos;
+    u8 mirror, scale_flag, facing, slot;
+    u32 script_pc;
+    u32 frame_cells;
+    struct {
+        u16 status;
+    } chr;
+} Actor;
+typedef Actor PartyMember;
+
+typedef struct {
+    Actor base;
+    struct {
+        u8 step, flags, mode;
+    } header;
+    struct {
+        Coord x, y, z;
+    } pos;
+    u8 slot;
+    u8 mirror;
+    u8 id;
+    u32 script_pc;
+    u32 frame_cells;
+    u8* script;
+    EnemyScriptCallback script_handler;
+    u16* sound_ids;
+    struct {
+        struct {
+            u8 value;
+        } action_flags;
+        struct {
+            u8 value;
+        } damage_flags;
+    } turn;
+} EnemyBattler;
+
+typedef struct {
+    union {
+        PartyMember* party;
+        u8* bytes;
+    } target;
+} BattleEffect;
+
+enum {
+    BYTE_MASK = 255,
+    HALF_MASK = 65535,
+    ACTOR_FLAG_HIDDEN = 0x10,
+    STATUS_KO = 0x01,
+    BATTLE_ENEMY_MODE_INIT = 0,
+    BATTLE_ENEMY_MODE_ENTRANCE = 1,
+    BATTLE_ENEMY_MODE_STANCE = 2,
+    BATTLE_ENEMY_MODE_IDLE = 3,
+    BATTLE_ENEMY_MODE_START_ACTION = 4,
+    BATTLE_ENEMY_MODE_STRIKE = 5,
+    BATTLE_ENEMY_MODE_HIT = 6,
+    BATTLE_ENEMY_MODE_CAST = 7,
+    BATTLE_ENEMY_MODE_ACTION = 8,
+    BATTLE_ENEMY_MODE_ESCAPE = 9,
+    BATTLE_ENEMY_MODE_UNK_10 = 10,
+    BATTLE_ENEMY_MODE_REACT = 11,
+    BATTLE_ENEMY_MODE_COUNT = 12,
+    BATTLER_ACTION_OWN_MODE = 0x08,
+    BATTLER_DAMAGE_SKIP_ACTION_STEP = 0x04,
+    BATTLE_RESULT_DEFEAT = 0x01,
+    BATTLE_RESULT_VICTORY = 0x02,
+    BATTLE_RESULT_NO_BGM = 0x20,
+    BATTLE_OPT_KEEP_BGM = 0x04,
+    BATTLE_OPT_RUN_SCENE_PARTY = 0x40,
+    BATTLE_STATE_EFFECT_PLAYING = 1 << 2,
+    BATTLE_TARGET_ENEMY_SIDE = 0x80,
+    ENEMY_ID_AMMONITE_ALT = 0x42,
+    BATTLE_SCRIPT_TABLE = 0x10000,
+    BOSS_SINGLE_STEP_COUNT = 1,
+    BOSS_PAIR_STEP_COUNT = 2,
+    BOSS_SUB_STEP_COUNT = 3,
+    BOSS_SCRIPT_MODE_COUNT = 3,
+    BOSS_ENEMY_ACTION_COUNT = 4,
+    BOSS_ENEMY_SOUND_COUNT = 4,
+    BOSS_HIT_STEP_COUNT = 6,
+    BOSS_STEP_COUNT = 6,
+    BOSS_ENEMY_SCRIPT_COUNT = 12,
+    TRACE_CAP = 64
+};
+
+#define MATCH
+#define PORT(code) code
+#define FAKE_BARRIER() ((void)0)
+#define FAKE_ALIAS_DECL(decl) extern decl
+#define MEM_PTR(t, addr) ((t*)(uintptr_t)(addr))
+#define BATTLE_IS_VICTORY() ((g_Battle.outcome.result & BATTLE_RESULT_VICTORY) != 0)
+#define ACTOR_SET_MODE(m) (SELF(Actor)->header.mode = (u8)(m))
+#define SELF(t) ((t*)g_Self)
+#define SELF_SET(p) (g_Self = (Actor*)(p))
+#define SYS_DISPATCH_TASK(table, field, task) ((table)[((Actor*)(task))->header.field]())
+
+typedef struct {
+    char tag;
+    s32 a;
+    s32 b;
+    s32 c;
+} BossTraceEvent;
+
+static struct {
+    u8 encounter;
+    u8 target_selector;
+    u8 flags;
+    struct {
+        u8 result;
+        u8 options;
+    } outcome;
+    Callback choose_ending_hook;
+    Callback end_hook;
+    BossEventCallback boss_event_hook;
+} g_Battle;
+
+static struct {
+    u8 step;
+    u8 sub_step;
+} g_ScenarioState;
+
+static struct {
+    u8 snd_bgm_id;
+} g_SaveData;
+
+static struct {
+    PartyMember members[3];
+    u8 battle_order;
+} g_Game;
+
+static struct {
+    struct {
+        Coord x, y;
+    } origin;
+} g_AreaEncounterPlacement;
+
+static u8 g_ScriptVars[8];
+static u8 g_BattlePartyOrder;
+static u8 g_SceneFlags[4];
+static Coord g_AreaScrollTargetCoordX;
+static Coord g_AreaScrollTargetCoordY;
+static s16 g_AreaCameraSpeed;
+static Actor g_AreaActors[8];
+static Actor* g_CurrentActor;
+static EnemyBattler g_BattleEnemyBattlers[8];
+static EnemyBattler* g_BattleCurrentEnemy;
+static BattleEffect g_BattleEffectStorage;
+static BattleEffect* g_BattleActiveEffect = &g_BattleEffectStorage;
+static Actor s_self_storage;
+static Actor* g_Self = &s_self_storage;
+static s32 s_anim_once_ret = 1;
+static s32 s_ammonite_alt_slot = 5;
+
+static BossTraceEvent s_trace[TRACE_CAP];
+static int s_trace_len = 0;
+
+static void trace_push(char tag, s32 a, s32 b, s32 c) {
+    if (s_trace_len < TRACE_CAP) {
+        s_trace[s_trace_len].tag = tag;
+        s_trace[s_trace_len].a = a;
+        s_trace[s_trace_len].b = b;
+        s_trace[s_trace_len].c = c;
+        s_trace_len++;
+    }
+}
+
+static inline void EnemyBattler_SetScript(EnemyBattler* enemy, u8* script, EnemyScriptCallback handler,
+                                          u16* sound_ids) {
+    enemy->script = script;
+    enemy->script_handler = handler;
+    enemy->sound_ids = sound_ids;
+}
+
+static s32 SYS_TestFlag(const u8* flags, s32 bit) {
+    return (flags[bit >> 3] & (1u << (bit & 7))) != 0;
+}
+
+static void Script_AnimStepLoop(void) { trace_push('L', 0, 0, 0); }
+static s32 Script_AnimStepOnce(void) {
+    trace_push('O', s_anim_once_ret, 0, 0);
+    return s_anim_once_ret;
+}
+static void Script_Select(u32 id) { trace_push('S', (s32)id, SELF(Actor)->mirror, SELF(Actor)->scale_flag); }
+static void Script_Request(u32 id) { trace_push('R', (s32)id, 0, 0); }
+static void Script_Switch(s32 id, u8* table, s32 arg) { trace_push('W', id, (s32)(uintptr_t)table, arg); }
+static void Area_SceneSelectRecord(s32 rec) { trace_push('A', rec, 0, 0); }
+static void Battle_DefeatEnemy(void) { trace_push('D', 0, 0, 0); }
+static void Battle_CancelTurn(u8 slot) { trace_push('C', slot, 0, 0); }
+static void Battle_EndVictory(void) {
+    trace_push('V', g_SaveData.snd_bgm_id, g_Battle.outcome.result, g_ScenarioState.sub_step);
+}
+static void Battle_EndDefeat(void) { trace_push('F', g_SaveData.snd_bgm_id, g_Battle.outcome.options, 0); }
+static void Battle_EndToArea(void) {
+    trace_push('T', g_SaveData.snd_bgm_id, g_BattlePartyOrder, g_Battle.outcome.options);
+}
+static void Battle_ShowActorEntry(s32 idx) { trace_push('H', idx, 0, 0); }
+static void Battle_ClearActorEntry(s32 idx) { trace_push('X', idx, 0, 0); }
+static Actor* Battle_FindActorEntry(s32 idx) {
+    trace_push('I', idx, 0, 0);
+    return &g_AreaActors[idx & 7];
+}
+static void Battle_CopyActorEntry(s32 idx, PartyMember* src, s32 flag) {
+    trace_push('Y', idx, (s32)(src - (PartyMember*)g_BattleEnemyBattlers), flag);
+}
+static void Battle_CenterCamera(void) { trace_push('M', (s32)(g_Self - (Actor*)g_BattleEnemyBattlers), 0, 0); }
+static void Battle_PlayEnemySE(u32 se) { trace_push('E', (s32)se, 0, 0); }
+static void Battle_MarkDamaged(u8 target) { trace_push('m', target, 0, 0); }
+static void Effect_Reset(void) { trace_push('x', 0, 0, 0); }
+static s32 Battle_FindEnemySlotById(s32 id) {
+    trace_push('Q', id, 0, 0);
+    return s_ammonite_alt_slot;
+}
+static void Battle_LoadEnemyBattler(s32 dst, s32 src) { trace_push('B', dst, src, 0); }
+
+static void Battle_EnemyDoNothing(void) { trace_push('0', 0, 0, 0); }
+static void Battle_EnemyRequestStance(void) { trace_push('2', 0, 0, 0); }
+static void Battle_EnemyUpdateIdle(void) { trace_push('3', 0, 0, 0); }
+static void Battle_EnemyModeStartAction(void) { trace_push('4', 0, 0, 0); }
+static void Battle_EnemyUpdateStrike(void) { trace_push('5', 0, 0, 0); }
+static void Battle_EnemyUpdateHit(void) { trace_push('6', 0, 0, 0); }
+static void Battle_EnemyUpdateCast(void) { trace_push('7', 0, 0, 0); }
+static void Battle_EnemyUpdateAction(void) { trace_push('8', 0, 0, 0); }
+static void Battle_EnemyRunEscapeStep(void) { trace_push('9', 0, 0, 0); }
+static void Battle_EnemyReact(void) { trace_push('r', 0, 0, 0); }
+static void Battle_EnemyEnterStep1(void) { trace_push('e', SELF(Actor)->header.step, 0, 0); }
+static void Battle_EnemyUpdateDamage(void) { trace_push('d', 0, 0, 0); }
+static void Battle_EnemyUpdateRecoil(void) { trace_push('k', 0, 0, 0); }
+static void Battle_EnemyRunHPChange(void) { trace_push('h', 0, 0, 0); }
+
+/* All 15 retired simple boss overlays + Dauna Mine boss001/boss004 verbatim from pinned decomp. */
+#include "boss_pin.inc"
+
+/* Our actual transition bridge boss.inc under test. */
+#include "families/boss.h"
+#define BOF3_BOSS_BRIDGE_AI
+#define BOF3_BOSS_BRIDGE_ENCOUNTER
+#include "families/boss.inc"
+
+typedef struct {
+    u8 battle_result;
+    u8 battle_options;
+    u8 target_selector;
+    u8 flags;
+    u8 scen_step;
+    u8 scen_sub_step;
+    u8 script_var0;
+    u8 bgm_id;
+    u8 party_order;
+    u8 game_battle_order;
+    s32 scroll_x;
+    s32 scroll_y;
+    s16 cam_speed;
+    u8 self_mode;
+    u8 self_step;
+    u8 self_flags;
+    u8 self_mirror;
+    u8 self_scale;
+    u8 self_var0;
+    u8 self_sub_step;
+    u8 enemy_action_flags;
+    u8 enemy_damage_flags;
+    u8 scripts[36];
+    u16 sounds[12];
+    int has_cur_actor;
+    int self_actor_idx;
+    int trace_len;
+    BossTraceEvent trace[TRACE_CAP];
+} BossSnapshot;
+
+static void reset_env(u8 enc, u8 result, u8 options, u8 script_var0, u8 var2, u8 scene_flag2) {
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    memset(&g_ScenarioState, 0, sizeof(g_ScenarioState));
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&g_AreaEncounterPlacement, 0, sizeof(g_AreaEncounterPlacement));
+    memset(g_ScriptVars, 0, sizeof(g_ScriptVars));
+    memset(g_SceneFlags, 0, sizeof(g_SceneFlags));
+    memset(g_AreaActors, 0, sizeof(g_AreaActors));
+    memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+    memset(&s_self_storage, 0, sizeof(s_self_storage));
+    memset(&g_BattleEffectStorage, 0, sizeof(g_BattleEffectStorage));
+    g_BattlePartyOrder = 0;
+    g_AreaScrollTargetCoordX.fixed = 0;
+    g_AreaScrollTargetCoordY.fixed = 0;
+    g_AreaCameraSpeed = 0;
+    g_CurrentActor = NULL;
+    g_Self = &s_self_storage;
+    g_BattleCurrentEnemy = &g_BattleEnemyBattlers[0];
+    g_BattleCurrentEnemy->slot = 6;
+    g_BattleEnemyBattlers[7].pos.x.fixed = 0x00400000;
+    g_BattleEnemyBattlers[7].pos.y.fixed = 0x00200000;
+    g_AreaEncounterPlacement.origin.x.fixed = 0x00100000;
+    g_AreaEncounterPlacement.origin.y.fixed = 0x00080000;
+    g_Battle.encounter = enc;
+    g_Battle.outcome.result = result;
+    g_Battle.outcome.options = options;
+    g_ScriptVars[0] = script_var0;
+    g_Self->vars[2] = var2;
+    g_Self->header.flags = ACTOR_FLAG_HIDDEN;
+    g_Self->mirror = 2;
+    g_Self->scale_flag = 3;
+    g_Self->vars[0] = 9;
+    g_AreaActors[0].mirror = 2;
+    g_AreaActors[0].scale_flag = 3;
+    g_Game.members[0].header.flags = 1;
+    g_Game.members[0].slot = 0;
+    g_Game.members[0].facing = 2;
+    g_Game.members[1].header.flags = 1;
+    g_Game.members[1].slot = 1;
+    g_Game.members[1].facing = 3;
+    g_Game.members[1].chr.status = STATUS_KO;
+    g_Game.members[2].header.flags = 0;
+    if (scene_flag2) {
+        g_SceneFlags[0] = (u8)(1u << 2);
+    }
+    s_trace_len = 0;
+}
+
+static BossSnapshot capture(int script_count, int sound_count) {
+    BossSnapshot s;
+    memset(&s, 0, sizeof(s));
+    s.battle_result = g_Battle.outcome.result;
+    s.battle_options = g_Battle.outcome.options;
+    s.target_selector = g_Battle.target_selector;
+    s.flags = g_Battle.flags;
+    s.scen_step = g_ScenarioState.step;
+    s.scen_sub_step = g_ScenarioState.sub_step;
+    s.script_var0 = g_ScriptVars[0];
+    s.bgm_id = g_SaveData.snd_bgm_id;
+    s.party_order = g_BattlePartyOrder;
+    s.game_battle_order = g_Game.battle_order;
+    s.scroll_x = g_AreaScrollTargetCoordX.fixed;
+    s.scroll_y = g_AreaScrollTargetCoordY.fixed;
+    s.cam_speed = g_AreaCameraSpeed;
+    s.self_mode = g_Self->header.mode;
+    s.self_step = g_Self->header.step;
+    s.self_flags = g_Self->header.flags;
+    s.self_mirror = g_Self->mirror;
+    s.self_scale = g_Self->scale_flag;
+    s.self_var0 = g_Self->vars[0];
+    s.self_sub_step = g_Self->sub.sub_step;
+    s.enemy_action_flags = g_BattleCurrentEnemy->turn.action_flags.value;
+    s.enemy_damage_flags = g_BattleCurrentEnemy->turn.damage_flags.value;
+    if (g_BattleCurrentEnemy->script != NULL && script_count > 0) {
+        memcpy(s.scripts, g_BattleCurrentEnemy->script, (size_t)script_count);
+    }
+    if (g_BattleCurrentEnemy->sound_ids != NULL && sound_count > 0) {
+        memcpy(s.sounds, g_BattleCurrentEnemy->sound_ids, (size_t)sound_count * sizeof(u16));
+    }
+    s.has_cur_actor = (g_CurrentActor == &g_AreaActors[0]) ? 1 : 0;
+    s.self_actor_idx = (g_Self >= g_AreaActors && g_Self < g_AreaActors + 8) ? (int)(g_Self - g_AreaActors) : -1;
+    s.trace_len = s_trace_len;
+    memcpy(s.trace, s_trace, (size_t)s_trace_len * sizeof(BossTraceEvent));
+    return s;
+}
+
+static int snap_equal(const BossSnapshot* a, const BossSnapshot* b, const char* label) {
+    if (memcmp(a, b, sizeof(*a)) != 0) {
+        fprintf(stderr, "Boss oracle mismatch on %s\n", label);
+        return 0;
+    }
+    return 1;
+}
+
+static void check_ai_all_modes(unsigned ai_id, u8 var2, u8 scene_flag2, int script_count, int sound_count,
+                               Callback verbatim_run_mode, const char* label, int* ok) {
+    for (u8 mode = 0; mode < BATTLE_ENEMY_MODE_COUNT; ++mode) {
+        const u8 max_step = (mode == BATTLE_ENEMY_MODE_HIT) ? 5u : 0u;
+        for (u8 step = 0; step <= max_step; ++step) {
+            BossSnapshot ref, got;
+            reset_env(0, 0, 0, 0, var2, scene_flag2);
+            g_Self->header.mode = mode;
+            g_Self->header.step = step;
+            verbatim_run_mode();
+            ref = capture(mode == BATTLE_ENEMY_MODE_INIT ? script_count : 0,
+                          mode == BATTLE_ENEMY_MODE_INIT ? sound_count : 0);
+
+            reset_env(0, 0, 0, 0, var2, scene_flag2);
+            g_Self->header.mode = mode;
+            g_Self->header.step = step;
+            if (!bof3_boss_try_enemy_ai(ai_id)) {
+                fprintf(stderr, "Expected parameterized AI for %s (id=%u)\n", label, ai_id);
+                *ok = 0;
+                return;
+            }
+            got = capture(mode == BATTLE_ENEMY_MODE_INIT ? script_count : 0,
+                          mode == BATTLE_ENEMY_MODE_INIT ? sound_count : 0);
+            if (!snap_equal(&ref, &got, label)) {
+                fprintf(stderr, "  at mode=%u step=%u var2=%u\n", mode, step, var2);
+                *ok = 0;
+                return;
+            }
+        }
+    }
+}
+
+static void check_encounter(unsigned enc, Callback verbatim_install, const char* label, int* ok) {
+    for (int win = 0; win <= 1; ++win) {
+        BossSnapshot ref, got;
+        const u8 res = win ? BATTLE_RESULT_VICTORY : BATTLE_RESULT_DEFEAT;
+
+        reset_env((u8)enc, res, BATTLE_OPT_KEEP_BGM, 7, 0, 0);
+        verbatim_install();
+        if (g_Battle.boss_event_hook(0) != 0) {
+            *ok = 0;
+            return;
+        }
+        g_Battle.choose_ending_hook();
+        g_Battle.end_hook();
+        ref = capture(0, 0);
+
+        reset_env((u8)enc, res, BATTLE_OPT_KEEP_BGM, 7, 0, 0);
+        if (!bof3_boss_try_install_encounter(enc)) {
+            fprintf(stderr, "Expected parameterized encounter for %s (enc=%u)\n", label, enc);
+            *ok = 0;
+            return;
+        }
+        if (g_Battle.boss_event_hook(0) != 0) {
+            *ok = 0;
+            return;
+        }
+        g_Battle.choose_ending_hook();
+        g_Battle.end_hook();
+        got = capture(0, 0);
+        if (!snap_equal(&ref, &got, label)) {
+            fprintf(stderr, "  at enc=%u win=%d\n", enc, win);
+            *ok = 0;
+            return;
+        }
+    }
+}
+
+int compat_check_boss_reduced(void) {
+    int ok = 1;
+
+    /* 1. Exhaustive 12-mode x 6-hit-step + exact untrimmed script/sound span parity across ALL 15 simple bosses. */
+    check_ai_all_modes(15, 0, 0, 12, 8, b014_Boss_RunMode, "b014_rocky", &ok);
+    check_ai_all_modes(53, 0, 0, 12, 4, b014_Boss_RunSample8Mode, "b014_sample8", &ok);
+    check_ai_all_modes(16, 0, 0, 12, 4, b015_Boss_RunMode, "b015_pooch", &ok);
+    check_ai_all_modes(18, 0, 0, 36, 12, b017_Boss_RunMode, "b017_mutant", &ok);
+    check_ai_all_modes(19, 0, 0, 0, 0, b017_Boss_UnusedStub0, "b017_stub0", &ok);
+    check_ai_all_modes(20, 0, 0, 0, 0, b017_Boss_UnusedStub1, "b017_stub1", &ok);
+    s_anim_once_ret = 0;
+    check_ai_all_modes(27, 0, 0, 12, 4, b022_Boss_RunMode, "b022_garr_anim0", &ok);
+    s_anim_once_ret = 1;
+    check_ai_all_modes(27, 0, 0, 12, 4, b022_Boss_RunMode, "b022_garr_anim1", &ok);
+    check_ai_all_modes(28, 0, 0, 12, 4, b023_Boss_RunMode, "b023_default", &ok);
+    check_ai_all_modes(28, 3, 0, 12, 4, b023_Boss_RunMode, "b023_var3", &ok);
+    check_ai_all_modes(28, 4, 0, 12, 4, b023_Boss_RunMode, "b023_var4", &ok);
+    check_ai_all_modes(29, 0, 0, 12, 4, b024_Boss_RunMode, "b024_stallion", &ok);
+    check_ai_all_modes(55, 0, 0, 12, 4, b024_Boss_RunSample10Mode, "b024_sample10", &ok);
+    check_ai_all_modes(34, 0, 0, 12, 4, b029_Boss_RunMode, "b029_dolphin", &ok);
+    check_ai_all_modes(35, 0, 0, 12, 4, b030_Boss_RunMode, "b030_gisshan", &ok);
+    check_ai_all_modes(36, 0, 0, 12, 4, b030_Boss_RunScyllaCharybdisMode, "b030_scylla", &ok);
+    check_ai_all_modes(37, 0, 0, 12, 4, b031_Boss_RunMode, "b031_garr_tower", &ok);
+    check_ai_all_modes(38, 0, 0, 12, 4, b032_Boss_RunMode, "b032_dragon_zombie", &ok);
+    check_ai_all_modes(44, 0, 0, 12, 4, b037_Boss_RunMode, "b037_elder", &ok);
+    check_ai_all_modes(45, 0, 0, 12, 4, b038_Boss_RunMode, "b038_ammonite_f0", &ok);
+    check_ai_all_modes(45, 0, 1, 12, 4, b038_Boss_RunMode, "b038_ammonite_f1", &ok);
+    check_ai_all_modes(51, 0, 0, 12, 4, b038_Boss_RunSample6Mode, "b038_sample6", &ok);
+    check_ai_all_modes(47, 0, 0, 12, 4, b040_Boss_RunMode, "b040_sample2", &ok);
+    check_ai_all_modes(60, 0, 0, 12, 4, b040_Boss_RunHugeSlugMode, "b040_hugeslug", &ok);
+    check_ai_all_modes(49, 0, 0, 12, 4, b042_Boss_RunMode, "b042_sample4", &ok);
+    check_ai_all_modes(52, 0, 0, 12, 4, b049_Boss_RunMode, "b049_sample7", &ok);
+    check_ai_all_modes(56, 0, 0, 12, 4, b049_Boss_RunManmoMode, "b049_manmo", &ok);
+
+    /* 2. Exhaustive victory + defeat install/ending/end-battle parity across ALL 20 retired scripted encounters. */
+    check_encounter(14, b014_Boss_InstallRockyHooks, "enc14_rocky", &ok);
+    check_encounter(15, b015_Boss_InstallBattleHooks, "enc15_pooch", &ok);
+    check_encounter(17, b017_Boss_InstallBattleHooks, "enc17_mutant", &ok);
+    check_encounter(22, b022_Boss_InstallBattleHooks, "enc22_garr", &ok);
+    check_encounter(23, b023_Boss_InstallBattleHooks, "enc23_bully", &ok);
+    check_encounter(24, b024_Boss_InstallStallionHooks, "enc24_stallion", &ok);
+    check_encounter(29, b029_Boss_InstallBattleHooks, "enc29_dolphin", &ok);
+    check_encounter(30, b030_Boss_InstallBattleHooks, "enc30_gisshan", &ok);
+    check_encounter(31, b031_Boss_InstallBattleHooks, "enc31_garr_tower", &ok);
+    check_encounter(32, b032_Boss_InstallBattleHooks, "enc32_dragon_zombie", &ok);
+    check_encounter(37, b037_Boss_InstallBattleHooks, "enc37_elder", &ok);
+    check_encounter(38, b038_Boss_InstallAmmoniteHooks, "enc38_ammonite", &ok);
+    check_encounter(40, b040_Boss_InstallSample2Hooks, "enc40_sample2", &ok);
+    check_encounter(42, b042_Boss_InstallBattleHooks, "enc42_sample4", &ok);
+    check_encounter(44, b038_Boss_InstallSample6Hooks, "enc44_sample6", &ok);
+    check_encounter(45, b049_Boss_InstallSample7Hooks, "enc45_sample7", &ok);
+    check_encounter(46, b014_Boss_InstallSample8Hooks, "enc46_sample8", &ok);
+    check_encounter(48, b024_Boss_InstallSample10Hooks, "enc48_sample10", &ok);
+    check_encounter(49, b049_Boss_InstallManmoHooks, "enc49_manmo", &ok);
+    check_encounter(53, b040_Boss_InstallHugeSlugHooks, "enc53_hugeslug", &ok);
+
+    /* 3. Unmigrated custom bosses (incl. boss050 & Dauna Mine) fall through to native dispatch untouched. */
+    {
+        const unsigned custom_ais[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 21, 25, 33, 40, 41, 57, 58, 62, 1000};
+        for (size_t i = 0; i < sizeof(custom_ais) / sizeof(custom_ais[0]); ++i) {
+            reset_env(0, 0, 0, 0, 0, 0);
+            if (bof3_boss_try_enemy_ai(custom_ais[i]) != 0) {
+                fprintf(stderr, "Unmigrated AI %u unexpectedly intercepted\n", custom_ais[i]);
+                ok = 0;
+            }
+        }
+
+        /* Dauna Mine boss001 (enc 1: Gary & Mogu) falls through to verbatim Boss_InstallMoguHooks. */
+        for (int defeat = 0; defeat <= 1; ++defeat) {
+            reset_env(1, defeat ? BATTLE_RESULT_DEFEAT : BATTLE_RESULT_VICTORY, 0, 0, 0, 0);
+            g_ScenarioState.sub_step = 4;
+            if (bof3_boss_try_install_encounter(1) != 0) {
+                fprintf(stderr, "Dauna Mine enc 1 unexpectedly intercepted\n");
+                ok = 0;
+            } else {
+                b001_Boss_InstallMoguHooks();
+                g_Battle.choose_ending_hook();
+                g_Battle.end_hook();
+                if (defeat && (g_ScenarioState.step != 6 || g_ScenarioState.sub_step != 0x32)) {
+                    fprintf(stderr, "Dauna Mine boss001 defeat transition mismatch\n");
+                    ok = 0;
+                }
+                if (!defeat && g_ScenarioState.sub_step != 5) {
+                    fprintf(stderr, "Dauna Mine boss001 victory transition mismatch\n");
+                    ok = 0;
+                }
+            }
+        }
+
+        /* Dauna Mine boss004 (enc 5: Engineer & Foreman) falls through to verbatim Boss_InstallEngineerForemanHooks. */
+        for (int defeat = 0; defeat <= 1; ++defeat) {
+            reset_env(5, defeat ? BATTLE_RESULT_DEFEAT : BATTLE_RESULT_VICTORY, 0, 0, 0, 0);
+            g_ScenarioState.sub_step = 10;
+            if (bof3_boss_try_install_encounter(5) != 0) {
+                fprintf(stderr, "Dauna Mine enc 5 unexpectedly intercepted\n");
+                ok = 0;
+            } else {
+                b004_Boss_InstallEngineerForemanHooks();
+                g_Battle.choose_ending_hook();
+                g_Battle.end_hook();
+                if (defeat && (g_Game.battle_order != 8 || g_ScenarioState.sub_step != 0x32 ||
+                               !(g_Battle.outcome.options & BATTLE_OPT_RUN_SCENE_PARTY))) {
+                    fprintf(stderr, "Dauna Mine boss004 defeat transition mismatch\n");
+                    ok = 0;
+                }
+                if (!defeat && g_ScenarioState.sub_step != 11) {
+                    fprintf(stderr, "Dauna Mine boss004 victory transition mismatch\n");
+                    ok = 0;
+                }
+            }
+        }
+    }
+
+    return ok;
+}
