@@ -21,6 +21,7 @@ enum {
     INPUT_SLOT_SPEAK = 0, INPUT_SLOT_MOVE, INPUT_SLOT_MENU, INPUT_SLOT_VIEW, INPUT_SLOT_CHANGE,
     INPUT_SLOT_UNUSED, INPUT_SLOT_ACTION, INPUT_SLOT_CONFIRM, INPUT_SLOT_CANCEL,
     PADL1 = 4, PADR1 = 8, PADRup = 16, PADRright = 32, PADRdown = 64, PADRleft = 128,
+    EMI_SLOT_PL = 618, EMI_SLOT_PLP = 637, EMI_DIR_SCENARIO = 656,
     PADselect = 256, PADstart = 2048, EMI_LOADED_INDEX_MASK = 127, EMI_FAMILY_PLP = 1, EMI_FAMILY_PL
 };
 typedef struct { s8 scenario_id; u8 rest[15]; } Scenario;
@@ -210,6 +211,7 @@ int compat_check_save_record(void) {
             for (unsigned fault = 0; fault < 6; ++fault) {
                 memset(&file, fill * 85, sizeof(file));
                 file.snd_mono = (u8[]){0, 1, 255}[mono];
+                file.emi_loaded_character_index = (u8[]){0, 18, 128, 146}[fill];
                 file.checksum = 0;
                 unsigned sum = 0;
                 for (unsigned i = 0; i < sizeof(file); ++i) sum += file.bytes[i];
@@ -233,7 +235,7 @@ int compat_check_save_record(void) {
                 memset(&view, 0, sizeof(view));
                 for (unsigned i = 0; i < sizeof(view.live); ++i) view.live.bytes[i] = (u8)(i + chapter);
                 view.live.scene_state.scenario_id = (s8)chapter;
-                view.live.emi_loaded_character_index = 255;
+                view.live.emi_loaded_character_index = (u8)(128 + chapter % 17);
                 view.phase = 17;
                 view.timer = (u8[]){0, 1, 30, 255}[mask & 3];
                 view.reset = mask & 4;
@@ -244,6 +246,31 @@ int compat_check_save_record(void) {
             }
         }
     }
+    // A correct checksum does not guarantee both character archives exist.
+    scan_error = read_error = 0;
+    for (unsigned raw = 0; raw <= BYTE_MASK; ++raw) {
+        memset(&file, 0, sizeof(file));
+        file.emi_loaded_character_index = (u8)raw;
+        file.checksum = (u16)raw;
+        memset(&view, 0, sizeof(view));
+        SAVE_RunLoadVerify();
+        const int valid = (raw & EMI_LOADED_INDEX_MASK) < 19;
+        if (view.status != (valid ? SAVE_LOAD_STATUS_LOADED : SAVE_LOAD_STATUS_BAD_CHECKSUM)) return 0;
+        if (!valid) {
+            view.count = 0;
+            view.phase = 17;
+            SAVE_RunLoadRestore();
+            if (view.count || view.phase != 13 || view.status != SAVE_LOAD_STATUS_BAD_CHECKSUM) return 0;
+        }
+    }
+    // The test provider advances the index on every waiting tick.
+    memset(&view, 0, sizeof(view));
+    view.live.emi_loaded_character_index = 18;
+    wait_ticks = 1;
+    SAVE_RunLoadRestore();
+    if (view.status != SAVE_LOAD_STATUS_BAD_CHECKSUM || view.phase != 13 || view.row ||
+        view.live.emi_loaded_character_index != 19) return 0;
+
     // The pinned handler would read outside the flag rows for these chapters.
     for (int chapter = -1; chapter <= 20; chapter += 21) {
         memset(&view, 0, sizeof(view));
