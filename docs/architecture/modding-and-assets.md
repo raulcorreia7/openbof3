@@ -79,7 +79,7 @@ Registered in [`engine/core/include/engine/core/format_adapters.hpp`](../../engi
 
 ### Offline Cooker Pipeline (`openbof_cook`)
 
-The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); an optional native C++ cooker under `sdk/cook/` is whitelisted for `content/retail/` import in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake) but not yet implemented:
+The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); `content/retail/` C++ includes remain isolated to `sdk/content/` and `games/bof3/legacy/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
 
 ```text
 Modder Loose Source Tree                     Optional Retail Disc (BOF3)

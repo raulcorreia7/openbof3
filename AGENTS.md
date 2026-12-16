@@ -15,7 +15,7 @@ engine/foundation -> engine/core -> engine/sim -> engine/rhi, engine/slang, engi
 
 ## Shared Library Isolation
 
-- `libbof3_game.so` and `openbof3_headless` MUST have zero linkage to and zero headers from `libSDL3`, `game_legacy.{dll,so,dylib}` (`bof3_legacy`), FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared/game targets with `-fno-gnu-unique` on non-Apple Unix, including `bof3_legacy`).
+- `game.so` (and its non-Apple Unix compatibility symlink `libbof3_game.so`) and `openbof3_headless` MUST have zero linkage to and zero headers from `libSDL3`, `game_legacy.{dll,so,dylib}` (`bof3_legacy`), FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared/game targets with `-fno-gnu-unique` on non-Apple Unix, including `bof3_legacy`).
 - Zero `bof3::compat` runtime dependency in `bof3_slice` or `bof3_game`; the optional importer currently uses its rendering and cell helpers. Keep compiled oracle definitions test-only.
 - The [migration plan](docs/plans/full-transparent-port.md) permits the pinned decomp, Enhanced machine and supplied PsyZ checkout only in the isolated local transition build under `games/bof3/transition/`. Keep its provider headers and mutable state private. Track all compiled units and writable symbols in the generated retirement table. Remove transitional dependencies before final delivery. Wrapped routes earn no Interactive Playable credit.
 - All retail disc decoding stays strictly in `game_legacy.{dll,so,dylib}` (`games/bof3/legacy/`), `sdk/content/`, and `tools/cook/openbof_cook.py`. `content/retail/` includes are gated by `cmake/CheckLayerHygiene.cmake`.
@@ -52,15 +52,14 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference an
 - `docs/rewrite_leaves.json` is the canonical machine ledger. After editing it, run `python3 tools/sync_rewrite_ledger.py` (or `--check` in CI) to regenerate top totals and family/leaf tables in `docs/REWRITE.md` and `docs/REWRITE_LEAVES.md`.
 - Always report both `Unit/Decoder` and `Interactive Playable` counts.
 - Move a leaf to `Interactive Playable` **only** after all three hold:
-  1. Real interactive client execution (`openbof` + `libbof3_game.so` + real USA disc).
+  1. Real interactive client execution (`openbof` + `game.so` / `libbof3_game.so` + real USA disc).
   2. Automated E2E test plus visually inspected PNG capture.
   3. Zero-drift unit parity against the retail oracle/reference.
 
 ## Build, Test, Format & Lint
 
-- **Presets (`CMakePresets.json`):** `linux-debug`, `linux-release`, `linux-sdl-gpu`, `linux-asan`, `linux-tsan`, `linux-static-game`.
+- **Presets (`CMakePresets.json`):** `linux-debug`, `linux-release`, `linux-sdl-gpu`, `linux-game`, `linux-bgfx`, `linux-asan`, `linux-tsan`, `linux-static-game`.
 - **Toolchain PATH gotcha:** Prepend `PATH="$HOME/.local/share/mise/shims:$PATH"` so `tools/format.py` and `tools/lint.py` resolve `uvx clang-format@20.1.8` and `uvx clang-tidy==20.1.0` instead of drifting against system LLVM. `ruff` lives at `~/.local/bin/ruff`.
-- **Stale RHI cache gotcha:** Run `cmake --preset linux-sdl-gpu --fresh` if a build directory still holds a stale `OPENBOF3_RHI_BACKEND` cache entry instead of `ENGINE_RHI_BACKEND=sdl_gpu`.
 - **Explicit disc path (no auto-discovery):**
   ```sh
   BOF3_DISC="/home/rcorreia/projects/bof3/decomp/inputs/external/Breath of Fire III (USA).cue"

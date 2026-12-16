@@ -1,5 +1,6 @@
 build/
 .cache/
+.ruff_cache/
 *.swp
 *.swo
 *~

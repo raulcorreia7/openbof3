@@ -7,8 +7,6 @@ if(OPENBOF3_CONTENT_DATA)
 		FILE_SET HEADERS
 		BASE_DIRS include
 		FILES
-			include/content/addon.hpp
-			include/content/campaign.hpp
 			include/content/data/addon.hpp
 			include/content/data/campaign.hpp
 	)

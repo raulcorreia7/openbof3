@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify all local relative markdown links resolve to existing files in OpenBOF3."""
+"""Verify local relative markdown links and #anchor fragments in OpenBOF3 docs."""
 
 from __future__ import annotations
 
@@ -9,14 +9,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+MD_INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 SKIP_FILES = {"docs/REWRITE_LEAVES.md"}
 
 
 def collect_markdown_files() -> list[Path]:
     files: list[Path] = []
-    readme = ROOT / "README.md"
-    if readme.exists():
-        files.append(readme)
+    for extra in ("README.md", "AGENTS.md", "tools/cook/ASSET_SPEC.md"):
+        path = ROOT / extra
+        if path.is_file():
+            files.append(path)
     for top in ("docs", "sdk"):
         base = ROOT / top
         if not base.exists():
@@ -29,15 +32,56 @@ def collect_markdown_files() -> list[Path]:
     return files
 
 
+def slugify_heading(text: str) -> str:
+    """Compute a GitHub-style markdown heading anchor slug."""
+    plain = MD_INLINE_LINK_RE.sub(r"\1", text)
+    plain = plain.replace("`", "").strip().lower()
+    out: list[str] = []
+    for ch in plain:
+        if ch.isalnum() or ch in ("_", "-"):
+            out.append(ch)
+        elif ch.isspace():
+            out.append("-")
+    return "".join(out)
+
+
+def collect_anchors(md: Path, cache: dict[Path, set[str]]) -> set[str]:
+    resolved = md.resolve()
+    if resolved in cache:
+        return cache[resolved]
+    anchors: set[str] = set()
+    counts: dict[str, int] = {}
+    in_fence = False
+    for line in resolved.read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = HEADING_RE.match(line)
+        if not match:
+            continue
+        slug = slugify_heading(match.group(2))
+        if not slug:
+            continue
+        seen = counts.get(slug, 0)
+        counts[slug] = seen + 1
+        anchors.add(slug if seen == 0 else f"{slug}-{seen}")
+    cache[resolved] = anchors
+    return anchors
+
+
 def main() -> int:
     md_files = collect_markdown_files()
     broken: list[str] = []
+    anchor_cache: dict[Path, set[str]] = {}
     links_checked = 0
 
     for md in md_files:
         text = md.read_text(encoding="utf-8")
         # Strip fenced code blocks so example snippets are not mistaken for broken links.
         in_fence = False
+        rel_md = md.relative_to(ROOT).as_posix()
         for line_no, line in enumerate(text.splitlines(), start=1):
             stripped = line.strip()
             if stripped.startswith("```"):
@@ -48,28 +92,39 @@ def main() -> int:
             for match in LINK_RE.finditer(line):
                 target = match.group(1).strip()
                 if not target or target.startswith(
-                    ("#", "http://", "https://", "mailto:", "file://")
+                    ("http://", "https://", "mailto:", "file://")
                 ):
                     continue
-                target_path = target.split("#", 1)[0].strip()
-                if not target_path:
-                    continue
+                if "#" in target:
+                    target_path, fragment = target.split("#", 1)
+                    target_path = target_path.strip()
+                    fragment = fragment.strip()
+                else:
+                    target_path, fragment = target, ""
                 links_checked += 1
-                resolved = (md.parent / target_path).resolve()
+                resolved = (
+                    (md.parent / target_path).resolve() if target_path else md.resolve()
+                )
                 if not resolved.exists():
-                    rel_md = md.relative_to(ROOT).as_posix()
                     broken.append(f"{rel_md}:{line_no}: broken link -> {target}")
+                    continue
+                if fragment and resolved.is_file() and resolved.suffix.lower() == ".md":
+                    anchors = collect_anchors(resolved, anchor_cache)
+                    if fragment not in anchors:
+                        broken.append(f"{rel_md}:{line_no}: broken anchor -> {target}")
 
     if broken:
         for item in broken:
             print(f"check_docs.py: {item}", file=sys.stderr)
         print(
-            f"check_docs.py: {len(broken)} broken link(s) across {len(md_files)} docs ({links_checked} links checked)",
+            f"check_docs.py: {len(broken)} broken link/anchor(s) across {len(md_files)} docs ({links_checked} links checked)",
             file=sys.stderr,
         )
         return 1
 
-    print(f"check_docs.py: {len(md_files)} docs clean ({links_checked} links verified)")
+    print(
+        f"check_docs.py: {len(md_files)} docs clean ({links_checked} links & anchors verified)"
+    )
     return 0
 
 

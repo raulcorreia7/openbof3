@@ -38,6 +38,18 @@ def collect_cpp_files() -> list[Path]:
     return files
 
 
+def collect_python_files() -> list[Path]:
+    return sorted(
+        path
+        for top in ("tools", *CPP_DIRS)
+        for path in (ROOT / top).rglob("*.py")
+        if path.is_file()
+        and not {"third_party", "build", ".cache"}.intersection(
+            path.relative_to(ROOT).parts
+        )
+    )
+
+
 def resolve_tool(env_var: str, default_cmd: str) -> list[str]:
     raw = os.environ.get(env_var, "").strip()
     if raw:
@@ -79,10 +91,8 @@ def main() -> int:
         print("format.py: warning: dprint not found on PATH", file=sys.stderr)
         rc |= 1
 
-    # 3. Python tools/*.py via ruff
-    py_files = (
-        sorted((ROOT / "tools").glob("*.py")) if (ROOT / "tools").exists() else []
-    )
+    # 3. Python scripts via ruff
+    py_files = collect_python_files()
     if py_files:
         ruff_default = shutil.which("ruff") or str(Path.home() / ".local/bin/ruff")
         ruff_cmd = resolve_tool("RUFF", ruff_default)

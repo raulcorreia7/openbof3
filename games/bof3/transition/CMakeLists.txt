@@ -58,19 +58,19 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 
 # Watch only source inputs. Generated snapshots live in the binary tree.
 file(GLOB projection_inputs LIST_DIRECTORIES false CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/projection/*.py"
-    "${CMAKE_CURRENT_SOURCE_DIR}/families/*.inc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/families/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.inc")
+	"${CMAKE_CURRENT_SOURCE_DIR}/projection/*.py"
+	"${CMAKE_CURRENT_SOURCE_DIR}/families/*.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/families/*.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/*.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/*.inc")
 list(REMOVE_ITEM projection_inputs "${CMAKE_CURRENT_SOURCE_DIR}/quad.inc") # raster.py
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/controls.py" ${projection_inputs})
+	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" ${projection_inputs})
 execute_process(
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
-        "${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    COMMAND_ERROR_IS_FATAL ANY
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
+		"${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
+	WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+	COMMAND_ERROR_IS_FATAL ANY
 )
 
 function(add_machine)
@@ -91,111 +91,19 @@ add_machine()
 include(plchar.cmake)
 plchar_forms(bof3_machine)
 
-# World-owned systems replace these decisions. Keep generated wrappers in the manifest
-# so the retirement audit can detect both reintroduced and missing units.
-set(retired_units
-	emi+etc+game+00/engine+party+party+party_follower.c
-	emi+etc+game+00/engine+area+encounter+area_encounter_build.c
-	emi+etc+game+00/engine+actor+motion+actor_snap_facing.c
-	emi+etc+game+00/engine+area+map+area_walk_turn.c
-	emi+etc+game+00/engine+area+map+area_is_step_too_high.c
-	emi+etc+game+00/engine+area+map+area_idle_actor.c
-	exe+slus_004_22/engine+party+character+char_ability_add.c
-	exe+slus_004_22/engine+party+character+char_ability_get_cost.c
-	exe+slus_004_22/engine+party+character+char_ability_get_element.c
-	exe+slus_004_22/engine+party+party+party_abilities.c
-	exe+slus_004_22/engine+party+party+party_count_abilities.c
-	exe+slus_004_22/engine+party+party+party_zenny.c
-	exe+slus_004_22/engine+party+item+item_add.c
-	exe+slus_004_22/engine+party+item+item_remove.c
-	exe+slus_004_22/engine+party+item+item_count.c
-	exe+slus_004_22/engine+party+item+item_vital.c
-	emi+etc+game+00/engine+state+scene+scene_request_chapter_advance.c
-	emi+etc+game+00/engine+state+scene+scene_start.c
-	exe+slus_004_22/engine+party+party+party_member_add.c
-	emi+etc+game+00/engine+party+party+party_can_switch_leader.c
-	emi+etc+game+00/engine+party+party+party_walk_transit.c
-	emi+etc+game+00/engine+party+party+party_script_walk.c
-	emi+etc+game+00/engine+party+party+party_field_walk.c
-	emi+etc+game+00/engine+party+party+party_cell_walk.c
-	emi+etc+game+00/engine+party+party+party_jump.c
-	emi+etc+game+00/engine+party+party+party_ladder.c
-	emi+etc+game+00/engine+party+party+party_run_frame.c
-	emi+etc+game+00/engine+party+party+party_join.c
-	emi+etc+game+00/engine+party+party+party_swap.c
-	emi+etc+game+00/engine+actor+motion+actor_walk_step.c
-	emi+etc+game+00/engine+area+collision+area_step_blocked.c
-	emi+etc+game+00/engine+actor+motion+actor_movement.c
-	emi+etc+game+00/engine+actor+motion+actor_pace.c
-	emi+etc+game+00/engine+area+collision+area_can_step_between.c
-	emi+etc+game+00/engine+area+collision+area_can_walk_between.c
-	emi+etc+game+00/engine+state+battle+game_battle_entry.c
-	emi+etc+game+00/engine+state+battle+game_battle_start_scripted.c
-	exe+slus_004_22/engine+party+character+char_hp_ap.c
-	exe+slus_004_22/engine+party+character+char_clear_status.c
-	exe+slus_004_22/engine+party+character+char_restore.c
-	emi+etc+game+00/engine+state+mode+game_scene_camera.c
-	emi+etc+game+00/engine+state+mode+game_leader_switch.c
-	emi+etc+game+00/engine+state+mode+game_world_map_request.c
-	emi+etc+game+00/engine+state+mode+game_personal_requests.c
-	emi+etc+game+00/engine+worldmap+world_map_run_location_guide.c
-	emi+etc+game+01/overlays+title+game+01+title_update_start_button.c
-	emi+etc+game+01/overlays+title+game+01+title_wait_fade.c
-	emi+etc+game+01/overlays+title+game+01+title_selection.c
-	emi+etc+shop+00/overlays+menu+shop+00+shop_category_labels.c
-	emi+etc+start+08/overlays+menu+start+08+menu_camp_exit.c
-	emi+etc+start+08/overlays+menu+start+08+menu_new_game.c
-	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c
-	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_adult.c
-	emi+scenario+scena01+00/overlays+scenario+scena01+00+bunyan_plate.c)
-# The generator also indexes the original image handlers replaced by personal actions.
-set(native_dir "${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native")
-file(STRINGS "${native_dir}/sources.tsv" actions REGEX "^emi[+]plchar[+].*[+]plchar(_[^/]+)?[.]c\t")
-foreach(row IN LISTS actions)
-    string(REGEX MATCH "^[^\t]+" unit "${row}")
-    list(APPEND retired_units "${unit}")
+# Select wrappers after native.py emits all state, pointer and export registrations.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/retirement.py" "${CMAKE_CURRENT_SOURCE_DIR}/replaced-sources.txt")
+execute_process(
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retirement.py" --select
+	WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+	COMMAND_ERROR_IS_FATAL ANY
+)
+foreach(manifest IN ITEMS retired header-wrappers rodata-fills)
+	file(STRINGS "${CMAKE_CURRENT_BINARY_DIR}/${manifest}.txt" omitted)
+	list(TRANSFORM omitted PREPEND "${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native/")
+	set_source_files_properties(${omitted} TARGET_DIRECTORY native_game PROPERTIES HEADER_FILE_ONLY TRUE)
 endforeach()
-
-# Project only complete single-word declarations before slot generation.
-# A generated state region, pointer table or export makes the unit mandatory.
-file(STRINGS "${native_dir}/sources.tsv" headers REGEX "[+]overlay_header[.]c\t")
-set(module_ids)
-foreach(row IN LISTS headers)
-    string(REGEX MATCH "^([^\t]+)\t([^\t]+)\t" match "${row}")
-    set(unit "${CMAKE_MATCH_1}")
-    file(STRINGS "${CMAKE_MATCH_2}/overlay_header.c" marker LIMIT_COUNT 1)
-    if(marker STREQUAL "/* EMI identifier only */")
-        file(STRINGS "${native_dir}/${unit}" registrations REGEX "native_(state|ptrs|export)_")
-        if(registrations)
-            message(FATAL_ERROR "Retired unit ${unit} still has native registrations")
-        endif()
-        list(APPEND module_ids "${unit}")
-    endif()
-endforeach()
-list(LENGTH module_ids module_count)
-if(NOT module_count EQUAL 293)
-    message(FATAL_ERROR "Review the changed set of ${module_count} identifier-only overlays against the pinned disc.")
-endif()
-list(APPEND retired_units ${module_ids})
-
-# native.py emits a data wrapper for every image. Some contain dispatch
-# functions or storage. Skip only files made entirely of header includes.
-# Keep this separate from code retired by transferring gameplay ownership.
-file(STRINGS "${native_dir}/sources.tsv" data_rows REGEX "/data[.]c\t")
-set(header_wrappers)
-foreach(row IN LISTS data_rows)
-    string(REGEX MATCH "^[^\t]+" unit "${row}")
-    file(STRINGS "${native_dir}/${unit}" lines)
-    list(FILTER lines EXCLUDE REGEX [[^(/[*] Generated by tools/build/native[.]py: .* [*]/|#include "[^"]+[.]h")?$]])
-    if("${lines}" STREQUAL "")
-        list(APPEND header_wrappers "${unit}")
-    endif()
-endforeach()
-file(GENERATE OUTPUT header-wrappers.txt CONTENT "$<JOIN:${header_wrappers},\n>\n")
-foreach(unit IN LISTS retired_units header_wrappers)
-    set_source_files_properties("${native_dir}/${unit}" TARGET_DIRECTORY native_game PROPERTIES HEADER_FILE_ONLY TRUE)
-endforeach()
-file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
 set(session_adapters
 	families/plchar.cpp ../src/field/personal_actions.cpp
@@ -209,7 +117,7 @@ set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine
 set(movie_dir "${enhanced}/src/console/cdrom")
 set(retail_movie "${CMAKE_CURRENT_BINARY_DIR}/retail_movie.cpp")
 add_custom_command(OUTPUT "${retail_movie}"
-	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/movie.py" "${movie_dir}/movie.cpp" "${retail_movie}"
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/movie.py" "${movie_dir}/movie.cpp" "${retail_movie}"
 	DEPENDS movie.py "${movie_dir}/movie.cpp"
 	VERBATIM)
 add_custom_target(bof3_retail_movie DEPENDS "${retail_movie}")
@@ -243,7 +151,7 @@ endforeach()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	set(raster "${enhanced}/src/platform/video/software_video.cpp")
 	add_custom_command(OUTPUT software.inc
-		COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/raster.py" "${raster}" software.inc
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/raster.py" "${raster}" software.inc
 		DEPENDS raster.py quad.inc "${raster}"
 		VERBATIM)
 	target_sources(bof3_transition_boot_tests PRIVATE raster_test.cpp software.inc)
@@ -271,9 +179,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	endforeach()
 	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/support.txt" CONTENT "${support}")
 	add_custom_command(OUTPUT retirement.tsv
-		COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/retirement.py"
+		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/retirement.py"
 			"${CMAKE_OBJDUMP}" "${revision}" "${enhanced}"
-		DEPENDS retirement.py support.txt retired.txt header-wrappers.txt bof3_transition
+		DEPENDS retirement.py support.txt retired.txt header-wrappers.txt rodata-fills.txt bof3_transition
 		VERBATIM
 	)
 	add_custom_target(bof3_retirement ALL DEPENDS retirement.tsv)

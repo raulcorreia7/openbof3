@@ -1,6 +1,6 @@
 # OpenBOF
 
-Modern C++23 game engine, public SDK, and ground-up Breath of Fire III reimplementation built on EnTT `v4.0.0`, Luau `0.750`, and SDL3.
+A C++23 game engine, public SDK and in-progress Breath of Fire III port built on EnTT `v4.0.0`, Luau `0.750`, and SDL3.
 
 ## Play on Linux
 
@@ -89,13 +89,6 @@ make test PRESET=linux-sdl-gpu JOBS=4
 | Public SDK         | [`sdk/include/openbof3/sdk/README.md`](sdk/include/openbof3/sdk/README.md) | Stable C ABI (`EngineApi` / `GameApi` / `AudioSynthNode`), C++23 SDK headers, `pack.toml` resolver, and optional `sdk/content/` codecs                                |
 | Games              | `games/sandbox/`, `games/bof3/`, `games/bof3/legacy/`                      | Standalone non-BOF3 Total Conversion proof (`games/sandbox/`), campaign (`game.so` and `game_session.so`), and native comparison module (`game_legacy.so`)            |
 
-## Documentation & Reports
+## Documentation
 
-- Modding, `.pk4` packages, Luau scripting, and DLCs: [`docs/MODDING.md`](docs/MODDING.md)
-- Rewrite parity progress: [`docs/REWRITE.md`](docs/REWRITE.md)
-- Third-party provenance & legacy audit: [`docs/PROVENANCE.md`](docs/PROVENANCE.md)
-- Empirical benchmarks:
-  - [`docs/benchmarks/allocators.md`](docs/benchmarks/allocators.md)
-  - [`docs/benchmarks/hot_paths.md`](docs/benchmarks/hot_paths.md)
-  - [`docs/benchmarks/simd.md`](docs/benchmarks/simd.md)
-  - [`docs/benchmarks/audio_simd.md`](docs/benchmarks/audio_simd.md)
+Start with the [documentation index](docs/README.md) for engine contracts, the SDK and benchmark reports. The [modding guide](docs/MODDING.md) covers packs, scripts and extensions. Check [rewrite progress](docs/REWRITE.md) for tested behavior and [provenance](docs/PROVENANCE.md) for dependencies and the archived audit.

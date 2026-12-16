@@ -4,23 +4,22 @@ Source-backed architecture contracts, runtime guides, modding references, and em
 
 ## Core Architecture Contracts
 
-| Document                                                                                           | Scope                                                                                                                                                                      |
-| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`architecture/engine-game-contract.md`](architecture/engine-game-contract.md)                     | `EngineApi`/`GameApi` → `EngineServices`/`GameModuleApi` C ABI, hot-reload quiesce & schema migration, `.dll`/`.so`/`.dylib` rules, 5-tier arenas, zero-global EnTT state. |
-| [`architecture/subsystems.md`](architecture/subsystems.md)                                         | Layer DAG, engine subsystems (`core`, `rhi`, `audio`, `vfs`, `logging`, `events`, `scripting`), `games/bof3` subsystems, and CI-enforced dependency rules.                 |
-| [`architecture/modding-and-assets.md`](architecture/modding-and-assets.md)                         | Factorio two-stage Data/Control Luau modding, unlimited `PrototypeDb` → `PrototypeRegistry`, typed Hook/Trigger registries, source assets → `openbof_cook` `.pk4` packs.   |
-| [`architecture/vertical-slice-and-moddability.md`](architecture/vertical-slice-and-moddability.md) | 1:1 retail look + 100% replaceable declarative UI/rules/assets, Act 1 vertical-slice parity gate, and ubiquitous BOF3 domain vocabulary on EnTT/Luau.                      |
+| Document                                                                                           | Scope                                                                                   |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [`architecture/engine-game-contract.md`](architecture/engine-game-contract.md)                     | Engine services, game module interfaces, registry ownership and reload.                 |
+| [`architecture/subsystems.md`](architecture/subsystems.md)                                         | Dependencies and boundaries between simulation, platform services, rendering and audio. |
+| [`architecture/modding-and-assets.md`](architecture/modding-and-assets.md)                         | Pack ordering, data and control scripts, supported overrides and current limits.        |
+| [`architecture/vertical-slice-and-moddability.md`](architecture/vertical-slice-and-moddability.md) | Act 1 migration goals and acceptance tests for replacing game systems.                  |
 
 ## Client, Retail Compatibility & Refactor Guides
 
-| Document                                                                 | Scope                                                                                                          |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| [`architecture/client.md`](architecture/client.md)                       | Current opening screens, field camera and host boundaries.                                                     |
-| [`architecture/compatibility.md`](architecture/compatibility.md)         | Original disc playback via optional external libretro core.                                                    |
-| [`architecture/map.md`](architecture/map.md)                             | USA disc field geometry, cell collision, terrain faces, texture pages, and animated texture copies.            |
-| [`architecture/media.md`](architecture/media.md)                         | Retail disc audio/video indexing, opening movie playback, and media browser behavior.                          |
-| [`architecture/source-map.md`](architecture/source-map.md)               | Enhanced decomp source-map generator (`games/bof3/tools/source_map.py`) and walkthroughs.                      |
-| [`architecture/psx-free-refactor.md`](architecture/psx-free-refactor.md) | Ledger tracking remaining PSX fixed-point/packed structures in `games/bof3/` and native float/EnTT milestones. |
+| Document                                                         | Scope                                                                                               |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [`architecture/client.md`](architecture/client.md)               | Current opening screens, field camera and host boundaries.                                          |
+| [`architecture/compatibility.md`](architecture/compatibility.md) | Original disc playback via optional external libretro core.                                         |
+| [`architecture/map.md`](architecture/map.md)                     | USA disc field geometry, cell collision, terrain faces, texture pages, and animated texture copies. |
+| [`architecture/media.md`](architecture/media.md)                 | Retail disc audio/video indexing, opening movie playback, and media browser behavior.               |
+| [`architecture/source-map.md`](architecture/source-map.md)       | Enhanced decomp source-map generator (`games/bof3/tools/source_map.py`) and walkthroughs.           |
 
 ## Modding & Public SDK
 
@@ -33,13 +32,21 @@ Source-backed architecture contracts, runtime guides, modding references, and em
 - [`plans/full-transparent-port.md`](plans/full-transparent-port.md) — Runtime ownership map, pinned reference build, retirement inventory and staged behavioral port.
 - [`REWRITE.md`](REWRITE.md) — Master rewrite parity checklist.
 - [`PROVENANCE.md`](PROVENANCE.md) — Third-party provenance and legacy audit.
-- Empirical benchmarks:
-  - [`benchmarks/allocators.md`](benchmarks/allocators.md) — Arena & heap allocator throughput (`linux-release`).
-  - [`benchmarks/hot_paths.md`](benchmarks/hot_paths.md) — Dense hash map hot-path benchmarks.
-  - [`benchmarks/simd.md`](benchmarks/simd.md) — Highway SIMD benchmarks.
-  - [`benchmarks/audio_simd.md`](benchmarks/audio_simd.md) — Audio stereo mixer SIMD report.
-  - [`benchmarks/sdl_gpu_bringup.md`](benchmarks/sdl_gpu_bringup.md) — SDL_GPU & `shaderc` SPIR-V bring-up report.
-  - [`benchmarks/advanced_render.md`](benchmarks/advanced_render.md) — HD-2D & GI CPU-reference rendering benchmarks.
+
+### Benchmarks and rendering reports
+
+- [`benchmarks/allocators.md`](benchmarks/allocators.md) — Arena & heap allocator throughput (`linux-release`).
+- [`benchmarks/hot_paths.md`](benchmarks/hot_paths.md) — Dense hash map hot-path benchmarks.
+- [`benchmarks/simd.md`](benchmarks/simd.md) — Highway SIMD benchmarks.
+- [`benchmarks/audio_simd.md`](benchmarks/audio_simd.md) — Audio stereo mixer SIMD report.
+- [`benchmarks/sdl_gpu_bringup.md`](benchmarks/sdl_gpu_bringup.md) — SDL_GPU & `shaderc` SPIR-V bring-up report.
+- [`benchmarks/advanced_render.md`](benchmarks/advanced_render.md) — HD-2D & GI CPU-reference rendering benchmarks.
+- [`benchmarks/perf-architecture.md`](benchmarks/perf-architecture.md) — Performance architecture and frame-budget analysis.
+
+## Historical Archive
+
+- [`archive/psx-free-refactor.md`](archive/psx-free-refactor.md) — Pre-`e408c3b` PSX-free native refactor ledger.
+- [`archive/legacy-audit.md`](archive/legacy-audit.md) — Pre-merge file-by-file legacy audit of retired `engine/` and `reborn/` repositories.
 
 ## Verification
 

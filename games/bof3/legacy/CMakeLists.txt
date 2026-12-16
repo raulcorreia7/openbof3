@@ -45,9 +45,6 @@ target_link_libraries(bof3_legacy
 		openbof3::warnings
 )
 
-# Built-in 100% permissive PS1 STR/MDEC decoder is always available (zero external codec deps).
-set(OPENBOF3_MOVIE_FOUND TRUE PARENT_SCOPE)
-
 if(BUILD_TESTING)
 	add_executable(bof3_legacy_tests)
 	target_link_libraries(bof3_legacy_tests PRIVATE
