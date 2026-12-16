@@ -3,6 +3,12 @@
 #include "console/bus/console.h"
 #include "whelp.hpp"
 
+MineHit session_mine_step(unsigned area, unsigned room, int column, const unsigned char* flags, unsigned size) {
+    const auto& controls = *psx::ActiveConsole()->controls;
+    const auto hit = controls.mine_step(*controls.mine, area, room, column, {flags, size});
+    return {hit.scene, hit.blocks_step, hit.script_active};
+}
+
 WhelpUpdate session_whelp(WhelpDispatch input) {
     return bof3::transition::dispatch_whelp(*psx::ActiveConsole()->controls, input);
 }

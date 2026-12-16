@@ -63,7 +63,8 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
 }
 
 // Replay the opening of Enhanced's dauna-exit-faithful route at original disc speed.
-bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor) {
+bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor,
+                 const bof3::CampaignEntry& entry) {
     // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through Boss 004.
     struct Checkpoint {
         unsigned tick;
@@ -112,15 +113,16 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
     if (!hold(30, kCross) || !hold(130) || choice.phase != bof3::TitleChoice::Phase::Fade || editor.draft.empty() ||
         !hold(30, kStart))
         return false;
-    return hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) && hold(81) && hold(30, kCross) &&
-           hold(270) && hold(30, kCross) && hold(3970) && hold(16, kCross) && hold(184) &&
-           loaded_at("emi/boss/boss001/13", 7446) && hold(65) && hold(16, kCross) && hold(34) && hold(16, kCross) &&
-           loaded_at("emi/bmagic/magic120/03", 7947) && hold(1200) && hold(140, psx::PadBit::kDown) &&
-           hold(180, diagonal) && hold(280, psx::PadBit::kUp | psx::PadBit::kRight) && hold(400, diagonal) &&
-           hold(750) && hold(16, kCross) && hold(134) && hold(16, kCross) && hold(84) && hold(16, kCross) && hold(34) &&
-           hold(16, kCross) && hold(334) && hold(350, diagonal) && hold(16, diagonal | kCross) && hold(34, diagonal) &&
-           hold(16, diagonal | kCross) && hold(234, diagonal) && loaded_at("emi/boss/boss004/13", 12238) &&
-           next == std::size(checkpoints) && psx::StubHits().empty();
+    return hold(250) && hold(30, kCross) && loaded_at("emi/world00/area024/14", 2606) &&
+           entry.phase == bof3::CampaignEntry::Phase::Requested && hold(81) && hold(30, kCross) && hold(270) &&
+           hold(30, kCross) && hold(3970) && hold(16, kCross) && hold(184) && loaded_at("emi/boss/boss001/13", 7446) &&
+           hold(65) && hold(16, kCross) && hold(34) && hold(16, kCross) && loaded_at("emi/bmagic/magic120/03", 7947) &&
+           hold(1200) && hold(140, psx::PadBit::kDown) && hold(180, diagonal) &&
+           hold(280, psx::PadBit::kUp | psx::PadBit::kRight) && hold(400, diagonal) && hold(750) && hold(16, kCross) &&
+           hold(134) && hold(16, kCross) && hold(84) && hold(16, kCross) && hold(34) && hold(16, kCross) && hold(334) &&
+           hold(350, diagonal) && hold(16, diagonal | kCross) && hold(34, diagonal) && hold(16, diagonal | kCross) &&
+           hold(234, diagonal) && loaded_at("emi/boss/boss004/13", 12238) && next == std::size(checkpoints) &&
+           psx::StubHits().empty();
 }
 
 } // namespace
@@ -159,12 +161,16 @@ int main(int argc, char** argv) {
     controls.choice = &choice;
     controls.editor = &editor;
     controls.config = &config;
+    bof3::CampaignEntry entry;
+    controls.entry = &entry;
+    bof3::MineTriggers mine;
+    controls.mine = &mine;
     bof3::WhelpScene whelp;
     controls.whelp = &whelp;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
     psx::ActiveConsole()->controls = &controls;
-    if (input == "mine") return verify_mine(*session, choice, editor) ? 0 : 1;
+    if (input == "mine") return verify_mine(*session, choice, editor, entry) ? 0 : 1;
     const bool passed = verify_title(*session, input == "start", title);
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()
               << " gate=" << transition_title_gate() << " stubs=" << psx::StubHits().size() << '\n';

@@ -1,13 +1,16 @@
 #pragma once
 
+#include <bof3/campaign_entry.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/menu_exit.hpp>
+#include <bof3/mine_triggers.hpp>
 #include <bof3/name_editor.hpp>
 #include <bof3/title_choice.hpp>
 #include <bof3/title_sequence.hpp>
 #include <bof3/whelp_scene.hpp>
 
 #include <cstdint>
+#include <span>
 
 namespace bof3 {
 
@@ -51,6 +54,14 @@ struct SessionControls {
         [](NameEditor& name, NameEditor::Grid grid, std::span<const NameEditor::Glyph> fallback,
            NameEditor::Input input) noexcept { return name.advance(grid, fallback, input); };
 
+    CampaignEntry* entry{};
+    void (*advance_entry)(CampaignEntry&, CampaignEntry::Event) noexcept =
+        [](CampaignEntry& entry, CampaignEntry::Event event) noexcept { entry.advance(event); };
+    const MineTriggers* mine{};
+    MineTriggers::Effect (*mine_step)(const MineTriggers&, unsigned, unsigned, int,
+                                      std::span<const std::uint8_t>) noexcept =
+        [](const MineTriggers& triggers, unsigned area, unsigned room, int column,
+           std::span<const std::uint8_t> flags) noexcept { return triggers.test(area, room, column, flags); };
     WhelpScene* whelp{};
     WhelpScene::Effects (*advance_whelp)(WhelpScene&, const WhelpScene::Input&, bool) noexcept =
         [](WhelpScene& scene, const WhelpScene::Input& input, bool rolled) noexcept {
@@ -59,7 +70,8 @@ struct SessionControls {
 
     [[nodiscard]] bool valid() const noexcept {
         return world && repeat && reset && title && advance_title && choice && begin_choice && choose && leave_menu &&
-               editor && reset_name && edit_name && config && advance_config && whelp && advance_whelp;
+               editor && reset_name && edit_name && config && advance_config && entry && advance_entry && mine &&
+               mine_step && whelp && advance_whelp;
     }
 };
 
@@ -72,7 +84,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 7;
+    static constexpr std::uint32_t version = 8;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

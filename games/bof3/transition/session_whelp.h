@@ -17,8 +17,16 @@ typedef struct {
     int resume, leave;
 } WhelpUpdate;
 
+typedef struct {
+    unsigned scene;
+    int blocks_step, script_active;
+} MineHit;
+
 #ifdef __cplusplus
-extern "C"
+extern "C" {
 #endif
-    WhelpUpdate
-    session_whelp(WhelpDispatch input);
+WhelpUpdate session_whelp(WhelpDispatch input);
+MineHit session_mine_step(unsigned area, unsigned room, int column, const unsigned char* flags, unsigned size);
+#ifdef __cplusplus
+}
+#endif

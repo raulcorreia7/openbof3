@@ -1,6 +1,7 @@
 #include <bof3/session.hpp>
 
 #include "console/bus/console.h"
+#include "entry.hpp"
 #include "session_menu.h"
 
 #include <algorithm>
@@ -128,4 +129,8 @@ ConfigView session_config_step(ConfigKeys keys) {
             static_cast<unsigned>(effect.swap),
             {static_cast<unsigned char>(config.settings.speed), static_cast<unsigned char>(config.settings.style),
              static_cast<unsigned char>(config.settings.color), config.settings.mono, config.settings.auto_run}};
+}
+
+EntryStep session_entry_step(EntryEvent event) {
+    return bof3::transition::dispatch_entry(*psx::ActiveConsole()->controls, event);
 }

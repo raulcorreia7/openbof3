@@ -1,6 +1,8 @@
+#include <bof3/campaign_entry.hpp>
 #include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/content.hpp>
+#include <bof3/mine_triggers.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <openbof3/sdk/game_api.hpp>
 
@@ -264,6 +266,40 @@ TEST_CASE("FieldCamera projects target to canvas center and wraps 90-degree yaw 
     CHECK(cam.angle_psx.z == doctest::Approx(1536.0f));
     cam.turn_yaw(-2048.0f);
     CHECK(cam.angle_psx.z == doctest::Approx(3584.0f));
+}
+
+TEST_CASE("Campaign entry and mine rules can change independently in each world") {
+    SimWorld player;
+    SimWorld guest;
+    auto& entry = player.registry().ctx().emplace<CampaignEntry>();
+    auto& other = guest.registry().ctx().emplace<CampaignEntry>();
+    using Event = CampaignEntry::Event;
+    using Phase = CampaignEntry::Phase;
+    entry.rules.fade_ticks = 300;
+    entry.advance(Event::CloseNewGame);
+    other.advance(Event::CloseNewGame);
+    for (unsigned tick = 0; tick < entry.rules.fade_ticks; ++tick) entry.advance(Event::Tick);
+    CHECK(entry.remaining == 0);
+    CHECK(entry.phase == Phase::Countdown);
+    CHECK(other.remaining == 30);
+    entry.advance(Event::Tick);
+    CHECK(entry.phase == Phase::Loading);
+    entry.advance(Event::FirstArea);
+    CHECK(entry.phase == Phase::Requested);
+    CHECK(other.phase == Phase::Countdown);
+
+    auto& mine = player.registry().ctx().emplace<MineTriggers>();
+    const auto& original = guest.registry().ctx().emplace<MineTriggers>();
+    mine.rules.insert(mine.rules.begin(), {24, 20, 0, 72, false, {.scene = 9}});
+    std::array<std::uint8_t, 10> flags{};
+    CHECK(mine.test(24, 0, 20, flags).scene == 9);
+    CHECK(original.test(24, 0, 20, flags).scene == 6);
+    CHECK(mine.test(24, 0, 20, std::span{flags}.first(1)).scene == 6);
+    flags[9] = 1;
+    CHECK(mine.test(24, 0, 20, flags).scene == 6);
+    flags[0] = 0x80;
+    CHECK(mine.test(24, 0, 20, flags).scene == 0);
+    CHECK(mine.test(24, 0, 20, {}).scene == 0);
 }
 
 TEST_CASE("Dauna Mine advances on scenario dispatches independently in each world") {

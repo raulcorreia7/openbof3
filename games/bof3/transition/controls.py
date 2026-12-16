@@ -113,10 +113,28 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     # Compile only the effect adapter beside the live room and quake tables.
     scenario = "src/overlays/scenario/scena00/00"
     frame = f"{scenario}/scene_frame.c"
+    entry_header = (here / "session_entry.h").read_text()
+    replacements[f"{menu}/session_entry.h"] = entry_header
+    replacements[f"{scenario}/session_entry.h"] = entry_header
+    text = source(decomp, revision, frame)
+    start = text.index("MATCH static void Scene_ModeStart(void) {")
+    end = text.index("\n}", start) + 2
     replacements[frame] = (
-        source(decomp, revision, frame) + "\n" + (here / "whelp.inc").read_text()
+        text[:start]
+        + (here / "first_area.inc").read_text()
+        + text[end:]
+        + "\n"
+        + (here / "whelp.inc").read_text()
+        + "\n"
+        + (here / "mine_trigger.inc").read_text()
     )
     replacements[f"{scenario}/session_whelp.h"] = (here / "session_whelp.h").read_text()
+    triggers = f"{scenario}/scenario_triggers.c"
+    text = source(decomp, revision, triggers)
+    start = text.index("MATCH s8 Scene_TestStepTrigger(")
+    end = text.index("\n}", start) + 2
+    # The bridge lives beside the dispatch table so it can validate the requested scene.
+    replacements[triggers] = text[:start] + text[end:]
     config = f"{menu}/menu_config.c"
     text = source(decomp, revision, config)
     start = text.index("MATCH void Menu_ConfigChooseHeader(")
@@ -127,12 +145,17 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     if opening.count(anchor) != 2:
         raise ValueError("unexpected configuration menu initializer")
     opening = opening.replace(anchor, anchor + "\n        session_begin_config();")
+    slide = text.index("MATCH void Menu_ConfigSlideOut(", end)
+    if text[slide:].count("MATCH ") != 1:
+        raise ValueError("unexpected configuration close handler")
     replacements[config] = (
         "static void session_begin_config(void);\n"
         + opening
         + (here / "config.inc").read_text()
         + "\n"
-        + text[end:]
+        + text[end:slide]
+        + '#include "hooks/mods.h"\n'
+        + (here / "new_game.inc").read_text()
     )
     for entry in files.splitlines():
         path = entry.split(":", 1)[1]

@@ -1,5 +1,18 @@
 #include <bof3/compat/cell.hpp>
 #include <bof3/compat/mine.hpp>
+#include <bof3/mine_triggers.hpp>
+
+#ifdef COMPAT_NATIVE_ENTRY
+  #include "entry.hpp"
+
+extern "C" int check_entry(void* owner, int new_game, int window, unsigned delays);
+
+extern "C" EntryStep entry_probe_step(void* owner, EntryEvent event) {
+    bof3::SessionControls controls{};
+    controls.entry = static_cast<bof3::CampaignEntry*>(owner);
+    return bof3::transition::dispatch_entry(controls, event);
+}
+#endif
 
 #ifdef COMPAT_NATIVE_WHELP
   #include "whelp.hpp"
@@ -90,7 +103,12 @@ constexpr float unit = 1.f / 65536.f;
 
 bool check(unsigned area, unsigned room, float x, unsigned flags, MineTrigger expected) {
     const auto actual = mine_step(area, room, x, (flags & 1u) != 0, (flags & 2u) != 0);
-    if (expected == actual) return true;
+    const bof3::MineTriggers rules;
+    const std::array bits{static_cast<std::uint8_t>(flags << 6)};
+    const int column = std::isfinite(x) ? static_cast<int>(std::floor(x)) : -1;
+    const auto hit = rules.test(area, room, column, bits);
+    if (expected == actual && actual == MineTrigger{hit.scene, hit.blocks_step, hit.script_active}) return true;
+    std::fprintf(stderr, "Campaign got %u/%d/%d. ", hit.scene, hit.blocks_step, hit.script_active);
     std::fprintf(stderr, "Area %u room %u x %.8f flags %u expected scene %u/block %d/active %d, got %u/%d/%d\n", area,
                  room, static_cast<double>(x), flags, expected.scene, expected.blocks_step, expected.script_active,
                  actual.scene, actual.blocks_step, actual.script_active);
@@ -153,6 +171,18 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "input") return bof3::compat::run_input_tests();
     if (argc == 2 && std::string_view{argv[1]} == "render") return bof3::compat::run_render_tests();
     if (argc == 2 && std::string_view{argv[1]} == "activities") return bof3::compat::run_activities_tests();
+#ifdef COMPAT_NATIVE_ENTRY
+    bof3::CampaignEntry entry;
+    for (int window = 0; window < 3; ++window) {
+        for (unsigned stalls = 0; stalls <= 16; ++stalls) {
+            if (!check_entry(&entry, 0, window, stalls) || !check_entry(&entry, 1, window, stalls) ||
+                entry.phase != bof3::CampaignEntry::Phase::Requested) {
+                std::fprintf(stderr, "Campaign entry mismatch, window=%d waits=%u\n", window, stalls);
+                return 1;
+            }
+        }
+    }
+#endif
 #ifdef COMPAT_NATIVE_WHELP
     if (!check_whelp()) return 1;
 #endif
