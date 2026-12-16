@@ -49,8 +49,8 @@ target_link_libraries(bof3_legacy
 set(OPENBOF3_MOVIE_FOUND TRUE PARENT_SCOPE)
 
 if(BUILD_TESTING)
-	add_executable(games_bof3_legacy_tests)
-	target_link_libraries(games_bof3_legacy_tests PRIVATE
+	add_executable(bof3_legacy_tests)
+	target_link_libraries(bof3_legacy_tests PRIVATE
 		bof3::compat
 		bof3::legacy
 		openbof3::sdk_client
@@ -58,24 +58,9 @@ if(BUILD_TESTING)
 		openbof3::test_main
 		openbof3::warnings
 	)
-	add_doctest_source(games_bof3_legacy_tests games_bof3_legacy tests/legacy_adapter_test.cpp)
-	add_doctest_source(games_bof3_legacy_tests games_bof3_ui_assets tests/ui_assets_test.cpp)
+	add_doctest_source(bof3_legacy_tests games_bof3_legacy tests/legacy_adapter_test.cpp)
+	add_doctest_source(bof3_legacy_tests games_bof3_ui_assets tests/ui_assets_test.cpp)
 	foreach(name IN ITEMS retail_tables areas_enumerating media_overlays world_map)
-		add_doctest_source(games_bof3_legacy_tests games_bof3_${name}_parity tests/${name}_parity_test.cpp)
+		add_doctest_source(bof3_legacy_tests games_bof3_${name}_parity tests/${name}_parity_test.cpp)
 	endforeach()
-endif()
-
-# Select this adapter explicitly with --adapter. Keep the default importer independent.
-set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Local library from the standalone transition build")
-if(BOF3_SESSION_LIBRARY)
-	if(NOT EXISTS "${BOF3_SESSION_LIBRARY}")
-		message(FATAL_ERROR "Build the private session library before configuring its adapter.")
-	endif()
-	add_library(bof3_session SHARED src/session.cpp)
-	set_target_properties(bof3_session PROPERTIES PREFIX "" OUTPUT_NAME game_session)
-	target_include_directories(bof3_session PRIVATE ../include)
-	target_link_libraries(bof3_session PRIVATE openbof3::sdk_api openbof3::warnings "${BOF3_SESSION_LIBRARY}")
-	if(UNIX AND NOT APPLE)
-		target_compile_options(bof3_session PRIVATE -fno-gnu-unique)
-	endif()
 endif()

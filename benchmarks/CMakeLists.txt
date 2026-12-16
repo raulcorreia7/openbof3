@@ -4,6 +4,7 @@ if(PkgConfig_FOUND)
 endif()
 
 add_executable(openbof3_benchmarks openbof3_benchmarks.cpp)
+set_target_properties(openbof3_benchmarks PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/benchmarks")
 target_compile_features(openbof3_benchmarks PRIVATE cxx_std_23)
 target_link_libraries(openbof3_benchmarks
 	PRIVATE

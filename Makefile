@@ -4,13 +4,14 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
+GAME_PRESET ?= linux-game
+BUILD_PRESET := $(or $(PRESET),$(GAME_PRESET))
 PRESET ?= linux-debug
 RELEASE_PRESET ?= linux-release
-GAME_PRESET ?= linux-sdl-gpu
 BUILD_DIR := build/$(PRESET)
-GAME_BUILD_DIR := build/$(GAME_PRESET)
+GAME_BUILD_DIR = build/$(GAME_PRESET)
 CMAKE_ARGS ?=
-JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+JOBS ?= 4
 CHECK ?= 0
 DISC ?=
 BOF3_DISC ?=
@@ -37,51 +38,69 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(RESOLVED_DISC),BOF3_DISC="$(RESOLVED_DISC)")
 
-.PHONY: help presets configure build release game run test asan tsan hygiene format lint check clean distclean
+.PHONY: help presets configure build release game headless legacy extract run run-legacy test asan tsan hygiene format lint check clean distclean
 
 ##@ Start
 help: ## Show available targets and variables.
 	@echo "OpenBOF: C++23 EnTT engine and BOF3 reimplementation (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Presets:   linux-debug (default) | linux-release | linux-sdl-gpu | linux-asan | linux-tsan | linux-static-game"
-	@echo "Layout:    build/<preset>/bin/ (executables), build/<preset>/lib/ (libraries), build/<preset>/captures/"
+	@echo "Presets:   linux-game | linux-debug | linux-release | linux-sdl-gpu | linux-bgfx | linux-asan | linux-tsan | linux-static-game"
+	@echo "Layout:    build/<preset>/{bin,lib,tests,captures}"
 	@echo "Variables: PRESET=$(PRESET), RELEASE_PRESET=$(RELEASE_PRESET), GAME_PRESET=$(GAME_PRESET), JOBS=$(JOBS), CHECK=$(CHECK), CMAKE_ARGS=..., ARGS=..."
-	@echo "Disc:      DISC=\"<local path/folder or URL>\" (or BOF3_DISC=...); required for 'run', optional for 'test'"
+	@echo "Disc:      DISC=\"<USA disc or folder>\" (or BOF3_DISC=...); required for 'run', optional for 'test'"
 
 presets: ## List all CMake presets.
 	@cmake --list-presets
 	@echo
-	@echo "Default PRESET=$(PRESET), GAME_PRESET=$(GAME_PRESET)."
+	@echo "Build and run with $(GAME_PRESET). Test with $(PRESET)."
 
 ##@ Build
-build/%/build.ninja:
+build/%/build.ninja: CMakePresets.json $(if $(strip $(CMAKE_ARGS)),FORCE)
 	cmake --preset $* $(CMAKE_ARGS)
+	@touch $@
 
-configure: ## Configure the selected CMake preset.
-	cmake --preset $(PRESET) $(CMAKE_ARGS)
+.PHONY: FORCE
+FORCE:
 
-build: $(BUILD_DIR)/build.ninja ## Build PRESET into build/<preset>/{bin,lib}.
-	cmake --build --preset $(PRESET) -j $(JOBS)
+configure: ## Configure the campaign, or a specific PRESET.
+	cmake --preset $(BUILD_PRESET) $(CMAKE_ARGS)
+
+build: build/$(BUILD_PRESET)/build.ninja ## Build the campaign, or a specific PRESET.
+	cmake --build --preset $(BUILD_PRESET) -j $(JOBS)
 
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
 
-game: $(GAME_BUILD_DIR)/build.ninja ## Build the playable SDL_GPU client in build/<game preset>/bin/openbof.
+game: $(GAME_BUILD_DIR)/build.ninja ## Build the campaign client in build/linux-game/bin/openbof.
 	cmake --build --preset $(GAME_PRESET) --target openbof3_client -j $(JOBS)
-	@echo "Built ./$(GAME_BUILD_DIR)/bin/openbof — run 'make run DISC=\"<local path/folder or URL>\"'"
+
+headless: $(BUILD_DIR)/build.ninja ## Build the standalone simulation host.
+	cmake --build --preset $(PRESET) --target openbof3_headless -j $(JOBS)
+
+legacy: $(GAME_BUILD_DIR)/build.ninja ## Build the host and game_legacy module.
+	cmake --build --preset $(GAME_PRESET) --target openbof3_client bof3_legacy -j $(JOBS)
+
+extract: $(GAME_BUILD_DIR)/build.ninja ## Extract the verified USA disc into build/disc/usa.
+	@test -n "$(RESOLVED_DISC)" || { echo 'Set DISC or BOF3_DISC to the USA CUE, folder or Track 1 BIN.' >&2; exit 1; }
+	cmake --build --preset $(GAME_PRESET) --target campaign_runtime-configure -j $(JOBS)
+	python3 -B games/bof3/tools/disc_source.py "$(GAME_BUILD_DIR)/campaign" "$(RESOLVED_DISC)" build/disc/usa
 
 ##@ Run and test
-run: ## Run the playable client (requires DISC=<path|folder|url> or BOF3_DISC=...; ARGS=...).
+run: ## Launch the campaign with DISC="<USA disc or folder>" or BOF3_DISC.
+run-legacy: ## Launch the native comparison client with the retail importer.
+run-legacy: MODULE_ARGS = --game "$(GAME_BUILD_DIR)/lib/game_legacy.so" --adapter "$(GAME_BUILD_DIR)/lib/game_legacy.so"
+run run-legacy:
 	@if [ -z "$(RESOLVED_DISC)" ]; then \
 		echo "Error: DISC (or BOF3_DISC) is required." >&2; \
-		echo "Usage: make run DISC=\"<local path/folder or URL>\" [ARGS=\"...\"]" >&2; \
+		echo "Usage: make $@ DISC=\"<USA disc or folder>\" [ARGS=\"...\"]" >&2; \
 		exit 1; \
 	fi
-	@$(MAKE) --no-print-directory game GAME_PRESET="$(GAME_PRESET)" JOBS="$(JOBS)"
-	./$(GAME_BUILD_DIR)/bin/openbof --disc "$(RESOLVED_DISC)" $(ARGS)
+	@$(MAKE) --no-print-directory $(if $(filter run-legacy,$@),legacy,game) GAME_PRESET="$(GAME_PRESET)" JOBS="$(JOBS)"
+	./$(GAME_BUILD_DIR)/bin/openbof --disc "$(RESOLVED_DISC)" $(MODULE_ARGS) $(ARGS)
 
-test: build ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
+test: $(BUILD_DIR)/build.ninja ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
+	cmake --build --preset $(PRESET) -j $(JOBS)
 	$(HEADLESS_ENV) ctest --preset $(PRESET)
 
 asan: build/linux-asan/build.ninja ## Configure, build, and test with ASan + UBSan (headless isolated).
@@ -89,7 +108,7 @@ asan: build/linux-asan/build.ninja ## Configure, build, and test with ASan + UBS
 	$(HEADLESS_ENV) ctest --preset linux-asan
 
 tsan: build/linux-tsan/build.ninja ## Configure, build, and test concurrency suite with TSan (headless isolated).
-	cmake --build --preset linux-tsan -j $(JOBS) --target engine_core_tests engine_sim_tests engine_client_audio_test
+	cmake --build --preset linux-tsan -j $(JOBS) --target engine_core_tests engine_sim_tests engine_client_audio_tests
 	$(HEADLESS_ENV) ctest --preset linux-tsan
 
 ##@ Check
@@ -99,7 +118,8 @@ hygiene: ## Run static layer-hygiene verification (fast, no build).
 format: ## Format C/C++, Markdown/TOML/JSON, and Python; CHECK=1 only verifies.
 	python3 $(CURDIR)/tools/format.py $(if $(filter 1 true yes,$(CHECK)),--check,)
 
-lint: $(BUILD_DIR)/build.ninja hygiene ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
+lint: hygiene ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
+	cmake --preset $(PRESET) $(CMAKE_ARGS)
 	python3 $(CURDIR)/tools/lint.py --build-dir $(BUILD_DIR) -j $(JOBS)
 
 check: ## Run format check, lint, and full test suite for PRESET.
@@ -108,8 +128,13 @@ check: ## Run format check, lint, and full test suite for PRESET.
 	$(MAKE) test PRESET=$(PRESET) JOBS=$(JOBS)
 
 ##@ Housekeeping
-clean: ## Remove build directory for PRESET.
-	rm -rf $(BUILD_DIR)
+CONFIGURE_PRESETS = $(shell cmake --list-presets=configure | awk -F '"' '/^[[:space:]]+"/ {print $$2}')
 
-distclean: ## Remove all build directories.
-	rm -rf build
+clean: export CLEAN_PRESET = $(PRESET)
+clean: ## Remove the selected CMake preset directory.
+	@for preset in $(CONFIGURE_PRESETS); do \
+		if [[ "$$preset" == "$$CLEAN_PRESET" ]]; then rm -rf -- "build/$$preset"; exit 0; fi; \
+	done; echo "Unknown preset" >&2; exit 1
+
+distclean: ## Remove preset directories and keep extracted discs, routes and reference data.
+	@for preset in $(CONFIGURE_PRESETS); do rm -rf -- "build/$$preset"; done

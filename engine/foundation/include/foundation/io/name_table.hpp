@@ -18,6 +18,9 @@ public:
     // Normalizes each raw name; position i of the input is index i in find().
     static std::expected<name_table, vfs_error> build(const std::vector<std::string_view>& raw_names);
 
+    // Normalize alias endpoints and reject duplicate names and cycles before publishing a mount.
+    static std::expected<name_table, vfs_error> build_aliases(std::vector<path_alias>& aliases);
+
     [[nodiscard]] std::optional<std::size_t> find(std::string_view path) const;
     [[nodiscard]] bool is_directory(std::string_view path) const;
     [[nodiscard]] std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const;

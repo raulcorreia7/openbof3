@@ -21,7 +21,7 @@ Every cross-module call passes through two plain C structs guarded by `abi_versi
                   [ pure C ABI: abi_version + struct_size ]
                                      v
 +-------------------------------------------------------------------------+
-| Game Module (libbof3_game.so / bof3_game.dll / libbof3_game.dylib)      |
+| Game Module (game.so / game.dll / game.dylib)      |
 |  Exports: extern "C" const GameApi* openbof3_game_get_api(void)         |
 |  Rules:   zero global mutable state, zero SDL/RHI/legacy linkage,       |
 |           trivially copyable POD components registered via ABI          |

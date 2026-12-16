@@ -1,8 +1,6 @@
 option(OPENBOF3_CONTENT_DATA "Build campaign and add-on JSON readers" ON)
 if(OPENBOF3_CONTENT_DATA)
-	find_package(PkgConfig REQUIRED)
-	pkg_check_modules(JSONC REQUIRED IMPORTED_TARGET json-c)
-	add_library(content_data STATIC src/data/addon.cpp src/data/campaign.cpp)
+	add_library(content_data STATIC src/data/manifest.cpp)
 	add_library(content::data ALIAS content_data)
 	target_compile_features(content_data PUBLIC cxx_std_23)
 	target_sources(content_data PUBLIC
@@ -14,7 +12,7 @@ if(OPENBOF3_CONTENT_DATA)
 			include/content/data/addon.hpp
 			include/content/data/campaign.hpp
 	)
-	target_link_libraries(content_data PUBLIC PkgConfig::JSONC)
+	target_link_libraries(content_data PRIVATE PkgConfig::SIMDJSON)
 endif()
 
 add_library(content_retail STATIC

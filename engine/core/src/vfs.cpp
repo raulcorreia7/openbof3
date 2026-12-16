@@ -116,11 +116,13 @@ bool AsyncVfs::remove_mount(foundation::io::vfs::mount_id id) {
 
 Opt<Str> AsyncVfs::resolve_provenance(StrView virtual_path) const {
     std::shared_lock lock(vfs_mtx_);
+    const auto resolved = vfs_.resolve(virtual_path);
+    if (!resolved || resolved->info.directory) {
+        return std::nullopt;
+    }
     for (const auto& rec : mounts_) {
-        if (rec.provider) {
-            if (auto st = rec.provider->stat(virtual_path); st.has_value() && !st->directory) {
-                return rec.pack_id;
-            }
+        if (rec.id == resolved->mount) {
+            return rec.pack_id;
         }
     }
     return std::nullopt;

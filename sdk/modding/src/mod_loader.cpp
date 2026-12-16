@@ -70,7 +70,15 @@ void collect_toml_files(const foundation::io::mount& mount, StrView dir, std::ve
 
 } // namespace
 
-Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& mount) {
+Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& source) {
+    // All reads finish before returning. The caller retains ownership of the source.
+    ModPackage pkg{};
+    const std::shared_ptr<const foundation::io::mount> borrowed(std::shared_ptr<const foundation::io::mount>{},
+                                                                &source);
+    auto wrapped = wrap_pack_mount(borrowed, &pkg.cook_manifest_json);
+    if (!wrapped)
+        return std::unexpected(ModLoadError{ModLoaderStage::Idle, {}, std::move(wrapped.error().message), {}});
+    const auto& mount = **wrapped;
     Opt<Str> manifest_text = try_read_mount_text(mount, "pack.toml");
     if (!manifest_text) {
         manifest_text = try_read_mount_text(mount, "mod.toml");
@@ -86,7 +94,6 @@ Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io:
             ModLoadError{ModLoaderStage::Idle, {}, "invalid pack manifest: " + parsed.error().message, {}});
     }
 
-    ModPackage pkg{};
     pkg.manifest = std::move(*parsed);
 
     Str read_err;
@@ -108,7 +115,6 @@ Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io:
     if (auto s = try_read_mount_text(mount, "scripts/data-updates.luau")) pkg.data_updates_luau = std::move(*s);
     if (auto s = try_read_mount_text(mount, "scripts/data-final-fixes.luau")) pkg.data_final_fixes_luau = std::move(*s);
     if (auto s = try_read_mount_text(mount, "scripts/control.luau")) pkg.control_luau = std::move(*s);
-    pkg.cook_manifest_json = try_read_mount_text(mount, "cook_manifest.json");
 
     return pkg;
 }

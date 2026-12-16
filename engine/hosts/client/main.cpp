@@ -190,7 +190,9 @@ Options parse_options(int argc, char** argv) {
     if (opts.profile.empty()) {
         const char* home = std::getenv("HOME");
         if (!home) throw std::invalid_argument("specify --config or --profile DIRECTORY");
-        opts.profile = (fs::path{home} / ".local/share" / fs::path(opts.game).stem()).string();
+        const fs::path profile_name =
+            opts.game == DEFAULT_GAME_PATH ? fs::path{DEFAULT_PROFILE_NAME} : fs::path(opts.game).stem();
+        opts.profile = (fs::path{home} / ".local/share" / profile_name).string();
     }
     return opts;
 }
@@ -210,6 +212,9 @@ Command parse_command(const Str& line) {
                                                        {"confirm", InputKeyConfirm},
                                                        {"cancel", InputKeyCancel},
                                                        {"menu", InputKeyMenu},
+                                                       {"select", InputKeySelect},
+                                                       {"l3", InputKeyLeftStick},
+                                                       {"r3", InputKeyRightStick},
                                                        {"save", InputKeySave},
                                                        {"load", InputKeyLoad},
                                                        {"reload", InputKeyReload},
@@ -249,7 +254,6 @@ public:
         if (options.capture_only && !options.offscreen)
             throw std::invalid_argument("capture-only mode requires offscreen commands");
         fs::create_directories(options.profile);
-        load_input_bindings();
         bridge.width = options.size.x;
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
@@ -270,6 +274,7 @@ public:
         if (options.core.empty()) open_game();
         if (!window.initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false, options.fullscreen}))
             throw std::runtime_error("window creation failed");
+        load_input_bindings();
         if (!renderer.open(options.offscreen ? nullptr : window.native_window(),
                            options.font.empty() ? nullptr : options.font.c_str()))
             throw std::runtime_error("graphics initialization failed");
@@ -328,6 +333,7 @@ public:
             ++shares;
         }
         if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
+        if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
         const f64 dt = tick_seconds;
         for (u32 i = 0; i < cmd.frames; ++i) {
             ENGINE_PROFILE_ZONE_NAMED("client_frame");
@@ -420,6 +426,7 @@ public:
         FrameSchedule present_schedule(Clock::now(), present_period);
         auto last_present = Clock::now();
         Str line;
+        u32 suppressed = 0u;
         while (!bridge.request_quit && !window.should_close()) {
             window.poll_events();
             if (options.offscreen) {
@@ -427,7 +434,7 @@ public:
                 step(parse_command(line));
                 if (bridge.reset_bindings) {
                     bridge.reset_bindings = false;
-                    window.action_map().reset_defaults();
+                    reset_input_bindings();
                     save_input_bindings();
                     bridge.last_rebind_status = "Controls reset to defaults";
                 }
@@ -437,11 +444,12 @@ public:
             }
             if (bridge.reset_bindings) {
                 bridge.reset_bindings = false;
-                window.action_map().reset_defaults();
+                reset_input_bindings();
                 save_input_bindings();
                 bridge.last_rebind_status = "Controls reset to defaults";
             }
-            if (bridge.rebind_action_bit != 0u) {
+            const bool rebinding = bridge.rebind_action_bit != 0u;
+            if (rebinding) {
                 if (const u32 sc = window.last_pressed_scancode(); sc != 0u) {
                     constexpr u32 kEscapeScancode = 41u;
                     if (sc == kEscapeScancode) {
@@ -454,15 +462,16 @@ public:
                     bridge.rebind_action_bit = 0u;
                 }
             }
-            const Vec2 stick = window.analog_move();
-            const u32 live_held = bridge.rebind_action_bit != 0u ? InputKeyNone : window.input_mask();
-            const u32 live_pressed = bridge.rebind_action_bit != 0u ? InputKeyNone : window.pressed_mask();
+            if (rebinding || !window.has_focus()) late_input.clear();
+            suppressed &= window.input_mask();
+            if (rebinding) suppressed |= window.input_mask() | window.pressed_mask();
+            const Vec2 stick = rebinding ? Vec2{} : window.analog_move();
+            const u32 live_held = window.input_mask() & ~suppressed;
+            u32 live_pressed = window.pressed_mask() & ~suppressed;
+            if (mod_watcher && effective_perf.mod_live_reload && !mod_watcher->poll_changes().empty())
+                live_pressed |= InputKeyReload;
+            // Keep short taps until a simulation tick consumes them, including high refresh frames.
             late_input.publish(live_held, live_pressed, stick.x, stick.y);
-            if (mod_watcher && effective_perf.mod_live_reload) {
-                if (!mod_watcher->poll_changes().empty()) {
-                    late_input.publish(live_held, live_pressed | InputKeyReload, stick.x, stick.y);
-                }
-            }
             const auto size = window.framebuffer_size();
             if (size.x && size.y) {
                 bridge.width = size.x;
@@ -474,8 +483,7 @@ public:
                     const auto res = fixed_clock.advance(elapsed);
                     bridge.present_alpha = res.alpha;
                     if (res.sim_ticks > 0u) {
-                        const auto latched = late_input.latch(effective_perf.late_latch_input,
-                                                              {live_held, live_pressed, stick.x, stick.y});
+                        const auto latched = late_input.latch(true, {});
                         step({latched, res.sim_ticks, {}});
                     } else {
                         host.render_extract(bridge.present_alpha);
@@ -491,8 +499,7 @@ public:
                 }
                 const auto ticks = schedule.advance(Clock::now());
                 if (ticks) {
-                    const auto latched =
-                        late_input.latch(effective_perf.late_latch_input, {live_held, live_pressed, stick.x, stick.y});
+                    const auto latched = late_input.latch(true, {});
                     step({latched, ticks, {}});
                 }
                 if (schedule.sleep_duration(Clock::now()).count() > 0) {
@@ -511,12 +518,22 @@ public:
     }
 
 private:
+    void reset_input_bindings() {
+        auto& bindings = window.action_map();
+        bindings.reset_defaults();
+        const auto* defaults = world.registry().ctx().find<InputDefaults>();
+        if (defaults && !bindings.load_toml(defaults->bindings)) throw std::runtime_error("invalid game controls");
+    }
+
     void load_input_bindings() {
+        reset_input_bindings();
         const auto path = fs::path(options.profile) / "input.toml";
         try {
             if (fs::exists(path)) {
                 const auto text = foundation::host::read_file(path, 64u * 1024u);
-                (void)window.action_map().load_toml(text);
+                if (!window.action_map().load_toml(text)) {
+                    ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine, "invalid input.toml, using game defaults");
+                }
             }
         } catch (const std::exception& e) {
             ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine, Str("failed reading input.toml: ") + e.what());

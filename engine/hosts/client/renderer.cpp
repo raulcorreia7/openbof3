@@ -13,6 +13,7 @@
 #include <ankerl/unordered_dense.h>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <filesystem>
 #include <glm/common.hpp>
 #include <iostream>
@@ -38,6 +39,7 @@ struct CompiledSceneShaders {
     std::vector<byte> frag_cutout;
     std::vector<byte> frag_flash;
     std::vector<byte> frag_flash_cutout;
+    std::vector<byte> frag_present;
 };
 
 [[nodiscard]] constexpr usize pipeline_index(BlendState blend, bool depth_test, bool depth_write,
@@ -72,7 +74,7 @@ struct CompiledSceneShaders {
 }
 
 // Compile the shared scene vertex shader and fragment variants once per renderer open.
-Opt<CompiledSceneShaders> compile_scene_shaders() {
+Opt<CompiledSceneShaders> compile_scene_shaders(RhiBackendKind backend_kind) {
     constexpr cstr vertex_source = R"(#version 450
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texel;
@@ -85,45 +87,52 @@ void main() {
     uv = texel;
 }
 )";
-    constexpr cstr frag_normal_src = R"(#version 450
+    // bgfx splits the Vulkan image and sampler. Both hosts use the same sampling rules.
+    constexpr cstr split_sampler = R"(#version 450
+layout(set = 0, binding = 2) uniform texture2D image_tex;
+layout(set = 0, binding = 18) uniform sampler image_smp;
+#define image sampler2D(image_tex, image_smp)
+)";
+    constexpr cstr combined_sampler = R"(#version 450
 layout(set = 2, binding = 0) uniform sampler2D image;
+)";
+    Str frag_header = backend_kind == RhiBackendKind::Bgfx ? split_sampler : combined_sampler;
+    frag_header += R"(
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 tint;
 layout(location = 0) out vec4 pixel;
-void main() {
-    pixel = tint * texture(image, uv / vec2(textureSize(image, 0)));
+vec4 sample_image(vec2 texel_uv) {
+    return texture(image, texel_uv / vec2(textureSize(image, 0)));
+}
+vec4 sample_present(vec2 norm_uv) {
+    vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 center = clamp(floor(norm_uv * tex_size) + vec2(0.5), vec2(0.5), tex_size - vec2(0.5));
+    return texture(image, center * (vec2(1.0) / tex_size));
 }
 )";
-    constexpr cstr frag_cutout_src = R"(#version 450
-layout(set = 2, binding = 0) uniform sampler2D image;
-layout(location = 0) in vec2 uv;
-layout(location = 1) in vec4 tint;
-layout(location = 0) out vec4 pixel;
-void main() {
-    pixel = tint * texture(image, uv / vec2(textureSize(image, 0)));
+    const Str frag_normal_src = frag_header + R"(void main() {
+    pixel = tint * sample_image(uv);
+}
+)";
+    const Str frag_cutout_src = frag_header + R"(void main() {
+    pixel = tint * sample_image(uv);
     if (pixel.a < 0.5) discard;
 }
 )";
-    constexpr cstr frag_flash_src = R"(#version 450
-layout(set = 2, binding = 0) uniform sampler2D image;
-layout(location = 0) in vec2 uv;
-layout(location = 1) in vec4 tint;
-layout(location = 0) out vec4 pixel;
-void main() {
-    vec4 s = texture(image, uv / vec2(textureSize(image, 0)));
+    const Str frag_flash_src = frag_header + R"(void main() {
+    vec4 s = sample_image(uv);
     pixel = vec4(tint.rgb, s.a * tint.a);
 }
 )";
-    constexpr cstr frag_flash_cutout_src = R"(#version 450
-layout(set = 2, binding = 0) uniform sampler2D image;
-layout(location = 0) in vec2 uv;
-layout(location = 1) in vec4 tint;
-layout(location = 0) out vec4 pixel;
-void main() {
-    vec4 s = texture(image, uv / vec2(textureSize(image, 0)));
+    const Str frag_flash_cutout_src = frag_header + R"(void main() {
+    vec4 s = sample_image(uv);
     float a = s.a * tint.a;
     if (a < 0.5) discard;
     pixel = vec4(tint.rgb, a);
+}
+)";
+    const Str frag_present_src = frag_header + R"(void main() {
+    pixel = tint * sample_present(uv);
 }
 )";
     slang::ShaderCache cache;
@@ -138,16 +147,19 @@ void main() {
     const auto ffc =
         cache.compile_or_load({"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", frag_flash_cutout_src, "main",
                                slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
-    if (!vs || !fn || !fc || !ff || !ffc) {
+    const auto fp = cache.compile_or_load({"scene_present.fs"_id, "scene_present.frag", frag_present_src, "main",
+                                           slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
+    if (!vs || !fn || !fc || !ff || !ffc || !fp) {
         std::cerr << "Scene shader compilation failed\n";
         return std::nullopt;
     }
-    return CompiledSceneShaders{vs->ir_blob, fn->ir_blob, fc->ir_blob, ff->ir_blob, ffc->ir_blob};
+    return CompiledSceneShaders{vs->ir_blob, fn->ir_blob, fc->ir_blob, ff->ir_blob, ffc->ir_blob, fp->ir_blob};
 }
 
 // Use texel coordinates so extending the atlas leaves previously built vertices intact.
 PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                               BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash) {
+                               BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
+                               bool present_nearest = false) {
     const std::array<VertexAttributeDesc, 3> attributes{{
         {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
         {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
@@ -155,7 +167,9 @@ PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shade
     }};
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
-    if (solid_flash) {
+    if (present_nearest) {
+        desc.fragment_spirv = shaders.frag_present;
+    } else if (solid_flash) {
         desc.fragment_spirv = depth_write ? shaders.frag_flash_cutout : shaders.frag_flash;
     } else {
         desc.fragment_spirv = depth_write ? shaders.frag_cutout : shaders.frag_normal;
@@ -172,7 +186,7 @@ PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shade
     desc.depth_format = TextureFormat::D32Float;
     switch (blend_state) {
     case BlendState::Alpha:
-        desc.debug_name = "scene_alpha";
+        desc.debug_name = present_nearest ? "scene_present" : "scene_alpha";
         break;
     case BlendState::Additive:
     case BlendState::QuarterAdditive:
@@ -386,6 +400,8 @@ struct Batch {
     bool depth_test = false;
     bool depth_write = false;
     bool solid_flash = false;
+    bool present_image = false;
+    Vec4 viewport_rect{};
 };
 
 struct Scene {
@@ -406,11 +422,13 @@ struct Scene {
 
     void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
                bool depth_test = false, bool depth_write = false, bool solid_flash = false) {
-        if (!batches.empty() && !batches.back().use_static_vb && batches.back().layer == layer &&
-            batches.back().image == image && batches.back().blend == blend && batches.back().depth_test == depth_test &&
-            batches.back().depth_write == depth_write && batches.back().solid_flash == solid_flash)
+        if (!batches.empty() && !batches.back().use_static_vb && !batches.back().present_image &&
+            batches.back().layer == layer && batches.back().image == image && batches.back().blend == blend &&
+            batches.back().depth_test == depth_test && batches.back().depth_write == depth_write &&
+            batches.back().solid_flash == solid_flash)
             return;
-        batches.push_back({layer, image, vertices.size(), 0, false, blend, depth_test, depth_write, solid_flash});
+        batches.push_back(
+            {layer, image, vertices.size(), 0, false, blend, depth_test, depth_write, solid_flash, false, {}});
     }
 
     void rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = white, Vec2 extent = {}) {
@@ -530,8 +548,19 @@ struct Scene {
         for (usize i = 0; i < images.size(); ++i) {
             const auto& image = frame.images[i];
             if (image.w == 0 || image.h == 0) continue;
-            begin(image.layer, images[i].handle);
-            rect({image.x, image.y}, {image.w, image.h}, Vec4{1.0f}, {}, {image.width, image.height});
+            // A screen image uses one triangle so sampling at texel boundaries is continuous
+            // over the entire viewport. Preserve geometry for layered or clipped images.
+            if (images.size() == 1 && image.w > 0 && image.h > 0 && image.x >= 0.0f && image.y >= 0.0f &&
+                image.x + image.w <= 1.0f && image.y + image.h <= 1.0f) {
+                batches.push_back({image.layer, images[i].handle, vertices.size(), 3u, false, sim::BlendMode::Alpha,
+                                   false, false, false, true, Vec4{image.x, image.y, image.w, image.h}});
+                vertices.push_back({Vec3{0.0f, 0.0f, 0.0f}, Vec2{0.0f, 0.0f}, Vec4{1.0f}});
+                vertices.push_back({Vec3{2.0f, 0.0f, 0.0f}, Vec2{2.0f, 0.0f}, Vec4{1.0f}});
+                vertices.push_back({Vec3{0.0f, 2.0f, 0.0f}, Vec2{0.0f, 2.0f}, Vec4{1.0f}});
+            } else {
+                begin(image.layer, images[i].handle);
+                rect({image.x, image.y}, {image.w, image.h}, Vec4{1.0f}, {}, {image.width, image.height});
+            }
         }
         return true;
     }
@@ -551,6 +580,7 @@ struct Renderer::Impl {
     Device device;
     void* window = nullptr;
     std::array<PipelineHandle, 24> pipelines{};
+    PipelineHandle present_pipeline{};
     SamplerHandle linear{};
     SamplerHandle nearest{};
     Texture offscreen;
@@ -658,17 +688,34 @@ struct Renderer::Impl {
         const std::array targets{target};
         device.cmd_begin_pass(cmd, {"scene", targets, depth, true, clear, true, 1.0f});
         PipelineHandle bound_pipeline{};
+        bool custom_viewport = false;
+        const Viewport full_viewport{0.0f, 0.0f, static_cast<f32>(extent.x), static_cast<f32>(extent.y), 0.0f, 1.0f};
         bool bound = true;
         for (const auto& batch : scene.batches) {
             if (batch.count == 0) continue;
             const PipelineHandle desired =
-                pipeline_for(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash);
+                batch.present_image ? present_pipeline
+                                    : pipeline_for(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash);
             if (desired != bound_pipeline) {
                 device.cmd_bind_pipeline(cmd, desired);
                 bound_pipeline = desired;
             }
+            if (batch.present_image) {
+                const Viewport vp{std::round(batch.viewport_rect.x * static_cast<f32>(extent.x)),
+                                  std::round(batch.viewport_rect.y * static_cast<f32>(extent.y)),
+                                  std::max(1.0f, std::round(batch.viewport_rect.z * static_cast<f32>(extent.x))),
+                                  std::max(1.0f, std::round(batch.viewport_rect.w * static_cast<f32>(extent.y))),
+                                  0.0f,
+                                  1.0f};
+                device.cmd_set_viewport(cmd, vp);
+                custom_viewport = true;
+            } else if (custom_viewport) {
+                device.cmd_set_viewport(cmd, full_viewport);
+                custom_viewport = false;
+            }
             const auto texture = batch.image ? batch.image : atlas.texture.handle;
-            bound = device.cmd_bind_fragment_sampler(cmd, texture, batch.image ? nearest : linear);
+            const auto sampler = (batch.image && !batch.present_image) ? nearest : linear;
+            bound = device.cmd_bind_fragment_sampler(cmd, texture, sampler);
             if (!bound) break;
             const BufferHandle vb = batch.use_static_vb ? static_buffer : buffer;
             device.cmd_bind_vertex_buffer(cmd, vb, 0, static_cast<u32>(batch.start * sizeof(Vertex)));
@@ -685,13 +732,14 @@ Renderer::Renderer() = default;
 Renderer::~Renderer() = default;
 
 bool Renderer::open(void* window, cstr font_path) {
-    if (impl_ || Device::backend() != RhiBackendKind::SdlGpu) return false;
+    const RhiBackendKind backend_kind = Device::backend();
+    if (impl_ || (backend_kind != RhiBackendKind::SdlGpu && backend_kind != RhiBackendKind::Bgfx)) return false;
     auto state = std::make_unique<Impl>();
     auto& device = state->device;
     if (!device.is_ready() || !state->atlas.load(font_path)) return false;
     if (window != nullptr && !device.claim_window(window)) return false;
     state->window = window;
-    const auto shaders = compile_scene_shaders();
+    const auto shaders = compile_scene_shaders(backend_kind);
     if (!shaders) return false;
     const TextureFormat format = device.swapchain_format(window);
     constexpr std::array blends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
@@ -706,10 +754,13 @@ bool Renderer::open(void* window, cstr font_path) {
             }
         }
     }
+    state->present_pipeline = create_pipeline(device, *shaders, format, BlendState::Alpha, false, false, false, true);
+    if (!device.valid(state->present_pipeline)) return false;
     state->linear = device.create_sampler({});
     state->nearest = device.create_sampler({false, false});
     if (!device.valid(state->linear) || !device.valid(state->nearest)) return false;
-    std::cout << "SDL_GPU driver=" << device.driver_name() << (window ? " swapchain" : " offscreen") << '\n';
+    const cstr backend_label = backend_kind == RhiBackendKind::Bgfx ? "bgfx driver=" : "SDL_GPU driver=";
+    std::cout << backend_label << device.driver_name() << (window ? " swapchain" : " offscreen") << '\n';
     impl_ = std::move(state);
     return true;
 }

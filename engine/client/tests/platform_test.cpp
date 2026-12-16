@@ -158,6 +158,35 @@ TEST_CASE("platform: gamepad hotplug, stick dead zone, button hold and disconnec
     platform.poll_events();
     CHECK((platform.pressed_mask() & active) == 0u);
     CHECK((platform.input_mask() & active) == active);
+    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_LEFT_STICK, true));
+    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_RIGHT_STICK, true));
+    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_BACK, true));
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTX, 8000));
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTY, -8000));
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_RIGHTX, -20000));
+    platform.poll_events();
+    constexpr u32 clicks = InputKeyLeftStick | InputKeyRightStick | InputKeySelect;
+    constexpr u32 diagonal = InputKeyRight | InputKeyUp | InputKeyPrevious;
+    CHECK((platform.input_mask() & clicks) == clicks);
+    CHECK((platform.input_mask() & diagonal) == diagonal);
+    CHECK((platform.input_mask() & (InputKeyAction | InputKeyLeader)) == 0u);
+
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767));
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767));
+    platform.poll_events();
+    constexpr u32 triggers = InputKeyLeftTrigger | InputKeyRightTrigger;
+    CHECK((platform.input_mask() & triggers) == triggers);
+    SDL_Event lost{};
+    lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    REQUIRE(SDL_PushEvent(&lost));
+    platform.poll_events();
+    CHECK(platform.input_mask() == 0u);
+    CHECK(platform.pressed_mask() == 0u);
+    lost.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    REQUIRE(SDL_PushEvent(&lost));
+    platform.poll_events();
+    CHECK((platform.input_mask() & triggers) == triggers);
+
     REQUIRE(SDL_DetachVirtualJoystick(id));
     platform.poll_events();
     CHECK((platform.input_mask() & active) == 0u);
@@ -178,11 +207,15 @@ TEST_CASE("platform: input action map rebind, collision eviction, and TOML round
     CHECK((map.action_mask_for_key(13u) & InputKeyAction) != 0u);
     CHECK((map.action_mask_for_key(13u) & InputKeyConfirm) == 0u);
 
+    map.rebind_primary_key(InputKeyCancel, 49u); // Backslash needs escaping in TOML.
     const Str toml = map.serialize_toml();
     InputActionMap restored;
     REQUIRE(restored.load_toml(toml));
+    CHECK(restored.action_mask_for_key(49u) == InputKeyCancel);
     CHECK(restored.action_mask_for_key(13u) == map.action_mask_for_key(13u));
 
+    CHECK_FALSE(restored.load_toml("[keyboard]\nconfirm = []\nconfirm = [\"Z\"]"));
+    CHECK(restored.action_mask_for_key(13u) == InputKeyAction);
     restored.reset_defaults();
     CHECK((restored.action_mask_for_key(40u) & InputKeyConfirm) != 0u);
 }

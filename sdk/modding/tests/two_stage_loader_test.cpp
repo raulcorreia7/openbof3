@@ -319,4 +319,59 @@ TEST_CASE("two_stage_loader: mounts and executes cooked .pk4 zip archive cleanly
     CHECK(world.mod_saves().get("pk4.sample").has_value());
 }
 
+TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and resolves aliases") {
+    const auto good_pk4 = std::filesystem::temp_directory_path() / "openbof3_mod_loader_aliases.pk4";
+    const auto bad_pk4 = std::filesystem::temp_directory_path() / "openbof3_mod_loader_bad_cook.pk4";
+    std::filesystem::remove(good_pk4);
+    std::filesystem::remove(bad_pk4);
+
+    write_stored_zip(
+        good_pk4,
+        {
+            {"assets/shared_items.toml", "[[item]]\nid = \"aliased_potion\"\nname = \"Potion\"\nprice = 42\n"},
+            {"cook_manifest.json",
+             R"json({"format_version":1,"aliases":{"data/items.toml":"assets/shared_items.toml"}})json"},
+            {"pack.toml", "[pack]\nid = \"pk4.aliased\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
+                          "type = \"mod\"\n"},
+        });
+
+    auto pkg = load_package_from_pk4(good_pk4);
+    std::filesystem::remove(good_pk4);
+    REQUIRE_MESSAGE(pkg.has_value(), (pkg ? "" : pkg.error().message.c_str()));
+    REQUIRE(pkg->cook_manifest_json.has_value());
+    const auto parsed_cook = parse_cook_manifest(*pkg->cook_manifest_json);
+    REQUIRE(parsed_cook.has_value());
+    CHECK(parsed_cook->format_version == 1u);
+    REQUIRE(parsed_cook->aliases.size() == 1u);
+    CHECK(parsed_cook->aliases[0].logical == "data/items.toml");
+    CHECK(parsed_cook->aliases[0].canonical == "assets/shared_items.toml");
+    CHECK(pkg->data_toml_files.size() == 1u);
+
+    engine::sim::SimWorld world;
+    TwoStageModLoader loader{world};
+    auto res = loader.load_all({std::move(*pkg)});
+    REQUIRE_MESSAGE(res.has_value(), (res ? "" : res.error().message.c_str()));
+    const Prototype* potion = loader.prototypes().find("item", "aliased_potion");
+    REQUIRE(potion != nullptr);
+    CHECK(potion->get_int("price").value_or(0) == 42);
+
+    // Invalid cook_manifest.json (unsupported format_version or alias cycle) must be rejected cleanly.
+    write_stored_zip(bad_pk4,
+                     {
+                         {"cook_manifest.json", R"json({"format_version":2,"aliases":{}})json"},
+                         {"pack.toml", "[pack]\nid = \"pk4.bad\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
+                                       "type = \"mod\"\n"},
+                     });
+    CHECK_FALSE(load_package_from_pk4(bad_pk4).has_value());
+    write_stored_zip(
+        bad_pk4,
+        {
+            {"cook_manifest.json", R"json({"format_version":1,"aliases":{"a.toml":"b.toml","b.toml":"a.toml"}})json"},
+            {"pack.toml", "[pack]\nid = \"pk4.bad\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
+                          "type = \"mod\"\n"},
+        });
+    CHECK_FALSE(load_package_from_pk4(bad_pk4).has_value());
+    std::filesystem::remove(bad_pk4);
+}
+
 } // namespace

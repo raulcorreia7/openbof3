@@ -94,10 +94,10 @@ if(BUILD_TESTING)
 
 	# The fault injector wraps syscalls process-wide.
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-		add_executable(foundation_host_faults_test tests/host/faults.cpp)
-		target_link_libraries(foundation_host_faults_test PRIVATE foundation::host openbof3::test_main openbof3::warnings)
-		target_link_options(foundation_host_faults_test PRIVATE "LINKER:--wrap=readdir,--wrap=fstatat,--wrap=fsync")
-		add_test(NAME foundation_host_faults COMMAND foundation_host_faults_test)
+		add_executable(foundation_host_faults_tests tests/host/faults.cpp)
+		target_link_libraries(foundation_host_faults_tests PRIVATE foundation::host openbof3::test_main openbof3::warnings)
+		target_link_options(foundation_host_faults_tests PRIVATE "LINKER:--wrap=readdir,--wrap=fstatat,--wrap=fsync")
+		add_test(NAME foundation_host_faults COMMAND foundation_host_faults_tests)
 	endif()
 
 	# Fails the build if a base or io header, or an io source file, reaches a host or OS header.

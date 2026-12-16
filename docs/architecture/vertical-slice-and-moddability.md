@@ -4,7 +4,7 @@ This document defines the empirically backed decomp-to-engine architecture rules
 
 ## 1. 1:1 Original Presentation + 100% Replaceable Everything
 
-Out of the box, OpenBOF renders and plays identically to the 1997 PS1 release of Breath of Fire III using real retail disc assets decoded through `game_legacy.{dll,so,dylib}`. At the same time, no UI widget, gameplay formula, table, or asset is hardcoded in a way that prevents a mod from replacing it:
+The release target is the original presentation and behavior with each layer replaceable. The current campaign runs through a temporary session provider. The comparison module stops at the mine camera. The [migration plan](../plans/full-transparent-port.md#shortest-path-to-the-first-playable-entt-slice) records measured progress and the order of ownership transfers. The following contracts remain acceptance criteria.
 
 - **Declarative UI layers:** Retail HUD, window chrome (`WindowStyle`), message boxes, battle command wheel/panels, camp/shop/save/status menus, and notifications live on explicit, overridable UI layers (`HUD`, `Windows`, `Dialogue`, `Battle`, `Notification`) rather than opaque host draws.
 - **VFS asset overrides:** Cooked packs (`.pk4`) and loose mod directories override retail textures, fonts, sprites, audio, and locales cleanly by VFS path without mutating disc assets.
@@ -16,13 +16,13 @@ Out of the box, OpenBOF renders and plays identically to the 1997 PS1 release of
 Before scaling horizontally across later chapters and all 200 areas, one complete Act 1 vertical slice serves as the end-to-end gold standard for visual, mechanical, audio, and moddability parity:
 
 ```text
-Boot -> Logo/FMV -> Title -> New Game -> Name Entry
-  -> Dauna Mine (SCENA00: 3/4 isometric field, elevation/ladders/chests/NPCs/dialogs,
-                 Camp/Item/Equip/Status/Skills/Formation/Config/Save menus,
-                 Turn-Based Battle w/ EX-Turn, command wheel, magic, Examine, items,
-                 Victory/EXP/Drops, Dragon/Whelp scene, train escape)
-  -> World Map -> Cedar Woods Cabin (SCENA01)
+Boot -> Logo -> Title -> New Game -> Name Entry
+  -> Dauna Mine (SCENA00) -> battle -> field return -> train
+  -> Cedar Woods (SCENA01) -> Yraall world map
+  -> McNeil -> Camp Diary -> defeat -> cold Continue
 ```
+
+The continuous recording verifies a return to the title in the same process. Also test a cold Continue in a fresh process. Add branches for ladders, chests, NPCs, dialogue, party menus, Examine, magic, items, EX-Turn, victory, experience and drops where those actions are available. Loading an area alone proves none of those interactions.
 
 Every subsystem proven on this slice must pass four checks before horizontal expansion across `SCENA02`–`SCENA19`:
 

@@ -1,7 +1,7 @@
 #pragma once
 
 // Non-virtual link-seam Render Hardware Interface (RHI).
-// Backend is selected at link time (null | sdl_gpu).
+// Backend is selected at link time (null | sdl_gpu | bgfx).
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -33,6 +33,7 @@ enum class RhiBackendKind : u8 {
     SdlGpu,
     Vulkan,
     Dx12,
+    Bgfx,
 };
 
 enum class ResourceState : u8 {
@@ -145,6 +146,15 @@ struct RenderPassDesc {
     f32 clear_depth_value = 1.0f;
 };
 
+struct Viewport {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 width = 0.0f;
+    f32 height = 0.0f;
+    f32 min_depth = 0.0f;
+    f32 max_depth = 1.0f;
+};
+
 struct FrameStats {
     u32 pass_count = 0;
     u32 draw_calls = 0;
@@ -168,6 +178,7 @@ struct PsoCacheEntry {
 
 // Non-virtual link-seam GPU device (uncapped dynamic resource pools & bindless descriptor table).
 // - RhiBackendKind::SdlGpu executes real GPU work via SDL3 SDL_GPU (Vulkan/SPIR-V).
+// - RhiBackendKind::Bgfx executes real GPU work via bgfx (Vulkan/SPIR-V).
 // - RhiBackendKind::Null is a deterministic headless CI test seam ONLY.
 class Device {
 public:
@@ -226,6 +237,7 @@ public:
     [[nodiscard]] CommandListHandle begin_command_list();
     void cmd_barrier(CommandListHandle cmd, const Barrier& barrier);
     void cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc);
+    void cmd_set_viewport(CommandListHandle cmd, const Viewport& viewport);
     void cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso);
     void cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot = 0, u32 offset = 0);
     [[nodiscard]] bool cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler,

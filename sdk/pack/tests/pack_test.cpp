@@ -324,4 +324,216 @@ title = "Modded Title"
     std::filesystem::remove_all(tmp);
 }
 
+TEST_CASE("pack_test: cook_manifest_format_version_1_parse_and_validation") {
+    // Matches real remaster-assets cook_manifest.json schema (format_version = 1 + aliases + extra fields).
+    const StrView valid_with_aliases = R"json(
+{
+  "aliases": {
+    "Assets\\Textures\\Sprites\\Bank_B\\s0.png": "assets/textures/sprites/bank_a/s0.png",
+    "assets/textures/sprites/bank_c/s0.png": "assets/textures/sprites/bank_a/s0.png"
+  },
+  "cooker": "test-cooker",
+  "domain": "sprites",
+  "entries": [
+    {"compression": "stored", "kind": "texture", "meta": {}, "path": "assets/textures/sprites/bank_a/s0.png", "sha256": "00", "size": 12}
+  ],
+  "format_version": 1,
+  "pack": {"id": "demo.sprites", "load_after": ["demo.base"], "version": "1.0.0"},
+  "pack_sha256": "abc",
+  "profile": "lossless",
+  "prototype_counts": {"asset": 3}
+}
+)json";
+    const auto parsed = parse_cook_manifest(valid_with_aliases);
+    REQUIRE_MESSAGE(parsed.has_value(), (parsed ? "" : parsed.error().message.c_str()));
+    CHECK(parsed->format_version == 1u);
+    REQUIRE(parsed->aliases.size() == 2u);
+    CHECK(parsed->aliases[0].logical == "assets/textures/sprites/bank_b/s0.png");
+    CHECK(parsed->aliases[0].canonical == "assets/textures/sprites/bank_a/s0.png");
+    CHECK(parsed->aliases[1].logical == "assets/textures/sprites/bank_c/s0.png");
+    CHECK(parsed->aliases[1].canonical == "assets/textures/sprites/bank_a/s0.png");
+
+    // Matches openbof_cook.py schema without an "aliases" field, including valid UTF-8 metadata.
+    const auto no_aliases =
+        parse_cook_manifest(R"json({"format_version": 1, "cooker": "remaster-日本語", "entries": [], "pack": {}})json");
+    REQUIRE(no_aliases.has_value());
+    CHECK(no_aliases->aliases.empty());
+
+    // Reject unsupported format_version, malformed JSON, invalid UTF-8, embedded NUL, duplicates, collisions, cycles.
+    CHECK_FALSE(parse_cook_manifest("").has_value());
+    CHECK_FALSE(parse_cook_manifest(StrView("{\"format_version\":1}\0", 21)).has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 1, "aliases": {"b\u0000.png": "a.png"}})json").has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 1, "aliases": {"b.png": "a\u0000.png"}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "bad\u0000key": 1})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "cooker": "bad\u0000val"})json").has_value());
+    CHECK_FALSE(parse_cook_manifest("{\"format_version\": 1, \"cooker\": \"\xFF\"}").has_value());
+    CHECK_FALSE(parse_cook_manifest("{\"format_version\": 1, \"cooker\": \"\xC0\xAF\"}").has_value());
+    CHECK_FALSE(parse_cook_manifest("{\"format_version\": 1, \"cooker\": \"\xE2\x82\"}").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "cooker": "\uD800"})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json(["not", "an", "object"])json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"entries": []})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 0, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": -1, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 18446744073709551615, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1.0, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1e0, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": "1", "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": true, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": null, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1,})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 01})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "aliases": null})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "aliases": []})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "aliases": {"a.png": 42}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1} trailing)json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1}{"format_version": 1})json").has_value());
+    // Duplicate fields (top-level, aliases, nested objects, arrays, and >16-key hash-set path).
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "format_version": 1})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "format_version": 1})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "aliases": {}, "aliases": {"b.png": "a.png"}})json")
+                    .has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "pack": {}, "pack": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "pack": {"id": "a", "id": "b"}})json").has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 1, "entries": [{"path": "a", "path": "b"}]})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "aliases": {"b.png": "a.png", "b.png": "c.png"}})json")
+                    .has_value());
+    {
+        Str many_aliases = R"json({"format_version":1,"aliases":{)json";
+        for (int i = 0; i < 20; ++i) {
+            if (i > 0) many_aliases += ',';
+            many_aliases += R"("k)" + std::to_string(i) + R"(.png":"a.png")";
+        }
+        CHECK(parse_cook_manifest(many_aliases + "}}").has_value());
+        CHECK_FALSE(parse_cook_manifest(many_aliases + R"json(,"k7.png":"a.png"}})json").has_value());
+    }
+    // Excessive nesting depth (>64).
+    {
+        Str deep = R"json({"format_version":1,"meta":)json";
+        for (int i = 0; i < 70; ++i) deep += '[';
+        for (int i = 0; i < 70; ++i) deep += ']';
+        deep += '}';
+        CHECK_FALSE(parse_cook_manifest(deep).has_value());
+    }
+    // Alias path validation, normalized collisions, and cycles.
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 1, "aliases": {"../escape.png": "a.png"}})json").has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 1, "aliases": {"b.png": "/abs/a.png"}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "aliases": {"B.PNG": "a.png", "b.png": "a.png"}})json")
+                    .has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 1, "aliases": {"d\\b.png": "a.png", "d/b.png": "a.png"}})json")
+            .has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 1, "aliases": {"b.png;1": "a.png", "b.png": "a.png"}})json")
+            .has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 1, "aliases": {"dir": "a.png", "dir/child": "a.png"}})json")
+            .has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "aliases": {"a.png": "a.png"}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "aliases": {"a.png": "b.png", "b.png": "a.png"}})json")
+                    .has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(
+            R"json({"format_version": 1, "aliases": {"a.png": "b.png", "b.png": "c.png", "c.png": "a.png"}})json")
+            .has_value());
+}
+
+TEST_CASE("pack_test: wrap_pack_mount_resolves_exact_before_aliases_preserves_isolation_and_fallback") {
+    const auto tmp = std::filesystem::temp_directory_path() / "openbof3_pack_aliases_test";
+    std::filesystem::remove_all(tmp);
+
+    const auto pack_dir = tmp / "dedup_pack";
+    const auto loose_b_dir = tmp / "loose_override_b";
+    const auto loose_a_dir = tmp / "loose_override_a";
+    const auto bad_pack_dir = tmp / "bad_pack";
+    std::filesystem::create_directories(pack_dir / "assets/textures/sprites/bank_a");
+    std::filesystem::create_directories(loose_b_dir / "assets/textures/sprites/bank_b");
+    std::filesystem::create_directories(loose_a_dir / "assets/textures/sprites/bank_a");
+    std::filesystem::create_directories(bad_pack_dir / "assets/textures");
+
+    {
+        std::ofstream(pack_dir / "assets/textures/sprites/bank_a/s0.png") << "CANON_SPRITE";
+        std::ofstream(pack_dir / "cook_manifest.json") << R"json({
+  "format_version": 1,
+  "aliases": {
+    "assets/textures/sprites/bank_b/s0.png": "assets/textures/sprites/bank_a/s0.png",
+    "assets/textures/sprites/bank_c/s0.png": "assets/textures/sprites/bank_a/s0.png"
+  }
+})json";
+        std::ofstream(loose_b_dir / "assets/textures/sprites/bank_b/s0.png") << "OVERRIDE_B";
+        std::ofstream(loose_a_dir / "assets/textures/sprites/bank_a/s0.png") << "OVERRIDE_A";
+        std::ofstream(bad_pack_dir / "assets/textures/x.png") << "X";
+        std::ofstream(bad_pack_dir / "cook_manifest.json") << R"json({
+  "format_version": 1,
+  "aliases": {
+    "assets/textures/y.png": "assets/textures/missing.png"
+  }
+})json";
+    }
+
+    auto read_vfs = [](const foundation::io::vfs& vfs, StrView path) -> Str {
+        auto opened = vfs.open(path);
+        if (!opened) return "<err>";
+        Str out(static_cast<usize>((*opened)->size()), '\0');
+        const auto got = (*opened)->read_at(0u, std::as_writable_bytes(std::span(out)));
+        return got && *got == out.size() ? out : "<short>";
+    };
+
+    auto m_pack = foundation::host::make_directory_mount(pack_dir);
+    auto m_loose_b = foundation::host::make_directory_mount(loose_b_dir);
+    auto m_loose_a = foundation::host::make_directory_mount(loose_a_dir);
+    auto m_bad = foundation::host::make_directory_mount(bad_pack_dir);
+    REQUIRE((m_pack.has_value() && m_loose_b.has_value() && m_loose_a.has_value() && m_bad.has_value()));
+
+    engine::core::JobSystem jobs(1);
+    engine::core::AsyncVfs async_vfs(jobs);
+
+    auto wrapped_pack = wrap_pack_mount(*m_pack);
+    REQUIRE_MESSAGE(wrapped_pack.has_value(), (wrapped_pack ? "" : wrapped_pack.error().message.c_str()));
+    async_vfs.add_mount(std::move(*wrapped_pack), 20, "pack.dedup");
+
+    // Invalid cook_manifest.json (missing canonical target) fails before mounting.
+    CHECK_FALSE(wrap_pack_mount(*m_bad).has_value());
+    CHECK_FALSE(async_vfs.resolve_provenance("assets/textures/x.png").has_value());
+
+    // Loose mount without cook_manifest.json passes through unchanged and overrides one aliased asset only.
+    auto wrapped_loose_b = wrap_pack_mount(*m_loose_b);
+    REQUIRE(wrapped_loose_b.has_value());
+    CHECK(wrapped_loose_b->get() == m_loose_b->get());
+    const auto loose_b_id = async_vfs.add_mount(std::move(*wrapped_loose_b), 80, "mod.loose_b");
+    {
+        const auto snap = async_vfs.snapshot();
+        CHECK(read_vfs(snap, "assets/textures/sprites/bank_b/s0.png") == "OVERRIDE_B");
+        CHECK(read_vfs(snap, "assets/textures/sprites/bank_a/s0.png") == "CANON_SPRITE");
+        CHECK(read_vfs(snap, "assets/textures/sprites/bank_c/s0.png") == "CANON_SPRITE");
+    }
+    CHECK(async_vfs.resolve_provenance("assets/textures/sprites/bank_b/s0.png") == Opt<Str>{"mod.loose_b"});
+    CHECK(async_vfs.resolve_provenance("assets/textures/sprites/bank_c/s0.png") == Opt<Str>{"pack.dedup"});
+
+    // Removing the loose override falls back cleanly to the deduplicated alias.
+    REQUIRE(async_vfs.remove_mount(loose_b_id));
+    CHECK(read_vfs(async_vfs.snapshot(), "assets/textures/sprites/bank_b/s0.png") == "CANON_SPRITE");
+    CHECK(async_vfs.resolve_provenance("assets/textures/sprites/bank_b/s0.png") == Opt<Str>{"pack.dedup"});
+
+    // Loose override of the canonical asset leaves aliased siblings sharing canonical bytes untouched.
+    auto wrapped_loose_a = wrap_pack_mount(*m_loose_a);
+    REQUIRE(wrapped_loose_a.has_value());
+    const auto loose_a_id = async_vfs.add_mount(std::move(*wrapped_loose_a), 80, "mod.loose_a");
+    {
+        const auto snap = async_vfs.snapshot();
+        CHECK(read_vfs(snap, "assets/textures/sprites/bank_a/s0.png") == "OVERRIDE_A");
+        CHECK(read_vfs(snap, "assets/textures/sprites/bank_b/s0.png") == "CANON_SPRITE");
+        CHECK(read_vfs(snap, "assets/textures/sprites/bank_c/s0.png") == "CANON_SPRITE");
+    }
+    REQUIRE(async_vfs.remove_mount(loose_a_id));
+    CHECK(read_vfs(async_vfs.snapshot(), "assets/textures/sprites/bank_a/s0.png") == "CANON_SPRITE");
+
+    std::filesystem::remove_all(tmp);
+}
+
 } // namespace

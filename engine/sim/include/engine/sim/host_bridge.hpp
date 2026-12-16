@@ -36,6 +36,11 @@ enum HostInputBits : u32 {
     HostInputPrevious = 1u << 14u,
     HostInputAction = 1u << 18u,
     HostInputLeader = 1u << 19u,
+    HostInputLeftTrigger = 1u << 20u,
+    HostInputRightTrigger = 1u << 21u,
+    HostInputSelect = 1u << 22u,
+    HostInputLeftStick = 1u << 23u,
+    HostInputRightStick = 1u << 24u,
 };
 
 struct InputSnapshot {
@@ -158,6 +163,11 @@ struct ContentPackage {
 };
 
 using LoadContent = bool (*)(const char*, ContentPackage*, Str*);
+
+// Game defaults apply before the profile's keyboard overrides.
+struct InputDefaults {
+    Str bindings;
+};
 
 // Optional registry resource for games that mix their own continuous stereo stream.
 // The host consumes the borrowed block after each simulation tick, before the next game callback.

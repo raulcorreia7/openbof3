@@ -38,6 +38,7 @@ target_link_libraries(engine_client
 		engine::core
 	PRIVATE
 		openbof3::warnings
+		tomlplusplus::tomlplusplus
 		PkgConfig::OPENBOF3_HARFBUZZ
 		PkgConfig::OPENBOF3_FREETYPE
 		PkgConfig::OPENBOF3_MINIAUDIO
@@ -74,11 +75,11 @@ if(BUILD_TESTING)
 	endif()
 
 	# Each allocation probe replaces global operator new.
-	add_executable(engine_core_zero_frame_alloc_test tests/zero_frame_alloc_test.cpp)
-	target_link_libraries(engine_core_zero_frame_alloc_test PRIVATE engine::client engine::sim engine::core openbof3::test_main openbof3::warnings)
-	add_test(NAME engine_core_zero_frame_alloc COMMAND engine_core_zero_frame_alloc_test)
+	add_executable(engine_client_zero_frame_alloc_tests tests/zero_frame_alloc_test.cpp)
+	target_link_libraries(engine_client_zero_frame_alloc_tests PRIVATE engine::client engine::sim engine::core openbof3::test_main openbof3::warnings)
+	add_test(NAME engine_client_zero_frame_alloc COMMAND engine_client_zero_frame_alloc_tests)
 
-	add_executable(engine_client_audio_test tests/audio_test.cpp)
-	target_link_libraries(engine_client_audio_test PRIVATE engine::client openbof3::test_main openbof3::warnings)
-	add_test(NAME engine_client_audio COMMAND engine_client_audio_test)
+	add_executable(engine_client_audio_tests tests/audio_test.cpp)
+	target_link_libraries(engine_client_audio_tests PRIVATE engine::client openbof3::test_main openbof3::warnings)
+	add_test(NAME engine_client_audio COMMAND engine_client_audio_tests)
 endif()

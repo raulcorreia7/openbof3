@@ -2,21 +2,39 @@
 
 Modern C++23 game engine, public SDK, and ground-up Breath of Fire III reimplementation built on EnTT `v4.0.0`, Luau `0.750`, and SDL3.
 
-For the original campaign and presentation use [disc playback](docs/architecture/compatibility.md). For the C++ port, mods and unlocked developer area use the [native client](docs/architecture/client.md). Both read your own disc.
+## Play on Linux
 
-## Play the Linux build
-
-Use a C++23 toolchain, CMake 3.24 or newer, Ninja, pkg-config, PhysFS, spdlog, GLM, zlib, Zstd, LZ4, json-c, miniaudio, vorbisfile, opus, opusfile, dav1d, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType (100% permissive stack; zero FFmpeg). 3D physics uses vendored Box3D (`ENABLE_BOX3D=ON`). Disc STR/MDEC video is decoded natively without external codec libraries. An optional CMake hook exists for Tracy (`ENABLE_TRACY`). The build uses the checked-in [vendor pins](third_party/vendor.toml).
+Pass a directory with one USA CUE alongside its BIN tracks, the CUE itself, Track 1 BIN, or an extracted disc root. The [campaign](docs/architecture/client.md) runs the supplied game code inside OpenBOF while individual systems move to C++23. No disc assets ship here.
 
 ```sh
-make run DISC="/path/to/Breath of Fire III (USA).cue"
+export BOF3_DISC="$HOME/Downloads/Breath of Fire III (USA)"
+make run
 ```
 
-Pass your own local disc image (`.cue`, raw `.bin`/`.img`, or `.iso`), folder containing an image, or extracted PS1 disc folder (including its `BIN/` subfolder) via `DISC=...` (or `BOF3_DISC=...`). The playable executable is **`build/linux-sdl-gpu/bin/openbof`** (with shared modules in `build/linux-sdl-gpu/lib/`). Run it with `--help` for options. Test captures go to `build/linux-sdl-gpu/captures/`. The debug and sanitizer presets build the headless test targets.
+`make run` builds the game automatically. You can also pass `DISC="/path/to/game.cue"` on the command line. Press Enter to skip the opening. Use the arrow keys to move, Z to confirm and X to cancel. See the [control map](docs/architecture/client.md) for the other buttons.
 
-Press Tab to skip the disc opening. Choose **New Game** for the opening in Dauna Mine. Choose **Developer Test Area** with a disc to unlock all seven characters, equipment, abilities, Masters and genes. Without a disc this area runs in a limited diagnostic mode. Move with WASD, turn with Q and E, interact with Enter and open the menu with Tab. B starts an encounter or opens enemy selection in the gym. F5 saves the field and F9 restores it.
+| Command           | Result                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `make build`      | Release client in `build/linux-game/bin/openbof` and campaign module in `build/linux-game/lib/game.so`              |
+| `make run`        | Start the campaign with the session adapter. Add `ARGS="--profile /path/to/profile"` for separate saves.            |
+| `make legacy`     | Build the same host and the separate `game_legacy.so` comparison module                                             |
+| `make run-legacy` | Run the native importer, menus and Dauna Mine camera for regression testing. This path stops before field gameplay. |
+| `make extract`    | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                     |
+| `make headless`   | Build `build/linux-debug/bin/openbof3_headless` for standalone simulation and packs                                 |
 
-The [client guide](docs/architecture/client.md) covers controls, tests and what runs today. The native playthrough reaches the Cedar Woods cabin from the opening through three battles and the train escape. Free exploration and chapter previews are also available. Full campaign progression and exact battle and minigame behavior remain incomplete. No retail assets ship here.
+For a loose-file copy, run `make extract` once and then `make run DISC=build/disc/usa` or `make run-legacy DISC=build/disc/usa`. `make distclean` removes the CMake preset directories and keeps `build/disc` and `build/port`. A PC conversion's `game/DAT` files lack the original boot program and disc layout. Select the directory containing the CUE instead. [Disc layouts and source selection](docs/architecture/client.md#disc-sources) explains the differences.
+
+Each preset stores programs in `bin/`, libraries in `lib/`, test executables in `tests/` and screenshots in `captures/`. Run `make help` for the other targets. The [migration plan](docs/plans/full-transparent-port.md) records the verified campaign routes, open parity issues and removal criteria for the temporary runtime.
+
+### Build requirements
+
+Use C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, PhysFS, spdlog, GLM, zlib, Zstd, LZ4, simdjson, miniaudio, vorbisfile, opus, opusfile, dav1d, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. See the [vendor pins](third_party/vendor.toml) for bundled libraries.
+
+The campaign needs the supplied local Git repositories `../enhanced` with its PsyZ submodule initialized and `../decomp` with the [pinned enhanced commit](games/bof3/compat/revision.txt). A private bare repository in `build/port/decomp.git` takes precedence. The build reads pinned objects locally. To use different locations, run the following once before `make run`.
+
+```sh
+make configure CMAKE_ARGS="-DBOF3_DECOMP_DIR=/path/to/decomp -DBOF3_ENHANCED_DIR=/path/to/enhanced"
+```
 
 ## Trace an original routine
 
@@ -52,17 +70,17 @@ make test PRESET=linux-sdl-gpu JOBS=4
 
 ## Architecture
 
-| Layer              | Directory                                                                  | Responsibility                                                                                                                                                                   |
-| ------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Foundation         | `engine/foundation/`                                                       | Portable types, virtual VFS mounts, zip/PK4 reader, host filesystem                                                                                                              |
-| Engine Core        | `engine/core/`                                                             | 5-tier virtual arenas, TLSF pool, 4-tier UTF-8 strings, RNG hub, job system, async VFS, format adapters (PNG/QOI/KTX2/glTF/WebM (AV1+Opus)/TOML/JSON/CSV)                        |
-| Engine Sim         | `engine/sim/`                                                              | EnTT `v4.0.0` ECS world, `RelationStore`, `PhaseScheduler`, `RulePipeline`, `GameHost` for C++ module reload, `LuauHost` for scripts, deterministic 3D `PhysicsWorld`            |
-| Engine RHI & Slang | `engine/rhi/`, `engine/slang/`                                             | SDL GPU with shaderc SPIR-V, offscreen readback and swapchain output. The null backend serves headless tests.                                                                    |
-| Engine Client      | `engine/client/`                                                           | `FrameGraph`, 120+ fps interpolation, lock-free SPSC 3D audio (`HWY_DYNAMIC_DISPATCH` SIMD + `SDL_AudioStream`), Flexbox UI + 13-language HarfBuzz/FreeType shaping              |
-| Interactive host   | `engine/hosts/client/`                                                     | `openbof3_client` loads the game and optional adapter, presents frames and plays audio                                                                                           |
-| Headless Host      | `engine/hosts/headless/`                                                   | 100% SDL-free `openbof3_headless` runner for CI, servers, and Total Conversions                                                                                                  |
-| Public SDK         | [`sdk/include/openbof3/sdk/README.md`](sdk/include/openbof3/sdk/README.md) | Stable C ABI (`EngineApi` / `GameApi` / `AudioSynthNode`), C++23 SDK headers, `pack.toml` resolver, and optional `sdk/content/` codecs                                           |
-| Games              | `games/sandbox/`, `games/bof3/`, `games/bof3/legacy/`                      | Standalone non-BOF3 Total Conversion proof (`games/sandbox/`), zero-legacy BOF3 game (`libbof3_game.so`), and optional retail disc adapter plugin (`game_legacy.{dll,so,dylib}`) |
+| Layer              | Directory                                                                  | Responsibility                                                                                                                                                        |
+| ------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Foundation         | `engine/foundation/`                                                       | Portable types, virtual VFS mounts, zip/PK4 reader, host filesystem                                                                                                   |
+| Engine Core        | `engine/core/`                                                             | 5-tier virtual arenas, TLSF pool, 4-tier UTF-8 strings, RNG hub, job system, async VFS, format adapters (PNG/QOI/KTX2/glTF/WebM (AV1+Opus)/TOML/JSON/CSV)             |
+| Engine Sim         | `engine/sim/`                                                              | EnTT `v4.0.0` ECS world, `RelationStore`, `PhaseScheduler`, `RulePipeline`, `GameHost` for C++ module reload, `LuauHost` for scripts, deterministic 3D `PhysicsWorld` |
+| Engine RHI & Slang | `engine/rhi/`, `engine/slang/`                                             | SDL GPU with shaderc SPIR-V, offscreen readback and swapchain output. The null backend serves headless tests.                                                         |
+| Engine Client      | `engine/client/`                                                           | `FrameGraph`, 120+ fps interpolation, lock-free SPSC 3D audio (`HWY_DYNAMIC_DISPATCH` SIMD + `SDL_AudioStream`), Flexbox UI + 13-language HarfBuzz/FreeType shaping   |
+| Interactive host   | `engine/hosts/client/`                                                     | `openbof3_client` loads the game and optional adapter, presents frames and plays audio                                                                                |
+| Headless Host      | `engine/hosts/headless/`                                                   | 100% SDL-free `openbof3_headless` runner for CI, servers, and Total Conversions                                                                                       |
+| Public SDK         | [`sdk/include/openbof3/sdk/README.md`](sdk/include/openbof3/sdk/README.md) | Stable C ABI (`EngineApi` / `GameApi` / `AudioSynthNode`), C++23 SDK headers, `pack.toml` resolver, and optional `sdk/content/` codecs                                |
+| Games              | `games/sandbox/`, `games/bof3/`, `games/bof3/legacy/`                      | Standalone non-BOF3 Total Conversion proof (`games/sandbox/`), campaign (`game.so` and `game_session.so`), and native comparison module (`game_legacy.so`)            |
 
 ## Documentation & Reports
 

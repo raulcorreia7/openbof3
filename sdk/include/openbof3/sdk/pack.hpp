@@ -3,8 +3,10 @@
 // OpenBOF3 SDK pack.toml manifest parser, load-order resolver, and conflict checker.
 
 #include <foundation/io/packages.hpp>
+#include <foundation/io/vfs.hpp>
 #include <openbof3/sdk/types.hpp>
 
+#include <memory>
 #include <vector>
 
 namespace openbof3::sdk {
@@ -60,7 +62,22 @@ struct PackPlan {
     std::vector<Str> replaced_ids;
 };
 
+inline constexpr u32 kCookManifestFormatVersion = 1u;
+
+struct CookManifest {
+    u32 format_version = 0u;
+    std::vector<foundation::io::path_alias> aliases; // normalized and sorted by logical path
+};
+
 [[nodiscard]] Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text);
+
+// Parses cook_manifest.json (format_version = 1) and validates alias paths, uniqueness, and acyclicity.
+[[nodiscard]] Expected<CookManifest, PackError> parse_cook_manifest(StrView json_text);
+
+// Wraps a pack mount with validated aliases from its optional cook_manifest.json (format_version = 1).
+// Returns provider unchanged when cook_manifest.json is absent or defines no aliases.
+[[nodiscard]] Expected<std::shared_ptr<const foundation::io::mount>, PackError>
+wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text = nullptr);
 
 [[nodiscard]] Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest> packs,
                                                                       foundation::io::version current_sdk_version);

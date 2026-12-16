@@ -1,7 +1,6 @@
 #include <bof3/session.hpp>
 #include <openbof3/sdk/game_api.hpp>
-
-#include "runtime.hpp"
+#include <openbof3/sdk/host_bridge.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -17,77 +16,80 @@ auto& context(const EngineApi* api) {
     return static_cast<entt::registry*>(api->registry)->ctx();
 }
 
-bool on_load(const EngineApi* api, bool reload) {
+bool on_load(const EngineApi* api, bool) {
     if (api == nullptr || api->registry == nullptr) return false;
     bind_game_meta_context(api);
     auto& ctx = context(api);
     auto* bridge = ctx.find<HostBridge>();
     if (!bridge) return false;
-    if (bridge->content.schema == bof3::Session::schema) {
-        if (!bridge->content.data || !static_cast<const bof3::Session*>(bridge->content.data.get())->valid()) {
-            bridge->frame.status_banner = "Incompatible game session";
-            return false;
-        }
-        const auto& session = *static_cast<const bof3::Session*>(bridge->content.data.get());
-        if (!session.bind_profile(session.instance, bridge->profile_dir.c_str())) {
-            bridge->frame.status_banner = "Could not open save cards. Check profile permissions and card data.";
-            return false;
-        }
-        ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
-        bridge->frame = {};
-        bridge->frame.active_mode = "Session";
-        bridge->frame.background_music = 0u;
-        bridge->frame.reload_safe = false;
-        return true;
-    }
-    if (bridge->content.data && bridge->content.schema != bof3::GameContent::schema) {
-        bridge->frame.status_banner = "Incompatible content package";
+    if (bridge->content.schema != bof3::Session::schema || !bridge->content.data ||
+        !static_cast<const bof3::Session*>(bridge->content.data.get())->valid()) {
+        bridge->frame.status_banner = "Incompatible game session";
         return false;
     }
-    auto& runtime = ctx.emplace<bof3::Runtime>(*bridge);
-    runtime.start(reload);
-    if (auto* world = static_cast<SimWorld*>(api->world)) {
-        auto conn = world->event_bus().connect<RenderExtractEvent, &bof3::Runtime::on_render_extract>(runtime);
-        track_game_connection(api, entt::scoped_connection{conn});
+    const auto& session = *static_cast<const bof3::Session*>(bridge->content.data.get());
+    if (!session.bind_profile(session.instance, bridge->profile_dir.c_str())) {
+        bridge->frame.status_banner = "Could not open save cards. Check profile permissions and card data.";
+        return false;
     }
+    ctx.emplace<InputDefaults>(InputDefaults{R"([keyboard]
+up = ["Up"]
+down = ["Down"]
+left = ["Left"]
+right = ["Right"]
+confirm = ["Z", "Space"]
+cancel = ["X"]
+menu = ["Return", "M", "Tab"]
+select = ["Backspace", "R"]
+rewind = []
+aux_west = ["A", "H"]
+aux_north = ["S", "B"]
+rotate_left = ["Q"]
+rotate_right = ["W", "E"]
+action = ["1", "F"]
+leader = ["2", "L"]
+left_stick = ["3"]
+right_stick = ["4"]
+)"});
+    ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
+    bridge->frame = {};
+    bridge->frame.active_mode = "Session";
+    bridge->frame.background_music = 0u;
+    bridge->frame.reload_safe = false;
     return true;
 }
 
-void on_unload(const EngineApi* api, bool reload) {
-    if (api == nullptr || api->registry == nullptr) return;
-    auto& ctx = context(api);
-    if (auto* bridge = ctx.find<HostBridge>(); bridge && bridge->content.schema == bof3::Session::schema) {
-        ctx.erase<PlaybackStream>();
-        return;
-    }
-    if (auto* runtime = ctx.find<bof3::Runtime>()) {
-        if (auto* world = static_cast<SimWorld*>(api->world)) {
-            world->event_bus().disconnect<RenderExtractEvent, &bof3::Runtime::on_render_extract>(*runtime);
-        }
-        if (reload) runtime->suspend();
-        ctx.erase<bof3::Runtime>();
-    }
+void on_unload(const EngineApi* api, bool) {
+    if (!api || !api->registry) return;
+    context(api).erase<InputDefaults>();
+    context(api).erase<PlaybackStream>();
 }
 
 // Render extraction may repeat between ticks. Only the simulation advances the session.
 void tick_session(HostBridge& host, PlaybackStream& stream) {
     const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
     const auto& in = host.input;
-    const auto active = [&](u32 mask) { return ((in.held_mask | in.pressed_mask) & mask) != 0; };
-    const bof3::SessionPad input{.up = active(HostInputUp) || in.move_y < -0.5f,
-                                 .down = active(HostInputDown) || in.move_y > 0.5f,
-                                 .left = active(HostInputLeft) || in.move_x < -0.5f,
-                                 .right = active(HostInputRight) || in.move_x > 0.5f,
+    auto bits = in.held_mask | in.pressed_mask;
+    for (const auto pair : {HostInputLeft | HostInputRight, HostInputUp | HostInputDown}) {
+        if ((bits & pair) == pair) bits &= ~pair;
+    }
+    const auto active = [bits](u32 mask) { return (bits & mask) != 0; };
+    const bof3::SessionPad input{.up = active(HostInputUp),
+                                 .down = active(HostInputDown),
+                                 .left = active(HostInputLeft),
+                                 .right = active(HostInputRight),
                                  .confirm = active(HostInputConfirm),
                                  .cancel = active(HostInputCancel),
                                  .menu = active(HostInputMenu),
-                                 .select = active(HostInputRewind),
+                                 .select = active(HostInputSelect),
                                  .west = active(HostInputAuxWest),
                                  .north = active(HostInputAuxNorth),
                                  .previous = active(HostInputPrevious),
                                  .next = active(HostInputNext),
-                                 .action = active(HostInputAction),
-                                 .leader = active(HostInputLeader)};
+                                 .action = active(HostInputAction | HostInputLeftTrigger),
+                                 .leader = active(HostInputLeader | HostInputRightTrigger),
+                                 .l3 = active(HostInputLeftStick),
+                                 .r3 = active(HostInputRightStick)};
     bof3::SessionFrame output{};
     auto& frame = host.frame;
     if (!session.tick(session.instance, &input, &output)) {
@@ -116,16 +118,10 @@ void tick_session(HostBridge& host, PlaybackStream& stream) {
     image.y = (1.f - image.h) * .5f;
 }
 
-void on_tick(const EngineApi* api, f64 dt) {
-    if (api == nullptr || api->registry == nullptr) return;
-    auto* host = context(api).find<HostBridge>();
-    if (host && host->content.schema == bof3::Session::schema) {
-        tick_session(*host, context(api).get<PlaybackStream>());
-        return;
-    }
-    if (auto* runtime = context(api).find<bof3::Runtime>()) {
-        runtime->tick(dt);
-    }
+void on_tick(const EngineApi* api, f64) {
+    if (!api || !api->registry) return;
+    auto& ctx = context(api);
+    tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>());
 }
 
 const GameApi kBof3Api{

@@ -72,29 +72,33 @@ function(add_machine)
 endfunction()
 add_machine()
 
-# Retail Logo_Main reads only PADstart. Keep the pinned source intact and narrow
-# Enhanced's extra Confirm shortcut at the movie boundary, never in the pad driver.
+# Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow
+# Enhanced's extra Confirm shortcut, and share OpenBOF3's integer MDEC decoder.
 set(movie_dir "${enhanced}/src/console/cdrom")
-file(READ "${movie_dir}/movie.cpp" movie)
-string(REPLACE "kSkipButtons = PADstart | PADRdown;" "kSkipButtons = PADstart;" retail_movie "${movie}")
-if(movie STREQUAL retail_movie)
-	message(FATAL_ERROR "Review the opening skip policy for the new Enhanced revision.")
-endif()
-file(CONFIGURE OUTPUT retail_movie.cpp CONTENT "${retail_movie}" @ONLY)
+set(retail_movie "${CMAKE_CURRENT_BINARY_DIR}/retail_movie.cpp")
+add_custom_command(OUTPUT "${retail_movie}"
+	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/movie.py" "${movie_dir}/movie.cpp" "${retail_movie}"
+	DEPENDS movie.py "${movie_dir}/movie.cpp"
+	VERBATIM)
+add_custom_target(bof3_retail_movie DEPENDS "${retail_movie}")
+add_dependencies(bof3_psx bof3_retail_movie)
 set_source_files_properties("${movie_dir}/movie.cpp" TARGET_DIRECTORY bof3_psx PROPERTIES HEADER_FILE_ONLY ON)
-target_sources(bof3_psx PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/retail_movie.cpp")
-set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/retail_movie.cpp" TARGET_DIRECTORY bof3_psx
-	PROPERTIES INCLUDE_DIRECTORIES "${movie_dir}")
+target_sources(bof3_psx PRIVATE "${retail_movie}")
+set_source_files_properties("${retail_movie}" TARGET_DIRECTORY bof3_psx
+	PROPERTIES
+		GENERATED TRUE
+		INCLUDE_DIRECTORIES "${movie_dir};${CMAKE_CURRENT_SOURCE_DIR}/../legacy/src")
 
 add_library(title_observer OBJECT observe.c)
 target_link_libraries(title_observer PRIVATE bof3_psyq_compat)
 target_compile_options(title_observer PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
-add_executable(bof3_transition_boot boot.cpp)
-target_link_libraries(bof3_transition_boot PRIVATE title_observer bof3_game bof3_code bof3_machine
+add_executable(bof3_transition_boot_tests boot.cpp)
+set_target_properties(bof3_transition_boot_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+target_link_libraries(bof3_transition_boot_tests PRIVATE title_observer bof3_game bof3_code bof3_machine
 	"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 enable_testing()
 foreach(input idle start mine)
-	add_test(NAME boot_${input} COMMAND bof3_transition_boot "${input}")
+	add_test(NAME boot_${input} COMMAND bof3_transition_boot_tests "${input}")
 	set_tests_properties(boot_${input} PROPERTIES TIMEOUT 30)
 endforeach()
 
@@ -125,10 +129,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		string(APPEND support "$<JOIN:$<TARGET_OBJECTS:${target}>,\n>\n")
 	endforeach()
 	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/support.txt" CONTENT "${support}")
-	add_custom_target(bof3_retirement ALL
+	add_custom_command(OUTPUT retirement.tsv
 		COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/retirement.py"
 			"${CMAKE_OBJDUMP}" "${revision}" "${enhanced}"
-		DEPENDS bof3_transition_boot bof3_transition
+		DEPENDS retirement.py support.txt bof3_transition
 		VERBATIM
 	)
+	add_custom_target(bof3_retirement ALL DEPENDS retirement.tsv)
 endif()

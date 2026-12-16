@@ -9,13 +9,14 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS ON)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+# Domain targets produce test runners. Only the two hosts go in bin/.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 option(ENGINE_STATIC_GAME "Statically link game module instead of dynamic game.so" OFF)
 option(ENABLE_STRICT_WARNINGS "Treat compiler warnings as errors" ON)
-set(ENGINE_RHI_BACKEND "null" CACHE STRING "RHI link-seam backend: null | sdl_gpu")
+set(ENGINE_RHI_BACKEND "null" CACHE STRING "RHI link-seam backend: null | sdl_gpu | bgfx")
 option(ENABLE_SLANG "Enable engine::slang shader compilation and PSO cache seam" ON)
 option(ENABLE_TRACY "Enable Tracy profiler instrumentation macros" OFF)
 option(ENABLE_BENCHMARKS "Build microbenchmark suite (nanobench + mimalloc)" OFF)
@@ -68,7 +69,6 @@ add_subdirectory(engine/hosts/headless)
 add_subdirectory(sdk)
 add_subdirectory(games/sandbox)
 add_subdirectory(games/bof3)
-add_subdirectory(games/bof3/legacy)
 if(ENABLE_BENCHMARKS)
 	add_subdirectory(benchmarks)
 endif()
@@ -80,15 +80,21 @@ if(BUILD_TESTING)
 	)
 endif()
 
-if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
+if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
 	add_subdirectory(engine/hosts/client)
-	add_dependencies(openbof3_client bof3_game bof3_legacy)
+	if(TARGET bof3_session)
+		set(content_adapter bof3_session)
+	else()
+		set(content_adapter bof3_legacy)
+	endif()
+	add_dependencies(openbof3_client bof3_game ${content_adapter})
 	target_compile_definitions(openbof3_client PRIVATE
 		DEFAULT_GAME_PATH="$<TARGET_FILE:bof3_game>"
-		DEFAULT_ADAPTER_PATH="$<TARGET_FILE:bof3_legacy>"
+		DEFAULT_ADAPTER_PATH="$<TARGET_FILE:${content_adapter}>"
 		DEFAULT_WINDOW_TITLE="OpenBOF"
 		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
 		DEFAULT_CONTENT_ENV="BOF3_DISC"
+		DEFAULT_PROFILE_NAME="libbof3_game"
 	)
 	if(BUILD_TESTING)
 		find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -107,7 +113,7 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 			"import subprocess, sys; r = subprocess.run([sys.argv[1]], capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
 			$<TARGET_FILE:openbof3_client>)
 		if(TARGET bof3_session)
-			set(session_args --adapter $<TARGET_FILE:bof3_session>)
+			set(session_args --legacy $<TARGET_FILE:bof3_legacy>)
 		endif()
 		add_test(NAME bof3_client_retail_boot COMMAND ${Python3_EXECUTABLE} -B
 			${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
