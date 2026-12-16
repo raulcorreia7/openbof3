@@ -1,6 +1,6 @@
 # Follow a game symbol into OpenBOF
 
-The [source map generator](../../games/bof3/tools/source_map.py) reads local Git objects from Enhanced Decomp commit `42d3b76d3632ea27d785e7aa923e6f9730a2aed6`. It uses the same revision as the [mine compatibility test](../../games/bof3/compat/CMakeLists.txt). It never checks out, builds or runs the reference. The local SQLite database contains names, addresses, relationships, numeric values and source locations. Source bodies stay in memory.
+The [source map generator](../../games/bof3/tools/source_map.py) reads local Git objects from the [pinned Enhanced Decomp revision](../../games/bof3/compat/revision.txt). It uses the same revision as the [mine compatibility test](../../games/bof3/compat/CMakeLists.txt). It never checks out, builds or runs the reference. The local SQLite database contains names, addresses, relationships, numeric values and source locations. Source bodies stay in memory.
 
 ## Generate and check the map
 
@@ -80,7 +80,7 @@ Slots `25`, `26` and `2A` in hexadecimal all point to `801F2C04`. The selection 
 | 0x29     | 075  | 12      |
 | 0x2a     | 054  | 10      |
 
-In the retail sequence, Event 44 grants Trance after the first message closes, displays `20FA` with the name from `4172 + 14`, and starts [XA cue 9](media.md). Control resumes once the dialogue has closed and 228 ticks have elapsed. The full actor-script VM and gene discovery scenes are scheduled for Passes 2B–4 ([`full-transparent-port.md`](../plans/full-transparent-port.md)).
+In the retail sequence, Event 44 grants Trance after the first message closes, displays `20FA` with the name from `4172 + 14`, and starts [XA cue 9](media.md). Control resumes once the dialogue has closed and 228 ticks have elapsed. The full actor-script VM and gene discovery scenes are covered by the migration plan ([`full-transparent-port.md`](../plans/full-transparent-port.md)).
 
 ## Interpret the results
 

@@ -1,0 +1,97 @@
+#include <bof3/session.hpp>
+
+#include "console/cdrom/disc.h"
+#include "console/kernel/psyq_ext.h"
+#include "console/pad_bits.h"
+#include "game/descriptor.h"
+#include "runtime/machine.h"
+#include "software.inc"
+
+// Match Enhanced's console aspect for the USA disc.
+float frontend::SoftwareVideo::aspect() const {
+    const auto horizontal = m_gpu.disp_horiz > 0 ? static_cast<float>(m_gpu.disp_horiz) : 256.f;
+    const auto vertical = m_vertical > 0 ? static_cast<float>(m_vertical) : 240.f;
+    return (4.f / 3.f) * (horizontal / 280.f) * (240.f / vertical);
+}
+
+// Fifteen-bit colors store red in the low bits. Packed movie rows use byte-addressed RGB.
+void frontend::SoftwareVideo::rgba(std::span<std::uint8_t> pixels) const {
+    for (int y = 0; y < m_gpu.disp_h; ++y) {
+        for (int x = 0; x < m_gpu.disp_w; ++x) {
+            const auto color = !m_gpu.disp_on ? 0u
+                               : m_gpu.display_rgb24
+                                   ? DisplayPixel24(x, y)
+                                   : ExpandRgb5551(m_vram[Address(m_gpu.disp_x + x, m_gpu.disp_y + y)]);
+            pixels[0] = static_cast<std::uint8_t>(color >> 16);
+            pixels[1] = static_cast<std::uint8_t>(color >> 8);
+            pixels[2] = static_cast<std::uint8_t>(color);
+            pixels[3] = 255;
+            pixels = pixels.subspan(4);
+        }
+    }
+}
+
+namespace {
+std::uint16_t buttons(const bof3::SessionPad& pad) {
+    using namespace psx::PadBit;
+    return (pad.up ? kUp : 0) | (pad.down ? kDown : 0) | (pad.left ? kLeft : 0) | (pad.right ? kRight : 0) |
+           (pad.confirm ? kCross : 0) | (pad.cancel ? kCircle : 0) | (pad.menu ? kStart : 0) |
+           (pad.select ? kSelect : 0) | (pad.west ? kSquare : 0) | (pad.north ? kTriangle : 0) |
+           (pad.previous ? kL1 : 0) | (pad.next ? kR1 : 0) | (pad.action ? kL2 : 0) | (pad.leader ? kR2 : 0);
+}
+
+struct Playback {
+    std::unique_ptr<psx::IDiscSource> disc;
+    frontend::SoftwareVideo video;
+    std::unique_ptr<machine::Machine> machine;
+    std::vector<std::uint8_t> pixels;
+};
+
+bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* frame) noexcept {
+    try {
+        auto& self = *static_cast<Playback*>(instance);
+        const auto step = self.machine->RunVBlank({.port1 = buttons(*input)});
+        if (!step.running) return false;
+        const auto samples = self.machine->Audio();
+        const auto installed = self.machine->Images().Installed();
+        *frame = {.ticks = step.vsync,
+                  .last_image = installed.empty() ? nullptr : installed.back()->name,
+                  .samples = samples.data(),
+                  .sample_count = static_cast<std::uint32_t>(samples.size()),
+                  .stub_count = static_cast<std::uint32_t>(psx::StubHits().size())};
+        if (step.presented) {
+            const auto view = self.video.GetFrameInfo();
+            if (view.display_w <= 0 || view.display_h <= 0) return false;
+            frame->width = static_cast<std::uint32_t>(view.display_w);
+            frame->height = static_cast<std::uint32_t>(view.display_h);
+            frame->aspect = self.video.aspect();
+            self.pixels.resize(static_cast<std::size_t>(frame->width) * frame->height * 4);
+            self.video.rgba(self.pixels);
+            frame->rgba = self.pixels.data();
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+} // namespace
+
+extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noexcept {
+    if (!path || !session || session->abi_version != bof3::Session::version || session->struct_size < sizeof(*session))
+        return false;
+    try {
+        const auto& game = game::GameDescriptor();
+        auto self = std::make_unique<Playback>();
+        self->disc = psx::OpenCueImage(path);
+        if (!self->disc || !psx::VerifyDisc(*self->disc, game.serial, game.boot_exe).ok) return false;
+        game.set_vanilla_mode(true);
+        self->machine = machine::Machine::Create(*self->disc, game, self->video);
+        if (!self->machine) return false;
+        session->tick = tick;
+        session->destroy = [](void* opaque) noexcept { delete static_cast<Playback*>(opaque); };
+        session->instance = self.release();
+        return true;
+    } catch (...) {
+        return false;
+    }
+}

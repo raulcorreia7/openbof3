@@ -54,6 +54,11 @@ target_sources(foundation_host PUBLIC
 		include/foundation/host/writable_directory.hpp
 )
 target_link_libraries(foundation_host PUBLIC foundation::io)
+# Hidden archive members retain their ELF binding in the headless executable.
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(foundation_io PRIVATE -fno-gnu-unique)
+	target_compile_options(foundation_host PRIVATE -fno-gnu-unique)
+endif()
 if(FOUNDATION_ZIP)
 	target_sources(foundation_host
 		PRIVATE

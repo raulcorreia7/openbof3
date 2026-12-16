@@ -1,0 +1,56 @@
+none 633
+none 253
+menu 30
+none 270
+menu 30
+none 112
+none 467
+confirm 30
+none 130
+menu 30
+none 250
+confirm 30
+none 341
+none 81
+confirm 30
+none 270
+confirm 30
+none 3970
+confirm 16
+none 184 area_exit
+none 259
+none 65
+confirm 16
+none 34
+confirm 16
+none 370
+none 1200
+down 140
+right+down 180
+up+right 280 summon
+right+down 400
+none 750
+confirm 16
+none 134
+confirm 16
+none 84
+confirm 16
+none 34
+confirm 16
+none 334
+right+down 350
+right+down+confirm 16
+right+down 34
+right+down+confirm 16
+right+down 234
+none 41
+none 15 boss_start
+none 400
+right+down+confirm 16
+right+down 34
+right+down+confirm 16
+right+down 284
+none 1500
+right+down 700
+down+left 135 boss_end
+down+left 70

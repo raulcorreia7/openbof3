@@ -6,12 +6,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
 import zlib
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 
 def _paeth_predictor(a: int, b: int, c: int) -> int:
@@ -171,6 +172,8 @@ def compare_pngs(
         "compare_png": str(side_by_side_path),
         "enhanced_size": [ew, eh],
         "openbof_size": [ow, oh],
+        # The reduced grid is for inspection only. A single source pixel matters.
+        "identical": (ew, eh, ergba) == (ow, oh, orgba),
         "mean_abs_rgb_diff": round(total_diff / (pixels * 3), 3),
         "pixels_diff_gt16_ratio": round(over_thresh / pixels, 4),
     }
@@ -192,32 +195,95 @@ def headless_env() -> dict[str, str]:
     return env
 
 
-def expand_enhanced_route(route_path: Path) -> tuple[list[str], list[str]]:
-    """Expand route includes into raw wait/hold/tap/press lines and collect shot specs."""
-    raw_lines: list[str] = []
-    shots: list[str] = []
-    seen: set[Path] = set()
+class Route(NamedTuple):
+    flat: str
+    flags: list[str]
+    shots: dict[str, str]
 
-    def walk(path: Path) -> None:
-        resolved = path.resolve()
-        if resolved in seen:
-            return
-        seen.add(resolved)
-        for line in resolved.read_text(encoding="utf-8").splitlines():
-            stripped = line.split("#", 1)[0].strip()
-            if not stripped:
+
+def expand_enhanced_route(route_path: Path) -> Route:
+    """Track the VBlank positions used by Enhanced's tools/route.py without importing it."""
+    lines: list[str] = []
+    flags: list[str] = []
+    shots: dict[str, str] = {}
+    anchor = ""
+    offset: int | None = 0
+
+    def walk(path: Path, trail: tuple[Path, ...]) -> None:
+        nonlocal anchor, offset
+        path = path.resolve()
+        if path in trail:
+            raise ValueError(f"{path}: include cycle")
+        for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            where = f"{path}:{number}"
+            # Keep quoted step names and one input line per expanded source line.
+            words = re.sub(r'("(?:\\.|[^"\\])*")|#.*', r"\1", raw).split()
+            if words[:1] == ["include"]:
+                if len(words) != 2:
+                    raise ValueError(f"{where}: expected include ROUTE")
+                target = words[1].removesuffix(".txt") + ".txt"
+                walk(path.parent / target, (*trail, path))
                 continue
-            parts = stripped.split()
-            head = parts[0].lower()
-            if head == "include" and len(parts) >= 2:
-                walk(resolved.parent / parts[1])
-            elif head == "shot" and len(parts) >= 2:
-                shots.append(parts[1])
-            elif head in ("wait", "hold", "tap", "press"):
-                raw_lines.append(stripped)
 
-    walk(route_path)
-    return raw_lines, shots
+            lines.append("")
+            if not words:
+                continue
+            statement = words
+            if words[0] == "at" and len(words) >= 3 and words[1].isdigit():
+                anchor, offset = "", int(words[1])
+                statement = words[2:]
+            verb, *args = statement
+            if verb == "require":
+                if not args or set(args) - {"fast-cd-load", "fast-story"}:
+                    raise ValueError(f"{where}: invalid requirement {args}")
+                flags.extend(f"--{arg}" for arg in args)
+            elif verb == "shot":
+                name = " ".join(args)
+                if not re.fullmatch("[a-z0-9_]+", name) or name in shots:
+                    raise ValueError(f"{where}: invalid or duplicate shot {name!r}")
+                if offset is None:
+                    raise ValueError(f"{where}: shot {name} has no known VBlank")
+                shots[name] = f"{anchor}+{offset}" if anchor else str(offset)
+            elif verb not in ("expect", "compare", "digest"):
+                # The binary validates input verbs, including new ones.
+                lines[-1] = " ".join(words)
+                try:
+                    anchor, offset = advance_position(verb, args, anchor, offset)
+                except (ValueError, IndexError) as error:
+                    raise ValueError(f"{where}: invalid input {raw}") from error
+
+    walk(route_path, ())
+    return Route("\n".join(lines) + "\n", list(dict.fromkeys(flags)), shots)
+
+
+def advance_position(
+    verb: str, args: list[str], anchor: str, offset: int | None
+) -> tuple[str, int | None]:
+    """An unbounded repeated press leaves time unknown until the next anchor."""
+    length = 0
+    if verb == "wait" or (verb == "walk" and "until" in args):
+        event = args[args.index("until") + 1 :] if "until" in args else args
+        if event[0] in ("image", "display"):
+            return f"{event[0]}:{event[1]}", 0
+        if event[0] == "vblanks":
+            length = int(event[1])
+    elif verb == "tap":
+        length = 8
+    elif verb in ("hold", "walk") or (verb == "press" and "every" in args):
+        if verb == "press" and "for" not in args:
+            return anchor, None
+        length = int(args[args.index("for") + 1])
+    return anchor, None if offset is None else offset + length
+
+
+def artifacts(directory: Path) -> set[tuple[Path, int, int, int]]:
+    """Identify outputs rewritten by this invocation, even in a reused directory."""
+    result = set()
+    for path in [directory / "report.json", *directory.glob("*.png")]:
+        if path.is_file():
+            stat = path.stat()
+            result.add((path, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns))
+    return result
 
 
 def run_enhanced(
@@ -231,6 +297,7 @@ def run_enhanced(
     """Execute bof3-enhanced --vanilla --offscreen --unthrottled and return run metadata."""
     out_dir.mkdir(parents=True, exist_ok=True)
     report_path = out_dir / "report.json"
+    before = artifacts(out_dir)
     args = [
         str(enhanced_bin),
         "--vanilla",
@@ -241,18 +308,21 @@ def run_enhanced(
         str(out_dir),
         "--report",
         str(report_path),
+        "--crash-dir",
+        str(out_dir / "crashes"),
     ]
-    collected_shots: list[str] = []
+    labels: dict[str, str] = {}
     if route is not None:
-        raw_lines, collected_shots = expand_enhanced_route(route)
+        expanded = expand_enhanced_route(route)
+        labels = expanded.shots
         raw_input = out_dir / "route_raw.txt"
-        raw_input.write_text("\n".join(raw_lines) + "\n", encoding="utf-8")
-        args.extend(["--input", str(raw_input)])
-    shots_spec = (
-        shots_override if shots_override is not None else ",".join(collected_shots)
-    )
-    if shots_spec:
-        args.extend(["--shot", shots_spec])
+        raw_input.write_text(expanded.flat, encoding="utf-8")
+        args.extend([*expanded.flags, "--input", str(raw_input)])
+    anchors = list(dict.fromkeys(labels.values()))
+    if shots_override is not None:
+        anchors = [s.strip() for s in shots_override.split(",") if s.strip()]
+    if anchors:
+        args.extend(["--shot", ",".join(anchors)])
     if frames is not None:
         args.extend(["--frames", str(frames)])
     args.append(str(disc))
@@ -260,10 +330,28 @@ def run_enhanced(
     proc = subprocess.run(
         args, env=headless_env(), capture_output=True, text=True, check=False
     )
+    fresh = {p for p, *_ in artifacts(out_dir) - before}
+    shots = {p for p in fresh if p.suffix == ".png"}
+    # Enhanced names files after the resolved VBlank, not the route label.
+    by_anchor = {}
+    ticks = {}
+    if report_path in fresh:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        for shot in report["artifacts"]["shots"]:
+            path = out_dir / Path(shot["path"]).name
+            if path in shots:
+                by_anchor[shot["at"]] = path.stem
+                ticks[path.stem] = shot["vblank"]
+    requested = {s + "+0" if ":" in s and "+" not in s else s for s in anchors}
     return {
         "returncode": proc.returncode,
-        "report": str(report_path) if report_path.is_file() else None,
-        "shots": sorted(str(p) for p in out_dir.glob("*.png")),
+        "report": str(report_path) if report_path in fresh else None,
+        "shots": sorted(map(str, shots)),
+        "ticks": ticks,
+        "shot_labels": {
+            name: by_anchor[at] for name, at in labels.items() if at in by_anchor
+        },
+        "missing_shots": sorted(requested - by_anchor.keys()),
         "stderr_tail": proc.stderr.splitlines()[-10:],
     }
 
@@ -273,21 +361,28 @@ def run_openbof(
     disc: Path,
     out_dir: Path,
     script_path: Path,
+    adapter: Path | None = None,
 ) -> dict[str, Any]:
     """Execute openbof --vanilla --offscreen --mute-audio and parse FRAME checkpoints."""
     out_dir.mkdir(parents=True, exist_ok=True)
     profile_dir = out_dir / "profile"
     profile_dir.mkdir(parents=True, exist_ok=True)
+    before = artifacts(out_dir)
     args = [
         str(openbof_bin),
         "--vanilla",
         "--offscreen",
         "--mute-audio",
+        "--size",
+        "1280x960",
         "--profile",
         str(profile_dir),
         "--disc",
         str(disc),
     ]
+
+    if adapter is not None:
+        args.extend(["--adapter", str(adapter)])
 
     stdin_lines: list[str] = []
     shot_names: list[str | None] = []
@@ -296,7 +391,7 @@ def run_openbof(
         if not stripped:
             continue
         parts = stripped.split()
-        if len(parts) < 2:
+        if len(parts) not in (2, 3):
             raise ValueError(f"invalid openbof script line: {line}")
         key, count = parts[0], parts[1]
         if len(parts) >= 3:
@@ -304,6 +399,8 @@ def run_openbof(
             shot_file = out_dir / (
                 shot_name if shot_name.endswith(".png") else f"{shot_name}.png"
             )
+            if shot_file.parent != out_dir or shot_file.stem in shot_names:
+                raise ValueError(f"invalid or duplicate screenshot: {shot_name}")
             stdin_lines.append(f"{key} {count} {shot_file}")
             shot_names.append(shot_file.stem)
         else:
@@ -312,7 +409,7 @@ def run_openbof(
 
     proc = subprocess.run(
         args,
-        input="\n".join(stdin_lines) + "\n",
+        input="".join(f"{line}\n" for line in stdin_lines),
         env=headless_env(),
         capture_output=True,
         text=True,
@@ -323,16 +420,21 @@ def run_openbof(
     for line in proc.stdout.splitlines():
         if line.startswith("FRAME "):
             state = dict(pair.split("=", 1) for pair in line.split()[1:] if "=" in pair)
+            if not state:
+                continue
             idx = len(frames_out)
             frames_out.append(state)
             if idx < len(shot_names) and shot_names[idx] is not None:
                 checkpoints[shot_names[idx] or ""] = state
 
+    shots = {p for p, *_ in artifacts(out_dir) - before if p.suffix == ".png"}
     report = {
         "returncode": proc.returncode,
         "frame_count": len(frames_out),
+        "command_count": len(stdin_lines),
         "checkpoints": checkpoints,
-        "shots": sorted(str(p) for p in out_dir.glob("*.png")),
+        "shots": sorted(map(str, shots)),
+        "missing_shots": sorted({s for s in shot_names if s} - {p.stem for p in shots}),
         "stderr_tail": proc.stderr.splitlines()[-10:],
     }
     (out_dir / "report.json").write_text(
@@ -396,6 +498,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--openbof-script", type=Path)
+    parser.add_argument("--openbof-adapter", type=Path)
     parser.add_argument("--enhanced-route", type=Path)
     parser.add_argument("--enhanced-shots", type=str)
     parser.add_argument("--enhanced-frames", type=int)
@@ -407,12 +510,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str]) -> int:
-    args = parse_args(argv)
-    args.out.mkdir(parents=True, exist_ok=True)
-    summary: dict[str, Any] = {"disc": str(args.disc)}
-    failures: list[dict[str, Any]] = []
-
+def run_checks(
+    args: argparse.Namespace, summary: dict[str, Any], failures: list[dict[str, Any]]
+) -> None:
     if (
         args.enhanced_route is not None
         or args.enhanced_shots is not None
@@ -426,46 +526,43 @@ def main(argv: list[str]) -> int:
             args.enhanced_shots,
             args.enhanced_frames,
         )
-        if summary["enhanced"]["returncode"] != 0:
-            failures.append(
-                {"runner": "enhanced", "returncode": summary["enhanced"]["returncode"]}
-            )
-
     if args.openbof_script is not None:
         summary["openbof"] = run_openbof(
-            args.openbof_bin, args.disc, args.out / "openbof", args.openbof_script
+            args.openbof_bin,
+            args.disc,
+            args.out / "openbof",
+            args.openbof_script,
+            args.openbof_adapter,
         )
-        if summary["openbof"]["returncode"] != 0:
+
+    produced = {}
+    for name in ("enhanced", "openbof"):
+        if name not in summary:
+            continue
+        run = summary[name]
+        if run["returncode"]:
+            failures.append({"runner": name, "returncode": run["returncode"]})
+        for shot in run["missing_shots"]:
             failures.append(
-                {"runner": "openbof", "returncode": summary["openbof"]["returncode"]}
+                {"runner": name, "shot": shot, "error": "missing or stale PNG"}
+            )
+        produced[name] = {Path(p).resolve() for p in run["shots"]}
+
+    differential = len(produced) == 2
+    if "openbof" in produced:
+        run = summary["openbof"]
+        if run["frame_count"] != run["command_count"] or (
+            differential and not run["frame_count"]
+        ):
+            failures.append(
+                {
+                    "error": "FRAME count mismatch",
+                    "expected": run["command_count"],
+                    "actual": run["frame_count"],
+                }
             )
 
-    pair_results: list[dict[str, Any]] = []
-    if args.pairs:
-        for spec in args.pairs:
-            name, paths = spec.split("=", 1)
-            enh_str, ob_str = paths.split(":", 1)
-            pair_results.append(
-                compare_pngs(
-                    Path(enh_str), Path(ob_str), args.out / "compare" / f"{name}.png"
-                )
-            )
-    else:
-        enh_dir = args.out / "enhanced"
-        ob_dir = args.out / "openbof"
-        if enh_dir.is_dir() and ob_dir.is_dir():
-            enh_map = {p.stem: p for p in enh_dir.glob("*.png")}
-            for ob_png in sorted(ob_dir.glob("*.png")):
-                if ob_png.stem in enh_map:
-                    pair_results.append(
-                        compare_pngs(
-                            enh_map[ob_png.stem],
-                            ob_png,
-                            args.out / "compare" / f"{ob_png.stem}.png",
-                        )
-                    )
-    summary["comparisons"] = pair_results
-
+    compare_captures(args, summary, failures, produced)
     if args.checkpoints is not None:
         expected = json.loads(args.checkpoints.read_text(encoding="utf-8"))
         actual = summary.get("openbof", {}).get("checkpoints", {})
@@ -473,11 +570,83 @@ def main(argv: list[str]) -> int:
         summary["checkpoint_failures"] = cp_failures
         failures.extend(cp_failures)
 
-    summary["ok"] = len(failures) == 0
+
+def compare_captures(
+    args: argparse.Namespace,
+    summary: dict[str, Any],
+    failures: list[dict[str, Any]],
+    produced: dict[str, set[Path]],
+) -> None:
+    """Only explicit standalone pairs can supply files from outside this run."""
+    differential = len(produced) == 2
+    pairs: list[tuple[str, Path, Path]] = []
+    if args.pairs:
+        for spec in args.pairs:
+            name, paths = spec.split("=", 1)
+            enh_str, ob_str = paths.split(":", 1)
+            pairs.append((name, Path(enh_str), Path(ob_str)))
+    elif differential:
+        labels = summary["enhanced"]["shot_labels"]
+        enhanced = {p.stem: p for p in produced["enhanced"]}
+        for ob in sorted(produced["openbof"]):
+            stem = labels.get(ob.stem, ob.stem)
+            if stem in enhanced:
+                pairs.append((ob.stem, enhanced[stem], ob))
+
+    if not pairs and (differential or not produced):
+        failures.append({"error": "no PNG pairs"})
+    unmatched = {key: paths.copy() for key, paths in produced.items()}
+    for name, left, right in pairs:
+        if not name or Path(name).name != name:
+            raise ValueError(f"invalid pair name: {name}")
+        files = {"enhanced": left.resolve(), "openbof": right.resolve()}
+        if any(files[key] not in paths for key, paths in produced.items()):
+            failures.append({"shot": name, "error": "PNG not produced by this run"})
+            continue
+        for key, paths in unmatched.items():
+            paths.discard(files[key])
+        try:
+            result = compare_pngs(left, right, args.out / "compare" / f"{name}.png")
+        except (OSError, ValueError, struct.error, zlib.error) as error:
+            failures.append({"shot": name, "error": str(error)})
+            continue
+        if differential:
+            expected = summary["enhanced"]["ticks"].get(left.stem)
+            actual = summary["openbof"]["checkpoints"].get(right.stem, {}).get("ticks")
+            result.update(enhanced_tick=expected, openbof_tick=actual)
+            if expected is None or actual != str(expected):
+                failures.append(
+                    {"shot": name, "error": "capture tick missing or different"}
+                )
+        summary["comparisons"].append(result)
+        if not result["identical"]:
+            failures.append({"shot": name, "error": "PNG pixels or dimensions differ"})
+    if differential:
+        for runner, paths in unmatched.items():
+            for path in sorted(paths):
+                failures.append(
+                    {"runner": runner, "shot": str(path), "error": "unmatched PNG"}
+                )
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    args.out.mkdir(parents=True, exist_ok=True)
+    failures: list[dict[str, Any]] = []
+    summary: dict[str, Any] = {
+        "disc": str(args.disc),
+        "comparisons": [],
+        "failures": failures,
+    }
+    try:
+        run_checks(args, summary, failures)
+    except (OSError, ValueError, KeyError) as error:
+        failures.append({"error": str(error)})
+    summary["ok"] = not failures
     summary_path = args.out / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(
-        f"Wrote {summary_path} (ok={summary['ok']}, pairs={len(pair_results)}, failures={len(failures)})"
+        f"Wrote {summary_path} (ok={summary['ok']}, pairs={len(summary['comparisons'])}, failures={len(failures)})"
     )
     if args.strict and failures:
         return 1

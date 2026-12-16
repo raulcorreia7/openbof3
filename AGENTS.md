@@ -1,6 +1,6 @@
 # OpenBOF3 Agent Guide
 
-Authoritative guide for `openbof3/` (the parent workspace guide lives at `/home/rcorreia/projects/bof3/AGENTS.md`). Read-only retail reference is latest `bof3-decomp` `origin/enhanced` — before each milestone run `git -C /home/rcorreia/projects/bof3/decomp fetch origin main enhanced` and read via `git show origin/enhanced:...` (or `/home/rcorreia/projects/bof3/enhanced/third_party/bof3-decomp`; never modify `/home/rcorreia/projects/bof3/decomp/` working tree) plus `/home/rcorreia/projects/bof3/wiki/src/content/docs/`.
+Authoritative guide for `openbof3/` (the parent workspace guide lives at `/home/rcorreia/projects/bof3/AGENTS.md`). Read-only retail reference is latest `bof3-decomp` `origin/enhanced` — before each milestone refresh `main` and `enhanced` in an OpenBOF-owned Git cache and read via `git show origin/enhanced:...` (or `/home/rcorreia/projects/bof3/enhanced/third_party/bof3-decomp`; never modify `/home/rcorreia/projects/bof3/decomp/` working tree) plus `/home/rcorreia/projects/bof3/wiki/src/content/docs/`.
 
 ## Architecture & Layer DAG
 
@@ -16,13 +16,14 @@ engine/foundation -> engine/core -> engine/sim -> engine/rhi, engine/slang, engi
 ## Shared Library Isolation
 
 - `libbof3_game.so` and `openbof3_headless` MUST have zero linkage to and zero headers from `libSDL3`, `game_legacy.{dll,so,dylib}` (`bof3_legacy`), FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared/game targets with `-fno-gnu-unique` on non-Apple Unix, including `bof3_legacy`).
-- Zero `bof3::compat` runtime dependency in `bof3_slice` or `bof3_game`; `games/bof3/compat/` is strictly for tests and parity oracles.
+- Zero `bof3::compat` runtime dependency in `bof3_slice` or `bof3_game`; the optional importer currently uses its rendering and cell helpers. Keep compiled oracle definitions test-only.
+- The [migration plan](docs/plans/full-transparent-port.md) permits the pinned decomp, Enhanced machine and supplied PsyZ checkout only in the isolated local transition build under `games/bof3/transition/`. Keep its provider headers and mutable state private. Track all compiled units and writable symbols in the generated retirement table. Remove transitional dependencies before final delivery. Wrapped routes earn no Interactive Playable credit.
 - All retail disc decoding stays strictly in `game_legacy.{dll,so,dylib}` (`games/bof3/legacy/`), `sdk/content/`, and `tools/cook/openbof_cook.py`. `content/retail/` includes are gated by `cmake/CheckLayerHygiene.cmake`.
 - Never place `ffmpeg`/`libav*` tokens in `engine/`, `sdk/`, `games/` C/C++ sources, `CMakeLists.txt`, `CMakePresets.json`, or `cmake/`.
 
 ## C++23, EnTT, Luau & Runtime Discipline
 
-Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 / `SDL_GPU`, Google Highway (runtime dispatch; never pass `-march`, `-mtune`, or `-mavx*`).
+Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference and planned bgfx RHI, Google Highway (runtime dispatch; never pass `-march`, `-mtune`, or `-mavx*`).
 
 - **No mutable globals:** Zero mutable process-global state in `games/bof3/src/` or `engine/`.
 - **Comments & docstrings (C++23/Luau/Python):** Explain WHAT a system, symbol, or invariant does in domain terms (and WHY where non-obvious). Never narrate HOW the code works line-by-line.
@@ -34,7 +35,7 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 / `SDL_GPU`, Google Highway (run
 - **5-tier virtual arenas:** Use `acquire_scratch()`, `FrameArena`, `AreaArena`, `PoolArena`, and `TlsfPool`; avoid per-frame heap churn.
 - **Frame pacing:** Use OS-blocking frame pacing (no busy-wait spin loops).
 - **100% permissive license stack:** Wuffs `v0.4` for standard images (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) with strictly guarded `stb_image` fallback for exotic formats; `dav1d` + `libopus` for WebM (AV1+Opus) video; built-in STR/MDEC decoder for disc video; zero FFmpeg and zero GPL/LGPL codecs.
-- **Debug UI:** Use native C++ Dear ImGui (`imgui`, `imgui_impl_sdl3`, `imgui_impl_sdlgpu3`) directly for any debug/inspector overlay; never add `cimgui`.
+- **Debug UI:** Use native C++ Dear ImGui (`imgui`, `imgui_impl_sdl3`, renderer backend matching the active RHI) directly for any debug/inspector overlay; never add `cimgui`. Use RmlUi for replaceable player-facing documents. See the [ownership and acceptance plan](docs/plans/full-transparent-port.md) for graphics, physics, audio and asset boundaries.
 
 ## Modding & Assets
 

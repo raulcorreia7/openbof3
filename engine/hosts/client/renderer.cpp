@@ -539,15 +539,10 @@ struct Scene {
 
 bool capture(Device& device, const Texture& target, cstr path) {
     std::vector<byte> pixels;
-    if (!device.download_texture_rgba8(target.handle, pixels) || pixels.size() < 8) return false;
-    bool varied = false;
-    for (usize i = 4; i < pixels.size(); i += 4) {
-        if (pixels[i] != pixels[0] || pixels[i + 1] != pixels[1] || pixels[i + 2] != pixels[2]) {
-            varied = true;
-            break;
-        }
-    }
-    return varied && save_png_rgba8(path, target.size.x, target.size.y, pixels);
+    // A fade or a disabled display can produce an entirely black frame.
+    const auto expected = static_cast<usize>(target.size.x) * target.size.y * 4u;
+    return device.download_texture_rgba8(target.handle, pixels) && pixels.size() == expected &&
+           save_png_rgba8(path, target.size.x, target.size.y, pixels);
 }
 
 } // namespace

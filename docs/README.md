@@ -15,7 +15,7 @@ Source-backed architecture contracts, runtime guides, modding references, and em
 
 | Document                                                                 | Scope                                                                                                          |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| [`architecture/client.md`](architecture/client.md)                       | Native client controls, Dauna Mine opening, Developer Test Area, and runtime host/adapter boundaries.          |
+| [`architecture/client.md`](architecture/client.md)                       | Current opening screens, field camera and host boundaries.                                                     |
 | [`architecture/compatibility.md`](architecture/compatibility.md)         | Original disc playback via optional external libretro core.                                                    |
 | [`architecture/map.md`](architecture/map.md)                             | USA disc field geometry, cell collision, terrain faces, texture pages, and animated texture copies.            |
 | [`architecture/media.md`](architecture/media.md)                         | Retail disc audio/video indexing, opening movie playback, and media browser behavior.                          |
@@ -30,7 +30,7 @@ Source-backed architecture contracts, runtime guides, modding references, and em
 
 ## Project Status, Provenance & Benchmarks
 
-- [`plans/full-transparent-port.md`](plans/full-transparent-port.md) — Extended goal and 7-pass transparent 1:1 retail port roadmap anchored on latest `bof3-decomp` `origin/enhanced` and `bof3-enhanced`.
+- [`plans/full-transparent-port.md`](plans/full-transparent-port.md) — Runtime ownership map, pinned reference build, retirement inventory and staged behavioral port.
 - [`REWRITE.md`](REWRITE.md) — Master rewrite parity checklist.
 - [`PROVENANCE.md`](PROVENANCE.md) — Third-party provenance and legacy audit.
 - Empirical benchmarks:
