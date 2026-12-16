@@ -295,3 +295,89 @@ def save_diary(out: Projection) -> None:
         bridge("write_record.inc"),
     )
     out.headers(SHOP, "session_menu.h")
+
+
+def labels(out: Projection) -> None:
+    """Replace four duplicate label sets while retaining each overlay's mutable menu state."""
+    root = "src/overlays/menu"
+    literals = re.compile(
+        r"^static (?:u8|char) s_(?:Command|InventoryTitle|AbilityTitle|EquipTitle)\w+"
+        r'\[MENU_(?:SHORT|MEDIUM)_LABEL_SIZE\]\s*=\s*"[A-Za-z]+"(?: T_END)?;\n',
+        re.MULTILINE,
+    )
+    tables = re.compile(
+        r"^u8\* +g_Menu(?:CommandLabels|InventoryTitles|AbilityListNames|EquipTitles)"
+        r"\[\w+\]\s*=\s*\{[^}]+\};\n",
+        re.MULTILINE,
+    )
+    for folder, files in (
+        ("bate/00", ("menu_command_labels", "menu_inventory_titles")),
+        ("shisu/00", ("menu_command_labels", "menu_inventory_titles")),
+        ("shop/00", ("menu_windows", "shop_category_labels")),
+        ("start/08", ("new_game_characters",)),
+    ):
+        removed = pointers = 0
+        for name in files:
+            path = f"{root}/{folder}/{name}.c"
+            source = out.files[path] if path in out.files else out.source(path)
+            source, count = literals.subn("", source)
+            removed += count
+            out.files[path], count = tables.subn("", source)
+            pointers += count
+            if (
+                name == "shop_category_labels"
+                and re.sub(
+                    r'#include "shop_00.h"|/\*[^*]*\*/', "", out.files[path]
+                ).strip()
+            ):
+                raise ValueError(f"unhandled storage in retired {path}")
+        if (removed, pointers) != (37, 4):
+            raise ValueError(
+                f"unexpected menu labels in {folder}: {removed}, {pointers}"
+            )
+
+    # Draw hooks accept writable text. Keep a single buffer for both measurement
+    # and display, with a trailing zero beyond the complete draw span.
+    out.headers(f"{root}/shared", "session_labels.h")
+    header = '#include "overlays/menu/shared/session_labels.h"\n'
+    for name, group, lookup in (
+        ("CommandWindows", "COMMAND", "g_MenuCommandRows[row][1 + i]"),
+        ("InventoryWindow", "INVENTORY", "task->v.items.group"),
+        ("EquipChoiceWindow", "EQUIPMENT", "task->v.equip.category"),
+    ):
+        path = f"{root}/shared/Menu_Draw{name}.inc.c"
+        text = out.source(path)
+        if group == "COMMAND":
+            declaration, variable = "u8* label;", "label"
+            line = f"label       = g_MenuCommandLabels[{lookup}];"
+        else:
+            declaration, variable = "u8** title;", "title"
+            table = "Inventory" if group == "INVENTORY" else "Equip"
+            line = f"title   = &g_Menu{table}Titles[{lookup}];"
+            text = text.replace("*title)", "title)")
+        if text.count(declaration) != 1 or text.count(line) != 1:
+            raise ValueError(f"unexpected label draw in {path}")
+        text = text.replace(declaration, f"u8 {variable}[MENU_LABEL_LENGTH + 1];")
+        out.files[path] = header + text.replace(
+            line,
+            f"session_menu_label(LABEL_{group}, {lookup}, {variable}, sizeof({variable}));",
+        )
+
+    for name in (
+        "shared/Menu_DrawAbilityList.inc",
+        "shisu/00/menu_windows",
+        "start/08/menu_inventory_windows",
+    ):
+        path = f"{root}/{name}.c"
+        text = out.source(path)
+        refs = re.findall(r"g_MenuAbilityListNames\[([^\]]+)\]", text)
+        if len(refs) != 2 or refs[0] != refs[1]:
+            raise ValueError(f"unexpected ability heading in {path}")
+        marker = f"g_MenuAbilityListNames[{refs[0]}]"
+        before = text.rindex("\n", 0, text.index(marker))
+        draw = f"""
+    u8 heading[MENU_LABEL_LENGTH + 1];
+    session_menu_label(LABEL_ABILITY, {refs[0]}, heading, sizeof(heading));"""
+        out.files[path] = (
+            header + text[:before] + draw + text[before:].replace(marker, "heading")
+        )

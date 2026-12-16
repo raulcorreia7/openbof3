@@ -321,6 +321,22 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         CHECK(repeat.cadence.interval == 2);
         CHECK(repeat.step(1, 0) == 0);
         CHECK(repeat.step(1, 0) == 1);
+
+        auto& labels = world.get<MenuLabels>();
+        modded.bridge.mod_path = MENU_LABELS_DIR;
+        modded.host.tick(1.0 / 60.0);
+        REQUIRE_MESSAGE(modded.bridge.frame.reload_count == 2, modded.bridge.frame.status_banner);
+        CHECK(labels.get("inventory.item") == "PACK");
+        CHECK(labels.get("command.drop") == "Toss");
+        CHECK(labels.get("equipment.item") == "ITEM");
+        CHECK(vanilla.world.registry().ctx().get<MenuLabels>().get("inventory.item") == "ITEM");
+        CHECK(repeat.cadence.delay == original.cadence.delay);
+
+        modded.bridge.mod_path = QUICK_MENUS_DIR;
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 3);
+        CHECK(labels.get("inventory.item") == "ITEM");
+        CHECK(labels.get("command.drop") == "Drop");
     }
     Campaign first;
     Campaign second;

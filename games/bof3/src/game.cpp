@@ -2,15 +2,16 @@
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
+#include "sys/campaign_data.hpp"
 #include "sys/field_motion.hpp"
 #include "sys/input.hpp"
-#include "sys/timing.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <entt/entity/registry.hpp>
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -26,6 +27,7 @@ auto& context(const EngineApi* api) {
 void visit_session_resources(auto visit) {
     using Controls = bof3::SessionControls;
     visit(&Controls::title);
+    visit(&Controls::labels);
     visit(&Controls::choice);
     visit(&Controls::load);
     visit(&Controls::diary);
@@ -49,11 +51,12 @@ void visit_session_resources(auto visit) {
     visit(&Controls::cage);
 }
 
-void apply_timing(const EngineApi* api, const bof3::CampaignTiming& timing) {
+void apply_campaign_data(const EngineApi* api, bof3::CampaignData&& data) {
     auto& ctx = context(api);
-    ctx.get<bof3::TitleSequence>().timing = timing.title;
-    ctx.get<bof3::InputRepeat>().cadence = timing.repeat;
-    ctx.get<bof3::InventoryRules>().rewards = timing.rewards;
+    ctx.get<bof3::MenuLabels>() = std::move(data.labels);
+    ctx.get<bof3::TitleSequence>().timing = data.title;
+    ctx.get<bof3::InputRepeat>().cadence = data.repeat;
+    ctx.get<bof3::InventoryRules>().rewards = data.rewards;
 }
 
 bool on_load(const EngineApi* api, bool) {
@@ -67,10 +70,9 @@ bool on_load(const EngineApi* api, bool) {
         bridge->frame.status_banner = "Incompatible game session";
         return false;
     }
-    const auto timing =
-        bridge->perf.vanilla_mode ? bof3::CampaignTiming{} : bof3::CampaignTiming::load(bridge->mod_path);
-    if (!timing) {
-        bridge->frame.status_banner = "Campaign mod: " + timing.error();
+    auto data = bridge->perf.vanilla_mode ? bof3::CampaignData{} : bof3::CampaignData::load(bridge->mod_path);
+    if (!data) {
+        bridge->frame.status_banner = "Campaign mod: " + data.error();
         return false;
     }
     const auto& session = *static_cast<const bof3::Session*>(bridge->content.data.get());
@@ -101,7 +103,7 @@ right_stick = ["4"]
 )"});
     ctx.emplace<bof3::InputRepeat>();
     visit_session_resources([&]<typename T>(T* bof3::SessionControls::*) { ctx.emplace<std::remove_const_t<T>>(); });
-    apply_timing(api, *timing);
+    apply_campaign_data(api, std::move(*data));
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
@@ -186,13 +188,13 @@ void on_tick(const EngineApi* api, f64) {
     controls.walkers = bof3::FieldParty::bind(*static_cast<entt::registry*>(api->registry));
     auto& host = ctx.get<HostBridge>();
     if ((host.input.pressed_mask & HostInputReload) && !host.perf.vanilla_mode && !host.mod_path.empty()) {
-        auto timing = bof3::CampaignTiming::load(host.mod_path);
-        if (timing) {
-            apply_timing(api, *timing);
+        auto data = bof3::CampaignData::load(host.mod_path);
+        if (data) {
+            apply_campaign_data(api, std::move(*data));
             host.frame.status_banner.clear();
             ++host.frame.reload_count;
         } else {
-            host.frame.status_banner = "Campaign mod: " + timing.error();
+            host.frame.status_banner = "Campaign mod: " + data.error();
         }
     }
     tick_session(host, ctx.get<PlaybackStream>(), controls);

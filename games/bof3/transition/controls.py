@@ -61,6 +61,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu.repeat(out)
     menu.repeat_storage(out)
     menu.save_diary(out)
+    menu.labels(out)
     for path, text in out.files.items():
         publish(game / path, text)
 

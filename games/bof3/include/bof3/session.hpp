@@ -15,6 +15,7 @@
 #include <bof3/field_motion.hpp>
 #include <bof3/inventory_rules.hpp>
 #include <bof3/menu_exit.hpp>
+#include <bof3/menu_labels.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/name_editor.hpp>
 #include <bof3/roster.hpp>
@@ -50,6 +51,7 @@ struct SessionControls {
     TitleSequence* title{};
     TitleSequence::Action (*advance_title)(TitleSequence&, const TitleSequence::Input&) noexcept =
         [](TitleSequence& sequence, const TitleSequence::Input& input) noexcept { return sequence.advance(input); };
+    const MenuLabels* labels{};
     TitleChoice* choice{};
     const ContinueMenu* load{};
     const DiaryMenu* diary{};
@@ -115,7 +117,7 @@ struct SessionControls {
         };
 
     [[nodiscard]] bool valid() const noexcept {
-        return cage && advance_cage && world && repeat && reset && title && advance_title && choice && load &&
+        return cage && advance_cage && world && repeat && reset && title && advance_title && labels && choice && load &&
                load->valid() && diary && diary->valid() && begin_choice && choose && leave_menu && editor &&
                reset_name && edit_name && config && advance_config && chapters && chapters->select && entry &&
                advance_entry && woods && woods_hit && mine && mine_step && roster && roster->valid() && field &&
@@ -134,7 +136,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 27;
+    static constexpr std::uint32_t version = 28;
     enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};

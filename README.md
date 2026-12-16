@@ -22,7 +22,7 @@ make run
 | `make extract`    | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                     |
 | `make headless`   | Build `build/linux-debug/bin/openbof3_headless` for standalone simulation and packs                                 |
 
-To speed up held menu buttons and pay victory rewards immediately, try the [Quick menus pack](docs/architecture/client.md#change-menu-and-reward-timing) with `make run ARGS="--mod games/bof3/packs/quick_menus"`. Omit the pack to keep the original timing.
+To speed up held menu buttons and pay victory rewards immediately, try the [Quick menus pack](docs/architecture/client.md#change-menu-and-reward-timing) with `make run ARGS="--mod games/bof3/packs/quick_menus"`. Omit the pack to keep the original timing. To [change menu text](docs/architecture/client.md#change-menu-labels), try `make run ARGS="--mod games/bof3/packs/menu_labels"` and look for **Exit** on the Config screen.
 
 On Linux, use a separate `--profile` directory for each simultaneous campaign. The game and campaign libraries need a temporary directory that allows executable mappings. If your system restricts `/tmp`, set `TMPDIR` to a private directory on a filesystem that permits them.
 

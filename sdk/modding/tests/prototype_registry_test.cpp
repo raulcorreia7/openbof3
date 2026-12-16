@@ -224,6 +224,25 @@ tier = 5
     REQUIRE(loaded.has_value());
     CHECK(*loaded == 4u);
 
+    const auto duplicate = reg.load_toml(R"toml(
+[[relic]]
+id = "crest"
+name = "First"
+tier = 1
+[[relic]]
+id = "crest"
+name = "Second"
+tier = 2
+[override.item.herb]
+price = 99
+)toml",
+                                         "ambiguous");
+    REQUIRE_FALSE(duplicate.has_value());
+    REQUIRE(duplicate.error().size() == 1);
+    CHECK(duplicate.error().front().id == "crest");
+    CHECK(reg.find("relic", "crest") == nullptr);
+    CHECK(reg.find("item", "herb")->get_int("price") == 10);
+
     const StrView table_override_toml = R"toml(
 [override.item.herb]
 price = 25

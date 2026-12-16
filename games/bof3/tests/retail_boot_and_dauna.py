@@ -154,6 +154,32 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
     ], extended
     assert all(f["stubs"] == "0" for f in extended)
 
+    # Stop at the Config screen just before the recorded confirmation.
+    # The label mod must preserve all pixels outside the Quit button.
+    _, mine = recording(Path(__file__).parent / "replays/dauna-exit.replay")
+    config, ticks = [], 0
+    for line in mine:
+        key, count, *_ = line.split()
+        length = min(int(count), 2235 - ticks)
+        config.append(f"{key} {length}")
+        ticks += length
+        if ticks == 2235:
+            break
+    labels = menu.parent / "menu_labels"
+    pixels = []
+    for label, flags in (("original", ("--vanilla",)), ("modded", ())):
+        shot = output / f"{label}-config.png"
+        commands = [*config[:-1], f"{config[-1]} {shot}"]
+        result = run_session(executable, disc, run_dir / label, "320x240", "none", commands,
+                             options=("--capture-only", "--mod", str(labels), *flags))
+        assert result[-1]["ticks"] == "2235" and result[-1]["area"] == "emi/etc/start/09"
+        assert all(frame["stubs"] == "0" for frame in result)
+        w, h, rgba = decode_png_rgba(shot)
+        assert (w, h) == (320, 240)
+        pixels.append(rgba)
+    changed = [i // 4 for i, (a, b) in enumerate(zip(*pixels, strict=True)) if a != b]
+    assert changed and all(112 <= i % 320 < 157 and 38 <= i // 320 < 58 for i in changed)
+
     # The uninterrupted movie fades to a uniform black frame before the title.
     movie = run_dir / "movie.png"
     fade = run_dir / "fade.png"

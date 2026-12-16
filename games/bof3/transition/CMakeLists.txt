@@ -135,6 +135,7 @@ set(retired_units
 	emi+etc+game+01/overlays+title+game+01+title_update_start_button.c
 	emi+etc+game+01/overlays+title+game+01+title_wait_fade.c
 	emi+etc+game+01/overlays+title+game+01+title_selection.c
+	emi+etc+shop+00/overlays+menu+shop+00+shop_category_labels.c
 	emi+etc+start+08/overlays+menu+start+08+menu_camp_exit.c
 	emi+etc+start+08/overlays+menu+start+08+menu_new_game.c
 	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c
@@ -156,7 +157,7 @@ endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
 set(session_adapters
-	ability.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp load_menu.cpp menu.cpp roster.cpp shop.cpp walk.cpp)
+	ability.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp roster.cpp shop.cpp walk.cpp)
 target_sources(bof3_machine PRIVATE ${session_adapters})
 set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine
 	PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")

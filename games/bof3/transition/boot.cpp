@@ -236,6 +236,8 @@ int main(int argc, char** argv) {
     bof3::TitleSequence title;
     auto controls = repeat.controls();
     controls.title = &title;
+    const bof3::MenuLabels labels;
+    controls.labels = &labels;
     bof3::TitleChoice choice;
     bof3::NameEditor editor;
     bof3::ConfigMenu config;

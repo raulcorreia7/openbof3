@@ -26,7 +26,7 @@ With `BOF3_DISC` set, start the campaign from the repository root.
 make run ARGS="--mod games/bof3/packs/quick_menus"
 ```
 
-Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. This campaign loader accepts one data mod with a `timing` record named `campaign`. Include at least one setting. Omitted values use the game defaults.
+Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. One campaign data mod can supply timing, menu labels or both. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
 
 | Setting           | Default | Quick menus | Effect                                                                                     |
 | ----------------- | ------: | ----------: | ------------------------------------------------------------------------------------------ |
@@ -41,6 +41,28 @@ Use whole numbers up to 4,294,967,295. Only reward duration accepts zero. The ti
 Press F6 to apply an edit. A running title countdown finishes with its original duration. The next phase uses the new value. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
 
 The campaign supports the SDK's three data phases. It rejects packs with a control script. Live replacement of the campaign library and general gameplay scripts remain separate work.
+
+## Change menu labels
+
+Run `make run ARGS="--mod games/bof3/packs/menu_labels"` with `BOF3_DISC` set. Start a new game and go to Config. The left button says **Exit**. The sample also replaces **Drop** with **Toss** and the inventory heading **ITEM** with **PACK**. Equipment still uses **ITEM**.
+
+Copy the [sample pack](../../games/bof3/packs/menu_labels/pack.toml) and edit [data/labels.toml](../../games/bof3/packs/menu_labels/data/labels.toml). To try another caption, change the existing entry and press F6.
+
+```toml
+[[menu_label]]
+id = "command.quit"
+text = "Back"
+```
+
+Join the group and name with a dot. Names are case sensitive.
+
+| Group                    | Names                                                                                                                                                 | Characters |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: |
+| `command`                | use, sort, drop, equip, option, ability, buy, sell, change, read, vital, quit, formation, button, init, note, fast, pool, ally, gene, type, look, end |        1–4 |
+| `inventory`, `equipment` | item, weapon, armor, option, vital                                                                                                                    |       1–10 |
+| `ability`                | heal, assist, attack, skill                                                                                                                           |       1–10 |
+
+The classic windows fit ASCII letters, digits and spaces. Include at least one letter or digit. Declare each ID once per category in a TOML file. Use `[[override]]` for an intentional patch. The SDK also accepts the same fields through `data.extend` in a strict Luau data script. Failed reloads keep the last valid settings. Removing a label from a valid pack restores its original text. Launch with `--vanilla` to ignore the whole pack.
 
 ## Disc sources
 

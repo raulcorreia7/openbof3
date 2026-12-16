@@ -1,4 +1,4 @@
-#include "timing.hpp"
+#include "campaign_data.hpp"
 
 #include <openbof3/modding/mod_loader.hpp>
 
@@ -21,11 +21,23 @@ std::string describe(const ModLoadError& error) {
     return message;
 }
 
-std::expected<CampaignTiming, std::string> read_timing(const PrototypeRegistry& prototypes) {
+std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& prototypes) {
+    CampaignData settings;
+    for (const auto& id : prototypes.ids("menu_label")) {
+        const auto text = prototypes.find("menu_label", id)->get_string("text");
+        if (!MenuLabels::known(id)) return std::unexpected("Unknown menu label '" + id + "'");
+        if (!text || !MenuLabels::fits_classic(id, *text) || !settings.labels.replace(id, *text))
+            return std::unexpected("Label '" + id +
+                                   "' must fit its window (4 characters for commands, 10 for headings)"
+                                   " and use ASCII letters, digits and spaces with at least one letter or digit");
+    }
+    if (prototypes.count("timing") == 0) {
+        if (prototypes.count("menu_label") == 0) return std::unexpected("Expected menu_label or timing data");
+        return settings;
+    }
     const auto* timing = prototypes.find("timing", "campaign");
     if (!timing || timing->fields.empty() || prototypes.count("timing") != 1)
         return std::unexpected("Expected one timing prototype named campaign with at least one setting");
-    CampaignTiming settings;
     if (auto ticks = timing->get_int("title_banner")) settings.title.banner = static_cast<std::uint32_t>(*ticks);
     if (auto ticks = timing->get_int("title_prompt")) settings.title.prompt = static_cast<std::uint32_t>(*ticks);
     if (auto delay = timing->get_int("repeat_delay")) settings.repeat.delay = static_cast<std::uint32_t>(*delay);
@@ -37,13 +49,13 @@ std::expected<CampaignTiming, std::string> read_timing(const PrototypeRegistry& 
 }
 } // namespace
 
-std::expected<CampaignTiming, std::string> CampaignTiming::load(const std::string& path) try {
-    if (path.empty()) return CampaignTiming{};
+std::expected<CampaignData, std::string> CampaignData::load(const std::string& path) try {
+    if (path.empty()) return CampaignData{};
     auto package = std::filesystem::path(path).extension() == ".pk4" ? load_package_from_pk4(path)
                                                                      : load_package_from_directory(path);
     if (!package) return std::unexpected(describe(package.error()));
     if (package->manifest.kind != PackKind::Mod || !package->control_luau.empty())
-        return std::unexpected("Campaign timing requires a data mod without a control script");
+        return std::unexpected("Campaign data requires a data mod without a control script");
     auto base = parse_pack_manifest(campaign_pack);
     if (!base) return std::unexpected(base.error().message);
     std::vector<ModPackage> packages;
@@ -55,6 +67,8 @@ std::expected<CampaignTiming, std::string> CampaignTiming::load(const std::strin
     engine::sim::SimWorld staging;
     TwoStageModLoader loader(staging);
     constexpr double limit = std::numeric_limits<std::uint32_t>::max();
+    loader.prototypes().register_schema(
+        {"menu_label", {{"text", PrototypeFieldType::String, true, {}, {}, true, {}}}, false});
     loader.prototypes().register_schema({"timing",
                                          {
                                              {"title_banner", PrototypeFieldType::Int, false, 1, limit, false, {}},
@@ -66,7 +80,7 @@ std::expected<CampaignTiming, std::string> CampaignTiming::load(const std::strin
                                          false});
     if (auto plan = loader.plan_mods(std::move(packages)); !plan) return std::unexpected(describe(plan.error()));
     if (auto data = loader.run_stage1_data(); !data) return std::unexpected(describe(data.error()));
-    return read_timing(loader.prototypes());
+    return read_campaign(loader.prototypes());
 } catch (const std::exception& error) {
     return std::unexpected(error.what());
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/inventory_rules.hpp>
+#include <bof3/menu_labels.hpp>
 #include <bof3/title_sequence.hpp>
 
 #include "input.hpp"
@@ -10,12 +11,13 @@
 
 namespace bof3 {
 
-struct CampaignTiming {
+struct CampaignData {
+    MenuLabels labels;
     TitleSequence::Timing title;
     InputRepeat::Cadence repeat;
     InventoryRules::Rewards rewards;
 
-    [[nodiscard]] static std::expected<CampaignTiming, std::string> load(const std::string& path);
+    [[nodiscard]] static std::expected<CampaignData, std::string> load(const std::string& path);
 };
 
 } // namespace bof3
