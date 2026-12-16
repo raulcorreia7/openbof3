@@ -2,6 +2,8 @@
 
 #include "session_inventory.h"
 
+#include <limits>
+
 namespace {
 using Rules = bof3::InventoryRules;
 
@@ -9,6 +11,28 @@ Rules::Row<unsigned char> items(ItemRow row) {
     return {{row.ids, row.size}, {row.quantities, row.size}};
 }
 } // namespace
+
+unsigned session_reward_step(unsigned amount) {
+    return static_cast<unsigned>(session_inventory().rewards.step(amount));
+}
+
+RewardPayment session_payment(int pool, unsigned step, int skip) {
+    const bool finish = pool < 0 || session_inventory().rewards.finish(static_cast<unsigned>(pool), step, skip != 0);
+    return {finish ? pool : static_cast<int>(step), finish};
+}
+
+int session_wallet_spend(unsigned* held, unsigned amount) {
+    const auto debit = session_inventory().spend_zenny(*held, amount);
+    if (!debit.accepted || debit.quantity > std::numeric_limits<unsigned>::max()) return 0;
+    *held = static_cast<unsigned>(debit.quantity);
+    return 1;
+}
+
+void session_wallet_credit(unsigned* held, unsigned* lifetime, unsigned amount, int earned) {
+    const auto wallet = session_inventory().receive_zenny({*held, *lifetime}, amount, earned != 0);
+    *held = static_cast<unsigned>(wallet.held);
+    *lifetime = static_cast<unsigned>(wallet.earned);
+}
 
 unsigned session_item_add(ItemRow row, unsigned char id, unsigned amount, unsigned limit) {
     using Result = Rules::Result;

@@ -35,9 +35,11 @@ void visit_session_resources(auto visit) {
     visit(&Controls::mine);
     visit(&Controls::woods);
     visit(&Controls::cedar);
+    visit(&Controls::roster);
     visit(&Controls::field);
     visit(&Controls::inventory);
     visit(&Controls::shop);
+    visit(&Controls::abilities);
     visit(&Controls::combat);
     visit(&Controls::battle);
     visit(&Controls::whelp);

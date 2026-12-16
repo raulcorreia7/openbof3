@@ -3,9 +3,20 @@
 #include <array>
 #include <cstdint>
 #include <iostream>
+#include <utility>
 
 #ifdef COMPAT_NATIVE_PROGRESSION
+  #include <bof3/ability_rules.hpp>
+
+  #include "ability_session.h"
+
+const bof3::AbilityRules& session_abilities() {
+    static const bof3::AbilityRules rules;
+    return rules;
+}
+
 extern "C" {
+int check_abilities(void);
 std::int32_t compat_native_exp_for_level(const std::uint16_t* intervals, std::uint8_t count, std::uint8_t level);
 std::int32_t compat_native_add_resistance(std::uint8_t* counter, std::int32_t delta);
 std::uint32_t compat_native_add_percent(std::uint8_t* value, std::uint8_t delta);
@@ -38,6 +49,7 @@ int run_progression_compat_test() {
     }
 
 #ifdef COMPAT_NATIVE_PROGRESSION
+    if (!check_abilities()) return fail("Ability list, learning or cost mismatch"), 1;
     // 1. Char_GetExpForLevel across all levels 0..110.
     std::array<std::uint16_t, 99> intervals{};
     for (std::size_t i = 0; i < intervals.size(); ++i) {
@@ -96,7 +108,7 @@ int run_progression_compat_test() {
                     const std::uint32_t cpp = ability_ap_cost(cost, spirit, shaman);
                     const std::int32_t native =
                         compat_native_ability_get_cost(static_cast<std::uint8_t>(cost), acc0, acc1, mode);
-                    if (static_cast<std::int32_t>(cpp) != native) {
+                    if (std::cmp_not_equal(cpp, native)) {
                         std::cerr << "Char_AbilityGetCost mismatch cost=" << cost << " acc=(" << int(acc0) << ","
                                   << int(acc1) << ") mode=" << int(mode) << " cpp=" << cpp << " native=" << native
                                   << '\n';

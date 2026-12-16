@@ -24,9 +24,11 @@ target_sources(bof3_slice PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/bof3/ability_rules.hpp
 		include/bof3/battle_animation.hpp
 		include/bof3/content.hpp
 		include/bof3/field_controls.hpp
+		include/bof3/roster.hpp
 		include/bof3/walk_step.hpp
 		include/bof3/field_path.hpp
 		include/bof3/field_story.hpp
@@ -36,6 +38,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/cedar_scene.hpp
 		include/bof3/map_geometry.hpp
 		include/bof3/combat_formulas.hpp
+		include/bof3/vitals.hpp
 		include/bof3/rpg_formulas.hpp
 		include/bof3/inventory_rules.hpp
 		include/bof3/shop_prices.hpp

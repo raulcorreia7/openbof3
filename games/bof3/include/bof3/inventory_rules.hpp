@@ -34,7 +34,35 @@ struct InventoryRules {
     decltype(&increase) gain{increase};
     decltype(&decrease) spend{decrease};
 
-    [[nodiscard]] bool valid() const noexcept { return gain && spend; }
+    struct Wallet {
+        Quantity held{}, earned{};
+    };
+
+    // Refunds change the balance without counting as lifetime earnings.
+    [[nodiscard]] static constexpr Wallet credit(Wallet wallet, Quantity amount, bool earned) noexcept {
+        constexpr auto maximum = std::numeric_limits<Quantity>::max();
+        wallet.held = increase(wallet.held, amount, maximum).quantity;
+        if (earned) wallet.earned = increase(wallet.earned, amount, maximum).quantity;
+        return wallet;
+    }
+
+    struct Rewards {
+        Quantity duration{30};
+
+        // Grant at least one unit per tick. A zero duration pays immediately.
+        [[nodiscard]] constexpr Quantity step(Quantity pool) const noexcept {
+            return duration ? std::max<Quantity>(1, pool / duration) : pool;
+        }
+
+        [[nodiscard]] constexpr bool finish(Quantity pool, Quantity increment, bool skip) const noexcept {
+            return !duration || skip || pool <= increment;
+        }
+    } rewards;
+
+    decltype(&credit) receive_zenny{credit};
+    decltype(&decrease) spend_zenny{decrease};
+
+    [[nodiscard]] bool valid() const noexcept { return gain && spend && receive_zenny && spend_zenny; }
 
     template <std::unsigned_integral T> struct Row {
         std::span<T> ids;

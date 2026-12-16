@@ -43,6 +43,9 @@ bool check_shop_prices() {
     std::array<Value, 1024> counts{};
     ids.back() = key;
     counts.back() = maximum - 3;
+    static_assert(Rules::credit({maximum - 1, maximum}, 20, true).held == maximum);
+    static_assert(Rules::credit({10000000, 4}, 30000000000, false).earned == 4);
+    static_assert(Rules::credit({10000000, 4}, 30000000000, true).held == 30010000000);
     constexpr Rules::Fishing fishing{key, key, maximum};
     static_assert(fishing.count(key) == maximum);
     const Rules rules;

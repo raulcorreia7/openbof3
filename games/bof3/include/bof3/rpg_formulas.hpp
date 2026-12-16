@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/ability_rules.hpp>
 #include <bof3/combat_formulas.hpp>
 #include <bof3/shop_prices.hpp>
 #include <engine/core/strings.hpp>
@@ -70,12 +71,6 @@ inline constexpr u16 kElementDeath = 1u << 8u;
         value = next;
     }
     return 1u;
-}
-
-[[nodiscard]] constexpr u32 ability_ap_cost(u32 base_cost, bool has_spirit_ring, bool has_shamans_ring) noexcept {
-    if (has_spirit_ring) return (base_cost + 1u) / 2u;
-    if (has_shamans_ring) return (3u * base_cost + 3u) / 4u;
-    return base_cost;
 }
 
 [[nodiscard]] constexpr i32 level_up_stat_delta(i32 base_gain, i32 master_mod) noexcept {
