@@ -1,21 +1,25 @@
 #include <bof3/session_controls.hpp>
 
+#include "base/endian.h"
 #include "console/cdrom/disc.h"
 #include "console/gpu/video.h"
 #include "console/kernel/psyq_ext.h"
 #include "console/pad_bits.h"
 #include "game/descriptor.h"
+#include "game/emi.h"
 #include "motion_fixture.hpp"
 #include "runtime/machine.h"
 #include "sys/input.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <vector>
 
 extern "C" std::uint64_t transition_mine_digest(std::uint64_t hash, unsigned tick, unsigned seed);
 extern "C" std::uint64_t transition_leader_digest(std::uint64_t hash);
@@ -25,6 +29,33 @@ extern "C" unsigned transition_title_state();
 extern "C" unsigned transition_title_gate();
 
 namespace {
+
+// A missing native ID can link cleanly but prevents activation when its archive loads.
+bool verify_image_ids(psx::IDiscSource& disc, const machine::Game& game) {
+    std::vector<game::EmiTocEntry> entries;
+    std::size_t verified = 0;
+    for (const auto& image : game.overlays) {
+        const std::string_view id{image.disc_id};
+        const auto separator = id.rfind('#');
+        if (id == game.boot_exe) continue;
+        if (separator == id.npos) return false;
+        const auto number = id.substr(separator + 1);
+        std::size_t index = 0;
+        const auto [end, error] = std::from_chars(number.begin(), number.end(), index);
+        if (error != std::errc{} || end != number.end()) return false;
+        const auto archive = disc.ReadFile(id.substr(0, separator));
+        if (!archive || !game::ParseEmiToc(*archive, entries) || index >= entries.size()) return false;
+        const auto& entry = entries[index];
+        if (entry.size < sizeof(std::uint32_t) || image.first_word != entry.first_word ||
+            core::TryReadLe32(*archive, entry.data_offset) != image.first_word) {
+            std::cerr << "Native image identifier disagrees with " << id << '\n';
+            return false;
+        }
+        ++verified;
+    }
+    std::cout << verified << " native image identifiers checked against the USA archive tables and payloads\n";
+    return verified == 424;
+}
 
 bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequence& title_sequence) {
     using Phase = bof3::TitleSequence::Phase;
@@ -222,11 +253,11 @@ int main(int argc, char** argv) {
 #endif
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path || argc != 2) {
-        std::cerr << "Set BOF3_DISC to the USA disc image or directory and pass idle, start, mine or look\n";
+        std::cerr << "Set BOF3_DISC to the USA disc image or directory and pass images, idle, start, mine or look\n";
         return 2;
     }
     const std::string_view input = argv[1];
-    if (input != "idle" && input != "start" && input != "mine" && input != "look") return 2;
+    if (input != "images" && input != "idle" && input != "start" && input != "mine" && input != "look") return 2;
     const auto& game = game::GameDescriptor();
     game.set_vanilla_mode(true);
     auto disc = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
@@ -234,6 +265,7 @@ int main(int argc, char** argv) {
         std::cerr << "Expected the USA disc\n";
         return 1;
     }
+    if (input == "images") return verify_image_ids(*disc, game) ? 0 : 1;
     auto video = psx::MakeHeadlessVideo();
     if (!video) return 1;
     bof3::InputRepeat repeat;

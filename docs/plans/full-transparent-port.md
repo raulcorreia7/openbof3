@@ -6,7 +6,7 @@ Players should be able to finish the original campaign, save, reopen it and chan
 
 ## Shortest path to the first playable EnTT slice
 
-**Next work.** Transfer the actor script scheduler, collision responses and battle effects as groups. Start with the shared character forms the route actually uses. Freeze overlay descriptors only after tracing writes and address aliases. A file name or section name alone cannot establish immutability.
+**Next work.** Transfer the actor script scheduler, collision responses and battle effects as groups. Use the shared party actions as the pattern for grouping common behavior across images. Freeze overlay descriptors only after tracing writes and address aliases. A file name or section name alone cannot establish immutability.
 
 The [normal-speed route](../../games/bof3/tests/replays/save-and-load.replay) reaches Cedar Woods before Yraall. Use its first 48,500 ticks through the `yraall` capture for the slice. Keep Camp Diary, defeat and Continue as a separate check. These ticks identify observations on this recording. Game logic must use actual input and state.
 
@@ -119,21 +119,23 @@ ctest --test-dir build/port/runtime -V
 | ---------------------------------------- | -------------: | ---------------: | ----------------------------------------------- |
 | Engine                                   |            308 |              176 | Clock, input, state, party, field systems       |
 | Title                                    |              3 |                1 | Frontend state and presentation                 |
-| Area                                     |            590 |            6,904 | AreaMap, FieldActor and area programs           |
-| Scenario                                 |            235 |              339 | ScenarioState and actor VM                      |
-| Menu                                     |             76 |              701 | Dialogue, menus, commerce and saves             |
-| Battle                                   |             64 |              327 | BattleParty and turn resolution                 |
-| Boss                                     |             72 |              334 | EnemyBattler and AI                             |
-| Battle magic                             |            411 |              711 | Effect timelines                                |
-| Character forms                          |             19 |               19 | Image identity and dispatch                     |
-| Community                                |             24 |              170 | FairyJob and village state                      |
+| Area                                     |            437 |            6,794 | AreaMap, FieldActor and area programs           |
+| Scenario                                 |            215 |              323 | ScenarioState and actor VM                      |
+| Menu                                     |             74 |              699 | Dialogue, menus, commerce and saves             |
+| Battle                                   |             63 |              327 | BattleParty and turn resolution                 |
+| Boss                                     |             43 |              305 | EnemyBattler and AI                             |
+| Battle magic                             |            346 |              646 | Effect timelines                                |
+| Character forms                          |              0 |                0 | Personal actions and disc identifiers           |
+| Community                                |             20 |              166 | FairyJob and village state                      |
 | Generated image data                     |              6 |              242 | Frozen records and instance resources           |
 | Slot runtime                             |              1 |                4 | Per-world dispatch                              |
 | Enhanced base, console and formats       |             34 |               90 | Host services and optional importer             |
 | Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch        |
 | PsyZ provider                            |            142 |              215 | Native math, audio, input and media             |
 | Session, controls, combat and rasterizer |             18 |                0 | Session adapters and field action rules         |
-| **Total**                                |      **2,021** |       **10,272** | **197 retired, 419 include-only files omitted** |
+| **Total**                                |      **1,728** |       **10,027** | **490 retired, 419 include-only files omitted** |
+
+Of 490 retired units, 293 were [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc. Rebuild the private provider after changing the projection. Native snapshot region numbers can change across builds. Card saves use a separate format.
 
 See the [retirement history](migration-log.md#unit-retirements) for earlier totals and the units each transfer removed or added.
 
