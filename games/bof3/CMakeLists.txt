@@ -31,6 +31,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/encounter_layout.hpp
 		include/bof3/encounter_pacing.hpp
 		include/bof3/field_contact.hpp
+        include/bof3/field_forage.hpp
 		include/bof3/field_actor.hpp
 		include/bof3/field_controls.hpp
 		include/bof3/field_motion.hpp
@@ -40,6 +41,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/walk_dispatch.hpp
 		include/bof3/walk_arrival.hpp
 		include/bof3/cell_walk.hpp
+		include/bof3/party_gather.hpp
 		include/bof3/party_jump.hpp
 		include/bof3/party_ladder.hpp
 		include/bof3/party_walk.hpp

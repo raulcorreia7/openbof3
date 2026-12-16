@@ -7,6 +7,7 @@
 #include "session_cell_walk.h"
 #include "session_contact.h"
 #include "session_field.h"
+#include "session_forage.h"
 #include "session_jump.h"
 #include "session_ladder.h"
 #include "session_party_walk.h"
@@ -439,4 +440,37 @@ void session_ladder(int down, unsigned phase) {
             ladder.descend(ladder.rules, static_cast<Ladder::Down>(phase), effects);
     } else if (phase <= static_cast<unsigned>(Ladder::Up::Exit))
         ladder.ascend(ladder.rules, static_cast<Ladder::Up>(phase), effects);
+}
+
+unsigned session_forage_action(unsigned step, unsigned remaining, unsigned result) {
+    using Forage = bof3::FieldForage;
+    const auto phase = step == 1 ? Forage::Phase::Swing : Forage::Phase::Recover;
+    switch (session_field_controls().forage.advance({phase, remaining, result})) {
+    case Forage::Action::WindUp:
+        return FORAGE_WIND_UP;
+    case Forage::Action::Probe:
+        return FORAGE_PROBE;
+    case Forage::Action::Finish:
+        return FORAGE_FINISH;
+    case Forage::Action::Select:
+        return FORAGE_SELECT;
+    case Forage::Action::AwaitMessage:
+        return FORAGE_WAIT;
+    }
+    return FORAGE_WAIT;
+}
+
+unsigned session_forage_coins(unsigned roll) {
+    return session_field_controls().forage.coins(roll);
+}
+
+unsigned session_forage_quantity(void) {
+    return session_field_controls().forage.quantity;
+}
+
+void session_forage_probe(int x, int y, unsigned multiplier, ForageSpawn spawn) {
+    bof3::FieldForage::sweep(x / scale, y / scale, [=](double column, double row) {
+        return party_forage_cell(static_cast<short>(static_cast<int>(column)),
+                                 static_cast<short>(static_cast<int>(row)), multiplier, spawn) != 0;
+    });
 }

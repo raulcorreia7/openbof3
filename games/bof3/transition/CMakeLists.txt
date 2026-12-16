@@ -140,6 +140,15 @@ set(retired_units
 	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c
 	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_adult.c
 	emi+scenario+scena01+00/overlays+scenario+scena01+00+bunyan_plate.c)
+# Only images with the walking interaction share the pickup and recovery providers.
+foreach(image IN ITEMS plp012 plp015 plp016 plp025 plp026 plp034 plp056
+                        plp247 plp257 plp267 plp278 plp27a plp457 plp467 plp478 plp567 plp578 plp678)
+    set(prefix "emi+plchar+${image}+00/overlays+plchar+${image}+00+plchar")
+    list(APPEND retired_units "${prefix}_advance_script.c")
+    if(NOT image STREQUAL "plp678") # Keeps an address-based native slot.
+        list(APPEND retired_units "${prefix}_probe_cell_spawn.c")
+    endif()
+endforeach()
 foreach(unit IN LISTS retired_units)
 	set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native/${unit}"
 		TARGET_DIRECTORY native_game PROPERTIES HEADER_FILE_ONLY TRUE)

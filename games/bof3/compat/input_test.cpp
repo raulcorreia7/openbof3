@@ -98,6 +98,7 @@ int compat_check_diary(void);
 int compat_check_load_menu(void);
 int compat_check_save_record(void);
 int compat_check_field(void);
+int compat_check_forage(void);
 int compat_check_actor(void);
 int compat_check_encounters(void);
 int compat_check_lineup(void);
@@ -424,7 +425,7 @@ int run_input_tests() {
     }
     if (!compat_check_jump() || !compat_check_cell_walk() || !compat_check_transit() || !compat_check_ladder() ||
         !compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() || !compat_check_party_walk() ||
-        !compat_check_script_walk() || !check_walk_ownership()) {
+        !compat_check_script_walk() || !check_walk_ownership() || !compat_check_forage()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;
     }

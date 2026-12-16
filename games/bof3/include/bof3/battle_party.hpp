@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/encounter_layout.hpp>
+#include <bof3/party_gather.hpp>
 
 #include <cstddef>
 #include <vector>
@@ -21,6 +22,7 @@ struct BattleParty {
     unsigned encounter{};
     Point origin{};
     std::vector<Member> members;
+    PartyGather gather;
 
     void begin(unsigned id, Point at) {
         encounter = id;
