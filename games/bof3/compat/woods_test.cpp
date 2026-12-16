@@ -9,6 +9,7 @@ const bof3::PartyRoster& session_roster() {
     return rules;
 }
 extern "C" int check_roster();
+extern "C" int check_roster_swap();
 extern "C" int check_cedar_scene();
 CedarUpdate session_cedar(CedarInput input) {
     bof3::CedarScene scene;
@@ -85,12 +86,23 @@ bool check_woods_triggers() {
     if (roster.add(rows, 70000u) != Roster::Placement::Appended || field.back() != 70000 || battle.back() != 70000)
         return false;
     ++rows.active;
+    struct Row {
+        unsigned character, placement, command;
+    };
+    Row leader{70000, 25, 4};
+    Row follower{22, 38, 17};
+    roster.exchange(leader, follower, true);
+    if (follower.character != 70000 || follower.placement != 38 || follower.command != 4) return false;
+    std::size_t marks = 0;
+    const auto opening = roster.initiative.roll(
+        rows.active, [] { return 100u; }, [](std::size_t) { return 100u; }, [&](std::size_t) { ++marks; });
+    if (opening != Roster::Surprise::Party || marks != rows.active) return false;
     if (!rows.remove(
             70000, [](std::size_t) {}, [](std::size_t) {}) ||
         field.back() != vacant || battle.back() != vacant)
         return false;
 #ifdef COMPAT_NATIVE_CEDAR
-    if (!check_roster() || !check_cedar_scene()) return false;
+    if (!check_roster() || !check_roster_swap() || !check_cedar_scene()) return false;
 #endif
     // Area 10 (Cedar Woods house): flag 28 clear, exact X=105.5, integer Y in {6, 7}.
     const WoodsTrigger house_warning{20, 0, 0, 0.f, 0.f, 0, 0, true, true};

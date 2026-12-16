@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 namespace bof3 {
 
@@ -86,7 +87,52 @@ struct PartyRoster {
     bool (*can_follow)(unsigned mode, unsigned step, bool listed) noexcept =
         [](unsigned mode, unsigned, bool listed) noexcept { return mode != 2 || listed; };
 
-    [[nodiscard]] bool valid() const noexcept { return replaceable && formation && can_follow; }
+    struct Transfer {
+        bool placement, command;
+    };
+    Transfer (*transfer)(std::uint64_t, std::uint64_t, bool) noexcept =
+        [](std::uint64_t, std::uint64_t, bool hold_position) noexcept { return Transfer{!hold_position, true}; };
+
+    // Leader changes retain the actor's location. Scene staging carries it with
+    // the character. Neither operation moves the rest of the task or the save.
+    template <class Row> constexpr void exchange(Row& first, Row& second, bool hold_position) const noexcept {
+        const auto parts = transfer(first.character, second.character, hold_position);
+        std::swap(first.character, second.character);
+        if (parts.placement) std::swap(first.placement, second.placement);
+        if (parts.command) std::swap(first.command, second.command);
+    }
+
+    enum class Surprise : std::uint8_t { Neither, Party, Enemy };
+    struct Initiative {
+        std::size_t minimum_rolls{5};
+        unsigned vacant_chance{50};
+        bool (*success)(unsigned chance, unsigned draw) noexcept = [](unsigned chance, unsigned draw) noexcept {
+            return draw <= chance;
+        };
+        Surprise (*result)(std::size_t wins, std::size_t rolls) noexcept = [](std::size_t wins,
+                                                                              std::size_t rolls) noexcept {
+            if (rolls && wins == rolls) return Surprise::Party;
+            return rolls && !wins ? Surprise::Enemy : Surprise::Neither;
+        };
+
+        // Empty positions still consume a draw. Marker allocation happens
+        // before the next draw and cannot change the outcome.
+        [[nodiscard]] Surprise roll(std::size_t active, auto draw, auto chance, auto mark) const {
+            const auto rolls = std::max(active, minimum_rolls);
+            std::size_t wins = 0;
+            for (std::size_t i = 0; i < rolls; ++i) {
+                const auto sample = draw();
+                if (!success(i < active ? chance(i) : vacant_chance, sample)) continue;
+                if (i < active) mark(i);
+                ++wins;
+            }
+            return result(wins, rolls);
+        }
+    } initiative;
+
+    [[nodiscard]] bool valid() const noexcept {
+        return replaceable && formation && can_follow && transfer && initiative.success && initiative.result;
+    }
 };
 
 } // namespace bof3

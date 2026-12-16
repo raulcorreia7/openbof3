@@ -41,3 +41,16 @@ int roster_switch(int busy, const RosterFollower* followers, unsigned count, con
     }
     return true;
 }
+
+void roster_exchange(RosterRow* first, RosterRow* second, int hold_position) {
+    session_roster().exchange(*first, *second, hold_position != 0);
+}
+
+unsigned roster_initiative(unsigned active, unsigned (*draw)(), unsigned (*chance)(unsigned), void (*mark)(unsigned)) {
+    // The marker provider can enter the actor pool. Do not retain the world's controls across it.
+    const auto initiative = session_roster().initiative;
+    const auto result = initiative.roll(
+        active, draw, [chance](std::size_t i) { return chance(static_cast<unsigned>(i)); },
+        [mark](std::size_t i) { mark(static_cast<unsigned>(i)); });
+    return static_cast<unsigned>(result);
+}

@@ -224,11 +224,79 @@ def field_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     result[path] = text + "\n" + (here / "map_regions.inc").read_text()
     motion = "src/engine/actor/motion"
     staging = f"{motion}/actor_cell_staging.c"
+    result[f"{motion}/walk_cells.h"] = (here / "walk_cells.h").read_text()
     result[f"{motion}/session_walk.h"] = (here / "session_walk.h").read_text()
-    result[staging] = (
-        source(decomp, revision, staging) + "\n" + (here / "walk.inc").read_text()
+    result[staging] = "\n".join(
+        (
+            source(decomp, revision, staging),
+            (here / "walk.inc").read_text(),
+            (here / "walk_steering.inc").read_text(),
+        )
     )
+    for path, signatures in (
+        (
+            f"{motion}/actor_snap_facing.c",
+            ("void Actor_SnapFacing", "bool Actor_SnapFacingByCells"),
+        ),
+        (
+            "src/engine/area/map/area_walk_turn.c",
+            (
+                "void Area_WalkTurnFromHighStep",
+                "void Area_CheckWalkCells",
+                "void Area_FillWideWalkCells",
+            ),
+        ),
+        ("src/engine/area/map/area_is_step_too_high.c", ("s32 Area_IsStepTooHigh",)),
+    ):
+        text = source(decomp, revision, path)
+        for signature in signatures:
+            text = replace_handler(text, signature)
+        if "MATCH " in text:
+            raise ValueError(f"unhandled walk provider in {path}")
+        result[path] = text
     return result
+
+
+def encounter_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
+    area = "src/engine/area/encounter"
+    check = f"{area}/area_encounter_check.c"
+    zone = f"{area}/area_encounter_zone.c"
+    header = source(decomp, revision, "src/engine/slus/slus.h")
+    bound = re.search(r"#define MAP_ZONE_COUNT\s+([0-9]+)", header)
+    table = source(decomp, revision, "src/engine/slus/actor_owner_run_data_2.c")
+    offsets = re.findall(r"&g_AreaEncounterZones\[(\d+)\]", table)
+    if not bound or not offsets or max(map(int, offsets)) >= int(bound[1]):
+        raise ValueError("invalid encounter zone storage")
+    text = source(decomp, revision, check)
+    for name in (
+        "static u8* Area_EncounterFindZone",
+        "void Area_EncounterRollThreshold",
+        "s32 Area_EncounterCanStart",
+    ):
+        text = replace_handler(text, name)
+    return {
+        check: text + "\n" + bound[0] + "\n" + (here / "encounter.inc").read_text(),
+        zone: replace_handler(
+            source(decomp, revision, zone), "u8* Area_EncounterFindZoneOf"
+        ),
+        f"{area}/session_encounter.h": (here / "session_encounter.h").read_text(),
+    }
+
+
+def roster_sources(replacements: dict[str, str], here: Path) -> None:
+    """The marker offsets are read only by the opening roll, beside the party order providers."""
+    data = "src/engine/game/00/data.c"
+    pattern = r"Cell2 s_BattleStartOffsets\[BATTLE_START_OFFSET_COUNT\]\s*=\s*([^;]+);"
+    values = re.findall(pattern, replacements[data])
+    if len(values) != 1:
+        raise ValueError("unexpected battle start offset table")
+    replacements[data] = re.sub(pattern, "", replacements[data])
+    offsets = (
+        f"static const Cell2 roster_offsets[BATTLE_START_OFFSET_COUNT] = {values[0]};\n"
+    )
+    replacements["src/engine/party/party/party_order.c"] += (
+        "\n" + offsets + (here / "roster_swap.inc").read_text()
+    )
 
 
 def arrival_sources(replacements: dict[str, str], here: Path) -> None:
@@ -260,8 +328,15 @@ def walk_cell_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
         "static s32 Party_EvalWalkCells5",
         "static bool Party_ResolveBlockedFacing",
         "static s32 Party_MapSpecialCellAction",
+        "static bool Party_IsLedgeFacingMatch",
+        "static s32 Party_IsStepTooHighRead",
+        "static s32 Party_CellsSplitLayerMismatch",
     ):
         text = replace_handler(text, signature)
+    text = text.replace("static bool Party_IsLedgeFacingMatch(s32 command);", "")
+    text = replace_handler(
+        text, "s32 Party_ClassifyStepCell", (here / "walk_sample.inc").read_text()
+    )
     return {
         walk: replace_handler(
             text,
@@ -640,11 +715,13 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements.update(chapter_sources(decomp, revision, here))
     replacements.update(cedar_sources(decomp, revision, here))
     replacements.update(field_sources(decomp, revision, here))
+    replacements.update(encounter_sources(decomp, revision, here))
     arrival_sources(replacements, here)
     replacements.update(velocity_sources(decomp, revision, here))
     replacements.update(walk_cell_sources(decomp, revision, here))
     replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
+    roster_sources(replacements, here)
     contact_sources(replacements, here)
     replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
     replacements.update(load_sources(decomp, revision, here, menu))

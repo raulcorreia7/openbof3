@@ -148,3 +148,108 @@ unsigned walk_blocked_facing(unsigned center, unsigned horizontal, unsigned vert
     return static_cast<unsigned>(
         session_field_controls().cells.resolve(blocked(center), blocked(horizontal), blocked(vertical)));
 }
+
+namespace {
+using Steering = bof3::WalkSteering;
+using Facing = Steering::Facing;
+
+WalkSpan project_span(Steering::Segment path) {
+    return {static_cast<short>(path.from.x), static_cast<short>(path.from.y), static_cast<short>(path.to.x),
+            static_cast<short>(path.to.y)};
+}
+} // namespace
+
+unsigned session_walk_turn(unsigned current, unsigned first, unsigned second, unsigned target) {
+    const auto turn = session_field_controls().steering.turn;
+    return static_cast<unsigned>(turn(static_cast<Facing>(current), static_cast<Facing>(first),
+                                      static_cast<Facing>(second), static_cast<Facing>(target)));
+}
+
+WalkHeading session_walk_avoid(unsigned current, unsigned target, int first, int second) {
+    const auto avoid = session_field_controls().steering.avoid;
+    const auto choice = avoid(static_cast<Facing>(current), static_cast<Facing>(target), first != 0, second != 0);
+    return {static_cast<unsigned>(choice.facing), choice.blocked};
+}
+
+WalkProbe session_walk_edge(int x, int y, int ahead_x, int ahead_y, unsigned facing, unsigned index) {
+    const auto edge =
+        session_field_controls().steering.edge({x, y}, {ahead_x, ahead_y}, static_cast<Facing>(facing), index);
+    return {project_span(edge.span), edge.axis == Steering::Axis::Horizontal};
+}
+
+WalkSpan session_walk_sample(int x, int y, WalkSpan path, int wide, unsigned index) {
+    return project_span(
+        session_field_controls().steering.sample({x, y}, {{path.x0, path.y0}, {path.x1, path.y1}}, wide != 0, index));
+}
+
+namespace {
+using Surface = Cells::Surface;
+enum : std::uint8_t {
+    Gate = 0x11,
+    Counter = 0x30,
+    Wall = 0x40,
+    Examine = 0x50,
+    LowObject = 0x52,
+    Hazard = 0x80,
+    Threshold = 0xc0,
+    Prop = 0xf0
+};
+
+constexpr Surface walk_surface(unsigned code) noexcept {
+    switch (code & family) {
+    case Blocked:
+        return code == Gate ? Surface::Gate : Surface::Obstacle;
+    case Layer:
+        return Surface::Layer;
+    case Examine:
+        return code == LowObject ? Surface::Examine : Surface::Obstacle;
+    case Counter:
+    case Wall:
+    case Prop:
+        return Surface::Obstacle;
+    case Ledge:
+        return Surface::Ledge;
+    case Hazard:
+        return Surface::Hazard;
+    case Exit:
+        return Surface::Exit;
+    default:
+        return Surface::Floor;
+    }
+}
+
+constexpr Cells::Cell walk_approach(unsigned code) noexcept {
+    if ((code & family) == Ladder) return {Kind::Ladder, code & variant};
+    if (code == Threshold) return {Kind::Threshold};
+    return decode_walk_cell(code);
+}
+
+constexpr unsigned walk_sample_code(Cells::Result result, unsigned cell) noexcept {
+    using Result = Cells::Result;
+    switch (result) {
+    case Result::Open:
+        return 0;
+    case Result::Keep:
+        return cell;
+    case Result::Layer:
+        return Layer | (cell & 1u);
+    case Result::Ladder:
+        return Ladder;
+    case Result::Door:
+        return Exit | static_cast<unsigned>(Cells::Door);
+    default:
+        return Missing;
+    }
+}
+} // namespace
+
+WalkSample walk_sample(unsigned cell, unsigned approach, unsigned facing, int follower, int world_map, int gate_open) {
+    const auto plan = session_field_controls().cells.sample({walk_surface(cell), cell & variant,
+                                                             walk_approach(approach), static_cast<Step::Facing>(facing),
+                                                             follower != 0, world_map != 0, gate_open != 0});
+    return {walk_sample_code(plan.result, cell), plan.check != Cells::Check::None, plan.check == Cells::Check::Drop};
+}
+
+int walk_step_high(int step, int height) {
+    return step && height > session_field_controls().walk.rules.max_step;
+}

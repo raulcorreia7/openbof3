@@ -1,0 +1,184 @@
+// The two original zone scans stop at the first matching rectangle. The last
+// supplied rectangle covers all byte coordinates, including gaps in earlier lists.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int16_t s16;
+typedef int32_t s32;
+typedef struct { u8 left, top, right, bottom, rate, type, seed, pick; } EncounterZone;
+typedef EncounterZone StoredEncounterZone;
+@zone_size@
+@zone_lists@
+@encounter_padding@
+@encounter_rates@
+static @zone_rows@
+static @zone_starts@
+static @zone_steps@
+
+enum {
+    BYTE_MASK = 255, HALF_MASK = 65535, AREA_COUNT = MAP_ZONE_LIST_COUNT, MAP_ZONE_SIZE = sizeof(EncounterZone),
+    PARTY_SLOT_COUNT = 3, AREA_FORMATION_PARTY_COUNT = 3, AREA_LOAD_FLAG_WORLD_MAP = 1, ACTOR_FLAG_HIDDEN = 64,
+    PARTY_ORDER_FIELD = 0, PARTY_ORDER_BATTLE = 1, EQUIP_GROUP_ACCESSORY = 3,
+    ACCESSORY_HOLY_MANTLE = 21, ACCESSORY_BELL_COLLAR = 20, CHAR_ID_SLOT_COUNT = 12
+};
+typedef struct { s32 fixed; } Fixed;
+typedef struct { Fixed x,y; } Point;
+typedef struct { u8 unsigned_value; } Counter;
+typedef struct {
+    Point pos;
+    struct { s32 x,y; } vel;
+    struct { u8 flags; } header;
+    struct { struct { Counter counter; } field; } u;
+    struct { struct { Counter flags; } field; } status;
+    u8 character_index, timer;
+} PartyMember;
+typedef PartyMember Actor;
+static struct { PartyMember members[3]; u8 party_size, flags; } g_Game;
+static struct { u8 area_id, request_flags; } g_GameArea;
+static struct { struct { u8 order[2][3]; } party; } g_SaveData;
+static struct { Point party[3]; } g_AreaEncounterPlacement;
+static const u8 g_CharFootprintFlags[CHAR_ID_SLOT_COUNT] = {8,4,2};
+static s16 g_EncounterSteps;
+static s32 g_SysDrawTime;
+static u16 D_80145FB8;
+static Actor* active;
+static unsigned random_word, mantle, collar, behavior;
+static struct { int items[48]; unsigned count; } events;
+static void record(int value) { events.items[events.count++] = value; }
+static int next_random(void) { record(1); return (int)random_word; }
+static u8 Party_CountOrder(int row) { record(2); record(row); return g_Game.party_size; }
+static unsigned Char_CountEquipped(unsigned id, int group, int item) {
+    record(3); record(id); record(group); record(item);
+    return 256 + (((item == ACCESSORY_HOLY_MANTLE ? mantle : collar) >> id) & 1);
+}
+static unsigned filter_threshold(unsigned threshold, unsigned steps) {
+    record(4); record(threshold); record(steps);
+    return behavior & 1 ? 17 : threshold;
+}
+static s32 Area_EncounterBuild(int mode, int index) {
+    record(5); record(mode); record(index);
+    active = &g_Game.members[2];
+    return behavior & 2 ? 256 : 259;
+}
+static u8 Area_CellTestCorners(int x, int y, int size, int code, int mask) {
+    record(6); record(x); record(y); record(size); record(code); record(mask);
+    record(active == &g_Game.members[0]);
+    return (behavior & 4) && size == 8 ? 0 : 7;
+}
+static int map_cell(s16 x, s16 y) {
+    record(7); record(x); record(y);
+    return 256 + !!(behavior & 8);
+}
+#define MATCH
+#define rand next_random
+#define SELF(type) active
+#define SELF_SET(ptr) do { active = (ptr); record(8); } while (0)
+#define FIX_INT(value) ((value) >> 16)
+#define COORD_INT(c) FIX_INT((c).fixed)
+#define AREA_CELL_CODE_S16(x,y) map_cell((s16)(x), (s16)(y))
+#define HOOK_VALUE(id, value, steps) filter_threshold(value, steps)
+#define HOOK_FUNC(id, type) do { record(9); if (behavior & 16) return -3; } while (0)
+#define Area_EncounterFindZoneOf original_zone
+#define Area_EncounterRollThreshold original_roll
+#define Area_EncounterCanStart original_encounter_start
+@zone_current@
+@zone_find@
+@encounter_roll@
+@encounter_start@
+#undef Area_EncounterFindZoneOf
+#undef Area_EncounterRollThreshold
+#undef Area_EncounterCanStart
+#include "encounter.inc"
+
+static int compare(unsigned previous, int keep) {
+    int result[2], threshold[2], trace[48];
+    unsigned count = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        events.count = 0;
+        active = &g_Game.members[0];
+        D_80145FB8 = (u16)previous;
+        if (keep < 0) result[i] = i ? Area_EncounterCanStart() : original_encounter_start();
+        else {
+            (i ? Area_EncounterRollThreshold : original_roll)((u32)keep);
+            result[i] = 0;
+        }
+        threshold[i] = D_80145FB8;
+        if (active != &g_Game.members[0]) return 0;
+        if (!i) {
+            count = events.count;
+            memcpy(trace, events.items, count * sizeof(int));
+        } else if (count != events.count || memcmp(trace, events.items, count * sizeof(int))) return 0;
+    }
+    return result[0] == result[1] && threshold[0] == threshold[1];
+}
+
+int compat_check_encounters(void) {
+    unsigned cases = 0;
+    for (unsigned area = 0; area < AREA_COUNT; ++area) {
+        g_GameArea.area_id = (u8)area;
+        for (int x = -1; x < 272; x += 16) for (int y = -1; y < 272; y += 16) {
+            const u8* hit = Area_EncounterFindZoneOf(x, y, (s32)(area + 65536));
+            if (hit != original_zone(x, y, area) || hit != Area_EncounterFindZone(x, y)) return 0;
+            ++cases;
+        }
+    }
+
+    // Exercise live rate edits, including the zero-rate last entry.
+    EncounterZone* zone = g_EncounterZones[g_GameArea.area_id];
+    const EncounterZone saved = *zone;
+    for (unsigned i = 0; i < PARTY_SLOT_COUNT; ++i) {
+        g_Game.members[i].character_index = (u8)(2-i);
+        g_SaveData.party.order[1][i] = (u8)(2-i);
+        g_AreaEncounterPlacement.party[i].x.fixed = (int)i * 37;
+        g_AreaEncounterPlacement.party[i].y.fixed = -(int)i * 13;
+    }
+    const unsigned limits[] = {0, 1, 23, 120, 256};
+    for (unsigned rate = 0; rate < ENCOUNTER_STEP_THRESHOLD_COUNT / 2; ++rate) {
+        zone->rate = (u8)rate;
+        for (unsigned party = 0; party <= PARTY_SLOT_COUNT; ++party) {
+            g_Game.party_size = (u8)party;
+            for (mantle = 0; mantle < 8; ++mantle) for (collar = 0; collar < 8; ++collar)
+                for (random_word = 32; random_word < 64; ++random_word) {
+                    const unsigned previous = limits[random_word % 5];
+                    if (!compare(previous, 256) || !compare(previous, 1)) return 0;
+                    cases += 2;
+                }
+        }
+    }
+    const u16 steps[] = {0, 16, 17, 24, 25, 99, 100, 142, 143, 65535};
+    Actor* leader = g_Game.members;
+    leader->pos.x.fixed = -90000;
+    leader->pos.y.fixed = 140000;
+    leader->vel.x = 4096;
+    leader->vel.y = -65536;
+    leader->timer = 5;
+    for (unsigned flags = 0; flags < 128; ++flags) {
+        zone->rate = flags & 1;
+        g_Game.flags = flags & 2 ? 0x20 : 0;
+        g_GameArea.request_flags = !!(flags & 4);
+        leader->status.field.flags.unsigned_value = !!(flags & 8);
+        leader->u.field.counter.unsigned_value = flags & 16 ? 4 : 3;
+        g_SysDrawTime = flags & 32 ? 241 : 240;
+        g_Game.members[1].header.flags = flags & 64 ? ACTOR_FLAG_HIDDEN : 0;
+        if (!compare(99, 0)) return 0;
+        ++cases;
+        for (behavior = 0; behavior < 32; ++behavior)
+            for (unsigned i = 0; i < sizeof(steps)/sizeof(*steps); ++i) {
+                g_EncounterSteps = (s16)steps[i];
+                if (!compare(100, -1)) return 0;
+                ++cases;
+            }
+    }
+    *zone = saved;
+    // Invalid list and a missing terminal rectangle are outside the original scan's domain.
+    if (((EncounterZone*)Area_EncounterFindZoneOf(0, 0, AREA_COUNT))->rate) return 0;
+    zone->right = 0;
+    if (((EncounterZone*)Area_EncounterFindZoneOf(255, 0, AREA_COUNT-1))->rate) return 0;
+    *zone = saved;
+    printf("Matched %u zone, encounter pacing and start traces\n", cases);
+    return 1;
+}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/walk_cells.hpp>
 #include <engine/core/types.hpp>
 
 #include <algorithm>
@@ -76,10 +77,7 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
 
 [[nodiscard]] constexpr bool cell_code_ladder_accepts_facing(u8 code, u8 facing) noexcept {
     if ((code & 0xf0u) != 0xb0u) return false;
-    const auto dir = static_cast<u8>(code & 0x0fu);
-    if (dir < 6u) return dir == facing;
-    if (dir == 8u) return facing == 3u || facing == 5u;
-    return false;
+    return WalkCells::accepts_ladder(code & 0x0fu, static_cast<WalkStep::Facing>(facing));
 }
 
 [[nodiscard]] constexpr CellFlags decode_cell_code_flags(u8 code) noexcept {
