@@ -6,7 +6,7 @@ namespace engine::core {
 MemoryContext::MemoryContext(MemoryContextConfig config) noexcept
     : frame_arena_(config.frame_reserve_bytes, config.commit_granularity),
       scene_arena_(VirtualArenaConfig{config.scene_reserve_bytes, config.commit_granularity, "scene", MemTag::Area}),
-      tlsf_pool_(config.tlsf_capacity_bytes) {}
+      tlsf_pool_(config.tlsf_capacity_bytes, TlsfPool::Deferred{}) {}
 
 void MemoryContext::begin_frame(bool decommit_excess) noexcept {
     frame_arena_.swap(decommit_excess);

@@ -33,6 +33,12 @@ public:
     [[nodiscard]] usize live_blocks() const noexcept { return live_blocks_; }
 
 private:
+    // Only a MemoryContext may defer storage until a staging pool is needed.
+    friend class MemoryContext;
+    struct Deferred {};
+    TlsfPool(usize capacity_bytes, Deferred) noexcept;
+    void initialize();
+
     struct BlockHeader {
         BlockHeader* prev_phys = nullptr;
         usize size_flags = 0; // bit 0 = is_free, bit 1 = prev_is_free

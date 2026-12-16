@@ -80,14 +80,18 @@ public:
     [[nodiscard]] const AreaArena& scene_arena() const noexcept { return scene_arena_; }
     [[nodiscard]] u64 scene_generation() const noexcept { return scene_generation_; }
 
-    // Bounded O(1) TLSF staging/streaming sub-pool.
+    // Call tlsf_pool() before a time-critical loop. Staging worlds that never
+    // use TLSF still report the full usable capacity without touching its pages.
     [[nodiscard]] void* tlsf_alloc(usize size, usize alignment = kDefaultAlign) noexcept {
-        return tlsf_pool_.alloc(size, alignment);
+        return tlsf_pool().alloc(size, alignment);
     }
 
     void tlsf_free(void* ptr) noexcept { tlsf_pool_.free(ptr); }
 
-    [[nodiscard]] TlsfPool& tlsf_pool() noexcept { return tlsf_pool_; }
+    [[nodiscard]] TlsfPool& tlsf_pool() noexcept {
+        if (tlsf_pool_.base_ == nullptr) tlsf_pool_.initialize();
+        return tlsf_pool_;
+    }
     [[nodiscard]] const TlsfPool& tlsf_pool() const noexcept { return tlsf_pool_; }
 
     // Tier-5 aligned engine heap boundary.
