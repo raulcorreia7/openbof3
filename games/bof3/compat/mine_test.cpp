@@ -336,6 +336,9 @@ int run_dragon_compat_test();
 int run_progression_compat_test();
 int run_emi_compat_test();
 namespace bof3::compat {
+#ifdef COMPAT_NATIVE_PERSONAL_ACTIONS
+int run_personal_action_tests();
+#endif
 int run_input_tests();
 int run_render_tests();
 int run_activities_tests();
@@ -358,6 +361,9 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "dragon") return run_dragon_compat_test();
     if (argc == 2 && std::string_view{argv[1]} == "progression") return run_progression_compat_test();
     if (argc == 2 && std::string_view{argv[1]} == "emi") return run_emi_compat_test();
+#ifdef COMPAT_NATIVE_PERSONAL_ACTIONS
+    if (argc == 2 && std::string_view{argv[1]} == "personal_actions") return bof3::compat::run_personal_action_tests();
+#endif
     if (argc == 2 && std::string_view{argv[1]} == "input") return bof3::compat::run_input_tests();
     if (argc == 2 && std::string_view{argv[1]} == "render") return bof3::compat::run_render_tests();
     if (argc == 2 && std::string_view{argv[1]} == "activities") return bof3::compat::run_activities_tests();

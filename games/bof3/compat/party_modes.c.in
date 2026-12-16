@@ -137,6 +137,7 @@ enum {
 #define FAKE_STACK_PADS(type, count) ((void)0)
 #define BATTLE_IS_RANDOM() (g_Battle.encounter == BATTLE_ENC_RANDOM)
 #define MATCH static
+#define PORT_EXPR(retail, port) (port)
 
 typedef struct {
     Member members[PARTY_SLOT_COUNT];

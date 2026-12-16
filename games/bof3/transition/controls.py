@@ -6,7 +6,7 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-from projection import Projection, battle, menu, pace, party, world
+from projection import Projection, battle, families, menu, pace, party, world
 
 
 def publish(path: Path, text: str) -> None:
@@ -46,7 +46,6 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     world.camera(out)
     party.actors(out)
     party.script_walk(out)
-    party.forage(out)
     battle.entry(out)
     party.roster(out)
     world.contact(out)
@@ -55,6 +54,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     party.transit(out)
     party.ladder(out)
     party.modes(out)
+    families.plchar(out)
     menu.camp_menu(out)
     world.opening(out)
     menu.configuration(out)

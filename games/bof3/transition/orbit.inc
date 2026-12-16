@@ -11,7 +11,7 @@ static void session_camera_orbit(int easing) {
     const OrbitUpdate step = session_orbit(input);
     g_AreaCameraAngle.vx = (s16)step.pitch;
     g_AreaCameraAngle.vz = (s16)step.yaw;
-    D_801481D8.vx = (s16)(step.reset_pitch ? step.pitch : D_801481D8.vx + step.pitch - input.pitch);
+    g_CameraOrbitAngle.vx = (s16)(step.reset_pitch ? step.pitch : g_CameraOrbitAngle.vx + step.pitch - input.pitch);
     D_801481DC = (u16)(step.reset_yaw ? step.yaw : D_801481DC + step.yaw - input.yaw);
     if (step.released) {
         g_SysThreads[0].tail.game_entry.pad_29[0] = (u8)step.from_left;

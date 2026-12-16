@@ -47,12 +47,16 @@ class Projection:
 
 
 def replace_handler(text: str, signature: str, body: str = "") -> str:
-    """Replace one pinned MATCH definition. Top-level braces start in column one."""
+    """Replace one pinned MATCH definition. A macro may fill the entire body on the signature line."""
     anchor = f"MATCH {signature}("
     if text.count(anchor) != 1:
         raise ValueError(f"expected a single definition of {signature}")
     start = text.index(anchor)
-    end = text.index("\n}", start) + 2
+    line = text[start:].partition("\n")[0]
+    if "{" in line and line.rstrip().endswith("}"):
+        end = start + len(line)
+    else:
+        end = text.index("\n}", start) + 2
     if text[start:end].count("MATCH ") != 1:
         raise ValueError(f"unexpected boundary for {signature}")
     return text[:start] + body.rstrip() + text[end:]
