@@ -1,0 +1,172 @@
+// Both handlers run against private records. The trace observes provider order
+// and state visible to effects, including reloads across yielding archive calls.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef int8_t s8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int32_t s32;
+#define MATCH static
+#define FAKE_REG(type, name, reg) type name
+enum {
+    BYTE_MASK = 255, SAVE_IMAGE_SIZE = 0x1E00, SAVE_CHECKSUM_FIRST = 0x200,
+    SAVE_CHECKSUM_LENGTH = 0x10B0, SAVE_CHECKSUM_MASK = 65535, SAVE_FILE_SIZE = 0x12B0,
+    CARD_EVENT_OK = 0, SAVE_LOAD_STATUS_LOADED = 5, SAVE_LOAD_STATUS_BAD_CHECKSUM = 7,
+    INPUT_SLOT_SPEAK = 0, INPUT_SLOT_MOVE, INPUT_SLOT_MENU, INPUT_SLOT_VIEW, INPUT_SLOT_CHANGE,
+    INPUT_SLOT_UNUSED, INPUT_SLOT_ACTION, INPUT_SLOT_CONFIRM, INPUT_SLOT_CANCEL,
+    PADL1 = 4, PADR1 = 8, PADRup = 16, PADRright = 32, PADRdown = 64, PADRleft = 128,
+    PADselect = 256, PADstart = 2048, EMI_LOADED_INDEX_MASK = 127, EMI_FAMILY_PLP = 1, EMI_FAMILY_PL
+};
+typedef struct { s8 scenario_id; u8 rest[15]; } Scenario;
+typedef union {
+    u8 bytes[SAVE_CHECKSUM_LENGTH];
+    struct {
+        Scenario scene_state;
+        u8 before_vars[16], script_vars[4], before_sum[0x70 - 0x24];
+        u16 checksum;
+        u8 before_mono[7], snd_mono, style, window_clut, before_rows[0x5B0 - 0x7C];
+        u8 scene_flag_rows[20][8], before_family[0x74C - 0x650], emi_loaded_character_index, game_flags;
+        u8 before_controls[0xCBC - 0x74E];
+        u16 input_masks[9];
+    };
+} Record;
+_Static_assert(sizeof(Record) == SAVE_CHECKSUM_LENGTH, "payload length");
+typedef struct {
+    union { u32 words[SAVE_IMAGE_SIZE/4]; Record record; } staging;
+    Record live;
+    Scenario scenario;
+    u32* row;
+    struct { u8 flags, party_size; } game;
+    u16 masks[9];
+    u8 vars[4], status, phase, timer, reset, substate, delay, count, selection;
+    u32 trace[48];
+} View;
+
+static _Thread_local View view;
+static _Thread_local Record file;
+static _Thread_local int scan_error, read_error, busy, wait_ticks;
+static _Thread_local struct { u16 held; } g_PadStates[1];
+#define SAVE_IMAGE view.staging.record
+#define g_SaveData view.live
+#define D_801448D8 view.live.bytes[0]
+#define D_80145025 view.live.game_flags
+#define g_SndMono_nv view.live.snd_mono
+#define D_80145594 view.live.input_masks
+#define g_Game view.game
+#define g_SaveCardStatus view.status
+#define g_MenuSelectValue view.selection
+#define g_MenuCampStep view.phase
+#define g_MenuStartTimer view.timer
+#define g_SaveLoadResetControls view.reset
+#define g_GameEntrySubstate view.substate
+#define g_InputMasks view.masks
+#define g_ScenarioState view.scenario
+#define g_SceneFlags view.row
+#define g_ScriptVars view.vars
+
+static void event(u32 code) {
+    view.trace[view.count++] = (code << 16) | (view.status << 8) | view.game.flags;
+}
+#define Menu_DrawClutStrip(clut) event(0x100 + (clut))
+#define MENU_DRAW_HEADER() event(2)
+#define SAVE_DrawSlots(...) event(3)
+#define TEXT_Format(...) event(4)
+#define SAVE_AccessFile(port,name,mode,size,offset) access_file(port, mode, size, offset)
+static int access_file(int port, int mode, int size, int offset) {
+    if (offset || port != mode || size != (mode ? SAVE_FILE_SIZE : 0)) return -1;
+    event(5 + port);
+    view.status = port ? read_error : scan_error;
+    if (view.status == 1) return -1;
+    if (port) SAVE_IMAGE = file;
+    return 0;
+}
+#define EMI_SE_ID(bank,id) (id)
+#define SND_SEPlay(id) event(id)
+#define SsSetStereo() event(8)
+#define SsSetMono() event(9)
+#define Party_CountOrder(...) (event(10), 3)
+#define EMI_ArchiveLoadFamily(index,family) (event(((family) << 8) + (index)), view.delay = wait_ticks)
+static int EMI_IsReady(void) { event(11); return view.delay == 0; }
+static void SYS_ThreadWait(int ticks) {
+    event(12);
+    view.delay -= ticks;
+    ++view.live.emi_loaded_character_index;
+    ++view.live.script_vars[2];
+}
+#define Party_BattlersBuild(...) event(13)
+#define Scene_LoadOverlay() (event(14), view.delay = wait_ticks)
+#define HOOK_EVENT(...) event(15 + (view.substate << 8) + view.phase)
+#define WINDOW_EFFECT_BUSY() (event(16), busy)
+#define UI_TextDraw(...) event(17)
+
+#define SAVE_RunLoadVerify original_verify
+#define SAVE_RunLoadRestore original_restore
+@load_verify@
+@load_restore@
+#undef SAVE_RunLoadVerify
+#undef SAVE_RunLoadRestore
+#include "save_record.inc"
+
+static int compare(void (*reference)(void), void (*actual)(void)) {
+    const View before = view;
+    reference();
+    const View after = view;
+    view = before;
+    actual();
+    return !memcmp(&after, &view, sizeof(view));
+}
+
+int compat_check_save_record(void) {
+    unsigned cases = 0;
+    for (unsigned fill = 0; fill < 4; ++fill) {
+        for (unsigned mono = 0; mono < 3; ++mono) {
+            for (unsigned fault = 0; fault < 6; ++fault) {
+                memset(&file, fill * 85, sizeof(file));
+                file.snd_mono = (u8[]){0, 1, 255}[mono];
+                file.checksum = 0;
+                unsigned sum = 0;
+                for (unsigned i = 0; i < sizeof(file); ++i) sum += file.bytes[i];
+                file.checksum = (u16)sum;
+                scan_error = fault == 1;
+                read_error = fault == 2 ? 1 : fault == 3 ? 2 : 0;
+                if (fault == 4) file.bytes[0] ^= 128;
+                if (fault == 5) file.bytes[sizeof(file) - 1] ^= 1;
+                memset(&view, 0, sizeof(view));
+                memset(&view.staging, 0xAA, sizeof(view.staging));
+                view.selection = 42;
+                view.game.flags = 23;
+                if (!compare(original_verify, SAVE_RunLoadVerify)) return 0;
+                ++cases;
+            }
+        }
+    }
+    for (unsigned chapter = 0; chapter < 20; ++chapter) {
+        for (unsigned mask = 0; mask < 32; ++mask) {
+            for (wait_ticks = 0; wait_ticks <= 2; ++wait_ticks) {
+                memset(&view, 0, sizeof(view));
+                for (unsigned i = 0; i < sizeof(view.live); ++i) view.live.bytes[i] = (u8)(i + chapter);
+                view.live.scene_state.scenario_id = (s8)chapter;
+                view.live.emi_loaded_character_index = 255;
+                view.phase = 17;
+                view.timer = (u8[]){0, 1, 30, 255}[mask & 3];
+                view.reset = mask & 4;
+                busy = mask & 8;
+                g_PadStates[0].held = (mask & 16) ? PADstart : 0;
+                if (!compare(original_restore, SAVE_RunLoadRestore)) return 0;
+                ++cases;
+            }
+        }
+    }
+    // The pinned handler would read outside the flag rows for these chapters.
+    for (int chapter = -1; chapter <= 20; chapter += 21) {
+        memset(&view, 0, sizeof(view));
+        view.live.scene_state.scenario_id = (s8)chapter;
+        SAVE_RunLoadRestore();
+        if (view.status != SAVE_LOAD_STATUS_BAD_CHECKSUM || view.phase != 13 || view.row) return 0;
+    }
+    printf("Save verification and restore: %u pinned comparisons\n", cases);
+    return 1;
+}

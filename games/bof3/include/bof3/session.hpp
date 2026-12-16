@@ -8,6 +8,7 @@
 #include <bof3/combat_formulas.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/continue_menu.hpp>
+#include <bof3/diary_menu.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/menu_exit.hpp>
 #include <bof3/mine_triggers.hpp>
@@ -46,6 +47,7 @@ struct SessionControls {
         [](TitleSequence& sequence, const TitleSequence::Input& input) noexcept { return sequence.advance(input); };
     TitleChoice* choice{};
     const ContinueMenu* load{};
+    const DiaryMenu* diary{};
     TitleChoice::Destination (*leave_menu)(const TitleChoice&, bool, StartingRoster, int (*)(),
                                            void (*)(unsigned)) = leave_start_menu;
     NameEditor* editor{};
@@ -104,10 +106,11 @@ struct SessionControls {
 
     [[nodiscard]] bool valid() const noexcept {
         return cage && advance_cage && world && repeat && reset && title && advance_title && choice && load &&
-               load->valid() && begin_choice && choose && leave_menu && editor && reset_name && edit_name && config &&
-               advance_config && chapters && chapters->select && entry && advance_entry && woods && woods_hit && mine &&
-               mine_step && field && field->valid() && shop && shop->valid() && combat && combat->valid() && battle &&
-               advance_battle && cedar && advance_cedar && whelp && advance_whelp && orbit && advance_orbit;
+               load->valid() && diary && diary->valid() && begin_choice && choose && leave_menu && editor &&
+               reset_name && edit_name && config && advance_config && chapters && chapters->select && entry &&
+               advance_entry && woods && woods_hit && mine && mine_step && field && field->valid() && shop &&
+               shop->valid() && combat && combat->valid() && battle && advance_battle && cedar && advance_cedar &&
+               whelp && advance_whelp && orbit && advance_orbit;
     }
 };
 
@@ -120,7 +123,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 13;
+    static constexpr std::uint32_t version = 14;
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

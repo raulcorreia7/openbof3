@@ -234,6 +234,8 @@ int main(int argc, char** argv) {
     controls.choice = &choice;
     const bof3::ContinueMenu load;
     controls.load = &load;
+    const bof3::DiaryMenu diary;
+    controls.diary = &diary;
     controls.editor = &editor;
     controls.config = &config;
     bof3::CageEscape cage;

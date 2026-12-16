@@ -43,6 +43,8 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/title_sequence.hpp
 		include/bof3/title_choice.hpp
 		include/bof3/continue_menu.hpp
+		include/bof3/save_record.hpp
+		include/bof3/diary_menu.hpp
 		include/bof3/menu_exit.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/campaign_entry.hpp

@@ -9,9 +9,26 @@ extern "C" {
 #endif
 
 typedef enum { LOAD_WAIT, LOAD_ACCEPT, LOAD_BACK, LOAD_EMPTY } LoadAction;
+typedef struct {
+    unsigned char message, resume, scene;
+} LoadReport;
+typedef enum { LOAD_HOLD, LOAD_ACKNOWLEDGE, LOAD_ADVANCE, LOAD_COUNTDOWN, LOAD_EXPIRE } LoadResponse;
+unsigned session_load_ports(int first, int second);
+LoadReport session_load_report(int status);
+LoadResponse session_load_response(int confirm, int loaded, unsigned remaining);
 unsigned session_load_card(unsigned current, unsigned first, unsigned second, int move);
 unsigned session_load_slot(unsigned current, unsigned count, int up, int down);
 LoadAction session_load_action(int confirm, int cancel, int occupied);
+
+typedef enum { LOAD_CORRUPT, LOAD_STEREO, LOAD_MONO } LoadSound;
+typedef enum { LOAD_FADE, LOAD_SAVED, LOAD_DEFAULTS } LoadRestore;
+typedef struct {
+    LoadSound sound;
+    unsigned confirmation_ticks;
+} LoadVerification;
+
+LoadVerification session_load_verify(const unsigned char* payload, unsigned length, unsigned short stored, int mono);
+LoadRestore session_load_restore(unsigned remaining, int reset);
 
 typedef struct {
     const unsigned char* rolls;

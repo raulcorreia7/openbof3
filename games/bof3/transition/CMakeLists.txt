@@ -65,6 +65,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/woods.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_woods.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shop.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_shop.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/diary.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_diary.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_battle.h" "${CMAKE_CURRENT_SOURCE_DIR}/scripted.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc" "${CMAKE_CURRENT_SOURCE_DIR}/capture.inc"
@@ -77,6 +78,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_whelp.h" "${CMAKE_CURRENT_SOURCE_DIR}/whelp.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/mine_trigger.inc" "${CMAKE_CURRENT_SOURCE_DIR}/train.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/save_record.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/load_menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/picker.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/menu_exit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_menu.h")
 execute_process(
@@ -130,8 +132,8 @@ foreach(unit IN LISTS retired_units)
 endforeach()
 file(GENERATE OUTPUT retired.txt CONTENT "$<JOIN:${retired_units},\n>\n")
 
-target_sources(bof3_machine PRIVATE load_menu.cpp shop.cpp combat.cpp controls.cpp field.cpp menu.cpp walk.cpp)
-set_source_files_properties(load_menu.cpp shop.cpp combat.cpp controls.cpp field.cpp menu.cpp walk.cpp TARGET_DIRECTORY bof3_machine
+target_sources(bof3_machine PRIVATE diary.cpp load_menu.cpp shop.cpp combat.cpp controls.cpp field.cpp menu.cpp walk.cpp)
+set_source_files_properties(diary.cpp load_menu.cpp shop.cpp combat.cpp controls.cpp field.cpp menu.cpp walk.cpp TARGET_DIRECTORY bof3_machine
     PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
 # Retail Logo_Main reads only PADstart. Keep the pinned source intact, narrow

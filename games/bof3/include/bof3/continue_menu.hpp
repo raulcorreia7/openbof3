@@ -1,10 +1,59 @@
 #pragma once
 
+#include <bof3/save_record.hpp>
+
 namespace bof3 {
 
 // A card scan supplies the endpoints. With only one readable card they coincide.
 struct ContinueMenu {
     enum class Action { Wait, Accept, Back, Empty };
+
+    enum class Status { Ready, Timeout, Inserted, Error, Full, Loaded, NoFile, BadChecksum, NoCard, Unknown };
+    enum class Notice { Missing, Inserted, Error, Full, Loaded, NoFile, BadChecksum, Failed };
+    enum class Route { Retry, Title, Restore };
+    struct Report {
+        Notice notice;
+        Route route{Route::Retry};
+    };
+    struct Ports {
+        bool first, second;
+    };
+
+    Ports (*scan)(Status, Status) noexcept = [](Status first, Status second) noexcept {
+        const auto available = [](Status value) { return value == Status::Ready || value == Status::Inserted; };
+        return Ports{available(first), available(second)};
+    };
+
+    Report (*report)(Status) noexcept = [](Status status) noexcept -> Report {
+        switch (status) {
+        case Status::Timeout:
+            return {Notice::Missing};
+        case Status::Inserted:
+            return {Notice::Inserted};
+        case Status::Error:
+            return {Notice::Error};
+        case Status::Full:
+            return {Notice::Full};
+        case Status::Loaded:
+            return {Notice::Loaded, Route::Restore};
+        case Status::NoFile:
+            return {Notice::NoFile};
+        case Status::BadChecksum:
+            return {Notice::BadChecksum};
+        case Status::NoCard:
+            return {Notice::Missing, Route::Title};
+        default:
+            return {Notice::Failed};
+        }
+    };
+
+    // Confirm takes priority over automatic dismissal and preserves the timer.
+    enum class Response { Wait, Acknowledge, Advance, CountDown, Expire };
+    [[nodiscard]] static constexpr Response respond(bool confirm, bool loaded, unsigned remaining) noexcept {
+        if (confirm) return loaded ? Response::Advance : Response::Acknowledge;
+        if (!loaded) return Response::Wait;
+        return remaining == 1 ? Response::Expire : Response::CountDown;
+    }
 
     unsigned (*card)(unsigned current, unsigned first, unsigned second,
                      bool move) noexcept = [](unsigned current, unsigned first, unsigned second, bool move) noexcept {
@@ -26,7 +75,11 @@ struct ContinueMenu {
         return cancel ? Action::Back : Action::Wait;
     };
 
-    [[nodiscard]] bool valid() const noexcept { return card && slot && choose; }
+    SaveRecord record{};
+
+    [[nodiscard]] bool valid() const noexcept {
+        return scan && report && card && slot && choose && record.verify && record.restore;
+    }
 };
 
 } // namespace bof3

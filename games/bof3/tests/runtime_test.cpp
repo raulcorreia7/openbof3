@@ -6,6 +6,7 @@
 #include <bof3/config_menu.hpp>
 #include <bof3/content.hpp>
 #include <bof3/continue_menu.hpp>
+#include <bof3/diary_menu.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/scripted_battle.hpp>
@@ -141,10 +142,11 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                 auto& ctx = static_cast<Campaign*>(owner)->world.registry().ctx();
                 const auto& controls = pad->controls;
                 if (!controls.valid() || controls.battle != ctx.find<ScriptedBattle>() ||
-                    controls.load != ctx.find<ContinueMenu>() || controls.shop != ctx.find<ShopPrices>() ||
-                    controls.combat != ctx.find<CombatFormulas>() || controls.whelp != ctx.find<WhelpScene>() ||
-                    controls.cage != ctx.find<CageEscape>() || controls.chapters != ctx.find<ChapterFlow>() ||
-                    controls.cedar != ctx.find<CedarScene>() || controls.woods != ctx.find<WoodsTriggers>())
+                    controls.diary != ctx.find<DiaryMenu>() || controls.load != ctx.find<ContinueMenu>() ||
+                    controls.shop != ctx.find<ShopPrices>() || controls.combat != ctx.find<CombatFormulas>() ||
+                    controls.whelp != ctx.find<WhelpScene>() || controls.cage != ctx.find<CageEscape>() ||
+                    controls.chapters != ctx.find<ChapterFlow>() || controls.cedar != ctx.find<CedarScene>() ||
+                    controls.woods != ctx.find<WoodsTriggers>())
                     return false;
                 if (pad->confirm && !controls.advance_battle(*controls.battle,
                                                              {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
@@ -181,6 +183,9 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(ctx.get<ScriptedBattle>().encounter == 7);
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     auto& other = second.world.registry().ctx();
+    ctx.get<DiaryMenu>().answer = [](bool, bool, bool, bool) noexcept { return DiaryMenu::Answer::Decline; };
+    CHECK(ctx.get<DiaryMenu>().answer(true, true, false, false) == DiaryMenu::Answer::Decline);
+    CHECK(other.get<DiaryMenu>().answer(true, true, false, false) == DiaryMenu::Answer::Write);
     const auto& load = ctx.get<ContinueMenu>();
     CHECK(load.slot(0, 320, true, true) == 319);
     CHECK(load.slot(319, 320, false, true) == 0);
@@ -209,6 +214,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK_FALSE(ctx.contains<PlaybackStream>());
     CHECK_FALSE(ctx.contains<CombatFormulas>());
     CHECK_FALSE(ctx.contains<ShopPrices>());
+    CHECK_FALSE(ctx.contains<DiaryMenu>());
     REQUIRE(first.start());
     CHECK(ctx.get<ShopPrices>().percent({}) == 100u);
     CHECK(ctx.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
