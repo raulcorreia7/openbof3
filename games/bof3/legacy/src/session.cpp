@@ -13,6 +13,23 @@ namespace {
 namespace fs = std::filesystem;
 using OpenSession = decltype(&bof3_open_session);
 
+const char* startup_message(bof3::Session::OpenError failure) noexcept {
+    using enum bof3::Session::OpenError;
+    switch (failure) {
+    case Media:
+        return "Cannot open game media. Select the USA CUE, data track or extracted disc folder "
+               "(SYSTEM.CNF, SLUS_004.22, BIN and LOGO).";
+    case Verification:
+        return "Disc verification failed. This campaign requires the USA PlayStation release (SLUS-00422).";
+    case Startup:
+        return "Cannot initialize the campaign runtime.";
+    case None:
+    case Incompatible:
+        break;
+    }
+    return "Incompatible campaign modules. Rebuild them together with make game.";
+}
+
 // The provider holds one active machine per loaded image. Destroy the machine
 // and its suspended fibers before DynLib releases the session's private image.
 struct OwnedSession final : bof3::Session {
@@ -66,9 +83,7 @@ extern "C" bool engine_load_content(const char* source, engine::sim::ContentPack
         return false;
     }
     if (!(*open)(source, session.get()) || !session->valid()) {
-        if (error)
-            *error =
-                "Expected the USA CUE, data track, or extracted disc folder (SYSTEM.CNF, SLUS_004.22, BIN and LOGO).";
+        if (error) *error = startup_message(session->open_error);
         return false;
     }
     *package = {bof3::Session::schema, std::static_pointer_cast<const bof3::Session>(std::move(session))};

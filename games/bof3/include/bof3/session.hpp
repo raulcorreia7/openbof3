@@ -132,7 +132,8 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 21;
+    static constexpr std::uint32_t version = 22;
+    enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};
@@ -141,6 +142,8 @@ struct Session {
     bool (*bind_profile)(void*, const char*) noexcept {};
     bool (*tick)(void*, const SessionPad*, SessionFrame*) noexcept {};
     void (*destroy)(void*) noexcept {};
+    // A provider that rejects the ABI must leave the caller's storage untouched.
+    OpenError open_error{OpenError::Incompatible};
 
     [[nodiscard]] bool valid() const noexcept {
         return abi_version == version && struct_size >= sizeof(Session) && sample_rate && tick_rate > 0 && instance &&

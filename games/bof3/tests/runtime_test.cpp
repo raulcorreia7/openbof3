@@ -126,6 +126,34 @@ TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->
 }
 
 #ifdef CAMPAIGN_ADAPTER_PATH
+TEST_CASE("Campaign startup distinguishes incompatible modules from missing media and preserves loaded content") {
+    engine::core::DynLib adapter;
+    REQUIRE(adapter.open(CAMPAIGN_ADAPTER_PATH));
+    const auto open = reinterpret_cast<decltype(&bof3_open_session)>(adapter.symbol("bof3_open_session"));
+    REQUIRE(open != nullptr);
+    Session request;
+    --request.abi_version;
+    CHECK_FALSE(open("", &request));
+    CHECK(request.open_error == Session::OpenError::Incompatible);
+    request.abi_version = Session::version;
+    --request.struct_size;
+    CHECK_FALSE(open("", &request));
+    CHECK(request.open_error == Session::OpenError::Incompatible);
+    request.struct_size = sizeof(request);
+    CHECK_FALSE(open("", &request));
+    CHECK(request.open_error == Session::OpenError::Media);
+
+    const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
+    REQUIRE(load != nullptr);
+    auto original = std::make_shared<Session>();
+    ContentPackage content{Session::schema, original};
+    engine::core::Str error;
+    CHECK_FALSE(load(CAMPAIGN_ADAPTER_PATH "/missing.cue", &content, &error));
+    CHECK(error.contains("Cannot open game media"));
+    CHECK(content.schema == Session::schema);
+    CHECK(content.data == original);
+}
+
 TEST_CASE("Two campaigns take different inputs and one survives the other unloading") {
     const char* disc = std::getenv("BOF3_DISC");
     if (!disc || !*disc) return;

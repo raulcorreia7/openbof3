@@ -38,6 +38,8 @@ The campaign needs the supplied local Git repositories `../enhanced` with its Ps
 make configure CMAKE_ARGS="-DBOF3_DECOMP_DIR=/path/to/decomp -DBOF3_ENHANCED_DIR=/path/to/enhanced"
 ```
 
+If startup reports incompatible campaign modules, run `make game` from the checkout root and check that `LD_LIBRARY_PATH` does not point at an older campaign build. If disc verification fails, check that the source is the USA PlayStation release (SLUS-00422).
+
 ## Trace an original routine
 
 The [Enhanced source map](docs/architecture/source-map.md) indexes C functions, IDs, data tables, callback slots and the tests for reviewed ports. The [Trance walkthrough](docs/architecture/source-map.md#trace-a-gene-discovery) follows one area script through the shared event table into the native client.

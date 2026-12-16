@@ -89,13 +89,20 @@ bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* fra
 } // namespace
 
 extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noexcept {
-    if (!path || !session || session->abi_version != bof3::Session::version || session->struct_size < sizeof(*session))
+    if (!session || session->abi_version != bof3::Session::version || session->struct_size < sizeof(*session))
         return false;
+    using Error = bof3::Session::OpenError;
+    session->open_error = Error::Startup;
     try {
         const auto& game = game::GameDescriptor();
         auto self = std::make_unique<Playback>();
+        session->open_error = Error::Media;
+        if (!path || !*path) return false;
         self->disc = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
-        if (!self->disc || !psx::VerifyDisc(*self->disc, game.serial, game.boot_exe).ok) return false;
+        if (!self->disc) return false;
+        session->open_error = Error::Verification;
+        if (!psx::VerifyDisc(*self->disc, game.serial, game.boot_exe).ok) return false;
+        session->open_error = Error::Startup;
         game.set_vanilla_mode(true);
         self->machine = machine::Machine::Create(*self->disc, game, self->video);
         if (!self->machine) return false;
@@ -108,6 +115,7 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
         session->tick = tick;
         session->destroy = [](void* opaque) noexcept { delete static_cast<Playback*>(opaque); };
         session->instance = self.release();
+        session->open_error = Error::None;
         return true;
     } catch (...) {
         return false;
