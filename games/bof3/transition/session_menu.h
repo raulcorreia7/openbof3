@@ -31,6 +31,14 @@ LoadVerification session_load_verify(const unsigned char* payload, unsigned leng
 LoadRestore session_load_restore(unsigned remaining, int reset);
 
 typedef struct {
+    unsigned short checksum;
+    int append;
+} RecordSlot;
+void session_record_summary(unsigned char* name, unsigned length, unsigned char* portraits, unsigned count,
+                            unsigned archive);
+RecordSlot session_record_build(const unsigned char* payload, unsigned length, unsigned row, unsigned count);
+
+typedef struct {
     const unsigned char* rolls;
     unsigned members;
     unsigned char* bonuses;

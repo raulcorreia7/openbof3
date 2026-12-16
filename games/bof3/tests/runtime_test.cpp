@@ -186,7 +186,16 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     ctx.get<DiaryMenu>().answer = [](bool, bool, bool, bool) noexcept { return DiaryMenu::Answer::Decline; };
     CHECK(ctx.get<DiaryMenu>().answer(true, true, false, false) == DiaryMenu::Answer::Decline);
     CHECK(other.get<DiaryMenu>().answer(true, true, false, false) == DiaryMenu::Answer::Write);
-    const auto& load = ctx.get<ContinueMenu>();
+    auto& load = ctx.get<ContinueMenu>();
+    load.record.summarize = [](SaveRecord::Summary summary, unsigned) noexcept {
+        std::ranges::fill(summary.portraits, 42);
+    };
+    std::array<std::uint8_t, 4> portraits{4, 2, 1, 4};
+    auto original = portraits;
+    load.record.summarize({{}, portraits}, 0);
+    other.get<ContinueMenu>().record.summarize({{}, original}, 0);
+    CHECK((portraits == std::array<std::uint8_t, 4>{42, 42, 42, 42}));
+    CHECK((original == std::array<std::uint8_t, 4>{11, 2, 1, 11}));
     CHECK(load.slot(0, 320, true, true) == 319);
     CHECK(load.slot(319, 320, false, true) == 0);
     CHECK(load.slot(0, 0, true, false) == 0);
@@ -215,7 +224,11 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK_FALSE(ctx.contains<CombatFormulas>());
     CHECK_FALSE(ctx.contains<ShopPrices>());
     CHECK_FALSE(ctx.contains<DiaryMenu>());
+    CHECK_FALSE(ctx.contains<ContinueMenu>());
     REQUIRE(first.start());
+    portraits = {4, 2, 1, 4};
+    ctx.get<ContinueMenu>().record.summarize({{}, portraits}, 0);
+    CHECK(portraits == original);
     CHECK(ctx.get<ShopPrices>().percent({}) == 100u);
     CHECK(ctx.get<WoodsTriggers>().rules.size() == WoodsTriggers::defaults.size());
     CHECK(ctx.get<FieldControls>().map.next_banner(2) == 0);
