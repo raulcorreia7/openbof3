@@ -22,6 +22,9 @@ typedef int32_t s32;
 #define PADLdown (1u << 14)
 #define PADLleft (1u << 15)
 enum { NAME_ENTRY_NEXT = 1, NAME_ENTRY_BACK, NAME_ENTRY_QUIT, NAME_ENTRY_START };
+@name_pages@
+@name_rows@
+@name_cols@
 static @name_grid@
 
 static _Thread_local NamePickSample* g_PadStates;

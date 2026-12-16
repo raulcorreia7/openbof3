@@ -55,15 +55,7 @@ def replace_handler(text: str, signature: str, body: str = "") -> str:
     return text[:start] + body.rstrip() + text[end:]
 
 
-def slot_capacity(storage: str) -> int:
-    """Bound the imported row view by the overlay's real backing array."""
-    capacity = re.findall(r"SaveSlotRow\s+g_SaveSlots\[([1-9][0-9]*)\]", storage)
-    if len(capacity) != 1:
-        raise ValueError("unexpected save slot storage")
-    return int(capacity[0])
-
-
-def diary_source(text: str, storage: str, here: Path) -> str:
+def diary_source(text: str, here: Path) -> str:
     for name in (
         "ChooseSlot",
         "ConfirmCreate",
@@ -77,7 +69,7 @@ def diary_source(text: str, storage: str, here: Path) -> str:
         text = replace_handler(text, f"void Menu_Save{name}")
     return (
         text
-        + f"\n#define DIARY_SLOT_CAPACITY {slot_capacity(storage)}u\n"
+        + "\n"
         + (here / "diary.inc").read_text()
         + "\n"
         + (here / "diary_write.inc").read_text()
@@ -619,18 +611,17 @@ def combat_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
 def load_sources(decomp: str, revision: str, here: Path, menu: str) -> dict[str, str]:
     """Route Continue commands after card I/O and before the original effects."""
     replacements = {}
-    # Bound retail row reads by the actual backing array, independently of the visible count.
     characters = f"{menu}/new_game_characters.c"
     storage = source(decomp, revision, characters)
     load = f"{menu}/menu_load_game.c"
     header = f"{menu}/start_08.h"
     # Both menu overlays read the original filename pattern. Nothing writes it.
-    declaration = "extern char g_SaveFileNameFormat[];"
+    declaration = "extern char g_SaveFileNameFormat[SAVE_CARD_FILENAME_FORMAT_SIZE];"
     declarations = source(decomp, revision, header)
     if declarations.count(declaration) != 1:
         raise ValueError("unexpected card filename declaration")
     replacements[header] = declarations.replace(
-        declaration, "extern const char g_SaveFileNameFormat[];"
+        declaration, declaration.replace("extern char", "extern const char")
     )
     body, count = re.subn(
         r"^char g_SaveFileNameFormat\[",
@@ -642,12 +633,12 @@ def load_sources(decomp: str, revision: str, here: Path, menu: str) -> dict[str,
         raise ValueError("missing card filename format")
     # Resolve the original order once. Keep the table read-only and local to dispatch.
     table = re.search(
-        r"Callback g_MenuLoadGameStepHandlers\[([0-9]+)\]\s*=\s*\{([^}]+)\};",
+        r"Callback g_MenuLoadGameStepHandlers\[MENU_LOAD_GAME_STEP_COUNT\]\s*=\s*\{([^}]+)\};",
         storage,
     )
     if not table:
         raise ValueError("missing Continue dispatch")
-    handlers = [key.strip() for key in table[2].split(",")]
+    handlers = [key.strip() for key in table[1].split(",")]
     expected = [
         "Menu_LoadGame" + name
         for name in (
@@ -670,14 +661,16 @@ def load_sources(decomp: str, revision: str, here: Path, menu: str) -> dict[str,
     ]
     expected.insert(11, "SAVE_RunLoadVerify")
     expected.append("SAVE_RunLoadRestore")
-    if len(handlers) != int(table[1]) or handlers != expected:
+    if handlers != expected:
         raise ValueError("unexpected Continue dispatch order")
     replacements[characters] = storage[: table.start()] + storage[table.end() :]
     text = replace_handler(
         body,
         "void Menu_UpdateLoadGame",
         "MATCH void Menu_UpdateLoadGame(void) {\n"
-        "    static const Callback steps[] = {" + table[2] + "};\n"
+        "    static const Callback steps[] = {" + table[1] + "};\n"
+        "    _Static_assert(sizeof(steps) / sizeof(*steps) == MENU_LOAD_GAME_STEP_COUNT, "
+        '"Continue dispatch size mismatch");\n'
         "    const unsigned step = g_MenuCampStep;\n"
         "    if (step < sizeof(steps) / sizeof(steps[0])) steps[step]();\n}",
     )
@@ -688,8 +681,7 @@ def load_sources(decomp: str, revision: str, here: Path, menu: str) -> dict[str,
     replacements[load] = replace_handler(
         text,
         "void Menu_LoadGameChooseCard",
-        f"#define LOAD_SLOT_CAPACITY {slot_capacity(storage)}u\n"
-        + (here / "load_menu.inc").read_text()
+        (here / "load_menu.inc").read_text()
         + "\n"
         + (here / "save_record.inc").read_text(),
     )
@@ -963,15 +955,13 @@ MATCH s32 INPUT_GetRepeatedButtons(s32 button_mask) {
         raise ValueError("repeat input source missing")
     # The Diary also clears input repeat on exit. Keep the transformed reset.
     diary = f"{shop}/menu_inn_save.c"
-    storage = source(decomp, revision, f"{shop}/shop_message_step_handlers.c")
-    replacements[diary] = diary_source(replacements[diary], storage, here)
+    replacements[diary] = diary_source(replacements[diary], here)
     replacements[f"{shop}/session_diary.h"] = (here / "session_diary.h").read_text()
     slots = f"{shop}/menu_save_slots.c"
     replacements[slots] = replace_handler(
         source(decomp, revision, slots),
         "void SAVE_BuildSlotImage",
-        f"#define DIARY_SLOT_CAPACITY {slot_capacity(storage)}u\n"
-        + (here / "write_record.inc").read_text(),
+        (here / "write_record.inc").read_text(),
     )
     replacements[f"{shop}/session_menu.h"] = (here / "session_menu.h").read_text()
     for path, text in replacements.items():

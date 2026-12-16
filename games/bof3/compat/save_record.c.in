@@ -12,9 +12,10 @@ typedef uint32_t u32;
 typedef int32_t s32;
 #define MATCH static
 #define FAKE_REG(type, name, reg) type name
+@save_slot_rows@
 enum {
     CHARACTER_NAME_LENGTH = 5, PARTY_SLOT_COUNT = 3, PARTY_ORDER_FIELD = 0, CHAR_INDEX_RYU = 0,
-    DIARY_SLOT_CAPACITY = 3, SAVE_BLOCK_SIZE = 0x10B0,
+    SAVE_BLOCK_SIZE = 0x10B0,
     BYTE_MASK = 255, SAVE_IMAGE_SIZE = 0x1E00, SAVE_CHECKSUM_FIRST = 0x200,
     SAVE_CHECKSUM_LENGTH = 0x10B0, SAVE_CHECKSUM_MASK = 65535, SAVE_FILE_SIZE = 0x12B0,
     CARD_EVENT_OK = 0, SAVE_LOAD_STATUS_LOADED = 5, SAVE_LOAD_STATUS_BAD_CHECKSUM = 7,
@@ -71,7 +72,7 @@ typedef struct {
         struct { struct { struct { s32 fixed; } x, y; } pos; u8 facing; } members[1];
     } game;
     struct { u16 area_id; } area;
-    SaveSlotSummary rows[DIARY_SLOT_CAPACITY];
+    SaveSlotSummary rows[SAVE_SLOT_ROW_COUNT];
     u8 slot, slots;
     u16 masks[9];
     u8 vars[4], status, phase, timer, reset, substate, delay, count, selection;
@@ -184,10 +185,10 @@ int compat_check_save_record(void) {
             for (unsigned i = 0; i < sizeof(view.live); ++i) view.live.bytes[i] = (u8)(i * 43 + variant + bank);
             view.live.emi_loaded_character_index = (u8)bank;
             for (unsigned i = 0; i < 5; ++i) view.live.characters[0].name[i] = i == variant ? 0 : (u8)(0xF0 + i);
-            view.slot = variant % DIARY_SLOT_CAPACITY;
-            view.slots = variant < DIARY_SLOT_CAPACITY ? view.slot : DIARY_SLOT_CAPACITY;
+            view.slot = variant % SAVE_SLOT_ROW_COUNT;
+            view.slots = variant < SAVE_SLOT_ROW_COUNT ? view.slot : SAVE_SLOT_ROW_COUNT;
             view.live.party.order[0][view.slot] = 4;
-            view.live.party.order[0][(view.slot + 1) % DIARY_SLOT_CAPACITY] = 255;
+            view.live.party.order[0][(view.slot + 1) % PARTY_SLOT_COUNT] = 255;
             view.area.area_id = (u16)(0xCA00 + bank);
             view.game.members[0].pos.x.fixed = INT32_MIN + (s32)bank;
             view.game.members[0].pos.y.fixed = INT32_MAX - (s32)variant;
@@ -202,9 +203,9 @@ int compat_check_save_record(void) {
     }
     // A malformed selection cannot append a row outside the imported table.
     memset(&view, 0, sizeof(view));
-    view.slot = view.slots = DIARY_SLOT_CAPACITY;
+    view.slot = view.slots = SAVE_SLOT_ROW_COUNT;
     SAVE_BuildSlotImage();
-    if (view.slots != DIARY_SLOT_CAPACITY) return 0;
+    if (view.slots != SAVE_SLOT_ROW_COUNT) return 0;
 
     for (unsigned fill = 0; fill < 4; ++fill) {
         for (unsigned mono = 0; mono < 3; ++mono) {

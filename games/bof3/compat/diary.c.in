@@ -19,7 +19,7 @@ typedef int8_t s8;
 #define MENU_INPUT_CANCEL 1
 #define GAME_NONE 255
 #define BYTE_MASK 255
-#define DIARY_SLOT_CAPACITY 3
+@save_slot_rows@
 #define CARD_EVENT_CAPACITY 4
 #define SAVE_WAIT_OVERWRITE 20
 #define SAVE_WAIT_CREATE 22
@@ -31,7 +31,7 @@ typedef struct {
     union { u8 phase; struct { u8 state; } step; };
     u8 row, count, timer, prompt, resume, cue[2], draw, active, sounds, headers;
     u8 port, mask, first, second, reads, tabs, message, done, exit, reset, free;
-    struct { struct { u8 card_index; } bytes; } slots[DIARY_SLOT_CAPACITY];
+    struct { struct { u8 card_index; } bytes; } slots[SAVE_SLOT_ROW_COUNT];
     s8 cursor;
     u8 reserved;
 } View;
@@ -175,11 +175,11 @@ int compat_check_diary(void) {
                 cases += 2;
             }
             for (unsigned mask = 0; mask < 8; ++mask) {
-                for (unsigned i = 0; i < DIARY_SLOT_CAPACITY; ++i)
+                for (unsigned i = 0; i < SAVE_SLOT_ROW_COUNT; ++i)
                     g_SaveSlots[i].bytes.card_index = (mask & (1u << i)) ? i : GAME_NONE;
                 for (g_SaveCardFreeBlocks = 0; g_SaveCardFreeBlocks <= 1; ++g_SaveCardFreeBlocks) {
-                    for (unsigned count = 0; count <= DIARY_SLOT_CAPACITY; ++count) {
-                        const unsigned rows = count + (g_SaveCardFreeBlocks && count < DIARY_SLOT_CAPACITY);
+                    for (unsigned count = 0; count <= SAVE_SLOT_ROW_COUNT; ++count) {
+                        const unsigned rows = count + (g_SaveCardFreeBlocks && count < SAVE_SLOT_ROW_COUNT);
                         for (unsigned row = 0; row < rows; ++row) {
                             const View start = {.row = row, .count = count, .phase = 8, .status = 1, .cursor = 1};
                             if (!compare(start, original_slot, Menu_SaveChooseSlot)) return 0;

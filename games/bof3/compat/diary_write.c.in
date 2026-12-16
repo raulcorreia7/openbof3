@@ -8,7 +8,9 @@ typedef int32_t s32;
 typedef uint8_t u8;
 typedef int8_t s8;
 #define MATCH static
-#define DIARY_SLOT_CAPACITY 3
+@save_slot_rows@
+@date_label_bytes@
+@save_name_bytes@
 #define SAVE_FILE_SIZE 0x12B0
 #define CARD_EVENT_OK 0
 #define CARD_EVENT_ERROR 3
@@ -27,7 +29,7 @@ typedef struct {
     int status;
     u8 index, count, timer, display, files, blocks, cursor, prompt;
     struct { u8 state; } step;
-    u8 summary[28], rows[DIARY_SLOT_CAPACITY][28];
+    u8 summary[28], rows[SAVE_SLOT_ROW_COUNT][28];
     char buffer[48];
 } State;
 static _Thread_local State state;
@@ -120,7 +122,7 @@ int compat_check_diary_write(void) {
     g_SaveData.window_style = 7;
     g_SaveData.play_clock.hours = 42;
     for (unsigned create = 0; create < 2; ++create) {
-        for (u8 row = 0; row < DIARY_SLOT_CAPACITY; ++row) {
+        for (u8 row = 0; row < SAVE_SLOT_ROW_COUNT; ++row) {
             for (u8 blocks = 0; blocks < 3; ++blocks) {
                 for (int status = -1; status <= 4; ++status) {
                     for (int stage = 0; stage <= 3; ++stage) {

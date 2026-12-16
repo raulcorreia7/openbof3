@@ -45,7 +45,7 @@ MATCH void SAVE_BuildSlotImage(void) {
     const RecordSlot slot =
         session_record_build((const u8*)&image->payload, sizeof(image->payload), g_SaveSlotFirst, g_SaveSlotCount);
     image->payload.checksum = slot.checksum;
-    if (g_SaveSlotFirst >= DIARY_SLOT_CAPACITY) return;
+    if (g_SaveSlotFirst >= SAVE_SLOT_ROW_COUNT) return;
     if (slot.append) ++g_SaveSlotCount;
     Menu_SaveCopySlotRow(g_SaveSlotFirst, (u8*)data);
 }

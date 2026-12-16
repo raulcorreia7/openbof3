@@ -64,11 +64,11 @@ MATCH void Menu_SaveReportResult(void) {
     case DIARY_NEW_LIST: {
         unsigned i;
         SAVE_DrawPortTabs(98, 76, g_SaveCardPortMask, g_SaveCardPort, 1);
-        g_SaveSlotCount = DIARY_SLOT_CAPACITY;
+        g_SaveSlotCount = SAVE_SLOT_ROW_COUNT;
         g_SaveCardFreeBlocks = 15;
         g_MenuYesNoCursor = 0;
         g_SaveSlotFirst = 0;
-        for (i = 0; i < DIARY_SLOT_CAPACITY; ++i) g_SaveSlots[i].bytes.card_index = GAME_NONE;
+        for (i = 0; i < SAVE_SLOT_ROW_COUNT; ++i) g_SaveSlots[i].bytes.card_index = GAME_NONE;
         break;
     }
     case DIARY_FINISH:

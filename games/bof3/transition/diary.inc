@@ -5,8 +5,8 @@ MATCH void Menu_SaveChooseSlot(void) {
     WinDrawCueText(MENU_PROMPT_X, MENU_PROMPT_Y, 0x9D);
     SAVE_DrawSlots(SAVE_SLOTS_X, SAVE_SLOTS_Y, 1);
     const s32 repeated = INPUT_GetRepeatedButtons(g_PadStates[0].pressed & (PADLup | PADLdown));
-    const unsigned count = g_SaveSlotCount + (g_SaveCardFreeBlocks != 0 && g_SaveSlotCount < DIARY_SLOT_CAPACITY);
-    if (!count || count > DIARY_SLOT_CAPACITY || g_SaveSlotFirst >= count) return;
+    const unsigned count = g_SaveSlotCount + (g_SaveCardFreeBlocks != 0 && g_SaveSlotCount < SAVE_SLOT_ROW_COUNT);
+    if (!count || count > SAVE_SLOT_ROW_COUNT || g_SaveSlotFirst >= count) return;
     const unsigned next = session_diary_slot(g_SaveSlotFirst, count, repeated & PADLup, repeated & PADLdown);
     if (next >= count) return;
     if (next != g_SaveSlotFirst) {
@@ -42,7 +42,7 @@ MATCH void Menu_SaveChooseSlot(void) {
 }
 
 static void diary_confirm(int create) {
-    if (create) g_SaveSlotCount = DIARY_SLOT_CAPACITY;
+    if (create) g_SaveSlotCount = SAVE_SLOT_ROW_COUNT;
     MENU_DRAW_HEADER();
     WinDrawCueText(MENU_PROMPT_X, MENU_PROMPT_Y, create ? 0x90 : 0x9F);
     SAVE_DrawSlots(SAVE_SLOTS_X, SAVE_SLOTS_Y, 0);
