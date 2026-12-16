@@ -2,6 +2,19 @@
 #include <bof3/compat/mine.hpp>
 #include <bof3/mine_triggers.hpp>
 
+#ifdef COMPAT_NATIVE_CAGE
+  #include "cage.hpp"
+
+extern "C" int check_cage();
+
+CageUpdate session_cage(CageInput input) {
+    bof3::CageEscape scene;
+    bof3::SessionControls controls{};
+    controls.cage = &scene;
+    return bof3::transition::dispatch_cage(controls, input);
+}
+#endif
+
 #ifdef COMPAT_NATIVE_ORBIT
   #include "orbit.hpp"
 
@@ -59,7 +72,7 @@ bool check_whelp() {
                     constexpr std::array<unsigned, 4> rooms{10, 20, 30, 50};
                     constexpr std::array<unsigned, 8> timers{0, 1, 2, 32, 33, 60, 132, 144};
                     WhelpInput sample{};
-                    sample.escape = static_cast<std::uint8_t>(escape);
+                    sample.sequence = static_cast<std::uint8_t>(escape);
                     sample.sub_step = static_cast<std::uint8_t>(phase);
                     sample.request = static_cast<std::uint8_t>(request);
                     sample.frame = (mask & 1u) ? 16 : 3;
@@ -85,7 +98,34 @@ bool check_whelp() {
             }
         }
     }
-    std::printf("Matched %u native awakening and escape dispatches\n", cases);
+    for (unsigned sequence = WHELP_CAPTURE; sequence <= WHELP_RAILCAR; ++sequence) {
+        for (unsigned phase = 0; phase <= 9; ++phase) {
+            for (unsigned signal : {0u, 1u, 2u, 3u, 4u, 9u, 13u, 36u, 37u, 113u, 255u}) {
+                for (unsigned mask = 0; mask < 128; ++mask) {
+                    constexpr std::array<unsigned, 8> timers{0, 1, 2, 30, 32, 50, 60, 65535};
+                    WhelpInput sample{};
+                    sample.sequence = static_cast<std::uint8_t>(sequence);
+                    sample.sub_step = static_cast<std::uint8_t>(phase);
+                    const bool capture = sequence == WHELP_CAPTURE;
+                    sample.request = static_cast<std::uint8_t>(capture ? signal : mask);
+                    sample.strength = static_cast<std::uint8_t>(capture ? mask : signal);
+                    sample.blocked = (mask & 1u) != 0;
+                    sample.ready = (mask & 2u) != 0;
+                    sample.idle = (mask & 4u) != 0;
+                    sample.full = (mask & 8u) != 0;
+                    sample.roll = static_cast<std::uint8_t>(mask % 8);
+                    sample.timer = static_cast<std::uint16_t>(timers[mask >> 4]);
+                    if (compat_whelp(sample, 0) != compat_whelp(sample, 1)) {
+                        std::fprintf(stderr, "Train sequence=%u phase=%u signal=%u mask=%u\n", sequence, phase, signal,
+                                     mask);
+                        return false;
+                    }
+                    ++cases;
+                }
+            }
+        }
+    }
+    std::printf("Matched %u native Dauna scene dispatches\n", cases);
     return true;
 }
 #endif
@@ -183,6 +223,9 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "input") return bof3::compat::run_input_tests();
     if (argc == 2 && std::string_view{argv[1]} == "render") return bof3::compat::run_render_tests();
     if (argc == 2 && std::string_view{argv[1]} == "activities") return bof3::compat::run_activities_tests();
+#ifdef COMPAT_NATIVE_CAGE
+    if (!check_cage()) return 1;
+#endif
 #ifdef COMPAT_NATIVE_ORBIT
     bof3::CameraOrbit orbit;
     if (!check_orbit(&orbit)) return 1;

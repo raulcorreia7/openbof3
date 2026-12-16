@@ -28,7 +28,7 @@ static void whelp_dispatch(int escape) {
                             ? g_SceneWhelpRoomSteps[g_GameArea.cell_type] : 0;
     const WhelpDispatch input = {
         phase, g_ScenarioState.timer, g_ScriptVars[2], g_ScriptVarsReq.byte, g_FrameCount, room,
-        escape, D_80145E91[0] == 2, WINDOW_EFFECT_IDLE(), (s8)g_SceneQuakeOffsets[index % sizeof(g_SceneQuakeOffsets)],
+        escape ? WHELP_ESCAPE : WHELP_AWAKENING, D_80145E91[0] == 2, WINDOW_EFFECT_IDLE(), (s8)g_SceneQuakeOffsets[index % sizeof(g_SceneQuakeOffsets)],
         whelp_roll, whelp_ready
     };
     const WhelpUpdate update = session_whelp(input);

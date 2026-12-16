@@ -54,7 +54,15 @@ The [C comparison](../../games/bof3/compat/title.c.in) covers eight handlers and
 
 **Combat rules.** [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp) gives each world independent functions for extra turns, escape, defense and poison. [The comparison](../../games/bof3/compat/battle.c.in) uses the source status flags for low HP and poison. The bridge narrows extra-turn thresholds, the defense sum and escape points at the original arithmetic boundaries. New rules can use wider stats without carrying those conversions into world state. The original callers still own hooks, party slot iteration and the timing of the escape roll.
 
-**Next transfer.** Follow the exit request through the train and Cedar Woods. Compare the next script decisions against the pinned C handlers before replacing their effects. Verify the live transitions when longer route testing resumes.
+**Train capture.** [The Worker and Operator](../../games/bof3/transition/capture.inc) interrupt Breath. Their handler copies the localized ability name, queues a message and waits for 60 turn-end callbacks. Reserved voices can delay those callbacks. Victory resumes the capture script at 7/3 with party order 2 and music 4. Defeat resumes at 6/50 with order 6. The [expanded battle comparison](../../games/bof3/compat/scripted.c.in) covers 571,392 cases across all five pairs, including selection byte rollover, callback order and alternative outcomes.
+
+**Boarding.** [WhelpScene](../../games/bof3/include/bof3/whelp_scene.hpp) now decides when to trigger capture, start the breakout, leave the dock and board. [The overlay](../../games/bof3/transition/train.inc) reads area signals between dispatches, preserves both random draws on the final rattle and waits for the camera before moving on. The railcar requests step 11 with a timer of 600. The original area entry handler then sets the timer to 20. The [scenario comparison](../../games/bof3/compat/whelp.c.in) includes 56,320 new dispatches in 250,624 cases.
+
+**Cage escape.** [CageEscape](../../games/bof3/include/bof3/cage_escape.hpp) counts fresh direction presses. The first input starts the sequence. A further 31 presses release the cage. A gap of 21 ticks resets the streak and the 900-tick timeout also permits progress. The [bridge](../../games/bof3/transition/cage.hpp) reproduces the byte counters and the original timer decrement on a winning press. It leaves sound, camera, RNG, area loading and chapter advance to the effect providers. The [C comparison](../../games/bof3/compat/cage.c.in) covers 211,200 dispatches including the 16 directional masks. The native test sets 320 required presses, a 400-tick gap and an 80,000-tick timeout.
+
+**Campaign lifetime.** [The module](../../games/bof3/src/game.cpp) lists borrowed world resources once for creation, tick binding and removal. [The lifecycle test](../../games/bof3/tests/runtime_test.cpp) uses an in-memory session to check an incompatible ABI, two simultaneous worlds and unloading and restarting one of them. Debug and sanitizer builds exercise the same entry point directly. A campaign build tests the shared module. Two independent EnTT worlds do not yet imply two independent machines. The temporary provider still owns mutable process state.
+
+**Next transfer.** Trace the chapter handoff into Cedar Woods and move the first SCENA01 decisions. The new train checks compare original handlers in isolation. Live evidence after this transfer ends at the mine exit request. Verify the train, cage, chapter transition, inventory and flags in the recorded campaign when longer route testing resumes.
 
 **Intentional changes.** Measure wall time and simulated ticks separately. A faster implementation can keep identical results at the same tick. An expanded ruleset can change outcomes. Record the ruleset, provider versions, pack order and seeds in the replay and save. Use the original rules for comparison against the supplied game. For expanded play, compare repeated runs of the same configuration, test boundaries above the former limits, and verify that loading an original save preserves its values. Refuse an unsupported conversion before writing a save. The current replay reader accepts only the pinned vanilla rules.
 
@@ -147,7 +155,7 @@ Both paths now call the [same stateless decoder](../../games/bof3/legacy/src/mde
 
 ### Audio and profile ownership
 
-Session ABI 10 publishes its clock and sample rate and binds the profile before the first tick. [Card binding](../../games/bof3/transition/cards.hpp) validates both existing images for size, magic and frame-zero checksum before allowing writes. A nonempty profile creates missing `saves/card1.mcr` and `saves/card2.mcr` at 128 KiB each. An empty profile stays in memory. A malformed header fails startup. Directory chains and each game's slot checksum require separate validation. Disk cards remain separate from any future process snapshot. Do not bind a new store after a session advances.
+Session ABI 11 publishes its clock and sample rate and binds the profile before the first tick. [Card binding](../../games/bof3/transition/cards.hpp) validates both existing images for size, magic and frame-zero checksum before allowing writes. A nonempty profile creates missing `saves/card1.mcr` and `saves/card2.mcr` at 128 KiB each. An empty profile stays in memory. A malformed header fails startup. Directory chains and each game's slot checksum require separate validation. Disk cards remain separate from any future process snapshot. Do not bind a new store after a session advances.
 
 The session owns the initial movie, game score, voices and effects. The [game](../../games/bof3/src/game.cpp) publishes a borrowed block in the world’s `PlaybackStream` each tick. The host consumes it immediately, clears the view and transfers owned samples through a bounded queue to the existing SDL audio stream. The callback never executes game code. A combined stream permits master volume and mono output. Separate music and effects controls need independent sources. The client follows 53,693,175 / 897,619 ticks per second for this provider. The default module keeps its existing 60 Hz clock.
 
@@ -175,7 +183,7 @@ flowchart TD
     Game -->|borrowed stereo per tick| Stream["PlaybackStream"]
     Stream -->|owned audio queue| Client
     Adapter -->|profile store| Cards["Two disk cards"]
-    Game -.->|migrated behavior| Systems["EnTT systems and components"]
+    Game -->|migrated behavior| Systems["EnTT systems and components"]
     Mods["Ordered packs and strict Luau"] -.->|frozen data and hooks| Systems
     Mods -.->|same hook contracts| Adapter
 ```
@@ -220,7 +228,7 @@ BOF3_DISC="/home/rcorreia/projects/bof3/decomp/inputs/external/Breath of Fire II
 | Engine                                   |            346 |              215 | Clock, input, state, party, field systems |
 | Title                                    |              3 |                1 | Frontend state and presentation           |
 | Area                                     |            590 |            6,667 | AreaMap, FieldActor and area programs     |
-| Scenario                                 |            237 |              341 | ScenarioState and actor VM                |
+| Scenario                                 |            236 |              341 | ScenarioState and actor VM                |
 | Menu                                     |             77 |              966 | Dialogue, menus, commerce and saves       |
 | Battle                                   |             64 |              343 | BattleParty and turn resolution           |
 | Boss                                     |             72 |              334 | EnemyBattler and AI                       |
@@ -233,11 +241,11 @@ BOF3_DISC="/home/rcorreia/projects/bof3/decomp/inputs/external/Breath of Fire II
 | Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch  |
 | PsyZ provider                            |            142 |              215 | Native math, audio, input and media       |
 | Session, controls, combat and rasterizer |              6 |                0 | Temporary input and display bridge        |
-| **Total**                                |      **2,612** |       **10,571** | **Thirteen units retired**                |
+| **Total**                                |      **2,611** |       **10,571** | **Fourteen units retired**                |
 
 The comparison build at `d50614f877` before the title transfer compiled 2,621 units with 10,578 writable symbols. Three title wrappers disappear from the object list and the writable `s_TitleStepHandlers` table disappears from the frontend. The [build](../../games/bof3/transition/CMakeLists.txt) records the exact omissions in `retired.txt`. The inventory fails on any other missing unit or a reintroduced wrapper. The switch from `691bf315a9` to `db3bce5769` lowered the count by five more symbols. Fifteen data symbols disappeared and ten named objects appeared in engine and menu units. These upstream changes earn no migration credit.
 
-The [menu adapter](../../games/bof3/transition/menu.cpp) adds a support unit with no writable symbols. Menu exit, Whelp and New Game together removed three more compiled units. The field transfer removes six more original units and the writable camera handler table. Two support units now project field input, movement and terrain effects. Scripted entry retires `game_battle_start_scripted.c` and [the combat adapter](../../games/bof3/transition/combat.cpp) adds one support unit. The four boss units still supply installers and effects. Other projection and effect calls still compile beside the active menu and scenario callbacks. The original choice, name and Config files retain other callbacks and remain counted. These counts include archive members the linker may discard. The 2,412 game and slot units account for 10,227 writable symbols. The rest belong to support libraries. The optimized Linux campaign compiled 2,612 units with 10,528 writable symbols. Trace actual writes separately. Changing optimization, renaming a symbol or unloading a library earns no retirement.
+The [menu adapter](../../games/bof3/transition/menu.cpp) adds a support unit with no writable symbols. Menu exit, Whelp and New Game together removed three more compiled units. The field transfer removes six more original units and the writable camera handler table. Two support units now project field input, movement and terrain effects. Scripted entry retires `game_battle_start_scripted.c` and [the combat adapter](../../games/bof3/transition/combat.cpp) adds one support unit. Moving the capture and boarding decisions retires `dauna_mine_adult.c`. The five boss units and the cage trigger unit still supply other effects. Other projection and effect calls still compile beside the active menu and scenario callbacks. The original choice, name and Config files retain other callbacks and remain counted. These counts include archive members the linker may discard. The 2,411 game and slot units account for 10,227 writable symbols. The rest belong to support libraries. The optimized Linux campaign compiled 2,611 units with 10,528 writable symbols. Trace actual writes separately. Changing optimization, renaming a symbol or unloading a library earns no retirement.
 
 ## Shortest path to a playable build
 

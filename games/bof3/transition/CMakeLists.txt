@@ -57,18 +57,19 @@ snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" 
 	decomp psyz LICENSE)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/cage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_cage.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/orbit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_orbit.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/party_damage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ex_turn.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_battle.h" "${CMAKE_CURRENT_SOURCE_DIR}/scripted.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc" "${CMAKE_CURRENT_SOURCE_DIR}/capture.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_field.h" "${CMAKE_CURRENT_SOURCE_DIR}/field.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/new_game.inc" "${CMAKE_CURRENT_SOURCE_DIR}/first_area.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_entry.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/session_whelp.h" "${CMAKE_CURRENT_SOURCE_DIR}/whelp.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/mine_trigger.inc"
+	"${CMAKE_CURRENT_SOURCE_DIR}/mine_trigger.inc" "${CMAKE_CURRENT_SOURCE_DIR}/train.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/picker.inc"
 	"${CMAKE_CURRENT_SOURCE_DIR}/menu_exit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_menu.h")
@@ -110,7 +111,8 @@ set(retired_units
 	emi+etc+game+01/overlays+title+game+01+title_selection.c
 	emi+etc+start+08/overlays+menu+start+08+menu_camp_exit.c
 	emi+etc+start+08/overlays+menu+start+08+menu_new_game.c
-	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c)
+	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_whelp.c
+	emi+scenario+scena00+00/overlays+scenario+scena00+00+dauna_mine_adult.c)
 foreach(unit IN LISTS retired_units)
 	set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/game/decomp/native/${unit}"
 		TARGET_DIRECTORY native_game PROPERTIES HEADER_FILE_ONLY TRUE)

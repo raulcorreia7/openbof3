@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <entt/entity/registry.hpp>
+#include <type_traits>
 
 namespace {
 
@@ -16,6 +17,24 @@ using namespace engine::types;
 
 auto& context(const EngineApi* api) {
     return static_cast<entt::registry*>(api->registry)->ctx();
+}
+
+// Every resource has the same lifetime as the loaded game. Bind it again each
+// tick so a callback never retains a pointer across a world change or yield.
+void visit_session_resources(auto visit) {
+    using Controls = bof3::SessionControls;
+    visit(&Controls::title);
+    visit(&Controls::choice);
+    visit(&Controls::editor);
+    visit(&Controls::config);
+    visit(&Controls::orbit);
+    visit(&Controls::entry);
+    visit(&Controls::mine);
+    visit(&Controls::field);
+    visit(&Controls::combat);
+    visit(&Controls::battle);
+    visit(&Controls::whelp);
+    visit(&Controls::cage);
 }
 
 bool on_load(const EngineApi* api, bool) {
@@ -54,17 +73,7 @@ left_stick = ["3"]
 right_stick = ["4"]
 )"});
     ctx.emplace<bof3::InputRepeat>();
-    ctx.emplace<bof3::TitleSequence>();
-    ctx.emplace<bof3::TitleChoice>();
-    ctx.emplace<bof3::NameEditor>();
-    ctx.emplace<bof3::ConfigMenu>();
-    ctx.emplace<bof3::CameraOrbit>();
-    ctx.emplace<bof3::CampaignEntry>();
-    ctx.emplace<bof3::MineTriggers>();
-    ctx.emplace<bof3::FieldControls>();
-    ctx.emplace<bof3::CombatFormulas>();
-    ctx.emplace<bof3::ScriptedBattle>();
-    ctx.emplace<bof3::WhelpScene>();
+    visit_session_resources([&]<typename T>(T* bof3::SessionControls::*) { ctx.emplace<std::remove_const_t<T>>(); });
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
@@ -75,20 +84,11 @@ right_stick = ["4"]
 
 void on_unload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
-    context(api).erase<InputDefaults>();
-    context(api).erase<bof3::InputRepeat>();
-    context(api).erase<bof3::TitleSequence>();
-    context(api).erase<bof3::TitleChoice>();
-    context(api).erase<bof3::NameEditor>();
-    context(api).erase<bof3::ConfigMenu>();
-    context(api).erase<bof3::CameraOrbit>();
-    context(api).erase<bof3::CampaignEntry>();
-    context(api).erase<bof3::MineTriggers>();
-    context(api).erase<bof3::FieldControls>();
-    context(api).erase<bof3::CombatFormulas>();
-    context(api).erase<bof3::ScriptedBattle>();
-    context(api).erase<bof3::WhelpScene>();
-    context(api).erase<PlaybackStream>();
+    auto& ctx = context(api);
+    ctx.erase<InputDefaults>();
+    ctx.erase<bof3::InputRepeat>();
+    visit_session_resources([&]<typename T>(T* bof3::SessionControls::*) { ctx.erase<std::remove_const_t<T>>(); });
+    ctx.erase<PlaybackStream>();
 }
 
 // Render extraction may repeat between ticks. Only the simulation advances the session.
@@ -149,17 +149,8 @@ void on_tick(const EngineApi* api, f64) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
     auto controls = ctx.get<bof3::InputRepeat>().controls();
-    controls.title = &ctx.get<bof3::TitleSequence>();
-    controls.choice = &ctx.get<bof3::TitleChoice>();
-    controls.editor = &ctx.get<bof3::NameEditor>();
-    controls.config = &ctx.get<bof3::ConfigMenu>();
-    controls.orbit = &ctx.get<bof3::CameraOrbit>();
-    controls.entry = &ctx.get<bof3::CampaignEntry>();
-    controls.mine = &ctx.get<bof3::MineTriggers>();
-    controls.field = &ctx.get<bof3::FieldControls>();
-    controls.combat = &ctx.get<bof3::CombatFormulas>();
-    controls.battle = &ctx.get<bof3::ScriptedBattle>();
-    controls.whelp = &ctx.get<bof3::WhelpScene>();
+    visit_session_resources(
+        [&]<typename T>(T* bof3::SessionControls::* member) { controls.*member = &ctx.get<std::remove_const_t<T>>(); });
     tick_session(ctx.get<HostBridge>(), ctx.get<PlaybackStream>(), controls);
 }
 

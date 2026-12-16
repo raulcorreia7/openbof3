@@ -41,6 +41,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/menu_exit.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/campaign_entry.hpp
+		include/bof3/cage_escape.hpp
 		include/bof3/camera_orbit.hpp
 		include/bof3/config_menu.hpp
 		include/bof3/whelp_scene.hpp
@@ -107,6 +108,13 @@ if(BUILD_TESTING)
 		GAME_LIB_PATH="$<TARGET_FILE:${native_module}>"
 		VANILLA_CAPS_LUAU="${CMAKE_CURRENT_SOURCE_DIR}/packs/vanilla_caps/scripts/control.luau"
 	)
+	if(TARGET bof3_session)
+		target_compile_definitions(bof3_runtime_tests PRIVATE CAMPAIGN_LIB_PATH="$<TARGET_FILE:bof3_game>")
+		add_dependencies(bof3_runtime_tests bof3_game)
+	else()
+		# Exercise the campaign entry under sanitizers without linking the disc provider.
+		target_sources(bof3_runtime_tests PRIVATE src/game.cpp)
+	endif()
 	add_dependencies(bof3_runtime_tests ${native_module})
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_native_oracle_parity tests/native_oracle_parity_test.cpp)

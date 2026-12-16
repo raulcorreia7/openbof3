@@ -4,12 +4,12 @@
 
 namespace bof3 {
 
-// One dispatch of Dauna Mine's awakening or escape script. Timers count scenario
+// One dispatch from the whelp's awakening through boarding the train. Timers count scenario
 // dispatches, including those in which field movement is suspended.
 struct WhelpScene {
-    enum class Sequence { Awakening, Escape };
+    enum class Sequence : std::uint8_t { Awakening, Escape, Capture, Breakout, Dock, Railcar };
     // Scenario entry points are also save and battle continuation identifiers.
-    enum Awakening : unsigned {
+    enum Awakening : std::uint8_t {
         Start,
         Descend,
         DescendResumed,
@@ -29,7 +29,7 @@ struct WhelpScene {
         InBattle,
         Victory
     };
-    enum class Action {
+    enum class Action : std::uint8_t {
         Wait,
         Begin,
         ResetCamera,
@@ -48,7 +48,19 @@ struct WhelpScene {
         FightForeman,
         FightMiners,
         Resume,
-        Leave
+        Leave,
+        OpenRoute,
+        WorkerAndOperator,
+        CaptureMessage,
+        FocusCage,
+        Hoist,
+        Pan,
+        RestoreMusic,
+        EnterDock,
+        Breakout,
+        LeaveDock,
+        Approach,
+        Board
     };
 
     struct Input {
@@ -64,6 +76,7 @@ struct WhelpScene {
         unsigned signal{};
         int height{}, focus{}, shake{};
         int request_delta{};
+        bool rattle{};
     };
 
     Sequence sequence{};
@@ -81,6 +94,8 @@ struct WhelpScene {
 
     [[nodiscard]] Effects advance(const Input& input, bool rolled) noexcept {
         if (sequence == Sequence::Escape) return escape(input);
+        if (sequence == Sequence::Capture) return capture(input);
+        if (sequence != Sequence::Awakening) return train(input);
         Effects out{};
         if (rolled) {
             out.signal = 1u << (input.roll % 3);
@@ -149,6 +164,8 @@ private:
                 phase = AwaitFlash;
                 out.request_delta = 1;
             }
+            break;
+        default:
             break;
         }
     }
@@ -219,7 +236,95 @@ private:
             out.request_delta = 1;
             phase = Start;
             break;
+        default:
+            break;
         }
+    }
+
+    Effects capture(const Input& input) noexcept {
+        using enum Action;
+        switch (phase) {
+        case 0:
+            ++phase;
+            return {OpenRoute};
+        case 1:
+            if (input.request == 13) {
+                ++phase; // The battle supplies the continuation.
+                return {WorkerAndOperator};
+            }
+            break;
+        case 3:
+            ++phase;
+            return {CaptureMessage};
+        case 4:
+            if (!input.blocked) {
+                remaining = 30;
+                ++phase;
+                return {FocusCage};
+            }
+            break;
+        case 5:
+            // Count only frames with no active window effect. Unlike the
+            // following pan, this wait ends on the last decrement.
+            if (input.idle && --remaining == 0) {
+                remaining = 32;
+                ++phase;
+                return {Hoist};
+            }
+            break;
+        case 6:
+            if (!elapsed()) return {Pan};
+            ++phase;
+            return {.request_delta = 1};
+        case 7:
+            if (input.request == 36) {
+                ++phase;
+                return {RestoreMusic};
+            }
+            break;
+        case 8:
+            if (input.request == 37) {
+                phase = 0;
+                return {EnterDock};
+            }
+            break;
+        default:
+            break;
+        }
+        return {};
+    }
+
+    Effects train(const Input& input) noexcept {
+        using enum Action;
+        if (sequence == Sequence::Breakout) return {phase == 0 ? Breakout : Wait};
+        // The area script reuses the quake byte for its synchronization signal.
+        const auto signal = strength;
+        if (sequence == Sequence::Dock) {
+            if (phase == 0 && signal == 113) {
+                remaining = 60;
+                phase = 2;
+            } else if (phase == 2 && elapsed()) {
+                phase = 0;
+                strength = 0;
+                return {LeaveDock};
+            }
+        } else if (phase == 0 && input.idle) {
+            remaining = 50;
+            ++phase;
+        } else if (phase == 1) {
+            // The final rattle consumes both random draws before changing area.
+            const bool approach = signal == 3 && elapsed();
+            if (approach) ++phase;
+            return {.action = approach ? Approach : Wait, .rattle = (signal & 1u) != 0};
+        } else if (phase == 2 && input.idle) {
+            ++phase;
+            strength = 4;
+        } else if (phase == 3 && signal == 9) {
+            phase = 0;
+            remaining = 600;
+            return {Board};
+        }
+        return {};
     }
 
     Effects escape(const Input& input) noexcept {
