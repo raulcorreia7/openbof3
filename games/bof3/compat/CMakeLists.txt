@@ -616,8 +616,52 @@ if(BUILD_TESTING)
             cat-file blob "${revision}:include/game/game.h"
             OUTPUT_VARIABLE game_header COMMAND_ERROR_IS_FATAL ANY)
         string(REGEX MATCH "typedef enum PartyJumpStep[^;]+;" jump_steps "${game_header}")
-        configure_file(jump.c.in jump.c @ONLY)
-        target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/jump.c")
+        foreach(phase ExitBegin Exit EnterBegin EnterFadeWait Enter TransitUpdate)
+            read_match(transit_${phase} engine/party/party/party_walk_transit.c "void Party_Walk${phase}")
+        endforeach()
+        read_count(transit_count game/game.h PARTY_WALK_TRANSIT_STEP_COUNT)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
+            cat-file blob "${revision}:src/engine/party/party/party.h"
+            OUTPUT_VARIABLE party_header COMMAND_ERROR_IS_FATAL ANY)
+        string(REGEX MATCH "typedef enum PartyWalkTransitStep[^;]+;" transit_steps "${party_header}")
+        string(REGEX MATCH "Callback g_PartyWalkTransitStepHandlers[^;]+;" transit_handlers "${game_data}")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
+            cat-file blob "${revision}:include/menu/gameui.h"
+            OUTPUT_VARIABLE game_ui COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
+            cat-file blob "${revision}:include/sys/actor.h"
+            OUTPUT_VARIABLE actor_header COMMAND_ERROR_IS_FATAL ANY)
+        string(REGEX MATCH "typedef enum GameRequest[^}]+} GameRequest;" field_requests "${game_ui}")
+        string(REGEX MATCH "typedef enum ActorFlags[^}]+} ActorFlags;" actor_flags "${actor_header}")
+        string(REGEX MATCH "typedef enum GameFlags[^}]+} GameFlags;" game_flags "${area_header}")
+        string(REGEX MATCH "typedef enum AreaWalkFlags[^}]+} AreaWalkFlags;" area_flags "${area_header}")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
+            cat-file blob "${revision}:src/engine/party/party/party_cell_walk.c"
+            OUTPUT_VARIABLE cell_source COMMAND_ERROR_IS_FATAL ANY)
+        string(REGEX REPLACE "#include [^\n]+" "" cell_walk_native "${cell_source}")
+        read_count(cell_walk_count game/game.h PARTY_CELL_WALK_STEP_COUNT)
+        read_count(fall_through_count game/game.h PARTY_FALL_THROUGH_STEP_COUNT)
+        foreach(phase CellWalk FallThrough)
+            string(REGEX MATCH "typedef enum Party${phase}Step[^;]+;" ${phase}_steps "${party_header}")
+            string(REGEX MATCH "Callback g_Party${phase}StepHandlers[^;]+;" ${phase}_handlers "${game_data}")
+        endforeach()
+        string(REGEX MATCH "const Offset2 g_FacingStepOffsets[^;]+;" cell_offsets "${party_tables}")
+        configure_file(field_actions.c.in field_actions.c @ONLY)
+        target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/field_actions.c")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
+            cat-file blob "${revision}:src/engine/party/party/party_ladder.c"
+            OUTPUT_VARIABLE ladder_unit COMMAND_ERROR_IS_FATAL ANY)
+        string(REGEX REPLACE "#include [^\n]+" "" ladder_original "${ladder_unit}")
+        string(REGEX MATCH "typedef enum PartyLadderTransit[^;]+;" ladder_transit "${game_header}")
+        string(REGEX MATCH "Callback g_PartyLadderTransits[^;]+;" ladder_dispatch "${game_data}")
+        foreach(direction Up Down)
+            string(TOUPPER "${direction}" key)
+            read_count(ladder_${direction}_count game/game.h PARTY_LADDER_${key}_STEP_COUNT)
+            string(REGEX MATCH "typedef enum PartyLadder${direction}Step[^;]+;" ladder_${direction} "${party_header}")
+            string(REGEX MATCH "Callback g_PartyLadder${direction}StepHandlers[^;]+;" ladder_${direction}_dispatch "${game_data}")
+        endforeach()
+        configure_file(ladder.c.in ladder.c @ONLY)
+        target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/ladder.c")
         string(REGEX MATCH "Callback g_GameSceneCameraStepHandlers[^;]+;" orbit_handlers "${game_data}")
         set(contact_src engine/state/mode/game_action_requests.c)
         read_match(contact_personal ${contact_src} "bool Game_RequestPersonalAction")

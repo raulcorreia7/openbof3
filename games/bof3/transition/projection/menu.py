@@ -1,0 +1,275 @@
+"""Title, trade, camp, card and repeated button controls."""
+
+import re
+
+from . import (
+    MENU,
+    Projection,
+    bridge,
+    remove_handlers,
+    replace_handler,
+)
+
+SHOP = "src/overlays/menu/shop/00"
+
+
+def title_frontend(text: str) -> str:
+    """Keep the original yielding loader and both draw passes in the frontend."""
+    table = re.compile(
+        r"/\*[^/]*\*/\s*static Callback s_TitleStepHandlers\[8\] = \{[^}]+\};"
+    )
+    title = bridge("title.inc")
+    text, count = table.subn(lambda _: title, text)
+    if count != 1:
+        raise ValueError("unexpected title handler table")
+    # The loader may yield. Publish the new state only when that call returns.
+    substitutions = {
+        "    SYS_ClearCurrentThread();": "    SYS_ClearCurrentThread();\n    session_title_reset();",
+        """        Title_UpdateStartButton();
+        s_TitleStepHandlers[g_SysThreads[1].tail.title_screen.state]();""": "        session_title_dispatch();",
+        "    u16 state;\n": "",
+        "    state                   = g_UITitleState;\n": "",
+        "    g_UITitleState          = state + 1u;\n": "",
+    }
+    for old, new in substitutions.items():
+        if text.count(old) != 1:
+            raise ValueError(f"unexpected title frontend around {old.strip()}")
+        text = text.replace(old, new)
+    return text
+
+
+def title(out: Projection) -> None:
+    frontend = "src/overlays/title/game/01/frontend.c"
+    out.files[frontend] = title_frontend(out.source(frontend))
+
+
+def trade(out: Projection) -> None:
+    items = "src/engine/party/item"
+    record = f"{items}/item_record.c"
+    out.files[record] = (
+        out.source(record)
+        + '\n#include "hooks/mods.h"\n#include "platform/item.h"\n'
+        + bridge("inventory.inc", "wallet.inc")
+    )
+    out.headers(items, "session_inventory.h")
+    characters = "src/engine/party/character"
+    abilities = f"{characters}/char_abilities.c"
+    out.files[abilities] = replace_handler(
+        out.source(abilities),
+        "u8* Char_GetAbilities",
+        '#include "hooks/mods.h"\n' + bridge("ability.inc"),
+    )
+    out.headers(characters, "ability_session.h")
+    prices = f"{SHOP}/shop.c"
+    text = remove_handlers(
+        out.source(prices),
+        "static void Shop_PickPricePercent",
+        "s32 Shop_ApplyPercent",
+        "u32 Shop_GetSellPrice",
+        "void Shop_BuyConfirm",
+        "void Shop_SellConfirm",
+    )
+    out.files[prices] = text + "\n" + bridge("shop.inc")
+    out.headers(SHOP, "session_shop.h")
+
+
+def load_game(out: Projection) -> None:
+    """Route Continue commands after card I/O and before the original effects."""
+    characters = f"{MENU}/new_game_characters.c"
+    storage = out.source(characters)
+    load = f"{MENU}/menu_load_game.c"
+    header = f"{MENU}/start_08.h"
+    # Both menu overlays read the original filename pattern. Nothing writes it.
+    declaration = "extern char g_SaveFileNameFormat[SAVE_CARD_FILENAME_FORMAT_SIZE];"
+    declarations = out.source(header)
+    if declarations.count(declaration) != 1:
+        raise ValueError("unexpected card filename declaration")
+    out.files[header] = declarations.replace(
+        declaration, declaration.replace("extern char", "extern const char")
+    )
+    body, count = re.subn(
+        r"^char g_SaveFileNameFormat\[",
+        "const char g_SaveFileNameFormat[",
+        out.source(load),
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise ValueError("missing card filename format")
+    # Resolve the original order once. Keep the table read-only and local to dispatch.
+    table = re.search(
+        r"Callback g_MenuLoadGameStepHandlers\[MENU_LOAD_GAME_STEP_COUNT\]\s*=\s*\{([^}]+)\};",
+        storage,
+    )
+    if not table:
+        raise ValueError("missing Continue dispatch")
+    handlers = [key.strip() for key in table[1].split(",")]
+    expected = [
+        "Menu_LoadGameFadeIn",
+        "Menu_LoadGameHeaderIn",
+        "Menu_LoadGameShowChecking",
+        "Menu_LoadGameScanCards",
+        "Menu_LoadGameCardPanelIn",
+        "Menu_LoadGameChooseCard",
+        "Menu_LoadGameReadDirectory",
+        "Menu_LoadGameCardPanelOut",
+        "Menu_LoadGameSlotsIn",
+        "Menu_LoadGameChooseSlot",
+        "Menu_LoadGameConfirm",
+        "SAVE_RunLoadVerify",
+        "Menu_LoadGameSlotsOut",
+        "Menu_LoadGameReportStatus",
+        "Menu_LoadGameShowMessage",
+        "Menu_LoadGameFadeOut",
+        "SAVE_RunLoadRestore",
+    ]
+    if handlers != expected:
+        raise ValueError("unexpected Continue dispatch order")
+    out.files[characters] = storage[: table.start()] + storage[table.end() :]
+    text = replace_handler(
+        body,
+        "void Menu_UpdateLoadGame",
+        "MATCH void Menu_UpdateLoadGame(void) {\n"
+        "    static const Callback steps[] = {" + table[1] + "};\n"
+        "    _Static_assert(sizeof(steps) / sizeof(*steps) == MENU_LOAD_GAME_STEP_COUNT, "
+        '"Continue dispatch size mismatch");\n'
+        "    const unsigned step = g_MenuCampStep;\n"
+        "    if (step < sizeof(steps) / sizeof(steps[0])) steps[step]();\n}",
+    )
+    for name in ("ChooseSlot", "ScanCards", "Confirm", "ReportStatus"):
+        text = replace_handler(text, f"void Menu_LoadGame{name}")
+    for name in ("Verify", "Restore"):
+        text = replace_handler(text, f"void SAVE_RunLoad{name}")
+    out.files[load] = replace_handler(
+        text,
+        "void Menu_LoadGameChooseCard",
+        bridge("load_menu.inc", "save_record.inc"),
+    )
+
+
+def camp_menu(out: Projection) -> None:
+    out.headers(MENU, "session_menu.h")
+    load_game(out)
+    camp = f"{MENU}/menu_camp.c"
+    text = out.source(camp)
+    start = text.index("MATCH void Menu_CampChoiceScanCards(")
+    end = text.index("MATCH void Menu_UpdateCamp(", start)
+    out.files[camp] = text[:start] + bridge("menu.inc") + "\n" + text[end:]
+    # The START overlay keeps one exit callback. Its decisions now come from the title choice.
+    out.files[camp] += "\n" + bridge("menu_exit.inc")
+    screen = f"{MENU}/menu_camp_screen.c"
+    text = out.source(screen)
+    start = text.index("MATCH static u8 Menu_RollSum(")
+    end = text.index("MATCH s32 Menu_ScanSaveCards(", start)
+    if (
+        text[start:end].count("MATCH ") != 2
+        or "Menu_RollPanelIcons(" not in text[start:end]
+    ):
+        raise ValueError("unexpected panel roll functions")
+    out.files[screen] = text[:start] + text[end:]
+    name = f"{MENU}/menu_name_entry.c"
+    text = out.source(name)
+    start = text.index("MATCH void Menu_NameEntryPick(")
+    end = text.index("MATCH void Menu_NameEntryEnd(", start)
+    text = text[:start] + bridge("picker.inc") + "\n" + text[end:]
+    anchor = "    Party_InitDefaults();"
+    if text.count(anchor) != 1:
+        raise ValueError("unexpected name entry initializer")
+    out.files[name] = '#include "session_menu.h"\n' + text.replace(
+        anchor,
+        anchor + "\n    session_name_reset(g_NameEntryDraft, CHARACTER_NAME_LENGTH);",
+    )
+
+
+def configuration(out: Projection) -> None:
+    config = f"{MENU}/menu_config.c"
+    text = out.source(config)
+    start = text.index("MATCH void Menu_ConfigChooseHeader(")
+    end = text.index("MATCH void Menu_ConfigClose(", start)
+    # Both the new game fade and the Camp slide finish by opening the same header.
+    opening = text[:start]
+    anchor = "        g_MenuPhaseState += 1;"
+    if opening.count(anchor) != 2:
+        raise ValueError("unexpected configuration menu initializer")
+    opening = opening.replace(anchor, anchor + "\n        session_begin_config();")
+    slide = text.index("MATCH void Menu_ConfigSlideOut(", end)
+    if text[slide:].count("MATCH ") != 1:
+        raise ValueError("unexpected configuration close handler")
+    out.files[config] = (
+        "static void session_begin_config(void);\n"
+        + opening
+        + bridge("config.inc")
+        + "\n"
+        + text[end:slide]
+        + '#include "hooks/mods.h"\n'
+        + bridge("new_game.inc")
+    )
+
+
+def repeat(out: Projection) -> None:
+    files = out.git(
+        "grep",
+        "-l",
+        "-E",
+        "g_InputRepeat(Delay|Buttons)",
+        out.revision,
+        "--",
+        "src/*.c",
+    )
+    query = "src/engine/input/pad/input_repeated_buttons.c"
+    for entry in files.splitlines():
+        path = entry.split(":", 1)[1]
+        text = out.source(path)
+        if path == query:
+            signature = "MATCH s32 INPUT_GetRepeatedButtons(s32 button_mask) {"
+            if text.count(signature) != 1 or text.count("MATCH ") != 1:
+                raise ValueError("unexpected repeat implementation")
+            text = (
+                text.split(signature)[0]
+                + """extern int session_repeat(unsigned held, unsigned pressed);
+MATCH s32 INPUT_GetRepeatedButtons(s32 button_mask) {
+    return session_repeat(g_PadStates[0].held, button_mask & HALF_MASK);
+}
+"""
+            )
+        else:
+            text = re.sub(
+                r"g_InputRepeatButtons\s*=\s*0u?;\s*g_InputRepeatDelay\s*=\s*0u?;",
+                "session_repeat_reset(1);",
+                text,
+            )
+            text = re.sub(
+                r"g_InputRepeatButtons\s*=\s*0u?;", "session_repeat_reset(0);", text
+            )
+            if "g_InputRepeat" in text or "session_repeat_reset(" not in text:
+                raise ValueError(f"unhandled repeat state access in {path}")
+            text = "extern void session_repeat_reset(int clear_delay);\n" + text
+        out.files[path] = text
+    if query not in out.files:
+        raise ValueError("repeat input source missing")
+
+
+def save_diary(out: Projection) -> None:
+    diary = f"{SHOP}/menu_inn_save.c"
+    text = out.files[diary]
+    for name in (
+        "ChooseSlot",
+        "ConfirmCreate",
+        "ConfirmOverwrite",
+        "CreateSlot",
+        "OverwriteSlot",
+        "CheckCards",
+        "ChoosePort",
+        "ReportResult",
+    ):
+        text = replace_handler(text, f"void Menu_Save{name}")
+    out.files[diary] = (
+        text + "\n" + bridge("diary.inc", "diary_write.inc", "diary_status.inc")
+    )
+    out.headers(SHOP, "session_diary.h")
+    slots = f"{SHOP}/menu_save_slots.c"
+    out.files[slots] = replace_handler(
+        out.source(slots),
+        "void SAVE_BuildSlotImage",
+        bridge("write_record.inc"),
+    )
+    out.headers(SHOP, "session_menu.h")

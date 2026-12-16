@@ -33,6 +33,20 @@ struct WalkArrival {
         bool on_map, forced, pending;
     };
 
+    struct Boundary {
+        unsigned counter;
+        bool change, arrived;
+    };
+
+    // Request the next area before its last outgoing stride. On arrival the
+    // extra count returns control to the player without moving another cell.
+    unsigned entry{4}, large_entry{6}, exit{3};
+    Boundary (*boundary)(bool, unsigned, unsigned) noexcept = [](bool leaving, unsigned counter,
+                                                                 unsigned last) noexcept {
+        if (leaving) return Boundary{counter + 1, counter + 1 == last, false};
+        return Boundary{counter - 1, false, counter == 1};
+    };
+
     unsigned run_threshold{17};
     Landing (*land)(Approach, unsigned) noexcept = [](Approach step, unsigned threshold) noexcept {
         const bool follower = step.member == Member::Follower;
@@ -67,7 +81,7 @@ struct WalkArrival {
     bool (*rest)(bool, bool) noexcept = [](bool moving, bool walking) noexcept { return !moving && walking; };
 
     [[nodiscard]] bool valid() const noexcept {
-        return land && route && distance && encounter && continue_walk && rest;
+        return boundary && land && route && distance && encounter && continue_walk && rest;
     }
 };
 

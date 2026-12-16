@@ -56,57 +56,16 @@ execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_ENHA
 snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" "${provider_revision}"
 	decomp psyz LICENSE)
 
+# Watch only source inputs. Generated snapshots live in the binary tree.
+file(GLOB projection_inputs LIST_DIRECTORIES false CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/projection/*.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.inc")
+list(REMOVE_ITEM projection_inputs "${CMAKE_CURRENT_SOURCE_DIR}/quad.inc") # raster.py
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-	"${CMAKE_CURRENT_SOURCE_DIR}/ability.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ability_session.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/map_regions.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/contact.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_contact.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/world_map.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_world.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/cage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_cage.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/orbit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_orbit.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/field_health.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_formation.h" "${CMAKE_CURRENT_SOURCE_DIR}/formation.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/battle_party.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_encounter.h" "${CMAKE_CURRENT_SOURCE_DIR}/encounter.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/vitals.inc" "${CMAKE_CURRENT_SOURCE_DIR}/vitals.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/party_damage.inc" "${CMAKE_CURRENT_SOURCE_DIR}/ex_turn.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/battle_entry.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/escape.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_combat.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/woods.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_woods.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/rewards.inc" "${CMAKE_CURRENT_SOURCE_DIR}/wallet.inc" "${CMAKE_CURRENT_SOURCE_DIR}/inventory.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_inventory.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/shop.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_shop.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/diary.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_diary.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/diary_write.inc" "${CMAKE_CURRENT_SOURCE_DIR}/diary_status.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/config.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_battle.h" "${CMAKE_CURRENT_SOURCE_DIR}/scripted.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/whelp_battle.inc" "${CMAKE_CURRENT_SOURCE_DIR}/capture.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/jump.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_jump.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_party_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/party_walk.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_script_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/script_walk.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_arrival.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk_arrival.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/walk_dispatch.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk_dispatch.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/walk_damage.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/walk_sample.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/walk_cells.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk_cells.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_walk.h" "${CMAKE_CURRENT_SOURCE_DIR}/walk.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/walk_velocity.inc" "${CMAKE_CURRENT_SOURCE_DIR}/walk_steering.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/roster_swap.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/roster.inc" "${CMAKE_CURRENT_SOURCE_DIR}/roster_add.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/roster.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_actor.h" "${CMAKE_CURRENT_SOURCE_DIR}/field_actor.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_field.h" "${CMAKE_CURRENT_SOURCE_DIR}/field.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/new_game.inc" "${CMAKE_CURRENT_SOURCE_DIR}/first_area.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/chapter.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_chapter.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_entry.h"
-	"${CMAKE_CURRENT_SOURCE_DIR}/ambush.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_cedar.h" "${CMAKE_CURRENT_SOURCE_DIR}/cedar.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/session_whelp.h" "${CMAKE_CURRENT_SOURCE_DIR}/whelp.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/mine_trigger.inc" "${CMAKE_CURRENT_SOURCE_DIR}/train.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" "${CMAKE_CURRENT_SOURCE_DIR}/title.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/save_record.inc" "${CMAKE_CURRENT_SOURCE_DIR}/write_record.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/load_menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/menu.inc" "${CMAKE_CURRENT_SOURCE_DIR}/picker.inc"
-	"${CMAKE_CURRENT_SOURCE_DIR}/menu_exit.inc" "${CMAKE_CURRENT_SOURCE_DIR}/session_menu.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/controls.py" ${projection_inputs})
 execute_process(
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
         "${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     COMMAND_ERROR_IS_FATAL ANY
@@ -151,9 +110,12 @@ set(retired_units
 	emi+etc+game+00/engine+state+scene+scene_start.c
 	exe+slus_004_22/engine+party+party+party_member_add.c
 	emi+etc+game+00/engine+party+party+party_can_switch_leader.c
+	emi+etc+game+00/engine+party+party+party_walk_transit.c
 	emi+etc+game+00/engine+party+party+party_script_walk.c
 	emi+etc+game+00/engine+party+party+party_field_walk.c
+	emi+etc+game+00/engine+party+party+party_cell_walk.c
 	emi+etc+game+00/engine+party+party+party_jump.c
+	emi+etc+game+00/engine+party+party+party_ladder.c
 	emi+etc+game+00/engine+party+party+party_join.c
 	emi+etc+game+00/engine+party+party+party_swap.c
 	emi+etc+game+00/engine+actor+motion+actor_walk_step.c

@@ -1,0 +1,142 @@
+// Feed both dispatchers the same entrance, provider completions and next-area
+// handoff. Compare the actor at every callback, not just the final pose.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef int16_t s16;
+typedef uint16_t u16;
+typedef int8_t s8;
+typedef uint8_t u8;
+typedef void (*Callback)(void);
+typedef struct { int x,y; } Offset2;
+typedef union { s32 fixed; struct { u16 fraction; s16 integer; } part; } Coord;
+typedef struct {
+    struct { u8 mode, step, flags; } header;
+    struct { Coord x,y,z; } pos;
+    struct { u8 scene_flag; } voice_flags;
+    struct { u8 character_id; } chr;
+    struct { struct { struct { u8 unsigned_value; } mode; } field; } u;
+    u8 direction, timer, counter, vars[3];
+} Actor;
+typedef struct { Actor actor; int request, flags; } State;
+typedef struct { State state; int kind, x, y; } Event;
+typedef struct { State state; Event events[6]; unsigned count, samples; } Trace;
+static _Thread_local Trace output;
+static _Thread_local struct { Actor* current; } g_Game;
+static _Thread_local unsigned mask, tick;
+
+@ladder_transit@
+@ladder_Up_count@
+@ladder_Down_count@
+@ladder_Up@
+@ladder_Down@
+@field_requests@
+@actor_flags@
+@area_flags@
+enum { FACING_RIGHT=3, FACING_LEFT=7, FACING_COUNT=8,
+       BYTE_MASK=255, D_80146264=175, D_80146268=83 };
+static @jump_offsets@
+static const s16 g_AreaClimbHeightOffsets[] = {32, 63};
+#define SELF(type) (&output.state.actor)
+#define g_GameRequest output.state.request
+#define g_AreaWalkFlags output.state.flags
+#define COORD_INT(v) ((v).part.integer)
+#define LOHU(v) (v)
+#define ACTOR_CLEAR_STEP() (SELF(Actor)->header.step = 0)
+#define ACTOR_BEGIN_FADE_IN() record('F',0,0)
+
+static int record(int kind, int x, int y) {
+    output.events[output.count++] = (Event){output.state, kind, x, y};
+    return 256 + (tick & 1);
+}
+static s16 Area_HeightRead(int x, int y) {
+    record('H',x,y);
+    if (x == D_80146264 && y == D_80146268) return 96;
+    // The second sample on contact is authoritative.
+    return ++output.samples == 2 ? 11 : 0;
+}
+static void Script_Request(int script) {
+    record('R',script,0);
+    if ((mask & 8) && script >= 0x3c) SELF(Actor)->vars[2] ^= 1;
+}
+static void Script_AnimStepLoop(void) { record('L',0,0); }
+static int Area_StepFadeIn(int rate) { return record('f',rate,0); }
+static void Area_ClimbStartGrab(void) { record('G',0,0); }
+static void Area_ClimbDismountBegin(void) { record('B',0,0); }
+static int Area_ClimbDismountRise(void) { return record('U',0,0); }
+static int Area_ClimbDismountExitBegin(void) { return record('E',0,0); }
+static int Area_ClimbDismountExit(void) {
+    const int ready = record('X',0,0);
+    if (ready & BYTE_MASK) SELF(Actor)->header.mode = 1;
+    return ready;
+}
+static void Area_ClimbMountApproachBegin(void) { record('M',0,0); }
+static int Area_ClimbMountApproach(void) { return record('A',0,0); }
+static int Area_ClimbMountTurn(void) { return record('T',0,0); }
+static int Area_ClimbMountTurnWait(void) { return record('W',0,0); }
+static int Area_ClimbMountLower(void) { return record('D',0,0); }
+
+static Callback g_PartyLadderTransits[PARTY_LADDER_TRANSIT_COUNT];
+static Callback g_PartyLadderUpStepHandlers[PARTY_LADDER_UP_STEP_COUNT];
+static Callback g_PartyLadderDownStepHandlers[PARTY_LADDER_DOWN_STEP_COUNT];
+#define MATCH static
+#define Party_LadderTransitUpdate original_ladder
+@ladder_original@
+static @ladder_dispatch@
+static @ladder_Up_dispatch@
+static @ladder_Down_dispatch@
+#undef Party_LadderTransitUpdate
+#include "ladder.inc"
+
+static void run(const State* input, Callback update) {
+    memset(&output, 0, sizeof(output));
+    output.state = *input;
+    g_Game.current = SELF(Actor);
+    update();
+}
+
+static int sequence(unsigned down, unsigned facing) {
+    State input = {0};
+    Actor* actor = &input.actor;
+    actor->vars[0] = (u8)down;
+    actor->vars[2] = mask & 1;
+    actor->voice_flags.scene_flag = (mask >> 1) & 1;
+    actor->chr.character_id = (mask >> 2) & 1;
+    actor->direction = (u8)facing;
+    actor->header.mode = 7;
+    actor->header.step = 3;
+    actor->header.flags = 0x83 | ACTOR_FLAG_HIDDEN;
+    actor->pos.x.fixed = 0x40000;
+    actor->pos.y.fixed = -0x20000;
+    actor->pos.z.fixed = 0x1234;
+    COORD_INT(actor->pos.z) = (down ? 96 : 0) + (int)(mask >> 4);
+    input.flags = down ? 4 : 12;
+    int crossed = 0;
+    for (tick = 0; tick < 112 && actor->header.mode != 1; ++tick) {
+        run(&input, original_ladder);
+        const Trace expected = output;
+        run(&input, Party_LadderTransitUpdate);
+        if (memcmp(&expected, &output, sizeof(output))) {
+            fprintf(stderr, "ladder mismatch down=%u mask=%u facing=%u tick=%u step=%u\n",
+                    down, mask, facing, tick, actor->vars[1]);
+            return 0;
+        }
+        input = expected.state;
+        if (input.request == GAME_REQUEST_AREA_CHANGE) {
+            ++crossed;
+            actor->vars[1] = down ? PARTY_LADDER_DOWN_STEP_ENTER : PARTY_LADDER_UP_STEP_ENTER;
+            input.request = 0;
+        }
+    }
+    return crossed == 1 && actor->header.mode == 1;
+}
+
+int compat_check_ladder(void) {
+    for (mask = 0; mask < 32; ++mask)
+        for (unsigned facing = 0; facing < FACING_COUNT; ++facing)
+            if (!sequence(0,facing) || !sequence(1,facing)) return 0;
+    return 1;
+}
