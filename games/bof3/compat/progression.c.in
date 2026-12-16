@@ -9,6 +9,7 @@ typedef uint32_t u32;
 typedef int32_t s32;
 
 #define BYTE_MASK 0xFFu
+#define PERCENT_FULL 100
 #define ACCESSORY_SHAMANS_RING 0x19u
 #define ACCESSORY_SPIRIT_RING 0x1Au
 #define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))

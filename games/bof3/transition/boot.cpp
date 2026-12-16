@@ -17,7 +17,8 @@ extern "C" unsigned transition_title_gate();
 
 namespace {
 
-bool verify_title(machine::Machine& session, bool start) {
+bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequence& title_sequence) {
+    using Phase = bof3::TitleSequence::Phase;
     const auto& images = session.Images();
     const auto* title = images.Named("emi/etc/game/01");
     if (!title || images.IsInstalled(*title)) return false;
@@ -28,6 +29,10 @@ bool verify_title(machine::Machine& session, bool start) {
         const auto step = session.RunVBlank({});
         if (!step.running || step.vsync != tick) return false;
         if (images.IsInstalled(*title) != (tick >= 633)) return false;
+        const auto phase = tick < 844 ? Phase::Load : tick < 908 ? Phase::Mural : Phase::Banner;
+        if (tick >= 633 && (transition_title_state() != static_cast<unsigned>(phase) || title_sequence.phase != phase ||
+                            transition_title_gate() != (tick >= 844)))
+            return false;
         if (images.IsInstalled(*title) && transition_title_gate() && transition_title_state() == 2) {
             audible |= std::ranges::any_of(session.Audio(), [](auto sample) { return sample != 0; });
         }
@@ -39,7 +44,21 @@ bool verify_title(machine::Machine& session, bool start) {
     for (unsigned tick = 0; tick < 12; ++tick) {
         if (!session.RunVBlank({.port1 = buttons}).running) return false;
     }
-    return transition_title_state() == (start ? 3u : 2u) && transition_title_gate() && psx::StubHits().empty();
+    if (transition_title_state() != (start ? 3u : 2u) || !transition_title_gate()) return false;
+    if (start) return title_sequence.phase == Phase::Prompt && psx::StubHits().empty();
+
+    // Original no-input trace. The scheduler dispatches title handlers every two VBlanks.
+    for (unsigned tick = 1614; tick <= 3628; ++tick) {
+        const auto step = session.RunVBlank({});
+        const auto phase = tick < 1628   ? Phase::Banner
+                           : tick < 3428 ? Phase::Prompt
+                           : tick < 3628 ? Phase::Attract
+                                         : Phase::Watch;
+        if (!step.running || step.vsync != tick || title_sequence.phase != phase ||
+            transition_title_state() != static_cast<unsigned>(phase) || transition_title_gate() != (tick < 3460))
+            return false;
+    }
+    return psx::StubHits().empty();
 }
 
 // Replay the opening of Enhanced's dauna-exit-faithful route at original disc speed.
@@ -96,12 +115,14 @@ int main(int argc, char** argv) {
     auto video = psx::MakeHeadlessVideo();
     if (!video) return 1;
     bof3::InputRepeat repeat;
-    const auto controls = repeat.controls();
+    bof3::TitleSequence title;
+    auto controls = repeat.controls();
+    controls.title = &title;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;
     psx::ActiveConsole()->controls = &controls;
     if (input == "mine") return verify_mine(*session) ? 0 : 1;
-    const bool passed = verify_title(*session, input == "start");
+    const bool passed = verify_title(*session, input == "start", title);
     std::cout << input << " tick=" << session->VSync() << " title=" << transition_title_state()
               << " gate=" << transition_title_gate() << " stubs=" << psx::StubHits().size() << '\n';
     return passed ? 0 : 1;

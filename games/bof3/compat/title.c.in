@@ -1,0 +1,121 @@
+// GAME.EMI title handlers from @revision@. Observe decisions without running the loader, audio or scheduler.
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+#define MATCH static
+#define FAKE_ORDER_FENCE()
+#define DECOMP_OFFSETOF offsetof
+#define LOBU(value) ((u8)(value))
+#define INPUT_START (1u << 11)
+#define INPUT_CROSS (1u << 6)
+#define INPUT_ACTION_BUTTONS (INPUT_START | INPUT_CROSS)
+#define WIN_POPUP_PENDING_MASK 0x00FFFF00u
+#define WIN_POPUP_PENDING_OPEN 0x00020000u
+#define GAME_NONE 0xFFu
+
+// Title_UpdateStartButton reaches thread 0 via the address of the gate byte in thread 1.
+typedef struct {
+    u16 state;
+    struct {
+        struct {
+            u16 state, timer;
+            union {
+                struct {
+                    u8 pending, fade_phase, choice_phase, input_gate;
+                } bytes;
+                uint32_t request;
+            } popup;
+        } title_screen;
+    } tail;
+} Thread;
+
+static _Thread_local Thread g_SysThreads[3];
+#define g_UITitleState (g_SysThreads[1].tail.title_screen.state)
+#define g_UITitleTimer (g_SysThreads[1].tail.title_screen.timer)
+#define g_UITitleFadePhase (g_SysThreads[1].tail.title_screen.popup.bytes.fade_phase)
+#define g_UITitleInputGate (g_SysThreads[1].tail.title_screen.popup.bytes.input_gate)
+#define WINDOW_EFFECT_IDLE() (g_SysThreads[2].state == 0)
+#define WINDOW_EFFECT_BUSY() (!WINDOW_EFFECT_IDLE())
+
+static _Thread_local struct {
+    unsigned pressed;
+} g_PadStates[1];
+static _Thread_local struct {
+    struct {
+        unsigned thirtieths, seconds, minutes, hours;
+    } play_clock;
+    u8 snd_bgm_id, emi_loaded_character_index;
+} g_SaveData;
+static _Thread_local struct {
+    unsigned step;
+} g_ScenarioState;
+static _Thread_local unsigned g_AreaDrawFlags;
+static _Thread_local u16 g_SndBGMCueLevel;
+static _Thread_local int ready;
+
+// Same order as TitleSequence::Action. Model the busy window after selection.
+enum Effect { Wait, Load, OpenPrompt, FadeToAttract, StartAttract, DrawChoice, EndAttract, ClearChoice, Select, Leave };
+static _Thread_local enum Effect effect;
+#define EMI_IsReady() ready
+#define UI_ModeSet(mode) ((void)0)
+#define SND_SetBankLayout(layout) ((void)0)
+#define SND_BGMFadeOut(id, level, shape) ((void)(id), (void)(level), effect = EndAttract)
+#define SND_SEPlay(id) (effect = Select)
+#define Title_StopSelectionEffect() ((void)0)
+#define SYS_ThreadRegister(thread, callback) ((void)0)
+#define SYS_ThreadExit() (effect = Leave)
+#define Actor_ClearAll() (effect = StartAttract)
+#define Scene_Start(scenario) ((void)0)
+
+static void Title_StartSelectionEffect(void) {
+    g_SysThreads[2].state = 1;
+    effect = FadeToAttract;
+}
+
+static void Title_DrawChoicePrompt(void) {
+    if (effect == Wait) effect = DrawChoice;
+}
+
+static void begin(void) {
+    ++g_UITitleState;
+    effect = Load;
+}
+
+@title_start@
+@title_wait_fade@
+@title_AdvanceFade@
+@title_StartFade@
+@title_StartSelectedGame@
+@title_WaitInput@
+@title_UpdateChoicePrompt@
+@title_Leave@
+
+unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input) {
+    static void (*const handlers[])(void) = {
+        begin, Title_WaitFade, Title_AdvanceFade, Title_StartFade,
+        Title_StartSelectedGame, Title_WaitInput, Title_UpdateChoicePrompt, Title_Leave,
+    };
+    memset(g_SysThreads, 0, sizeof g_SysThreads);
+    g_SaveData.emi_loaded_character_index = 0;
+    g_UITitleState = (u16)*phase;
+    g_UITitleTimer = (u16)*ticks;
+    g_UITitleInputGate = input & 1u;
+    g_PadStates[0].pressed = (input & 2u ? INPUT_START : 0u) | (input & 128u ? INPUT_CROSS : 0u);
+    ready = (input & 4u) != 0;
+    g_SysThreads[2].state = !(input & 8u);
+    g_SysThreads[0].state = !(input & 16u);
+    g_SysThreads[1].tail.title_screen.popup.bytes.choice_phase = input & 32u ? 2 : 1;
+    g_UITitleFadePhase = (input & 64u ? 2 : 0) | (input & 256u ? 1 : 0);
+    effect = Wait;
+    Title_UpdateStartButton();
+    const unsigned dispatch = g_UITitleState;
+    handlers[dispatch]();
+    if (dispatch == 2 && g_UITitleState == 3) effect = OpenPrompt;
+    if (g_SaveData.emi_loaded_character_index == GAME_NONE) effect = ClearChoice;
+    *phase = g_UITitleState;
+    *ticks = g_UITitleTimer;
+    return effect;
+}

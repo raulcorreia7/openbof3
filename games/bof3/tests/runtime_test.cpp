@@ -144,6 +144,61 @@ TEST_CASE("InputRepeat matches retail compat::InputRepeatOracle with zero drift"
     check_step(0u, 0u);
 }
 
+TEST_CASE("Campaign worlds advance title time independently and respect the window gate") {
+    using Phase = TitleSequence::Phase;
+    using Action = TitleSequence::Action;
+    SimWorld player;
+    SimWorld demo;
+    auto& play = player.registry().ctx().emplace<TitleSequence>();
+    auto& idle = demo.registry().ctx().emplace<TitleSequence>();
+    TitleSequence::Input ready{.enabled = true,
+                               .start = false,
+                               .ready = true,
+                               .window_idle = true,
+                               .main_idle = true,
+                               .prompt_open = false,
+                               .mural_complete = true,
+                               .action = false};
+    for (auto* title : {&play, &idle}) {
+        REQUIRE(title->advance({}) == Action::Load);
+        REQUIRE(title->advance(ready) == Action::Wait);
+        REQUIRE(title->remaining == 360);
+    }
+    auto press = ready;
+    press.start = true;
+    press.window_idle = false;
+    CHECK(play.advance(press) == Action::Wait);
+    CHECK(play.remaining == 359);
+    press.window_idle = true;
+    CHECK(play.advance(press) == Action::OpenPrompt);
+    CHECK(play.remaining == 900);
+    CHECK(play.advance(press) == Action::Wait);
+    press.mural_complete = false;
+    press.prompt_open = true;
+    CHECK(play.advance(press) == Action::Select);
+    press.enabled = false;
+    press.window_idle = false;
+    CHECK(play.advance(press) == Action::Wait);
+    CHECK(play.advance(ready) == Action::Leave);
+    CHECK(play.phase == Phase::Leave);
+
+    CHECK(idle.remaining == 360);
+    for (unsigned tick = 1; tick < 360; ++tick) REQUIRE(idle.advance(ready) == Action::Wait);
+    CHECK(idle.advance(ready) == Action::OpenPrompt);
+    for (unsigned tick = 1; tick < 900; ++tick) REQUIRE(idle.advance(ready) == Action::Wait);
+    CHECK(idle.advance(ready) == Action::FadeToAttract);
+    CHECK(idle.advance(ready) == Action::StartAttract);
+    ready.main_idle = false;
+    CHECK(idle.advance(ready) == Action::DrawChoice);
+    ready.action = true;
+    CHECK(idle.advance(ready) == Action::EndAttract);
+    CHECK(idle.advance(ready) == Action::DrawChoice);
+    ready.main_idle = true;
+    CHECK(idle.advance(ready) == Action::ClearChoice);
+    CHECK(idle.phase == Phase::Load);
+    CHECK(play.phase == Phase::Leave);
+}
+
 TEST_CASE("FlagStore handles arbitrary bit indices and script variables without caps") {
     FlagStore flags;
     CHECK_FALSE(flags.test(0u));
