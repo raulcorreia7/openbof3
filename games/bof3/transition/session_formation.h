@@ -1,5 +1,10 @@
 #pragma once
 #ifdef __cplusplus
+namespace bof3 {
+struct BattleParty;
+}
+bof3::BattleParty& session_battle_party();
+
 extern "C" {
 #endif
 
@@ -14,6 +19,10 @@ int session_formation_party(unsigned slot, struct FormationPoint origin, struct 
                             unsigned flip, unsigned capacity);
 int session_formation_enemy(unsigned slot, struct FormationPoint origin, struct FormationPoint offset, unsigned facing,
                             unsigned probes, unsigned reach);
+
+void session_battle_lineup(unsigned encounter, struct FormationPoint origin);
+int session_battle_position(unsigned character, unsigned slot, struct FormationPoint offset, unsigned direction,
+                            struct FormationPoint* output);
 
 unsigned formation_row_count(void);
 int formation_large(unsigned slot);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/ability_rules.hpp>
+#include <bof3/battle_party.hpp>
 #include <bof3/cage_escape.hpp>
 #include <bof3/camera_orbit.hpp>
 #include <bof3/campaign_entry.hpp>
@@ -100,6 +101,7 @@ struct SessionControls {
     const ShopPrices* shop{};
     const AbilityRules* abilities{};
     const CombatFormulas* combat{};
+    BattleParty* lineup{};
     ScriptedBattle* battle{};
     bool (*advance_battle)(ScriptedBattle&, ScriptedBattle::Event) noexcept =
         [](ScriptedBattle& battle, ScriptedBattle::Event event) noexcept { return battle.advance(event); };
@@ -118,8 +120,8 @@ struct SessionControls {
                reset_name && edit_name && config && advance_config && chapters && chapters->select && entry &&
                advance_entry && woods && woods_hit && mine && mine_step && roster && roster->valid() && field &&
                field->valid() && walkers.valid() && inventory && inventory->valid() && shop && shop->valid() &&
-               abilities && abilities->valid() && combat && combat->valid() && battle && advance_battle && cedar &&
-               advance_cedar && whelp && advance_whelp && orbit && advance_orbit;
+               abilities && abilities->valid() && combat && combat->valid() && lineup && battle && advance_battle &&
+               cedar && advance_cedar && whelp && advance_whelp && orbit && advance_orbit;
     }
 };
 
@@ -132,7 +134,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 22;
+    static constexpr std::uint32_t version = 23;
     enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};

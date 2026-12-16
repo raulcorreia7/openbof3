@@ -1,3 +1,4 @@
+#include <bof3/battle_party.hpp>
 #include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/continue_menu.hpp>
@@ -23,8 +24,14 @@
   #include "session_actor.h"
   #include "session_diary.h"
   #include "session_field.h"
+  #include "session_formation.h"
   #include "session_menu.h"
   #include "title_choice_probe.h"
+
+bof3::BattleParty& session_battle_party() {
+    static thread_local bof3::BattleParty fixture;
+    return fixture;
+}
 
 bof3::WalkingParty session_walkers() {
     static thread_local bof3::transition::WalkingFixture fixture;
@@ -93,9 +100,12 @@ int compat_check_save_record(void);
 int compat_check_field(void);
 int compat_check_actor(void);
 int compat_check_encounters(void);
+int compat_check_lineup(void);
 int compat_check_formation(void);
 int compat_check_walk_arrival(void);
+int compat_check_jump(void);
 int compat_check_party_walk(void);
+int compat_check_script_walk(void);
 int compat_check_contact(void);
 int compat_check_world_map(void);
 unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned input);
@@ -404,13 +414,13 @@ int run_input_tests() {
     if (!compat_check_save_record()) return 1;
     if (!compat_check_contact()) return 1;
     if (!compat_check_encounters()) return 1;
-    if (!compat_check_formation()) return 1;
+    if (!compat_check_lineup() || !compat_check_formation()) return 1;
     if (!compat_check_world_map()) {
         std::cerr << "World map requests differ from the original dispatch\n";
         return 1;
     }
-    if (!compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() || !compat_check_party_walk() ||
-        !check_walk_ownership()) {
+    if (!compat_check_jump() || !compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() ||
+        !compat_check_party_walk() || !compat_check_script_walk() || !check_walk_ownership()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;
     }

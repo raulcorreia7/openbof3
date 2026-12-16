@@ -6,6 +6,26 @@
 #include <algorithm>
 #include <limits>
 
+EntryView session_entry_view(int target, int height, unsigned direction, int stream) {
+    using Sprites = bof3::BattleEntry::Sprites;
+    static_assert(static_cast<unsigned>(Sprites::Skip) == ENTRY_SKIP &&
+                  static_cast<unsigned>(Sprites::Down) == ENTRY_DOWN && static_cast<unsigned>(Sprites::Up) == ENTRY_UP);
+    const auto view = session_combat().entry.prepare(std::int64_t{target} - height, direction, stream != 0);
+    return {static_cast<short>(view.rise), view.speed, view.refresh, static_cast<unsigned>(view.sprites)};
+}
+
+int session_entry_ready(int actors, int archive, int moving) {
+    return session_combat().entry.ready(actors != 0, archive != 0, moving != 0);
+}
+
+unsigned session_entry_archive(int scripted, int adult) {
+    using Archive = bof3::BattleEntry::Archive;
+    static_assert(static_cast<unsigned>(Archive::Child) == ENTRY_CHILD &&
+                  static_cast<unsigned>(Archive::Adult) == ENTRY_ADULT &&
+                  static_cast<unsigned>(Archive::Boss) == ENTRY_BOSS);
+    return static_cast<unsigned>(session_combat().entry.archive(scripted != 0, adult != 0));
+}
+
 int session_extra_turn(int agility, int average, int maximum) {
     return session_combat().extra_turn(agility, average, maximum);
 }

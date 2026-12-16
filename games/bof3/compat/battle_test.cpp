@@ -26,6 +26,7 @@ int compat_check_vitals(void);
 int compat_check_field_health(void);
 int compat_check_combat(void);
 int compat_check_scripted(void* owner);
+int compat_check_entry(void);
 std::uint8_t compat_party_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
 std::uint8_t compat_enemy_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
 std::uint8_t compat_escape_chance(std::int32_t diff, std::uint8_t attempt, std::uint8_t low_hp);
@@ -71,6 +72,7 @@ bool check_battle_formulas() {
 
 #ifdef COMPAT_NATIVE_BATTLE
     bof3::ScriptedBattle battle;
+    if (!compat_check_entry()) return false;
     if (!compat_check_scripted(&battle)) {
         std::fputs("Scripted battle mismatch\n", stderr);
         return false;

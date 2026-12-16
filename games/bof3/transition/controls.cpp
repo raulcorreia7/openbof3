@@ -10,6 +10,7 @@
 #include "session_chapter.h"
 #include "session_combat.h"
 #include "session_field.h"
+#include "session_formation.h"
 #include "session_inventory.h"
 #include "session_shop.h"
 #include "whelp.hpp"
@@ -59,6 +60,10 @@ const bof3::AbilityRules& session_abilities() {
 
 const bof3::CombatFormulas& session_combat() {
     return *psx::ActiveConsole()->controls->combat;
+}
+
+bof3::BattleParty& session_battle_party() {
+    return *psx::ActiveConsole()->controls->lineup;
 }
 
 bof3::WalkingParty session_walkers() {

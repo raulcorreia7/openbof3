@@ -279,6 +279,36 @@ def encounter_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     }
 
 
+def script_walk_sources(
+    decomp: str, revision: str, replacements: dict[str, str], here: Path
+) -> None:
+    """Keep the original attachment, message and fade effects beside the route interpreter."""
+    data = "src/engine/game/00/data.c"
+    party = "src/engine/party/party"
+    effects = source(decomp, revision, f"{party}/party_script_walk.c")
+    effects = effects[effects.index("MATCH void Party_ScriptWalkWaitMessage") :]
+    effects = replace_handler(effects, "void Party_FadeInUpdate")
+    dispatch = []
+    for group, target in (
+        ("Move", "move"),
+        ("ScriptWalk", "phase"),
+        ("FadeIn", "entry"),
+    ):
+        name = f"g_Party{group}StepHandlers"
+        pattern = rf"Callback {name}\[\w+\]\s*=\s*(\{{[^;]+\}});"
+        tables = re.findall(pattern, replacements[data])
+        if len(tables) != 1:
+            raise ValueError(f"unexpected script handlers for {name}")
+        replacements[data] = re.sub(pattern, "", replacements[data])
+        dispatch.append(f"static const Callback script_{target}[] = {tables[0]};")
+    replacements[f"{party}/session_script_walk.h"] = (
+        here / "session_script_walk.h"
+    ).read_text()
+    replacements[f"{party}/party_leader.c"] += "\n".join(
+        ["", *dispatch, (here / "script_walk.inc").read_text(), effects]
+    )
+
+
 def actor_sources(replacements: dict[str, str], here: Path) -> None:
     """Preserve the pinned dispatch order without writable function tables."""
     data = "src/engine/game/00/data.c"
@@ -323,6 +353,26 @@ def actor_sources(replacements: dict[str, str], here: Path) -> None:
     replacements[leader] += (
         "\n" + "\n".join(dispatch) + "\n" + (here / "field_actor.inc").read_text()
     )
+
+
+def entry_sources(
+    replacements: dict[str, str], decomp: str, revision: str, here: Path
+) -> None:
+    """Keep the five entry steps and their camera deltas beside Game_UpdateBattle."""
+    data = "src/engine/game/00/data.c"
+    pattern = r"Step2 s_BattleScrollCellSteps\[CAMERA_DIR_COUNT\]\s*=\s*([^;]+);"
+    values = re.findall(pattern, replacements[data])
+    if len(values) != 1:
+        raise ValueError("unexpected battle camera step table")
+    replacements[data] = re.sub(pattern, "", replacements[data])
+    mode = "src/engine/state/mode"
+    update = f"{mode}/game_update.c"
+    replacements[update] = (
+        source(decomp, revision, update)
+        + f"\nstatic const Step2 entry_steps[CAMERA_DIR_COUNT] = {values[0]};\n"
+        + (here / "battle_entry.inc").read_text()
+    )
+    replacements[f"{mode}/session_combat.h"] = (here / "session_combat.h").read_text()
 
 
 def roster_sources(replacements: dict[str, str], here: Path) -> None:
@@ -432,6 +482,30 @@ def walk_cell_sources(
         raise ValueError("unexpected floor damage dispatch")
 
 
+def jump_sources(
+    replacements: dict[str, str], decomp: str, revision: str, here: Path
+) -> None:
+    party = "src/engine/party/party"
+    path = f"{party}/party_jump.c"
+    phases = ["Start", "Launch", "Travel", "Fall", "Land"]
+    text = source(decomp, revision, path)
+    for step in ["Update", *phases]:
+        text = replace_handler(text, f"void Party_Jump{step}")
+    if "MATCH " in text:
+        raise ValueError("unhandled jump provider")
+    replacements[path] = text
+    data = "src/engine/game/00/data.c"
+    table = r"Callback g_PartyJumpStepHandlers\[PARTY_JUMP_STEP_COUNT\][^;]+;"
+    rows = re.findall(table, replacements[data])
+    if len(rows) != 1 or re.findall(r"Party_Jump(\w+)", rows[0]) != phases:
+        raise ValueError("unexpected jump dispatch")
+    replacements[data] = re.sub(table, "", replacements[data])
+    replacements[f"{party}/party_walk_start.c"] += (
+        "\n" + (here / "jump.inc").read_text()
+    )
+    replacements[f"{party}/session_jump.h"] = (here / "session_jump.h").read_text()
+
+
 def contact_sources(replacements: dict[str, str], here: Path) -> None:
     """Preserve the pinned leader choices without the writable route table."""
     data = "src/engine/game/00/data.c"
@@ -505,9 +579,17 @@ def battle_sources(decomp: str, revision: str, here: Path) -> dict[str, str]:
     encounter = f"{entry}/game_battle_start.c"
     bridge = (here / "session_battle.h").read_text()
     hooks = (here / "whelp_battle.inc").read_text()
+    placement = replace_handler(
+        source(decomp, revision, encounter), "static void Game_BattleSetEncounterSpot"
+    )
     result = {
         f"{entry}/session_battle.h": bridge,
-        encounter: source(decomp, revision, encounter)
+        f"{entry}/session_formation.h": (here / "session_formation.h").read_text(),
+        encounter: replace_handler(
+            placement,
+            "void Game_BattleStartEncounter",
+            (here / "battle_party.inc").read_text(),
+        )
         + "\n"
         + (here / "scripted.inc").read_text(),
     }
@@ -808,9 +890,12 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     replacements.update(battle_sources(decomp, revision, here))
     replacements.update(camera_sources(decomp, revision, here))
     actor_sources(replacements, here)
+    script_walk_sources(decomp, revision, replacements, here)
+    entry_sources(replacements, decomp, revision, here)
     roster_sources(replacements, here)
     contact_sources(replacements, here)
     walk_cell_sources(replacements, decomp, revision, here)
+    jump_sources(replacements, decomp, revision, here)
     replacements[f"{menu}/session_menu.h"] = (here / "session_menu.h").read_text()
     replacements.update(load_sources(decomp, revision, here, menu))
     camp = f"{menu}/menu_camp.c"

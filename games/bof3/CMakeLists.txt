@@ -26,6 +26,7 @@ target_sources(bof3_slice PUBLIC
 	FILES
 		include/bof3/ability_rules.hpp
 		include/bof3/battle_animation.hpp
+		include/bof3/battle_party.hpp
 		include/bof3/content.hpp
 		include/bof3/encounter_layout.hpp
 		include/bof3/encounter_pacing.hpp
@@ -38,7 +39,9 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/walk_steering.hpp
 		include/bof3/walk_dispatch.hpp
 		include/bof3/walk_arrival.hpp
+		include/bof3/party_jump.hpp
 		include/bof3/party_walk.hpp
+		include/bof3/script_walk.hpp
 		include/bof3/walk_cells.hpp
 		include/bof3/walk_velocity.hpp
 		include/bof3/field_path.hpp

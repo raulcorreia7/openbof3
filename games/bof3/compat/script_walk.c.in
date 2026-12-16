@@ -1,0 +1,143 @@
+// Run both dispatch trees against identical effects. Providers can modify
+// movement flags, velocity and the next animation during the same tick.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef uint8_t u8;
+typedef u8 ScriptState;
+typedef void (*Callback)(void);
+typedef union { s32 fixed; struct { uint16_t low; int16_t high; } part; } Coord;
+typedef struct {
+    struct { u8 mode, step, flags; } header;
+    struct { Coord x,y,z; } pos;
+    struct { s32 x,y,z; } angle;
+    struct { u32 z; } vel;
+    struct { struct { int8_t r,g,b; } delta; struct { u8 flags; } rgb; } tint;
+    u8 vars[4], args[2], timer, direction, option_flags, active_flags;
+} Actor;
+typedef struct { u8 unsigned_value; } Byte;
+typedef struct {
+    struct { struct { u8 flags, wait, countdown, index; Byte mode; } field; } u;
+    struct { struct { Byte flags; } field; } status;
+} Task;
+typedef struct { Actor actor; Task task; unsigned op, value; } Event;
+typedef struct {
+    Actor actor;
+    Task task;
+    struct { u8 flags_01; } scenario;
+    unsigned flags, request, variant, count;
+    Event events[40];
+} State;
+static State state;
+static struct { Task *current; } g_Game = {&state.task};
+static Actor g_PartyActors[1];
+#define g_GameFlags state.flags
+#define g_GameState g_Game.current
+#define g_GameRequest state.request
+#define g_ScenarioState state.scenario
+#define SELF(type) (&state.actor)
+#define COORD_INT(v) ((v).part.high)
+#define ACTOR_CLEAR_STEP() (state.actor.header.step = 0)
+#define ACTOR_BEGIN_FADE_IN() emit(1, 0)
+#define PSX_UNPACK_ADDR(type, v) (v)
+#define LOBU(v) (v)
+#define MATCH
+enum {
+    ACTOR_OPT_WAIT_STREAM=32, ACTOR_OPT_ROUTE_LOCKED=8, ACTOR_OPT_NO_SCRIPT_START=4,
+    ACTOR_FLAG_STEP_MOVE=16, ACTOR_FLAG_HIDDEN=64, GAME_REQUEST_MESSAGE=2, GAME_FLAG_SCRIPT_ACTIVE=256,
+    SCENARIO_STATE_SCRIPT_ACTIVE=64, GAME_NONE=255, BYTE_MASK=255, VEC3_AXIS_COUNT=3,
+    PARTY_SCRIPT_WALK_STEP_ALIGN=0,
+};
+enum { PARTY_SCRIPT_WALK_STEP_READ=1, PARTY_SCRIPT_WALK_STEP_MOVE, PARTY_SCRIPT_WALK_STEP_WAIT_MESSAGE,
+       PARTY_SCRIPT_WALK_STEP_FADE_OUT, PARTY_SCRIPT_WALK_STEP_FADE_IN, PARTY_SCRIPT_WALK_STEP_COUNT };
+enum { PARTY_FADE_IN_STEP_START, PARTY_FADE_IN_STEP_WAIT, PARTY_FADE_IN_STEP_COUNT, PARTY_MOVE_STEP_COUNT=9 };
+
+static void emit(unsigned op, unsigned value) {
+    Event *event = &state.events[state.count++];
+    event->actor=state.actor; event->task=state.task; event->op=op; event->value=value;
+}
+static void Party_JumpUpdate(void) { emit(2,0); }
+static void Party_LadderTransitUpdate(void) { emit(3,0); }
+static void Party_WalkTransitUpdate(void) { emit(4,0); }
+static void Party_CellWalkUpdate(void) { emit(5,0); }
+static void Party_FallThroughUpdate(void) { emit(6,0); }
+static void Party_FloorDamageRun(void) { emit(7,0); }
+static void Script_AnimStepLoop(void) { emit(8,0); }
+static void Script_AnimStepOnce(void) { emit(9,0); }
+static void Actor_ClearVelocity(void) { emit(10,0); state.actor.vel.z=0; }
+static void Party_SetFieldFlagsByStatus(void) { emit(11, state.flags); }
+static void Actor_SetSemiTransparent(void) { emit(12,0); }
+static int Area_HeightReadStep(int x, int y, u8 d) { emit(13,d); return (x-y)/256; }
+static int Area_StepFadeIn(unsigned rate) { emit(14,rate); return state.variant & 1 ? 1 : 256; }
+static int Area_StepFadeOut(unsigned rate) { emit(15,rate); return state.variant & 1 ? 1 : 256; }
+static void Script_Request(u8 d) { emit(16,d); if (state.variant&1) ++state.actor.pos.x.fixed; }
+static void Actor_MovementUpdate(void) { emit(17,0); state.task.u.field.flags ^= 64; }
+static void Area_RunWalk(void) {
+    emit(18,0); state.actor.timer = state.variant & 2; state.actor.vel.z=42; state.task.u.field.flags ^= 128;
+}
+static u8 Script_Run(ScriptState *flags, u8 index) {
+    emit(19,index); *flags ^= 64; return state.variant & 8 ? GAME_NONE : 250;
+}
+static void Area_GetRoutePointOffset(s32 *d, u8 index) { emit(20,index); d[0]=1; d[1]=-2; d[2]=3; }
+
+@script_declarations@
+static @script_Move@
+static @script_ScriptWalk@
+static @script_FadeIn@
+@script_original@
+static void pinned_step(void) { Party_UpdateMoveStep(); }
+
+@script_aliases@
+@script_declarations@
+#define g_PartyMoveStepHandlers script_move
+#define g_PartyScriptWalkStepHandlers script_phase
+#define g_PartyFadeInStepHandlers script_entry
+static const @script_Move@
+static const @script_ScriptWalk@
+static const @script_FadeIn@
+#include "script_walk.inc"
+@script_effects@
+
+int compat_check_script_walk(void) {
+    for (unsigned step=0; step<PARTY_MOVE_STEP_COUNT; ++step) {
+        for (unsigned v=0; v<(step<2 ? 16384u : 16u); ++v) {
+            memset(&state,0,sizeof(state));
+            state.variant=v;
+            state.actor.header.mode=2;
+            state.actor.header.step=step;
+            state.actor.header.flags=(v&1) ? 16 : 64;
+            state.actor.vars[0]=step<2 ? (v/16)%6 : (v/2)%2;
+            state.actor.vars[1]=state.actor.vars[3]=3;
+            state.actor.direction=3;
+            state.actor.vel.z=817;
+            state.actor.option_flags=(v&3)*4 + (v&4)*8;
+            state.actor.pos.x.fixed=(v&4) ? 0x3800 : 0;
+            state.actor.pos.y.fixed=(v&4) ? -0x4801 : 0;
+            state.actor.timer=(v>>7 ^ v>>2)&1;
+            state.task.u.field.flags=(u8)(v>>6);
+            state.task.u.field.countdown=(v>>4)&1;
+            state.task.u.field.wait=(v>>3 ^ v>>9)&1;
+            state.scenario.flags_01=v&64;
+            state.flags=511;
+            state.request=v&2;
+            for (unsigned tick=0; tick<4 && state.actor.header.mode==2; ++tick) {
+                State before=state;
+                pinned_step();
+                State expected=state;
+                state=before;
+                Party_UpdateMoveStep();
+                if (memcmp(&state, &expected, sizeof(state))) {
+                    fprintf(stderr, "Script walk drift step=%u variant=%u tick=%u\n",step,v,tick);
+                    return 0;
+                }
+                state.count=0;
+                state.request=0;
+                state.variant^=1;
+            }
+        }
+    }
+    return 1;
+}

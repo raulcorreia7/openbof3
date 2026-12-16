@@ -1,0 +1,88 @@
+// Feed the original and the world adapter the same live order, hook and height reads.
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t u8;
+typedef int32_t s32;
+typedef struct { s32 x,y; } Offset2;
+typedef struct { int8_t x,y; } Step2;
+typedef struct { u8 options,scroll_dir,enemy_group,boss_slot; } BattleEncounter;
+typedef union { s32 fixed; struct { uint16_t lo; int16_t hi; }; } Coord;
+typedef struct { Coord x,y; } FormationPos;
+typedef struct {
+    struct { Coord x,y,z; } pos;
+    struct { u8 character_id; } chr;
+    u8 scale_flag, direction;
+} PartyMember;
+typedef PartyMember Actor;
+enum { BYTE_MASK=255,PARTY_SLOT_COUNT=3,FORMATION_COUNT=10,CAMERA_DIR_COUNT=4,CAMERA_SCROLL_STEP=4 };
+static @party_offsets@
+static @lineup_deltas@
+static @lineup_facings@
+static @lineup_encounters@
+enum { BATTLE_ENC_COUNT = sizeof(s_BattleEncounters) / sizeof(*s_BattleEncounters) };
+
+static struct { struct { u8 formation; } party; } g_SaveData;
+static u8 g_PartyBattleOrder[PARTY_SLOT_COUNT];
+static struct Result {
+    struct { PartyMember members[PARTY_SLOT_COUNT]; u8 party_size; } game;
+    struct { u8 scroll_dir; } battle;
+    struct { FormationPos party[PARTY_SLOT_COUNT]; } placement;
+    s32 x,y;
+    unsigned events[32],count;
+} state;
+static PartyMember *g_GameState,*self;
+#define g_Game state.game
+#define g_Battle state.battle
+#define g_AreaEncounterPlacement state.placement
+#define g_EncounterOriginX state.x
+#define g_EncounterOriginY state.y
+#define g_PartySize g_Game.party_size
+#define SELF_SET(p) (self=(PartyMember*)(p))
+#define SELF(t) self
+#define COORD_INT(c) ((c).hi)
+#define MATCH
+#define HOOK_EVENT(id,n) event(n)
+static void event(unsigned n) { state.events[state.count++]=n; }
+static int Area_HeightRead(int x, int y) {
+    event(g_GameState-g_Game.members);
+    event(x); event(y);
+    return ((x>>16) - (y>>16));
+}
+static void Script_Request(int n) { event(n); event(self-g_Game.members); }
+#define Game_BattleStartEncounter original
+@lineup_spot@
+@lineup_begin@
+#undef Game_BattleStartEncounter
+#include "battle_party.inc"
+
+static struct Result run(unsigned id,unsigned count,unsigned order,void (*begin)(int,int,int)) {
+    memset(&state,0,sizeof(state));
+    g_Game.party_size=count;
+    for (unsigned i=0;i<count;++i) {
+        g_Game.members[i].chr.character_id=(u8)((i+order)%count+4);
+        g_Game.members[i].scale_flag=1;
+        g_PartyBattleOrder[i]=(u8)(i+4);
+    }
+    begin(0x14abcd,-0x12345,id|0x100);
+    return state;
+}
+int compat_check_lineup(void) {
+    for(unsigned id=0;id<BATTLE_ENC_COUNT;++id)
+        for(unsigned size=1;size<=PARTY_SLOT_COUNT;++size)
+            for(unsigned order=0;order<size;++order)
+                for(unsigned row=0;row<FORMATION_COUNT-(size-1)*(size-1);++row) {
+                    g_SaveData.party.formation=row;
+                    const struct Result expected=run(id,size,order,original);
+                    run(id,size,order,Game_BattleStartEncounter);
+                    if (memcmp(&expected,&state,sizeof(state))) {
+                        fprintf(stderr,"Battle placement differs encounter %u, party %u, order %u, formation %u\n",
+                                id,size,order,row);
+                        return 0;
+                    }
+                }
+    g_SaveData.party.formation=255;
+    if (run(0,1,0,Game_BattleStartEncounter).count!=1) return 0;
+    return run(BATTLE_ENC_COUNT,1,0,Game_BattleStartEncounter).count==1;
+}
