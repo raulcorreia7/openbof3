@@ -37,6 +37,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/map_geometry.hpp
 		include/bof3/combat_formulas.hpp
 		include/bof3/rpg_formulas.hpp
+		include/bof3/inventory_rules.hpp
 		include/bof3/shop_prices.hpp
 		include/bof3/scripted_battle.hpp
 		include/bof3/session.hpp
@@ -119,7 +120,10 @@ if(BUILD_TESTING)
 	)
 	if(TARGET bof3_session)
 		target_compile_definitions(bof3_runtime_tests PRIVATE CAMPAIGN_LIB_PATH="$<TARGET_FILE:bof3_game>")
-		add_dependencies(bof3_runtime_tests bof3_game)
+		if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+			target_compile_definitions(bof3_runtime_tests PRIVATE CAMPAIGN_ADAPTER_PATH="$<TARGET_FILE:bof3_session>")
+		endif()
+		add_dependencies(bof3_runtime_tests bof3_game bof3_session)
 	else()
 		# Exercise the campaign entry under sanitizers without linking the disc provider.
 		target_sources(bof3_runtime_tests PRIVATE src/game.cpp)

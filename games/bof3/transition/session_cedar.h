@@ -16,7 +16,11 @@ enum CedarStage {
     CEDAR_ENTER_MCNEIL,
     CEDAR_ENTER_FARM,
     CEDAR_OPENING_PARTY,
-    CEDAR_FARM_PARTY
+    CEDAR_FARM_PARTY,
+    CEDAR_AMBUSH,
+    CEDAR_AMBUSH_INPUT,
+    CEDAR_AMBUSH_SPAWNED,
+    CEDAR_PLATE
 };
 
 enum CedarCue {
@@ -41,13 +45,36 @@ enum CedarCue {
     CEDAR_VISIT,
     CEDAR_CLEAR_FARM,
     CEDAR_RECRUIT,
-    CEDAR_ASSEMBLE
+    CEDAR_ASSEMBLE,
+    CEDAR_AMBUSH_START,
+    CEDAR_LIFT,
+    CEDAR_SETTLE,
+    CEDAR_PROMPT,
+    CEDAR_SIGNAL,
+    CEDAR_AMBUSH_READY,
+    CEDAR_ROAD_PARTY,
+    CEDAR_TRACK,
+    CEDAR_FIRST_SHOT,
+    CEDAR_THEME,
+    CEDAR_SHOT,
+    CEDAR_LAST_SHOT,
+    CEDAR_LOCK,
+    CEDAR_AMBUSH_END,
+    CEDAR_LOCKED,
+    CEDAR_PICK_LOCK,
+    CEDAR_RETURN,
+    CEDAR_UNLOCK,
+    CEDAR_ENTER_HUT,
+    CEDAR_INSIDE,
+    CEDAR_AWARD
 };
 
 struct CedarInput {
     enum CedarStage stage;
     unsigned phase, request, route, signal;
     int complete, idle, moving, invited;
+    unsigned next_tick;
+    int pressed, actor_busy, rei_leads, message;
 };
 
 struct CedarUpdate {
@@ -55,6 +82,9 @@ struct CedarUpdate {
     int x, y;
     enum CedarCue cue;
     int pajamas, release_whelp, teepo, rei;
+    int offset;
+    unsigned tick;
+    int speed, pitch, roll, plates;
 };
 
 CedarUpdate session_cedar(CedarInput input);

@@ -5,6 +5,20 @@
 #include <algorithm>
 #include <limits>
 
+int session_shop_reply(int yes, int confirm, int cancel) {
+    return static_cast<int>(session_shop().reply(yes != 0, confirm != 0, cancel != 0));
+}
+
+unsigned session_shop_delta(int selling, int price, unsigned count) {
+    const auto side = selling ? bof3::ShopSide::Sell : bof3::ShopSide::Buy;
+    // The provider adds the result to the original unsigned wallet before the sale limit hook.
+    return static_cast<unsigned>(session_shop().trade_delta(side, price, count));
+}
+
+int session_shop_offer_equip(int offers, int equipment, int fishing_gear) {
+    return session_shop().offer_equip(offers != 0, equipment != 0, fishing_gear != 0);
+}
+
 unsigned session_shop_percent(int coupons, int flier, int accepts_flier) {
     return session_shop().percent({coupons != 0, flier != 0, accepts_flier != 0});
 }

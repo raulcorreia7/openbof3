@@ -22,6 +22,8 @@ make run
 | `make extract`    | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                     |
 | `make headless`   | Build `build/linux-debug/bin/openbof3_headless` for standalone simulation and packs                                 |
 
+On Linux, use a separate `--profile` directory for each simultaneous campaign. The game and campaign libraries need a temporary directory that allows executable mappings. If your system restricts `/tmp`, set `TMPDIR` to a private directory on a filesystem that permits them.
+
 For a loose-file copy, run `make extract` once and then `make run DISC=build/disc/usa` or `make run-legacy DISC=build/disc/usa`. `make distclean` removes the CMake preset directories and keeps `build/disc` and `build/port`. A PC conversion's `game/DAT` files lack the original boot program and disc layout. Select the directory containing the CUE instead. [Disc layouts and source selection](docs/architecture/client.md#disc-sources) explains the differences.
 
 Each preset stores programs in `bin/`, libraries in `lib/`, test executables in `tests/` and screenshots in `captures/`. Run `make help` for the other targets. The [migration plan](docs/plans/full-transparent-port.md) records the verified campaign routes, open parity issues and removal criteria for the temporary runtime.

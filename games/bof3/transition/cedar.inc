@@ -8,8 +8,7 @@ static CedarUpdate cedar_read(enum CedarStage stage, int complete) {
                         g_ScriptVars[2],
                         complete,
                         WINDOW_EFFECT_IDLE(),
-                        g_AreaCameraMoving,
-                        0};
+                        .moving = g_AreaCameraMoving};
     if (stage == CEDAR_ENTER_MCNEIL) input.complete = SYS_TestFlag(g_SceneFlags, 25);
     if (stage == CEDAR_ENTER_FARM && !input.signal) {
         input.invited = SYS_TestFlag(g_SceneFlags, 27);
