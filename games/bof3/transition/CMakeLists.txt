@@ -22,7 +22,7 @@ set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ sub
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
-set(host_revision 05543deec8af634de4e6e5f8bb28dcc12b3f4d7a)
+set(host_revision 445d615539b114844cdbc71526a2d10182429591)
 
 # Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
 function(snapshot dir repo commit)
@@ -48,7 +48,7 @@ set(enhanced "${CMAKE_CURRENT_BINARY_DIR}/enhanced-${host_revision}")
 snapshot("${_bof3_decomp_resolved}" "${COMPAT_DECOMP_DIR}" "${revision}"
 	CMakeLists.txt asm cmake config include src tools LICENSE NOTICE)
 snapshot("${enhanced}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
-	src/api src/base src/console src/formats src/game src/runtime src/platform/video/software_video.cpp tools
+	src/api src/base src/console src/game src/runtime src/platform/video/software_video.cpp tools
 	third_party/CMakeLists.txt third_party/minicoro third_party/sha1 LICENSE NOTICE)
 execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_ENHANCED_DIR}"
 	rev-parse "${host_revision}:third_party/psyz"

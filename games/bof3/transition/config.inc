@@ -67,8 +67,8 @@ MATCH void Menu_ConfigChooseHeader(void) {
     g_InputMasks[INPUT_SLOT_MENU] = PADRleft;
     g_InputMasks[INPUT_SLOT_VIEW] = PADR1;
     g_InputMasks[INPUT_SLOT_CHANGE] = PADL1;
-    D_80144954 = 0;
-    D_80144955 = 0;
+    g_SndBGMMuted    = 0;
+    g_BattlePanelOff = 0;
 }
 
 MATCH void Menu_ConfigChooseOption(void) {

@@ -46,7 +46,7 @@ static _Thread_local Walk w;
 #define g_SaveData w
 #define SELF(type) w.current
 #define GAME_SCRIPT_ACTIVE() w.scripted
-#define D_80145E91 (&w.members[0].header.mode)
+#define g_PartyLeaderMode (&w.members[0].header.mode)
 #define g_AreaWalkFlags w.walk_flags
 #define g_GameRequest w.request
 #define g_GameEntryFacing w.entry_facing

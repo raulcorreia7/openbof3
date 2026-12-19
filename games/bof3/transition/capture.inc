@@ -4,7 +4,7 @@ MATCH static u8 Boss_RunBattleEvent(u32 mode) {
         const struct EncounterChanges action = session_battle((struct EncounterEvent){
             .moment = WHELP_ACTION, .pair = WHELP_WORKER_OPERATOR, .leader_breath = session_whelp_breath()});
         if (!action.capture) return 0;
-        u8* text = (u8*)&D_80149298;
+        u8* text = (u8*)&g_TextVariable14;
         g_BattleResult |= 4;
         g_Game.members[0].u.turn.action_flags.value &= ~BATTLER_ACTION_DRAGON_FORM;
         SYS_CopyString(text, (u8*)&g_Abilities[ABILITY_WHELP_BREATH], 12);

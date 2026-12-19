@@ -44,7 +44,7 @@ static _Thread_local State state;
 #define g_MenuStep state.step
 #define g_SavePromptMessage state.prompt
 #define g_UITextFormatBuffer state.buffer
-#define D_80145AE5 state.buffer[0x11]
+#define g_SaveFormatSlotDigit state.buffer[0x11]
 
 typedef struct {
     State before;

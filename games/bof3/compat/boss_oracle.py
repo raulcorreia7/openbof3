@@ -110,13 +110,14 @@ def emit_unit(prefix: str, rel_path: str) -> None:
     # Forward-declare this unit's data/handler arrays before its functions (replacing stripped boss.h externs).
     fwds = []
     for m in re.finditer(
-        r"^(?:PORT\(const\)\s+)?(u8|u16|Callback)\s+("
+        r"^(PORT\(const\)\s+)?(u8|u16|Callback)\s+("
         + re.escape(prefix)
         + r"_g_Boss\w+)\s*\[[^\]]+\]\s*=",
         code,
         flags=re.MULTILINE,
     ):
-        fwds.append(f"extern {m.group(1)} {m.group(2)}[];")
+        qual = m.group(1) or ""
+        fwds.append(f"extern {qual}{m.group(2)} {m.group(3)}[];")
     print(f"/* ---- {prefix}: {rel_path} ---- */")
     for fwd in fwds:
         print(fwd)

@@ -90,7 +90,7 @@ static void observe(int event, const int* args) {
 // second query. Intercepted functions must leave both counters untouched.
 #undef HOOK_FUNC
 #undef HOOK_VALUE
-#define D_80145030 view.total_zenny_earned
+#define g_TotalZennyEarned view.total_zenny_earned
 #define HOOK_CAP(name, value) (value)
 #define HOOK_VALUE(key, value) read_ceiling(value)
 #define HOOK_FUNC(key, type, ...) capture_##key(__VA_ARGS__)

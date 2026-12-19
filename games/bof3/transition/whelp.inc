@@ -42,7 +42,7 @@ static void whelp_dispatch(int escape) {
     if (escape && !phase && g_GameArea.cell_type < sizeof(g_SceneWhelpRoomSteps))
         input.room_step = g_SceneWhelpRoomSteps[g_GameArea.cell_type];
     input.frame = g_FrameCount;
-    input.blocked = D_80145E91[0] == 2;
+    input.blocked = g_PartyLeaderMode[0] == 2;
     input.idle = WINDOW_EFFECT_IDLE();
     input.quake = (s8)g_SceneQuakeOffsets[index % sizeof(g_SceneQuakeOffsets)];
     input.roll = whelp_roll;

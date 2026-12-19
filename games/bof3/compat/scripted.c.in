@@ -59,17 +59,17 @@ extern struct EncounterChanges compat_battle_dispatch(void *, struct EncounterEv
 #define g_AreaWalkFlags (test->walk)
 #define g_BattleBossFlags g_Battle.boss_flags
 #define g_BattleEnemyBattlers (test->enemies)
-#define D_80145E91 (&g_Game.members[0].header.mode)
-#define D_80145E92 (&g_Game.members[0].header.step)
+#define g_PartyLeaderMode (&g_Game.members[0].header.mode)
+#define g_PartyLeaderStep (&g_Game.members[0].header.step)
 #define g_PartyLeaderSubStep (&g_Game.members[0].sub.sub_step)
-#define D_80145E94 (&g_Game.members[0].pick.vars)
+#define g_PartyLeaderPick (&g_Game.members[0].pick.vars)
 #define HOOK_EVENT(name, id) before_battle(id)
 #define g_BattleResult g_Battle.outcome.result
 #define g_BattleSelection g_Battle.selection
 #define g_BattleMessageState test->message
 #define g_AreaDrawFlags test->draw
 #define g_SaveData test->save
-#define D_80149298 test->text
+#define g_TextVariable14 test->text
 static const u8 g_Abilities[ABILITY_WHELP_BREATH + 1][12] = {[ABILITY_WHELP_BREATH] = "probe"};
 
 static void SYS_CopyString(u8 *target, u8 *source, u8 size) {
@@ -78,7 +78,7 @@ static void SYS_CopyString(u8 *target, u8 *source, u8 size) {
     memcpy(target, source, size);
 }
 static void Battle_QueueEvent(u8 a, u8 b, u8 c, u8 d, u8 *text) {
-    test->providers = (test->providers << 4) | (text == D_80149298 ? 2 : 0);
+    test->providers = (test->providers << 4) | (text == g_TextVariable14 ? 2 : 0);
     test->event_args = ((u32)a << 24) | ((u32)b << 16) | ((u32)c << 8) | d;
 }
 static void SELF_SET(Member *member) {

@@ -41,7 +41,7 @@ MATCH void Scene_RunCageEscape(void) {
         g_AreaTileOriginY += 32;
         g_AreaScrollTargetCoordY.fixed += TO_COORD(32);
         g_AreaFocus.y.fixed += TO_COORD(32);
-        D_80147B28 += TO_COORD(32);
+        g_PartyActor1Y += TO_COORD(32);
         g_PartyPos.y.fixed += TO_COORD(32);
         Area_CellRefreshGrid();
     }

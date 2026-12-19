@@ -92,13 +92,13 @@ enum { CHAR_INDEX_RYU=0,FACING_RIGHT=3,FACING_DOWN=5,ACTOR_FLAG_HIDDEN=64,
 #define AVOID_UB 1
 #define PORT(code) code
 #define BIT(n) (1U<<(n))
-#define D_80146261 g_Game.gather.mode
-#define D_80146262 g_Game.gather.member_index
-#define D_80146260 g_Game.gather.active
-#define D_80146264 g_Game.gather.origin_x.fixed
-#define D_80146268 g_Game.gather.origin_y.fixed
-#define D_80146266 g_Game.gather.origin_x.part.integer
-#define D_8014626A g_Game.gather.origin_y.part.integer
+#define g_PartyGatherMode g_Game.gather.mode
+#define g_PartyGatherMemberIndex g_Game.gather.member_index
+#define g_PartyGatherActive g_Game.gather.active
+#define g_PartyGatherOriginX g_Game.gather.origin_x.fixed
+#define g_PartyGatherOriginY g_Game.gather.origin_y.fixed
+#define g_PartyGatherOriginCellX g_Game.gather.origin_x.part.integer
+#define g_PartyGatherOriginCellY g_Game.gather.origin_y.part.integer
 #define g_GameFlags g_Game.flags
 #define g_AreaWalkFlags g_Game.walk_flags
 static void Party_BattlersClearState(unsigned n) { event(n); event(g_Game.members[0].header.flags); }
@@ -123,8 +123,8 @@ static @gather_modes@
 #undef Game_GatherUpdate
 // Retail declares both addresses as signed words. Also compile the native
 // aliases to detect any change in their treatment of the integer halves.
-#undef D_80146264
-#undef D_80146268
+#undef g_PartyGatherOriginX
+#undef g_PartyGatherOriginY
 @gather_port_x@
 @gather_port_y@
 #define Game_SetAreaEntry port_entry
@@ -163,7 +163,7 @@ static int check_entry(unsigned mode,unsigned count,unsigned facing) {
     world=0;
     original_entry(mode,x,y);
     const struct Result expected=result_state;
-    D_80146262=1;
+    g_PartyGatherMemberIndex=1;
     original_reset(facing);
     const struct Result stopped=result_state;
     result_state=before;
@@ -191,7 +191,7 @@ static int check_origin_width(void) {
     original_entry(0,x,y);
     original_gather();
     original_gather();
-    if(!active() || D_80146262!=1) return 0;
+    if(!active() || g_PartyGatherMemberIndex!=1) return 0;
     const struct Result waiting=result_state;
     g_Game.members[0].pos.x.fixed+=65536;
     original_gather();

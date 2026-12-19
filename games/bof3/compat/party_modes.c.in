@@ -201,7 +201,7 @@ static _Thread_local Member* self_ptr;
 #define g_AreaCameraSpeed (state.cam_speed)
 #define g_AreaCameraHeightDelta (state.cam_height_delta)
 #define g_AreaCameraMoving (state.cam_moving)
-#define D_80145EC8 (g_Game.members[0].pos.y.fixed)
+#define g_PartyLeaderY (g_Game.members[0].pos.y.fixed)
 
 static int slot_of(const void* ptr) {
     for (int i = 0; i < PARTY_SLOT_COUNT; ++i) {

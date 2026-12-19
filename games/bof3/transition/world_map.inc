@@ -37,7 +37,7 @@ MATCH bool Game_WorldMapRequest(void) {
         ACTOR_CLEAR_STEP();
         return 1;
     case MAP_BANNER:
-        D_801454F2 = (u8)session_map_banner(D_801454F2);
+        g_WorldBannerState = (u8)session_map_banner(g_WorldBannerState);
         return 0;
     case MAP_CAMP:
         if (!(Game_TryWorldMapExit(cell) & BYTE_MASK)) return 0;
