@@ -65,13 +65,10 @@ inline WhelpUpdate dispatch_whelp(const StoryBindings& controls, WhelpDispatch f
                              (frame.sequence == WHELP_CAPTURE && scene.phase == 5 && frame.idle)))
         scene.remaining = 1u << 16;
     const bool rolled = scene.needs_roll(frame.frame);
-    const WhelpScene::Input input{frame.request,
-                                  frame.room_step,
-                                  frame.blocked != 0,
-                                  frame.idle != 0,
-                                  scene.needs_music(frame.request) && frame.ready(),
-                                  frame.quake,
-                                  rolled ? frame.roll() : 0u};
+    const bool ready = scene.needs_music(frame.request) && frame.ready != nullptr && frame.ready() != 0;
+    const unsigned roll = (rolled && frame.roll != nullptr) ? frame.roll() : 0u;
+    const WhelpScene::Input input{
+        frame.request, frame.room_step, frame.blocked != 0, frame.idle != 0, ready, frame.quake, roll};
     const auto result = controls.advance_whelp(scene, input, rolled);
     WhelpUpdate view{};
     view.phase = scene.phase;
