@@ -16,8 +16,8 @@ static _Thread_local ConfigProbe* sample;
 #define g_MenuSelectRow sample->row
 #define g_MenuPhaseState sample->phase
 #define g_MenuConfigStep sample->substep
-#define D_80144954 sample->muted
-#define D_80144955 sample->hidden
+#define g_SndBGMMuted sample->muted
+#define g_BattlePanelOff sample->hidden
 #define g_SndMono sample->mono
 #define g_SndMono_nv sample->mono
 #define GAME_MODE_FIELD 2

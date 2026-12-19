@@ -54,7 +54,7 @@ static void emit(unsigned type, unsigned data) {
 #define g_AreaTileOriginY p.state.origin
 #define g_AreaScrollTargetCoordY p.state.scroll
 #define g_AreaFocus p.state.focus
-#define D_80147B28 p.state.offset
+#define g_PartyActor1Y p.state.offset
 #define g_PartyPos p.state.party
 #define g_PartyActors p.state.members
 #define g_Actors p.state.actors

@@ -21,7 +21,7 @@ int party_forage_cell(s16 x, s16 y, unsigned scale, ForageSpawn spawn) {
         spawn(0, x, y);
         record = Item_GetRecord(ITEM_CATEGORY_ITEM, ITEM_HORSERADISH);
         for (i = 0; i < 12; ++i) g_TextVariables[0][i] = record[i];
-        D_801490E4[0] = 0;
+        g_TextVariableNameEnd[0] = 0;
         if (Item_Add(ITEM_CATEGORY_ITEM, ITEM_HORSERADISH,
                      HOOK_VALUE(HOOK_REWARD_ITEM_COUNT, session_forage_quantity(), SOURCE_FORAGE,
                                 ITEM_CATEGORY_ITEM, ITEM_HORSERADISH), 0) & BYTE_MASK) {

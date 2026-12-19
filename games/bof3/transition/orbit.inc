@@ -12,7 +12,7 @@ static void session_camera_orbit(int easing) {
     g_AreaCameraAngle.vx = (s16)step.pitch;
     g_AreaCameraAngle.vz = (s16)step.yaw;
     g_CameraOrbitAngle.vx = (s16)(step.reset_pitch ? step.pitch : g_CameraOrbitAngle.vx + step.pitch - input.pitch);
-    D_801481DC = (u16)(step.reset_yaw ? step.yaw : D_801481DC + step.yaw - input.yaw);
+    g_CameraOrbitAngleZ = (u16)(step.reset_yaw ? step.yaw : g_CameraOrbitAngleZ + step.yaw - input.yaw);
     if (step.released) {
         g_SysThreads[0].tail.game_entry.pad_29[0] = (u8)step.from_left;
         ++g_GameEntrySubstate;

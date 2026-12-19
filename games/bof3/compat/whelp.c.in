@@ -36,7 +36,7 @@ static _Thread_local Actor g_PartyActors[4];
 static _Thread_local struct { struct { u8 bytes[1]; } cells; } g_ScratchPad;
 static _Thread_local struct { Actor members[1]; } g_Game;
 static _Thread_local Actor g_Actors[3], g_SpawnedActors[1];
-static _Thread_local u8 D_80145E91[1];
+static _Thread_local u8 g_PartyLeaderMode[1];
 #define g_SceneQuakeOffsets sample.quake
 static _Thread_local int16_t g_AreaCameraOffsetZ;
 static _Thread_local u8 g_AreaDrawFlags, g_GameRequestType;
@@ -59,8 +59,9 @@ static _Thread_local u8 g_AreaDrawFlags, g_GameRequestType;
 #define EMI_SE_ID(bank, id) (id)
 #define RANDOM_MASK(mask) (CALL(6), ((sample.roll + 3u * result.draws++) & (mask)))
 #define TO_COORD(n) ((n) << 16)
+#define COORD_SET_INT(c, n) ((c).fixed = TO_COORD(n))
 static _Thread_local struct { u8 step, sub_step; u16 timer; } g_ScenarioState;
-#define D_80146866 g_ScriptVars[2]
+#define g_ScriptVar2 g_ScriptVars[2]
 #define g_FrameCount sample.frame
 #define g_GameFlags result.game_flags
 #define g_AreaCameraRefreshCount result.refresh
@@ -137,9 +138,9 @@ WhelpProbe compat_whelp(WhelpInput input, int port) {
     g_AreaCameraAngle.vy = -9;
     g_PartyActors[3] = (Actor){0};
     g_ScriptVarsReq.byte = input.request;
-    D_80146866 = input.strength;
+    g_ScriptVar2 = input.strength;
     g_ScriptVars[3] = 0;
-    D_80145E91[0] = input.blocked ? 2 : 0;
+    g_PartyLeaderMode[0] = input.blocked ? 2 : 0;
     g_AreaDrawFlags = 1;
     g_GameRequestType = 0;
     g_AreaCameraOffsetZ = 0;
@@ -161,7 +162,7 @@ WhelpProbe compat_whelp(WhelpInput input, int port) {
     result.timer = g_ScenarioState.timer;
 
     result.request = g_ScriptVarsReq.byte;
-    result.strength = D_80146866;
+    result.strength = g_ScriptVar2;
     result.bit = g_ScriptVars[3];
     result.camera_z = g_AreaCameraOffsetZ;
     result.focus_z = (int16_t)g_AreaFocus.z.integer;

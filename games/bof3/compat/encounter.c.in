@@ -45,7 +45,7 @@ static struct { Point party[3]; } g_AreaEncounterPlacement;
 static const u8 g_CharFootprintFlags[CHAR_ID_SLOT_COUNT] = {8,4,2};
 static s16 g_EncounterSteps;
 static s32 g_SysDrawTime;
-static u16 D_80145FB8;
+static u16 g_EncounterStepThreshold;
 static Actor* active;
 static unsigned random_word, mantle, collar, behavior;
 static struct { int items[48]; unsigned count; } events;
@@ -101,20 +101,20 @@ static int compare(unsigned previous, int keep) {
     for (unsigned i = 0; i < 2; ++i) {
         events.count = 0;
         active = &g_Game.members[0];
-        if (!i) D_80145FB8 = (u16)previous;
+        if (!i) g_EncounterStepThreshold = (u16)previous;
         else {
             session_threshold_set(previous);
             session_steps_set((u16)g_EncounterSteps);
             session_phase_set(0xABCD);
-            D_80145FB8 = (u16)~previous;
+            g_EncounterStepThreshold = (u16)~previous;
         }
         if (keep < 0) result[i] = i ? Area_EncounterCanStart() : original_encounter_start();
         else {
             (i ? Area_EncounterRollThreshold : original_roll)((u32)keep);
             result[i] = 0;
         }
-        threshold[i] = i ? (int)session_threshold() : D_80145FB8;
-        if (i && (D_80145FB8 != (u16)~previous || session_steps() != (u16)g_EncounterSteps ||
+        threshold[i] = i ? (int)session_threshold() : g_EncounterStepThreshold;
+        if (i && (g_EncounterStepThreshold != (u16)~previous || session_steps() != (u16)g_EncounterSteps ||
                   session_phase() != 0xABCD)) return 0;
         if (active != &g_Game.members[0]) return 0;
         if (!i) {

@@ -31,7 +31,7 @@ static _Thread_local u16 g_InputMasks[1];
 #define g_GameEntrySubstate g_SysThreads[0].tail.game_entry.substate
 #define g_AreaCameraAngle p.state.camera
 #define g_CameraOrbitAngle p.state.mirror
-#define D_801481DC (*(u16*)&p.state.mirror.vz)
+#define g_CameraOrbitAngleZ (*(u16*)&p.state.mirror.vz)
 #define g_GameMode p.state.mode
 #define g_GameRequest p.state.request
 enum { FIELD_INPUT_VIEW, PADLup = 4096, PADLright = 8192, PADLdown = 16384, PADLleft = 32768,

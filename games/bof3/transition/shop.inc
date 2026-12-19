@@ -32,7 +32,7 @@ MATCH u32 Shop_GetSellPrice(ItemCategory category, s32 item_id, s32 antique_shop
 static void session_confirm_trade(int selling) {
     int reply;
     UI_MessageSetVariable(0, 12, Item_GetRecord(g_ShopItemCategory, g_ShopItemId));
-    D_80148340 = selling ? 0x52 : 0x49;
+    g_ShopHeaderMessageId = selling ? 0x52 : 0x49;
     g_UIPanelTasks[21].active = 1;
     g_UIPanelTasks[21].pos.vx = g_UIPanelTasks[0].pos.vx + (1 - g_MenuYesNoCursor) * 32 + 0xDE;
     g_UIPanelTasks[21].pos.vy = g_UIPanelTasks[0].pos.vy + 5;

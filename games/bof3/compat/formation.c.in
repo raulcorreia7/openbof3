@@ -69,7 +69,7 @@ static struct Result {
 #define g_EncounterFormation state.row
 #define g_EncounterOriginX state.placement.origin.x.fixed
 #define g_EncounterOriginY state.placement.origin.y.fixed
-#define D_80143F2A FIX_INT(g_EncounterOriginY)
+#define g_EncounterOriginCellY FIX_INT(g_EncounterOriginY)
 #define SELF_SET(p) (self=(p))
 #define SELF(t) self
 #define ENCOUNTER_FORMATIONS (log_effect(15), rows)

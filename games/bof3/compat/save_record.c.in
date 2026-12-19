@@ -89,10 +89,10 @@ static _Thread_local int scan_error, read_error, busy, wait_ticks;
 static _Thread_local struct { u16 held; } g_PadStates[1];
 #define SAVE_IMAGE view.staging.record
 #define g_SaveData view.live
-#define D_801448D8 view.live.bytes[0]
-#define D_80145025 view.live.game_flags
+#define g_SaveBlockBytes view.live.bytes[0]
+#define g_SaveGameFlags view.live.game_flags
 #define g_SndMono_nv view.live.snd_mono
-#define D_80145594 view.live.input_masks
+#define g_SaveInputMasks view.live.input_masks
 #define g_Game view.game
 #define g_SaveCardStatus view.status
 #define g_MenuSelectValue view.selection

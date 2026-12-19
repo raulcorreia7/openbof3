@@ -10,6 +10,7 @@ typedef int32_t s32;
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
+#define PORT(code) code
 
 typedef struct {
     int x, y;
@@ -100,6 +101,8 @@ enum {
 
 #define ABS(v) ((v) < 0 ? -(v) : (v))
 #define COORD_INT(v) ((v).high)
+#define COORD_SET_INT(c, n) ((c).fixed = TO_COORD(n))
+#define COORD3_COPY(dst, src) ((dst).x.fixed = (src).x.fixed, (dst).y.fixed = (src).y.fixed, (dst).z.fixed = (src).z.fixed)
 #define TO_COORD(x) ((int)((u32)(x) << 16))
 #define FIX_INT(x) ((x) >> 16)
 #define EMI_SE_ID(bank, id) ((bank) * 256 + (id))
@@ -177,7 +180,7 @@ static _Thread_local u8 g_AreaCameraMoving;
 #define g_Actors trace.actors
 #define g_SpawnedActors trace.spawned
 #define g_TextVariables trace.text
-#define D_801490E4 (&g_TextVariables[0][12])
+#define g_TextVariableNameEnd (&g_TextVariables[0][12])
 #define g_GameRequest trace.request
 #define g_GameState g_Game.current
 #define g_PartySize g_Game.party_size

@@ -46,7 +46,7 @@ static SaveData g_SaveData;
 static u8 g_FairiesBuf[20 * 9];
 static u8* g_Fairies[1] = {g_FairiesBuf};
 
-static u8 D_80144FF9;
+static u8 g_MackerelBestCatch;
 typedef struct {
     s32 topping_size;
     s32 used[4];
@@ -107,7 +107,7 @@ u8 compat_native_fairy_update_food_stock(u32 save_battles, u32* io_last_battles,
 }
 
 s32 compat_native_shisu_get_topping_size(u8 mackerel_length) {
-    D_80144FF9 = mackerel_length;
+    g_MackerelBestCatch = mackerel_length;
     return Shisu_GetToppingSize();
 }
 
