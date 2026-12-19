@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 #ifdef COMPAT_NATIVE_HEIGHT
 struct NativeHeightStep {
@@ -85,7 +86,7 @@ bool check_height_and_ladders() {
     }
 
 #ifdef COMPAT_NATIVE_HEIGHT
-    const auto* raw_corners = &corners[0][0];
+    const auto* raw_corners = corners[0].data();
     // Compare every interior, horizontal edge, vertical edge, 4-cell corner, and out-of-bounds
     // coordinate against verbatim Area_HeightSample, Area_HeightGet, and Area_IsStepTooHighAt.
     for (int offset_enabled = 0; offset_enabled <= 1; ++offset_enabled) {
@@ -94,7 +95,7 @@ bool check_height_and_ladders() {
                 // Skip out-of-bounds right/bottom half-cell neighbors where retail C reads past the row.
                 const int cx = gx >> 1;
                 const int cy = gy >> 1;
-                if (cx >= 0 && cy >= 0 && cx < static_cast<int>(w) && cy < static_cast<int>(h)) {
+                if (cx >= 0 && cy >= 0 && std::cmp_less(cx, w) && std::cmp_less(cy, h)) {
                     if ((gx & 1) && cx + 1 >= static_cast<int>(w)) continue;
                     if ((gy & 1) && cy + 1 >= static_cast<int>(h)) continue;
                 }

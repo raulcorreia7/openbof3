@@ -80,10 +80,10 @@ int run_dragon_compat_test() {
     for (std::uint8_t a = 0; a < 18u; ++a) {
         combos.push_back({a, kGeneEmpty, kGeneEmpty});
         lengths.push_back(1u);
-        for (std::uint8_t b = static_cast<std::uint8_t>(a + 1u); b < 18u; ++b) {
+        for (auto b = static_cast<std::uint8_t>(a + 1u); b < 18u; ++b) {
             combos.push_back({a, b, kGeneEmpty});
             lengths.push_back(2u);
-            for (std::uint8_t c = static_cast<std::uint8_t>(b + 1u); c < 18u; ++c) {
+            for (auto c = static_cast<std::uint8_t>(b + 1u); c < 18u; ++c) {
                 combos.push_back({a, b, c});
                 lengths.push_back(3u);
             }
@@ -110,7 +110,7 @@ int run_dragon_compat_test() {
         for (std::uint8_t a0 : kAllies) {
             for (std::uint8_t a1 : kAllies) {
                 if (a0 == a1) continue;
-                if (!has_fusion && !(a0 == 1u && a1 == 2u)) continue;
+                if (!has_fusion && (a0 != 1u || a1 != 2u)) continue;
                 std::uint8_t native_pal = 0u;
                 const std::uint8_t native_row =
                     compat_native_pick_gene_form_row(set.data(), lengths[idx], a0, a1, 3u, &native_pal);

@@ -328,7 +328,11 @@ bool check_choice(unsigned cards, unsigned mask, unsigned gates, unsigned presse
         const auto scene = 1u + static_cast<unsigned>(actual.destination);
         const auto phase = scene == 1 ? 3u + static_cast<unsigned>(choice.phase) : 0u;
         // Move (cue 1) precedes confirm (cue 5) when both edges arrive together.
-        const auto cues = actual.confirmed ? (actual.moved ? 15u : 5u) : (actual.moved ? 1u : 0u);
+        unsigned cues = 0u;
+        if (actual.moved)
+            cues = actual.confirmed ? 15u : 1u;
+        else
+            cues = actual.confirmed ? 5u : 0u;
         return expected.scene == scene && expected.phase == phase && expected.cues == cues &&
                expected.cursor == (choice.has_save ? unsigned(choice.new_game) : 255u) && expected.top == choice.top &&
                expected.bottom == choice.bottom && expected.shade == (choice.slide_ticks * 16u) % 256;
@@ -368,8 +372,8 @@ bool check_name_pick(NameEditor& editor, NamePickSample sample, unsigned page, u
 
     constexpr std::size_t length = sizeof(sample.name);
     editor.reset({sample.draft, length});
-    editor.row = static_cast<std::size_t>(sample.row);
-    editor.column = static_cast<std::size_t>(sample.column);
+    editor.row = static_cast<std::size_t>(static_cast<std::uint8_t>(sample.row));
+    editor.column = static_cast<std::size_t>(static_cast<std::uint8_t>(sample.column));
     editor.slot = sample.slot;
     const auto held = [repeated](unsigned bit) { return (repeated & bit) != 0; };
     const auto edge = [&sample](unsigned bit) { return (sample.pressed & bit) != 0; };
@@ -419,7 +423,8 @@ bool check_name_editor() {
             const auto& data = drafts[(chord + cell) % 4];
             std::ranges::copy_n(data, std::size(sample.draft), sample.draft);
             sample.dimmed = data[std::size(sample.draft)];
-            std::ranges::copy_n("Ryu\0", 5, sample.name);
+            constexpr std::array<std::uint8_t, 5> kRyu{'R', 'y', 'u', 0u, 0u};
+            std::ranges::copy(kRyu, sample.name);
             sample.row = static_cast<std::int8_t>(cell / 12);
             sample.column = static_cast<std::int8_t>(cell % 12);
             sample.slot = static_cast<std::uint8_t>((chord + cell) % 5);
@@ -479,7 +484,7 @@ void advance_config_probe(ConfigProbe& frame) {
             frame.masks[7] |= kPadL2 | kPadR2;
         }
     }
-    if (!(frame.phase == 2 && menu.phase == ConfigMenu::Phase::Bindings)) {
+    if (frame.phase != 2 || menu.phase != ConfigMenu::Phase::Bindings) {
         record(10);
         input.up = (frame.repeated & kPadLup) != 0;
         input.down = (frame.repeated & kPadLdown) != 0;
@@ -510,7 +515,12 @@ bool check_config() {
         for (std::uint8_t row = 0; row < 14; ++row) {
             for (const int new_game : {0, 1}) {
                 ConfigProbe sample{};
-                sample.phase = row < 2 ? 1 : (row < 8 ? 2 : 3);
+                if (row < 2)
+                    sample.phase = 1;
+                else if (row < 8)
+                    sample.phase = 2;
+                else
+                    sample.phase = 3;
                 sample.row = row;
                 sample.timer = chord % 4;
                 sample.substep = 2;

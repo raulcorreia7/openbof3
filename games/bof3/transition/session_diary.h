@@ -16,7 +16,7 @@ typedef struct {
     DiaryPanel panel;
     unsigned char message, resume;
 } DiaryReport;
-DiaryReport session_diary_report(int status);
+DiaryReport session_diary_report(int code);
 
 unsigned session_diary_slot(unsigned current, unsigned count, int up, int down);
 DiaryAction session_diary_select(int confirm, int cancel, int occupied, int space);

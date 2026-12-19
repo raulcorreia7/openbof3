@@ -110,8 +110,8 @@ bool check_battle_formulas() {
                 const std::array<std::int64_t, 3> i64_defs{d0, d1, d2};
                 for (std::uint8_t count = 1; count <= 3; ++count) {
                     const auto portable = calc_party_defense(std::span{i64_defs}.first(count), d0);
-                    const auto native = compat_party_defense(u16_defs.data(), count, d0);
-                    if (portable != static_cast<std::int64_t>(native)) {
+                    const auto native = static_cast<std::int64_t>(compat_party_defense(u16_defs.data(), count, d0));
+                    if (portable != native) {
                         std::fprintf(stderr, "Party defense mismatch count=%u (%u,%u,%u)\n", count, d0, d1, d2);
                         return false;
                     }
