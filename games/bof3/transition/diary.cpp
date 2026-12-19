@@ -3,6 +3,7 @@
 #include "session_diary.h"
 
 #include <array>
+#include <utility>
 
 unsigned session_diary_slot(unsigned current, unsigned count, int up, int down) {
     return session_diary().slot(current, count, up != 0, down != 0);
@@ -45,7 +46,7 @@ DiaryReport session_diary_report(int code) {
     // The SHOP overlay uses its own text bank and a different return step for each panel.
     constexpr std::array<unsigned char, 12> messages{9, 3, 4, 5, 6, 18, 7, 8, 10, 16, 17, 6};
     const auto status =
-        code > 0 && code < static_cast<int>(messages.size()) ? static_cast<Menu::Status>(code) : Menu::Status::Unknown;
+        code > 0 && std::cmp_less(code, messages.size()) ? static_cast<Menu::Status>(code) : Menu::Status::Unknown;
     const auto report = session_diary().report(status);
     const auto index = static_cast<std::size_t>(report.notice);
     const auto text = index < messages.size() ? messages[index] : messages.front();
