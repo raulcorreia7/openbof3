@@ -12,11 +12,7 @@ static void tick_game(const EngineServices* services, double dt) {
     }
 }
 
-#ifdef _WIN32
-__declspec(dllexport)
-#endif
-const GameModuleApi*
-engine_game_module_get_api(void) {
+OPENBOF3_GAME_MODULE_EXPORT const GameModuleApi* engine_game_module_get_api(void) {
     static const GameModuleApi game = {
         .abi_version = ENGINE_CONTRACT_ABI_VERSION,
         .struct_size = sizeof(GameModuleApi),

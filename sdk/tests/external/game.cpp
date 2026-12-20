@@ -34,11 +34,7 @@ constexpr GameModuleApi kGame{
 } // namespace
 
 extern "C" {
-#ifdef _WIN32
-__declspec(dllexport)
-#endif
-const GameModuleApi*
-engine_game_module_get_api(void) {
+OPENBOF3_GAME_MODULE_EXPORT const GameModuleApi* engine_game_module_get_api(void) {
     return &kGame;
 }
 }
