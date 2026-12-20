@@ -63,7 +63,7 @@ file(GLOB projection_inputs LIST_DIRECTORIES false CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/families/*.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/*.inc")
-list(REMOVE_ITEM projection_inputs "${CMAKE_CURRENT_SOURCE_DIR}/quad.inc") # raster.py
+list(REMOVE_ITEM projection_inputs "${CMAKE_CURRENT_SOURCE_DIR}/quad.inc" "${CMAKE_CURRENT_SOURCE_DIR}/textures.inc") # raster.py
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" ${projection_inputs})
 execute_process(
@@ -157,7 +157,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	set(raster "${enhanced}/src/platform/video/software_video.cpp")
 	add_custom_command(OUTPUT software.inc
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/raster.py" "${raster}" software.inc
-		DEPENDS raster.py quad.inc "${raster}"
+		DEPENDS raster.py quad.inc textures.inc "${raster}"
 		VERBATIM)
 	target_sources(bof3_transition_boot_tests PRIVATE raster_test.cpp software.inc)
 	target_compile_definitions(bof3_transition_boot_tests PRIVATE BOF3_TEST_RASTER)

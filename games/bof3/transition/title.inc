@@ -1,17 +1,16 @@
 /* The game world chooses the next action. Effects run on the game thread after
  * the callback returns, so a disc wait never suspends a borrowed world. */
 extern void session_title_reset(void);
-extern void session_title_commit(u16 phase, u32 timer);
-extern Callback session_title_step(int enabled, int start, int ready, int window_idle, int main_idle, int prompt_open,
-                                   int mural_complete, int action, u16* phase, u32* timer);
+extern void session_title_commit(u16 phase, u32 timer, Callback effect);
+extern Callback session_title_step(int enabled, int start, int ready, int window_idle, int main_idle,
+                                   int action, u16* phase, u32* timer);
 
 void session_title_load(void) {
     Title_Begin();
 }
 
 void session_title_prompt(void) {
-    g_UITitleFadePhase = 3u;
-    g_UITitleChoicePhase = 1u;
+    /* The world opens the prompt fades when this effect commits. */
 }
 
 void session_title_fade(void) {
@@ -20,8 +19,6 @@ void session_title_fade(void) {
 }
 
 void session_title_watch(void) {
-    g_UITitleFadePhase = 0u;
-    g_UITitleChoicePhase = 0u;
     g_UITitleInputGate = 0u;
     Title_StopSelectionEffect();
     SND_SetBankLayout(0u);
@@ -68,12 +65,11 @@ static void session_title_dispatch(void) {
     Callback effect = session_title_step(
         g_UITitleInputGate != 0u, (g_PadStates[0].pressed & INPUT_START) != 0u, EMI_IsReady(), WINDOW_EFFECT_IDLE(),
         g_SysThreads[0].state == 0u,
-        (g_SysThreads[1].tail.title_screen.popup.request & WIN_POPUP_PENDING_MASK) == WIN_POPUP_PENDING_OPEN,
-        LOBU(g_UITitleFadePhase) == 2u, (g_PadStates[0].pressed & INPUT_ACTION_BUTTONS) != 0u, &phase, &timer);
+        (g_PadStates[0].pressed & INPUT_ACTION_BUTTONS) != 0u, &phase, &timer);
 
     if (effect) effect();
     /* Keep observers synchronized after the disc load or other yielding effect. */
-    session_title_commit(phase, timer);
+    session_title_commit(phase, timer, effect);
     g_UITitleState = phase;
     /* This field is only an observer. The world retains the full countdown. */
     g_UITitleTimer = (u16)(timer > HALF_MASK ? HALF_MASK : timer);

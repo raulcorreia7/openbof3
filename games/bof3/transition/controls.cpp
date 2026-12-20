@@ -15,6 +15,7 @@
 #include "session_labels.h"
 #include "session_pace.h"
 #include "session_shop.h"
+#include "session_title.h"
 #include "whelp.hpp"
 #include "woods.hpp"
 
@@ -115,6 +116,16 @@ extern "C" void session_repeat_reset(int clear_delay) noexcept {
     controls.reset(controls.world, clear_delay != 0);
 }
 
+static TitleFrame session_title_snapshot(const bof3::TitleFades& fades) noexcept {
+    TitleFrame frame{};
+    frame.scroll = fades.scroll;
+    frame.marker = fades.marker_brightness();
+    frame.prompt = static_cast<unsigned>(fades.prompt);
+    frame.primary = fades.primary;
+    frame.secondary = fades.secondary;
+    return frame;
+}
+
 extern "C" {
 void session_title_load();
 void session_title_prompt();
@@ -130,23 +141,39 @@ void session_title_reset() noexcept {
     psx::ActiveConsole()->controls->menu.title->reset();
 }
 
-void session_title_commit(std::uint16_t phase, std::uint32_t timer) noexcept {
+using TitleEffect = void (*)();
+
+void session_title_commit(std::uint16_t phase, std::uint32_t timer, TitleEffect effect) noexcept {
     auto& title = *psx::ActiveConsole()->controls->menu.title;
     title.phase = static_cast<bof3::TitleSequence::Phase>(phase);
     title.remaining = timer;
+    if (effect == session_title_load) title.fades.begin();
+    if (effect == session_title_prompt) title.fades.open_prompt();
+    if (effect == session_title_watch) title.fades = {};
 }
 
-using TitleEffect = void (*)();
+TitleFrame session_title_frame(int left) {
+    auto& fades = psx::ActiveConsole()->controls->menu.title->fades;
+    const auto tiles = fades.advance(left);
+    TitleFrame frame = session_title_snapshot(fades);
+    std::ranges::copy(tiles, frame.tiles);
+    return frame;
+}
 
-TitleEffect session_title_step(int enabled, int start, int ready, int window_idle, int main_idle, int prompt_open,
-                               int mural_complete, int action, std::uint16_t* phase, std::uint32_t* timer) noexcept {
+TitleFrame session_title_view(void) {
+    const auto& fades = psx::ActiveConsole()->controls->menu.title->fades;
+    return session_title_snapshot(fades);
+}
+
+TitleEffect session_title_step(int enabled, int start, int ready, int window_idle, int main_idle, int action,
+                               std::uint16_t* phase, std::uint32_t* timer) noexcept {
     const auto& controls = psx::ActiveConsole()->controls->menu;
     // A load or scene change can suspend the effect for many ticks.
     // The current phase stays observable until the game thread resumes.
     auto title = *controls.title;
-    const auto effect =
-        controls.advance_title(title, {enabled != 0, start != 0, ready != 0, window_idle != 0, main_idle != 0,
-                                       prompt_open != 0, mural_complete != 0, action != 0});
+    const auto effect = controls.advance_title(
+        title, {enabled != 0, start != 0, ready != 0, window_idle != 0, main_idle != 0, title.fades.prompt_open(),
+                title.fades.mural == bof3::TitleFades::Phase::Full, action != 0});
     *phase = static_cast<std::uint16_t>(title.phase);
     *timer = title.remaining;
     using enum bof3::TitleSequence::Action;

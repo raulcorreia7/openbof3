@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 
 namespace bof3 {
 
@@ -84,6 +85,7 @@ struct EncounterPacing {
     unsigned (*distance)(unsigned, bool) noexcept = [](unsigned steps, bool running) noexcept {
         return running ? steps : static_cast<unsigned>(std::uint64_t{steps} * 7 / 10);
     };
+    unsigned percent{100};
     int last_draw_time{240};
     Route (*route)(Approach, int) noexcept = [](Approach a, int last_draw) noexcept {
         if (a.distance < a.threshold || a.blocked || a.hidden || (!a.on_map && a.draw_time > last_draw))
@@ -91,8 +93,19 @@ struct EncounterPacing {
         return a.on_map ? Route::World : Route::Field;
     };
 
+    [[nodiscard]] unsigned scaled_distance(unsigned value) const noexcept {
+        if (percent == 100u) return value;
+        if (percent == 0u) return 0u;
+        const auto scaled = static_cast<std::uint64_t>(value) * percent / 100u;
+        return static_cast<unsigned>(std::min<std::uint64_t>(scaled, std::numeric_limits<unsigned>::max()));
+    }
+
+    [[nodiscard]] Route decide_route(Approach a, int last_draw) const noexcept {
+        return percent == 0u ? Route::Wait : route(a, last_draw);
+    }
+
     [[nodiscard]] bool valid() const noexcept {
-        return contains && arm && distance && route && layout.roll_sides && layout.probes_per_axis;
+        return percent <= 400u && contains && arm && distance && route && layout.roll_sides && layout.probes_per_axis;
     }
 };
 

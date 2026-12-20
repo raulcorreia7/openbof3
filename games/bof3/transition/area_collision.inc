@@ -133,3 +133,50 @@ MATCH void Area_ClimbDismountBegin(void) { session_climb_dismount_begin(); }
 MATCH s32 Area_ClimbDismountRise(void) { return session_climb_dismount_rise(); }
 MATCH bool Area_ClimbDismountExitBegin(void) { return session_climb_dismount_exit_begin() != 0; }
 MATCH s32 Area_ClimbDismountExit(void) { return session_climb_dismount_exit(); }
+
+static struct CollisionActor collision_motion(const Actor* actor) {
+    return (struct CollisionActor){actor->pos.x.fixed, actor->pos.y.fixed, (s16)COORD_INT(actor->pos.z),
+                                   actor->vel.x, actor->vel.y, actor->voice_flags.scene_flag, actor->timer,
+                                   actor->header.flags, actor == SELF(Actor), actor->option_flags & 0x80};
+}
+
+struct CollisionActor collision_actor_at(unsigned slot, int party) {
+    const Actor* actor = party ? (const Actor*)&g_Game.members[slot] : &g_Actors[slot];
+    if (!actor->header.flags) return (struct CollisionActor){0};
+    return collision_motion(actor);
+}
+
+void collision_signal(unsigned slot) { ++g_Actors[slot].roll_90; }
+
+MATCH u8 Actor_IsInRange(s32 x, s32 y, s16 z, s32 reach, Actor* actor) {
+    return (u8)session_actor_overlap(x, y, z, reach, collision_motion(actor));
+}
+
+MATCH s16 Party_ClampFloorHeight(s32 x, s32 y) {
+    const s16 floor = Area_HeightSample(x, y);
+    return (s16)session_actor_floor((s16)COORD_INT(SELF(Actor)->pos.z), floor);
+}
+
+MATCH s8 Actor_FindInRange(s32 x, s32 y, s32 reach) {
+    return (s8)session_actor_search(x, y, Party_ClampFloorHeight(x, y), reach, COLLISION_ACTOR,
+                                     ACTOR_COUNT + PARTY_ACTOR_COUNT);
+}
+
+MATCH s8 Game_FindPartyMemberAt(s32 x, s32 y, s32 reach) {
+    const s16 floor = Party_ClampFloorHeight(x, y);
+    return (s8)session_actor_search(x, y, floor, reach, COLLISION_PARTY, g_Game.party_size);
+}
+
+MATCH s32 Area_GetActorFacingStepX(void) {
+    const Actor* actor = SELF(Actor);
+    const int stride = (g_Game.flags & 0x1000) ? 2 : 1;
+    const s32 x = actor->pos.x.fixed + g_FacingStepOffsets[actor->direction].x * stride;
+    const s32 y = actor->pos.y.fixed + g_FacingStepOffsets[actor->direction].y * stride;
+    const s16 floor = Area_HeightRead(x, y);
+    const int height = session_actor_floor((s16)COORD_INT(SELF(Actor)->pos.z), floor);
+    if (session_actor_search(x, y, height, SELF(Actor)->voice_flags.scene_flag, COLLISION_FACING,
+                             ACTOR_COUNT + PARTY_ACTOR_COUNT) < 0) return 0;
+    g_Game.current->u.field.counter.unsigned_value = 3;
+    SELF(Actor)->timer = 0;
+    return 1;
+}

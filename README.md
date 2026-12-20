@@ -2,6 +2,10 @@
 
 A C++23 game engine, public SDK and in-progress Breath of Fire III port built on EnTT `v4.0.0`, Luau `0.750`, and SDL3.
 
+## Start without a disc
+
+Run `make sandbox` for the graphical example. Steer with the arrow keys or WASD, collect all six beacons and press Confirm to reset. Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/include/openbof3/sdk/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the campaign or graphics dependencies, run `make test PRESET=linux-sdk`.
+
 ## Play on Linux
 
 Pass a directory with one USA CUE alongside its BIN tracks, the CUE itself, Track 1 BIN, or an extracted disc root. The [campaign](docs/architecture/client.md) runs the supplied game code inside OpenBOF while individual systems move to C++23. No disc assets ship here.
@@ -23,6 +27,8 @@ make run
 | `make extract`    | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                     |
 | `make headless`   | Build `build/linux-debug/bin/openbof3_headless` for standalone simulation and packs                                 |
 
+Use P to pause, Period to step, Left Shift to fast-forward and F12 to save a screenshot. See [the campaign examples](docs/architecture/client.md#adjust-random-encounters) for opt-in rules and [Studio archives](docs/architecture/client.md#replace-textures) for replacement textures.
+
 To speed up held menu buttons and pay victory rewards immediately, try the [Quick menus pack](docs/architecture/client.md#change-menu-and-reward-timing) with `make run ARGS="--mod games/bof3/packs/quick_menus"`. Omit the pack to keep the original timing. To [change menu text](docs/architecture/client.md#change-menu-labels), try `make run ARGS="--mod games/bof3/packs/menu_labels"` and look for **Exit** on the Config screen.
 
 On Linux, use a separate `--profile` directory for each simultaneous campaign. The game and campaign libraries need a temporary directory that allows executable mappings. If your system restricts `/tmp`, set `TMPDIR` to a private directory on a filesystem that permits them.
@@ -30,6 +36,10 @@ On Linux, use a separate `--profile` directory for each simultaneous campaign. T
 For a loose-file copy, run `make extract` once and then `make run DISC=build/disc/usa` or `make run-legacy DISC=build/disc/usa`. `make distclean` removes the CMake preset directories and keeps `build/disc` and `build/port`. A PC conversion's `game/DAT` files lack the original boot program and disc layout. Select the directory containing the CUE instead. [Disc layouts and source selection](docs/architecture/client.md#disc-sources) explains the differences.
 
 Each preset stores programs in `bin/`, libraries in `lib/`, test executables in `tests/` and screenshots in `captures/`. Run `make help` for the other targets. The [migration plan](docs/plans/full-transparent-port.md) records the verified campaign routes, open parity issues and removal criteria for the temporary runtime.
+
+### Package a local Linux build
+
+Run `make bundle` with `patchelf` on PATH. The output in `build/openbof-linux` includes the client, matching campaign libraries, sandbox, SDK, two external examples, six example mods, the catalog launcher, checksums and a list of system libraries. Pass a new `BUNDLE_DIR` to preserve an earlier build. Copy the entire directory to a compatible Linux system and follow `README.txt`. The transitional provider is for private use. Supply the original disc separately.
 
 ### Build requirements
 
@@ -86,7 +96,7 @@ make test PRESET=linux-sdl-gpu JOBS=4
 | Engine Client      | `engine/client/`                                                           | `FrameGraph`, 120+ fps interpolation, lock-free SPSC 3D audio (`HWY_DYNAMIC_DISPATCH` SIMD + `SDL_AudioStream`), Flexbox UI + 13-language HarfBuzz/FreeType shaping   |
 | Interactive host   | `engine/hosts/client/`                                                     | `openbof3_client` loads the game and optional adapter, presents frames and plays audio                                                                                |
 | Headless Host      | `engine/hosts/headless/`                                                   | 100% SDL-free `openbof3_headless` runner for CI, servers, and Total Conversions                                                                                       |
-| Public SDK         | [`sdk/include/openbof3/sdk/README.md`](sdk/include/openbof3/sdk/README.md) | Stable C ABI (`EngineApi` / `GameApi` / `AudioSynthNode`), C++23 SDK headers, `pack.toml` resolver, and optional `sdk/content/` codecs                                |
+| Public SDK         | [`sdk/include/openbof3/sdk/README.md`](sdk/include/openbof3/sdk/README.md) | C ABI (`EngineServices` / `GameModuleApi`), C++23 SDK headers, `pack.toml` resolver, and optional `sdk/content/` codecs                                               |
 | Games              | `games/sandbox/`, `games/bof3/`, `games/bof3/legacy/`                      | Standalone non-BOF3 Total Conversion proof (`games/sandbox/`), campaign (`game.so` and `game_session.so`), and native comparison module (`game_legacy.so`)            |
 
 ## Documentation

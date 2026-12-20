@@ -143,6 +143,85 @@ constexpr SimdKernels SelectSimdKernels() noexcept
         if span.count("background[x]") != 2 or span.count("st.backdrop->row") != 1:
             raise ValueError(f"unexpected textured span in {name}")
         patch(original, span)
+    textures = Path(__file__).with_name("textures.inc").read_text()
+    entries, overrides = textures.split("struct TextureOverrides")
+    patch("#include <algorithm>", "#include <bof3/session.hpp>\n#include <algorithm>")
+    patch("struct Paint\n", "struct TextureEntry;\nstruct Paint\n")
+    patch(
+        "    bool vertical_gradient{};",
+        "    const TextureEntry* replacement{};\n    bool vertical_gradient{};",
+    )
+    patch(
+        "    const QuadBackdrop* backdrop = nullptr;",
+        "    const TextureEntry* replacement{};\n    const QuadBackdrop* backdrop = nullptr;",
+    )
+    patch("int FloorDiv(", entries + "int FloorDiv(")
+    patch(
+        "class SoftwareVideo final",
+        "struct TextureOverrides" + overrides + "\nclass SoftwareVideo final",
+    )
+    patch(
+        "    float aspect() const;",
+        "    TextureOverrides textures;\n    float aspect() const;",
+    )
+    # Select the replacement sampler once per primitive. Native inner loops
+    # keep the original depth specializations, including SIMD spans.
+    patch(
+        "template <typename Fn> void DispatchDepth(int depth, Fn&& fn)\n{",
+        """constexpr int kReplacement = -1;
+template <typename Fn> void DispatchDepth(const RasterState& st, Fn&& fn)
+{
+    if (st.replacement) {
+        fn.template operator()<kReplacement>();
+        return;
+    }
+    const int depth = st.depth;""",
+    )
+    patch("    DispatchDepth(\n        st.depth,", "    DispatchDepth(\n        st,", 2)
+    patch(
+        "    const int u = (u_raw & st.keep_u) | st.set_u;",
+        """    const int u = (u_raw & st.keep_u) | st.set_u;
+    if constexpr (Depth == kReplacement) {
+        const auto& area = st.replacement->region;
+        const int x = u - area.u;
+        const int y = static_cast<int>((tex_row - st.vram) / kWidth) - st.page_y - area.v;
+        if (x >= 0 && x < area.w && y >= 0 && y < area.h)
+            return st.replacement->pixels[static_cast<std::size_t>(y * area.w + x)];
+        if (st.depth == kDepth4) return SampleTexelRow<kDepth4>(st, tex_row, u_raw);
+        if (st.depth == kDepth8) return SampleTexelRow<kDepth8>(st, tex_row, u_raw);
+    }""",
+    )
+    patch(
+        "    const RasterState st = MakeRasterState(paint.clut);\n    if (!paint.textured)",
+        "    RasterState st = MakeRasterState(paint.clut);\n    if (!paint.textured)",
+    )
+    patch(
+        "    DrawTexturedRect(a, b, paint, st);",
+        """    if (textures.bindings.resolve) {
+        // DrawTexturedRect starts a flipped column at u+1 and steps down.
+        const int u = a.attributes[kU] + (m_gpu.tex_flip_x ? 2 - w : 0);
+        const int v = a.attributes[kV] - (m_gpu.tex_flip_y ? h - 1 : 0);
+        st.replacement = textures.lookup(st, {u, v, w, h});
+    }
+    DrawTexturedRect(a, b, paint, st);""",
+    )
+    patch(
+        "    st.backdrop = backdrop;",
+        "    st.backdrop = backdrop;\n    st.replacement = paint.replacement;",
+    )
+    patch(
+        "        DrawPolygon(std::span(v).first(cmd.vertices), paint);",
+        """        if (paint.textured && textures.bindings.resolve) {
+            const auto state = MakeRasterState(paint.clut);
+            auto candidate = v;
+            const auto corners = std::span(candidate).first(cmd.vertices);
+            unwrap_polygon_uv(corners, state);
+            paint.replacement = textures.lookup(state, polygon_region(corners, state), true);
+            // Unknown keys must leave the native interpolation untouched.
+            if (paint.replacement) v = candidate;
+        }
+        DrawPolygon(std::span(v).first(cmd.vertices), paint);""",
+    )
     return source[: source.index("void ExpandScanoutRow15(")] + "}\n}\n"
 
 

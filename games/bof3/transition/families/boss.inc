@@ -1,5 +1,4 @@
-/* Stateless C transition bridge for the 15 retired pure-data simple boss overlays.
- * Unmigrated custom bosses and all 5 boss .bss holders remain on native dispatch untouched. */
+/* Dauna Mine keeps its scripted encounter hooks separate from enemy AI. */
 
 #ifdef BOF3_BOSS_BRIDGE_AI
 
@@ -78,6 +77,66 @@ static void bof3_boss_init_enemy(const BossEnemyMeta* meta) {
     }
 }
 
+static void bof3_boss_react(unsigned ai_id) {
+    const MineCollapseMeta d = session_mine_collapse(ai_id, g_Battle.encounter, SELF(PartyMember)->header.step,
+                                                     g_Battle.work, SELF(PartyMember)->arg.count);
+    if (d.phase == COLLAPSE_NONE) {
+        Battle_EnemyReact();
+        return;
+    }
+    if (d.phase == COLLAPSE_ANIMATE) {
+        Script_AnimStepLoop();
+        return;
+    }
+    if (d.phase == COLLAPSE_START) {
+        Battle_RequestEnemyScript(4);
+    }
+    if (d.actor == COLLAPSE_MINE_CREW) {
+        SELF(PartyMember)->arg.count = (u8)d.timer;
+    } else if (d.actor == COLLAPSE_MOGU) {
+        g_Battle.work = d.timer;
+    }
+    if (d.phase == COLLAPSE_START) {
+        if (d.actor == COLLAPSE_GARY) {
+            Area_CellSetPalette(99, 20);
+        }
+        SELF(PartyMember)->header.step++;
+        return;
+    }
+    if (d.phase == COLLAPSE_DROP) {
+        if (d.actor == COLLAPSE_MINE_CREW) {
+            Area_SceneSelectRecord(0x5F);
+            SELF(PartyMember)->mirror = d.mirror;
+        }
+        if (d.mirror) {
+            SELF(PartyMember)->pos.x.fixed += TO_COORD(1) + COORD_HALF;
+        } else {
+            SELF(PartyMember)->pos.y.fixed += d.actor == COLLAPSE_MINE_CREW ? TO_COORD(1) + COORD_HALF : COORD_HALF;
+        }
+        COORD_INT(SELF(PartyMember)->pos.z) =
+            Area_HeightSample(SELF(PartyMember)->pos.x.fixed, SELF(PartyMember)->pos.y.fixed);
+        if (d.actor != COLLAPSE_MINE_CREW) {
+            Area_SceneSelectRecord(0x5F);
+        }
+        g_BattleCurrentEnemy->script = (u8*)d.scripts;
+        if (d.actor != COLLAPSE_MINE_CREW) {
+            SELF(PartyMember)->mirror = 0;
+        }
+        Script_Select(d.script_id);
+        if (d.actor != COLLAPSE_MOGU) {
+            g_Battle.outcome.result |= 4;
+        }
+        if (d.actor == COLLAPSE_GARY) {
+            Area_CellSetPalette(100, 20);
+        }
+        if (d.actor == COLLAPSE_MINE_CREW) {
+            g_Battle.boss_flags |= 1U << SELF(PartyMember)->slot;
+        }
+        SELF(PartyMember)->header.step++;
+    }
+    Script_AnimStepLoop();
+}
+
 static int bof3_boss_try_enemy_ai(unsigned ai_id) {
     const uint8_t var2 = SELF(Actor)->vars[2];
     const BossEnemyMeta meta = session_boss_enemy_meta(ai_id, var2);
@@ -133,7 +192,7 @@ static int bof3_boss_try_enemy_ai(unsigned ai_id) {
         Battle_EnemyDoNothing();
         break;
     case BATTLE_ENEMY_MODE_REACT:
-        Battle_EnemyReact();
+        bof3_boss_react(ai_id);
         break;
     default:
         break;

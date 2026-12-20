@@ -528,6 +528,8 @@ PhysicsSnapshot PhysicsWorld::snapshot() const {
 
 void PhysicsWorld::restore(const PhysicsSnapshot& snap) {
     characters_ = snap.characters;
+    // Characters are append-only and snapshots retain creation order.
+    next_char_id_ = characters_.empty() ? 1u : characters_.back().id + 1u;
     tick_index_ = snap.tick_index;
 }
 

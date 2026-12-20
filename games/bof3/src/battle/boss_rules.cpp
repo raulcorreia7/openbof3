@@ -36,6 +36,15 @@ consteval std::array<std::uint8_t, 12> make_facing_scripts(FacingMirror mode, st
     return {p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], p3[0], p3[1], p4[0], p4[1], 0x00, 0x00};
 }
 
+constexpr unsigned kMineCrew = 3;
+constexpr unsigned kGary = 6;
+constexpr unsigned kMogu = 7;
+constexpr auto kMineCrewScripts = std::to_array<std::uint8_t>({0, 129, 2, 131, 4, 133, 2, 131, 0, 129, 0, 0});
+constexpr auto kGaryScripts = make_facing_scripts(FacingMirror::MirrorSecond, 25, 26, 27, 26, 25);
+constexpr auto kMoguScripts = make_facing_scripts(FacingMirror::MirrorSecond, 20, 21, 22, 21, 20);
+constexpr auto kCharredScripts = make_facing_scripts(FacingMirror::MirrorSecond, 1, 1, 1, 1, 1);
+constexpr auto kMoguCharredScripts = make_facing_scripts(FacingMirror::MirrorSecond, 0, 0, 0, 0, 0);
+
 constexpr auto kScriptsBoss014 = make_facing_scripts(FacingMirror::MirrorSecond, 2, 3, 4, 3, 2);
 constexpr auto kScriptsBoss015 = make_facing_scripts(FacingMirror::Same, 0, 1, 2, 1, 0);
 // boss017 carries 36 script bytes (12 active + 24 companion slots) and 12 sound entries.
@@ -95,8 +104,58 @@ constexpr BossEncounterSpec make_sample_enc() noexcept {
 
 } // namespace
 
+MineCollapse BossRules::mine_collapse(unsigned ai_id, unsigned encounter_id, std::uint8_t step,
+                                      std::uint16_t shared_timer, std::uint8_t actor_timer) noexcept {
+    if (ai_id != kMineCrew && ai_id != kGary && ai_id != kMogu) {
+        return {};
+    }
+    MineCollapse result;
+    if (ai_id == kMineCrew) {
+        result.actor = MineCollapseActor::MineCrew;
+    } else if (ai_id == kMogu) {
+        result.actor = MineCollapseActor::Mogu;
+    }
+    if (step == 0) {
+        result.phase = MineCollapsePhase::Start;
+        result.timer = ai_id == kGary ? shared_timer : 60;
+        return result;
+    }
+    if (step != 1) {
+        result.phase = MineCollapsePhase::Animate;
+        return result;
+    }
+
+    // Gary waits for Mogu to finish counting down the shared battle timer.
+    result.timer = shared_timer;
+    if (ai_id == kMogu) {
+        --result.timer;
+    } else if (ai_id == kMineCrew) {
+        result.timer = static_cast<std::uint8_t>(actor_timer - 1);
+    }
+    if (result.timer != 0) {
+        result.phase = MineCollapsePhase::Wait;
+        return result;
+    }
+
+    constexpr unsigned engineer_foreman = 5;
+    result.phase = MineCollapsePhase::Drop;
+    result.mirror = ai_id == kMineCrew && encounter_id != engineer_foreman;
+    result.script_id = ai_id == kMogu ? 0 : 1;
+    result.scripts = ai_id == kMogu ? kMoguCharredScripts : kCharredScripts;
+    return result;
+}
+
 BossEnemySpec BossRules::enemy_spec(unsigned ai_id, std::uint8_t var2) noexcept {
     switch (ai_id) {
+    case kMineCrew:
+        return make_enemy(kMineCrewScripts, kSnd600Only, false, BossEnemyInitKind::Standard,
+                          BossEnemyDefeatKind::EndDefeat);
+    case kGary:
+        return make_enemy(kGaryScripts, kSnd600Only, false, BossEnemyInitKind::Standard,
+                          BossEnemyDefeatKind::EndDefeat);
+    case kMogu:
+        return make_enemy(kMoguScripts, kSnd601Only, false, BossEnemyInitKind::Standard,
+                          BossEnemyDefeatKind::EndDefeat);
     case 15: // boss014 Rocky
         return make_enemy(kScriptsBoss014, kSndBoss014, false);
     case 16: // boss015 Pooch

@@ -74,14 +74,9 @@ void collect_toml_files(const foundation::io::mount& mount, StrView dir, std::ve
     return Str(stem);
 }
 
-} // namespace
-
-Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& source) {
-    // All reads finish before returning. The caller retains ownership of the source.
+Expected<MountedPackage, ModLoadError> mount_package(std::shared_ptr<const foundation::io::mount> source) {
     ModPackage pkg{};
-    const std::shared_ptr<const foundation::io::mount> borrowed(std::shared_ptr<const foundation::io::mount>{},
-                                                                &source);
-    auto wrapped = wrap_pack_mount(borrowed, &pkg.cook_manifest_json);
+    auto wrapped = wrap_pack_mount(std::move(source), &pkg.cook_manifest_json);
     if (!wrapped)
         return std::unexpected(ModLoadError{ModLoaderStage::Idle, {}, std::move(wrapped.error().message), {}});
     const auto& mount = **wrapped;
@@ -126,31 +121,56 @@ Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io:
         }
         if (*script) *destination = std::move(**script);
     }
-    return pkg;
+    return MountedPackage{std::move(pkg), std::move(*wrapped)};
 }
 
-Expected<ModPackage, ModLoadError> load_package_from_directory(const std::filesystem::path& dir) {
+Expected<MountedPackage, ModLoadError> mount_directory(const std::filesystem::path& dir) {
     auto mounted = foundation::host::make_directory_mount(dir);
     if (!mounted) {
         return std::unexpected(
             ModLoadError{ModLoaderStage::Idle, {}, "failed to mount mod directory: " + dir.string(), {}});
     }
-    return load_package_from_mount(**mounted);
+    return mount_package(std::move(*mounted));
 }
 
-Expected<ModPackage, ModLoadError> load_package_from_pk4(const std::filesystem::path& pk4_path) {
+Expected<MountedPackage, ModLoadError> mount_pk4(const std::filesystem::path& pk4_path) {
     auto mounted = foundation::host::make_zip_mount(pk4_path);
     if (!mounted) {
         return std::unexpected(
             ModLoadError{ModLoaderStage::Idle, {}, "failed to mount .pk4 archive: " + pk4_path.string(), {}});
     }
-    return load_package_from_mount(**mounted);
+    return mount_package(std::move(*mounted));
+}
+
+ModPackage take_package(MountedPackage&& mounted) {
+    return std::move(mounted.package);
+}
+
+} // namespace
+
+Expected<MountedPackage, ModLoadError> mount_package_from_path(const std::filesystem::path& path) {
+    std::error_code error;
+    if (std::filesystem::is_directory(path, error)) return mount_directory(path);
+    return mount_pk4(path);
+}
+
+Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& source) {
+    // All reads finish before returning. The caller retains ownership of the source.
+    const std::shared_ptr<const foundation::io::mount> borrowed(std::shared_ptr<const foundation::io::mount>{},
+                                                                &source);
+    return mount_package(borrowed).transform(take_package);
+}
+
+Expected<ModPackage, ModLoadError> load_package_from_directory(const std::filesystem::path& dir) {
+    return mount_directory(dir).transform(take_package);
+}
+
+Expected<ModPackage, ModLoadError> load_package_from_pk4(const std::filesystem::path& pk4_path) {
+    return mount_pk4(pk4_path).transform(take_package);
 }
 
 Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem::path& path) {
-    std::error_code error;
-    if (std::filesystem::is_directory(path, error)) return load_package_from_directory(path);
-    return load_package_from_pk4(path);
+    return mount_package_from_path(path).transform(take_package);
 }
 
 TwoStageModLoader::TwoStageModLoader(engine::sim::SimWorld& world, engine::sim::LuauQuotas quotas)

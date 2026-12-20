@@ -210,6 +210,7 @@ int compat_check_jump(void);
 int compat_check_party_walk(void);
 int compat_check_party_modes(void);
 unsigned compat_check_area_collision();
+unsigned compat_check_actor_contact();
 int compat_check_script_walk(void);
 int compat_check_schedule(void);
 int compat_check_contact(void);
@@ -549,6 +550,29 @@ bool check_config() {
     return true;
 }
 
+bool check_title_fades(int left, unsigned start) {
+    TitleFades fades;
+    fades.begin();
+    for (unsigned tick = 0; tick < start + 130; ++tick) {
+        if (tick == start) fades.open_prompt();
+        const auto tiles = fades.advance(left);
+        const auto expected = compat_title_fade(left, tick == 0, tick == start);
+        const auto draw = [&](unsigned alpha) {
+            if (fades.prompt == TitleFades::Phase::Hidden) return 0u;
+            return alpha + 256u * (alpha < 128);
+        };
+        if (std::ranges::equal(tiles, expected.tiles) && fades.scroll == expected.scroll &&
+            fades.alpha == expected.alpha && static_cast<unsigned>(fades.mural) == expected.mural &&
+            static_cast<unsigned>(fades.prompt) == expected.prompt && fades.prompt_open() == expected.open &&
+            draw(fades.primary) == expected.labels && draw(fades.secondary) == expected.panels &&
+            draw(fades.secondary) == expected.icons)
+            continue;
+        std::cerr << "Title fade diverged at tick " << tick << " with Start " << start << " and left " << left << '\n';
+        return false;
+    }
+    return true;
+}
+
 bool check_title(unsigned phase, unsigned ticks, unsigned input) {
     const auto set = [input](unsigned mask) { return (input & mask) != 0; };
     TitleSequence title{static_cast<TitleSequence::Phase>(phase), ticks};
@@ -600,8 +624,9 @@ int run_input_tests() {
     }
     if (!compat_check_jump() || !compat_check_cell_walk() || !compat_check_transit() || !compat_check_ladder() ||
         !compat_check_field() || !compat_check_actor() || !compat_check_walk_arrival() || !compat_check_party_walk() ||
-        !compat_check_party_modes() || compat_check_area_collision() != 1'480'801u || !compat_check_script_walk() ||
-        !compat_check_schedule() || !check_schedule_policy() || !check_walk_ownership() || !compat_check_forage()) {
+        !compat_check_party_modes() || compat_check_area_collision() != 1'480'801u ||
+        compat_check_actor_contact() != 512u || !compat_check_script_walk() || !compat_check_schedule() ||
+        !check_schedule_policy() || !check_walk_ownership() || !compat_check_forage()) {
         std::cerr << "Field controls differ from the pinned leader handlers\n";
         return 1;
     }
@@ -609,6 +634,11 @@ int run_input_tests() {
     for (const auto seed : {0u, 1u, 0x12345678u, 0xffffffffu}) {
         for (const auto cursor : {0u, 1u, 255u}) {
             if (!check_exit(seed, cursor, false) || !check_exit(seed, cursor, true)) return 1;
+        }
+    }
+    for (const int left : {0, -64, -160, -480}) {
+        for (unsigned start = 1; start <= 392; ++start) {
+            if (!check_title_fades(left, start)) return 1;
         }
     }
     for (unsigned phase = 0; phase <= static_cast<unsigned>(TitleSequence::Phase::Leave); ++phase) {

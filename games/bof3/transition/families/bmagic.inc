@@ -1,4 +1,4 @@
-/* Stateless C transition bridge for the 38 retired Tier 1A+1B bmagic units.
+/* Battle magic transition bridge.
  * Operates directly on each overlay's own typed C slot arrays and pointers. */
 
 #ifdef BOF3_BMAGIC_BRIDGE_ALLOC
@@ -374,45 +374,27 @@ static inline void bof3_bmagic_start_on_zero_tick(void) {
     }
 }
 
-static inline void bof3_bmagic_bolt_start(u8 spell) {
-    const u8 child_id = session_bmagic_bolt_child_effect_id(spell);
+static inline u8 bof3_bmagic_spawn_bolt(u8 effect_id, u8 index, u8 battler, u8 delay) {
+    const u8 slot = Battle_AllocEffect(1, effect_id) & BYTE_MASK;
     PartyMember* work = SELF(PartyMember);
-    u32 slot = 0u;
-    u32 i;
+    BattleEffect* child = &g_BattleEffects[slot];
+    child->header.mode = 0;
+    child->sub.battler = index;
+    child->target.party = work;
+    child->pos = battler >= BATTLE_PARTY_CHARACTERS_COUNT ? g_BattleEnemyBattlers[index].pos : g_Game.members[index].pos;
+    child->arg.count = delay;
+    work->param.timer++;
+    return slot;
+}
 
+static inline void bof3_bmagic_bolt_start(u8 spell) {
+    PartyMember* work = SELF(PartyMember);
+    const u8 enemies = g_Battle.target_selector & BATTLE_TARGET_ENEMY_SIDE;
     work->param.timer = 0;
-    if (g_Battle.target_selector & BATTLE_TARGET_ENEMY_SIDE) {
-        for (i = 0u; i < 8u; ++i) {
-            if (!(Battle_SlotIsBlocked((u8)(i + BATTLE_PARTY_CHARACTERS_COUNT)) & BYTE_MASK)) {
-                slot = Battle_AllocEffect(1, child_id) & BYTE_MASK;
-                g_BattleEffects[slot].header.mode = 0;
-                g_BattleEffects[slot].sub.battler = (u8)i;
-                g_BattleEffects[slot].target.party = work;
-                g_BattleEffects[slot].pos.x.fixed = g_BattleEnemyBattlers[i].pos.x.fixed;
-                g_BattleEffects[slot].pos.y.fixed = g_BattleEnemyBattlers[i].pos.y.fixed;
-                g_BattleEffects[slot].pos.z.fixed = g_BattleEnemyBattlers[i].pos.z.fixed;
-                g_BattleEffects[slot].arg.count = (u8)(work->param.timer * 10u + 1u);
-                work->param.timer++;
-            }
-        }
-    } else {
-        for (i = 0u; i < BATTLE_PARTY_CHARACTERS_COUNT; ++i) {
-            if (!(Battle_SlotIsBlocked((u8)i) & BYTE_MASK)) {
-                slot = Battle_AllocEffect(1, child_id) & BYTE_MASK;
-                g_BattleEffects[slot].header.mode = 0;
-                g_BattleEffects[slot].sub.battler = (u8)i;
-                g_BattleEffects[slot].target.party = work;
-                g_BattleEffects[slot].pos.x.fixed = g_Game.members[i].pos.x.fixed;
-                g_BattleEffects[slot].pos.y.fixed = g_Game.members[i].pos.y.fixed;
-                g_BattleEffects[slot].pos.z.fixed = g_Game.members[i].pos.z.fixed;
-                g_BattleEffects[slot].arg.count = (u8)(work->param.timer * 10u + 1u);
-                work->param.timer++;
-            }
-        }
-    }
-    work->pos.x.fixed = g_BattleEffects[slot].pos.x.fixed;
-    work->pos.y.fixed = g_BattleEffects[slot].pos.y.fixed;
-    work->pos.z.fixed = g_BattleEffects[slot].pos.z.fixed;
+    const u8 slot = session_bmagic_spawn_bolts(spell, enemies ? BATTLE_PARTY_CHARACTERS_COUNT : 0u,
+                                              enemies ? 8u : BATTLE_PARTY_CHARACTERS_COUNT, Battle_SlotIsBlocked,
+                                              bof3_bmagic_spawn_bolt);
+    work->pos = g_BattleEffects[slot].pos;
     SND_SEQueueSelection(0x100);
     work->header.mode++;
 }
@@ -453,47 +435,32 @@ static inline void bof3_bmagic_release_target(void) {
 
 #ifdef BOF3_BMAGIC_BRIDGE_GROUP_HEAL
 
-static inline void bof3_bmagic_group_heal_spawn(u8 spell, BMagicEffect* slots, size_t count) {
-    const BMagicGroupHealMeta spec = session_bmagic_group_heal_spec(spell);
+static inline void bof3_bmagic_spawn_heal(u8 effect_id, u8 battler, u8 delay) {
+    const u8 slot = Battle_AllocEffect(1, effect_id) & BYTE_MASK;
     PartyMember* work = SELF(PartyMember);
+    BattleEffect* child = &g_BattleEffects[slot];
+    child->target.party = work;
+    child->header.mode = 0;
+    child->pick.battler = battler;
+    child->arg.count = delay;
+    work->param.timer++;
+}
+
+static inline void bof3_bmagic_group_heal_spawn(u8 spell, BMagicEffect* slots, size_t count) {
+    PartyMember* work = SELF(PartyMember);
+    const u8 enemies = g_Battle.target_selector & BATTLE_TARGET_ENEMY_SIDE;
     size_t i;
-    u8 spawned = 0u;
 
     for (i = 0u; i < count; ++i) {
         slots[i].header.flags = 0;
         slots[i].header.mode = 0;
         slots[i].header.step = 0;
     }
-    work->pick.battler = spec.task_variant;
     work->param.timer = 0;
     work->header.mode += 1;
-
-    if (g_Battle.target_selector & BATTLE_TARGET_ENEMY_SIDE) {
-        for (i = 0u; i < 8u; ++i) {
-            const u8 battler = (u8)(i + BATTLE_PARTY_CHARACTERS_COUNT);
-            if (!Battle_SlotIsBlocked(battler)) {
-                const u8 slot = Battle_AllocEffect(1, spec.fade_handler_id) & BYTE_MASK;
-                g_BattleEffects[slot].target.party = work;
-                g_BattleEffects[slot].header.mode = 0;
-                g_BattleEffects[slot].pick.battler = battler;
-                g_BattleEffects[slot].arg.count = (u8)(spawned * spec.stagger_frames + 1u);
-                spawned++;
-                work->param.timer += 1;
-            }
-        }
-    } else {
-        for (i = 0u; i < BATTLE_PARTY_CHARACTERS_COUNT; ++i) {
-            if (!Battle_SlotIsBlocked((u8)i)) {
-                const u8 slot = Battle_AllocEffect(1, spec.fade_handler_id) & BYTE_MASK;
-                g_BattleEffects[slot].target.party = work;
-                g_BattleEffects[slot].header.mode = 0;
-                g_BattleEffects[slot].pick.battler = (u8)i;
-                g_BattleEffects[slot].arg.count = (u8)(spawned * spec.stagger_frames + 1u);
-                spawned++;
-                work->param.timer += 1;
-            }
-        }
-    }
+    session_bmagic_spawn_heals(spell, enemies ? BATTLE_PARTY_CHARACTERS_COUNT : 0u,
+                               enemies ? 8u : BATTLE_PARTY_CHARACTERS_COUNT, &work->pick.battler,
+                               Battle_SlotIsBlocked, bof3_bmagic_spawn_heal);
     SND_SEQueueSelection(EMI_SE_ID(SND_BANK_COMMON, 0));
 }
 
@@ -529,3 +496,58 @@ static inline void bof3_bmagic_group_heal_task(u8 spell, BMagicEffect* slots, si
 }
 
 #endif /* BOF3_BMAGIC_BRIDGE_GROUP_HEAL */
+
+#ifdef BOF3_BMAGIC_BRIDGE_WHELP
+
+static inline BattleEffect* bof3_bmagic_breath_child(u8 mode) {
+    const u8 slot = Battle_AllocEffect(BATTLE_EFFECT_MODE_MAGIC, BMAGIC_EFFECT_WHELP_BREATH) & BYTE_MASK;
+    g_BattleEffects[slot].header.mode = mode;
+    return &g_BattleEffects[slot];
+}
+
+static inline void bof3_bmagic_breath_actor(u8 actor, u8 task_owner) {
+    BattleEffect* child = bof3_bmagic_breath_child(BMAGIC_WHELP_BREATH_EFFECT_ACTOR);
+    child->param.timer = actor;
+    child->target.party = task_owner ? SELF(PartyMember) : g_BattleEffectBattler;
+}
+
+static inline void bof3_bmagic_breath_init(void) {
+    PartyMember* task = SELF(PartyMember);
+    BattleEffect* stream;
+    const u16* src;
+    u16* dest;
+    u16 blend;
+    u32 base;
+    u32 i;
+
+    task->facing = g_BattleEffectBattler->facing;
+    WorldPos_Copy(&task->pos, &g_BattleEffectBattler->pos);
+    stream = bof3_bmagic_breath_child(BMAGIC_WHELP_BREATH_EFFECT_STREAM);
+    stream->target.party = task;
+    session_bmagic_breath_start(task->facing, &stream->arg.count, bof3_bmagic_breath_actor);
+
+    src = g_AreaPaletteArena[AREA_PALETTE_BATL_OVR_ROW];
+    dest = g_AreaPaletteCopy[AREA_PALETTE_BATL_OVR_ROW];
+    for (base = 0; base < 48; base += 16) {
+        blend = base == 16 ? 0 : PSX_COLOR_STP_BIT;
+        dest[base] = 0;
+        for (i = 1; i < 16; ++i) dest[base + i] = src[base + i] | blend;
+    }
+    g_GfxPalettePending = 1;
+    task->param.timer = 0;
+    task->arg.count = 0;
+    ++task->header.mode;
+}
+
+static inline void bof3_bmagic_breath_wait(void) {
+    PartyMember* task = SELF(PartyMember);
+    session_bmagic_breath_wait(task->param.timer, &task->header.mode, bof3_bmagic_breath_actor);
+}
+
+static inline void bof3_bmagic_breath_grow(void) {
+    PartyMember* stream = SELF(PartyMember);
+    session_bmagic_breath_grow(&stream->timer, &stream->arg.count, &stream->header.step,
+                               &g_BattleEffectBattler->param.timer);
+}
+
+#endif /* BOF3_BMAGIC_BRIDGE_WHELP */

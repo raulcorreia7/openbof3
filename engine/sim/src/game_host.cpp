@@ -5,6 +5,10 @@
 #include <filesystem>
 #include <string>
 
+#ifndef ENGINE_GAME_PRODUCT_LEGACY_SYMBOL
+  #define ENGINE_GAME_PRODUCT_LEGACY_SYMBOL ""
+#endif
+
 namespace engine::sim {
 
 namespace {
@@ -455,18 +459,27 @@ bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u6
         return false;
     }
 
-    core::DynLib lib;
-    auto fail = [&](StrView message) {
-        lib.close();
+    if (!open_shadow_library(shadow, resolved_source, entry_symbol, out)) {
         std::error_code ec;
         std::filesystem::remove(shadow, ec);
+        return false;
+    }
+    return true;
+}
+
+bool GameHost::open_shadow_library(StrView shadow_path, StrView resolved_source, cstr entry_symbol,
+                                   ResolvedModule& out) {
+    core::DynLib lib;
+    if (!lib.open(shadow_path)) {
+        ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to open shadow game module library");
+        return false;
+    }
+
+    auto fail = [&](StrView message) {
+        lib.close();
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
         return false;
     };
-
-    if (!lib.open(shadow)) {
-        return fail("failed to open shadow game module library");
-    }
 
     const GameModuleApi* mod_api = nullptr;
     const GameApi* leg_api = nullptr;
@@ -503,13 +516,18 @@ bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u6
         }
 
         if (mod_api == nullptr) {
-            if (void* sym = lib.symbol("engine_game_get_api")) {
+            const cstr legacy_candidates[] = {ENGINE_GAME_PRODUCT_LEGACY_SYMBOL, "engine_game_get_api"};
+            for (const cstr candidate : legacy_candidates) {
+                if (candidate[0] == '\0') continue;
+                void* sym = lib.symbol(candidate);
+                if (sym == nullptr) continue;
                 auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
                 leg_api = fn();
                 if (!engine_validate_legacy_game_abi(leg_api)) {
                     return fail("GameApi ABI validation failed");
                 }
-                used_symbol = "engine_game_get_api";
+                used_symbol = candidate;
+                break;
             }
         }
 
@@ -519,7 +537,7 @@ bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u6
     }
 
     out.lib = std::move(lib);
-    out.shadow = shadow;
+    out.shadow = Str(shadow_path);
     out.resolved_source = Str(resolved_source);
     out.entry_symbol = std::move(used_symbol);
     out.module_api = mod_api;
@@ -616,8 +634,8 @@ bool GameHost::reload_dynamic(StrView new_path_or_stem, cstr entry_symbol) {
     const std::vector<SchemaBuffer> buffers = quiesce_and_snapshot(true, &handover);
 
     // Close old shared object and verify complete unmapping via DynLib::is_module_mapped.
+    // Keep the working shadow file until the candidate activates so a same-path overwrite can roll back.
     dynlib_.close();
-    cleanup_shadow_file();
 
     if (is_library_mapped(old_shadow)) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "old shadow game module remained mapped after dlclose");
@@ -627,19 +645,22 @@ bool GameHost::reload_dynamic(StrView new_path_or_stem, cstr entry_symbol) {
     ResolvedModule next_mod{};
     if (open_shadow_module(resolved, entry_symbol, reload_generation_ + 1u, next_mod) &&
         activate_loaded_module(std::move(next_mod), true, &buffers, &handover)) {
+        if (!old_shadow.empty() && old_shadow != shadow_path_) {
+            std::error_code ec;
+            std::filesystem::remove(old_shadow, ec);
+        }
         return true;
     }
 
-    // Rollback cleanly to the previously working module and restore versioned state handover.
+    // Roll back to the preserved shadow: the on-disk source may now hold the failed candidate.
     const u64 pre_rollback_gen = reload_generation_;
     ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "game module reload failed; rolling back to previous module");
-    if (!prev_source.empty()) {
+    if (!old_shadow.empty()) {
         ResolvedModule rollback_mod{};
         const cstr rollback_sym = prev_symbol.empty() ? nullptr : prev_symbol.c_str();
-        if (open_shadow_module(prev_source, rollback_sym, reload_generation_ + 1u, rollback_mod)) {
-            if (activate_loaded_module(std::move(rollback_mod), true, &buffers, &handover)) {
-                reload_generation_ = pre_rollback_gen;
-            }
+        if (open_shadow_library(old_shadow, prev_source, rollback_sym, rollback_mod) &&
+            activate_loaded_module(std::move(rollback_mod), true, &buffers, &handover)) {
+            reload_generation_ = pre_rollback_gen;
         }
     }
     return false;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/bmagic_rules.hpp>
 #include <bof3/vitals.hpp>
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
+#include <optional>
 #include <span>
 
 namespace bof3 {
@@ -28,6 +30,26 @@ namespace bof3 {
 [[nodiscard]] constexpr unsigned battle_escape_points(unsigned base, unsigned attempt, bool low_hp) noexcept {
     return base + (attempt == 2 ? 8u : 0u) + (low_hp ? 8u : 0u);
 }
+
+// Four additive escape bonuses indexed by second attempt and low HP.
+// Bounded by the 64-point chance clamp so the original byte conversion cannot wrap.
+struct EscapeBonuses {
+    static constexpr unsigned limit = 64u;
+    unsigned first_attempt{};
+    unsigned second_attempt{8u};
+    unsigned first_attempt_low_hp{8u};
+    unsigned second_attempt_low_hp{16u};
+
+    [[nodiscard]] constexpr unsigned bonus(unsigned attempt, bool low_hp) const noexcept {
+        if (attempt == 2) return low_hp ? second_attempt_low_hp : second_attempt;
+        return low_hp ? first_attempt_low_hp : first_attempt;
+    }
+
+    [[nodiscard]] constexpr bool valid() const noexcept {
+        return first_attempt <= limit && second_attempt <= limit && first_attempt_low_hp <= limit &&
+               second_attempt_low_hp <= limit;
+    }
+};
 
 [[nodiscard]] constexpr std::uint8_t battle_escape_chance(std::int32_t agility_diff, std::uint8_t attempt,
                                                           bool low_hp) noexcept {
@@ -82,6 +104,7 @@ struct BattleEntry {
 // Magic effects sample the clock after the actor's update. The two breath
 // streams share a continuous timeline across impact, hold and fade.
 struct BattleEffects {
+    WhelpBreath whelp{};
     enum class Action { Wait, Play, Strike, FinishTarget, Release, Impact, Advance, Idle };
     struct Cue {
         Action action;
@@ -110,10 +133,12 @@ struct CombatFormulas {
     Vitals vitals{};
     BattleEntry entry{};
     BattleEffects effects{};
+    // A campaign data pack may freeze its escape rule here; otherwise the callback above applies.
+    std::optional<EscapeBonuses> escape_bonuses{};
 
     [[nodiscard]] bool valid() const noexcept {
         return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid() &&
-               entry.valid();
+               entry.valid() && (!escape_bonuses || escape_bonuses->valid());
     }
 };
 

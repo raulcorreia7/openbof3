@@ -36,7 +36,9 @@ unsigned session_escape_base(int difference, const unsigned char* thresholds, un
 }
 
 unsigned session_escape_points(unsigned base, unsigned attempt, int low_hp) {
-    return session_combat().escape_points(base, attempt, low_hp != 0);
+    const auto& rules = session_combat();
+    if (const auto& bonuses = rules.escape_bonuses) return base + bonuses->bonus(attempt, low_hp != 0);
+    return rules.escape_points(base, attempt, low_hp != 0);
 }
 
 unsigned session_party_defense(unsigned total, unsigned count, unsigned target) {

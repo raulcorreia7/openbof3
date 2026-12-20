@@ -1,12 +1,15 @@
 #pragma once
 
+#include <bof3/combat_formulas.hpp>
 #include <bof3/inventory_rules.hpp>
 #include <bof3/menu_labels.hpp>
 #include <bof3/title_sequence.hpp>
 
 #include "input.hpp"
+#include "texture_pack.hpp"
 
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -17,6 +20,9 @@ struct CampaignData {
     TitleSequence::Timing title;
     InputRepeat::Cadence repeat;
     InventoryRules::Rewards rewards;
+    TexturePack textures;
+    unsigned encounter_percent{100};
+    std::optional<EscapeBonuses> escape_bonuses;
 
     [[nodiscard]] static std::expected<CampaignData, std::string> load(std::span<const std::string> paths);
 };

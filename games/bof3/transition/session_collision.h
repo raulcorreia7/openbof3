@@ -4,6 +4,19 @@
 extern "C" {
 #endif
 
+struct CollisionActor {
+    int x, y, height, dx, dy;
+    unsigned reach, ticks;
+    int active, self, hidden;
+};
+
+enum CollisionSearch { COLLISION_ACTOR, COLLISION_PARTY, COLLISION_FACING };
+int session_actor_overlap(int x, int y, int height, unsigned reach, struct CollisionActor target);
+int session_actor_floor(int height, int floor);
+int session_actor_search(int x, int y, int height, unsigned reach, enum CollisionSearch kind, unsigned count);
+struct CollisionActor collision_actor_at(unsigned slot, int party);
+void collision_signal(unsigned slot);
+
 struct ClimbFollowerState {
     int target_climbing;
     int target_height;
@@ -12,6 +25,8 @@ struct ClimbFollowerState {
 
 int session_reach_separated(int from_x, int from_y, int to_x, int to_y, unsigned reach, unsigned other_reach);
 int session_reach_footprint(int pos_x, int pos_y, unsigned reach, unsigned (*clearance)(int, int));
+short session_terrain_height(int x, int y, unsigned width, unsigned height, const signed char* corners,
+                             const signed char* lifts, int offset, unsigned facing, unsigned char* step);
 int session_cell_blocked(unsigned cell_code);
 int session_step_too_high(int step_flag, int height);
 

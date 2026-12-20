@@ -10,6 +10,7 @@ PRESET ?= linux-debug
 RELEASE_PRESET ?= linux-release
 BUILD_DIR := build/$(PRESET)
 GAME_BUILD_DIR = build/$(GAME_PRESET)
+BUNDLE_DIR ?= build/openbof-linux
 CMAKE_ARGS ?=
 JOBS ?= 4
 CHECK ?= 0
@@ -31,14 +32,14 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help presets configure build release game headless legacy extract run run-legacy test asan tsan hygiene format lint check clean distclean
+.PHONY: help presets configure build release game headless sdk sandbox bundle legacy extract run run-legacy test asan tsan hygiene format lint check clean distclean
 
 ##@ Start
 help: ## Show available targets and variables.
 	@echo "OpenBOF: C++23 EnTT engine and BOF3 reimplementation (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Presets:   linux-game | linux-debug | linux-release | linux-sdl-gpu | linux-bgfx | linux-asan | linux-tsan | linux-static-game"
+	@echo "Presets:   linux-game | linux-sdk | linux-debug | linux-release | linux-sdl-gpu | linux-bgfx | linux-asan | linux-tsan | linux-static-game"
 	@echo "Layout:    build/<preset>/{bin,lib,tests,captures}"
 	@echo "Variables: PRESET=$(PRESET), RELEASE_PRESET=$(RELEASE_PRESET), GAME_PRESET=$(GAME_PRESET), JOBS=$(JOBS), CHECK=$(CHECK), CMAKE_ARGS=..., ARGS=..."
 	@echo "Disc:      DISC=\"<USA disc or folder>\" (or BOF3_DISC=...); required for 'run', optional for 'test'"
@@ -70,6 +71,18 @@ game: $(GAME_BUILD_DIR)/build.ninja ## Build the campaign and host only.
 
 headless: $(BUILD_DIR)/build.ninja ## Build the standalone simulation host.
 	cmake --build --preset $(PRESET) --target openbof3_headless -j $(JOBS)
+
+sdk: build/linux-sdk/build.ninja ## Install the headless runtime and C module SDK into build/sdk.
+	cmake --build --preset linux-sdk --target openbof3_headless -j $(JOBS)
+	cmake --install build/linux-sdk --component GameSDK --prefix "$(CURDIR)/build/sdk"
+
+sandbox: $(GAME_BUILD_DIR)/build.ninja ## Play the example game without a disc.
+	cmake --build --preset $(GAME_PRESET) --target openbof3_client sandbox_game -j $(JOBS)
+	./$(GAME_BUILD_DIR)/bin/openbof --standalone --game "$(CURDIR)/$(GAME_BUILD_DIR)/lib/libsandbox_game.so" $(ARGS)
+
+bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build in a new BUNDLE_DIR.
+	cmake --build --preset $(GAME_PRESET) --target openbof3_campaign openbof3_headless sandbox_game -j $(JOBS)
+	python3 -B tools/package_linux.py "$(GAME_BUILD_DIR)" "$(BUNDLE_DIR)" --campaign
 
 legacy: $(GAME_BUILD_DIR)/build.ninja ## Build the comparison module and host only.
 	cmake --build --preset $(GAME_PRESET) --target openbof3_comparison -j $(JOBS)

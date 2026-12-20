@@ -1,4 +1,5 @@
 // GAME.EMI title handlers from @revision@. Observe decisions without running the loader, audio or scheduler.
+#include "title_choice_probe.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -21,7 +22,9 @@ typedef struct {
     u16 state;
     struct {
         struct {
-            u16 state, timer;
+            u16 state, timer, substate;
+            u16 scroll, alpha, primary_alpha, secondary_alpha;
+            u8 reserved[6];
             union {
                 struct {
                     u8 pending, fade_phase, choice_phase, input_gate;
@@ -118,4 +121,57 @@ unsigned compat_native_title_step(unsigned* phase, unsigned* ticks, unsigned inp
     *phase = g_UITitleState;
     *ticks = g_UITitleTimer;
     return effect;
+}
+
+// The pinned banner handler addresses scroll and alpha relative to fade_phase.
+typedef int16_t s16;
+typedef int32_t s32;
+typedef struct {
+    u16 scroll, alpha;
+    u8 reserved[11], phase;
+} GameUIBannerState;
+#define screen g_SysThreads[1].tail.title_screen
+#define g_UITitleBannerScroll screen.scroll
+_Static_assert(offsetof(Thread, tail.title_screen.popup.bytes.fade_phase) -
+               offsetof(Thread, tail.title_screen.scroll) == 15, "banner layout");
+#undef LOBU
+#define LOBU(value) (value)
+#define SCREEN_WIDTH 320
+#define TITLE_BANNER_WIDTH 256
+#define HOOK_VIEWPORT_PANORAMA() ((void)0)
+#define DECOMP_WS_SCROLLED_PAST(retail, right) ((retail) && (right) <= left_edge)
+#define GetGraphType() 0
+#define GFX_SET_DRAW_MODE(flags) ((void)(flags))
+#define GFX_AddPrim(...) ((void)0)
+#define Title_BuildGlyphPrim(x, y, glyph, ...) (&observation.tiles[(glyph) - 11])
+#define setRGB0(sprite, r, g, b) (*prim = (r))
+#define Title_DrawChoicePanels(active, alpha) (observation.panels = (alpha) + 256u * (active))
+#define Title_DrawIconPair(x, y, active, alpha) (observation.icons = (alpha) + 256u * (active))
+#define Title_DrawLabelPair(x, y, active, alpha) (observation.labels = (alpha) + 256u * (active))
+static _Thread_local int left_edge;
+static _Thread_local FadeProbe observation;
+
+@title_banner@
+@title_window@
+
+FadeProbe compat_title_fade(int left, int begin, int open) {
+    if (begin) {
+        memset(g_SysThreads, 0, sizeof g_SysThreads);
+        screen.scroll = 200;
+        g_UITitleFadePhase = 1;
+    }
+    if (open) {
+        g_UITitleFadePhase = 3;
+        screen.popup.bytes.choice_phase = 1;
+    }
+    left_edge = left;
+    observation = (FadeProbe){0};
+    Title_UpdateBannerFade();
+    Title_UpdateWindowFade();
+    observation.scroll = screen.scroll;
+    observation.alpha = screen.alpha;
+    observation.mural = g_UITitleFadePhase;
+    observation.prompt = screen.popup.bytes.choice_phase;
+    observation.open = (screen.popup.request & WIN_POPUP_PENDING_MASK) == WIN_POPUP_PENDING_OPEN;
+    return observation;
 }

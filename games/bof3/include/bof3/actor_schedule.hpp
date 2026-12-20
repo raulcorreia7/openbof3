@@ -9,7 +9,7 @@ namespace bof3 {
 // the event hook. A provider can change the cursor, including while it yields.
 struct ActorSchedule {
     enum class Condition : std::uint8_t { Equal, Below, Mask };
-    enum class Gate : std::uint8_t { Turn, Message, Window, Battle };
+    enum class Gate : std::uint8_t { Turn, Message, Window, Battle, Helper };
     struct Jump {
         int offset;
     };
@@ -41,7 +41,23 @@ struct ActorSchedule {
     struct Walk {
         unsigned facing, steps;
     };
-    using Action = std::variant<Hold, Delay, Wait, Walk, Effect>;
+    struct Turn {
+        int x, y, z, frames;
+    };
+    struct Cue {
+        unsigned id, range, trigger, current, previous;
+    };
+    struct Face {
+        unsigned base;
+        bool align_axis;
+    };
+    struct Spawn {
+        enum class Origin : std::uint8_t { Screen, Actor };
+        Origin origin;
+        unsigned kind;
+        int velocity, selection;
+    };
+    using Action = std::variant<Hold, Delay, Wait, Walk, Turn, Cue, Face, Spawn, Effect>;
 
     bool (*matches)(Condition, int, int) noexcept = [](Condition test, int value, int reference) noexcept {
         switch (test) {
@@ -71,6 +87,21 @@ struct ActorSchedule {
         } else if (const auto* walk = std::get_if<Walk>(&action)) {
             facing = walk->facing;
             stream.walk(*walk);
+        } else if (const auto* turn = std::get_if<Turn>(&action)) {
+            if (const int frames = turn->frames) {
+                stream.turn(Turn{turn->x / frames, turn->y / frames, turn->z / frames, frames});
+            } else {
+                stream.turn(*turn);
+            }
+        } else if (const auto* cue = std::get_if<Cue>(&action)) {
+            if (cue->current != cue->previous && cue->current == cue->trigger) stream.play(*cue);
+        } else if (const auto* face = std::get_if<Face>(&action)) {
+            const unsigned direction = stream.direction() & 7;
+            const unsigned pose = face->align_axis ? direction / 2 : direction;
+            if (face->align_axis) stream.orient(2 * pose + 1);
+            facing = stream.select(face->base + pose);
+        } else if (const auto* spawn = std::get_if<Spawn>(&action)) {
+            stream.spawn(*spawn);
         } else {
             facing = stream.perform(facing);
         }

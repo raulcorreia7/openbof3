@@ -42,17 +42,22 @@ constexpr std::pair<u32, StrView> kActionNames[] = {
     {InputKeyReloadGame, "reload_module"},
     {InputKeyShare, "diagnostic"},
     {InputKeyEscape, "escape"},
+    {InputKeyPause, "pause"},
+    {InputKeyFrameStep, "frame_step"},
+    {InputKeyFastForward, "fast_forward"},
+    {InputKeyScreenshot, "screenshot"},
 };
 
 constexpr std::pair<u32, u32> kDefaultKeyBindings[] = {
     // USB HID / SDL3 scancode constants (identical even when ENGINE_HAS_SDL3 is off).
-    {82u, InputKeyUp},      {26u, InputKeyUp},      {81u, InputKeyDown},       {22u, InputKeyDown},
-    {80u, InputKeyLeft},    {4u, InputKeyLeft},     {79u, InputKeyRight},      {7u, InputKeyRight},
-    {40u, InputKeyConfirm}, {44u, InputKeyConfirm}, {29u, InputKeyConfirm},    {42u, InputKeyCancel},
-    {27u, InputKeyCancel},  {43u, InputKeyMenu},    {16u, InputKeyMenu},       {41u, InputKeyEscape},
-    {11u, InputKeyAuxWest}, {5u, InputKeyAuxNorth}, {62u, InputKeySave},       {66u, InputKeyLoad},
-    {21u, InputKeyRewind},  {63u, InputKeyReload},  {8u, InputKeyNext},        {20u, InputKeyPrevious},
-    {9u, InputKeyAction},   {15u, InputKeyLeader},  {64u, InputKeyReloadGame}, {65u, InputKeyShare},
+    {82u, InputKeyUp},      {26u, InputKeyUp},        {81u, InputKeyDown},         {22u, InputKeyDown},
+    {80u, InputKeyLeft},    {4u, InputKeyLeft},       {79u, InputKeyRight},        {7u, InputKeyRight},
+    {40u, InputKeyConfirm}, {44u, InputKeyConfirm},   {29u, InputKeyConfirm},      {42u, InputKeyCancel},
+    {27u, InputKeyCancel},  {43u, InputKeyMenu},      {16u, InputKeyMenu},         {41u, InputKeyEscape},
+    {11u, InputKeyAuxWest}, {5u, InputKeyAuxNorth},   {62u, InputKeySave},         {66u, InputKeyLoad},
+    {21u, InputKeyRewind},  {63u, InputKeyReload},    {8u, InputKeyNext},          {20u, InputKeyPrevious},
+    {9u, InputKeyAction},   {15u, InputKeyLeader},    {64u, InputKeyReloadGame},   {65u, InputKeyShare},
+    {19u, InputKeyPause},   {55u, InputKeyFrameStep}, {225u, InputKeyFastForward}, {69u, InputKeyScreenshot},
 };
 
 #if defined(ENGINE_HAS_SDL3)
@@ -208,7 +213,10 @@ std::vector<std::pair<u32, Str>> InputActionMap::summary_labels() const {
     out.reserve(std::size(kActionNames));
     for (const auto& [bit, name] : kActionNames) {
         (void)name;
-        if (bit == InputKeyEscape || bit == InputKeyReloadGame || bit == InputKeyShare) continue;
+        if (bit == InputKeyEscape || bit == InputKeyReloadGame || bit == InputKeyShare || bit == InputKeyPause ||
+            bit == InputKeyFrameStep || bit == InputKeyFastForward || bit == InputKeyScreenshot) {
+            continue;
+        }
         out.emplace_back(bit, format_action_keys(bit));
     }
     return out;

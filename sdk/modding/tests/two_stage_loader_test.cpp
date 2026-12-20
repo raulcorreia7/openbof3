@@ -440,6 +440,54 @@ TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and re
     std::filesystem::remove(bad_pk4);
 }
 
+TEST_CASE("two_stage_loader: loose and archived assets override one logical name and fall back on removal") {
+    const auto root = std::filesystem::temp_directory_path() / "openbof3_mod_loader_assets";
+    const auto loose = root / "loose";
+    REQUIRE(std::filesystem::create_directory(root));
+    std::filesystem::create_directories(loose / "assets");
+    const auto archive = root / "base.pk4";
+    write_stored_zip(archive,
+                     {
+                         {"pack.toml", "[pack]\nid='base.art'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='base'"},
+                         {"cook_manifest.json", R"({"format_version":1,"aliases":{
+            "assets/a":"assets/shared","assets/b":"assets/shared","assets/c":"assets/shared"}})"},
+                         {"assets/shared", "base"},
+                         {"assets/c", "file"},
+                     });
+    const auto base = mount_package_from_path(archive);
+    REQUIRE(base);
+    foundation::io::vfs assets;
+    assets.add(base->assets);
+    const auto read = [&](StrView path) {
+        Str bytes(4, '\0');
+        const auto count = assets.read_range(path, 0, std::as_writable_bytes(std::span(bytes)));
+        REQUIRE(count);
+        REQUIRE(*count == bytes.size());
+        return bytes;
+    };
+    CHECK(read("assets/c") == "file");
+
+    const Str manifest = "[pack]\nid='mod.art'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'";
+    std::ofstream(loose / "pack.toml") << manifest;
+    std::ofstream(loose / "assets/a") << "edit";
+    const auto pk4 = root / "mod.pk4";
+    write_stored_zip(pk4, {{"pack.toml", manifest}, {"assets/a", "edit"}});
+    for (const auto& path : {loose, pk4}) {
+        auto layer = mount_package_from_path(path);
+        REQUIRE(layer);
+        CHECK(layer->package.manifest.id == "mod.art");
+        const auto id = assets.add(std::move(layer->assets));
+        CHECK(read("ASSETS/A") == "edit");
+        CHECK(read("assets/b") == "base");
+        std::ofstream(loose / "cook_manifest.json") << R"({"format_version":1,"aliases":{"assets/b":"missing"}})";
+        CHECK_FALSE(mount_package_from_path(loose));
+        CHECK(read("assets/a") == "edit");
+        REQUIRE(assets.remove(id));
+        CHECK(read("assets/a") == "base");
+    }
+    std::filesystem::remove_all(root);
+}
+
 ModPackage data_pack(StrView id, StrView metadata = {}, StrView items = {}) {
     ModPackage pkg;
     const auto kind = id == "core.base" ? "base" : "mod";

@@ -22,7 +22,7 @@ flowchart LR
 
 The [planner](../../engine/foundation/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. The [campaign](../../games/bof3/src/sys/campaign_data.cpp) selects `by_request` for [explicit player selections](client.md#change-menu-and-reward-timing). Each request visits its prerequisites in request order before applying the pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
 
-`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVfs](../../engine/core/include/engine/core/vfs.hpp) reports the winning mount through `resolve_provenance`. Campaign data loading does not mount arbitrary assets.
+`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVfs](../../engine/core/include/engine/core/vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
 
 ### Publishing data
 
@@ -30,7 +30,7 @@ The [planner](../../engine/foundation/src/io/packages.cpp) validates requests be
 
 - [PrototypeDb](../../engine/sim/include/engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
 - [PrototypeRegistry](../../sdk/modding/include/openbof3/modding/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
-- The loader publishes frozen records and merged locales together. A failed data phase leaves previously published records, locales and saves intact. The new plan remains available for correction. The campaign reads only the validated timing and label records and applies them together to one world.
+- The loader publishes frozen records and merged locales together. A failed data phase leaves previously published records, locales and saves intact. The new plan remains available for correction. The campaign applies validated timing, labels, [escape bonuses](client.md#change-escape-bonuses) and texture changes together to one world.
 
 ### Control scripts
 

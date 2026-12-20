@@ -14,6 +14,11 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+option(OPENBOF_BUILD_BOF3 "Build the campaign and comparison modules" ${PROJECT_IS_TOP_LEVEL})
+option(OPENBOF_BUILD_GAMEPLAY "Expose standalone gameplay rules to other games" OFF)
+option(OPENBOF_BUILD_CONTENT "Build the optional content importers" OFF)
+option(OPENBOF_BUILD_SANDBOX "Build the example conversion" ${PROJECT_IS_TOP_LEVEL})
+option(OPENBOF_BUILD_CLIENT "Build presentation libraries" ${PROJECT_IS_TOP_LEVEL})
 option(ENGINE_STATIC_GAME "Statically link game module instead of dynamic game.so" OFF)
 option(ENABLE_STRICT_WARNINGS "Treat compiler warnings as errors" ON)
 set(ENGINE_RHI_BACKEND "null" CACHE STRING "RHI link-seam backend: null | sdl_gpu | bgfx")
@@ -30,6 +35,12 @@ target_compile_options(openbof3_warnings INTERFACE
 	$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:MSVC>>:/WX>
 )
 
+if(NOT OPENBOF_BUILD_CLIENT AND (OPENBOF_BUILD_BOF3 OR ENABLE_BENCHMARKS OR NOT ENGINE_RHI_BACKEND STREQUAL "null"))
+	message(FATAL_ERROR "The campaign, benchmarks and GPU backends require OPENBOF_BUILD_CLIENT.")
+endif()
+if(NOT PROJECT_IS_TOP_LEVEL AND NOT DEFINED BUILD_TESTING)
+	set(BUILD_TESTING OFF)
+endif()
 include(CTest)
 find_package(PhysFS REQUIRED)
 if(NOT TARGET PhysFS::PhysFS)
@@ -60,15 +71,22 @@ endif()
 add_subdirectory(engine/foundation)
 add_subdirectory(engine/core)
 add_subdirectory(engine/sim)
+target_compile_definitions(engine_sim PRIVATE ENGINE_GAME_PRODUCT_LEGACY_SYMBOL="openbof3_game_get_api")
 add_subdirectory(engine/rhi)
-if(ENABLE_SLANG)
-	add_subdirectory(engine/slang)
+if(OPENBOF_BUILD_CLIENT)
+	if(ENABLE_SLANG)
+		add_subdirectory(engine/slang)
+	endif()
+	add_subdirectory(engine/client)
 endif()
-add_subdirectory(engine/client)
 add_subdirectory(engine/hosts/headless)
 add_subdirectory(sdk)
-add_subdirectory(games/sandbox)
-add_subdirectory(games/bof3)
+if(OPENBOF_BUILD_SANDBOX)
+	add_subdirectory(games/sandbox)
+endif()
+if(OPENBOF_BUILD_BOF3 OR OPENBOF_BUILD_GAMEPLAY)
+	add_subdirectory(games/bof3)
+endif()
 if(ENABLE_BENCHMARKS)
 	add_subdirectory(benchmarks)
 endif()
@@ -82,6 +100,16 @@ endif()
 
 if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
 	add_subdirectory(engine/hosts/client)
+	target_compile_definitions(openbof3_client PRIVATE
+		DEFAULT_WINDOW_TITLE="OpenBOF"
+		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
+	)
+	if(NOT OPENBOF_BUILD_BOF3)
+		target_compile_definitions(openbof3_client PRIVATE
+			DEFAULT_GAME_PATH="" DEFAULT_ADAPTER_PATH="" DEFAULT_PROFILE_NAME="openbof"
+		)
+		return()
+	endif()
 	if(TARGET bof3_session)
 		set(content_adapter bof3_session)
 		add_custom_target(openbof3_campaign DEPENDS openbof3_client bof3_game bof3_session)
@@ -91,11 +119,8 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
 		add_dependencies(openbof3_client bof3_game bof3_legacy)
 	endif()
 	target_compile_definitions(openbof3_client PRIVATE
-		DEFAULT_GAME_PATH="$<TARGET_FILE:bof3_game>"
-		DEFAULT_ADAPTER_PATH="$<TARGET_FILE:${content_adapter}>"
-		DEFAULT_WINDOW_TITLE="OpenBOF"
-		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
-		DEFAULT_CONTENT_ENV="BOF3_DISC"
+		DEFAULT_GAME_PATH="$<TARGET_FILE_NAME:bof3_game>"
+		DEFAULT_ADAPTER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
 		DEFAULT_PROFILE_NAME="libbof3_game"
 	)
 	if(BUILD_TESTING)
