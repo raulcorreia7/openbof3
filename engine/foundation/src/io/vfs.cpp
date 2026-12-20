@@ -22,6 +22,19 @@ struct vfs::claim {
 
 namespace {
 
+std::expected<std::string, vfs_error> read_text_file(std::uint64_t size, std::size_t max_bytes, auto open) {
+    std::string text;
+    if (size > max_bytes || size > text.max_size()) return std::unexpected(vfs_error::too_large);
+    auto input = open();
+    // An optional file may be absent, but it may not disappear mid-load.
+    if (!input) return std::unexpected(input.error() == vfs_error::not_found ? vfs_error::io : input.error());
+    if ((*input)->size() != size) return std::unexpected(vfs_error::io);
+    text.resize(static_cast<std::size_t>(size));
+    if (!text.empty() && !read_exact(**input, 0, std::as_writable_bytes(std::span(text))))
+        return std::unexpected(vfs_error::io);
+    return text;
+}
+
 // Keeps the mount alive while a source it handed out is still open.
 class leased_source final : public byte_source {
 public:
@@ -114,6 +127,19 @@ std::expected<bool, vfs_error> under_file(const mount& provider, const std::stri
 }
 
 } // namespace
+
+std::expected<std::string, vfs_error> read_text(const mount& files, std::string_view path, std::size_t max_bytes) {
+    const auto entry = files.stat(path);
+    if (!entry) return std::unexpected(entry.error());
+    if (entry->directory) return std::unexpected(vfs_error::invalid_path);
+    return read_text_file(entry->size, max_bytes, [&] { return files.open(path); });
+}
+
+std::expected<std::string, vfs_error> read_text(const vfs& files, std::string_view path, std::size_t max_bytes) {
+    const auto selected = files.select_file(path);
+    if (!selected) return std::unexpected(selected.error());
+    return read_text_file(selected->size(), max_bytes, [&] { return selected->open(); });
+}
 
 std::expected<name_table, vfs_error> name_table::build_aliases(std::vector<path_alias>& aliases) {
     std::vector<std::string_view> raw_logicals;
@@ -269,8 +295,12 @@ std::expected<vfs::resolution, vfs_error> vfs::resolve(std::string_view path) co
     const auto canonical = normalize_path(path);
     if (!canonical) return std::unexpected(vfs_error::invalid_path);
 
+    return resolve_canonical(*canonical);
+}
+
+std::expected<vfs::resolution, vfs_error> vfs::resolve_canonical(const std::string& path) const {
     std::expected<resolution, vfs_error> decided = std::unexpected(vfs_error::not_found);
-    const auto walked = for_each_level(*canonical, [&](const claim& level) {
+    const auto walked = for_each_level(path, [&](const claim& level) {
         if (level.what == claim::kind::ambiguous) decided = std::unexpected(vfs_error::ambiguous);
         if (level.what == claim::kind::file || level.what == claim::kind::directory) decided = level.found;
         return false; // the first level with a claim decides; hidden stays not_found
@@ -283,15 +313,27 @@ std::expected<entry_info, vfs_error> vfs::stat(std::string_view path) const {
     return resolve(path).transform([](const resolution& found) { return found.info; });
 }
 
-std::expected<std::unique_ptr<byte_source>, vfs_error> vfs::open(std::string_view path) const {
-    const auto found = resolve(path);
+std::expected<vfs::file_ref, vfs_error> vfs::select_file(std::string_view path) const {
+    auto canonical = normalize_path(path);
+    if (!canonical) return std::unexpected(vfs_error::invalid_path);
+    const auto found = resolve_canonical(*canonical);
     if (!found) return std::unexpected(found.error());
     if (found->info.directory) return std::unexpected(vfs_error::not_found);
+    const auto winner = std::ranges::find(slots_, found->mount, &slot::id);
+    return file_ref{winner->provider, std::move(*canonical), found->info.size};
+}
 
-    const auto owner = std::ranges::find(slots_, found->mount, &slot::id);
-    auto source = owner->provider->open(*normalize_path(path));
+std::expected<std::unique_ptr<byte_source>, vfs_error> vfs::file_ref::open() const {
+    auto source = owner_->open(path_);
     if (!source) return std::unexpected(source.error());
-    return std::make_unique<leased_source>(owner->provider, std::move(*source));
+    if ((*source)->size() != size_) return std::unexpected(vfs_error::io);
+    return std::make_unique<leased_source>(owner_, std::move(*source));
+}
+
+std::expected<std::unique_ptr<byte_source>, vfs_error> vfs::open(std::string_view path) const {
+    const auto file = select_file(path);
+    if (!file) return std::unexpected(file.error());
+    return file->open();
 }
 
 std::expected<std::size_t, vfs_error>

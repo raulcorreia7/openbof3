@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace foundation::io {
@@ -146,6 +147,24 @@ public:
     // resolution names the highest of them.
     [[nodiscard]] std::expected<resolution, vfs_error> resolve(std::string_view path) const;
     [[nodiscard]] std::expected<entry_info, vfs_error> stat(std::string_view path) const;
+    // A selected file retains its winning mount across overlay changes. It pins the
+    // provider, not the contents of a mutable directory. A size change fails open().
+    class file_ref {
+    public:
+        [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
+        [[nodiscard]] std::expected<std::unique_ptr<byte_source>, vfs_error> open() const;
+
+    private:
+        friend class vfs;
+        file_ref(std::shared_ptr<const mount> owner, std::string path, std::uint64_t size)
+            : owner_(std::move(owner)), path_(std::move(path)), size_(size) {}
+
+        std::shared_ptr<const mount> owner_;
+        std::string path_;
+        std::uint64_t size_;
+    };
+
+    [[nodiscard]] std::expected<file_ref, vfs_error> select_file(std::string_view path) const;
     // Files only; a directory is not_found. The source keeps its mount alive, so it stays valid
     // after remove() or after the vfs is destroyed.
     [[nodiscard]] std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const;
@@ -165,6 +184,7 @@ private:
         std::shared_ptr<const mount> provider;
     };
     struct claim;
+    std::expected<resolution, vfs_error> resolve_canonical(const std::string& path) const;
 
     mount_id insert(std::shared_ptr<const mount> provider, std::int64_t priority);
     template <class Visit>
@@ -173,5 +193,12 @@ private:
     std::vector<slot> slots_; // highest priority first
     mount_id next_id_ = 1;
 };
+
+// Reads unmodified bytes into one string. Reject a directory, a file larger
+// than the caller's budget, or a size change between lookup and open.
+[[nodiscard]] std::expected<std::string, vfs_error>
+read_text(const mount& files, std::string_view path, std::size_t max_bytes);
+[[nodiscard]] std::expected<std::string, vfs_error>
+read_text(const vfs& files, std::string_view path, std::size_t max_bytes);
 
 }

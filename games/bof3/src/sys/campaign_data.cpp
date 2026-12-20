@@ -87,11 +87,9 @@ std::expected<MountedCampaign, std::string> mount_campaign(const std::filesystem
             entry.name != "profile.toml")
             return error;
     }
-    auto file = (*archive)->open("mod.toml");
-    if (!file || (*file)->size() > 65536) return error;
-    std::string text(static_cast<std::size_t>((*file)->size()), '\0');
-    if (!foundation::io::read_exact(**file, 0, std::as_writable_bytes(std::span(text)))) return error;
-    const auto mod = toml::parse(text);
+    const auto text = foundation::io::read_text(**archive, "mod.toml", 65536);
+    if (!text) return error;
+    const auto mod = toml::parse(*text);
     const auto id = mod["id"].value_exact<std::string>();
     const auto name = mod["name"].value_exact<std::string_view>();
     const auto description = mod["description"].value_exact<std::string_view>();
@@ -111,13 +109,10 @@ std::expected<MountedCampaign, std::string> mount_campaign(const std::filesystem
         return std::unexpected(std::string(label) + error.error());
     }
     if (selects_profile) {
-        auto profile_file = (*archive)->open("profile.toml");
-        if (!profile_file || (*profile_file)->size() > 65536)
+        const auto profile_text = foundation::io::read_text(**archive, "profile.toml", 65536);
+        if (!profile_text)
             return std::unexpected("invalid Enhanced v1 display profile: expected profile.toml up to 64 KiB");
-        std::string profile_text(static_cast<std::size_t>((*profile_file)->size()), '\0');
-        if (!foundation::io::read_exact(**profile_file, 0, std::as_writable_bytes(std::span(profile_text))))
-            return std::unexpected("invalid Enhanced v1 display profile: cannot read profile.toml");
-        if (auto problem = validate_display_profile(profile_text); !problem.empty())
+        if (auto problem = validate_display_profile(*profile_text); !problem.empty())
             return std::unexpected("invalid Enhanced v1 display profile: " + problem);
     }
     MountedCampaign result;

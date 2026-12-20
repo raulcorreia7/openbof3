@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <limits>
@@ -47,6 +48,39 @@ public:
     }
 };
 
+// A loose edit is replaced after lookup. A same-sized lower layer must not
+// silently take its place in a candidate that is already being validated.
+class vanishing_mount final : public mount {
+public:
+    mutable int lookups{};
+    std::expected<entry_info, vfs_error> stat(std::string_view) const override {
+        if (++lookups == 1) return entry_info{4, false};
+        return std::unexpected(vfs_error::not_found);
+    }
+    std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view) const override {
+        return std::unexpected(vfs_error::not_found);
+    }
+    std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view) const override {
+        return std::unexpected(vfs_error::not_found);
+    }
+};
+
+TEST_CASE("foundation_io_vfs: bounded text reads retain the selected provider") {
+    const auto files = memory({{"scripts/main", text(std::string_view("a\0b", 3))}, {"empty", {}}});
+    CHECK(read_text(*files, "scripts/main", 3) == std::string("a\0b", 3));
+    CHECK(read_text(*files, "scripts/main", 2) == std::unexpected(vfs_error::too_large));
+    CHECK(read_text(*files, "scripts", 3) == std::unexpected(vfs_error::invalid_path));
+    CHECK(read_text(*files, "missing", 3) == std::unexpected(vfs_error::not_found));
+    CHECK(read_text(*files, "empty", 0) == "");
+    vfs table;
+    table.add(memory({{"control.luau", text("base")}}));
+    const auto edited = std::make_shared<vanishing_mount>();
+    table.add(edited);
+    CHECK(read_text(table, "control.luau", 4) == std::unexpected(vfs_error::io));
+    CHECK(edited->lookups == 1);
+    CHECK(read_text(table, "control.luau", 4) == "base");
+}
+
 void test_memory_mount_names() {
     CHECK(make_memory_mount({{"BIN/A.DAT;1", text("a")}, {"bin/a.dat", text("b")}}) == std::unexpected(vfs_error::ambiguous));
     CHECK(make_memory_mount({{"bin", text("a")}, {"bin/a.dat", text("b")}}) == std::unexpected(vfs_error::ambiguous));
@@ -67,10 +101,17 @@ void test_shadowing_and_removal() {
     CHECK(table.stat("../bin/a.dat") == std::unexpected(vfs_error::invalid_path));
 
     const vfs snapshot = table;
+    const auto selected = table.select_file("BIN/A.DAT;1");
+    REQUIRE(selected.has_value());
     CHECK(table.remove(mod));
     CHECK(!table.remove(mod));
     CHECK(read_all(table, "bin/a.dat") == "base-a");
     CHECK(read_all(snapshot, "bin/a.dat") == "mod-a");
+    auto old_file = selected->open();
+    REQUIRE(old_file.has_value());
+    std::array<std::byte, 5> payload{};
+    REQUIRE(read_exact(**old_file, 0, payload).has_value());
+    CHECK(std::ranges::equal(payload, text("mod-a")));
     CHECK(table.resolve("bin/a.dat")->mount == base);
 }
 
