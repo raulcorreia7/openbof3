@@ -209,6 +209,10 @@ TEST_CASE("Two campaigns take different inputs and one survives the other unload
         REQUIRE_FALSE(skip.samples().empty());
         CHECK(skip.samples().data() != idle.samples().data());
         CHECK(std::ranges::equal(skip.samples(), idle.samples()));
+        CHECK(skip.bridge.frame.images.empty());
+        CHECK(idle.bridge.frame.images.empty());
+        skip.host.render_extract(1.);
+        idle.host.render_extract(1.);
         REQUIRE_FALSE(skip.bridge.frame.images.empty());
         REQUIRE_FALSE(idle.bridge.frame.images.empty());
         CHECK(skip.bridge.frame.images.front().rgba == idle.bridge.frame.images.front().rgba);
@@ -238,6 +242,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         std::array<u32, 2> native{0, 0x80112233};
         std::array<u32, 32> pixels{};
         bool replaced{}, high_resolution{};
+        unsigned presentations{};
 
         Campaign() {
             bridge.profile_dir = "campaign";
@@ -280,6 +285,14 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                 frame->ticks = 1;
                 return true;
             };
+            session->present = [](void* owner, void* target, Session::AcquireDisplay acquire) noexcept {
+                auto& campaign = *static_cast<Campaign*>(owner);
+                if (++campaign.presentations > 1) return true;
+                auto* rgba = acquire(target, 2u, 1u, 2.f);
+                if (!rgba) return false;
+                rgba[0] = 123;
+                return true;
+            };
             session->destroy = [](void*) noexcept {};
         }
 
@@ -294,6 +307,35 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     constexpr auto quick = PACKS_DIR "/quick_menus";
     constexpr auto label_pack = PACKS_DIR "/menu_labels";
     constexpr auto plus = PACKS_DIR "/quick_menus_plus";
+    {
+        Campaign campaign;
+        auto& bridge = campaign.bridge;
+        bridge.width = 640;
+        bridge.height = 480;
+        REQUIRE(campaign.start());
+        campaign.host.tick(1.0 / 60.0);
+        campaign.host.tick(1.0 / 60.0);
+        CHECK(campaign.presentations == 0);
+        CHECK(bridge.frame.images.empty());
+        campaign.host.render_extract(0.);
+        REQUIRE(bridge.frame.images.size() == 1);
+        const auto& image = bridge.frame.images.front();
+        REQUIRE(image.rgba.size() == 8);
+        CHECK(image.rgba[0] == byte{123});
+        CHECK(image.width == 2);
+        CHECK(image.height == 1);
+        const auto* pixels = image.rgba.data();
+        CHECK(image.w == 1.f);
+        bridge.width = 1920;
+        campaign.host.render_extract(1.);
+        CHECK(bridge.frame.images.front().w == .5f);
+        CHECK(bridge.frame.images.front().x == .25f);
+        CHECK(bridge.frame.images.front().rgba.data() == pixels);
+        CHECK(campaign.presentations == 2);
+        campaign.host.unload();
+        campaign.host.render_extract(1.);
+        CHECK(campaign.presentations == 2);
+    }
     {
         Campaign legacy;
         legacy.bridge.mod_path = quick;
