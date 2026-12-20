@@ -61,6 +61,21 @@ if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 	target_compile_options(foundation_host PRIVATE -fno-gnu-unique)
 endif()
 if(FOUNDATION_ZIP)
+	find_package(ZLIB 1.2.9 REQUIRED)
+	add_library(foundation_archive STATIC
+		src/archive/zip_directory.cpp
+		src/archive/zip_mount.cpp
+	)
+	add_library(foundation::archive ALIAS foundation_archive)
+	target_sources(foundation_archive PUBLIC
+		FILE_SET HEADERS
+		BASE_DIRS include
+		FILES include/foundation/archive/zip_mount.hpp
+	)
+	target_link_libraries(foundation_archive PUBLIC foundation::io PRIVATE ZLIB::ZLIB openbof3::warnings)
+	if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+		target_compile_options(foundation_archive PRIVATE -fno-gnu-unique)
+	endif()
 	target_sources(foundation_host
 		PRIVATE
 			src/host/zip_mount.cpp
@@ -70,7 +85,7 @@ if(FOUNDATION_ZIP)
 			FILES
 				include/foundation/host/zip_mount.hpp
 	)
-	target_link_libraries(foundation_host PRIVATE PhysFS::PhysFS)
+	target_link_libraries(foundation_host PUBLIC foundation::archive)
 endif()
 
 if(BUILD_TESTING)
@@ -86,9 +101,9 @@ if(BUILD_TESTING)
 	)
 	target_link_libraries(foundation_tests PRIVATE foundation::host openbof3::test_main openbof3::warnings)
 	if(FOUNDATION_ZIP)
-		find_package(ZLIB REQUIRED)
+		find_package(Threads REQUIRED)
 		target_sources(foundation_tests PRIVATE tests/host/zip_mount.cpp)
-		target_link_libraries(foundation_tests PRIVATE ZLIB::ZLIB)
+		target_link_libraries(foundation_tests PRIVATE ZLIB::ZLIB Threads::Threads)
 	endif()
 	add_test(NAME foundation_tests COMMAND foundation_tests)
 	set_tests_properties(foundation_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")

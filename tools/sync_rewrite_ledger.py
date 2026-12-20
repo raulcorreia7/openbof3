@@ -121,8 +121,12 @@ def sync_dashboard(
     seen_families: set[str] = set()
     family_order: list[FamilyMeta] = []
     out_lines: list[str] = []
+    areas: dict[str, list[str]] = {}
 
     for line_no, line in enumerate(raw_md.splitlines(), start=1):
+        area = re.match(r"^## \d+\. (.*)$", line)
+        if area:
+            areas[area[1]] = []
         if UNIT_TOTAL_RE.match(line):
             out_lines.append(unit_line)
             unit_hits += 1
@@ -171,6 +175,9 @@ def sync_dashboard(
                     out_lines.append("|".join(parts))
 
                     seen_families.add(family_id)
+                    if not areas:
+                        raise ValueError(f"{family_id} has no numbered area heading")
+                    areas[next(reversed(areas))].append(family_id)
                     family_order.append(
                         FamilyMeta(
                             family_id=family_id,
@@ -197,7 +204,38 @@ def sync_dashboard(
         )
 
     trailing_newline = "\n" if raw_md.endswith("\n") else ""
-    return "\n".join(out_lines) + trailing_newline, family_order
+    dashboard = "\n".join(out_lines) + trailing_newline
+    start = dashboard.index("<!-- coverage -->") + len("<!-- coverage -->")
+    end = dashboard.index("<!-- /coverage -->", start)
+    summary = coverage_table(areas, by_family)
+    return dashboard[:start] + "\n\n" + summary + "\n\n" + dashboard[end:], family_order
+
+
+def coverage_table(
+    areas: dict[str, list[str]], by_family: dict[str, list[dict[str, Any]]]
+) -> str:
+    """Keep the per-area backlog derived from the same rows as the family totals."""
+    rows = [("Area", "Unit/Decoder", "Interactive Playable", "Open interactive")]
+    for name, ids in areas.items():
+        if not ids:
+            raise ValueError(f"empty area {name}")
+        leaves = [leaf for family in ids for leaf in by_family[family]]
+        unit = sum(leaf.get("status") == UNIT_DONE_STATUS for leaf in leaves)
+        live = sum(
+            leaf.get("interactive_status") == INTERACTIVE_DONE_STATUS for leaf in leaves
+        )
+        total = len(leaves)
+        rows.append((name, f"{unit}/{total}", f"{live}/{total}", str(total - live)))
+    widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
+    rows.insert(1, tuple("-" * width for width in widths))
+    return "\n".join(
+        "| "
+        + " | ".join(
+            value.ljust(width) for value, width in zip(row, widths, strict=True)
+        )
+        + " |"
+        for row in rows
+    )
 
 
 def render_leaves_markdown(

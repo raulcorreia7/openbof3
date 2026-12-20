@@ -18,7 +18,12 @@ SKIP_SUBSTRINGS = (
     "third_party",
     "tests/base/poison",
     "sdk/content/",
-    "engine/foundation/",
+    "engine/foundation/include/foundation/base/",
+    "engine/foundation/include/foundation/io/",
+    "engine/foundation/include/foundation/host/",
+    "engine/foundation/src/io/",
+    "engine/foundation/src/host/",
+    "engine/foundation/tests/",
 )
 
 

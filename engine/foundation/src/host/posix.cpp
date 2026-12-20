@@ -1,9 +1,12 @@
+#include <foundation/host/files.hpp>
+
 #include "posix.hpp"
 #include "backend.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <dirent.h>
+#include <filesystem>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
@@ -167,6 +170,17 @@ std::expected<std::unique_ptr<io::byte_source>, vfs_error> open_file(const root&
     const auto parent = posix::open_directory(opened.fd.get(), slash == std::string_view::npos ? "" : spelling.substr(0, slash));
     if (!parent) return std::unexpected(parent.error());
     auto file = posix::open_file(parent->get(), slash == std::string_view::npos ? spelling : spelling.substr(slash + 1));
+    if (!file) return std::unexpected(file.error());
+    return posix::make_file_source(std::move(*file));
+}
+
+}
+
+namespace foundation::host {
+
+std::expected<std::unique_ptr<io::byte_source>, io::vfs_error>
+open_file_source(const std::filesystem::path& path) {
+    auto file = posix::open_file(AT_FDCWD, path.native());
     if (!file) return std::unexpected(file.error());
     return posix::make_file_source(std::move(*file));
 }

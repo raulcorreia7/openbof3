@@ -24,6 +24,14 @@ The [planner](../../engine/foundation/src/io/packages.cpp) validates requests be
 
 `PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVfs](../../engine/core/include/engine/core/vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
 
+### Package snapshots
+
+The [portable ZIP reader](../../engine/foundation/include/foundation/archive/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/foundation/include/foundation/host/zip_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
+
+Each mount owns its index. Each open checks the decoded length and CRC and returns independently owned bytes. The reader accepts single-volume stored and deflated archives, including streaming writers and ZIP64 records as described in the [ZIP specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT). It skips Unix symbolic links and rejects encrypted entries. The caller can set limits for file count, directory bytes, per-file bytes, total decoded bytes and expansion ratio.
+
+The [cooker](../../tools/cook/openbof_cook.py) writes and flushes an adjacent temporary file before replacing the published path. New mounts see the replacement. Existing worlds retain their original file. Other pack writers must also replace the path atomically. Editing the same file in place can invalidate the bytes held by a running world.
+
 ### Publishing data
 
 [TwoStageModLoader](../../sdk/modding/src/mod_loader.cpp) builds an isolated world and Luau environment for the data phase. The loader reads prototypes from TOML, merges locale layers by key and runs each of the three data phases across all packs. The VM defaults to 64 MiB and 200,000 interrupt ticks. Scripts that run during this phase cannot publish save writes or systems to the live world.
