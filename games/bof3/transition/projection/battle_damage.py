@@ -14,7 +14,7 @@ def replace_once(text: str, old: str, new: str, what: str) -> str:
 def install(out: Projection) -> None:
     folder = "src/overlays/battle/battle/03"
     path = f"{folder}/battle_damage.c"
-    text = out.files.get(path, out.source(path))
+    text = out.current(path)
     # Keep the party defense and poison overlay already installed by battle.combat.
     for signature in (
         "MATCH static u32 Battle_CalcPartyDefense",

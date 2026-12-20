@@ -37,11 +37,6 @@ SCREEN_TABLES = (
 )
 
 
-def current(out: Projection, path: str) -> str:
-    """Reuse an earlier projection's output instead of reading the pin again."""
-    return out.files[path] if path in out.files else out.source(path)
-
-
 def replace_once(text: str, old: str, new: str, label: str) -> str:
     if text.count(old) != 1:
         raise ValueError(f"unexpected {label}")
@@ -51,7 +46,7 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
 def status_fade(out: Projection) -> None:
     """Keep each status effect, RNG draw and hook in its original order."""
     path = f"{BATTLE}/battle_status_fade.c"
-    text = current(out, path)
+    text = out.current(path)
     if text.count("MATCH ") != len(STATUS_HANDLERS):
         raise ValueError("unexpected status fade handlers")
     for signature in STATUS_HANDLERS:
@@ -66,7 +61,7 @@ def status_fade(out: Projection) -> None:
 def screen_handlers(out: Projection) -> None:
     """Freeze the three screen timing tables without reordering their callbacks."""
     path = f"{BATTLE}/battle_screen_flash_step_handlers.c"
-    text = current(out, path)
+    text = out.current(path)
     for name, expected in SCREEN_TABLES:
         pattern = rf"^StepHandlers3 {name} = \{{([^}}]*)\}};"
 
@@ -86,7 +81,7 @@ def screen_handlers(out: Projection) -> None:
     out.files[path] = text
 
     header = f"{BATTLE}/battle_03.h"
-    declarations = current(out, header)
+    declarations = out.current(header)
     for name, _ in SCREEN_TABLES:
         pattern = rf"^extern StepHandlers3(\s+{name};)$"
         declarations, count = re.subn(
@@ -100,7 +95,7 @@ def screen_handlers(out: Projection) -> None:
 def screen_effects(out: Projection) -> None:
     """Retain every screen effect while reading its timing from StatusFade."""
     path = f"{BATTLE}/battle_screen_effects.c"
-    text = current(out, path)
+    text = out.current(path)
     text = replace_once(
         text,
         '#include "battle_03.h"\n',

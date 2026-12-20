@@ -18,6 +18,13 @@ target_sources(bof3_gameplay PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/bof3/movement_step.hpp
+		include/bof3/route_wait.hpp
+		include/bof3/rock_collision.hpp
+		include/bof3/round_end.hpp
+		include/bof3/turn_queue.hpp
+		include/bof3/battle_rewards.hpp
+		include/bof3/damage_numbers.hpp
 		include/bof3/actor_motion.hpp
 		include/bof3/actor_turn.hpp
 		include/bof3/block_motion.hpp

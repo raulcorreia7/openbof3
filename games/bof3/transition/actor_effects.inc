@@ -136,3 +136,51 @@ MATCH void Actor_TossLaunch(void) { session_actor_toss_launch(); }
 MATCH void Actor_TossFall(void) { session_actor_toss_fall(); }
 MATCH void Actor_AnimOnceStart(void) { session_actor_anim_once_start(); }
 MATCH void Actor_AnimOncePlay(void) { session_actor_anim_once_play(); }
+
+MATCH void Actor_TossRun(void) {
+    switch (session_actor_toss_stage((unsigned)SELF(Actor)->header.mode)) {
+    case SESSION_TOSS_START: Actor_TossStart(); return;
+    case SESSION_TOSS_LAUNCH: Actor_TossLaunch(); return;
+    case SESSION_TOSS_FALL: Actor_TossFall(); return;
+    case SESSION_TOSS_CLEAR_SELF: Actor_ClearSelf(); return;
+    default: return;
+    }
+}
+
+MATCH void Actor_ClearSelf(void) { Actor_Clear(); }
+
+MATCH void Actor_AnimOnceUpdate(void) {
+    switch (session_actor_anim_once_stage((unsigned)SELF(Actor)->header.mode)) {
+    case SESSION_ANIM_ONCE_START: Actor_AnimOnceStart(); return;
+    case SESSION_ANIM_ONCE_PLAY: Actor_AnimOncePlay(); return;
+    case SESSION_ANIM_ONCE_CLEAR_SELF: Actor_ClearSelf(); return;
+    default: return;
+    }
+}
+
+MATCH void Actor_ApplyLinkedOffset(void) {
+    Actor* work;
+    struct LinkedOffset offset = {0};
+    struct LinkedOffsetResult result;
+
+    work = SELF(Actor);
+    offset.index = (unsigned)work->param.value;
+    offset.slot_count = ACTOR_COUNT + PARTY_ACTOR_COUNT;
+    offset.hidden = (work->header.flags & ACTOR_FLAG_HIDDEN) != 0;
+    offset.screen_x = work->screen_x;
+    offset.screen_y = work->screen_y;
+    offset.draw_layer = work->draw_layer;
+    if (offset.index < offset.slot_count) {
+        offset.target_screen_x = g_Actors[offset.index].screen_x;
+        offset.target_screen_y = g_Actors[offset.index].screen_y;
+        offset.target_draw_layer = g_Actors[offset.index].draw_layer;
+        offset.target_flags = g_Actors[offset.index].header.flags;
+    }
+    result = session_actor_apply_linked_offset(offset);
+    if (result.write && offset.index < offset.slot_count) {
+        g_Actors[offset.index].screen_x = (u16)result.screen_x;
+        g_Actors[offset.index].screen_y = (s16)result.screen_y;
+        g_Actors[offset.index].draw_layer = (u8)result.draw_layer;
+    }
+    if (result.clear_self) Actor_Clear();
+}

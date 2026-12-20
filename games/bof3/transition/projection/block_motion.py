@@ -8,7 +8,7 @@ BLOCK = "src/engine/actor/task/actor_block.c"
 
 
 def install(out: Projection) -> None:
-    text = out.files[BLOCK] if BLOCK in out.files else out.source(BLOCK)
+    text = out.current(BLOCK)
     handlers = (
         "void Actor_BlockUpdate",
         "void Actor_BlockStart",

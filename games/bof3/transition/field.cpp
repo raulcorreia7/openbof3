@@ -612,3 +612,44 @@ void session_personal_action(const PersonalContext* context) {
 int session_follower_resume(int active) {
     return session_field_controls().party_modes.follower_resume(active != 0) ? 1 : 0;
 }
+
+FieldStride session_route_wait(unsigned remaining) {
+    const auto timer = session_field_controls().route_wait.advance(remaining);
+    return {timer.remaining, timer.resume, 0};
+}
+
+int session_route_alternative(unsigned facing, const unsigned char* preferred, unsigned count, unsigned attempt) {
+    using Facing = bof3::RouteWait::Facing;
+    const auto result =
+        session_field_controls().route_wait.alternative(static_cast<Facing>(facing), {preferred, count}, attempt);
+    return result < Facing::None ? static_cast<int>(result) : -1;
+}
+
+unsigned session_route_rotate(unsigned facing) {
+    using Facing = bof3::RouteWait::Facing;
+    const auto result = session_field_controls().route_wait.rotate(static_cast<Facing>(facing));
+    return result < Facing::None ? static_cast<unsigned>(result) : facing;
+}
+
+int session_route_respond(int clear, int walking, int waiting, int scripted) {
+    using Step = bof3::RouteWait::Step;
+    switch (session_field_controls().route_wait.respond({clear != 0, walking != 0, waiting != 0, scripted != 0})) {
+    case Step::Resume:
+        return ROUTE_RESUME;
+    case Step::Restore:
+        return ROUTE_RESTORE;
+    case Step::Move:
+        return ROUTE_MOVE;
+    case Step::Blocked:
+        return ROUTE_BLOCKED;
+    }
+    return ROUTE_BLOCKED;
+}
+
+RouteUpdate session_route_sync(int slope, int walking, int moving, int locked, int unset, int matches) {
+    using Motion = bof3::RouteWait::Motion;
+    const auto change = session_field_controls().route_wait.synchronize(
+        {slope != 0, walking != 0, moving != 0, locked != 0, unset != 0, matches != 0});
+    return {change.action == Motion::Slope, change.action != Motion::Keep, change.action == Motion::Update,
+            change.moving, change.reset};
+}

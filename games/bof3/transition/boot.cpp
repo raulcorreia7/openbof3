@@ -9,6 +9,7 @@
 #include "game/emi.h"
 #include "motion_fixture.hpp"
 #include "runtime/machine.h"
+#include "session_actor_turn.h"
 #include "sys/input.hpp"
 
 #include <algorithm>
@@ -277,6 +278,7 @@ int main(int argc, char** argv) {
     auto state =
         std::apply([]<typename... T>(T*...) { return std::tuple<std::remove_const_t<T>...>{}; }, controls.resources());
     controls.visit([&]<typename T>(T*& member) { member = &std::get<std::remove_const_t<T>>(state); });
+    controls.field.turns->slots.resize(session_actor_turn_slots());
     if (!controls.valid()) return 1;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;

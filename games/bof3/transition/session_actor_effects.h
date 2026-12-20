@@ -31,11 +31,50 @@ struct AnimOncePlayStatus {
     unsigned option_flags, script_pc_low;
 };
 
+struct LinkedOffset {
+    unsigned index;
+    unsigned slot_count;
+    int hidden;
+    unsigned screen_x;
+    int screen_y;
+    unsigned draw_layer;
+    unsigned target_screen_x;
+    int target_screen_y;
+    unsigned target_draw_layer;
+    unsigned target_flags;
+};
+
+struct LinkedOffsetResult {
+    int write;
+    unsigned screen_x;
+    int screen_y;
+    unsigned draw_layer;
+    int clear_self;
+};
+
+enum SessionTossStage {
+    SESSION_TOSS_NONE = 0,
+    SESSION_TOSS_START,
+    SESSION_TOSS_LAUNCH,
+    SESSION_TOSS_FALL,
+    SESSION_TOSS_CLEAR_SELF
+};
+
+enum SessionAnimOnceStage {
+    SESSION_ANIM_ONCE_NONE = 0,
+    SESSION_ANIM_ONCE_START,
+    SESSION_ANIM_ONCE_PLAY,
+    SESSION_ANIM_ONCE_CLEAR_SELF
+};
+
 void session_actor_toss_start(void);
 void session_actor_toss_launch(void);
 void session_actor_toss_fall(void);
 void session_actor_anim_once_start(void);
 void session_actor_anim_once_play(void);
+enum SessionTossStage session_actor_toss_stage(unsigned mode);
+enum SessionAnimOnceStage session_actor_anim_once_stage(unsigned mode);
+struct LinkedOffsetResult session_actor_apply_linked_offset(struct LinkedOffset state);
 
 unsigned toss_leader_facing(void);
 void toss_set_direction(unsigned direction);

@@ -85,6 +85,10 @@ const bof3::FieldControls& session_field_controls() {
     return *psx::ActiveConsole()->controls->field.rules;
 }
 
+bof3::TurnRamps& session_turn_ramps() {
+    return *psx::ActiveConsole()->controls->field.turns;
+}
+
 CedarUpdate session_cedar(CedarInput input) {
     return bof3::transition::dispatch_cedar(psx::ActiveConsole()->controls->story, input);
 }

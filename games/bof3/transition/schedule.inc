@@ -1,4 +1,5 @@
 #include "session_schedule.h"
+#include "session_actor_turn.h"
 
 MATCH u8 Script_Run(ScriptState* state, ScriptStream base) {
     struct ActorRoute route = {state, base, &state->cursor, &state->count, 0, s_ActorScriptLengths, ACTOR_MODE_ATTACH,
@@ -23,10 +24,7 @@ void route_turn(struct ActorRoute* route, int x, int y, int z, int frames) {
     if (slot >= 5) slot = 4;
     g_ScratchPad.cells.bytes[1] = slot;
     if (frames) {
-        g_ActorTurnRamps[slot].frames_z = g_ActorTurnRamps[slot].frames_xy = frames;
-        g_ActorTurnRamps[slot].delta.z = z;
-        g_ActorTurnRamps[slot].delta.y = y;
-        g_ActorTurnRamps[slot].delta.x = x;
+        session_actor_turn_start(slot, frames, frames, x, y, z);
     } else {
         route->actor->angle.z = z;
         route->actor->angle.y = y;
@@ -89,7 +87,7 @@ int route_busy(struct ActorRoute* route) {
     case ACTOR_SCRIPT_WAIT_WAIT_PARTY_SLOT_MOVE: {
         u8 slot = g_CurrentActor - g_PartyActors;
         g_ScratchPad.cells.bytes[1] = slot;
-        return slot < 4 && g_ActorTurnRamps[slot].frames_z + g_ActorTurnRamps[slot].frames_xy != 0;
+        return slot < 4 && session_actor_turn_moving(slot);
     }
     default: return 0;
     }
@@ -162,7 +160,7 @@ static u8 route_camera_effect(struct ActorRoute* route, u8 facing) {
         u8 slot = g_CurrentActor - g_PartyActors;
         if ((s8)slot < 0) slot = 4;
         g_ScratchPad.cells.bytes[1] = slot;
-        g_ActorTurnRamps[slot].flags ^= 1;
+        session_actor_turn_toggle(slot);
         break;
     }
     case ACTOR_SCRIPT_WAIT_SET_UNK_06:
