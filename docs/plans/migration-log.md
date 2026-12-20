@@ -1,8 +1,14 @@
 # OpenBOF migration log
 
-This record preserves the evidence and design decisions through session ABI 34. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
+This record preserves the evidence and design decisions through session ABI 35. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
 
 Jump to the [first transfers](#input-and-title), [save checks](#commerce-and-memory-cards), [field components](#field-components-and-encounters), [renderer comparisons](#renderer-comparisons), [recordings](#recorded-route-results), [retired units](#unit-retirements) or [library measurements](#package-validation-and-library-selection).
+
+## Session 35 and campaign media
+
+The [title palette example](../architecture/client.md#recolour-the-title-palette) swaps 1,399 of the 2,048 palette words in slot 7 of the supplied USA archive. Captures at ticks 883, 1,901 and 2,501 matched across loose and PK4 packs, CUE and extracted sources. Compared with the unmodified title, 186,168 pixels changed in the first 1280×960 capture. Every changed pixel swapped only red and blue. Audio matched. The loader rejected a 256-byte replacement for the 4,096-byte slot.
+
+The [campaign disc adapter](../../games/bof3/transition/session_disc.cpp) adds one compiled unit and no writable symbols. With no mods selected, the 85,000-tick save-and-load run matched the previous OpenBOF output in all 18 PNGs, both cards and stereo PCM. It reported no stubs. The ledger remains at **974/974 Unit/Decoder and 3/974 Interactive Playable**.
 
 ## Session 34 and actor state
 
