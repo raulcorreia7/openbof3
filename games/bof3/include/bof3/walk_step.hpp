@@ -54,7 +54,7 @@ struct WalkStep {
     };
 
     struct Decision {
-        Action action;
+        Action action{};
         Entry entry{};
         bool stop_camera{}, restore_facing{};
     };

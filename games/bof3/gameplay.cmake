@@ -6,14 +6,27 @@ add_library(bof3_gameplay STATIC
 )
 add_library(bof3::gameplay ALIAS bof3_gameplay)
 target_compile_features(bof3_gameplay PUBLIC cxx_std_23)
-target_link_libraries(bof3_gameplay PRIVATE openbof3::warnings)
-if(UNIX AND NOT APPLE)
+set_target_properties(bof3_gameplay PROPERTIES EXPORT_NAME Gameplay POSITION_INDEPENDENT_CODE ON)
+add_library(OpenBOF::Gameplay ALIAS bof3_gameplay)
+if(TARGET openbof3::warnings)
+	target_link_libraries(bof3_gameplay PRIVATE $<BUILD_INTERFACE:openbof3::warnings>)
+endif()
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 	target_compile_options(bof3_gameplay PRIVATE -fno-gnu-unique)
 endif()
 target_sources(bof3_gameplay PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/bof3/actor_motion.hpp
+		include/bof3/actor_turn.hpp
+		include/bof3/block_motion.hpp
+		include/bof3/actor_effects.hpp
+		include/bof3/battle_damage.hpp
+		include/bof3/turn_order.hpp
+		include/bof3/status_fade.hpp
+		include/bof3/character_stats.hpp
+		include/bof3/progression.hpp
 		include/bof3/ability_rules.hpp
 		include/bof3/actor_schedule.hpp
 		include/bof3/battle_party.hpp
@@ -61,3 +74,29 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/name_editor.hpp
 		include/bof3/world_map_controls.hpp
 )
+
+install(TARGETS bof3_gameplay EXPORT OpenBOFGameplayTargets
+	ARCHIVE DESTINATION lib COMPONENT Gameplay
+	FILE_SET HEADERS DESTINATION include COMPONENT Gameplay
+)
+install(EXPORT OpenBOFGameplayTargets FILE OpenBOFGameplayConfig.cmake
+	NAMESPACE OpenBOF:: DESTINATION share/cmake/OpenBOFGameplay COMPONENT Gameplay
+)
+
+option(OPENBOF_GAMEPLAY_BENCHMARK "Build the standalone rules benchmark" OFF)
+if(OPENBOF_GAMEPLAY_BENCHMARK)
+	add_executable(gameplay_bench tests/gameplay_bench.cpp)
+	target_link_libraries(gameplay_bench PRIVATE OpenBOF::Gameplay)
+endif()
+
+# Use the actual target manifest so the analyzer, distribution and build agree.
+get_target_property(rule_sources bof3_gameplay SOURCES)
+get_target_property(rule_headers bof3_gameplay HEADER_SET)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt"
+	CONTENT "$<JOIN:${rule_sources},\n>\n$<JOIN:${rule_headers},\n>\n")
+add_custom_target(gameplay_check
+	COMMAND cppcheck --std=c++23 --enable=warning,performance,portability --inconclusive
+		--check-level=exhaustive --quiet --error-exitcode=1
+		"--file-list=${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt" "-I${CMAKE_CURRENT_SOURCE_DIR}/include"
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+	VERBATIM)

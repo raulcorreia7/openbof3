@@ -20,7 +20,7 @@ struct FieldPath {
         bool operator==(const Point&) const = default;
     };
     struct Footprint {
-        unsigned reach;
+        unsigned reach{};
         std::uint64_t minimum_clearance = std::uint64_t{reach} * 4 + 1;
     };
     using Clearance = unsigned (*)(int, int);
