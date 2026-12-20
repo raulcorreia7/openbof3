@@ -123,7 +123,7 @@ Str system_message(usize slot, ByteSpan bytes) {
 
 } // namespace
 
-void load_system_messages(const DiscCueReader& disc, GameContent& content) {
+void load_system_messages(const CatalogSource& disc, GameContent& content) {
     // GAME + 0xc038 tests bit 13 and +0xc05c indexes the first bank with the low 12 bits.
     const auto first = read_archive(disc, "bin/etc/first.emi");
     const auto resources = content::retail::parse_resources(entry(first, content::retail::usa_addresses.resources));

@@ -82,7 +82,7 @@ void decode_music_zones(ByteSpan data, usize area, FieldMap& out) {
 
 // SLUS + 0xcbbbc compares file numbers before loading a new package. Resolve
 // the LBA to the actual disc filename, including alternate packages like BGM002A.
-void load_scores(const DiscCueReader& disc, GameContent& content) {
+void load_scores(const CatalogSource& disc, GameContent& content) {
     const auto data = disc.read_file("slus_004.22");
     if (!data) throw std::runtime_error(data.error());
     const auto files = disc.list_files(".emi");
