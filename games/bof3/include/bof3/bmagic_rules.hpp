@@ -5,6 +5,41 @@
 
 namespace bof3 {
 
+// The stream signals its owning task once it has reached full length.
+// The task starts the puff and shade actors on its next dispatch.
+struct WhelpBreath {
+    enum class Actor : std::uint8_t { Play, Loop, Puffs, Shade };
+    enum class Owner : std::uint8_t { Caster, Task };
+    struct Stream {
+        std::uint8_t segments, ticks, step, task_signal;
+    };
+
+    std::uint8_t aim_delay{4};
+    std::uint8_t growth_ticks{8};
+    std::uint8_t segments_per_tick{3};
+
+    template <class Spawn> void start(std::uint8_t facing, Spawn spawn) const {
+        spawn(Actor::Play, Owner::Caster);
+        if ((facing & 2u) == 0u) spawn(Actor::Loop, Owner::Caster);
+    }
+
+    [[nodiscard]] Stream grow(Stream stream) const noexcept {
+        stream.segments += segments_per_tick;
+        if (++stream.ticks == growth_ticks) {
+            stream.task_signal = 1u;
+            ++stream.step;
+        }
+        return stream;
+    }
+
+    template <class Spawn> void wait_grown(std::uint8_t signal, std::uint8_t& mode, Spawn spawn) const {
+        if (signal != 1u) return;
+        spawn(Actor::Puffs, Owner::Task);
+        spawn(Actor::Shade, Owner::Task);
+        ++mode;
+    }
+};
+
 enum class BMagicPaletteFadeDirection : std::uint8_t {
     Brighten = 0,
     Darken = 1,
@@ -89,13 +124,19 @@ struct BMagicGroupHealSpec {
 class BMagicRules {
 public:
     static constexpr std::uint8_t kNoSlot = 0xFFu;
+    static constexpr std::size_t kNoSlotWide = static_cast<std::size_t>(-1);
     static constexpr std::uint8_t kPaletteFadeFrames = 8u;
     static constexpr std::uint8_t kSparkleWaitThreshold = 5u;
 
     // Claims the first free slot in an arbitrarily sized record pool whose
-    // flags byte sits at `flags_base + index * stride`.
+    // flags byte sits at `flags_base + index * stride`. Returns kNoSlot without
+    // mutating the pool when the first free slot cannot be represented.
     [[nodiscard]] static std::uint8_t alloc_free_slot(std::uint8_t* flags_base, std::size_t stride, std::size_t count,
                                                       std::uint8_t in_use_mask = 1u) noexcept;
+
+    // Wide variant for pools whose slot index does not fit in the byte API.
+    [[nodiscard]] static std::size_t alloc_free_slot_wide(std::uint8_t* flags_base, std::size_t stride,
+                                                          std::size_t count, std::uint8_t in_use_mask = 1u) noexcept;
 
     [[nodiscard]] static bool step_countdown_advance(std::uint8_t& count, std::uint8_t& mode,
                                                      std::uint8_t reload_count) noexcept;
@@ -131,6 +172,28 @@ public:
                                                                         std::uint8_t& param_timer,
                                                                         std::uint8_t& timer) noexcept;
 
+    template <class Blocked, class Spawn>
+    [[nodiscard]] static std::uint8_t spawn_bolts(BMagicBoltSpell spell, std::uint8_t first, std::uint8_t count,
+                                                  Blocked blocked, Spawn spawn) {
+        const auto effect = bolt_child_effect_id(spell);
+        std::uint8_t last_slot = 0;
+        spawn_at_targets(first, count, 10u, blocked, [&](std::uint8_t index, std::uint8_t battler, std::uint8_t delay) {
+            last_slot = spawn(effect, index, battler, delay);
+        });
+        return last_slot;
+    }
+
+    template <class Blocked, class Spawn>
+    static void spawn_heals(BMagicGroupHealSpell spell, std::uint8_t first, std::uint8_t count, std::uint8_t& variant,
+                            Blocked blocked, Spawn spawn) {
+        const auto spec = group_heal_spec(spell);
+        variant = spec.task_variant;
+        spawn_at_targets(first, count, spec.stagger_frames, blocked,
+                         [&](std::uint8_t, std::uint8_t battler, std::uint8_t delay) {
+                             spawn(spec.fade_handler_id, battler, delay);
+                         });
+    }
+
     [[nodiscard]] static std::uint8_t bolt_child_effect_id(BMagicBoltSpell spell) noexcept;
 
     [[nodiscard]] static bool step_countdown_pick_random(std::uint8_t& arg_count, std::uint8_t& param_timer,
@@ -151,6 +214,23 @@ public:
 
     [[nodiscard]] static bool should_finish_on_zero_tick(std::uint8_t live_count,
                                                          std::uint8_t busy_count = 0u) noexcept;
+
+private:
+    // A successful target consumes one stagger interval. Probe each slot only
+    // after the preceding child's allocation and live-count update.
+    template <class Blocked, class Spawn>
+    static void spawn_at_targets(std::uint8_t first, std::uint8_t count, std::uint8_t stagger, Blocked blocked,
+                                 Spawn spawn) {
+        std::uint8_t delay = 1u;
+        for (std::uint8_t index = 0; index < count; ++index) {
+            const auto battler = static_cast<std::uint8_t>(first + index);
+            if (blocked(battler)) {
+                continue;
+            }
+            spawn(index, battler, delay);
+            delay = static_cast<std::uint8_t>(delay + stagger);
+        }
+    }
 };
 
 } // namespace bof3

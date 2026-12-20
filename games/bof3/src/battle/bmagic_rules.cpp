@@ -2,19 +2,46 @@
 
 namespace bof3 {
 
-std::uint8_t BMagicRules::alloc_free_slot(std::uint8_t* flags_base, std::size_t stride, std::size_t count,
-                                          std::uint8_t in_use_mask) noexcept {
+namespace {
+
+std::size_t find_free_slot(const std::uint8_t* flags_base, std::size_t stride, std::size_t count,
+                           std::uint8_t in_use_mask) noexcept {
     if (flags_base == nullptr || stride == 0u) {
-        return kNoSlot;
+        return BMagicRules::kNoSlotWide;
     }
     for (std::size_t index = 0u; index < count; ++index) {
-        auto& flags = flags_base[index * stride];
-        if ((flags & in_use_mask) == 0u) {
-            flags = static_cast<std::uint8_t>(flags | in_use_mask);
-            return static_cast<std::uint8_t>(index);
+        if ((flags_base[index * stride] & in_use_mask) == 0u) {
+            return index;
         }
     }
-    return kNoSlot;
+    return BMagicRules::kNoSlotWide;
+}
+
+void mark_slot(std::uint8_t* flags_base, std::size_t stride, std::size_t index, std::uint8_t in_use_mask) noexcept {
+    auto& flags = flags_base[index * stride];
+    flags = static_cast<std::uint8_t>(flags | in_use_mask);
+}
+
+} // namespace
+
+std::uint8_t BMagicRules::alloc_free_slot(std::uint8_t* flags_base, std::size_t stride, std::size_t count,
+                                          std::uint8_t in_use_mask) noexcept {
+    const auto index = find_free_slot(flags_base, stride, count, in_use_mask);
+    if (index >= static_cast<std::size_t>(kNoSlot)) {
+        return kNoSlot;
+    }
+    mark_slot(flags_base, stride, index, in_use_mask);
+    return static_cast<std::uint8_t>(index);
+}
+
+std::size_t BMagicRules::alloc_free_slot_wide(std::uint8_t* flags_base, std::size_t stride, std::size_t count,
+                                              std::uint8_t in_use_mask) noexcept {
+    const auto index = find_free_slot(flags_base, stride, count, in_use_mask);
+    if (index == kNoSlotWide) {
+        return kNoSlotWide;
+    }
+    mark_slot(flags_base, stride, index, in_use_mask);
+    return index;
 }
 
 bool BMagicRules::step_countdown_advance(std::uint8_t& count, std::uint8_t& mode, std::uint8_t reload_count) noexcept {

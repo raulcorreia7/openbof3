@@ -18,9 +18,20 @@ struct SessionFrame {
     std::uint32_t stub_count{};
 };
 
+// Source pixels are native RGBA words. A hit fills a fourfold image on both axes.
+struct SessionTextures {
+    void* context{};
+    bool (*resolve)(void*, std::uint32_t width, std::uint32_t height, const std::uint32_t* native,
+                    std::uint32_t* output) noexcept {};
+    bool (*contains)(void*, std::uint32_t width, std::uint32_t height) noexcept {};
+    // Zero disables cross-tick reuse. Increment on each successful pack change.
+    std::uint64_t generation{};
+};
+
 struct SessionPad {
     // The provider may borrow these bindings only during this call to tick.
     const SessionControls* controls{};
+    SessionTextures textures{};
     bool up{}, down{}, left{}, right{};
     bool confirm{}, cancel{}, menu{}, select{}, west{}, north{};
     bool previous{}, next{}, action{}, leader{}, l3{}, r3{};
@@ -28,7 +39,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 30;
+    static constexpr std::uint32_t version = 31;
     enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};

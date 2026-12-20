@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/terrain.hpp>
 #include <bof3/walk_cells.hpp>
 #include <engine/core/types.hpp>
 
@@ -110,137 +111,33 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
     return flags;
 }
 
-// Maximum walkable step-up rise in native tile units (equivalent to 2 corner units = 0.125 tiles).
-inline constexpr f32 kMaxStepRiseTiles = 0.125f;
-
-struct TerrainStepSample {
-    f32 rise_tiles = 0.0f;
-    bool is_step = false;
-
-    [[nodiscard]] constexpr bool too_high() const noexcept { return is_step && rise_tiles > kMaxStepRiseTiles; }
-
-    constexpr bool operator==(const TerrainStepSample&) const noexcept = default;
-};
-
 namespace detail {
 
-[[nodiscard]] constexpr i32 floor_tile(f32 value) noexcept {
-    const auto truncated = static_cast<i32>(value);
-    return value < static_cast<f32>(truncated) ? truncated - 1 : truncated;
-}
-
-[[nodiscard]] constexpr f32 abs_f32(f32 value) noexcept {
-    return value < 0.0f ? -value : value;
-}
-
-[[nodiscard]] constexpr f32 terrain_corner(Span<const std::array<f32, 4>> corner_heights, usize index,
-                                           usize corner) noexcept {
-    return index < corner_heights.size() ? corner_heights[index][corner] : 0.0f;
+[[nodiscard]] constexpr TerrainContact map_contact(u32 width, u32 height, Span<const std::array<f32, 4>> corners,
+                                                   Vec2 pos) noexcept {
+    if (!(pos.x >= 0 && pos.y >= 0 && static_cast<double>(pos.x) < width && static_cast<double>(pos.y) < height))
+        return {};
+    const auto x = static_cast<usize>(pos.x);
+    const auto y = static_cast<usize>(pos.y);
+    const bool hx = pos.x - static_cast<f32>(x) >= 0.5f;
+    const bool hy = pos.y - static_cast<f32>(y) >= 0.5f;
+    if ((hx && x + 1 >= width) || (hy && y + 1 >= height)) return {};
+    return terrain_contact(y * width + x, width, hx, hy, [corners](usize index, usize corner) {
+        return index < corners.size() ? corners[index][corner] : 0.0f;
+    });
 }
 
 } // namespace detail
 
-// Native floating-point terrain heightfield sampler on tile coordinates and half-cell edges/corners.
 [[nodiscard]] constexpr f32 sample_terrain_height(u32 width, u32 height, Span<const std::array<f32, 4>> corner_heights,
                                                   Vec2 pos) noexcept {
-    const i32 whole_x = detail::floor_tile(pos.x);
-    const i32 whole_y = detail::floor_tile(pos.y);
-    if (whole_x < 0 || whole_y < 0 || static_cast<u32>(whole_x) >= width || static_cast<u32>(whole_y) >= height) {
-        return 0.0f;
-    }
-    const auto col = static_cast<usize>(whole_x);
-    const auto row = static_cast<usize>(whole_y);
-    const auto w = static_cast<usize>(width);
-    const usize idx = row * w + col;
-    const bool hx = (pos.x - static_cast<f32>(whole_x)) >= 0.5f;
-    const bool hy = (pos.y - static_cast<f32>(whole_y)) >= 0.5f;
-    if (!hx && !hy) {
-        const f32 c1 = detail::terrain_corner(corner_heights, idx, 1);
-        const f32 c2 = detail::terrain_corner(corner_heights, idx, 2);
-        return (c1 + c2) * 0.5f;
-    }
-    if (hx != hy) {
-        std::array<f32, 4> c{};
-        if (hx) {
-            if (col + 1 >= w) return 0.0f;
-            c[0] = detail::terrain_corner(corner_heights, idx, 1);
-            c[1] = detail::terrain_corner(corner_heights, idx, 3);
-            c[2] = detail::terrain_corner(corner_heights, idx + 1, 0);
-            c[3] = detail::terrain_corner(corner_heights, idx + 1, 2);
-        } else {
-            if (row + 1 >= height) return 0.0f;
-            c[0] = detail::terrain_corner(corner_heights, idx, 2);
-            c[1] = detail::terrain_corner(corner_heights, idx, 3);
-            c[2] = detail::terrain_corner(corner_heights, idx + w, 0);
-            c[3] = detail::terrain_corner(corner_heights, idx + w, 1);
-        }
-        return std::max(c[0] + c[1], c[2] + c[3]) * 0.5f;
-    }
-    if (col + 1 >= w || row + 1 >= height) return 0.0f;
-    const f32 c0 = detail::terrain_corner(corner_heights, idx, 3);
-    const f32 c1 = detail::terrain_corner(corner_heights, idx + 1, 2);
-    const f32 c2 = detail::terrain_corner(corner_heights, idx + w + 1, 0);
-    const f32 c3 = detail::terrain_corner(corner_heights, idx + w, 1);
-    return std::max({c0, c1, c2, c3});
+    return detail::map_contact(width, height, corner_heights, pos).height();
 }
 
-// Native floating-point step-rise sampler for a movement direction mode (0..7).
 [[nodiscard]] constexpr TerrainStepSample sample_terrain_step(u32 width, u32 height,
                                                               Span<const std::array<f32, 4>> corner_heights, Vec2 pos,
                                                               u8 facing_mode) noexcept {
-    const i32 whole_x = detail::floor_tile(pos.x);
-    const i32 whole_y = detail::floor_tile(pos.y);
-    if (whole_x < 0 || whole_y < 0 || static_cast<u32>(whole_x) >= width || static_cast<u32>(whole_y) >= height) {
-        return {0.0f, false};
-    }
-    const auto col = static_cast<usize>(whole_x);
-    const auto row = static_cast<usize>(whole_y);
-    const auto w = static_cast<usize>(width);
-    const usize idx = row * w + col;
-    const bool hx = (pos.x - static_cast<f32>(whole_x)) >= 0.5f;
-    const bool hy = (pos.y - static_cast<f32>(whole_y)) >= 0.5f;
-    if (!hx && !hy) {
-        const f32 c1 = detail::terrain_corner(corner_heights, idx, 1);
-        const f32 c2 = detail::terrain_corner(corner_heights, idx, 2);
-        return {(c1 + c2) * 0.5f, false};
-    }
-    if (hx != hy) {
-        std::array<f32, 4> c{};
-        if (hx) {
-            if (col + 1 >= w) return {0.0f, false};
-            c[0] = detail::terrain_corner(corner_heights, idx, 1);
-            c[1] = detail::terrain_corner(corner_heights, idx, 3);
-            c[2] = detail::terrain_corner(corner_heights, idx + 1, 0);
-            c[3] = detail::terrain_corner(corner_heights, idx + 1, 2);
-        } else {
-            if (row + 1 >= height) return {0.0f, false};
-            c[0] = detail::terrain_corner(corner_heights, idx, 2);
-            c[1] = detail::terrain_corner(corner_heights, idx, 3);
-            c[2] = detail::terrain_corner(corner_heights, idx + w, 0);
-            c[3] = detail::terrain_corner(corner_heights, idx + w, 1);
-        }
-        if (c[0] == c[2] && c[1] == c[3]) {
-            return {(c[0] + c[1]) * 0.5f, false};
-        }
-        return {detail::abs_f32((c[0] + c[1]) - (c[2] + c[3])) * 0.5f, true};
-    }
-    if (col + 1 >= w || row + 1 >= height) return {0.0f, false};
-    const std::array<f32, 4> c{
-        detail::terrain_corner(corner_heights, idx, 3),
-        detail::terrain_corner(corner_heights, idx + 1, 2),
-        detail::terrain_corner(corner_heights, idx + w + 1, 0),
-        detail::terrain_corner(corner_heights, idx + w, 1),
-    };
-    if (c[0] == c[1] && c[0] == c[2] && c[0] == c[3]) {
-        return {c[0], false};
-    }
-    if ((facing_mode & 1u) != 0u) {
-        const usize side = (facing_mode >> 1u) & 3u;
-        const f32 top = std::max(c[side], c[(side + 1u) & 3u]);
-        return {detail::abs_f32(top - c[(side + 2u) & 3u]), true};
-    }
-    const usize dir = (facing_mode >> 1u) & 3u;
-    return {detail::abs_f32(c[dir] - c[(dir + 2u) & 3u]), true};
+    return detail::map_contact(width, height, corner_heights, pos).step(facing_mode);
 }
 
 // Coordinates in field units, y up. Corners follow atlas order TL, TR, BL, BR.

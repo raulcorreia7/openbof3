@@ -1,7 +1,17 @@
 #include "software.inc"
 
+#include <array>
+#include <cstdint>
 #include <iostream>
 #include <memory>
+
+namespace {
+std::uint32_t rgba15(std::uint32_t source) {
+    const auto expand = [](std::uint32_t x) { return ((x & 31u) << 3) | ((x & 31u) >> 2); };
+    return expand(source) | (expand(source >> 5) << 8) | (expand(source >> 10) << 16) |
+           ((source & 0x8000u) ? 0xff000000u : 0u);
+}
+} // namespace
 
 bool verify_raster() {
     auto video = std::make_unique<frontend::SoftwareVideo>();
@@ -59,6 +69,168 @@ bool verify_raster() {
                 }
             }
         }
+    }
+    video->SetMask(0, 0);
+    video->SetTexpageMode({});
+
+    struct Requests {
+        int rects{};
+        int polys{};
+        int wrapped{};
+        int contains_calls{};
+        int contains_rejects{};
+        bool reject_poly{};
+    } requests;
+    const auto resolve = [](void* context, unsigned w, unsigned h, const unsigned* source, unsigned* out) noexcept {
+        auto& r = *static_cast<Requests*>(context);
+        const auto fill_pixel = [&](unsigned x, unsigned y, unsigned color) {
+            for (unsigned ry = 0; ry < 4; ++ry)
+                for (unsigned rx = 0; rx < 4; ++rx) out[(y * 4 + ry) * (w * 4) + x * 4 + rx] = color;
+        };
+        if (w == 64 && h == 26) {
+            ++r.polys;
+            if (source[0] != rgba15(0x8000) || source[1] != rgba15(0x8000)) return false;
+            std::fill_n(out, w * h * 16, 0x00ffffffu);
+            return true;
+        }
+        if (w == 4 && h == 1) {
+            ++r.rects;
+            if (source[0] == rgba15(0x8001) && source[1] == rgba15(0x8002) && source[2] == rgba15(0x8003) &&
+                source[3] == rgba15(0x8004)) {
+                std::fill_n(out, 4 * 16, 0x00ffffffu);
+                return true;
+            }
+            if (source[0] == rgba15(0x8001) && source[1] == rgba15(0x8005) && source[2] == rgba15(0x8003) &&
+                source[3] == rgba15(0x8004)) {
+                std::fill_n(out, 4 * 16, 0x00ff0000u);
+                return true;
+            }
+            if (source[0] == rgba15(0x8011) && source[1] == rgba15(0x8012) && source[2] == rgba15(0x8013) &&
+                source[3] == rgba15(0x8014)) {
+                const unsigned blocks[]{0x00ff0000u, 0x0000ff00u, 0x000000ffu, 0x00ffffffu};
+                for (unsigned x = 0; x < 4; ++x) fill_pixel(x, 0, blocks[x]);
+                return true;
+            }
+            return false;
+        }
+        if (w == 16 && h == 16) {
+            ++r.wrapped;
+            if (source[0] != rgba15(0x8002) || source[15] != rgba15(0x8002)) return false;
+            std::fill_n(out, w * h * 16, 0x00ffffffu);
+            return true;
+        }
+        return false;
+    };
+    const auto contains = [](void* context, std::uint32_t w, std::uint32_t h) noexcept {
+        auto& r = *static_cast<Requests*>(context);
+        ++r.contains_calls;
+        if (r.reject_poly && w == 64 && h == 26) {
+            ++r.contains_rejects;
+            return false;
+        }
+        return true;
+    };
+
+    // Non-sprite polygon keys use the aligned covering upload rectangle, not the
+    // full page. Preflight rejects an unsupported dimension before sampling.
+    std::array<std::uint16_t, 16> palette{};
+    palette.fill(0x8000);
+    video->LoadImage({0, 256, 16, 1}, reinterpret_cast<const std::uint32_t*>(palette.data()));
+    std::array<std::uint16_t, 16 * 26> polygon_words{};
+    polygon_words.fill(0x1111);
+    video->LoadImage({514, 5, 16, 26}, reinterpret_cast<const std::uint32_t*>(polygon_words.data()));
+    constexpr unsigned polygon[]{
+        0x25000000u,      0u, (0x4000u << 16) | (5u << 8) | 10u, 16u, (8u << 16) | (5u << 8) | 70u, 8u << 16,
+        (30u << 8) | 10u,
+    };
+    requests.reject_poly = true;
+    video->textures.bind({&requests, resolve, contains, 1});
+    video->PushPrim(polygon, std::size(polygon));
+    if (requests.polys != 0 || requests.contains_rejects != 1) {
+        std::cerr << "Polygon preflight did not run before replacement\n";
+        return false;
+    }
+    requests.reject_poly = false;
+    video->PushPrim(polygon, std::size(polygon));
+    video->PushPrim(polygon, std::size(polygon));
+    if (requests.polys != 1 || pixel(2, 1) != 0xffff) {
+        std::cerr << "Non-page polygon key or cache failed\n";
+        return false;
+    }
+
+    // Palette upload invalidates the cached replacement, including a miss.
+    constexpr unsigned rect[]{0x65000000u, 0u, 0x4000u << 16, (1u << 16) | 4u};
+    video->SetTexpageMode({.tex_x = 8});
+    const std::uint16_t rect_palette[]{0x8001, 0x8002, 0x8003, 0x8004};
+    constexpr unsigned indices = 0x3210;
+    video->LoadImage({0, 256, 4, 1}, reinterpret_cast<const std::uint32_t*>(rect_palette));
+    video->LoadImage({512, 0, 1, 1}, &indices);
+    video->PushPrim(rect, std::size(rect));
+    video->PushPrim(rect, std::size(rect));
+    if (requests.rects != 1 || pixel(1, 0) != 0xffff) {
+        std::cerr << "Replacement missed palette or repeated a cached resolve\n";
+        return false;
+    }
+    const std::uint16_t changed_palette[]{0x8001, 0x8005, 0x8003, 0x8004};
+    video->LoadImage({0, 256, 4, 1}, reinterpret_cast<const std::uint32_t*>(changed_palette));
+    video->PushPrim(rect, std::size(rect));
+    video->PushPrim(rect, std::size(rect));
+    if (requests.rects != 2 || pixel(1, 0) != 0xfc00) {
+        std::cerr << "Palette upload left a stale replacement or repeated miss\n";
+        return false;
+    }
+
+    // Flipped rectangles sample u+1 down. The rectangle covers 1..4 for u=3,w=4,
+    // and every pixel uses the replacement instead of falling back to native.
+    video->SetTexpageMode({.tex_x = 8, .tex_flip_x = 1});
+    const std::uint16_t flipped_palette[]{0x8000, 0x8011, 0x8012, 0x8013, 0x8014, 0x8000, 0x8000, 0x8000};
+    constexpr std::uint16_t flipped_words[]{0x3210, 0x7654};
+    video->LoadImage({0, 256, 8, 1}, reinterpret_cast<const std::uint32_t*>(flipped_palette));
+    video->LoadImage({512, 0, 2, 1}, reinterpret_cast<const std::uint32_t*>(flipped_words));
+    constexpr unsigned flipped[]{0x65000000u, 0u, (0x4000u << 16) | 3u, (1u << 16) | 4u};
+    video->PushPrim(flipped, std::size(flipped));
+    if (requests.rects != 3 || pixel(0, 0) != 0xffff || pixel(1, 0) != 0x801f || pixel(2, 0) != 0x83e0 ||
+        pixel(3, 0) != 0xfc00) {
+        std::cerr << "Flipped rectangle partially replaced the wrong texels\n";
+        return false;
+    }
+
+    // A 16x16 sprite with wrapped U 240->0 unwraps to 240..256 and requests 16x16.
+    video->SetTexpageMode({});
+    const std::uint16_t wrap_palette[]{0x8003, 0x8002};
+    video->LoadImage({0, 256, 2, 1}, reinterpret_cast<const std::uint32_t*>(wrap_palette));
+    std::array<std::uint16_t, 4 * 16> wrap_low{}, wrap_high{};
+    wrap_high.fill(0x1111);
+    video->LoadImage({512, 0, 4, 16}, reinterpret_cast<const std::uint32_t*>(wrap_low.data()));
+    video->LoadImage({572, 0, 4, 16}, reinterpret_cast<const std::uint32_t*>(wrap_high.data()));
+    constexpr unsigned sprite[]{
+        0x2d000000u,       0u,       (0x4000u << 16) | 240u, 16u, 8u << 16, 16u << 16, (16u << 8) | 240u,
+        (16u << 16) | 16u, 16u << 8,
+    };
+    video->PushPrim(sprite, std::size(sprite));
+    if (requests.wrapped != 1 || pixel(0, 0) != 0xffff || pixel(15, 15) != 0xffff) {
+        std::cerr << "Wrapped sprite UV did not request or render the 16x16 key\n";
+        return false;
+    }
+
+    video->textures.bind({});
+    video->textures.bind({&requests, resolve, contains, 1});
+    video->PushPrim(sprite, std::size(sprite));
+    if (requests.wrapped != 1) {
+        std::cerr << "Stable pack generation missed the sprite cache\n";
+        return false;
+    }
+    video->textures.bind({&requests, resolve, contains, 2});
+    video->PushPrim(sprite, std::size(sprite));
+    if (requests.wrapped != 2) {
+        std::cerr << "Pack reload reused a stale sprite\n";
+        return false;
+    }
+    video->textures.bind({});
+    video->PushPrim(sprite, std::size(sprite));
+    if (requests.wrapped != 2) {
+        std::cerr << "Replacement survived unbinding\n";
+        return false;
     }
     return true;
 }

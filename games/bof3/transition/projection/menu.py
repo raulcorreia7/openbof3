@@ -13,6 +13,27 @@ from . import (
 SHOP = "src/overlays/menu/shop/00"
 
 
+def fairy_report(out: Projection) -> None:
+    """The eight-byte text copy spans five-byte names and the save block's trailing padding."""
+    path = "src/overlays/commu/commu05/07/fairy_group_lists.c"
+    text = out.source(path)
+    for old, new in (
+        ("u8(*names)[5];", "const u8* names;"),
+        (
+            "names = g_FairySavedNames;",
+            "names = (const u8*)&g_SaveData + offsetof(SaveData, fairy_saved_names);",
+        ),
+        (
+            "names[g_FairyVillageUpdates[i].fairy][k]",
+            "g_FairyVillageUpdates[i].fairy < FAIRY_JOB_COUNT ? names[g_FairyVillageUpdates[i].fairy * FAIRY_NAME_LENGTH + k] : 0",
+        ),
+    ):
+        if text.count(old) != 1:
+            raise ValueError(f"unexpected fairy report around {old}")
+        text = text.replace(old, new)
+    out.files[path] = "#include <stddef.h>\n" + text
+
+
 def title_frontend(text: str) -> str:
     """Keep the original yielding loader and both draw passes in the frontend."""
     table = re.compile(
@@ -30,6 +51,12 @@ def title_frontend(text: str) -> str:
         "    u16 state;\n": "",
         "    state                   = g_UITitleState;\n": "",
         "    g_UITitleState          = state + 1u;\n": "",
+        "    g_UITitleFadePhase      = 1u;\n": "",
+        "    g_UITitleBannerScroll   = 200u;\n": "",
+        "    g_UITitleBannerAlpha    = 0u;\n": "",
+        "    g_UITitleChoicePhase    = 0u;\n": "",
+        "    g_UITitlePrimaryAlpha   = 0u;\n": "",
+        "    g_UITitleSecondaryAlpha = 0u;\n": "",
     }
     for old, new in substitutions.items():
         if text.count(old) != 1:
@@ -41,6 +68,32 @@ def title_frontend(text: str) -> str:
 def title(out: Projection) -> None:
     frontend = "src/overlays/title/game/01/frontend.c"
     out.files[frontend] = title_frontend(out.source(frontend))
+    draw = "src/overlays/title/game/01/title_draw.c"
+    text = replace_handler(out.source(draw), "void Title_UpdateBannerFade")
+    # The packed popup request aliases both fade bytes. The marker must use
+    # their world-owned state, just like Start and the window draw pass.
+    panels = "Title_DrawChoicePanels(u8 selected, u8 alpha)"
+    marker = "    if ((g_SysThreads[1].tail.title_screen.popup.request & WIN_POPUP_PENDING_MASK) == WIN_POPUP_PENDING_OPEN) {"
+    if text.count(panels) != 1 or text.count(marker) != 1:
+        raise ValueError("unexpected title marker")
+    text = text.replace(
+        panels, "Title_DrawChoicePanels(u8 selected, u8 alpha, int pulse)"
+    )
+    text = text.replace("    s32 pulse;\n    s32 pulse_counter;\n", "")
+    start = text.index(marker)
+    end = text.index("\n}", start)
+    text = (
+        text[:start]
+        + """    if (pulse >= 0) {
+        prim = Title_BuildGlyphPrim(48, 184, 7, 2, 0);
+        setRGB0((SPRT*)prim, pulse, pulse, pulse);
+    }"""
+        + text[end:]
+    )
+    out.files[draw] = replace_handler(
+        text, "void Title_UpdateWindowFade", bridge("title_draw.inc")
+    )
+    out.headers("src/overlays/title/game/01", "session_title.h")
 
 
 def trade(out: Projection) -> None:

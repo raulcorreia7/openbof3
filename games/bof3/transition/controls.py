@@ -29,6 +29,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
 
     out = Projection(decomp, revision)
     menu.title(out)
+    menu.fairy_report(out)
     battle.victory(out)
     menu.trade(out)
     battle.combat(out)

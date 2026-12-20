@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/field_path.hpp>
+
 #include <cstdint>
 
 namespace bof3 {
@@ -16,6 +18,60 @@ struct FieldContact {
         int (*event)();
         int (*inspect)(unsigned facing);
     };
+
+    struct Body {
+        FieldPath::Point position{};
+        int height{};
+        unsigned reach{};
+    };
+    struct Motion {
+        Body body{};
+        FieldPath::Point velocity{};
+        unsigned ticks{};
+    };
+    struct Bounds {
+        unsigned floor_tolerance{256};
+        unsigned height_per_reach{128};
+    } bounds;
+
+    [[nodiscard]] int floor_height(int actor, int floor) const noexcept {
+        return std::abs(static_cast<double>(actor) - floor) > bounds.floor_tolerance ? actor : floor;
+    }
+
+    // Test the destination of the current stride, even when the actor is still in motion.
+    bool (*overlap)(Bounds, const FieldPath&, Body, Motion) noexcept = [](Bounds limits, const FieldPath& path,
+                                                                          Body probe, Motion target) noexcept {
+        const double reach = static_cast<double>(probe.reach) + target.body.reach;
+        const double gap = std::abs(static_cast<double>(probe.height) - target.body.height);
+        if (gap > limits.floor_tolerance + reach * limits.height_per_reach) return false;
+        const FieldPath::Point end{target.body.position.x + target.velocity.x * target.ticks,
+                                   target.body.position.y + target.velocity.y * target.ticks};
+        return !path.separated(probe.position, end, probe.reach, target.body.reach);
+    };
+
+    enum class Search { Actor, Party, Facing };
+    struct Candidate {
+        Motion motion;
+        bool active, self, hidden;
+    };
+
+    // Occupancy excludes the caller. A facing probe signals every responsive actor,
+    // including the caller if its projected stride intersects the probe.
+    template <typename Read, typename Signal>
+    [[nodiscard]] int search(const FieldPath& path, Body probe, Search kind, unsigned count, Read read,
+                             Signal signal) const {
+        int found = -1;
+        for (unsigned i = 0; i < count; ++i) {
+            const auto target = read(i);
+            if (!target.active || (kind != Search::Facing && target.self) || (kind != Search::Party && target.hidden))
+                continue;
+            if (!overlap(bounds, path, probe, target.motion)) continue;
+            if (kind != Search::Facing) return static_cast<int>(i);
+            signal(i);
+            found = static_cast<int>(i);
+        }
+        return found;
+    }
 
     unsigned push_ticks{16};
     bool (*personal)(Role, bool, bool) noexcept = [](Role role, bool pressed, bool on_map) noexcept {
@@ -46,7 +102,7 @@ struct FieldContact {
                 probes.inspect(probes.facing));
     };
 
-    [[nodiscard]] bool valid() const noexcept { return personal && kick && push && talk && interact; }
+    [[nodiscard]] bool valid() const noexcept { return overlap && personal && kick && push && talk && interact; }
 };
 
 } // namespace bof3

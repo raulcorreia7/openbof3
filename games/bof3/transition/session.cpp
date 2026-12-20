@@ -56,12 +56,19 @@ bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* fra
     try {
         if (!instance || !input || !frame || !input->controls || !input->controls->valid()) return false;
         auto& self = *static_cast<Playback*>(instance);
+        // A resolver must not recursively advance the same machine while it is drawing.
+        if (self.video.textures.bindings.resolve) return false;
         // A game fiber can suspend between ticks. Never retain a caller's context across a yield.
         auto& console = *psx::ActiveConsole();
         struct Unbind {
             psx::Console& console;
-            ~Unbind() { console.controls = nullptr; }
-        } unbind{console};
+            frontend::SoftwareVideo& video;
+            ~Unbind() {
+                console.controls = nullptr;
+                video.textures.bind({});
+            }
+        } unbind{console, self.video};
+        self.video.textures.bind(input->textures);
         console.controls = input->controls;
         const auto step = self.machine->RunVBlank({.port1 = buttons(*input)});
         if (!step.running) return false;

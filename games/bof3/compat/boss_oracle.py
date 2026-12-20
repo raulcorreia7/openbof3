@@ -77,6 +77,31 @@ def emit_unit(prefix: str, rel_path: str) -> None:
         return re.sub(r'^#include "([^"]+)"', repl, text, flags=re.MULTILINE)
 
     code = expand(rel_path)
+    if prefix in {"gary", "crew"}:
+        # Keep the enemy dispatch and data. Encounter hooks are checked separately.
+        start = code.index(
+            "static void Boss_RunGaryScript"
+            if prefix == "gary"
+            else "static void Boss_EnemyScriptMode"
+        )
+        end = code.index("MATCH void Boss_Install")
+        data = code.index(
+            "/* D_800C217C */" if prefix == "gary" else "/* D_800C272C */", end
+        )
+        code = code[start:end] + code[data:]
+        code = re.sub(
+            r"^static .*Boss_.*(?:Event|Ending|Battle)\(.*?\);$",
+            "",
+            code,
+            flags=re.MULTILINE,
+        )
+        if prefix == "crew":
+            script = boss_files["boss004/13/battle_hooks3.c"]
+            code = (
+                code[: code.index("const u8 D_800C1820")]
+                + script[script.index("u8 g_BossEnemyScript[") :]
+            )
+            code = code.replace("BOSS_STEP_COUNT", "BOSS_SUB_STEP_COUNT")
     # Strip header extern declarations and image-local header boilerplate; keep all functions & data verbatim.
     code = re.sub(r"^\s*#ifndef\s+OVERLAY_BOSS_.*?\n", "", code, flags=re.MULTILINE)
     code = re.sub(r"^\s*#define\s+OVERLAY_BOSS_.*?\n", "", code, flags=re.MULTILINE)
@@ -148,6 +173,9 @@ SIMPLE_UNITS = (
     ("b042", "boss042/16/boss042_16.c"),
     ("b049", "boss049/16/boss049_16.c"),
 )
+
+emit_unit("gary", "boss001/13/boss001_13.c")
+emit_unit("crew", "boss004/13/battle_hooks.c")
 
 for prefix, path in SIMPLE_UNITS:
     emit_unit(prefix, path)

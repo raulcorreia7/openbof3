@@ -1,4 +1,4 @@
-/* Verbatim decomp C oracle for bof3::BossRules (all 16 retired simple bosses + Dauna Mine fallback). */
+/* Verbatim decomp C oracle for bof3::BossRules (simple bosses and Dauna Mine). */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +35,7 @@ typedef struct {
     struct {
         Coord x, y, z;
     } pos;
+    struct { u8 count; } arg;
     u8 mirror, scale_flag, facing, slot;
     u32 script_pc;
     u32 frame_cells;
@@ -137,6 +138,8 @@ typedef struct {
 } BossTraceEvent;
 
 static struct {
+    u16 work;
+    u8 boss_flags;
     u8 encounter;
     u8 target_selector;
     u8 flags;
@@ -262,6 +265,18 @@ static void Battle_EnemyUpdateDamage(void) { trace_push('d', 0, 0, 0); }
 static void Battle_EnemyUpdateRecoil(void) { trace_push('k', 0, 0, 0); }
 static void Battle_EnemyRunHPChange(void) { trace_push('h', 0, 0, 0); }
 
+#define g_BattleResult (g_Battle.outcome.result)
+#define COORD_HALF 0x8000
+#define TO_COORD(n) ((n) * 65536)
+#define COORD_INT(c) ((c).high)
+#define BATTLE_ENC_ENGINEER_FOREMAN 5
+static void Battle_RequestEnemyScript(u32 id) { trace_push('q', (s32)id, 0, 0); }
+static void Area_CellSetPalette(s32 x, s32 y) { trace_push('p', x, y, g_BattleResult); }
+static s16 Area_HeightSample(s32 x, s32 y) {
+    trace_push('z', x, y, g_Self->mirror);
+    return -17;
+}
+
 /* All 15 retired simple boss overlays + Dauna Mine boss001/boss004 verbatim from pinned decomp. */
 #include "boss_pin.inc"
 
@@ -272,6 +287,10 @@ static void Battle_EnemyRunHPChange(void) { trace_push('h', 0, 0, 0); }
 #include "families/boss.inc"
 
 typedef struct {
+    u16 work;
+    u8 boss_flags;
+    u8 count;
+    s32 x, y, z;
     u8 battle_result;
     u8 battle_options;
     u8 target_selector;
@@ -354,6 +373,12 @@ static void reset_env(u8 enc, u8 result, u8 options, u8 script_var0, u8 var2, u8
 static BossSnapshot capture(int script_count, int sound_count) {
     BossSnapshot s;
     memset(&s, 0, sizeof(s));
+    s.work = g_Battle.work;
+    s.boss_flags = g_Battle.boss_flags;
+    s.count = g_Self->arg.count;
+    s.x = g_Self->pos.x.fixed;
+    s.y = g_Self->pos.y.fixed;
+    s.z = g_Self->pos.z.fixed;
     s.battle_result = g_Battle.outcome.result;
     s.battle_options = g_Battle.outcome.options;
     s.target_selector = g_Battle.target_selector;
@@ -465,8 +490,48 @@ static void check_encounter(unsigned enc, Callback verbatim_install, const char*
     }
 }
 
+static void check_collapse(unsigned ai_id, u8 encounter, Callback run, int* ok) {
+    const u16 timers[] = {0, 1, 2, 60, 256, 65535};
+    for (u8 step = 0; step < 3; ++step) {
+        for (size_t i = 0; i < sizeof(timers) / sizeof(timers[0]); ++i) {
+            BossSnapshot snapshots[2];
+            for (int native = 0; native < 2; ++native) {
+                reset_env(encounter, 0x10, 0, 0, 0, 0);
+                g_Self->header.mode = BATTLE_ENEMY_MODE_REACT;
+                g_Self->header.step = step;
+                g_Self->slot = 5;
+                g_Self->pos.z.fixed = 0x1234;
+                g_Self->arg.count = (u8)timers[i];
+                g_Battle.work = timers[i];
+                g_Battle.boss_flags = 8;
+                if (native) {
+                    run();
+                } else if (!bof3_boss_try_enemy_ai(ai_id)) {
+                    *ok = 0;
+                    return;
+                }
+                snapshots[native] = capture(12, 0);
+            }
+            if (!snap_equal(&snapshots[1], &snapshots[0], "Dauna collapse")) {
+                fprintf(stderr, "  ai=%u encounter=%u step=%u timer=%u\n", ai_id, encounter, step, timers[i]);
+                *ok = 0;
+                return;
+            }
+        }
+    }
+}
+
 int compat_check_boss_reduced(void) {
     int ok = 1;
+
+    check_ai_all_modes(3, 0, 0, 12, 4, crew_Boss_RunMode, "mine crew", &ok);
+    check_ai_all_modes(6, 0, 0, 12, 4, gary_Boss_RunMode, "Gary", &ok);
+    check_ai_all_modes(7, 0, 0, 12, 4, gary_Boss_RunMoguMode, "Mogu", &ok);
+    check_collapse(6, 1, gary_Boss_RunMode, &ok);
+    check_collapse(7, 1, gary_Boss_RunMoguMode, &ok);
+    for (u8 encounter = 4; encounter <= 6; ++encounter) {
+        check_collapse(3, encounter, crew_Boss_RunMode, &ok);
+    }
 
     /* 1. Exhaustive 12-mode x 6-hit-step + exact untrimmed script/sound span parity across ALL 15 simple bosses. */
     check_ai_all_modes(15, 0, 0, 12, 8, b014_Boss_RunMode, "b014_rocky", &ok);
@@ -523,7 +588,7 @@ int compat_check_boss_reduced(void) {
 
     /* 3. Unmigrated custom bosses (incl. boss050 & Dauna Mine) fall through to native dispatch untouched. */
     {
-        const unsigned custom_ais[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 21, 25, 33, 40, 41, 57, 58, 62, 1000};
+        const unsigned custom_ais[] = {0, 1, 2, 4, 5, 8, 13, 14, 21, 25, 33, 40, 41, 57, 58, 62, 1000};
         for (size_t i = 0; i < sizeof(custom_ais) / sizeof(custom_ais[0]); ++i) {
             reset_env(0, 0, 0, 0, 0, 0);
             if (bof3_boss_try_enemy_ai(custom_ais[i]) != 0) {
