@@ -81,15 +81,21 @@ packs="$HOME/bof3-studio/editions/faithful/packs"
 build/linux-game/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title-01.pk4" --mod "$packs/faithful-menus-01.pk4"
 ```
 
-For a complete edition, use the [catalog launcher](../../games/bof3/tools/edition.py). It verifies sizes, SHA-256 digests, manifests and texture keys, skips profile-only archives and starts the client. Pass the catalog alone for verification.
+For a complete edition, use the [catalog launcher](../../games/bof3/tools/edition.py). It verifies sizes, SHA-256 digests, manifests and texture keys. Pass the catalog alone for verification. The default loads only the textures. Add `--profile` **before the catalog** to include the edition’s display archive and render replacement detail at 4×. The client’s own `--profile DIR` argument still selects a save directory.
 
 ```sh
-python3 games/bof3/tools/edition.py "$packs/catalog.json" build/linux-game/bin/openbof --disc "$BOF3_DISC"
+python3 games/bof3/tools/edition.py --profile "$packs/catalog.json" build/linux-game/bin/openbof --disc "$BOF3_DISC"
 ```
 
 An Enhanced v1 ZIP archive has a root `mod.toml` with `api_version = 1`, `textures = true`, a name and an ID equal to the filename stem. Place RGB or RGBA PNGs under `media/render/<width>x<height>-<hash>.png`. Use the native dimensions in the key and exactly four times those dimensions in the image. The hash is 16 lowercase hex digits of FNV-1a64 over the native decoded RGBA bytes, including the palette choice and original mask bit. A raw, tightly packed 4× RGBA8 file with the same stem and `.rgba` extension wins over a PNG in the same pack.
 
-A later pack wins for the same key. Missing keys retain the original pixels. F6 validates the selected files and replaces the cache on success. A world holds at most 1 GiB of encoded texture data with a 16 MiB per-file limit and a 64 MiB decoded cache. Allow space for both generations while reloading. The transition renderer preserves native coverage and semi-transparency and filters 4×4 samples into each 15-bit texel. The framebuffer still has native resolution. Display profiles and optional brightmaps have no effect here.
+A later pack wins for the same key. Missing keys retain the original pixels. F6 validates the selected files and replaces the cache on success. A world holds at most 1 GiB of encoded texture data with a 16 MiB per-file limit and a 64 MiB decoded cache. Allow space for both generations while reloading. Without a display archive the renderer filters each 4×4 block to one native texel.
+
+### Use the Studio display profile
+
+Select one display archive with `--mod "$packs/faithful-4x.pk4"` alongside the texture parts, or use the catalog command above. The archive declares `profile = "profile.toml"` in its v1 manifest. The supported Studio profile uses schema 2 with `internal_res = 4`, `texture_scale = "4x"` and `texture_policy = "all"`.
+
+The display stores sixteen shaded samples per replaced pixel. Texture coordinates, palette, masks, blending and flips follow the original draw commands. The game reads the original 15-bit framebuffer. Native coverage still controls silhouettes. Missing replacements repeat native pixels, and packed 24-bit movies stay at their original resolution. The launcher skips profiles with atmosphere settings, including Balanced and Radiant. Geometry precision, motion interpolation, lighting effects and brightmaps remain unsupported. The display surface adds 17 MiB per active session plus cache and output storage. To return to the native presentation, omit the display archive.
 
 ## Change menu labels
 

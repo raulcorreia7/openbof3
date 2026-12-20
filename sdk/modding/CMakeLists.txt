@@ -34,6 +34,7 @@ endif()
 
 if(BUILD_TESTING)
 	add_executable(sdk_modding_tests)
+	target_include_directories(sdk_modding_tests PRIVATE "${PROJECT_SOURCE_DIR}/sdk/tests/include")
 	target_link_libraries(sdk_modding_tests
 		PRIVATE
 			openbof3::sdk_modding

@@ -136,9 +136,10 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
     }
     const auto active = [bits](u32 mask) { return (bits & mask) != 0; };
     bof3::SessionTextures source{};
+    source.high_resolution = textures.high_resolution();
+    source.generation = host.frame.reload_count + 1;
     if (!textures.empty()) {
         source.context = &textures;
-        source.generation = host.frame.reload_count + 1;
         source.contains = [](void* context, u32 width, u32 height) noexcept {
             return static_cast<bof3::TexturePack*>(context)->contains(width, height);
         };
@@ -146,8 +147,12 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
             return static_cast<bof3::TexturePack*>(context)->resolve(width, height, native, output);
         };
     }
+    auto& frame = host.frame;
+    auto* previous = frame.images.size() == 1 ? &frame.images.front() : nullptr;
     const bof3::SessionPad input{.controls = &controls,
                                  .textures = source,
+                                 .display = previous ? reinterpret_cast<u8*>(previous->rgba.data()) : nullptr,
+                                 .display_bytes = previous ? previous->rgba.size() : 0,
                                  .up = active(HostInputUp),
                                  .down = active(HostInputDown),
                                  .left = active(HostInputLeft),
@@ -165,7 +170,6 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
                                  .l3 = active(HostInputLeftStick),
                                  .r3 = active(HostInputRightStick)};
     bof3::SessionFrame output{};
-    auto& frame = host.frame;
     if (!session.tick(session.instance, &input, &output)) {
         frame.status_banner = "Game session stopped";
         host.request_quit = true;
@@ -183,7 +187,7 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
     image.width = output.width;
     image.height = output.height;
     image.rgba.resize(static_cast<usize>(output.width) * output.height * 4u);
-    std::memcpy(image.rgba.data(), output.rgba, image.rgba.size());
+    if (output.rgba != input.display) std::memcpy(image.rgba.data(), output.rgba, image.rgba.size());
     const auto width = static_cast<f32>(host.width);
     const auto height = static_cast<f32>(host.height);
     image.w = std::min(1.0f, std::round(height * output.aspect) / width);

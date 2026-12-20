@@ -11,6 +11,13 @@ std::uint32_t rgba15(std::uint32_t source) {
     return expand(source) | (expand(source >> 5) << 8) | (expand(source >> 10) << 16) |
            ((source & 0x8000u) ? 0xff000000u : 0u);
 }
+
+std::uint16_t detail_color(unsigned tint, unsigned dx, unsigned dy) {
+    const unsigned r = (dx * 7u + dy + tint * 2u) & 31u;
+    const unsigned g = (dy * 7u + dx + tint * 4u) & 31u;
+    const unsigned b = (dx + 4u * dy + tint * 8u) & 31u;
+    return static_cast<std::uint16_t>(r | (g << 5) | (b << 10));
+}
 } // namespace
 
 bool verify_raster() {
@@ -77,6 +84,7 @@ bool verify_raster() {
         int rects{};
         int polys{};
         int wrapped{};
+        int high_resolves{};
         int contains_calls{};
         int contains_rejects{};
         bool reject_poly{};
@@ -127,6 +135,26 @@ bool verify_raster() {
         if (r.reject_poly && w == 64 && h == 26) {
             ++r.contains_rejects;
             return false;
+        }
+        return true;
+    };
+    const auto detail_resolve = [](void* context, unsigned w, unsigned h, const unsigned* source,
+                                   unsigned* out) noexcept {
+        auto& r = *static_cast<Requests*>(context);
+        ++r.high_resolves;
+        if (w != 16 || h != 16) return false;
+        for (unsigned y = 0; y < h; ++y) {
+            for (unsigned x = 0; x < w; ++x) {
+                const unsigned native = source[y * w + x];
+                if (native != rgba15(0x8002) && native != rgba15(0x8003)) return false;
+                const unsigned tint = native == rgba15(0x8003) ? 1u : 0u;
+                for (unsigned dy = 0; dy < 4; ++dy) {
+                    for (unsigned dx = 0; dx < 4; ++dx) {
+                        const unsigned ps1 = static_cast<unsigned>(detail_color(tint, dx, dy)) | 0x8000u;
+                        out[(y * 4 + dy) * (w * 4) + x * 4 + dx] = rgba15(ps1);
+                    }
+                }
+            }
         }
         return true;
     };
@@ -230,6 +258,65 @@ bool verify_raster() {
     video->PushPrim(sprite, std::size(sprite));
     if (requests.wrapped != 2) {
         std::cerr << "Replacement survived unbinding\n";
+        return false;
+    }
+
+    // High-resolution replacements keep native readbacks and expose separate
+    // 4x detail blocks, including overlaps, clears and generation invalidation.
+    video->textures.bind({&requests, detail_resolve, contains, 3, true});
+    const auto expect_detail = [&](unsigned x, unsigned y, unsigned tint) {
+        if (video->textures.detail.empty()) return false;
+        const auto& block = video->textures.detail[y * 1024u + x];
+        if (!block.active) return false;
+        for (unsigned dy = 0; dy < 4; ++dy) {
+            for (unsigned dx = 0; dx < 4; ++dx) {
+                if (block.pixels[dy * 4 + dx] != static_cast<std::uint16_t>(detail_color(tint, dx, dy) | 0x8000u))
+                    return false;
+            }
+        }
+        return true;
+    };
+    video->PushPrim(sprite, std::size(sprite));
+    if (requests.high_resolves != 1 || pixel(0, 0) != 0x8002 || !expect_detail(0, 0, 0)) {
+        std::cerr << "High-resolution sprite lost native readback or detail\n";
+        return false;
+    }
+
+    const std::uint16_t detail_palette[]{0x8000, 0x8003};
+    std::array<std::uint16_t, 4 * 16> detail_words{};
+    detail_words.fill(0x1111);
+    video->LoadImage({16, 256, 2, 1}, reinterpret_cast<const std::uint32_t*>(detail_palette));
+    video->LoadImage({636, 0, 4, 16}, reinterpret_cast<const std::uint32_t*>(detail_words.data()));
+    constexpr unsigned overlap_sprite[]{
+        0x2d000000u,      (8u << 16) | 8u,   (0x4001u << 16) | 240u, (8u << 16) | 24u, 9u << 16,
+        (24u << 16) | 8u, (16u << 8) | 240u, (24u << 16) | 24u,      16u << 8,
+    };
+    video->PushPrim(overlap_sprite, std::size(overlap_sprite));
+    if (requests.high_resolves != 2 || pixel(8, 8) != 0x8003 || !expect_detail(8, 8, 1) || !expect_detail(0, 0, 0)) {
+        std::cerr << "High-resolution overlap kept the covered detail\n";
+        return false;
+    }
+
+    video->textures.bind({&requests, detail_resolve, contains, 4, true});
+    if (video->textures.detail.empty() || video->textures.detail[0].active) {
+        std::cerr << "Generation reload kept stale detail active\n";
+        return false;
+    }
+    video->PushPrim(sprite, std::size(sprite));
+    if (requests.high_resolves != 3 || pixel(0, 0) != 0x8002 || !expect_detail(0, 0, 0)) {
+        std::cerr << "Generation reload reused the cached replacement\n";
+        return false;
+    }
+
+    video->ClearImage({0, 0, 16, 16}, 0, 0, 0);
+    if (pixel(0, 0) != 0 || video->textures.detail[0].active) {
+        std::cerr << "Clear left stale high-resolution detail\n";
+        return false;
+    }
+
+    video->textures.bind({});
+    if (!video->textures.detail.empty()) {
+        std::cerr << "Disabled high-resolution detail was not released\n";
         return false;
     }
     return true;

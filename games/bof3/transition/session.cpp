@@ -18,22 +18,54 @@ float frontend::SoftwareVideo::aspect() const {
     return (4.f / 3.f) * (horizontal / 280.f) * (240.f / vertical);
 }
 
+namespace frontend {
+namespace {
+void write_rgba(std::uint8_t* out, Word color) noexcept {
+    out[0] = static_cast<std::uint8_t>(color >> 16);
+    out[1] = static_cast<std::uint8_t>(color >> 8);
+    out[2] = static_cast<std::uint8_t>(color);
+    out[3] = 255;
+}
+
+void write_block(std::uint8_t* out, std::size_t stride, const DetailBlock& block, bool enabled, Pixel native) noexcept {
+    const auto flat = enabled ? ExpandRgb5551(native) : 0u;
+    if (!enabled || !block.active) {
+        for (int row = 0; row < 4; ++row)
+            for (int col = 0; col < 4; ++col) write_rgba(out + row * stride + col * 4, flat);
+        return;
+    }
+    for (int row = 0; row < 4; ++row)
+        for (int col = 0; col < 4; ++col)
+            write_rgba(out + row * stride + col * 4, ExpandRgb5551(block.pixels[row * 4 + col]));
+}
+} // namespace
+
 // Fifteen-bit colors store red in the low bits. Packed movie rows use byte-addressed RGB.
-void frontend::SoftwareVideo::rgba(std::span<std::uint8_t> pixels) const {
+void SoftwareVideo::rgba(std::span<std::uint8_t> pixels) const {
+    if (display_scale() == 4) {
+        const auto stride = static_cast<std::size_t>(m_gpu.disp_w) * 16;
+        for (int y = 0; y < m_gpu.disp_h; ++y) {
+            for (int x = 0; x < m_gpu.disp_w; ++x) {
+                const auto index = Address(m_gpu.disp_x + x, m_gpu.disp_y + y);
+                write_block(pixels.data() + x * 16, stride, textures.detail[index], m_gpu.disp_on, m_vram[index]);
+            }
+            pixels = pixels.subspan(stride * 4);
+        }
+        return;
+    }
     for (int y = 0; y < m_gpu.disp_h; ++y) {
         for (int x = 0; x < m_gpu.disp_w; ++x) {
             const auto color = !m_gpu.disp_on ? 0u
                                : m_gpu.display_rgb24
                                    ? DisplayPixel24(x, y)
                                    : ExpandRgb5551(m_vram[Address(m_gpu.disp_x + x, m_gpu.disp_y + y)]);
-            pixels[0] = static_cast<std::uint8_t>(color >> 16);
-            pixels[1] = static_cast<std::uint8_t>(color >> 8);
-            pixels[2] = static_cast<std::uint8_t>(color);
-            pixels[3] = 255;
+            write_rgba(pixels.data(), color);
             pixels = pixels.subspan(4);
         }
     }
 }
+
+} // namespace frontend
 
 namespace {
 std::uint16_t buttons(const bof3::SessionPad& pad) {
@@ -65,7 +97,7 @@ bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* fra
             frontend::SoftwareVideo& video;
             ~Unbind() {
                 console.controls = nullptr;
-                video.textures.bind({});
+                video.textures.bindings = {};
             }
         } unbind{console, self.video};
         self.video.textures.bind(input->textures);
@@ -82,12 +114,17 @@ bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* fra
         if (step.presented) {
             const auto view = self.video.GetFrameInfo();
             if (view.display_w <= 0 || view.display_h <= 0) return false;
-            frame->width = static_cast<std::uint32_t>(view.display_w);
-            frame->height = static_cast<std::uint32_t>(view.display_h);
+            frame->width = static_cast<std::uint32_t>(view.display_w) * self.video.display_scale();
+            frame->height = static_cast<std::uint32_t>(view.display_h) * self.video.display_scale();
             frame->aspect = self.video.aspect();
-            self.pixels.resize(static_cast<std::size_t>(frame->width) * frame->height * 4);
-            self.video.rgba(self.pixels);
-            frame->rgba = self.pixels.data();
+            const auto bytes = static_cast<std::size_t>(frame->width) * frame->height * 4;
+            auto* target = input->display;
+            if (!target || input->display_bytes != bytes) {
+                self.pixels.resize(bytes);
+                target = self.pixels.data();
+            }
+            self.video.rgba({target, bytes});
+            frame->rgba = target;
         }
         return true;
     } catch (...) {

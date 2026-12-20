@@ -24,6 +24,17 @@ Pixel filtered_texel(Word source, const Word* block, int stride) {
     return static_cast<Pixel>((source >> 24) ? color | kMask : std::max(color, 1u));
 }
 
+// Source pixels have bit-replicated RGB channels. Dropping the low bits
+// recovers the exact original word, even for masked black.
+Pixel texture_color(Word rgba) noexcept {
+    return static_cast<Pixel>(((rgba >> 3) & 31u) | ((rgba >> 6) & 0x3e0u) | ((rgba >> 9) & 0x7c00u));
+}
+
+void unpack_detail(DetailPixels& out, const Word* block, int stride, Pixel mask) noexcept {
+    for (int v = 0; v < 4; ++v)
+        for (int u = 0; u < 4; ++u) out[v * 4 + u] = static_cast<Pixel>(texture_color(block[v * stride + u]) | mask);
+}
+
 struct TextureRegion {
     int u{}, v{}, w{}, h{};
     bool operator==(const TextureRegion&) const = default;
@@ -160,6 +171,7 @@ struct TextureEntry {
     TextureRegion region;
     int depth{};
     std::vector<Pixel> source, pixels;
+    std::vector<DetailPixels> detail;
 
     // Compare the packed words and palette, including after a draw or upload
     // inside the same tick. Cache misses as well as successful replacements.
@@ -194,10 +206,32 @@ struct TextureOverrides {
     std::array<TextureEntry, 64> polygons;
     std::array<TextureEntry, 64> sprites;
     std::vector<Word> native, scaled;
+    std::vector<DetailBlock> detail;
+    std::vector<DetailBlock> transfer_row;
+
+    DetailBlock* surface() noexcept { return detail.empty() ? nullptr : detail.data(); }
+
+    void reset_detail() noexcept {
+        for (auto& block : detail) block.active = false;
+    }
 
     void bind(bof3::SessionTextures next) {
         bindings = next;
-        if (!next.resolve || (next.generation && next.generation == generation)) return;
+        const bool changed = next.high_resolution != (surface() != nullptr);
+        if (!changed && (next.generation ? next.generation == generation : !next.resolve)) return;
+        if (next.high_resolution) {
+            if (changed) {
+                transfer_row.resize(kWidth);
+                detail.resize(kWidth * kHeight);
+            } else {
+                reset_detail();
+            }
+        } else if (changed) {
+            std::vector<DetailBlock>().swap(detail);
+            std::vector<DetailBlock>().swap(transfer_row);
+            for (auto& entry : polygons) entry.detail = std::vector<DetailPixels>{};
+            for (auto& entry : sprites) entry.detail = std::vector<DetailPixels>{};
+        }
         generation = next.generation;
         for (auto& entry : polygons) entry.region = {};
         for (auto& entry : sprites) entry.region = {};
@@ -242,11 +276,19 @@ struct TextureOverrides {
             return nullptr;
         }
         entry.pixels.resize(native.size());
+        if (bindings.high_resolution) entry.detail.resize(native.size());
         for (int y = 0; y < area.h; ++y) {
             for (int x = 0; x < area.w; ++x) {
                 const auto i = static_cast<std::size_t>(y * area.w + x);
                 const auto* block = scaled.data() + y * area.w * 16 + x * 4;
-                entry.pixels[i] = filtered_texel(native[i], block, area.w * 4);
+                if (!bindings.high_resolution) {
+                    entry.pixels[i] = filtered_texel(native[i], block, area.w * 4);
+                    continue;
+                }
+                // Native coverage and blend mode belong to the unmodified texture.
+                const Pixel mask = (native[i] >> 24) ? kMask : 0;
+                entry.pixels[i] = static_cast<Pixel>(texture_color(native[i]) | mask);
+                unpack_detail(entry.detail[i], block, area.w * 4, mask);
             }
         }
         return &entry;
