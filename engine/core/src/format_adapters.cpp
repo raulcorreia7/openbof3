@@ -2,10 +2,12 @@
 #include <engine/core/lru_cache.hpp>
 #include <engine/core/vfs.hpp>
 #include <foundation/base/bytes.hpp>
+#include <foundation/io/path.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
@@ -16,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <opus/opus.h>
+#include <utility>
 
 #if defined(__GNUC__) || defined(__clang__)
   #pragma GCC diagnostic push
@@ -733,39 +736,45 @@ Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw) {
     hdr->level_count = read_u32(40);
     hdr->supercompression_scheme = read_u32(44);
 
-    if (hdr->pixel_width == 0u || hdr->pixel_height == 0u) {
+    const u32 max_dimension = std::max({hdr->pixel_width, hdr->pixel_height, hdr->pixel_depth});
+    if (!image_dimensions_allowed(hdr->pixel_width, hdr->pixel_height) ||
+        (hdr->face_count > 1 && hdr->face_count != 6) || hdr->supercompression_scheme > 3 ||
+        std::cmp_greater(hdr->level_count, std::bit_width(max_dimension))) {
         return std::unexpected(AssetError::DecodeFailed);
     }
 
     const u32 level_entries = std::max(1u, hdr->level_count);
+    if (level_entries > (raw.size() - 80u) / 24u) return std::unexpected(AssetError::DecodeFailed);
     const usize level_table_end = 80u + static_cast<usize>(level_entries) * 24u;
-    if (raw.size() >= level_table_end) {
-        hdr->levels.reserve(level_entries);
-        for (u32 i = 0; i < level_entries; ++i) {
-            const usize off = 80u + static_cast<usize>(i) * 24u;
-            const DecodedKtx2Level lvl{read_u64(off), read_u64(off + 8u), read_u64(off + 16u)};
-            if (lvl.byte_offset + lvl.byte_length > raw.size()) {
+
+    hdr->levels.reserve(level_entries);
+    for (u32 i = 0; i < level_entries; ++i) {
+        const usize off = 80u + static_cast<usize>(i) * 24u;
+        const DecodedKtx2Level lvl{read_u64(off), read_u64(off + 8u), read_u64(off + 16u)};
+        if (lvl.byte_offset < level_table_end || lvl.byte_offset > raw.size() || lvl.byte_length == 0 ||
+            lvl.byte_length > raw.size() - lvl.byte_offset) {
+            return std::unexpected(AssetError::DecodeFailed);
+        }
+        hdr->levels.push_back(lvl);
+    }
+
+    // Decode uncompressed or Zstd-supercompressed RGBA8/SRGB8_ALPHA8 (VkFormat 37 / 43) level 0.
+    const bool is_rgba8 = (hdr->vk_format == 37u || hdr->vk_format == 43u);
+    if (is_rgba8 && hdr->pixel_depth == 0 && hdr->layer_count == 0 && hdr->face_count <= 1) {
+        const auto& l0 = hdr->levels[0];
+        const ByteSpan slice = raw.subspan(static_cast<usize>(l0.byte_offset), static_cast<usize>(l0.byte_length));
+        const usize expected_rgba = static_cast<usize>(hdr->pixel_width) * static_cast<usize>(hdr->pixel_height) * 4u;
+        if (hdr->supercompression_scheme == 0u) {
+            if (slice.size() != expected_rgba || l0.uncompressed_byte_length != expected_rgba)
+                return std::unexpected(AssetError::DecodeFailed);
+            hdr->rgba8_level0.assign(slice.begin(), slice.end());
+        } else if (hdr->supercompression_scheme == 2u) {
+            if (l0.uncompressed_byte_length != expected_rgba) return std::unexpected(AssetError::DecodeFailed);
+            auto inflated = zstd_decompress(slice, expected_rgba);
+            if (!inflated || inflated->size() != expected_rgba) {
                 return std::unexpected(AssetError::DecodeFailed);
             }
-            hdr->levels.push_back(lvl);
-        }
-
-        // Decode uncompressed or Zstd-supercompressed RGBA8/SRGB8_ALPHA8 (VkFormat 37 / 43) level 0.
-        const bool is_rgba8 = (hdr->vk_format == 37u || hdr->vk_format == 43u);
-        if (is_rgba8 && !hdr->levels.empty() && hdr->levels[0].byte_length > 0u) {
-            const auto& l0 = hdr->levels[0];
-            const ByteSpan slice = raw.subspan(static_cast<usize>(l0.byte_offset), static_cast<usize>(l0.byte_length));
-            const usize expected_rgba =
-                static_cast<usize>(hdr->pixel_width) * static_cast<usize>(hdr->pixel_height) * 4u;
-            if (hdr->supercompression_scheme == 0u && slice.size() == expected_rgba) {
-                hdr->rgba8_level0.assign(slice.begin(), slice.end());
-            } else if (hdr->supercompression_scheme == 2u) {
-                auto inflated = zstd_decompress(slice, expected_rgba);
-                if (!inflated || inflated->size() != expected_rgba) {
-                    return std::unexpected(AssetError::DecodeFailed);
-                }
-                hdr->rgba8_level0 = std::move(*inflated);
-            }
+            hdr->rgba8_level0 = std::move(*inflated);
         }
     }
 
@@ -779,27 +788,229 @@ Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw) {
     return out;
 }
 
-Expected<AssetPayload, AssetError> decode_gltf(ByteSpan raw) {
-    if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
+Opt<Str> gltf_path(StrView uri) {
+    Str path(uri);
+    path.resize(cgltf_decode_uri(path.data()));
+    if (path.find_first_of("%?#;\\") != Str::npos) return {};
+    auto normalized = foundation::io::normalize_path(path);
+    if (!normalized) return {};
+    return *normalized;
+}
 
-    cgltf_options options{};
-    cgltf_data* data = nullptr;
-    const cgltf_result rc = cgltf_parse(&options, raw.data(), raw.size(), &data);
-    if (rc != cgltf_result_success || data == nullptr) {
-        if (data != nullptr) cgltf_free(data);
-        return std::unexpected(AssetError::DecodeFailed);
+int data_uri_hex_digit(char c) noexcept {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+int data_uri_base64_symbol(char c) noexcept {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+usize data_uri_padding(StrView encoded) noexcept {
+    if (encoded.ends_with("==")) return 2u;
+    if (encoded.ends_with('=')) return 1u;
+    return 0u;
+}
+
+bool is_valid_base64(StrView encoded) noexcept {
+    if (encoded.size() % 4u != 0u) return false;
+    const usize padding = data_uri_padding(encoded);
+    for (usize i = 0; i < encoded.size(); i += 4u) {
+        const usize symbols = (i + 4u == encoded.size()) ? 4u - padding : 4u;
+        for (usize j = 0; j < symbols; ++j) {
+            if (data_uri_base64_symbol(encoded[i + j]) < 0) return false;
+        }
+        for (usize j = symbols; j < 4u; ++j) {
+            if (encoded[i + j] != '=') return false;
+        }
     }
+    return true;
+}
 
+Opt<std::vector<byte>> decode_base64(StrView encoded) {
+    if (!is_valid_base64(encoded)) return {};
+    const usize padding = data_uri_padding(encoded);
+    std::vector<byte> bytes((encoded.size() / 4u) * 3u - padding);
+    usize out = 0u;
+    for (usize i = 0; i < encoded.size(); i += 4u) {
+        const bool is_last = i + 4u == encoded.size();
+        const usize symbols = is_last ? 4u - padding : 4u;
+        u32 accum = 0u;
+        for (usize j = 0; j < symbols; ++j) {
+            accum = (accum << 6u) | static_cast<u32>(data_uri_base64_symbol(encoded[i + j]));
+        }
+        for (usize j = symbols; j < 4u; ++j) accum <<= 6u;
+        const usize produced = symbols - 1u;
+        bytes[out++] = static_cast<byte>((accum >> 16u) & 0xFFu);
+        if (produced >= 2u) bytes[out++] = static_cast<byte>((accum >> 8u) & 0xFFu);
+        if (produced >= 3u) bytes[out++] = static_cast<byte>(accum & 0xFFu);
+    }
+    return bytes;
+}
+
+bool is_valid_percent_encoding(StrView encoded) noexcept {
+    for (usize i = 0; i < encoded.size(); ++i) {
+        if (encoded[i] != '%') continue;
+        if (i + 2u >= encoded.size()) return false;
+        if (data_uri_hex_digit(encoded[i + 1u]) < 0 || data_uri_hex_digit(encoded[i + 2u]) < 0) return false;
+        i += 2u;
+    }
+    return true;
+}
+
+Opt<std::vector<byte>> decode_percent_encoded(StrView encoded) {
+    if (!is_valid_percent_encoding(encoded)) return {};
+    std::vector<byte> bytes;
+    bytes.reserve(encoded.size());
+    for (usize i = 0; i < encoded.size(); ++i) {
+        const char c = encoded[i];
+        if (c != '%') {
+            bytes.push_back(static_cast<byte>(c));
+            continue;
+        }
+        const int hi = data_uri_hex_digit(encoded[i + 1u]);
+        const int lo = data_uri_hex_digit(encoded[i + 2u]);
+        bytes.push_back(static_cast<byte>((hi << 4) | lo));
+        i += 2u;
+    }
+    return bytes;
+}
+
+struct GltfDataUriView {
+    StrView media_type;
+    StrView payload;
+    bool base64 = false;
+};
+
+Opt<GltfDataUriView> parse_gltf_data_uri(StrView uri) {
+    if (!uri.starts_with("data:")) return {};
+    const usize comma = uri.find(',');
+    if (comma == StrView::npos) return {};
+    StrView metadata = uri.substr(5u, comma - 5u);
+    const bool base64 = metadata.ends_with(";base64");
+    if (base64) metadata.remove_suffix(7u);
+    const usize semicolon = metadata.find(';');
+    return GltfDataUriView{metadata.substr(0u, semicolon), uri.substr(comma + 1u), base64};
+}
+
+using GltfDocument = std::unique_ptr<cgltf_data, decltype(&cgltf_free)>;
+
+GltfDocument parse_gltf(ByteSpan raw) {
+    if (raw.empty()) return {nullptr, cgltf_free};
+    cgltf_options options{};
+    cgltf_data* parsed = nullptr;
+    const auto rc = cgltf_parse(&options, raw.data(), raw.size(), &parsed);
+    GltfDocument data(parsed, cgltf_free);
+    if (rc != cgltf_result_success || !data || !data->asset.version || StrView(data->asset.version) != "2.0" ||
+        cgltf_validate(data.get()) != cgltf_result_success)
+        return {nullptr, cgltf_free};
+
+    const auto valid_uri = [](StrView uri) {
+        if (!uri.starts_with("data:")) return gltf_path(uri).has_value();
+        const auto parsed = parse_gltf_data_uri(uri);
+        if (!parsed) return false;
+        return parsed->base64 ? is_valid_base64(parsed->payload) : is_valid_percent_encoding(parsed->payload);
+    };
+    for (const auto& buffer : std::span(data->buffers, data->buffers_count)) {
+        if (!buffer.uri && (&buffer != data->buffers || !data->bin || buffer.size > data->bin_size))
+            return {nullptr, cgltf_free};
+        if (buffer.uri && !valid_uri(buffer.uri)) return {nullptr, cgltf_free};
+    }
+    for (const auto& image : std::span(data->images, data->images_count)) {
+        if (image.uri ? image.buffer_view || !valid_uri(image.uri) : !image.buffer_view || !image.mime_type)
+            return {nullptr, cgltf_free};
+    }
+    for (const auto& texture : std::span(data->textures, data->textures_count)) {
+        if ((texture.has_webp && !texture.webp_image) || (texture.has_basisu && !texture.basisu_image) ||
+            (!texture.image && !texture.webp_image && !texture.basisu_image))
+            return {nullptr, cgltf_free};
+    }
+    return data;
+}
+
+Expected<AssetPayload, AssetError> decode_gltf(ByteSpan raw) {
+    auto data = parse_gltf(raw);
+    if (!data) return std::unexpected(AssetError::DecodeFailed);
     auto summary = std::make_shared<DecodedModelSummary>();
     summary->mesh_count = data->meshes_count;
     summary->node_count = data->nodes_count;
     summary->material_count = data->materials_count;
-    cgltf_free(data);
 
     AssetPayload out{};
     out.format = kFormatGltf;
     out.custom = std::move(summary);
     return out;
+}
+
+Expected<std::vector<byte>, AssetError> read_gltf_uri(StrView uri, const GltfRead& read) {
+    if (!uri.starts_with("data:")) {
+        auto path = gltf_path(uri);
+        if (!path || !read) return std::unexpected(AssetError::VfsError);
+        return read(*path);
+    }
+
+    const auto parsed = parse_gltf_data_uri(uri);
+    if (!parsed) return std::unexpected(AssetError::DecodeFailed);
+    auto bytes = parsed->base64 ? decode_base64(parsed->payload) : decode_percent_encoded(parsed->payload);
+    if (!bytes) return std::unexpected(AssetError::DecodeFailed);
+    return std::move(*bytes);
+}
+
+Expected<AssetPayload, AssetError> decode_gltf_image(const cgltf_data& data, const cgltf_image& image, StrId format,
+                                                     const GltfRead& read) {
+    std::vector<byte> owned;
+    ByteSpan bytes;
+    if (image.uri) {
+        auto contents = read_gltf_uri(image.uri, read);
+        if (!contents) return std::unexpected(contents.error());
+        owned = std::move(*contents);
+        bytes = owned;
+    } else {
+        const auto& view = *image.buffer_view;
+        const auto& buffer = *view.buffer;
+        if (view.offset > buffer.size || view.size > buffer.size - view.offset || view.has_meshopt_compression)
+            return std::unexpected(AssetError::DecodeFailed);
+        if (buffer.uri) {
+            auto contents = read_gltf_uri(buffer.uri, read);
+            if (!contents) return std::unexpected(contents.error());
+            owned = std::move(*contents);
+            bytes = owned;
+        } else {
+            bytes = ByteSpan{static_cast<const byte*>(data.bin), data.bin_size};
+        }
+        if (bytes.size() < buffer.size) return std::unexpected(AssetError::DecodeFailed);
+        bytes = bytes.subspan(view.offset, view.size);
+    }
+
+    StrView mime = "image/jpeg";
+    if (format == kFormatKtx2)
+        mime = "image/ktx2";
+    else if (format == kFormatWebp)
+        mime = "image/webp";
+    else if (has_png_signature(bytes))
+        mime = "image/png";
+
+    if (image.mime_type && mime != StrView(image.mime_type)) return std::unexpected(AssetError::DecodeFailed);
+    if (image.uri && StrView(image.uri).starts_with("data:")) {
+        const auto data_uri = parse_gltf_data_uri(image.uri);
+        if (!data_uri || data_uri->media_type != mime) return std::unexpected(AssetError::DecodeFailed);
+    }
+    if (format == kFormatKtx2) return decode_ktx2(bytes);
+    if (format == kFormatWebp) {
+        if (bytes.size() < 12u || std::memcmp(bytes.data(), "RIFF", 4u) != 0 ||
+            std::memcmp(bytes.data() + 8u, "WEBP", 4u) != 0)
+            return std::unexpected(AssetError::DecodeFailed);
+    }
+    if (mime == "image/jpeg" && (bytes.size() < 2 || bytes[0] != byte{0xff} || bytes[1] != byte{0xd8}))
+        return std::unexpected(AssetError::DecodeFailed);
+    return decode_image_payload(format, bytes);
 }
 
 Expected<AssetPayload, AssetError> decode_csv(ByteSpan raw) {
@@ -897,6 +1108,45 @@ template <class Target> void register_standard_adapters_impl(Target& target) {
 }
 
 } // namespace
+
+Expected<DecodedGltfTextures, AssetError> decode_gltf_textures(ByteSpan raw, const GltfRead& read) {
+    const auto data = parse_gltf(raw);
+    if (!data) return std::unexpected(AssetError::DecodeFailed);
+
+    DecodedGltfTextures result;
+    std::vector<std::shared_ptr<const AssetPayload>> images(data->images_count);
+    for (const auto& texture : std::span(data->textures, data->textures_count)) {
+        const cgltf_image* source = texture.image;
+        StrId format = kFormatImage;
+        if (texture.has_webp) {
+            source = texture.webp_image;
+            format = kFormatWebp;
+        } else if (texture.has_basisu) {
+            source = texture.basisu_image;
+            format = kFormatKtx2;
+        }
+        auto& payload = images[cgltf_image_index(data.get(), source)];
+        if (!payload) {
+            auto decoded = decode_gltf_image(*data, *source, format, read);
+            if (!decoded) return std::unexpected(decoded.error());
+            payload = std::make_shared<AssetPayload>(std::move(*decoded));
+        }
+        if (payload->format != format) return std::unexpected(AssetError::DecodeFailed);
+        result.textures.push_back(payload);
+    }
+
+    const auto index = [&](const cgltf_texture_view& view) -> Opt<usize> {
+        if (!view.texture) return {};
+        return cgltf_texture_index(data.get(), view.texture);
+    };
+    for (const auto& material : std::span(data->materials, data->materials_count)) {
+        const auto& pbr = material.pbr_metallic_roughness;
+        result.materials.push_back({index(pbr.base_color_texture), index(pbr.metallic_roughness_texture),
+                                    index(material.normal_texture), index(material.occlusion_texture),
+                                    index(material.emissive_texture)});
+    }
+    return result;
+}
 
 void register_standard_format_adapters(FormatAdapterRegistry& registry) {
     register_standard_adapters_impl(registry);

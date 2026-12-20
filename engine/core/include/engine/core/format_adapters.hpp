@@ -11,6 +11,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -65,6 +66,24 @@ struct DecodedModelSummary {
     usize node_count = 0;
     usize material_count = 0;
 };
+
+struct GltfMaterialTextures {
+    Opt<usize> base_color;
+    Opt<usize> metallic_roughness;
+    Opt<usize> normal;
+    Opt<usize> occlusion;
+    Opt<usize> emissive;
+};
+
+struct DecodedGltfTextures {
+    // Material slots index textures in document order. KTX2 payloads retain GPU formats.
+    std::vector<std::shared_ptr<const AssetPayload>> textures;
+    std::vector<GltfMaterialTextures> materials;
+};
+
+// The caller resolves normalized, model-relative paths against its current asset generation.
+using GltfRead = std::function<Expected<std::vector<byte>, AssetError>(StrView)>;
+[[nodiscard]] Expected<DecodedGltfTextures, AssetError> decode_gltf_textures(ByteSpan raw, const GltfRead& read = {});
 
 struct DecodedCsv {
     std::vector<std::vector<Str>> rows;
