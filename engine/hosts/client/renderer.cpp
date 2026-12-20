@@ -18,6 +18,7 @@
 #include <glm/common.hpp>
 #include <iostream>
 #include <limits>
+#include <string_view>
 #include <vector>
 
 namespace engine::client {
@@ -273,8 +274,10 @@ struct Texture {
         if (!resize(device, {image.width, image.height}, false)) return false;
         // Fast path: immutable host-owned asset with stable address.
         if (!image.view.empty() && resident == data.data() && content_size == data.size()) return true;
-        // Content-hash dirty deduplication for dynamic/CLUT-cycled/owned RGBA buffers.
-        const u64 h = foundation::base::fnv1a64(data);
+        // This cache key lives only on the current GPU device. Hash whole
+        // words to avoid a serial dependency for every byte of a moving frame.
+        const std::string_view bytes{reinterpret_cast<const char*>(data.data()), data.size()};
+        const u64 h = ankerl::unordered_dense::hash<std::string_view>{}(bytes);
         if (has_hash && content_size == data.size() && content_hash == h) return true;
         if (!device.upload_texture_rgba8(handle, data)) return false;
         resident = image.view.empty() ? nullptr : data.data();
