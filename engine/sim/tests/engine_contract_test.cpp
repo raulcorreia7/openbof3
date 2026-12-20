@@ -1,4 +1,5 @@
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/rewind.hpp>
 
@@ -463,6 +464,273 @@ TEST_CASE("engine_contract: rewind_buffer_exact_memory_accounting") {
     CHECK(rewind.frame_count() == 0u);
     CHECK(rewind.compressed_bytes() == 0u);
     CHECK(rewind.allocated_bytes() == 0u);
+}
+
+struct PlayStorageState {
+    u32 magic;
+    u32 ticks;
+};
+
+constexpr u32 kPlayStorageMagic = 0x504C5931u;
+
+PlayStorageState* play_storage(const EngineServices* services) {
+    return static_cast<PlayStorageState*>(
+        services->instance_storage(services->host, sizeof(PlayStorageState), alignof(PlayStorageState)));
+}
+
+bool play_load(const EngineServices* services, bool) {
+    if (!engine_supports_play(services)) return false;
+    PlayStorageState* state = play_storage(services);
+    if (state == nullptr || state->magic != 0u || state->ticks != 0u) return false;
+    state->magic = kPlayStorageMagic;
+    if (play_storage(services) != state) return false;
+
+    // Activation callbacks run before the module is fully loaded and cannot present yet.
+    const EngineDrawList activation_draw{{0.0f, 0.0f, 0.0f, 1.0f}, nullptr, 0u};
+    return !services->draw_2d(services->host, &activation_draw);
+}
+
+void play_tick(const EngineServices* services, f64) {
+    if (PlayStorageState* state = play_storage(services)) ++state->ticks;
+}
+
+void play_unload(const EngineServices* services, bool) {
+    PlayStorageState* state = play_storage(services);
+    const EngineDrawList empty_draw{{0.0f, 0.0f, 0.0f, 1.0f}, nullptr, 0u};
+    CHECK_FALSE(services->draw_2d(services->host, &empty_draw));
+    REQUIRE(state != nullptr);
+    CHECK(state->magic == kPlayStorageMagic);
+}
+
+const GameModuleApi* get_play_module() {
+    static const GameModuleApi api{
+        ENGINE_CONTRACT_ABI_VERSION,
+        static_cast<u32>(sizeof(GameModuleApi)),
+        1u,
+        ENGINE_GAME_MODULE_FLAG_NONE,
+        "play.storage.fixture",
+        "1.0.0",
+        &play_load,
+        nullptr,
+        &play_unload,
+        &play_tick,
+        nullptr,
+        nullptr,
+        nullptr,
+    };
+    return &api;
+}
+
+TEST_CASE("engine_contract: play_services_prefix_compatibility_and_tail_probes") {
+    SimWorld world;
+    GameHost host{world};
+    const EngineServices& host_svc = host.engine_services();
+    CHECK(engine_supports_play(&host_svc));
+    CHECK_FALSE(engine_supports_play(nullptr));
+
+    EngineServices legacy = host_svc;
+    legacy.struct_size = static_cast<u32>(offsetof(EngineServices, instance_storage));
+    CHECK(engine_validate_services_abi(&legacy));
+    CHECK_FALSE(engine_supports_play(&legacy));
+    legacy.struct_size -= 1u;
+    CHECK_FALSE(engine_validate_services_abi(&legacy));
+
+    EngineServices short_tail = host_svc;
+    short_tail.struct_size = static_cast<u32>(offsetof(EngineServices, draw_2d));
+    CHECK(engine_validate_services_abi(&short_tail));
+    CHECK_FALSE(engine_supports_play(&short_tail));
+
+    const u32 caps[] = {ENGINE_SERVICE_CAP_INSTANCE_STORAGE, ENGINE_SERVICE_CAP_INPUT, ENGINE_SERVICE_CAP_DRAW_2D};
+    for (const u32 cap : caps) {
+        EngineServices missing = host_svc;
+        missing.capability_flags &= ~cap;
+        CHECK_FALSE(engine_supports_play(&missing));
+    }
+
+    EngineServices probe = host_svc;
+    probe.instance_storage = nullptr;
+    CHECK_FALSE(engine_supports_play(&probe));
+    probe = host_svc;
+    probe.read_input = nullptr;
+    CHECK_FALSE(engine_supports_play(&probe));
+    probe = host_svc;
+    probe.draw_2d = nullptr;
+    CHECK_FALSE(engine_supports_play(&probe));
+    probe = host_svc;
+    probe.abi_version = ENGINE_CONTRACT_ABI_VERSION + 1u;
+    CHECK_FALSE(engine_supports_play(&probe));
+}
+
+TEST_CASE("engine_contract: static_module_play_storage_isolation_and_lifetime") {
+    SimWorld world_a;
+    SimWorld world_b;
+    GameHost host_a{world_a};
+    GameHost host_b{world_b};
+    const auto request = [](const EngineServices& svc, size_t size, size_t alignment) {
+        return svc.instance_storage(svc.host, size, alignment);
+    };
+    CHECK(request(host_a.engine_services(), sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
+    REQUIRE(host_a.load_static(&get_play_module));
+    REQUIRE(host_b.load_static(&get_play_module));
+    const EngineServices& svc_a = host_a.engine_services();
+    const EngineServices& svc_b = host_b.engine_services();
+
+    auto* state_a = static_cast<PlayStorageState*>(request(svc_a, sizeof(PlayStorageState), alignof(PlayStorageState)));
+    auto* state_b = static_cast<PlayStorageState*>(request(svc_b, sizeof(PlayStorageState), alignof(PlayStorageState)));
+    REQUIRE(state_a != nullptr);
+    REQUIRE(state_b != nullptr);
+    CHECK(state_a != state_b);
+    CHECK(state_a->magic == kPlayStorageMagic);
+    CHECK(state_b->magic == kPlayStorageMagic);
+    CHECK(state_a->ticks == 0u);
+    CHECK(state_b->ticks == 0u);
+    CHECK(request(svc_a, 0u, alignof(PlayStorageState)) == nullptr);
+    CHECK(request(svc_a, sizeof(PlayStorageState), 3u) == nullptr);
+    CHECK(request(svc_a, sizeof(PlayStorageState) + 8u, alignof(PlayStorageState)) == nullptr);
+    CHECK(request(svc_a, sizeof(PlayStorageState), alignof(PlayStorageState)) == state_a);
+
+    host_a.tick(1.0 / 60.0);
+    host_a.tick(1.0 / 60.0);
+    host_b.tick(1.0 / 60.0);
+    CHECK(state_a->ticks == 2u);
+    CHECK(state_b->ticks == 1u);
+
+    host_a.unload();
+    CHECK_FALSE(host_a.is_loaded());
+    CHECK(request(svc_a, sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
+    CHECK(host_b.is_loaded());
+    host_b.tick(1.0 / 60.0);
+    CHECK(state_b->ticks == 2u);
+
+    REQUIRE(host_a.load_static(&get_play_module));
+    REQUIRE(play_storage(&svc_a) != nullptr);
+    CHECK(play_storage(&svc_a)->ticks == 0u);
+    CHECK(state_b->ticks == 2u);
+    host_a.unload();
+    host_b.unload();
+}
+
+TEST_CASE("engine_contract: play_input_and_copied_draws_reject_invalid_data") {
+    SimWorld world;
+    GameHost host{world};
+    auto& bridge = world.registry().ctx().emplace<HostBridge>();
+    bridge.width = 1280u;
+    bridge.height = 720u;
+    bridge.input.held_mask = ENGINE_INPUT_UP | ENGINE_INPUT_CONFIRM | ENGINE_INPUT_MENU;
+    bridge.input.pressed_mask = ENGINE_INPUT_CONFIRM;
+    bridge.input.move_x = 0.5f;
+    bridge.input.move_y = -0.25f;
+
+    EngineQuad quads[2] = {
+        {0.1f, 0.2f, 0.3f, 0.4f, {1.0f, 0.5f, 0.25f, 1.0f}, 3u},
+        {0.5f, 0.6f, 0.0f, 0.1f, {0.0f, 0.0f, 0.0f, 0.0f}, 7u},
+    };
+    const EngineQuad original[2] = {quads[0], quads[1]};
+    EngineDrawList list{{0.125f, 0.25f, 0.5f, 1.0f}, quads, 2u};
+    const EngineServices& svc = host.engine_services();
+    CHECK(svc.instance_storage(svc.host, sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
+    CHECK_FALSE(svc.draw_2d(svc.host, &list));
+    REQUIRE(host.load_static(&get_play_module));
+    CHECK(engine_supports_play(&svc));
+
+    EngineGameInput input{};
+    REQUIRE(svc.read_input(svc.host, &input));
+    CHECK(input.held_mask == bridge.input.held_mask);
+    CHECK(input.pressed_mask == bridge.input.pressed_mask);
+    CHECK(input.move_x == doctest::Approx(0.5f));
+    CHECK(input.move_y == doctest::Approx(-0.25f));
+    CHECK(input.width == 1280u);
+    CHECK(input.height == 720u);
+    CHECK_FALSE(svc.read_input(svc.host, nullptr));
+
+    REQUIRE(svc.draw_2d(svc.host, &list));
+    auto& output = bridge.frame;
+    CHECK(output.clear_color.x == doctest::Approx(0.125f));
+    CHECK(output.clear_color.y == doctest::Approx(0.25f));
+    CHECK(output.clear_color.z == doctest::Approx(0.5f));
+    CHECK(output.clear_color.w == doctest::Approx(1.0f));
+    REQUIRE(output.quads.size() == 2u);
+    CHECK(output.quads[0].x == doctest::Approx(0.1f));
+    CHECK(output.quads[0].w == doctest::Approx(0.3f));
+    CHECK(output.quads[0].rgba.x == doctest::Approx(1.0f));
+    CHECK(output.quads[0].rgba.y == doctest::Approx(0.5f));
+    CHECK(output.quads[0].layer == 3u);
+    CHECK(output.quads[1].layer == 7u);
+    quads[0].x = 0.9f;
+    CHECK(output.quads[0].x == doctest::Approx(0.1f));
+
+    const auto saved = output.quads;
+    const Vec4 saved_clear = output.clear_color;
+    const auto check_unchanged = [&] {
+        REQUIRE(output.quads.size() == saved.size());
+        for (usize i = 0; i < saved.size(); ++i) {
+            const auto& a = output.quads[i];
+            const auto& b = saved[i];
+            CHECK(a.x == b.x);
+            CHECK(a.y == b.y);
+            CHECK(a.w == b.w);
+            CHECK(a.h == b.h);
+            CHECK(a.rgba.x == b.rgba.x);
+            CHECK(a.rgba.w == b.rgba.w);
+            CHECK(a.layer == b.layer);
+        }
+        CHECK(output.clear_color.x == saved_clear.x);
+        CHECK(output.clear_color.w == saved_clear.w);
+    };
+    const float nan = std::nanf("");
+    EngineDrawList bad_clear = list;
+    bad_clear.clear_color.r = nan;
+    CHECK_FALSE(svc.draw_2d(svc.host, &bad_clear));
+    check_unchanged();
+
+    EngineQuad bad = original[0];
+    bad.x = nan;
+    EngineDrawList bad_list{list.clear_color, &bad, 1u};
+    CHECK_FALSE(svc.draw_2d(svc.host, &bad_list));
+    check_unchanged();
+    bad = original[0];
+    bad.w = -1.0f;
+    CHECK_FALSE(svc.draw_2d(svc.host, &bad_list));
+    check_unchanged();
+    bad = original[0];
+    bad.color.a = 1.5f;
+    CHECK_FALSE(svc.draw_2d(svc.host, &bad_list));
+    check_unchanged();
+
+    EngineDrawList null_quads{list.clear_color, nullptr, 1u};
+    CHECK_FALSE(svc.draw_2d(svc.host, &null_quads));
+    check_unchanged();
+    EngineDrawList oversized{list.clear_color, original, ~usize{0}};
+    CHECK_FALSE(svc.draw_2d(svc.host, &oversized));
+    check_unchanged();
+    CHECK_FALSE(svc.draw_2d(svc.host, nullptr));
+
+    bridge.width = 0u;
+    bridge.height = 0u;
+    EngineGameInput headless{};
+    REQUIRE(svc.read_input(svc.host, &headless));
+    CHECK(headless.width == 0u);
+    CHECK(headless.height == 0u);
+    CHECK_FALSE(svc.draw_2d(svc.host, &list));
+    check_unchanged();
+
+    bridge.width = 1280u;
+    bridge.height = 720u;
+    bridge.quad_capacity = 1u;
+    CHECK_FALSE(svc.draw_2d(svc.host, &list));
+    check_unchanged();
+    bridge.quad_capacity = 2u;
+    host.unload();
+    CHECK(svc.instance_storage(svc.host, sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
+    CHECK_FALSE(svc.draw_2d(svc.host, &list));
+    check_unchanged();
+
+    SimWorld bare_world;
+    GameHost bare_host{bare_world};
+    REQUIRE(bare_host.load_static(&get_play_module));
+    EngineGameInput none{};
+    CHECK_FALSE(bare_host.engine_services().read_input(bare_host.engine_services().host, &none));
+    CHECK_FALSE(bare_host.engine_services().draw_2d(bare_host.engine_services().host, &list));
 }
 
 } // namespace

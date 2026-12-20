@@ -7,7 +7,9 @@
 #include <engine/core/perf_config.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
+#include <engine/sim/game_api_abi.h>
 
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -18,29 +20,29 @@ using namespace engine::types;
 using engine::core::Str;
 
 enum HostInputBits : u32 {
-    HostInputNone = 0u,
-    HostInputUp = 1u << 0u,
-    HostInputDown = 1u << 1u,
-    HostInputLeft = 1u << 2u,
-    HostInputRight = 1u << 3u,
-    HostInputConfirm = 1u << 4u,
-    HostInputCancel = 1u << 5u,
-    HostInputMenu = 1u << 6u,
-    HostInputAuxWest = 1u << 17u,
-    HostInputAuxNorth = 1u << 8u,
-    HostInputSave = 1u << 9u,
-    HostInputLoad = 1u << 10u,
-    HostInputRewind = 1u << 11u,
-    HostInputReload = 1u << 12u,
-    HostInputNext = 1u << 13u,
-    HostInputPrevious = 1u << 14u,
-    HostInputAction = 1u << 18u,
-    HostInputLeader = 1u << 19u,
-    HostInputLeftTrigger = 1u << 20u,
-    HostInputRightTrigger = 1u << 21u,
-    HostInputSelect = 1u << 22u,
-    HostInputLeftStick = 1u << 23u,
-    HostInputRightStick = 1u << 24u,
+    HostInputNone = ENGINE_INPUT_NONE,
+    HostInputUp = ENGINE_INPUT_UP,
+    HostInputDown = ENGINE_INPUT_DOWN,
+    HostInputLeft = ENGINE_INPUT_LEFT,
+    HostInputRight = ENGINE_INPUT_RIGHT,
+    HostInputConfirm = ENGINE_INPUT_CONFIRM,
+    HostInputCancel = ENGINE_INPUT_CANCEL,
+    HostInputMenu = ENGINE_INPUT_MENU,
+    HostInputAuxWest = ENGINE_INPUT_AUX_WEST,
+    HostInputAuxNorth = ENGINE_INPUT_AUX_NORTH,
+    HostInputSave = ENGINE_INPUT_SAVE,
+    HostInputLoad = ENGINE_INPUT_LOAD,
+    HostInputRewind = ENGINE_INPUT_REWIND,
+    HostInputReload = ENGINE_INPUT_RELOAD,
+    HostInputNext = ENGINE_INPUT_NEXT,
+    HostInputPrevious = ENGINE_INPUT_PREVIOUS,
+    HostInputAction = ENGINE_INPUT_ACTION,
+    HostInputLeader = ENGINE_INPUT_LEADER,
+    HostInputLeftTrigger = ENGINE_INPUT_LEFT_TRIGGER,
+    HostInputRightTrigger = ENGINE_INPUT_RIGHT_TRIGGER,
+    HostInputSelect = ENGINE_INPUT_SELECT,
+    HostInputLeftStick = ENGINE_INPUT_LEFT_STICK,
+    HostInputRightStick = ENGINE_INPUT_RIGHT_STICK,
 };
 
 struct InputSnapshot {
@@ -203,6 +205,8 @@ struct HostBridge {
     bool reset_bindings = false;
     std::vector<std::pair<u32, Str>> action_binding_labels;
     Str last_rebind_status;
+    // A renderer can advertise its representable batch size before the first tick.
+    usize quad_capacity = std::numeric_limits<usize>::max();
 };
 
 } // namespace engine::sim
