@@ -4,6 +4,8 @@
 // C-ABI AudioSynthNode custom DSP hook, WAV/FLAC/OGG decoding via miniaudio,
 // portable auto-vectorized stereo mixing, and optional SDL_AudioStream output seam.
 
+#include <engine/core/audio_clip.hpp>
+#include <engine/core/audio_synth.h>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -12,27 +14,6 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-#define ENGINE_AUDIO_SYNTH_ABI_VERSION 1u
-
-typedef void (*AudioSynthRenderFn)(void* userdata, float* out_interleaved, uint32_t frames, uint32_t channels,
-                                   uint32_t sample_rate);
-
-typedef struct AudioSynthNode {
-    uint32_t abi_version;
-    uint32_t struct_size;
-    const char* node_id;
-    void* userdata;
-    AudioSynthRenderFn render_fn;
-} AudioSynthNode;
-
-#ifdef __cplusplus
-}
-#endif
 
 namespace engine::audio {
 
@@ -77,12 +58,6 @@ private:
     alignas(64) std::atomic<usize> write_{0};
     alignas(64) std::atomic<usize> read_{0};
     std::array<T, Capacity> buf_{};
-};
-
-struct AudioClip {
-    u32 sample_rate = 48000;
-    u32 channels = 2;
-    std::vector<f32> pcm_interleaved;
 };
 
 struct VoiceHandle {

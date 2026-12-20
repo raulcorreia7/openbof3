@@ -1,3 +1,5 @@
+#include <engine/sim/events.hpp>
+#include <engine/sim/luau_host.hpp>
 #include <openbof3/modding/hook_registry.hpp>
 
 #include <algorithm>

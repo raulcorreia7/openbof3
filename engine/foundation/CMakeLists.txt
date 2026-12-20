@@ -8,6 +8,7 @@ target_sources(foundation_base INTERFACE
 		include/foundation/base/bytes.hpp
 		include/foundation/base/checked.hpp
 		include/foundation/base/hash.hpp
+		include/foundation/base/strings.hpp
 		include/foundation/base/types.hpp
 )
 
