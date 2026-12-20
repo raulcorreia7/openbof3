@@ -941,6 +941,27 @@ TEST_CASE("Campaign worlds advance title time independently and respect the wind
     CHECK(idle.advance(ready) == Action::Select);
 }
 
+TEST_CASE("FieldWalker references survive growth and stay local to the owning registry") {
+    entt::registry first;
+    entt::registry second;
+    first.ctx().emplace<FieldParty>();
+    second.ctx().emplace<FieldParty>();
+    const auto party = FieldParty::bind(first);
+    const auto held = party.motion(0);
+    for (unsigned index = 1; index <= 4096; ++index) {
+        party.task(index).published.character = index;
+    }
+    const auto same = party.task(0);
+    REQUIRE(&held.current == &same.current);
+    REQUIRE(&held.published == &same.published);
+    REQUIRE(&held.route == &same.route);
+    REQUIRE(&held.last_route == &same.last_route);
+    held.published.character = 5000;
+    CHECK(same.published.character == 5000);
+    CHECK(party.task(4096).published.character == 4096);
+    CHECK(FieldParty::bind(second).task(0).published.character != 5000);
+}
+
 TEST_CASE("FlagStore handles arbitrary bit indices and script variables without caps") {
     FlagStore flags;
     CHECK_FALSE(flags.test(0u));
