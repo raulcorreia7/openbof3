@@ -248,6 +248,19 @@ void test_overlaps() {
     CHECK((report && *report == wanted));
 }
 
+TEST_CASE("foundation_io_vfs: presence follows the mount table") {
+    vfs files;
+    CHECK(files.empty());
+    const auto id = files.add(memory({{"empty", {}}}));
+    CHECK_FALSE(files.empty());
+    CHECK(files.remove(id));
+    CHECK(files.empty());
+    const auto missing = files.stat("empty");
+    REQUIRE_FALSE(missing);
+    CHECK(vfs_error_name(missing.error()) == "not found");
+    CHECK(vfs_error_name(vfs_error::corrupt) == "corrupt");
+}
+
 TEST_CASE("foundation_io_vfs") {
 
     test_overlaps();
