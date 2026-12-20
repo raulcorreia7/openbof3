@@ -46,7 +46,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 33;
+    static constexpr std::uint32_t version = 34;
     enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
@@ -58,6 +58,8 @@ struct Session {
     void (*destroy)(void*) noexcept {};
     // A provider that rejects the ABI must leave the caller's storage untouched.
     OpenError open_error{OpenError::Incompatible};
+    // Providers describe their slot layout. Independent games size their own worlds.
+    std::uint32_t turn_slots{};
 
     [[nodiscard]] bool valid() const noexcept {
         return abi_version == version && struct_size >= sizeof(Session) && sample_rate && tick_rate > 0 && instance &&

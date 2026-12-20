@@ -5,46 +5,60 @@
 
 #include <cstdint>
 
-namespace {
-
-const bof3::ActorTurn& actor_turn_rules() {
-    return session_field_controls().turning;
-}
-
-bof3::ActorTurn::Ramp to_rules(const SessionActorTurnRamp& ramp) noexcept {
-    return {ramp.flags,
-            static_cast<std::int8_t>(ramp.frames_xy),
-            static_cast<std::int8_t>(ramp.frames_z),
-            ramp.unk_03,
-            {ramp.dx, ramp.dy, ramp.dz}};
-}
-
-SessionActorTurnRamp to_session(const bof3::ActorTurn::Ramp& ramp) noexcept {
-    return {ramp.flags,
-            static_cast<signed char>(ramp.frames_xy),
-            static_cast<signed char>(ramp.frames_z),
-            ramp.unk_03,
-            ramp.delta.x,
-            ramp.delta.y,
-            ramp.delta.z};
-}
-
-} // namespace
-
 int session_actor_turn_ramp_active(unsigned mode) {
-    return actor_turn_rules().ramp_active(mode) ? 1 : 0;
+    return session_field_controls().turning.ramp_active(mode) ? 1 : 0;
 }
 
-SessionActorTurnRamp session_actor_turn_clear(SessionActorTurnRamp ramp) {
-    return to_session(actor_turn_rules().clear(to_rules(ramp)));
+void session_actor_turn_clear(unsigned slot) {
+    if (auto* ramp = session_turn_ramps().find(slot)) *ramp = session_field_controls().turning.clear(*ramp);
 }
 
-SessionActorTurnStep session_actor_turn_step(SessionActorTurnRamp ramp) {
-    const auto result = actor_turn_rules().step(to_rules(ramp));
-    return {to_session(result.ramp), result.step_xy ? 1 : 0, result.step_z ? 1 : 0};
+SessionTurnDelta session_actor_turn_step(unsigned slot) {
+    const auto delta = session_turn_ramps().advance(slot, session_field_controls().turning);
+    return {delta.x, delta.y, delta.z};
 }
 
 SessionActorTurnRandom session_actor_turn_random(unsigned direction, unsigned roll) {
-    const auto result = actor_turn_rules().random(direction, roll);
+    const auto result = session_field_controls().turning.random(direction, roll);
     return {result.direction, result.changed ? 1 : 0};
+}
+
+void session_actor_turn_start(unsigned slot, int frames_xy, int frames_z, int x, int y, int z) {
+    session_turn_ramps().start(slot, frames_xy, frames_z, {x, y, z});
+}
+
+int session_actor_turn_moving(unsigned slot) {
+    return session_turn_ramps().moving(slot) ? 1 : 0;
+}
+
+int session_actor_turn_locked(unsigned slot) {
+    const auto* ramp = session_turn_ramps().find(slot);
+    return ramp && (ramp->flags & 1u) != 0 ? 1 : 0;
+}
+
+void session_actor_turn_toggle(unsigned slot) {
+    if (auto* ramp = session_turn_ramps().find(slot)) ramp->flags ^= 1u;
+}
+
+void session_actor_turn_lock(unsigned slot) {
+    if (auto* ramp = session_turn_ramps().find(slot)) ramp->flags |= 1u;
+}
+
+void session_actor_turn_stop(unsigned slot) {
+    if (auto* ramp = session_turn_ramps().find(slot)) ramp->delta = {};
+}
+
+void session_actor_turn_pitch(unsigned slot, int frames, int delta) {
+    if (auto* ramp = session_turn_ramps().find(slot)) {
+        ramp->frames_xy = static_cast<std::int8_t>(frames);
+        ramp->delta.x = delta;
+    }
+}
+
+void session_actor_turn_mirror(unsigned slot, int frames, int angle) {
+    if (auto* ramp = session_turn_ramps().find(slot); ramp && frames > 0) {
+        ramp->frames_xy = 0;
+        ramp->frames_z = static_cast<std::int8_t>(frames);
+        ramp->delta.z = angle / frames;
+    }
 }

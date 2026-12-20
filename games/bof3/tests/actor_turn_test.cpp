@@ -7,6 +7,33 @@ namespace {
 
 using namespace bof3;
 
+TEST_CASE("Turn ramps share scripted and terrain motion without sharing state across actors") {
+    TurnRamps ramps;
+    ramps.slots.resize(513);
+    ActorTurn rules;
+    auto& ramp = ramps.slots.back();
+    ramp.flags = 3;
+    ramps.start(512, 1, 2, {-15, 20, 42});
+    auto first = ramps.advance(512, rules);
+    CHECK(first.x == -15);
+    CHECK(first.y == 20);
+    CHECK(first.z == 42);
+    CHECK(ramps.moving(512));
+    auto second = ramps.advance(512, rules);
+    CHECK(second.x == 0);
+    CHECK(second.y == 0);
+    CHECK(second.z == 42);
+    CHECK_FALSE(ramps.moving(512));
+    CHECK(ramp.flags == 3);
+    CHECK_FALSE(ramps.moving(0));
+    ramps.start(512, 1, 255, {1, 2, 3});
+    CHECK_FALSE(ramps.moving(512));
+    CHECK(ramp.frames_z == -1);
+    ramps.start(513, 1, 2, {1, 2, 3});
+    CHECK(ramps.advance(513, rules).x == 0);
+    CHECK(ramps.slots.size() == 513);
+}
+
 std::int8_t wrapped_decrement(std::int8_t value) noexcept {
     return static_cast<std::int8_t>(static_cast<std::uint8_t>(static_cast<std::uint8_t>(value) - 1u));
 }

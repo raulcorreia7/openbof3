@@ -33,6 +33,22 @@ class Projection:
     def source(self, path: str) -> str:
         return self.git("show", f"{self.revision}:{path}")
 
+    def current(self, path: str) -> str:
+        """Compose transformations in memory. A previous build is never a source."""
+        return self.files[path] if path in self.files else self.source(path)
+
+    def drop_resident(self, *names: str) -> None:
+        """The native emitter allocates resident symbols even after their last reader moves."""
+        path = "config/symbols/exe+slus_004_22.toml"
+        text = self.current(path)
+        for name in names:
+            text, removed = re.subn(
+                rf"^{re.escape(name)} = \{{[^\n]+\}}\n", "", text, flags=re.MULTILINE
+            )
+            if removed != 1:
+                raise ValueError(f"unexpected resident storage for {name}")
+        self.files[path] = text
+
     def headers(self, folder: str, *names: str) -> None:
         for name in names:
             self.files[f"{folder}/{name}"] = bridge(name)
