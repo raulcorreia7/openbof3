@@ -9,12 +9,13 @@
 # ticks = 3100
 # pcm_sha256 = "1b5a7643a7984a0dce4424530cdf630353fe91b0b1e585c1e468331d0a156eb7"
 # start = "blank"
-# images = [
-#   [1, "exe/slus_004_22"],
-#   [631, "emi/etc/game/00"],
-#   [633, "emi/etc/game/01"],
-#   [2741, "emi/etc/start/08"],
-#   [2742, "emi/etc/start/09"],
+# residency = [
+#   [1, "+exe/slus_004_22"],
+#   [631, "+emi/etc/game/00"],
+#   [633, "+emi/etc/game/01"],
+#   [2719, "-emi/etc/game/01"],
+#   [2741, "+emi/etc/start/08"],
+#   [2742, "+emi/etc/start/09"],
 # ]
 
 # shot 883 title emi/etc/game/01
