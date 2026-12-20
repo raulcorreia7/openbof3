@@ -10,6 +10,7 @@
 #include "game/descriptor.h"
 #include "runtime/machine.h"
 #include "session_actor_turn.h"
+#include "session_disc.hpp"
 #include "software.inc"
 
 // Match Enhanced's console aspect for the USA disc.
@@ -79,7 +80,8 @@ std::uint16_t buttons(const bof3::SessionPad& pad) {
 }
 
 struct Playback {
-    std::unique_ptr<psx::IDiscSource> disc;
+    std::unique_ptr<bof3::transition::SessionDiscSource> disc;
+    bof3::SessionDisc access{};
     frontend::SoftwareVideo video;
     std::unique_ptr<machine::Machine> machine;
     std::vector<std::uint8_t> pixels;
@@ -103,6 +105,7 @@ bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* fra
         } unbind{console, self.video};
         self.video.textures.bind(input->textures);
         console.controls = input->controls;
+        self.disc->seal();
         const auto step = self.machine->RunVBlank({.port1 = buttons(*input)});
         if (!step.running) return false;
         const auto samples = self.machine->Audio();
@@ -144,14 +147,17 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
         auto self = std::make_unique<Playback>();
         session->open_error = Error::Media;
         if (!path || !*path) return false;
-        self->disc = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
-        if (!self->disc) return false;
+        auto source = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
+        if (!source) return false;
+        self->disc = std::make_unique<bof3::transition::SessionDiscSource>(std::move(source));
         session->open_error = Error::Verification;
         if (!psx::VerifyDisc(*self->disc, game.serial, game.boot_exe).ok) return false;
         session->open_error = Error::Startup;
         game.set_vanilla_mode(true);
         self->machine = machine::Machine::Create(*self->disc, game, self->video);
         if (!self->machine) return false;
+        self->access = self->disc->access();
+        session->disc = &self->access;
         session->sample_rate = psx::kAudioSampleRate;
         session->turn_slots = session_actor_turn_slots();
         session->tick_rate = static_cast<double>(psx::kNtscRateNum) / psx::kNtscRateDen;

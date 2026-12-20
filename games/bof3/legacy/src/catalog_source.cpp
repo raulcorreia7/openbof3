@@ -1,7 +1,6 @@
 #include "catalog_source.hpp"
 
 #include <bof3/legacy/virtual_emi.hpp>
-#include <content/retail/registry.hpp>
 
 #include <stdexcept>
 #include <utility>
@@ -30,29 +29,14 @@ std::vector<DiscFileEntry> CatalogSource::list_files(StrView suffix) const {
 }
 
 content::retail::EmiArchive CatalogSource::archive(StrView path) const {
-    using namespace content::retail;
     auto raw = read_file(path);
     if (!raw) throw std::runtime_error(raw.error());
-    auto base = parse_emi(*raw);
+    auto base = content::retail::parse_emi(*raw);
     if (!overlays_) return base;
 
-    // Select the decoder from the original placement. A replacement cannot
-    // change its own type by spoofing a header or switching a load address.
-    std::vector<std::pair<usize, const Format*>> changed;
-    auto classify = [&](usize slot, const EmiEntry& entry) {
-        const auto* format = classify_entry({entry.payload, entry.file_type, entry.ram_ptr});
-        if (!format || format->id == "code" || format->id == "area-aux" || format->id == "reserve")
-            return EmiSlotKind::OpaqueCode;
-        changed.emplace_back(slot, format);
-        return format->family.ends_with("table") ? EmiSlotKind::Table : EmiSlotKind::Data;
-    };
-    auto resolved = resolve_virtual_emi(std::move(base), *overlays_, path, classify);
+    auto resolved = resolve_policy_virtual_emi(std::move(base), *overlays_, path);
     if (!resolved) throw std::runtime_error(Str(path) + ": " + resolved.error().message);
-    for (const auto& [slot, format] : changed) {
-        const auto& entry = resolved->entries.at(slot);
-        format->validate({entry.payload, entry.file_type, entry.ram_ptr});
-    }
-    return std::move(*resolved);
+    return std::move(resolved->archive);
 }
 
 } // namespace bof3::legacy

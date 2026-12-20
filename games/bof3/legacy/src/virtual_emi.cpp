@@ -1,10 +1,15 @@
 #include <bof3/legacy/virtual_emi.hpp>
+#include <content/retail/registry.hpp>
+#include <content/retail/resources.hpp>
 #include <foundation/io/path.hpp>
 #include <foundation/io/source.hpp>
 
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,30 +23,6 @@ using foundation::io::vfs_error;
 
 [[nodiscard]] std::unexpected<VirtualEmiError> fail(VirtualEmiErrorCode code, std::string message) {
     return std::unexpected(VirtualEmiError{code, std::move(message)});
-}
-
-[[nodiscard]] std::string_view vfs_error_name(vfs_error error) {
-    switch (error) {
-    case vfs_error::invalid_path:
-        return "invalid path";
-    case vfs_error::not_found:
-        return "not found";
-    case vfs_error::ambiguous:
-        return "ambiguous";
-    case vfs_error::out_of_range:
-        return "out of range";
-    case vfs_error::denied:
-        return "denied";
-    case vfs_error::corrupt:
-        return "corrupt";
-    case vfs_error::too_large:
-        return "too large";
-    case vfs_error::io:
-        return "io error";
-    case vfs_error::unsynced:
-        return "unsynced";
-    }
-    return "unknown";
 }
 
 [[nodiscard]] VirtualEmiErrorCode map_vfs_error(vfs_error error) {
@@ -69,15 +50,8 @@ using foundation::io::vfs_error;
     const auto digits = name.substr(0, name.size() - suffix.size());
     if (digits.empty()) return false;
 
-    std::size_t value = 0;
-    for (const char ch : digits) {
-        if (ch < '0' || ch > '9') return false;
-        const auto digit = static_cast<std::size_t>(ch - '0');
-        if (value > (std::numeric_limits<std::size_t>::max() - digit) / 10) return false;
-        value = value * 10 + digit;
-    }
-    out_slot = value;
-    return true;
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), out_slot);
+    return error == std::errc{} && end == digits.data() + digits.size();
 }
 
 struct PendingOverlay {
@@ -85,16 +59,32 @@ struct PendingOverlay {
     std::vector<std::byte> payload;
 };
 
-} // namespace
-
-std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, const foundation::io::vfs& files,
-                                                               std::string_view archive_path,
-                                                               const EmiSlotClassifier& classify,
-                                                               VirtualEmiOptions options) {
-    if (!classify) {
-        return fail(VirtualEmiErrorCode::invalid_argument, "missing EMI slot classifier");
+// A same-size replacement can still remove a message addressed by the live script.
+void check_slots(const content::retail::MessageTable& before, const content::retail::MessageTable& after) {
+    for (std::size_t i = 0; i < before.slots.size(); ++i) {
+        if (before.slots[i] && (i >= after.slots.size() || !after.slots[i]))
+            throw std::invalid_argument("missing original message slot " + std::to_string(i));
     }
+}
 
+void validate_payload(const content::retail::Format& format, const content::retail::EmiEntry& entry,
+                      std::span<const std::byte> bytes, EmiLayout layout) {
+    using namespace content::retail;
+    if (layout == EmiLayout::Fixed && format.id == "area-message") {
+        check_slots(parse_messages(entry.payload), parse_messages(bytes));
+    } else if (layout == EmiLayout::Fixed && format.id == "resources") {
+        const auto before = parse_resources(entry.payload);
+        const auto after = parse_resources(bytes);
+        check_slots(before.first, after.first);
+        check_slots(before.second, after.second);
+    } else {
+        format.validate({bytes, entry.file_type, entry.ram_ptr});
+    }
+}
+
+[[nodiscard]] std::expected<VirtualEmiResolution, VirtualEmiError>
+compose(EmiArchive base, const foundation::io::vfs& files, std::string_view archive_path,
+        const EmiSlotClassifier* custom, VirtualEmiOptions options) {
     const auto normalized = foundation::io::normalize_path(archive_path);
     if (!normalized) {
         return fail(VirtualEmiErrorCode::invalid_path, "invalid EMI archive path '" + std::string(archive_path) + "'");
@@ -105,7 +95,9 @@ std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, 
 
     const auto listed = files.list(directory);
     if (!listed) {
-        if (listed.error() == vfs_error::not_found) return base;
+        if (listed.error() == vfs_error::not_found) {
+            return VirtualEmiResolution{std::move(base)};
+        }
         return fail(map_vfs_error(listed.error()), "cannot list EMI overlay directory '" + directory +
                                                        "': " + std::string(vfs_error_name(listed.error())));
     }
@@ -135,7 +127,9 @@ std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, 
         }
         seen[slot] = true;
 
-        const EmiSlotKind kind = classify(slot, base.entries[slot]);
+        const auto& original = base.entries[slot];
+        const auto [kind, format] =
+            custom ? EmiSlotClassification{(*custom)(slot, original)} : classify_emi_slot(original);
         if (kind == EmiSlotKind::OpaqueCode) {
             return fail(VirtualEmiErrorCode::not_replaceable,
                         "EMI slot " + std::to_string(slot) + " of '" + *normalized +
@@ -146,13 +140,16 @@ std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, 
                         "EMI slot classifier returned an unknown kind for slot " + std::to_string(slot));
         }
 
-        auto source = files.open(path);
-        if (!source) {
-            return fail(map_vfs_error(source.error()),
-                        "cannot open EMI overlay '" + path + "': " + std::string(vfs_error_name(source.error())));
+        const auto info = files.stat(path);
+        if (!info) {
+            return fail(map_vfs_error(info.error()),
+                        "cannot stat EMI overlay '" + path + "': " + std::string(vfs_error_name(info.error())));
+        }
+        if (info->directory) {
+            return fail(VirtualEmiErrorCode::io_failed, "EMI overlay '" + path + "' is no longer a file");
         }
 
-        const std::uint64_t size = (*source)->size();
+        const std::uint64_t size = info->size;
         if (size > std::numeric_limits<std::uint32_t>::max()) {
             return fail(VirtualEmiErrorCode::oversize_overlay,
                         "EMI overlay '" + path + "' exceeds the 32-bit EMI entry size");
@@ -162,8 +159,24 @@ std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, 
                         "EMI overlay '" + path + "' exceeds the per-slot size limit");
         }
         if (total_bytes > options.max_total_overlay_bytes || size > options.max_total_overlay_bytes - total_bytes) {
-            return fail(VirtualEmiErrorCode::oversize_overlay,
-                        "EMI overlays for '" + *normalized + "' exceed the total size limit");
+            return fail(VirtualEmiErrorCode::oversize_overlay, "EMI overlay '" + path + "' for slot " +
+                                                                   std::to_string(slot) + " of '" + *normalized +
+                                                                   "' exceeds the total size limit");
+        }
+        if (options.layout == EmiLayout::Fixed && size != base.entries[slot].payload.size()) {
+            return fail(VirtualEmiErrorCode::invalid_overlay, "EMI overlay slot " + std::to_string(slot) + " of '" +
+                                                                  *normalized + "' changes payload length from " +
+                                                                  std::to_string(base.entries[slot].payload.size()) +
+                                                                  " to " + std::to_string(size));
+        }
+
+        auto source = files.open(path);
+        if (!source) {
+            return fail(map_vfs_error(source.error()),
+                        "cannot open EMI overlay '" + path + "': " + std::string(vfs_error_name(source.error())));
+        }
+        if ((*source)->size() != size) {
+            return fail(VirtualEmiErrorCode::io_failed, "EMI overlay '" + path + "' changed size after open");
         }
         total_bytes += size;
 
@@ -176,13 +189,47 @@ std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, 
                 return fail(VirtualEmiErrorCode::io_failed, "cannot read EMI overlay '" + path + "'");
             }
         }
+        if (format) {
+            try {
+                validate_payload(*format, original, overlay.payload, options.layout);
+            } catch (const std::exception& error) {
+                return fail(VirtualEmiErrorCode::invalid_overlay, "EMI slot " + std::to_string(slot) + " of '" +
+                                                                      *normalized +
+                                                                      "' failed validation: " + error.what());
+            }
+        }
         pending.push_back(std::move(overlay));
     }
 
     for (auto& overlay : pending) {
         content::retail::replace_emi_payload(base, overlay.slot, overlay.payload);
     }
-    return base;
+    return VirtualEmiResolution{std::move(base), total_bytes};
+}
+
+} // namespace
+
+EmiSlotClassification classify_emi_slot(const content::retail::EmiEntry& entry) {
+    const auto* format = content::retail::classify_entry({entry.payload, entry.file_type, entry.ram_ptr});
+    if (!format || format->id == "code" || format->id == "area-aux" || format->id == "reserve") return {};
+    return {format->family.ends_with("table") ? EmiSlotKind::Table : EmiSlotKind::Data, format};
+}
+
+std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, const foundation::io::vfs& files,
+                                                               std::string_view archive_path,
+                                                               const EmiSlotClassifier& classify,
+                                                               VirtualEmiOptions options) {
+    if (!classify) return fail(VirtualEmiErrorCode::invalid_argument, "missing EMI slot classifier");
+    auto result = compose(std::move(base), files, archive_path, &classify, options);
+    if (!result) return std::unexpected(std::move(result.error()));
+    return std::move(result->archive);
+}
+
+std::expected<VirtualEmiResolution, VirtualEmiError> resolve_policy_virtual_emi(EmiArchive base,
+                                                                                const foundation::io::vfs& files,
+                                                                                std::string_view archive_path,
+                                                                                VirtualEmiOptions options) {
+    return compose(std::move(base), files, archive_path, nullptr, options);
 }
 
 } // namespace bof3::legacy
