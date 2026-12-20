@@ -42,14 +42,6 @@ if(NOT PROJECT_IS_TOP_LEVEL AND NOT DEFINED BUILD_TESTING)
 	set(BUILD_TESTING OFF)
 endif()
 include(CTest)
-find_package(PhysFS REQUIRED)
-if(NOT TARGET PhysFS::PhysFS)
-	add_library(PhysFS::PhysFS UNKNOWN IMPORTED)
-	set_target_properties(PhysFS::PhysFS PROPERTIES
-		IMPORTED_LOCATION "${PHYSFS_LIBRARY}"
-		INTERFACE_INCLUDE_DIRECTORIES "${PHYSFS_INCLUDE_DIR}"
-	)
-endif()
 find_package(spdlog REQUIRED)
 include(cmake/entt.cmake)
 include(cmake/tomlplusplus.cmake)

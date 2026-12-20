@@ -20,6 +20,7 @@ else:
 
 ROOT = Path(__file__).resolve().parent.parent
 LINT_PREFIXES = (
+    "engine/foundation/src/archive/",
     "engine/core/",
     "engine/sim/",
     "engine/rhi/",

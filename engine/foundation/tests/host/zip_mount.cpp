@@ -1,12 +1,14 @@
+#include <foundation/base/bytes.hpp>
 #include <foundation/host/zip_mount.hpp>
-
-#include <doctest/doctest.h>
 
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <doctest/doctest.h>
 #include <fstream>
+#include <latch>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -123,19 +125,20 @@ std::string disk(const fs::path& path) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-void put(const fs::path& path, std::string_view bytes) { std::ofstream(path, std::ios::binary) << bytes; }
+void put(const fs::path& path, std::string_view bytes) {
+    std::ofstream(path, std::ios::binary) << bytes;
+}
 
 std::uint64_t packed_size(const fs::path& path) {
     const auto bytes = disk(path);
-    std::uint32_t comp = 0;
-    if (bytes.size() >= 22u) std::memcpy(&comp, bytes.data() + 18u, sizeof(comp));
-    return comp;
+    return base::read_le<std::uint32_t>(std::span(bytes), 18).value_or(0);
 }
 
 // Sets the "encrypted" flag on every header, as a PKWARE-encrypted entry carries it.
 void mark_encrypted(const fs::path& path) {
     auto bytes = disk(path);
-    for (const auto& [signature, flags] : {std::pair{std::string_view("PK\3\4", 4), 6}, {std::string_view("PK\1\2", 4), 8}})
+    for (const auto& [signature, flags] :
+         {std::pair{std::string_view("PK\3\4", 4), 6}, {std::string_view("PK\1\2", 4), 8}})
         for (auto at = bytes.find(signature); at != std::string::npos; at = bytes.find(signature, at + 1))
             bytes[at + static_cast<std::size_t>(flags)] |= 1;
     put(path, bytes);
@@ -150,7 +153,8 @@ std::string read_all(const io::vfs& table, std::string_view path) {
 }
 
 void test_reads_and_overlay(const fs::path& root) {
-    make_zip(root / "base.pk4", {{"BIN/FIELD.DAT", "base-field"}, {"bin/world.dat", std::string(5000, 'w')}, {"docs/", ""}});
+    make_zip(root / "base.pk4",
+             {{"BIN/FIELD.DAT", "base-field"}, {"bin/world.dat", std::string(5000, 'w')}, {"docs/", ""}});
     make_zip(root / "mod.zip", {{"bin/field.dat", "mod-field"}});
     auto base = host::make_zip_mount(root / "base.pk4");
     auto mod = host::make_zip_mount(root / "mod.zip");
@@ -214,7 +218,142 @@ void test_damaged_entry(const fs::path& root) {
     CHECK(mount.has_value());
     if (mount) CHECK((*mount)->open("data") == std::unexpected(vfs_error::corrupt));
 }
+
+void test_independent_mounts(const fs::path& root) {
+    const auto path = root / "hot.pk4";
+    std::string first(100000, '\0');
+    // Keep the compressed stream long enough to cross several input blocks.
+    std::uint32_t state = 0x1234abcd;
+    for (auto& ch : first) {
+        state = state * 1664525u + 1013904223u;
+        ch = static_cast<char>(state >> 24);
+    }
+    const std::string second(100000, 'b');
+    make_zip(path, {{"entry", first}});
+    REQUIRE(packed_size(path) > 32768);
+    io::vfs old_world;
+    io::vfs new_world;
+    auto old_archive = host::make_zip_mount(path);
+    auto duplicate = host::make_zip_mount(path);
+    REQUIRE(old_archive);
+    REQUIRE(duplicate);
+    const auto original = old_world.add(std::move(*old_archive));
+    const auto other = new_world.add(std::move(*duplicate));
+    CHECK(read_all(new_world, "entry") == first);
+    REQUIRE(new_world.remove(other));
+    CHECK(read_all(old_world, "entry") == first);
+
+    make_zip(root / "update", {{"entry", second}});
+    fs::rename(root / "update", path);
+    auto updated = host::make_zip_mount(path);
+    REQUIRE(updated);
+    new_world.add(std::move(*updated));
+    std::latch ready{4};
+    std::array<bool, 4> matched{};
+    {
+        std::vector<std::jthread> workers;
+        for (auto& result : matched) {
+            workers.emplace_back([&] {
+                ready.arrive_and_wait();
+                result = read_all(old_world, "entry") == first && read_all(new_world, "entry") == second;
+            });
+        }
+    }
+    for (bool result : matched) CHECK(result);
+    REQUIRE(old_world.remove(original));
+    CHECK(read_all(new_world, "entry") == second);
 }
+
+void test_link_entries(const fs::path& root) {
+    const auto path = root / "links.pk4";
+    make_zip(path, {{"link", "msg"}, {"msg", "text"}});
+    auto bytes = disk(path);
+    const auto first = bytes.find("PK\1\2");
+    REQUIRE(first != std::string::npos);
+    const auto second = bytes.find("PK\1\2", first + 1);
+    REQUIRE(second != std::string::npos);
+    bytes[first + 5] = 3;
+    bytes[second + 5] = 3;
+    base::store_le(bytes.data() + first + 40, std::uint16_t{0120777});
+    base::store_le(bytes.data() + second + 40, std::uint16_t{0600});
+    put(path, bytes);
+    auto mounted = host::make_zip_mount(path);
+    REQUIRE(mounted);
+    io::vfs files;
+    files.add(std::move(*mounted));
+    CHECK(files.stat("link") == std::unexpected(vfs_error::not_found));
+    CHECK(read_all(files, "msg") == "text");
+}
+
+void test_streaming_and_zip64(const fs::path& root) {
+    make_zip(root / "plain", {{"msg", "text", true}});
+    const auto plain = disk(root / "plain");
+    const auto directory = plain.find("PK\1\2");
+    REQUIRE(directory != std::string::npos);
+    const auto read = [](const std::string& bytes) {
+        auto source = std::make_shared<io::memory_source>(std::as_bytes(std::span(bytes)));
+        auto mount = archive::make_zip_mount(source);
+        REQUIRE(mount);
+        io::vfs files;
+        files.add(std::move(*mount));
+        CHECK(read_all(files, "msg") == "text");
+    };
+
+    // A non-seeking writer records CRC and sizes after the content.
+    auto streamed = plain;
+    streamed[6] |= 8;
+    streamed[directory + 8] |= 8;
+    streamed.insert(directory, "PK\7\10" + plain.substr(14, 12));
+    streamed.replace(14, 12, 12, '\0');
+    base::store_le(streamed.data() + streamed.size() - 6, static_cast<std::uint32_t>(directory + 16));
+    read(streamed);
+
+    // A force_zip64 writer can use a wide local header and a classic directory.
+    auto local = plain;
+    local[4] = 45;
+    local[directory + 6] = 45;
+    local.replace(18, 8, 8, '\xff');
+    local[28] = 20;
+    const auto extra = 30 + std::string_view("msg").size();
+    local.insert(extra, 20, '\0');
+    local[extra] = 1;
+    local[extra + 2] = 16;
+    base::store_le(local.data() + extra + 4, std::uint64_t{4});
+    base::store_le(local.data() + extra + 12, std::uint64_t{4});
+    base::store_le(local.data() + local.size() - 6, static_cast<std::uint32_t>(directory + 20));
+    read(local);
+
+    // Encode all offsets, counts and sizes in the optional 64-bit records.
+    auto wide = plain.substr(0, plain.size() - 22);
+    const auto append = [&](std::uint64_t value) {
+        wide.append(8, '\0');
+        base::store_le(wide.data() + wide.size() - 8, value);
+    };
+    wide.replace(directory + 20, 8, 8, '\xff');
+    wide.replace(directory + 42, 4, 4, '\xff');
+    wide[directory + 30] = 28;
+    wide.append("\1\0\30\0", 4);
+    append(4);
+    append(4);
+    append(0);
+    const auto end = wide.size();
+    wide += "PK\6\6";
+    append(44);
+    wide.append("\55\0\55\0", 4);
+    append(0);
+    append(1);
+    append(1);
+    append(end - directory);
+    append(directory);
+    wide.append("PK\6\7\0\0\0\0", 8);
+    append(end);
+    wide.append("\1\0\0\0", 4);
+    wide.append("PK\5\6\0\0\0\0", 8);
+    wide.append(12, '\xff');
+    wide.append(2, '\0');
+    read(wide);
+}
+} // namespace
 
 TEST_CASE("foundation_host_zip_mount") {
 
@@ -224,5 +363,8 @@ TEST_CASE("foundation_host_zip_mount") {
     test_reads_and_overlay(root);
     test_rejected_archives(root);
     test_damaged_entry(root);
+    test_independent_mounts(root);
+    test_link_entries(root);
+    test_streaming_and_zip64(root);
     fs::remove_all(root);
 }
