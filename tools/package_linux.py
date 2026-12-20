@@ -115,7 +115,10 @@ Third-party notices are in notices/. Payload hashes are in manifest.json.
   bin/openbof --standalone --game ./lib/libsandbox_game.so
   bin/openbof --disc "$BOF3_DISC" --profile "$HOME/.local/share/openbof-test"
   bin/openbof --disc "$BOF3_DISC" --mod packs/fast_start --mod packs/reduced_encounters
-  python3 edition.py /path/to/packs/catalog.json bin/openbof --disc "$BOF3_DISC"
+  python3 edition.py --profile /path/to/packs/catalog.json bin/openbof --disc "$BOF3_DISC"
+
+Omit --profile before the catalog to use the native-resolution texture filter.
+With --profile, supply an edition with its own Studio 4x display archive.
 
 Collect six beacons in the sandbox with the arrow keys. Confirm resets the rover.
 The campaign requires your own USA CUE and matching BIN files. Keep this
