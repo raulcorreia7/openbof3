@@ -1,0 +1,84 @@
+#include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
+
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <new>
+
+namespace engine::sim {
+
+namespace {
+
+bool valid_color(EngineColor color) noexcept {
+    const auto channel = [](float value) { return value >= 0.0f && value <= 1.0f; };
+    return channel(color.r) && channel(color.g) && channel(color.b) && channel(color.a);
+}
+
+Vec4 rgba(EngineColor color) noexcept {
+    return {color.r, color.g, color.b, color.a};
+}
+
+bool valid_quad(const EngineQuad& quad) noexcept {
+    return std::isfinite(quad.x) && std::isfinite(quad.y) && quad.w >= 0.0f && quad.h >= 0.0f &&
+           std::isfinite(quad.x + quad.w) && std::isfinite(quad.y + quad.h) && valid_color(quad.color);
+}
+
+} // namespace
+
+void* GameHost::cb_instance_storage(void* host, usize size, usize alignment) noexcept {
+    if (!host || size == 0 || !std::has_single_bit(alignment)) return nullptr;
+    auto& self = *static_cast<GameHost*>(host);
+    if (!self.game_module_api_) return nullptr;
+    if (!self.instance_) {
+        self.instance_.reset(core::engine_alloc(size, alignment));
+        if (!self.instance_) return nullptr;
+        std::memset(self.instance_.get(), 0, size);
+        self.instance_size_ = size;
+        self.instance_alignment_ = alignment;
+    }
+    if (size != self.instance_size_ || alignment != self.instance_alignment_) return nullptr;
+    return self.instance_.get();
+}
+
+bool GameHost::cb_read_input(void* host, EngineGameInput* out) noexcept {
+    if (!host || !out) return false;
+    const auto* bridge = static_cast<GameHost*>(host)->world_.registry().ctx().find<HostBridge>();
+    if (!bridge) return false;
+    const auto& input = bridge->input;
+    *out = {input.held_mask, input.pressed_mask, input.move_x, input.move_y, bridge->width, bridge->height};
+    return true;
+}
+
+bool GameHost::cb_draw_2d(void* host, const EngineDrawList* frame) noexcept {
+    if (!host || !frame || !valid_color(frame->clear_color) || (frame->quad_count && !frame->quads)) return false;
+    auto& self = *static_cast<GameHost*>(host);
+    // A speculative load must not replace the last frame if activation fails.
+    if (!self.module_active_) return false;
+    auto* bridge = self.world_.registry().ctx().find<HostBridge>();
+    if (!bridge || !bridge->width || !bridge->height) return false;
+    auto& output = bridge->frame;
+    if (frame->quad_count > bridge->quad_capacity || frame->quad_count > output.quads.max_size()) return false;
+    // Validate before writing. Retain the host's high-water capacity and never
+    // borrow a module pointer across a frame or library unload.
+    for (usize i = 0; i < frame->quad_count; ++i) {
+        if (!valid_quad(frame->quads[i])) return false;
+    }
+    try {
+        output.quads.resize(frame->quad_count);
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
+    output.clear_color = rgba(frame->clear_color);
+    output.sprites = {};
+    output.triangles.clear();
+    output.labels.clear();
+    output.images.clear();
+    for (usize i = 0; i < frame->quad_count; ++i) {
+        const auto& q = frame->quads[i];
+        output.quads[i] = {q.x, q.y, q.w, q.h, rgba(q.color), 0.0f, q.layer, BlendMode::Alpha};
+    }
+    return true;
+}
+
+} // namespace engine::sim

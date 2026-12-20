@@ -19,6 +19,7 @@ public:
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
+    [[nodiscard]] static usize quad_capacity() noexcept;
 
     // A null window selects offscreen rendering and enables PNG readback.
     [[nodiscard]] bool open(void* window, cstr font_path = nullptr,

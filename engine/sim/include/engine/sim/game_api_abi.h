@@ -51,6 +51,57 @@ extern "C" {
 #define ENGINE_SERVICE_CAP_POD_EVENTS (1u << 2u)
 #define ENGINE_SERVICE_CAP_STATE_HANDOVER (1u << 3u)
 
+#define ENGINE_SERVICE_CAP_INSTANCE_STORAGE (1u << 4u)
+#define ENGINE_SERVICE_CAP_INPUT (1u << 5u)
+#define ENGINE_SERVICE_CAP_DRAW_2D (1u << 6u)
+
+/* Logical controls after host remapping. */
+#define ENGINE_INPUT_NONE (0u)
+#define ENGINE_INPUT_UP (1u << 0u)
+#define ENGINE_INPUT_DOWN (1u << 1u)
+#define ENGINE_INPUT_LEFT (1u << 2u)
+#define ENGINE_INPUT_RIGHT (1u << 3u)
+#define ENGINE_INPUT_CONFIRM (1u << 4u)
+#define ENGINE_INPUT_CANCEL (1u << 5u)
+#define ENGINE_INPUT_MENU (1u << 6u)
+#define ENGINE_INPUT_AUX_WEST (1u << 17u)
+#define ENGINE_INPUT_AUX_NORTH (1u << 8u)
+#define ENGINE_INPUT_SAVE (1u << 9u)
+#define ENGINE_INPUT_LOAD (1u << 10u)
+#define ENGINE_INPUT_REWIND (1u << 11u)
+#define ENGINE_INPUT_RELOAD (1u << 12u)
+#define ENGINE_INPUT_NEXT (1u << 13u)
+#define ENGINE_INPUT_PREVIOUS (1u << 14u)
+#define ENGINE_INPUT_ACTION (1u << 18u)
+#define ENGINE_INPUT_LEADER (1u << 19u)
+#define ENGINE_INPUT_LEFT_TRIGGER (1u << 20u)
+#define ENGINE_INPUT_RIGHT_TRIGGER (1u << 21u)
+#define ENGINE_INPUT_SELECT (1u << 22u)
+#define ENGINE_INPUT_LEFT_STICK (1u << 23u)
+#define ENGINE_INPUT_RIGHT_STICK (1u << 24u)
+
+typedef struct EngineGameInput {
+    uint32_t held_mask, pressed_mask;
+    float move_x, move_y;
+    uint32_t width, height; /* Zero for simulation without a display. */
+} EngineGameInput;
+
+typedef struct EngineColor {
+    float r, g, b, a; /* Straight alpha, components in [0, 1]. */
+} EngineColor;
+
+typedef struct EngineQuad {
+    float x, y, w, h; /* Normalized, top-left origin. Offscreen positions are valid. */
+    EngineColor color;
+    uint32_t layer;
+} EngineQuad;
+
+typedef struct EngineDrawList {
+    EngineColor clear_color;
+    const EngineQuad* quads;
+    size_t quad_count;
+} EngineDrawList;
+
 /* GameModuleApi capability flags. */
 #define ENGINE_GAME_MODULE_FLAG_NONE 0u
 #define ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE (1u << 0u)
@@ -115,6 +166,15 @@ typedef struct EngineServices {
     void (*unsubscribe_event)(void* host, EngineEventSubHandle handle);
     uint64_t (*frame_index)(void* host);
     uint64_t (*rng_next_u64)(void* host, uint64_t stream_id);
+
+    /* Optional tail. Only call from the module thread. The host owns one
+     * zero-filled block per activation. Request the same size and alignment
+     * on every call. Destroy nontrivial objects in on_unload before release. */
+    void* (*instance_storage)(void* host, size_t size, size_t alignment);
+    bool (*read_input)(void* host, EngineGameInput* out);
+    /* Submit from on_tick or on_render_extract after activation. The host
+     * copies the complete frame. Failure preserves the previous frame. */
+    bool (*draw_2d)(void* host, const EngineDrawList* frame);
 } EngineServices;
 
 /* Versioned game-to-engine module contract with explicit state schema versioning and handover. */
@@ -175,7 +235,17 @@ typedef const GameApi* (*EngineGameGetApiFn)(void);
 
 static inline bool engine_validate_services_abi(const EngineServices* services) {
     return services != NULL && services->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
-           services->struct_size >= (uint32_t)sizeof(EngineServices) && services->host != NULL;
+           services->struct_size >= (uint32_t)offsetof(EngineServices, instance_storage) && services->host != NULL;
+}
+
+/* Probe before accessing the optional services on an older host. */
+static inline bool engine_supports_play(const EngineServices* services) {
+    const uint32_t required =
+        ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT | ENGINE_SERVICE_CAP_DRAW_2D;
+    return engine_validate_services_abi(services) &&
+           services->struct_size >= offsetof(EngineServices, draw_2d) + sizeof(services->draw_2d) &&
+           (services->capability_flags & required) == required && services->instance_storage != NULL &&
+           services->read_input != NULL && services->draw_2d != NULL;
 }
 
 static inline bool engine_validate_game_module_abi(const GameModuleApi* module_api) {

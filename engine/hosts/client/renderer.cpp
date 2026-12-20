@@ -879,6 +879,12 @@ struct Renderer::Impl {
 Renderer::Renderer() = default;
 Renderer::~Renderer() = default;
 
+usize Renderer::quad_capacity() noexcept {
+    // The device accepts a 32-bit vertex buffer byte count. One quad expands
+    // into two triangles, independent of resolution and screen coverage.
+    return std::numeric_limits<u32>::max() / (6 * sizeof(Vertex));
+}
+
 bool Renderer::open(void* window, cstr font_path, PresentationFilter filter) {
     const RhiBackendKind backend_kind = Device::backend();
     if (impl_ || (backend_kind != RhiBackendKind::SdlGpu && backend_kind != RhiBackendKind::Bgfx)) return false;
