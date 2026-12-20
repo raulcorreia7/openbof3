@@ -6,6 +6,8 @@ A C++23 game engine, public SDK and in-progress Breath of Fire III port built on
 
 Run `make sandbox` for the graphical example. Steer with the arrow keys or WASD, collect all six beacons and press Confirm to reset. Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/include/openbof3/sdk/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the campaign or graphics dependencies, run `make test PRESET=linux-sdk`.
 
+Run `make gameplay` for the [standalone C++23 game rules](sdk/include/openbof3/sdk/README.md#standalone-gameplay-rules). It needs CMake, Ninja, a C++23 compiler and cppcheck with C++23 support. The command analyzes the exported sources, builds an external consumer, and times stats, damage and two initiative policies for groups of 3 to 1,024.
+
 ## Play on Linux
 
 Pass a directory with one USA CUE alongside its BIN tracks, the CUE itself, Track 1 BIN, or an extracted disc root. The [campaign](docs/architecture/client.md) runs the supplied game code inside OpenBOF while individual systems move to C++23. No disc assets ship here.
@@ -39,7 +41,19 @@ Each preset stores programs in `bin/`, libraries in `lib/`, test executables in 
 
 ### Package a local Linux build
 
-Run `make bundle` with `patchelf` on PATH. The output in `build/openbof-linux` includes the client, matching campaign libraries, sandbox, SDK, two external examples, six example mods, the catalog launcher, checksums and a list of system libraries. Pass a new `BUNDLE_DIR` to preserve an earlier build. Copy the entire directory to a compatible Linux system and follow `README.txt`. The transitional provider is for private use. Supply the original disc separately.
+Run `make bundle` with `patchelf` on PATH. The output in `build/openbof-linux` includes the client, matching campaign libraries, sandbox, SDK, two external examples, seven example mods, the catalog launcher, checksums and a list of system libraries. Pass a new `BUNDLE_DIR` to preserve an earlier build. Copy the entire directory to a compatible Linux system and follow `README.txt`. The transitional provider is for private use. Supply the original disc separately.
+
+For a graphical bundle without campaign dependencies, run the following from the checkout root. The [package tool](tools/package_linux.py) records required system libraries and payload hashes.
+
+```sh
+cmake --preset linux-sandbox
+cmake --build --preset linux-sandbox --target openbof3_client openbof3_headless sandbox_game
+python3 tools/package_linux.py build/linux-sandbox build/openbof-standalone --standalone
+```
+
+### Rebuild the original PlayStation images
+
+Set `BOF3_DISC` to the USA CUE file. Run `make psx` to check 428 original images or `make psx-disc` to also write verified tracks in `build/psx-rebuilt/`. The [builder](tools/build_psx.py) extracts commit `32ed89c` into `build/psx` from `PSX_SOURCE` (default `../decomp`). It needs the local PSX toolchains, PsyQ files, maspsx and Python environment from a prepared checkout. The matched C build reproduces the original software. The modern engine, SDK plugins and display filters run on the host.
 
 ### Build requirements
 

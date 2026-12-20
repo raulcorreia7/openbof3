@@ -1,8 +1,16 @@
 # OpenBOF migration log
 
-This record preserves the evidence and design decisions through session ABI 32. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
+This record preserves the evidence and design decisions through session ABI 33. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
 
 Jump to the [first transfers](#input-and-title), [save checks](#commerce-and-memory-cards), [field components](#field-components-and-encounters), [renderer comparisons](#renderer-comparisons), [recordings](#recorded-route-results), [retired units](#unit-retirements) or [library measurements](#package-validation-and-library-selection).
+
+## Session 33 and standalone rules
+
+The [gameplay library](../../sdk/include/openbof3/sdk/README.md#standalone-gameplay-rules) installed into a fresh prefix with GCC and Clang. A separate application consumed each moved prefix. The [new policies](../architecture/modding-and-assets.md#per-world-rules) run with explicit state. The private campaign still supplies the data, callbacks and original save layouts. Eight adapter units entered the build. Three writable battle symbols left it. The original C wrappers remain, so the retirement count stays at 558.
+
+The 85,000-tick save-and-load route reached Continue with zero reported stubs. All 18 PNGs, stereo PCM and both card files matched the preceding OpenBOF recording byte for byte. This regression check leaves the Enhanced pixel differences and the resident-image ambiguity at tick 14,503 open. The ledger remains at **974/974 Unit/Decoder and 3/974 Interactive Playable**.
+
+With sound enabled, unpaced scripts previously filled the audio queue before the device could play the opening. The [disc test](../../games/bof3/tests/retail_boot_and_dauna.py) now checks audible output and zero dropped PCM across the 600-tick opening. The release build also exercised all six [presentation filters](../architecture/client.md#output-filters) and the 4× Studio profile. The separate [PSX build](../../README.md#rebuild-the-original-playstation-images) reproduced 428 binaries, 887 files and both disc tracks.
 
 ## Session 32 and Studio display profiles
 
