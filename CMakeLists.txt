@@ -104,47 +104,47 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
 		DEFAULT_WINDOW_TITLE="OpenBOF"
 		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
 	)
-	if(NOT OPENBOF_BUILD_BOF3)
+	if(OPENBOF_BUILD_BOF3)
+		if(TARGET bof3_session)
+			set(content_adapter bof3_session)
+			add_custom_target(openbof3_campaign DEPENDS openbof3_client bof3_game bof3_session)
+			add_custom_target(openbof3_comparison DEPENDS openbof3_client bof3_legacy)
+		else()
+			set(content_adapter bof3_legacy)
+			add_dependencies(openbof3_client bof3_game bof3_legacy)
+		endif()
+		target_compile_definitions(openbof3_client PRIVATE
+			DEFAULT_GAME_PATH="$<TARGET_FILE_NAME:bof3_game>"
+			DEFAULT_ADAPTER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
+			DEFAULT_PROFILE_NAME="libbof3_game"
+		)
+		if(BUILD_TESTING)
+			find_package(Python3 REQUIRED COMPONENTS Interpreter)
+			find_program(AST_GREP_EXECUTABLE ast-grep)
+			if(AST_GREP_EXECUTABLE AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
+				add_test(NAME bof3_source_map COMMAND ${Python3_EXECUTABLE} -B
+					${PROJECT_SOURCE_DIR}/games/bof3/tools/test_source_map.py)
+			endif()
+			add_test(NAME openbof_help COMMAND $<TARGET_FILE:openbof3_client> --help)
+			set_tests_properties(openbof_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage:.*\\[options\\] \\[DISC\\].*--disc PATH")
+			add_test(NAME openbof_help_all COMMAND $<TARGET_FILE:openbof3_client> --help-all)
+			set_tests_properties(openbof_help_all PROPERTIES PASS_REGULAR_EXPRESSION "--offscreen")
+			add_test(NAME openbof_version COMMAND $<TARGET_FILE:openbof3_client> --version)
+			set_tests_properties(openbof_version PROPERTIES PASS_REGULAR_EXPRESSION "OpenBOF")
+			add_test(NAME openbof_requires_disc COMMAND ${Python3_EXECUTABLE} -c
+				"import subprocess, sys; r = subprocess.run([sys.argv[1]], capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
+				$<TARGET_FILE:openbof3_client>)
+			if(TARGET bof3_session)
+				set(session_args --legacy $<TARGET_FILE:bof3_legacy>)
+			endif()
+			add_test(NAME bof3_client_retail_boot COMMAND ${Python3_EXECUTABLE} -B
+				${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
+				$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/retail_boot ${session_args})
+			set_tests_properties(bof3_client_retail_boot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+		endif()
+	else()
 		target_compile_definitions(openbof3_client PRIVATE
 			DEFAULT_GAME_PATH="" DEFAULT_ADAPTER_PATH="" DEFAULT_PROFILE_NAME="openbof"
 		)
-		return()
-	endif()
-	if(TARGET bof3_session)
-		set(content_adapter bof3_session)
-		add_custom_target(openbof3_campaign DEPENDS openbof3_client bof3_game bof3_session)
-		add_custom_target(openbof3_comparison DEPENDS openbof3_client bof3_legacy)
-	else()
-		set(content_adapter bof3_legacy)
-		add_dependencies(openbof3_client bof3_game bof3_legacy)
-	endif()
-	target_compile_definitions(openbof3_client PRIVATE
-		DEFAULT_GAME_PATH="$<TARGET_FILE_NAME:bof3_game>"
-		DEFAULT_ADAPTER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
-		DEFAULT_PROFILE_NAME="libbof3_game"
-	)
-	if(BUILD_TESTING)
-		find_package(Python3 REQUIRED COMPONENTS Interpreter)
-		find_program(AST_GREP_EXECUTABLE ast-grep)
-		if(AST_GREP_EXECUTABLE AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
-			add_test(NAME bof3_source_map COMMAND ${Python3_EXECUTABLE} -B
-				${PROJECT_SOURCE_DIR}/games/bof3/tools/test_source_map.py)
-		endif()
-		add_test(NAME openbof_help COMMAND $<TARGET_FILE:openbof3_client> --help)
-		set_tests_properties(openbof_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage:.*\\[options\\] \\[DISC\\].*--disc PATH")
-		add_test(NAME openbof_help_all COMMAND $<TARGET_FILE:openbof3_client> --help-all)
-		set_tests_properties(openbof_help_all PROPERTIES PASS_REGULAR_EXPRESSION "--offscreen")
-		add_test(NAME openbof_version COMMAND $<TARGET_FILE:openbof3_client> --version)
-		set_tests_properties(openbof_version PROPERTIES PASS_REGULAR_EXPRESSION "OpenBOF")
-		add_test(NAME openbof_requires_disc COMMAND ${Python3_EXECUTABLE} -c
-			"import subprocess, sys; r = subprocess.run([sys.argv[1]], capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
-			$<TARGET_FILE:openbof3_client>)
-		if(TARGET bof3_session)
-			set(session_args --legacy $<TARGET_FILE:bof3_legacy>)
-		endif()
-		add_test(NAME bof3_client_retail_boot COMMAND ${Python3_EXECUTABLE} -B
-			${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
-			$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/retail_boot ${session_args})
-		set_tests_properties(bof3_client_retail_boot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
 	endif()
 endif()
