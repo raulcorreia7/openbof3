@@ -30,8 +30,9 @@ flowchart LR
     engine_rhi_null_objects --> engine_core
     engine_sim --> engine_core
     engine_slang --> engine_core
+    foundation_archive --> foundation_io
     foundation_base
-    foundation_host --> foundation_io
+    foundation_host --> foundation_archive
     foundation_io --> foundation_base
     openbof3_client --> engine_client
     openbof3_client --> foundation_host
@@ -123,7 +124,7 @@ The engine exposes subsystems under `engine` and the SDK exports C++ contracts u
 | Namespace         | Public Header Contract                                                                                                                                            | Isolated Backend (`.cpp` only)                                                                                                                            | CMake Seam / Toggle                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `engine::core`    | `engine/core/{types,strings,arena,tlsf_pool,log,profile,jobs,clock,rng,dynlib,crash_report}.hpp`                                                                  | `spdlog` (logging), `mimalloc` (allocator), optional Tracy                                                                                                | `find_package(spdlog)`, `ENABLE_TRACY`                                               |
-| `engine::vfs`     | `engine/core/vfs.hpp` (`AsyncVfs`, `IFileWatcher`, Zstd)                                                                                                          | `foundation::io::vfs` + `libzstd` (`engine/core/src/vfs.cpp`); ZIP/PK4 via `foundation::host` + `PhysFS`                                                  | `find_package(PhysFS)`, `libzstd`                                                    |
+| `engine::vfs`     | `engine/core/vfs.hpp` (`AsyncVfs`, `IFileWatcher`, Zstd)                                                                                                          | `foundation::io::vfs` + `libzstd` (`engine/core/src/vfs.cpp`); ZIP/PK4 via `foundation::archive`                                                          | `find_package(ZLIB)`, `libzstd`                                                      |
 | `engine::rhi`     | `engine/rhi/rhi.hpp` (opaque handles, zero GPU/window headers)                                                                                                    | `rhi_null.cpp` or `rhi_bgfx.cpp` or `rhi_sdl_gpu.cpp` (SDL3 `SDL_GPU`)                                                                                    | `ENGINE_RHI_BACKEND=null\|sdl_gpu\|bgfx`                                             |
 | `engine::audio`   | `engine/client/audio.hpp` (`AudioEngine`, `AudioClip`, C-ABI `AudioSynthNode`)                                                                                    | System `miniaudio` + `vorbisfile`/`opusfile` + `SDL_AudioStream`                                                                                          | `pkg-config miniaudio`, `sdl3`                                                       |
 | `engine::media`   | `engine/core/format_adapters.hpp` (`IMovieSource`, `open_movie`, image/KTX2/glTF adapters)                                                                        | **Wuffs** (`wuffs-v0.4.c`) PNG/JPEG/BMP/GIF/TGA/WebP/QOI + guarded `stb_image` exotic fallback; vendored `cgltf`; built-in KTX2; `dav1d` + `libopus` WebM | `cmake/wuffs.cmake`, `cmake/stb.cmake`, `cmake/cgltf.cmake`, `pkg-config dav1d opus` |
