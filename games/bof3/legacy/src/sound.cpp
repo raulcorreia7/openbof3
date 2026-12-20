@@ -14,7 +14,7 @@ namespace bof3::legacy {
 namespace {
 
 using namespace content::retail;
-using engine::client::AudioClip;
+using engine::audio::AudioClip;
 
 struct Sample {
     std::vector<f32> pcm;

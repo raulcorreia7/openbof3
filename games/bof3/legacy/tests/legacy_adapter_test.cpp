@@ -5,6 +5,7 @@
 #include <content/retail/packed_sprite.hpp>
 #include <content/retail/registry.hpp>
 #include <content/retail/str.hpp>
+#include <engine/client/audio.hpp>
 #include <foundation/host/files.hpp>
 
 #include "../src/streams.hpp"

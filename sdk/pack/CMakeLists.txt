@@ -11,10 +11,10 @@ target_sources(openbof3_sdk_pack PUBLIC
 )
 target_link_libraries(openbof3_sdk_pack
 	PUBLIC
-		openbof3::sdk_api
+		foundation::base
 		foundation::io
-		engine::core
 	PRIVATE
+		ankerl::unordered_dense
 		tomlplusplus::tomlplusplus
 		PkgConfig::SIMDJSON
 		openbof3::warnings
@@ -25,7 +25,7 @@ endif()
 
 if(BUILD_TESTING)
 	add_executable(sdk_pack_tests tests/pack_test.cpp)
-	target_link_libraries(sdk_pack_tests PRIVATE openbof3::sdk_pack foundation::host openbof3::test_main openbof3::warnings)
+	target_link_libraries(sdk_pack_tests PRIVATE openbof3::sdk_pack engine::core foundation::host openbof3::test_main openbof3::warnings)
 	add_test(NAME sdk_pack_tests COMMAND sdk_pack_tests)
 	set_tests_properties(sdk_pack_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

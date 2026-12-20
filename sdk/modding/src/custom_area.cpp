@@ -1,3 +1,4 @@
+#include <engine/sim/luau_host.hpp>
 #include <openbof3/modding/custom_area.hpp>
 
 #include <algorithm>

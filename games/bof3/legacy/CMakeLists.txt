@@ -41,8 +41,6 @@ target_sources(bof3_legacy PUBLIC
 		include/bof3/legacy/retail_tables.hpp
 		include/bof3/legacy/disc_mount.hpp
 )
-# The adapter produces AudioClip data and synth callbacks. Only playback tests need the client runtime.
-target_include_directories(bof3_legacy PUBLIC "$<TARGET_PROPERTY:engine::client,HEADER_DIRS>")
 target_link_libraries(bof3_legacy
 	PUBLIC
 		engine::core

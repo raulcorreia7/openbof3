@@ -8,6 +8,7 @@
 
 #include <engine/core/types.hpp>
 #include <foundation/base/hash.hpp>
+#include <foundation/base/strings.hpp>
 
 #include <array>
 #include <compare>
@@ -23,11 +24,8 @@ namespace engine::core {
 
 using namespace engine::types;
 
-// Non-owning UTF-8 slice
-using StrView = std::string_view;
-
-// Owned mutable UTF-8 strings
-using Str = std::string;
+using foundation::types::Str;
+using foundation::types::StrView;
 using ArenaStr = std::pmr::string;
 
 // Guaranteed NUL-terminated non-owning UTF-8 view (zero-copy C interop)

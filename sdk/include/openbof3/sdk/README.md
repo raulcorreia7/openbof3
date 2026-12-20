@@ -61,6 +61,7 @@ The [embedded example](../../../tests/embedded) builds the [sandbox](../../../..
 set(BUILD_TESTING OFF)
 add_subdirectory(vendor/openbof EXCLUDE_FROM_ALL)
 openbof_add_game(my_game src/game.cpp PACK pack)
+target_link_libraries(my_game PRIVATE openbof3::sdk_api)
 ```
 
 An embedded build leaves the campaign, example, presentation libraries and importers off by default. Enable `OPENBOF_BUILD_CLIENT` and select `ENGINE_RHI_BACKEND=sdl_gpu` for the graphical host. For stand-alone gameplay rules, set `OPENBOF_BUILD_GAMEPLAY` before adding the subdirectory and link `bof3::gameplay`. The [gameplay consumer](../../../../games/bof3/tests/gameplay_consumer) exercises extended parties, vitals and wide effect slots without loading a disc or the campaign.

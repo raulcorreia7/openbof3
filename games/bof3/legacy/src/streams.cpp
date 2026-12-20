@@ -15,7 +15,7 @@ namespace bof3::legacy {
 namespace {
 
 using content::retail::XaSector;
-using engine::client::AudioClip;
+using engine::audio::AudioClip;
 using engine::sim::RenderImage;
 
 // GAME + 0x12c98 calls the XA player with scenario cue 9. SLUS + 0xcd744

@@ -2,14 +2,17 @@
 
 // OpenBOF3 SDK pack.toml manifest parser, load-order resolver, and conflict checker.
 
+#include <foundation/base/strings.hpp>
+#include <foundation/base/types.hpp>
 #include <foundation/io/packages.hpp>
 #include <foundation/io/vfs.hpp>
-#include <openbof3/sdk/types.hpp>
 
 #include <memory>
 #include <vector>
 
 namespace openbof3::sdk {
+
+using namespace foundation::types;
 
 enum class PackKind : u8 {
     Base = 0,
