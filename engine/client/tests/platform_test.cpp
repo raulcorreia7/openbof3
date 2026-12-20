@@ -220,4 +220,36 @@ TEST_CASE("platform: input action map rebind, collision eviction, and TOML round
     CHECK((restored.action_mask_for_key(40u) & InputKeyConfirm) != 0u);
 }
 
+TEST_CASE("platform: host-only playback controls are optional rebindable bindings") {
+    InputActionMap map;
+    CHECK(InputKeyPause == (1u << 25u));
+    CHECK(InputKeyFrameStep == (1u << 26u));
+    CHECK(InputKeyFastForward == (1u << 27u));
+    CHECK(InputKeyScreenshot == (1u << 28u));
+    CHECK(map.action_name(InputKeyPause) == "pause");
+    CHECK(map.action_name(InputKeyFrameStep) == "frame_step");
+    CHECK(map.action_name(InputKeyFastForward) == "fast_forward");
+    CHECK(map.action_name(InputKeyScreenshot) == "screenshot");
+    CHECK((map.action_mask_for_key(19u) & InputKeyPause) != 0u);
+    CHECK((map.action_mask_for_key(55u) & InputKeyFrameStep) != 0u);
+    CHECK((map.action_mask_for_key(225u) & InputKeyFastForward) != 0u);
+    CHECK((map.action_mask_for_key(69u) & InputKeyScreenshot) != 0u);
+
+    // Partial TOML preserves defaults for omitted host controls.
+    REQUIRE(map.load_toml("[keyboard]\nconfirm = [\"Key#40\"]\n"));
+    CHECK((map.action_mask_for_key(19u) & InputKeyPause) != 0u);
+
+    REQUIRE(map.load_toml("[keyboard]\npause = [\"Key#70\"]\nframe_step = []\n"
+                          "fast_forward = [\"Key#71\"]\nscreenshot = [\"Key#72\"]\n"));
+    CHECK(map.action_mask_for_key(70u) == InputKeyPause);
+    CHECK(map.action_mask_for_key(71u) == InputKeyFastForward);
+    CHECK(map.action_mask_for_key(72u) == InputKeyScreenshot);
+    CHECK(map.action_mask_for_key(19u) == InputKeyNone);
+    CHECK(map.action_mask_for_key(55u) == InputKeyNone);
+
+    map.rebind_primary_key(InputKeyPause, 73u);
+    CHECK(map.action_mask_for_key(73u) == InputKeyPause);
+    CHECK(map.action_mask_for_key(70u) == InputKeyNone);
+}
+
 } // namespace

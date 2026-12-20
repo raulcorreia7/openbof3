@@ -3,7 +3,6 @@
 #include <foundation/host/directory_mount.hpp>
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/pack.hpp>
-#include <openbof3/sdk/render.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

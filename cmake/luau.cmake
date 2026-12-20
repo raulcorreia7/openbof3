@@ -18,7 +18,7 @@ if(NOT TARGET Luau::VM)
 		message(FATAL_ERROR "Luau source not found under '${_openbof3_luau_dir}' (offline-first build; no network fetch)")
 	endif()
 
-	add_subdirectory("${_openbof3_luau_dir}" "${CMAKE_BINARY_DIR}/third_party/luau" EXCLUDE_FROM_ALL)
+	add_subdirectory("${_openbof3_luau_dir}" "${PROJECT_BINARY_DIR}/third_party/luau" EXCLUDE_FROM_ALL)
 
 	add_library(Luau::Common ALIAS Luau.Common)
 	add_library(Luau::Ast ALIAS Luau.Ast)

@@ -66,6 +66,7 @@ struct HostOptions {
     u32 ticks = 120;
     bool verify_zero_alloc = false;
     bool verify_formats = false;
+    bool physics = false;
 };
 
 [[nodiscard]] Str read_text_file(const std::filesystem::path& path) {
@@ -133,11 +134,14 @@ int main(int argc, char** argv) {
             opts.ticks = static_cast<u32>(std::strtoul(argv[++i], nullptr, 10));
         } else if (arg == "--verify-zero-alloc") {
             opts.verify_zero_alloc = true;
+        } else if (arg == "--physics") {
+            opts.physics = true;
         } else if (arg == "--verify-formats") {
             opts.verify_formats = true;
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "Usage: " << (argc > 0 ? argv[0] : "headless")
-                      << " --pack <dir> [--game <lib.so>] [--ticks N] [--verify-zero-alloc] [--verify-formats]\n";
+            std::cout
+                << "Usage: " << (argc > 0 ? argv[0] : "headless")
+                << " --pack <dir> [--game <lib.so>] [--ticks N] [--physics] [--verify-zero-alloc] [--verify-formats]\n";
             return 0;
         }
     }
@@ -192,30 +196,35 @@ int main(int argc, char** argv) {
 
     engine::core::RngHub rng(0xC0FFEE42ULL);
     engine::sim::SimWorld world;
-    engine::sim::PhysicsWorld physics;
-    engine::sim::Heightfield hf{};
-    hf.width = 16;
-    hf.depth = 16;
-    hf.cell_size = 1.0f;
-    hf.heights.assign(16u * 16u, 0.0f);
-    physics.set_heightfield(std::move(hf));
-    engine::sim::CharacterBody body{};
-    body.position = Vec3{4.0f, 1.0f, 4.0f};
-    const u32 body_id = physics.create_character(body);
+    u32 body_id = 0;
+    if (opts.physics) {
+        auto& physics = world.registry().ctx().emplace<engine::sim::PhysicsWorld>();
+        engine::sim::Heightfield hf{};
+        hf.width = 16;
+        hf.depth = 16;
+        hf.heights.assign(16u * 16u, 0.0f);
+        physics.set_heightfield(std::move(hf));
+        engine::sim::CharacterBody body{};
+        body.position = Vec3{4.0f, 1.0f, 4.0f};
+        body_id = physics.create_character(body);
+    }
+
+    const auto physics_probe = [&] {
+        return opts.physics ? world.registry().ctx().find<engine::sim::PhysicsWorld>() : nullptr;
+    };
 
     // Stage 1 & Stage 2 Luau execution
     engine::sim::LuauHost luau(world);
-    engine::sim::ModScriptSet mod_scripts{};
+    std::array<engine::sim::ModScriptSet, 1> ordered_mods{};
+    auto& mod_scripts = ordered_mods.front();
     mod_scripts.mod_id = pack_id;
     mod_scripts.data_luau = read_text_file(pack_root / "data.luau");
+    mod_scripts.data_updates_luau = read_text_file(pack_root / "data-updates.luau");
+    mod_scripts.data_final_fixes_luau = read_text_file(pack_root / "data-final-fixes.luau");
     mod_scripts.control_luau = read_text_file(pack_root / "control.luau");
-    const std::array<engine::sim::ModScriptSet, 1> ordered_mods{mod_scripts};
-    if (!mod_scripts.data_luau.empty()) {
-        auto s1 = luau.run_stage1_data(ordered_mods);
-        if (!s1) {
-            std::cerr << "headless: data.luau failed: " << s1.error().message << '\n';
-            return 4;
-        }
+    if (auto s1 = luau.run_stage1_data(ordered_mods); !s1) {
+        std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
+        return 4;
     }
     if (!mod_scripts.control_luau.empty()) {
         auto s2 = luau.run_stage2_control(ordered_mods);
@@ -228,7 +237,8 @@ int main(int argc, char** argv) {
     // Dynamic game module via GameApi
     engine::sim::GameHost game_host(world, &jobs, &assets, &engine::core::global_interner(), &rng);
     if (!opts.game_lib.empty()) {
-        world.registry().ctx().emplace<engine::sim::HostBridge>();
+        auto& bridge = world.registry().ctx().emplace<engine::sim::HostBridge>();
+        bridge.width = bridge.height = 0;
         if (!game_host.load_dynamic(opts.game_lib)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
             return 5;
@@ -257,7 +267,9 @@ int main(int argc, char** argv) {
         } else {
             world.scheduler().tick(world.registry(), kDt);
         }
-        physics.step(static_cast<f32>(kDt), {});
+        if (auto* physics = physics_probe()) {
+            physics->step(static_cast<f32>(kDt));
+        }
 
         const auto cmd = rhi_device.begin_command_list();
         engine::rhi::RenderPassDesc pass{};
@@ -281,10 +293,12 @@ int main(int argc, char** argv) {
         game_host.unload();
     }
 
-    const auto* final_body = physics.character(body_id);
+    const auto* physics = physics_probe();
+    const auto* final_body = physics ? physics->character(body_id) : nullptr;
     std::cout << "headless_telemetry"
               << " pack_id=" << pack_id << " pack_type=" << pack_kind << " ticks=" << opts.ticks
-              << " prototypes=" << luau.prototypes().total_count() << " physics_hash=" << physics.state_hash()
+              << " prototypes=" << luau.prototypes().total_count()
+              << " physics_hash=" << (physics ? physics->state_hash() : 0u)
               << " body_y=" << (final_body ? final_body->position.y : 0.0f)
               << " rhi_backend=" << static_cast<u32>(engine::rhi::Device::backend())
               << " steady_state_allocs=" << steady_allocs << '\n';
