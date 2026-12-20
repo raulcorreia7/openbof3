@@ -2,7 +2,7 @@
 
 #include <bof3/field_motion.hpp>
 
-#include <vector>
+#include <deque>
 
 namespace bof3::transition {
 
@@ -13,7 +13,8 @@ struct WalkingFixture {
         FieldMotion published;
         FieldActor actor, last_task;
     };
-    std::vector<Slot> slots;
+    // A script may acquire a new slot while a previous FieldWalker is live.
+    std::deque<Slot> slots;
     unsigned dispatches{}, projections{};
 
     Slot& position(unsigned slot) {

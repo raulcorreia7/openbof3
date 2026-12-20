@@ -709,7 +709,7 @@ texture_policy = "all"
     CHECK(vitals.floor_damage(500, hazard).hp == 0);
     CHECK(vitals.floor_damage(500, hazard).ap == 4);
     CHECK(other.get<CombatFormulas>().vitals.floor_damage(500, hazard).hp == 70000);
-    vitals.update = [](Vitals::Change change) noexcept { return Vitals::Result{change.current, false}; };
+    vitals.update = [](const Vitals::Change& change) noexcept { return Vitals::Result{change.current, false}; };
     constexpr Vitals::Change heal{Vitals::Gauge::Health, Vitals::Action::Gain, 70000, 90000, 12000};
     CHECK(ctx.get<CombatFormulas>().vitals.update(heal).value == 70000);
     CHECK(other.get<CombatFormulas>().vitals.update(heal).value == 82000);
@@ -779,11 +779,14 @@ texture_policy = "all"
     {
         Campaign modded;
         auto& world = modded.world.registry().ctx();
-        auto& selection =
-            world.emplace<ModSources>(ModSources{{PACKS_DIR "/escape_rule", PACKS_DIR "/reduced_encounters"}});
+        auto& selection = world.emplace<ModSources>(
+            ModSources{{PACKS_DIR "/escape_rule", PACKS_DIR "/reduced_encounters", PACKS_DIR "/wide_stats"}});
         REQUIRE_MESSAGE(modded.start(), modded.bridge.frame.status_banner);
         auto& rules = world.get<CombatFormulas>();
         const auto& encounters = world.get<FieldControls>().encounters;
+        CHECK(rules.progression.hp_cap(999) == 65535);
+        CHECK(rules.progression.ap_cap(999) == 65535);
+        CHECK(rules.progression.gain_stat(998, 20, 999) == 1018);
         CHECK(encounters.percent == 50);
         CHECK(encounters.scaled_distance(91) == 45);
         REQUIRE(rules.escape_bonuses);
@@ -795,6 +798,7 @@ texture_policy = "all"
         REQUIRE_MESSAGE(other.start(), other.bridge.frame.status_banner);
         const auto& defaults = other.world.registry().ctx().get<CombatFormulas>();
         CHECK_FALSE(defaults.escape_bonuses);
+        CHECK(defaults.progression.gain_stat(998, 20, 999) == 999);
         CHECK(defaults.escape_points(20, 2, true) == 36);
         const auto temp = engine::core::create_private_temp_dir();
         REQUIRE(temp);
@@ -809,6 +813,11 @@ texture_policy = "all"
         modded.host.tick(1.0 / 60.0);
         CHECK(modded.bridge.frame.reload_count == 0);
         CHECK(modded.bridge.frame.status_banner.contains("first_attempt"));
+        std::ofstream(dir / "scripts/data.luau") << R"(data.extend({{type="progression",id="limits",hp=65536}}))";
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 0);
+        CHECK(modded.bridge.frame.status_banner.contains("hp"));
+        CHECK(rules.progression.hp_cap(999) == 65535);
         REQUIRE(rules.escape_bonuses);
         CHECK(rules.escape_bonuses->bonus(2, false) == 12);
         selection.paths = {};
@@ -818,6 +827,7 @@ texture_policy = "all"
         CHECK_FALSE(rules.escape_bonuses);
         CHECK(rules.escape_points(20, 2, true) == 36);
         CHECK(encounters.scaled_distance(91) == 91);
+        CHECK_FALSE(rules.progression.stat_limit);
         selection.paths = {PACKS_DIR "/fast_start"};
         modded.host.tick(1.0 / 60.0);
         REQUIRE_MESSAGE(modded.bridge.frame.reload_count == 2, modded.bridge.frame.status_banner);
@@ -939,6 +949,27 @@ TEST_CASE("Campaign worlds advance title time independently and respect the wind
     for (unsigned tick = 0; tick < 32; ++tick) (void)idle.fades.advance(0);
     CHECK(idle.fades.marker_brightness() == 0);
     CHECK(idle.advance(ready) == Action::Select);
+}
+
+TEST_CASE("FieldWalker references survive growth and stay local to the owning registry") {
+    entt::registry first;
+    entt::registry second;
+    first.ctx().emplace<FieldParty>();
+    second.ctx().emplace<FieldParty>();
+    const auto party = FieldParty::bind(first);
+    const auto held = party.motion(0);
+    for (unsigned index = 1; index <= 4096; ++index) {
+        party.task(index).published.character = index;
+    }
+    const auto same = party.task(0);
+    REQUIRE(&held.current == &same.current);
+    REQUIRE(&held.published == &same.published);
+    REQUIRE(&held.route == &same.route);
+    REQUIRE(&held.last_route == &same.last_route);
+    held.published.character = 5000;
+    CHECK(same.published.character == 5000);
+    CHECK(party.task(4096).published.character == 4096);
+    CHECK(FieldParty::bind(second).task(0).published.character != 5000);
 }
 
 TEST_CASE("FlagStore handles arbitrary bit indices and script variables without caps") {
@@ -1119,7 +1150,7 @@ TEST_CASE("Field movement and encounter paths use the rules of the active world"
     custom.cells.action = [](unsigned) noexcept { return WalkStep::Terrain::Jump; };
     CHECK(custom.cells.action(WalkCells::Door) == WalkStep::Terrain::Jump);
     CHECK(original.cells.action(WalkCells::Door) == WalkStep::Terrain::Exit);
-    custom.cells.sample = [](WalkCells::Sample) noexcept { return WalkCells::Plan{WalkCells::Result::Open}; };
+    custom.cells.sample = [](const WalkCells::Sample&) noexcept { return WalkCells::Plan{WalkCells::Result::Open}; };
     WalkCells::Sample obstacle{};
     obstacle.surface = WalkCells::Surface::Obstacle;
     CHECK(custom.cells.sample(obstacle).result == WalkCells::Result::Open);

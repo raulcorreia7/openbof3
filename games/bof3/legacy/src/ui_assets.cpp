@@ -62,7 +62,7 @@ RenderImage region(Sheet sheet, u32 clut, u32 left, u32 top, u32 width, u32 heig
     return decode(width, height, [&](u32 x, u32 y) { return sheet.sample(left + x, top + y, clut); });
 }
 
-void title(std::vector<RenderImage>& art, const DiscCueReader& disc) {
+void title(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto demo = read_archive(disc, "bin/etc/demo.emi");
     const auto colors = palette(demo, 0x80034000);
     const auto letters = texture(demo, 0x12080400);
@@ -91,7 +91,7 @@ void title(std::vector<RenderImage>& art, const DiscCueReader& disc) {
     });
 }
 
-void fishing(std::vector<RenderImage>& art, const DiscCueReader& disc) {
+void fishing(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto area = read_archive(disc, "bin/world00/area030.emi");
     const auto album = texture(area, 0x0a081000);
     const auto colors = palette(area, 0x80033e00);
@@ -116,7 +116,7 @@ void fishing(std::vector<RenderImage>& art, const DiscCueReader& disc) {
     art[std::to_underlying(UiArt::Angler) + 6] = actors.render(71);
 }
 
-void village_and_shisu(std::vector<RenderImage>& art, const DiscCueReader& disc) {
+void village_and_shisu(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const AreaSprites village(read_archive(disc, "bin/world04/area175.emi"));
     constexpr std::array<u16, 7> fairies{390, 391, 392, 732, 733, 734, 735};
     for (usize i = 0; i < fairies.size(); ++i)
@@ -127,7 +127,7 @@ void village_and_shisu(std::vector<RenderImage>& art, const DiscCueReader& disc)
     for (u32 i = 0; i < 3; ++i) art[std::to_underlying(UiArt::Shisu) + i] = kitchen.render(677, i);
 }
 
-void village_menu(std::vector<RenderImage>& art, const DiscCueReader& disc) {
+void village_menu(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto casino = read_archive(disc, "bin/etc/commu02.emi");
     const auto cards = texture(casino, 0x1c080200);
     const auto card_colors = palette(casino, 0x80035700);
@@ -154,7 +154,7 @@ void village_menu(std::vector<RenderImage>& art, const DiscCueReader& disc) {
     }
 }
 
-void desert(std::vector<RenderImage>& art, const DiscCueReader& disc) {
+void desert(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto area = read_archive(disc, "bin/world04/area189.emi");
     const auto sky = texture(area, 0x0a081000);
     const auto colors = palette(area, 0x80033e00);
@@ -169,7 +169,7 @@ void desert(std::vector<RenderImage>& art, const DiscCueReader& disc) {
     for (usize i = 0; i < walk.frames.size(); ++i) art[start + i] = std::move(walk.frames[i]);
 }
 
-void well(std::vector<RenderImage>& art, const DiscCueReader& disc) {
+void well(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const AreaSprites actors(read_archive(disc, "bin/world01/area068.emi"));
     const auto first = std::to_underlying(UiArt::Well);
     art[first] = actors.render(708, 8);
@@ -273,7 +273,7 @@ void menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const W
     }
 }
 
-std::vector<RenderImage> load_art(const DiscCueReader& disc) {
+std::vector<RenderImage> load_art(const CatalogSource& disc) {
     std::vector<RenderImage> art(std::to_underlying(UiArt::Count));
     title(art, disc);
     const auto start = read_archive(disc, "bin/etc/start.emi");
@@ -320,7 +320,7 @@ std::vector<RenderImage> load_art(const DiscCueReader& disc) {
 } // namespace
 
 namespace bof3::legacy {
-std::vector<engine::sim::RenderImage> load_art_catalog(const DiscCueReader& disc) {
+std::vector<engine::sim::RenderImage> load_art_catalog(const CatalogSource& disc) {
     return load_art(disc);
 }
 } // namespace bof3::legacy

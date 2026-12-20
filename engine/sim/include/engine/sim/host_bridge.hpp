@@ -163,6 +163,9 @@ struct ContentPackage {
 };
 
 using LoadContent = bool (*)(const char*, ContentPackage*, Str*);
+// Optional import-time hook. The adapter owns pack interpretation and publishes
+// a single, complete package. Original adapters continue to use LoadContent.
+using LoadContentWithMods = bool (*)(const char*, Span<const Str>, ContentPackage*, Str*);
 
 // Game defaults apply before the profile's keyboard overrides.
 struct InputDefaults {

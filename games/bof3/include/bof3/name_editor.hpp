@@ -13,8 +13,8 @@ struct NameEditor {
     using Glyph = std::uint8_t;
     struct Grid {
         std::span<const Glyph> cells;
-        std::size_t columns;
-        std::size_t command_width;
+        std::size_t columns{};
+        std::size_t command_width{};
     };
 
     struct Input {
@@ -38,7 +38,7 @@ struct NameEditor {
         row = column = slot = 0;
     }
 
-    [[nodiscard]] Effects advance(Grid grid, std::span<const Glyph> fallback, Input input) noexcept {
+    [[nodiscard]] Effects advance(const Grid& grid, std::span<const Glyph> fallback, Input input) noexcept {
         Effects effects;
         if (grid.columns == 0 || grid.cells.size() % grid.columns || grid.command_width >= grid.columns ||
             row >= grid.cells.size() / grid.columns || column >= grid.columns || slot >= draft.size() ||
@@ -75,7 +75,7 @@ private:
     enum class Key : Glyph { Hole, Next, Back, Quit, Start, Alternate };
     static constexpr Glyph blank = 0xff;
 
-    void move(Grid grid, Input input) noexcept {
+    void move(const Grid& grid, Input input) noexcept {
         const auto cell = [&]() { return static_cast<Key>(grid.cells[row * grid.columns + column]); };
         const bool vertical = input.up || input.down;
         const bool reverse = vertical ? input.up : input.left;

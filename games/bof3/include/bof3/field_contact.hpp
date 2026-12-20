@@ -52,7 +52,7 @@ struct FieldContact {
     enum class Search { Actor, Party, Facing };
     struct Candidate {
         Motion motion;
-        bool active, self, hidden;
+        bool active{}, self{}, hidden{};
     };
 
     // Occupancy excludes the caller. A facing probe signals every responsive actor,

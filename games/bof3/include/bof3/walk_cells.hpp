@@ -16,7 +16,7 @@ struct WalkCells {
     enum Exit : std::uint8_t { Edge = 0, Door = 1, Passage = 2, LadderEntry = 3, Warp = 14, Return = 15 };
 
     struct Cell {
-        Kind kind;
+        Kind kind{};
         unsigned variant{};
         constexpr bool operator==(const Cell&) const noexcept = default;
     };
@@ -26,14 +26,14 @@ struct WalkCells {
     enum class Check : std::uint8_t { None, Step, Drop };
     enum class Result : std::uint8_t { Reject, Open, Keep, Layer, Ladder, Door };
     struct Sample {
-        Surface surface;
-        unsigned variant;
-        Cell approach;
-        WalkStep::Facing facing;
-        bool follower, world_map, gate_open;
+        Surface surface{};
+        unsigned variant{};
+        Cell approach{};
+        WalkStep::Facing facing{};
+        bool follower{}, world_map{}, gate_open{};
     };
     struct Plan {
-        Result result;
+        Result result{};
         Check check{};
     };
 
@@ -49,7 +49,7 @@ struct WalkCells {
         return a.kind == Kind::Layer && b.kind == Kind::Layer && a.variant != b.variant;
     }
 
-    [[nodiscard]] static constexpr Plan sample_exit(Sample input) noexcept {
+    [[nodiscard]] static constexpr Plan sample_exit(const Sample& input) noexcept {
         if (input.approach.kind == Kind::Threshold) {
             if (input.world_map && (input.variant == Edge || input.variant == Warp)) return {Result::Open};
             if (input.variant == Return) return {Result::Door};
@@ -61,7 +61,7 @@ struct WalkCells {
 
     // Decide which height reads are required before sampling. The provider
     // updates the current step flag even when the path is already blocked.
-    [[nodiscard]] static constexpr Plan plan(Sample input) noexcept {
+    [[nodiscard]] static constexpr Plan plan(const Sample& input) noexcept {
         const auto from = input.approach;
         switch (input.surface) {
         case Surface::Hazard:

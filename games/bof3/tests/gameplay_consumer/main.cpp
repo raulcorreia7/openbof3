@@ -1,5 +1,6 @@
 #include <bof3/battle_party.hpp>
 #include <bof3/bmagic_rules.hpp>
+#include <bof3/character_stats.hpp>
 #include <bof3/combat_formulas.hpp>
 #include <bof3/roster.hpp>
 #include <bof3/vitals.hpp>
@@ -105,6 +106,10 @@ void test_expanded_rules(Checks& check) {
 
 int main() {
     Checks check;
+    bof3::CharacterStats hero{.level = 999};
+    check.expect(bof3::level_up(hero, {.hp = 1000000, .strength = 200000}) && hero.level == 1000 &&
+                     hero.hp == 1000000 && hero.strength == 200000,
+                 "wide progression retains values");
     test_slot_pools(check);
     test_expanded_rules(check);
     if (check.failures != 0) {

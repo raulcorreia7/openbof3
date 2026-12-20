@@ -1,5 +1,7 @@
 # Build a shared game module. With PACK <dir>,
 # also creates <target>_run to tick the game in the headless host.
+include(CheckCompilerFlag)
+
 function(openbof_add_game)
 	if(ARGC EQUAL 0 OR "${ARGV0}" STREQUAL "")
 		message(FATAL_ERROR "openbof_add_game: expected <target> [PACK <dir>] <source>...")
@@ -45,9 +47,25 @@ function(openbof_add_game)
 	endif()
 
 	add_library(${target} SHARED ${sources})
+	set_target_properties(${target} PROPERTIES
+		C_VISIBILITY_PRESET hidden
+		CXX_VISIBILITY_PRESET hidden
+		VISIBILITY_INLINES_HIDDEN ON
+	)
 	target_link_libraries(${target} PRIVATE ${sdk_target})
 	if(UNIX AND NOT APPLE)
-		target_compile_options(${target} PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>)
+		if(CMAKE_C_COMPILER_LOADED)
+			check_compiler_flag(C "-fno-gnu-unique" OPENBOF_SDK_HAS_FNO_GNU_UNIQUE_C)
+		endif()
+		if(CMAKE_CXX_COMPILER_LOADED)
+			check_compiler_flag(CXX "-fno-gnu-unique" OPENBOF_SDK_HAS_FNO_GNU_UNIQUE_CXX)
+		endif()
+		if(CMAKE_C_COMPILER_LOADED AND OPENBOF_SDK_HAS_FNO_GNU_UNIQUE_C)
+			target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fno-gnu-unique>")
+		endif()
+		if(CMAKE_CXX_COMPILER_LOADED AND OPENBOF_SDK_HAS_FNO_GNU_UNIQUE_CXX)
+			target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fno-gnu-unique>")
+		endif()
 	endif()
 
 	if(NOT DEFINED pack_dir)

@@ -63,6 +63,16 @@ def run_ast_grep_self_test() -> int:
             "games/bof3/src/sample.cpp",
             "std::array<int, 3> party; int cap = 999;\n",
         ),
+        (
+            "rules/ast-grep/no-platform-calls.yml",
+            "engine/sim/src/sample.cpp",
+            "void f() { ::SDL_GetTicks(); }\n",
+        ),
+        (
+            "rules/ast-grep/no-platform-calls.yml",
+            "games/sample/src/game.cpp",
+            "void f() { dlopen(path, mode); }\n",
+        ),
     ]
     failed = 0
     with tempfile.TemporaryDirectory(prefix="openbof3_sg_selftest_") as tmp_dir:

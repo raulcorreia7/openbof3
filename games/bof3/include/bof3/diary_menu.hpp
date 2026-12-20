@@ -35,7 +35,7 @@ struct DiaryMenu {
         bool create, success, error, space;
     };
     struct Plan {
-        Task next;
+        Task next{};
         bool consume_block{}, write_error{};
         unsigned notice_ticks{};
     };

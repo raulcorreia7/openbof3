@@ -4,11 +4,11 @@ Players should be able to finish the original campaign, save, reopen it and chan
 
 **Current status.** The [ledger](../rewrite_leaves.json) records **974/974 Unit/Decoder and 3/974 Interactive Playable** across 50 families. Reused code carries the campaign beyond those three verified behaviors. The [migration log](migration-log.md) keeps the measurements, source links and known differences for each transfer. See the [launch guide](../../README.md#play-on-linux) to play.
 
-See [the latest slice evidence](migration-log.md#session-32-and-studio-display-profiles) for the two SDK integration paths, current campaign changes and outstanding differences. The [client controls](../architecture/client.md#playback-controls) and [campaign examples](../../games/bof3/packs/fast_start/README.md) can be used independently.
+See [the latest slice evidence](migration-log.md#session-33-and-standalone-rules) for the two SDK integration paths, current campaign changes and outstanding differences. The [client controls](../architecture/client.md#playback-controls) and [campaign examples](../../games/bof3/packs/fast_start/README.md) can be used independently.
 
 ## Shortest path to the first playable EnTT slice
 
-**Next work.** Transfer the remaining native actor effects, collision responses, battle resolution and presentation as groups. Use the shared party actions as the pattern for grouping common behavior across images. Freeze overlay descriptors only after tracing writes and address aliases. A file name or section name alone cannot establish immutability.
+**Next work.** Keep the [per-world rules](../architecture/modding-and-assets.md#per-world-rules) independent of the provider. Transfer remaining actor effects, collision responses, battle resolution and presentation as groups. Use the shared party actions as the pattern for grouping common behavior across images. Freeze overlay descriptors only after tracing writes and address aliases. A file name or section name alone cannot establish immutability.
 
 The [normal-speed route](../../games/bof3/tests/replays/save-and-load.replay) reaches Cedar Woods before Yraall. Use its first 48,500 ticks through the `yraall` capture for the slice. Keep Camp Diary, defeat and Continue as a separate check. These ticks identify observations on this recording. Game logic must use actual input and state.
 
@@ -24,7 +24,7 @@ The [normal-speed route](../../games/bof3/tests/replays/save-and-load.replay) re
 
 ## What runs today
 
-- Session ABI 32 supports [4× display profiles](../architecture/client.md#use-the-studio-display-profile), borrows same-size output buffers for one tick and binds [24 typed resources](../../games/bof3/include/bof3/session_controls.hpp) to each world. Input, menus, story, field and combat borrow only for a tick. [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) now owns [ActorSchedule](../../games/bof3/include/bof3/actor_schedule.hpp) plus reach, cell-blocked and climb policies, and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp) owns `BattleEffects` clock predicates. [Party dispatch](../../games/bof3/include/bof3/party_modes.hpp) uses live actor poses. The world owns encounter progress and the Whelp cursor. Native callbacks still perform placement, collision, battle and display work. [Checks and limits](migration-log.md#field-and-party-ownership) cover the handoffs.
+- Session ABI 33 supports [4× display profiles](../architecture/client.md#use-the-studio-display-profile), borrows same-size output buffers for one tick and binds [24 typed resources](../../games/bof3/include/bof3/session_controls.hpp) to each world. Input, menus, story, field and combat borrow only for a tick. [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) now owns [ActorSchedule](../../games/bof3/include/bof3/actor_schedule.hpp) plus reach, cell-blocked and climb policies, and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp) owns `BattleEffects` clock predicates. [Party dispatch](../../games/bof3/include/bof3/party_modes.hpp) uses live actor poses. The world owns encounter progress and the Whelp cursor. Native callbacks still perform placement, collision, battle and display work. [Checks and limits](migration-log.md#field-and-party-ownership) cover the handoffs.
 - [Personal actions](../../games/bof3/include/bof3/personal_actions.hpp) select turn, interaction and effect rules by character form. The disc adapter imports party combinations from the manifest and still executes actor, animation, collision and item callbacks. [Pinned comparisons](migration-log.md#personal-actions) cover each party slot. Later field scenes still need interactive checks.
 - The [opening and mine tests](../../games/bof3/transition/boot.cpp) exercise the title, Start and Dauna Mine through tick 15,408. The mine recording ends before Area 002 loads. Later [train, Cedar Woods and world map checks](migration-log.md#scripted-battles-and-the-train) cover individual handlers. A previous wrapped run through these areas does not establish independent EnTT ownership.
 - [Five earlier recordings](migration-log.md#recorded-route-results) at decomp `630e0b1c9` matched Enhanced’s source audio. The 85,000-tick run reached Camp Diary, defeat and Continue with identical card files. Bunyan’s cottage used a separate saved start. The earlier captures and generated cards were lost. Keep the expensive routes paused and use the short tests for routine changes.
@@ -124,7 +124,7 @@ ctest --test-dir build/port/runtime -V
 | Area                                     |            437 |            6,312 | AreaMap, FieldActor and area programs     |
 | Scenario                                 |            150 |              188 | ScenarioState and actor VM                |
 | Menu                                     |             74 |              585 | Dialogue, menus, commerce and saves       |
-| Battle                                   |             63 |              237 | BattleParty and turn resolution           |
+| Battle                                   |             63 |              234 | BattleParty and turn resolution           |
 | Boss                                     |             28 |               94 | EnemyBattler and AI                       |
 | Battle magic                             |            308 |              407 | Effect timelines                          |
 | Character forms                          |              0 |                0 | Personal actions and disc identifiers     |
@@ -134,8 +134,8 @@ ctest --test-dir build/port/runtime -V
 | Enhanced base, console and formats       |             34 |               90 | Host services and optional importer       |
 | Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch  |
 | PsyZ provider                            |            142 |              172 | Native math, audio, input and media       |
-| Session, controls, combat and rasterizer |             24 |                0 | Session adapters and field action rules   |
-| **Total**                                |      **1,601** |        **8,634** | **558 retired, 484 build omissions**      |
+| Session, controls, combat and rasterizer |             32 |                0 | Session adapters and field action rules   |
+| **Total**                                |      **1,609** |        **8,631** | **558 retired, 484 build omissions**      |
 
 [The replacement list](../../games/bof3/transition/replaced-sources.txt) records 122 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
 

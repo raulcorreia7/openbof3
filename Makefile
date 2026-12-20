@@ -34,7 +34,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help presets configure build release game headless sdk sandbox bundle legacy extract run run-legacy test asan tsan hygiene format lint check clean distclean
+.PHONY: help presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test asan tsan hygiene format lint check clean distclean
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -68,6 +68,11 @@ build: build/$(BUILD_PRESET)/build.ninja ## Build both campaign and legacy, or a
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
 
+PSX_SOURCE ?= ../decomp
+export PSX_SOURCE
+psx psx-disc: ## Verify matched PSX images or rebuild the local disc (psx-disc).
+	python3 -B tools/build_psx.py --source "$$PSX_SOURCE" --disc "$$OPENBOF_DISC" --output build/psx --jobs $(JOBS) $(if $(filter psx-disc,$@),--disc-image build/psx-rebuilt)
+
 game: $(GAME_BUILD_DIR)/build.ninja ## Build the campaign and host only.
 	cmake --build --preset $(GAME_PRESET) --target openbof3_campaign -j $(JOBS)
 
@@ -77,6 +82,15 @@ headless: $(BUILD_DIR)/build.ninja ## Build the standalone simulation host.
 sdk: build/linux-sdk/build.ninja ## Install the headless runtime and C module SDK into build/sdk.
 	cmake --build --preset linux-sdk --target openbof3_headless -j $(JOBS)
 	cmake --install build/linux-sdk --component GameSDK --prefix "$(CURDIR)/build/sdk"
+
+gameplay: ## Check, install, consume and benchmark the standalone C++23 game rules.
+	cmake -S games/bof3 -B build/gameplay -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBOF_GAMEPLAY_BENCHMARK=ON
+	cmake --build build/gameplay --target gameplay_check gameplay_bench -j $(JOBS)
+	cmake --install build/gameplay --component Gameplay --prefix "$(CURDIR)/build/gameplay/sdk"
+	cmake -S games/bof3/tests/gameplay_consumer -B build/gameplay/consumer -G Ninja -DUSE_INSTALLED_GAMEPLAY=ON -DCMAKE_PREFIX_PATH="$(CURDIR)/build/gameplay/sdk"
+	cmake --build build/gameplay/consumer -j $(JOBS)
+	ctest --test-dir build/gameplay/consumer --output-on-failure
+	build/gameplay/gameplay_bench
 
 sandbox: $(SANDBOX_BUILD_DIR)/build.ninja ## Play the example game without a disc.
 	cmake --build --preset $(SANDBOX_PRESET) --target openbof3_client sandbox_game -j $(JOBS)
@@ -133,6 +147,7 @@ lint: hygiene ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
 check: ## Run format check, lint, and full test suite for PRESET.
 	$(MAKE) format CHECK=1
 	$(MAKE) lint PRESET=$(PRESET) JOBS=$(JOBS)
+	$(MAKE) gameplay JOBS=$(JOBS)
 	$(MAKE) test PRESET=$(PRESET) JOBS=$(JOBS)
 
 ##@ Housekeeping
