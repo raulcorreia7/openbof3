@@ -80,6 +80,10 @@ TEST_CASE("types_strings: test_zstrview_and_smallstr") {
     REQUIRE_MESSAGE((small == "alpha_beta" && small.size() == 10), "SmallStr appended content mismatch");
     REQUIRE_MESSAGE(!small.append("_overflow_too_long"), "SmallStr overflow should return false");
     REQUIRE_MESSAGE(small == "alpha_beta", "SmallStr mutated on failed append");
+    REQUIRE(small.append("123456"));
+    CHECK(small.c_str()[small.capacity()] == '\0');
+    CHECK_FALSE(small.append("!"));
+    CHECK(small == "alpha_beta123456");
     small.clear();
     REQUIRE_MESSAGE((small.empty() && small.c_str()[0] == '\0'), "SmallStr clear failed");
 }

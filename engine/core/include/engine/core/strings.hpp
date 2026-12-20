@@ -105,7 +105,7 @@ public:
     }
 
     constexpr bool append(StrView text) noexcept {
-        if (text.size() > Capacity - size_) return false;
+        if (text.size() > Capacity || size_ > Capacity - text.size()) return false;
         for (usize i = 0; i < text.size(); ++i) buf_[size_ + i] = text[i];
         size_ += static_cast<u32>(text.size());
         buf_[size_] = '\0';

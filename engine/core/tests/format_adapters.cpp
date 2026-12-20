@@ -45,18 +45,83 @@ TEST_CASE("format_adapters: test_tlsf_pool_and_purge") {
     engine_purge_memory();
 }
 
+constexpr u8 kRed1x1Png[] = {
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+    0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+    0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF,
+    0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+};
+
+ByteSpan model_bytes(StrView json) {
+    return {reinterpret_cast<const byte*>(json.data()), json.size()};
+}
+
+TEST_CASE("format_adapters: glTF dependencies, texture extensions and material bindings") {
+    constexpr StrView json = R"({
+        "asset":{"version":"2.0"},
+        "extensionsUsed":["EXT_texture_webp"],
+        "images":[{"uri":"textures/Red%20pixel.png"},
+                  {"uri":"data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA="}],
+        "textures":[{"source":0},{"source":0},{"source":0,"extensions":{"EXT_texture_webp":{"source":1}}}],
+        "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":2}},"normalTexture":{"index":0}}]
+    })";
+    const auto missing = decode_gltf_textures(model_bytes(json));
+    REQUIRE_FALSE(missing);
+    CHECK(missing.error() == AssetError::VfsError);
+    usize reads = 0;
+    const auto loaded = decode_gltf_textures(model_bytes(json), [&](StrView path) {
+        ++reads;
+        CHECK(path == "textures/red pixel.png");
+        const auto png = std::as_bytes(std::span{kRed1x1Png});
+        return std::vector<byte>(png.begin(), png.end());
+    });
+    REQUIRE(loaded);
+    CHECK(reads == 1);
+    REQUIRE(loaded->textures.size() == 3);
+    CHECK(loaded->textures[0] == loaded->textures[1]);
+    CHECK(loaded->textures[2]->format == kFormatWebp);
+    const auto image = std::static_pointer_cast<const DecodedImage>(loaded->textures[2]->custom);
+    REQUIRE(image);
+    CHECK(image->rgba8.size() == 4);
+    REQUIRE(loaded->materials.size() == 1);
+    CHECK(loaded->materials[0].base_color == 2);
+    CHECK(loaded->materials[0].normal == 0);
+    CHECK_FALSE(loaded->materials[0].emissive);
+
+    const auto view = model_bytes(R"({"asset":{"version":"2.0"},"buffers":[{"uri":"data.bin","byteLength":74}],
+        "bufferViews":[{"buffer":0,"byteOffset":4,"byteLength":70}],
+        "images":[{"bufferView":0,"mimeType":"image/png"}],"textures":[{"source":0}]})");
+    const auto from_buffer = decode_gltf_textures(view, [](StrView path) {
+        CHECK(path == "data.bin");
+        std::vector<byte> buffer(4);
+        const auto png = std::as_bytes(std::span{kRed1x1Png});
+        buffer.insert(buffer.end(), png.begin(), png.end());
+        return buffer;
+    });
+    REQUIRE(from_buffer);
+    CHECK(from_buffer->textures.size() == 1);
+    CHECK_FALSE(decode_gltf_textures(view, [](StrView) { return std::vector<byte>(73); }));
+
+    FormatAdapterRegistry reg;
+    register_standard_format_adapters(reg);
+    for (const StrView invalid :
+         {R"({"asset":{"version":"1.0"}})", R"({"asset":{"version":"2.0"},"images":[{"uri":"%2e%2e/other.png"}]})",
+          R"({"asset":{"version":"2.0"},"buffers":[{"uri":"https://host/file.bin","byteLength":4}]})",
+          R"({"asset":{"version":"2.0"},"textures":[{"extensions":{"EXT_texture_webp":{}}}]})",
+          R"({"asset":{"version":"2.0"},"images":[{"uri":"a.png"}],"textures":[{"source":1}]})",
+          R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":100}]})"}) {
+        CHECK_FALSE(reg.decode(kFormatGltf, model_bytes(invalid)));
+    }
+    CHECK_FALSE(decode_gltf_textures(model_bytes(R"({"asset":{"version":"2.0"},
+        "images":[{"uri":"data:image/png;base64,AAAA"}],"textures":[{"source":0}]})")));
+}
+
 TEST_CASE("format_adapters: test_standard_format_adapters") {
     FormatAdapterRegistry reg;
     register_standard_format_adapters(reg);
 
-    // 1. Valid 1x1 red RGBA PNG (69 bytes) — decoded via Wuffs memory-safe PNG decoder
+    // 1. Valid 1x1 red RGBA PNG (70 bytes) — decoded via Wuffs memory-safe PNG decoder
     CHECK(StrView(engine::media::image_decoder_backend_name()) == "wuffs");
-    static constexpr u8 kRed1x1Png[] = {
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
-        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-        0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF,
-        0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-    };
     auto png_res = reg.decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Png), sizeof(kRed1x1Png)});
     REQUIRE_MESSAGE(png_res.has_value(), "PNG decode failed");
     auto png_img = std::static_pointer_cast<const DecodedImage>(png_res->custom);
@@ -92,6 +157,23 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
                      ktx_hdr->level_count == 1u && ktx_hdr->rgba8_level0.size() == 16u &&
                      ktx_hdr->rgba8_level0[0] == byte{0x11} && ktx_hdr->rgba8_level0[3] == byte{0xFF}),
                     "KTX2 header/level0 mismatch");
+
+    const ByteSpan container{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
+    const auto textures = decode_gltf_textures(model_bytes(R"({"asset":{"version":"2.0"},
+        "extensionsUsed":["KHR_texture_basisu"], "images":[{"uri":"color.ktx2"}],
+        "textures":[{"extensions":{"KHR_texture_basisu":{"source":0}}}]})"),
+                                               [&](StrView path) {
+                                                   CHECK(path == "color.ktx2");
+                                                   return std::vector<byte>(container.begin(), container.end());
+                                               });
+    REQUIRE(textures);
+    REQUIRE(textures->textures.size() == 1);
+    CHECK(textures->textures.front()->format == kFormatKtx2);
+    CHECK_FALSE(reg.decode(kFormatKtx2, container.first(80)));
+    ktx2[88] = 15;
+    CHECK_FALSE(reg.decode(kFormatKtx2, container));
+    std::memset(ktx2.data() + 80, 0xff, 8);
+    CHECK_FALSE(reg.decode(kFormatKtx2, container));
 
     // 3. Minimal valid glTF 2.0 JSON via cgltf
     const Str minimal_gltf = R"({"asset":{"version":"2.0"},"nodes":[{"name":"root"}],"meshes":[{"primitives":[]}]})";

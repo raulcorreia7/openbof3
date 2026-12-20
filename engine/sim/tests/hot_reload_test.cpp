@@ -7,6 +7,7 @@
 #include <entt/locator/locator.hpp>
 #include <entt/meta/resolve.hpp>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <thread>
 
@@ -26,6 +27,19 @@ using namespace engine::core::literals;
 using Clock = std::chrono::steady_clock;
 
 #if !defined(ENGINE_STATIC_GAME)
+const entt::sparse_set* find_stats_pool(SimWorld& world) {
+    for (auto&& [id, pool] : world.registry().storage()) {
+        if (id != entt::type_hash<entt::entity>::value() && id != entt::type_hash<Transform>::value() &&
+            id != entt::type_hash<PrevTransform>::value() && id != entt::type_hash<WorldTransform>::value() &&
+            id != entt::type_hash<Teleported>::value() && id != entt::type_hash<Name>::value() &&
+            id != entt::type_hash<Parent>::value() && id != entt::type_hash<Children>::value() &&
+            id != entt::type_hash<PrefabRef>::value() && pool.size() == 500u) {
+            return &pool;
+        }
+    }
+    return nullptr;
+}
+
 TEST_CASE("hot_reload_test: test_dynamic_hot_reload_and_migration") {
     SimWorld world;
     GameHost host{world};
@@ -68,17 +82,7 @@ TEST_CASE("hot_reload_test: test_dynamic_hot_reload_and_migration") {
     REQUIRE_MESSAGE(tr_view.size() == 500u, "expected 500 live entities after reload");
 
     // Locate the TestStats pool in registry (the only non-core pool with 500 entities).
-    const entt::sparse_set* stats_pool = nullptr;
-    for (auto&& [id, pool] : world.registry().storage()) {
-        if (id != entt::type_hash<entt::entity>::value() && id != entt::type_hash<Transform>::value() &&
-            id != entt::type_hash<PrevTransform>::value() && id != entt::type_hash<WorldTransform>::value() &&
-            id != entt::type_hash<Teleported>::value() && id != entt::type_hash<Name>::value() &&
-            id != entt::type_hash<Parent>::value() && id != entt::type_hash<Children>::value() &&
-            id != entt::type_hash<PrefabRef>::value() && pool.size() == 500u) {
-            stats_pool = &pool;
-            break;
-        }
-    }
+    const entt::sparse_set* stats_pool = find_stats_pool(world);
     REQUIRE_MESSAGE(stats_pool != nullptr, "could not locate migrated v2 TestStats pool");
 
     for (const entt::entity e : tr_view) {
@@ -123,6 +127,87 @@ TEST_CASE("hot_reload_test: test_dynamic_hot_reload_and_migration") {
     REQUIRE_MESSAGE(!host.is_loaded(), "GameHost still loaded after unload()");
     REQUIRE_MESSAGE(!GameHost::is_library_mapped(v2_shadow), "v2 shadow .so is STILL mapped after unload!");
     CHECK(!std::filesystem::exists(shadow_dir, ec));
+}
+
+TEST_CASE("hot_reload_test: legacy_same_path_rollback_preserves_working_shadow") {
+    auto tmp_dir = engine::core::create_private_temp_dir("engine_hotreload_legacy_");
+    REQUIRE(tmp_dir.has_value());
+    const std::filesystem::path dir{*tmp_dir};
+    struct DirCleanup {
+        std::filesystem::path path;
+        ~DirCleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(path, ec);
+        }
+    } cleanup{dir};
+
+    const std::filesystem::path live_path = dir / "legacy_game.so";
+    std::error_code ec;
+    std::filesystem::copy_file(TEST_GAME_V1_PATH, live_path, std::filesystem::copy_options::overwrite_existing, ec);
+    REQUIRE(!ec);
+
+    SimWorld world;
+    GameHost host{world};
+    REQUIRE_MESSAGE(host.load_dynamic(live_path.string()), "failed to load legacy v1 copy");
+    REQUIRE(host.is_loaded());
+    CHECK(StrView{host.game_api()->game_id} == "test_game_v1");
+    const Str v1_shadow = host.shadow_path();
+    const u64 gen = host.reload_generation();
+    REQUIRE(GameHost::is_library_mapped(v1_shadow));
+
+    for (int t = 0; t < 3; ++t) {
+        host.tick(1.0 / 60.0);
+    }
+
+    // Same-path overwrite with an invalid library must roll back to the preserved working shadow.
+    {
+        std::ofstream out(live_path, std::ios::binary | std::ios::trunc);
+        out << "corrupt legacy module";
+    }
+    CHECK_FALSE(host.reload_dynamic(live_path.string()));
+    REQUIRE(host.is_loaded());
+    CHECK(StrView{host.game_api()->game_id} == "test_game_v1");
+    CHECK(host.reload_generation() == gen);
+    CHECK(host.shadow_path() == v1_shadow);
+    REQUIRE(GameHost::is_library_mapped(v1_shadow));
+    CHECK(world.registry().view<const Transform>().size() == 500u);
+
+    const SchemaDesc* schema = world.reflection().find("TestStats"_id);
+    REQUIRE(schema != nullptr);
+    CHECK(schema->size == sizeof(i64) * 2);
+    const entt::sparse_set* stats_pool = find_stats_pool(world);
+    REQUIRE_MESSAGE(stats_pool != nullptr, "rollback did not restore TestStats components");
+
+    host.tick(1.0 / 60.0);
+    auto tr_view = world.registry().view<const Transform>();
+    bool checked = false;
+    for (const entt::entity e : tr_view) {
+        const auto& tr = tr_view.get<const Transform>(e);
+        if (std::llround(tr.position.x) != 0) continue;
+        const void* raw = stats_pool->value(e);
+        REQUIRE(raw != nullptr);
+        i64 hp = -1;
+        REQUIRE(ReflectionCatalog::read_field_bytes(*schema, "hp"_id, raw,
+                                                    MutByteSpan{reinterpret_cast<byte*>(&hp), sizeof(hp)}));
+        CHECK(hp == 104);
+        checked = true;
+        break;
+    }
+    CHECK(checked);
+
+    // Recovery: copying v2 onto the same path reloads cleanly and retires the old shadow.
+    std::filesystem::copy_file(TEST_GAME_V2_PATH, live_path, std::filesystem::copy_options::overwrite_existing, ec);
+    REQUIRE(!ec);
+    REQUIRE(host.reload_dynamic(live_path.string()));
+    CHECK(StrView{host.game_api()->game_id} == "test_game_v2");
+    CHECK(host.reload_generation() == gen + 1u);
+    CHECK_FALSE(GameHost::is_library_mapped(v1_shadow));
+    const Str v2_shadow = host.shadow_path();
+    REQUIRE(GameHost::is_library_mapped(v2_shadow));
+
+    host.unload();
+    CHECK_FALSE(host.is_loaded());
+    CHECK_FALSE(GameHost::is_library_mapped(v2_shadow));
 }
 
 TEST_CASE("hot_reload_test: independent_worlds_and_meta_contexts") {
