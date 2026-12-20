@@ -82,25 +82,32 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/world_map_controls.hpp
 )
 
-install(TARGETS bof3_gameplay EXPORT OpenBOFGameplayTargets
+install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets
 	ARCHIVE DESTINATION lib COMPONENT Gameplay
 	FILE_SET HEADERS DESTINATION include COMPONENT Gameplay
 )
+install(FILES ../../docs/notices/bof3-player.txt DESTINATION share/licenses/OpenBOFGameplay COMPONENT Gameplay)
 install(EXPORT OpenBOFGameplayTargets FILE OpenBOFGameplayConfig.cmake
 	NAMESPACE OpenBOF:: DESTINATION share/cmake/OpenBOFGameplay COMPONENT Gameplay
 )
 
-option(OPENBOF_GAMEPLAY_BENCHMARK "Build the standalone rules benchmark" OFF)
 if(OPENBOF_GAMEPLAY_BENCHMARK)
 	add_executable(gameplay_bench tests/gameplay_bench.cpp)
 	target_link_libraries(gameplay_bench PRIVATE OpenBOF::Gameplay)
 endif()
 
 # Use the actual target manifest so the analyzer, distribution and build agree.
-get_target_property(rule_sources bof3_gameplay SOURCES)
-get_target_property(rule_headers bof3_gameplay HEADER_SET)
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt"
-	CONTENT "$<JOIN:${rule_sources},\n>\n$<JOIN:${rule_headers},\n>\n")
+set(gameplay_files)
+foreach(library IN ITEMS bof3_gameplay bof3_video)
+	get_target_property(source_dir ${library} SOURCE_DIR)
+	get_target_property(sources ${library} SOURCES)
+	get_target_property(headers ${library} HEADER_SET)
+	foreach(file IN LISTS sources headers)
+		cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY "${source_dir}" NORMALIZE)
+		list(APPEND gameplay_files "${file}")
+	endforeach()
+endforeach()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt" CONTENT "$<JOIN:${gameplay_files},\n>\n")
 add_custom_target(gameplay_check
 	COMMAND cppcheck --std=c++23 --enable=warning,performance,portability --inconclusive
 		--check-level=exhaustive --quiet --error-exitcode=1

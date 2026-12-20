@@ -13,6 +13,6 @@ if(TARGET bof3_game OR TARGET bof3_legacy OR TARGET bof3_session OR TARGET bof3_
 endif()
 
 add_executable(conversion main.cpp)
-target_link_libraries(conversion PRIVATE OpenBOF::Gameplay)
+target_link_libraries(conversion PRIVATE OpenBOF::Gameplay OpenBOF::Video)
 enable_testing()
 add_test(NAME gameplay_consumer COMMAND conversion)

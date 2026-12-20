@@ -43,7 +43,7 @@ set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h
 set(retail_include "#[ \t]*include[ \t]*[<\"]content/retail/")
 set(include_prefix "#[ \t]*include[ \t]*[<\"]")
 set(platform_header "(windows|winsock2?|dlfcn|unistd|fcntl|dirent|pthread|sys/(mman|socket|stat|resource|ioctl))[.]h[>\"]")
-set(portable "^(engine/(foundation/(include|src/io)|core/(include|src)|sim/(include|src)|hosts/headless)|sdk/(include|pack/(include|src)|modding/(include|src))|games/[^/]+/(include|src))/")
+set(portable "^(engine/(foundation/(include|src/io)|core/(include|src)|sim/(include|src)|hosts/headless)|sdk/(include|pack/(include|src)|modding/(include|src))|games/[^/]+/(include|src|video/src))/")
 set(ffmpeg_pattern "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
 set(sdk_forbidden_lore
 	"breath of fire"
@@ -115,6 +115,12 @@ foreach(file IN LISTS files)
 	endif()
 
 	# CMake link edges alone do not catch dependencies on header-only code.
+	if(path MATCHES "^games/bof3/(include/bof3/video|video/src)/" AND
+			(text MATCHES "${include_prefix}(console|game|runtime|engine|openbof3|foundation|platform|entt)/" OR
+			 text MATCHES "${gpu_win_include}"))
+		message(STATUS "layer-hygiene: video surface depends on runtime or platform in ${path}")
+		math(EXPR violations "${violations} + 1")
+	endif()
 	if((path MATCHES "^engine/foundation/(include/foundation|src)/base/" AND text MATCHES "${include_prefix}foundation/(io|host)/")
 			OR (path MATCHES "^engine/foundation/(include/foundation|src)/io/" AND text MATCHES "${include_prefix}foundation/host/")
 			OR (path MATCHES "^engine/foundation/(include|src)/" AND text MATCHES "${include_prefix}engine/")

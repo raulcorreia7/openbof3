@@ -85,14 +85,16 @@ sdk: build/linux-sdk/build.ninja ## Install the headless runtime and C module SD
 	cmake --build --preset linux-sdk --target openbof3_headless -j $(JOBS)
 	cmake --install build/linux-sdk --component GameSDK --prefix "$(CURDIR)/build/sdk"
 
-gameplay: ## Check, install, consume and benchmark the standalone C++23 game rules.
-	cmake -S games/bof3 -B build/gameplay -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBOF_GAMEPLAY_BENCHMARK=ON
-	cmake --build build/gameplay --target gameplay_check gameplay_bench -j $(JOBS)
+gameplay: ## Check, install, consume and benchmark the standalone rules and video libraries.
+	cmake -S games/bof3 -B build/gameplay -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBOF_GAMEPLAY_BENCHMARK=ON -DBUILD_TESTING=ON
+	cmake --build build/gameplay --target gameplay_check gameplay_bench video_bench bof3_video_tests -j $(JOBS)
+	ctest --test-dir build/gameplay --output-on-failure
 	cmake --install build/gameplay --component Gameplay --prefix "$(CURDIR)/build/gameplay/sdk"
 	cmake -S games/bof3/tests/gameplay_consumer -B build/gameplay/consumer -G Ninja -DUSE_INSTALLED_GAMEPLAY=ON -DCMAKE_PREFIX_PATH="$(CURDIR)/build/gameplay/sdk"
 	cmake --build build/gameplay/consumer -j $(JOBS)
 	ctest --test-dir build/gameplay/consumer --output-on-failure
 	build/gameplay/gameplay_bench
+	build/gameplay/video/video_bench
 
 sandbox: $(SANDBOX_BUILD_DIR)/build.ninja ## Play the example game without a disc.
 	cmake --build --preset $(SANDBOX_PRESET) --target openbof3_client sandbox_game -j $(JOBS)
