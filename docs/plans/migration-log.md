@@ -1,8 +1,18 @@
 # OpenBOF migration log
 
-This record preserves the evidence and design decisions through session ABI 31. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
+This record preserves the evidence and design decisions through session ABI 32. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
 
 Jump to the [first transfers](#input-and-title), [save checks](#commerce-and-memory-cards), [field components](#field-components-and-encounters), [renderer comparisons](#renderer-comparisons), [recordings](#recorded-route-results), [retired units](#unit-retirements) or [library measurements](#package-validation-and-library-selection).
+
+## Session 32 and Studio display profiles
+
+The campaign can load a separate [Studio 4× display archive](../architecture/client.md#use-the-studio-display-profile) alongside replacement textures. The display keeps per-sample color separate from console readbacks. The session can write into the host’s existing frame storage for one tick. Only the first frame and a size change need a transfer. The host still owns its mutable image. Immutable renderer views are reserved for assets.
+
+The [raster check](../../games/bof3/transition/raster_test.cpp) exercises asymmetric color blocks, native readback, overlap, clearing and pack changes. Native silhouettes, geometry, movie resolution and the strict Enhanced comparison limits below still apply. The graphical example now uses a separate `linux-sandbox` preset and builds without either reference checkout.
+
+With the base Faithful display profile and 127 texture archives (48,222 keys), a 48,500-tick capture-only run reached Yraall with zero stubs. The eight captures were inspected. Both card files and all 35,756,293 stereo frames matched the unmodified run. Texture changes intentionally alter the PNGs. No leaf was promoted.
+
+The client uses the existing unordered_dense byte hash for transient GPU uploads. A local optimized C++23 microbenchmark changed one byte per iteration in a 1280×960 RGBA buffer. The median of seven batches of 24 hashes fell from 3.97 ms to 0.12 ms per buffer. This isolates the hash operation. Texture identities and persistent digests still use their original algorithms.
 
 ## Session 31 and the Game SDK
 

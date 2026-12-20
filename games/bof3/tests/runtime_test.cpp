@@ -17,6 +17,7 @@
 #include <bof3/world_map_controls.hpp>
 #include <engine/core/dynlib.hpp>
 #include <openbof3/sdk/game_api.hpp>
+#include <openbof3/test/stored_zip.hpp>
 
 #include "camera/camera.hpp"
 #include "menu/config_window.hpp"
@@ -234,7 +235,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         FieldActor projected{7, 1, 0, false};
         std::array<u32, 2> native{0, 0x80112233};
         std::array<u32, 32> pixels{};
-        bool replaced{};
+        bool replaced{}, high_resolution{};
 
         Campaign() {
             bridge.profile_dir = "campaign";
@@ -250,6 +251,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
                 if (!pad || !pad->controls || !pad->controls->valid()) return false;
                 auto& campaign = *static_cast<Campaign*>(owner);
                 const auto& textures = pad->textures;
+                campaign.high_resolution = textures.high_resolution;
                 campaign.replaced = textures.resolve && textures.resolve(textures.context, 2, 1, campaign.native.data(),
                                                                          campaign.pixels.data());
                 const auto& controls = *pad->controls;
@@ -356,6 +358,48 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         REQUIRE_MESSAGE(modded.bridge.frame.reload_count == 3, modded.bridge.frame.status_banner);
         CHECK(modded.replaced);
         CHECK(modded.pixels[4] == 0x80554433u);
+        constexpr auto profile = R"(schema_version = 2
+[display.resolution]
+internal_res = 4
+[display.rendering]
+texture_scale = "4x"
+texture_policy = "all"
+)";
+        const auto archive = [&](const std::string& id, const std::string& settings, bool art, bool declared) {
+            const auto path = dir / (id + ".pk4");
+            auto manifest = "api_version=1\nid='" + id + "'\nname='Example'\nprofile='profile.toml'\n";
+            if (declared) manifest += "textures=true\n";
+            std::vector<std::pair<Str, Str>> files{{"mod.toml", manifest}, {"profile.toml", settings}};
+            if (art) files.emplace_back("media/render/2x1-230d92a9ad425289.png", Str(rgba, sizeof(rgba) - 1));
+            openbof3::sdk::test::write_stored_zip(path, files);
+            return path.string();
+        };
+        const auto faithful = archive("faithful-4x", profile, false, false);
+        const auto studio = archive(
+            "studio-4x", Str(profile) + "precise_geometry=true\nmotion_interpolation='standard'\n", false, false);
+        const auto malformed = archive("bad-4x", "schema_version = 2", false, false);
+        const auto embedded = archive("embedded-4x", profile, true, false);
+        const auto combined = archive("combined-4x", "not a display profile", true, true);
+        const auto reload = [&](std::vector<Str> paths, unsigned expected) {
+            selection.paths = std::move(paths);
+            modded.host.tick(1.0 / 60.0);
+            REQUIRE_MESSAGE(modded.bridge.frame.reload_count == expected, modded.bridge.frame.status_banner);
+        };
+        reload({faithful}, 4);
+        CHECK(modded.high_resolution);
+        CHECK_FALSE(modded.replaced);
+        reload({studio, combined}, 5);
+        CHECK(modded.high_resolution);
+        CHECK(modded.replaced);
+        for (const auto& invalid : std::vector<std::vector<Str>>{{faithful, studio}, {malformed}, {embedded}}) {
+            reload(invalid, 5);
+            CHECK_FALSE(modded.bridge.frame.status_banner.empty());
+            CHECK(modded.high_resolution);
+            CHECK(modded.replaced);
+        }
+        reload({combined}, 6);
+        CHECK_FALSE(modded.high_resolution);
+        CHECK(modded.replaced);
         std::filesystem::remove_all(dir);
     }
     {
