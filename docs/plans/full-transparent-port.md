@@ -4,7 +4,7 @@ Players should be able to finish the original campaign, save, reopen it and chan
 
 **Current status.** The [ledger](../rewrite_leaves.json) records **974/974 Unit/Decoder and 3/974 Interactive Playable** across 50 families. Reused code carries the campaign beyond those three verified behaviors. The [migration log](migration-log.md) keeps the measurements, source links and known differences for each transfer. See the [launch guide](../../README.md#play-on-linux) to play.
 
-See [the latest slice evidence](migration-log.md#session-36-and-replay-evidence) for the current campaign changes and outstanding differences. The [client controls](../architecture/client.md#playback-controls) and [campaign examples](../../games/bof3/packs/fast_start/README.md) can be used independently.
+See [the latest slice evidence](migration-log.md#independent-drawing-surface) for the current campaign changes and outstanding differences. The [client controls](../architecture/client.md#playback-controls) and [campaign examples](../../games/bof3/packs/fast_start/README.md) can be used independently.
 
 ## Shortest path to the first playable EnTT slice
 
@@ -28,7 +28,7 @@ The [normal-speed route](../../games/bof3/tests/replays/save-and-load.replay) re
 - [Personal actions](../../games/bof3/include/bof3/personal_actions.hpp) select turn, interaction and effect rules by character form. The disc adapter imports party combinations from the manifest and still executes actor, animation, collision and item callbacks. [Pinned comparisons](migration-log.md#personal-actions) cover each party slot. Later field scenes still need interactive checks.
 - The [opening and mine tests](../../games/bof3/transition/boot.cpp) exercise the title, Start and Dauna Mine through tick 15,408. The mine recording ends before Area 002 loads. Later [train, Cedar Woods and world map checks](migration-log.md#scripted-battles-and-the-train) cover individual handlers. A previous wrapped run through these areas does not establish independent EnTT ownership.
 - [Five earlier recordings](migration-log.md#recorded-route-results) at decomp `630e0b1c9` matched Enhanced’s source audio. The 85,000-tick run reached Camp Diary, defeat and Continue with identical card files. Bunyan’s cottage used a separate saved start. The earlier captures and generated cards were lost. Keep the expensive routes paused and use the short tests for routine changes.
-- **Open visual difference.** In the [scanout experiment](migration-log.md#renderer-comparisons), 10 of 11 captures differed from stock Enhanced Vulkan by one level per affected channel. A separate reference build with RGB555 conversion matched all 11 on one GPU. Keep the stock renderer and strict pixel comparison as the release reference.
+- The [independent surface](../../sdk/include/openbof3/sdk/README.md#drawing-without-a-host) handles drawing and display conversion. In the [integrated comparison](migration-log.md#independent-drawing-surface), 50 of 52 captures matched stock Enhanced. Each remaining difference covers one native pixel. Keep strict cross-runner comparisons enabled.
 - [Timing changes](../architecture/client.md#change-menu-and-reward-timing) and [label overrides](../architecture/client.md#change-menu-labels) exercise per-world campaign data. [Menu comparisons](migration-log.md#timing-and-label-mods) cover 37 keys across four overlays. The [data loader](../architecture/modding-and-assets.md#publishing-data) validates ordered changes before publishing. The three-pack Config check at tick 2,235 displayed **Exit** or **Done** according to request order. All 1,647,676 stereo frames matched across three directory and archive combinations. A windowed F6 test kept the previous frame on invalid text and accepted the corrected pack. Full script and system replacement remains open.
 
 ### Try the transitional client on Linux
@@ -134,8 +134,8 @@ ctest --test-dir build/port/runtime -V
 | Enhanced base, console and formats       |             34 |               90 | Host services and optional importer       |
 | Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch  |
 | PsyZ provider                            |            142 |              172 | Native math, audio, input and media       |
-| Session, controls, combat and rasterizer |             39 |                0 | Session adapters and field action rules   |
-| **Total**                                |      **1,610** |        **8,627** | **564 retired, 484 build omissions**      |
+| Session, controls, combat and rasterizer |             41 |                0 | Session adapters and field action rules   |
+| **Total**                                |      **1,612** |        **8,627** | **564 retired, 484 build omissions**      |
 
 [The replacement list](../../games/bof3/transition/replaced-sources.txt) records 128 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
 

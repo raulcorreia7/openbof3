@@ -6,7 +6,7 @@ A C++23 game engine, public SDK and in-progress Breath of Fire III port built on
 
 Run `make sandbox` for the graphical example. Steer with the arrow keys or WASD, collect all six beacons and press Confirm to reset. Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/include/openbof3/sdk/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the campaign or graphics dependencies, run `make test PRESET=linux-sdk`.
 
-Run `make gameplay` for the [standalone C++23 game rules](sdk/include/openbof3/sdk/README.md#standalone-gameplay-rules). It needs CMake, Ninja, a C++23 compiler and cppcheck with C++23 support. The command analyzes the exported sources, builds an external consumer, and times stats, damage and two initiative policies for groups of 3 to 1,024.
+Run `make gameplay` for two independent C++23 libraries. Link [OpenBOF::Gameplay](sdk/include/openbof3/sdk/README.md#standalone-gameplay-rules) for stats, combat and field rules. Link [OpenBOF::Video](sdk/include/openbof3/sdk/README.md#drawing-without-a-host) to draw legacy primitives into RGBA memory. This target uses CMake, Ninja, a C++23 compiler and cppcheck. It installs the libraries, builds an external consumer, tests the drawing surface and runs both benchmarks.
 
 The [portable plugin examples](sdk/include/openbof3/sdk/README.md#input-drawing-and-state) run with the two installed C headers. The graphical package includes both compiled modules and their source. Try the paddle match with `bin/openbof --standalone --game ./lib/libexternal_game_cpp.so` from the extracted directory.
 

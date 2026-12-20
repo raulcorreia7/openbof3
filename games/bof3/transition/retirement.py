@@ -128,8 +128,9 @@ def inventory(enhanced: Path) -> dict[Path, tuple[str, str]]:
         if obj not in paths:
             continue
         source = Path(entry["file"])
-        if source.is_relative_to(game / "transition") or source.is_relative_to(
-            game / "src"
+        if any(
+            source.is_relative_to(game / folder)
+            for folder in ("transition", "src", "video/src")
         ):
             units[obj] = ("support", source.relative_to(game).as_posix())
             continue

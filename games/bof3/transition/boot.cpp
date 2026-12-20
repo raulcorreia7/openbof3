@@ -250,13 +250,13 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
 } // namespace
 
 #ifdef BOF3_TEST_RASTER
-bool verify_raster();
+bool verify_video_adapter();
 int verify_session_disc();
 #endif
 
 int main(int argc, char** argv) {
 #ifdef BOF3_TEST_RASTER
-    if (argc == 2 && std::string_view(argv[1]) == "raster") return verify_raster() ? 0 : 1;
+    if (argc == 2 && std::string_view(argv[1]) == "raster") return verify_video_adapter() ? 0 : 1;
     if (argc == 2 && std::string_view(argv[1]) == "disc") return verify_session_disc();
 #endif
     const char* path = std::getenv("BOF3_DISC");
