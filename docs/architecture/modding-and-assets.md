@@ -74,18 +74,25 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof3/modding/
 
 ## Per-world rules
 
-Session ABI 33 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 34 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
 
-| Policy                                                          | Responsibility                                            |
-| --------------------------------------------------------------- | --------------------------------------------------------- |
-| [ActorMotion](../../games/bof3/include/bof3/actor_motion.hpp)   | Velocity, grid alignment and motion reset                 |
-| [ActorTurn](../../games/bof3/include/bof3/actor_turn.hpp)       | Ramp state, angle deltas and random facing                |
-| [BlockMotion](../../games/bof3/include/bof3/block_motion.hpp)   | Cell claims, path probes, pushes, slides and shattering   |
-| [ActorEffects](../../games/bof3/include/bof3/actor_effects.hpp) | Toss arcs, landing and one-shot animations                |
-| [BattleDamage](../../games/bof3/include/bof3/battle_damage.hpp) | Hits, damage rolls, defenses and status effects           |
-| [TurnOrder](../../games/bof3/include/bof3/turn_order.hpp)       | Eligibility, priority, preemptive turns and sorting       |
-| [StatusFade](../../games/bof3/include/bof3/status_fade.hpp)     | Poison palettes, recovery chances, countdowns and flashes |
-| [Progression](../../games/bof3/include/bof3/progression.hpp)    | Gains, scaling and [campaign limits](#progression-limits) |
+| Policy                                                            | Responsibility                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| [ActorMotion](../../games/bof3/include/bof3/actor_motion.hpp)     | Velocity, grid alignment and motion reset                   |
+| [ActorTurn](../../games/bof3/include/bof3/actor_turn.hpp)         | Ramp state, angle deltas and random facing                  |
+| [MovementStep](../../games/bof3/include/bof3/movement_step.hpp)   | Velocity, slope probes and movement completion              |
+| [RouteWait](../../games/bof3/include/bof3/route_wait.hpp)         | Route timers, contact, alternatives and resuming movement   |
+| [RockCollision](../../games/bof3/include/bof3/rock_collision.hpp) | Cell and edge probes, rock and projectile contacts          |
+| [BlockMotion](../../games/bof3/include/bof3/block_motion.hpp)     | Cell claims, path probes, pushes, slides and shattering     |
+| [ActorEffects](../../games/bof3/include/bof3/actor_effects.hpp)   | Toss arcs, landing and one-shot animations                  |
+| [BattleDamage](../../games/bof3/include/bof3/battle_damage.hpp)   | Hits, damage rolls, defenses and status effects             |
+| [TurnOrder](../../games/bof3/include/bof3/turn_order.hpp)         | Eligibility, priority, preemptive turns and sorting         |
+| [TurnQueue](../../games/bof3/include/bof3/turn_queue.hpp)         | Cancellation, insertion, attack commands and reprisals      |
+| [RoundEnd](../../games/bof3/include/bof3/round_end.hpp)           | Recovery, poison and regeneration at the end of a round     |
+| [BattleRewards](../../games/bof3/include/bof3/battle_rewards.hpp) | Experience grants, eligible recipients and target selection |
+| [DamageNumbers](../../games/bof3/include/bof3/damage_numbers.hpp) | Damage labels, rolling digits, motion and lifetime          |
+| [StatusFade](../../games/bof3/include/bof3/status_fade.hpp)       | Poison palettes, recovery chances, countdowns and flashes   |
+| [Progression](../../games/bof3/include/bof3/progression.hpp)      | Gains, scaling and [campaign limits](#progression-limits)   |
 
 ## Virtual EMI in the comparison importer
 

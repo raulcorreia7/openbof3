@@ -115,3 +115,54 @@ void session_actor_anim_once_play(void) {
     };
     policy.anim_once_play(effects);
 }
+
+enum SessionTossStage session_actor_toss_stage(unsigned mode) {
+    const auto& policy = session_field_controls().effects;
+    switch (policy.toss_stage(static_cast<std::uint8_t>(mode))) {
+    case Effects::TossStage::Start:
+        return SESSION_TOSS_START;
+    case Effects::TossStage::Launch:
+        return SESSION_TOSS_LAUNCH;
+    case Effects::TossStage::Fall:
+        return SESSION_TOSS_FALL;
+    case Effects::TossStage::ClearSelf:
+        return SESSION_TOSS_CLEAR_SELF;
+    case Effects::TossStage::None:
+        return SESSION_TOSS_NONE;
+    }
+    return SESSION_TOSS_NONE;
+}
+
+enum SessionAnimOnceStage session_actor_anim_once_stage(unsigned mode) {
+    const auto& policy = session_field_controls().effects;
+    switch (policy.anim_once_stage(static_cast<std::uint8_t>(mode))) {
+    case Effects::AnimOnceStage::Start:
+        return SESSION_ANIM_ONCE_START;
+    case Effects::AnimOnceStage::Play:
+        return SESSION_ANIM_ONCE_PLAY;
+    case Effects::AnimOnceStage::ClearSelf:
+        return SESSION_ANIM_ONCE_CLEAR_SELF;
+    case Effects::AnimOnceStage::None:
+        return SESSION_ANIM_ONCE_NONE;
+    }
+    return SESSION_ANIM_ONCE_NONE;
+}
+
+struct LinkedOffsetResult session_actor_apply_linked_offset(struct LinkedOffset raw) {
+    const auto& policy = session_field_controls().effects;
+    const Effects::LinkedOffsetState state{
+        static_cast<std::uint8_t>(raw.index),
+        raw.slot_count,
+        raw.hidden != 0,
+        static_cast<std::uint16_t>(raw.screen_x),
+        static_cast<std::int16_t>(raw.screen_y),
+        static_cast<std::uint8_t>(raw.draw_layer),
+        static_cast<std::uint16_t>(raw.target_screen_x),
+        static_cast<std::int16_t>(raw.target_screen_y),
+        static_cast<std::uint8_t>(raw.target_draw_layer),
+        static_cast<std::uint8_t>(raw.target_flags),
+    };
+    const Effects::LinkedOffset result = policy.linked_offset(state);
+    return {result.write ? 1 : 0, static_cast<unsigned>(result.screen_x), static_cast<int>(result.screen_y),
+            static_cast<unsigned>(result.draw_layer), result.clear_self ? 1 : 0};
+}

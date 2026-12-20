@@ -13,14 +13,21 @@ from projection import (
     actor_turn,
     battle,
     battle_damage,
+    battle_rewards,
     block_motion,
+    damage_numbers,
     families,
     menu,
+    movement_step,
     pace,
     party,
     progression,
+    rock_collision,
+    round_end,
+    route_wait,
     status_fade,
     turn_order,
+    turn_queue,
     world,
 )
 
@@ -81,11 +88,14 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu.configuration(out)
     # The Diary also clears input repeat on exit. Keep the transformed reset.
     menu.repeat(out)
-    menu.resident_storage(out)
+    out.drop_resident("g_InputRepeatDelay", "g_InputRepeatButtons", "g_EncounterSteps")
     menu.save_diary(out)
     menu.labels(out)
     pace.install(out)
+    movement_step.install(out)
     actor_motion.install(out)
+    route_wait.install(out)
+    rock_collision.install(out)
     actor_turn.install(out)
     block_motion.install(out)
     actor_effects.install(out)
@@ -93,6 +103,10 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     turn_order.install(out)
     status_fade.install(out)
     progression.install(out)
+    round_end.install(out)
+    turn_queue.install(out)
+    battle_rewards.install(out)
+    damage_numbers.install(out)
     families.overlay_headers(out)
     for path, text in out.files.items():
         publish(game / path, text)

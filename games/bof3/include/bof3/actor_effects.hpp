@@ -34,6 +34,79 @@ struct ActorEffects {
         return static_cast<std::int32_t>(static_cast<std::uint32_t>(left) - static_cast<std::uint32_t>(right));
     }
 
+    [[nodiscard]] static constexpr std::uint16_t wrap_add16(std::uint16_t left, std::uint16_t right) noexcept {
+        return static_cast<std::uint16_t>(static_cast<std::uint32_t>(left) + static_cast<std::uint32_t>(right));
+    }
+
+    static constexpr std::uint8_t kActorInUseFlag = 0x01u;
+
+    enum class TossStage : std::uint8_t { None, Start, Launch, Fall, ClearSelf };
+    enum class AnimOnceStage : std::uint8_t { None, Start, Play, ClearSelf };
+
+    [[nodiscard]] static constexpr TossStage toss_stage_for(std::uint8_t mode) noexcept {
+        switch (mode) {
+        case 0:
+            return TossStage::Start;
+        case 1:
+            return TossStage::Launch;
+        case 2:
+            return TossStage::Fall;
+        case 3:
+            return TossStage::ClearSelf;
+        default:
+            return TossStage::None;
+        }
+    }
+
+    [[nodiscard]] static constexpr AnimOnceStage anim_once_stage_for(std::uint8_t mode) noexcept {
+        switch (mode) {
+        case 0:
+            return AnimOnceStage::Start;
+        case 1:
+            return AnimOnceStage::Play;
+        case 2:
+            return AnimOnceStage::ClearSelf;
+        default:
+            return AnimOnceStage::None;
+        }
+    }
+
+    struct LinkedOffsetState {
+        std::uint8_t index{};
+        unsigned slot_count{};
+        bool hidden{};
+        std::uint16_t screen_x{};
+        std::int16_t screen_y{};
+        std::uint8_t draw_layer{};
+        std::uint16_t target_screen_x{};
+        std::int16_t target_screen_y{};
+        std::uint8_t target_draw_layer{};
+        std::uint8_t target_flags{};
+    };
+
+    struct LinkedOffset {
+        bool write{};
+        std::uint16_t screen_x{};
+        std::int16_t screen_y{};
+        std::uint8_t draw_layer{};
+        bool clear_self{};
+    };
+
+    [[nodiscard]] static constexpr LinkedOffset apply_linked_offset(const LinkedOffsetState& state) noexcept {
+        LinkedOffset result{};
+        if (state.index >= state.slot_count) return result;
+
+        if (!state.hidden) {
+            result.write = true;
+            result.screen_x = wrap_add16(state.target_screen_x, state.screen_x);
+            result.screen_y = static_cast<std::int16_t>(wrap_add16(static_cast<std::uint16_t>(state.target_screen_y),
+                                                                   static_cast<std::uint16_t>(state.screen_y)));
+            result.draw_layer = state.draw_layer;
+        }
+        result.clear_self = (state.target_flags & kActorInUseFlag) == 0u;
+        return result;
+    }
+
     struct TossStartState {
         unsigned leader_facing;
     };
@@ -216,8 +289,20 @@ struct ActorEffects {
         apply_anim_once_play(effects);
     };
 
+    TossStage (*toss_stage)(std::uint8_t mode) noexcept = [](std::uint8_t mode) noexcept {
+        return toss_stage_for(mode);
+    };
+
+    AnimOnceStage (*anim_once_stage)(std::uint8_t mode) noexcept = [](std::uint8_t mode) noexcept {
+        return anim_once_stage_for(mode);
+    };
+
+    LinkedOffset (*linked_offset)(const LinkedOffsetState& state) noexcept =
+        [](const LinkedOffsetState& state) noexcept { return apply_linked_offset(state); };
+
     [[nodiscard]] bool valid() const noexcept {
-        return toss_start && toss_launch && toss_fall && anim_once_start && anim_once_play;
+        return toss_start && toss_launch && toss_fall && anim_once_start && anim_once_play && toss_stage &&
+               anim_once_stage && linked_offset;
     }
 };
 

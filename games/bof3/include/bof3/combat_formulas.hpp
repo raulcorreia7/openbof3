@@ -1,10 +1,14 @@
 #pragma once
 
 #include <bof3/battle_damage.hpp>
+#include <bof3/battle_rewards.hpp>
 #include <bof3/bmagic_rules.hpp>
+#include <bof3/damage_numbers.hpp>
 #include <bof3/progression.hpp>
+#include <bof3/round_end.hpp>
 #include <bof3/status_fade.hpp>
 #include <bof3/turn_order.hpp>
+#include <bof3/turn_queue.hpp>
 #include <bof3/vitals.hpp>
 
 #include <algorithm>
@@ -141,12 +145,17 @@ struct CombatFormulas {
     TurnOrder turns{};
     StatusFade fade{};
     Progression progression{};
+    RoundEnd round{};
+    TurnQueue queue{};
+    BattleRewards rewards{};
+    DamageNumbers numbers{};
     // A campaign data pack may freeze its escape rule here; otherwise the callback above applies.
     std::optional<EscapeBonuses> escape_bonuses{};
 
     [[nodiscard]] bool valid() const noexcept {
         return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid() &&
                entry.valid() && damage.valid() && turns.valid() && fade.valid() && progression.valid() &&
+               round.valid() && queue.valid() && rewards.valid() && numbers.valid() &&
                (!escape_bonuses || escape_bonuses->valid());
     }
 };

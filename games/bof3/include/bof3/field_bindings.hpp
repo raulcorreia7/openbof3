@@ -19,14 +19,15 @@ struct FieldBindings {
     const PartyRoster* roster{};
     const FieldControls* rules{};
     EncounterPacing::Progress* pace{};
+    TurnRamps* turns{};
     WalkingParty walkers{};
 
     [[nodiscard]] auto resources(this auto& self) noexcept {
-        return std::tie(self.orbit, self.roster, self.rules, self.pace);
+        return std::tie(self.orbit, self.roster, self.rules, self.pace, self.turns);
     }
 
     [[nodiscard]] bool valid() const noexcept {
-        return orbit && advance_orbit && roster && roster->valid() && pace && rules && rules->valid() &&
+        return orbit && advance_orbit && roster && roster->valid() && pace && rules && rules->valid() && turns &&
                walkers.valid();
     }
 };

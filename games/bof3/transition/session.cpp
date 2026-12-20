@@ -9,6 +9,7 @@
 #include "console/spu/audio.h"
 #include "game/descriptor.h"
 #include "runtime/machine.h"
+#include "session_actor_turn.h"
 #include "software.inc"
 
 // Match Enhanced's console aspect for the USA disc.
@@ -152,6 +153,7 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
         self->machine = machine::Machine::Create(*self->disc, game, self->video);
         if (!self->machine) return false;
         session->sample_rate = psx::kAudioSampleRate;
+        session->turn_slots = session_actor_turn_slots();
         session->tick_rate = static_cast<double>(psx::kNtscRateNum) / psx::kNtscRateDen;
         session->bind_profile = [](void* opaque, const char* profile) noexcept {
             const auto& playback = *static_cast<Playback*>(opaque);

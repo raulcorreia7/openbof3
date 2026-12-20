@@ -1,34 +1,22 @@
-"""Actor motion integration and reset."""
+"""Group actor motion bindings with the movement providers of the same image."""
 
 from . import MOTION, Projection, bridge, replace_handler
 
 
-def _attach(
-    out: Projection, path: str, signature: str, flag: str, inc_text: str
-) -> None:
-    text = out.files[path] if path in out.files else out.source(path)
-    if "session_actor_motion.h" in text or flag in text:
-        raise ValueError(f"actor motion already projected in {path}")
-    if text.count("MATCH ") != 1 or text.count(f"MATCH {signature}(") != 1:
-        raise ValueError(f"unexpected actor motion handlers in {path}")
-    attached = f"#define {flag}\n{inc_text}\n#undef {flag}"
-    out.files[path] = replace_handler(text, signature, attached)
-
-
 def install(out: Projection) -> None:
     out.headers(MOTION, "session_actor_motion.h")
-    inc_text = bridge("actor_motion.inc")
-    _attach(
-        out,
-        f"{MOTION}/actor_apply_velocity.c",
-        "void Actor_ApplyVelocity",
-        "ACTOR_MOTION_BRIDGE_APPLY",
-        inc_text,
-    )
-    _attach(
-        out,
-        f"{MOTION}/actor_reset_motion.c",
-        "void Actor_ResetMotion",
-        "ACTOR_MOTION_BRIDGE_RESET",
-        inc_text,
-    )
+    adapters = bridge("actor_motion.inc")
+    for unit, name, owner, flag in (
+        ("apply_velocity", "ApplyVelocity", "movement_step", "APPLY"),
+        ("reset_motion", "ResetMotion", "cell_staging", "RESET"),
+    ):
+        path = f"{MOTION}/actor_{unit}.c"
+        text = replace_handler(out.current(path), f"void Actor_{name}")
+        if "MATCH " in text or "session_actor_motion.h" in text:
+            raise ValueError(f"unhandled actor motion provider in {path}")
+        out.files[path] = text
+        target = f"{MOTION}/actor_{owner}.c"
+        guard = f"ACTOR_MOTION_BRIDGE_{flag}"
+        out.files[target] = (
+            out.current(target) + f"\n#define {guard}\n{adapters}\n#undef {guard}\n"
+        )

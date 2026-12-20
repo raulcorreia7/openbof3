@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace bof3 {
 
@@ -70,6 +72,38 @@ struct ActorTurn {
     };
 
     [[nodiscard]] bool valid() const noexcept { return ramp_active && clear && step && random; }
+};
+
+// Scripted turns, terrain following and area effects address the same actor
+// slots. A world sizes this store when its party is bound, outside the tick.
+struct TurnRamps {
+    std::vector<ActorTurn::Ramp> slots;
+
+    [[nodiscard]] auto find(this auto& self, std::size_t slot) noexcept {
+        return slot < self.slots.size() ? &self.slots[slot] : nullptr;
+    }
+
+    void start(std::size_t slot, int frames_xy, int frames_z, ActorTurn::Angle delta) noexcept {
+        if (auto* ramp = find(slot)) {
+            ramp->frames_xy = static_cast<std::int8_t>(frames_xy);
+            ramp->frames_z = static_cast<std::int8_t>(frames_z);
+            ramp->delta = delta;
+        }
+    }
+
+    [[nodiscard]] bool moving(std::size_t slot) const noexcept {
+        const auto* ramp = find(slot);
+        // The script checks a signed sum. Opposite counts cancel.
+        return ramp && ramp->frames_xy + ramp->frames_z != 0;
+    }
+
+    [[nodiscard]] ActorTurn::Angle advance(std::size_t slot, const ActorTurn& rule) noexcept {
+        auto* ramp = find(slot);
+        if (!ramp) return {};
+        const auto step = rule.step(*ramp);
+        *ramp = step.ramp;
+        return {step.step_xy ? ramp->delta.x : 0, step.step_xy ? ramp->delta.y : 0, step.step_z ? ramp->delta.z : 0};
+    }
 };
 
 } // namespace bof3

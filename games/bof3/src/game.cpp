@@ -104,6 +104,7 @@ right_stick = ["4"]
     ctx.emplace<bof3::InputRepeat>();
     ctx.emplace<bof3::TexturePack>();
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.emplace<T>(); });
+    ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     apply_campaign_data(api, std::move(*data));
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     bridge->frame = {};
