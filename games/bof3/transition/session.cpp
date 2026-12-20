@@ -84,7 +84,7 @@ struct Playback {
     bof3::SessionDisc access{};
     frontend::SoftwareVideo video;
     std::unique_ptr<machine::Machine> machine;
-    std::vector<std::uint8_t> pixels;
+    bool pending_display{};
 };
 
 bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* frame) noexcept {
@@ -115,21 +115,27 @@ bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* fra
                   .samples = samples.data(),
                   .sample_count = static_cast<std::uint32_t>(samples.size()),
                   .stub_count = static_cast<std::uint32_t>(psx::StubHits().size())};
-        if (step.presented) {
-            const auto view = self.video.GetFrameInfo();
-            if (view.display_w <= 0 || view.display_h <= 0) return false;
-            frame->width = static_cast<std::uint32_t>(view.display_w) * self.video.display_scale();
-            frame->height = static_cast<std::uint32_t>(view.display_h) * self.video.display_scale();
-            frame->aspect = self.video.aspect();
-            const auto bytes = static_cast<std::size_t>(frame->width) * frame->height * 4;
-            auto* target = input->display;
-            if (!target || input->display_bytes != bytes) {
-                self.pixels.resize(bytes);
-                target = self.pixels.data();
-            }
-            self.video.rgba({target, bytes});
-            frame->rgba = target;
-        }
+        self.pending_display |= step.presented;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool present(void* instance, void* context, bof3::Session::AcquireDisplay acquire) noexcept {
+    try {
+        if (!instance || !acquire) return false;
+        auto& self = *static_cast<Playback*>(instance);
+        if (!self.pending_display) return true;
+        const auto view = self.video.GetFrameInfo();
+        if (view.display_w <= 0 || view.display_h <= 0) return false;
+        const auto scale = self.video.display_scale();
+        const auto width = static_cast<std::uint32_t>(view.display_w) * scale;
+        const auto height = static_cast<std::uint32_t>(view.display_h) * scale;
+        auto* target = acquire(context, width, height, self.video.aspect());
+        if (!target) return false;
+        self.video.rgba({target, static_cast<std::size_t>(width) * height * 4});
+        self.pending_display = false;
         return true;
     } catch (...) {
         return false;
@@ -166,6 +172,7 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
             return playback.machine->VSync() == 0 && bof3::transition::bind_cards(profile);
         };
         session->tick = tick;
+        session->present = present;
         session->destroy = [](void* opaque) noexcept { delete static_cast<Playback*>(opaque); };
         session->instance = self.release();
         session->open_error = Error::None;
