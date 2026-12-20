@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace bof3 {
@@ -26,12 +27,18 @@ struct SessionTextures {
     bool (*contains)(void*, std::uint32_t width, std::uint32_t height) noexcept {};
     // Zero disables cross-tick reuse. Increment on each successful pack change.
     std::uint64_t generation{};
+    // Keep replacement samples in a separate display surface. Readbacks stay native.
+    bool high_resolution{};
 };
 
 struct SessionPad {
     // The provider may borrow these bindings only during this call to tick.
     const SessionControls* controls{};
     SessionTextures textures{};
+    // Optional mutable destination for a same-size frame. A repeated display
+    // leaves it untouched. The provider may never retain this pointer.
+    std::uint8_t* display{};
+    std::size_t display_bytes{};
     bool up{}, down{}, left{}, right{};
     bool confirm{}, cancel{}, menu{}, select{}, west{}, north{};
     bool previous{}, next{}, action{}, leader{}, l3{}, r3{};
@@ -39,7 +46,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 31;
+    static constexpr std::uint32_t version = 32;
     enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
