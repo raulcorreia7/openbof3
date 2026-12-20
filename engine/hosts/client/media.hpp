@@ -17,7 +17,8 @@ public:
                             std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0);
     // A host-owned opening precedes the first game tick. Catalog previews run in the game.
     [[nodiscard]] bool present_opening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
-    void submit(Span<const i16> stereo, sim::RenderFrameOutput& frame);
+    enum class Playback { Live, Offscreen };
+    void submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode);
     void update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
     [[nodiscard]] u64 rendered_frames() const { return audio_ ? audio_->rendered_frames() : 0u; }
     [[nodiscard]] u64 audible_frames() const { return audio_ ? audio_->audible_frames() : 0u; }

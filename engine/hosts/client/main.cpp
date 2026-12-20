@@ -498,7 +498,10 @@ public:
                         bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
                     }
                     // Record every source sample above. Do not queue accelerated PCM at normal device speed.
-                    if (!fast) media.submit(stream->stereo, bridge.frame);
+                    if (!fast) {
+                        const auto mode = options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
+                        media.submit(stream->stereo, bridge.frame, mode);
+                    }
                     stream->stereo = {};
                 }
                 media.update(bridge.frame, dt, bridge.width, bridge.height);
