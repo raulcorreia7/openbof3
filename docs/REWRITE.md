@@ -3,7 +3,26 @@
 **Unit / Retail-Decoder Parity: 974 / 974 leaves (50 / 50 families)**
 **Interactive Playable Runtime: 3 / 974 leaves (0 / 50 families)**
 
-Generated from the Decomp `src/` tree by `plans/openbof3/validation/generate_rewrite_checklist.py`.
+The [delivery plan](plans/full-transparent-port.md#delivery-backlog) separates the playable campaign from the work left to run it independently. Each row below counts behaviors. The rows vary in size and effort.
+
+<!-- coverage -->
+
+| Area                                                                               | Unit/Decoder | Interactive Playable | Open interactive |
+| ---------------------------------------------------------------------------------- | ------------ | -------------------- | ---------------- |
+| Boot, Title, Input, Core State & Flags                                             | 44/44        | 3/44                 | 41               |
+| Media, Streaming & Optional Retail Format Adapters                                 | 55/55        | 0/55                 | 55               |
+| Field, Areas, 3D/Cell Collision, Camera & Field Actions                            | 282/282      | 0/282                | 282              |
+| Actors, Entity Types, Motion & Scenario Scripts                                    | 96/96        | 0/96                 | 96               |
+| Dialogue, Choices, Text Engine & Localisation                                      | 53/53        | 0/53                 | 53               |
+| Party, Stats, Levelling, Equipment, Abilities, Masters, Skill Notes & Dragon Genes | 54/54        | 0/54                 | 54               |
+| Menus, Shops, Inns, Camp & Semantic Save/Load                                      | 70/70        | 0/70                 | 70               |
+| Battle Engine, Formulas, Status, AI, Spells, Bosses & Forms                        | 235/235      | 0/235                | 235              |
+| World Map & All Minigames                                                          | 42/42        | 0/42                 | 42               |
+| Rendering/Effects, Audio & Movies                                                  | 43/43        | 0/43                 | 43               |
+
+<!-- /coverage -->
+
+Regenerate counts with [sync_rewrite_ledger.py](../tools/sync_rewrite_ledger.py).
 Full leaf-by-leaf table: [`REWRITE_LEAVES.md`](REWRITE_LEAVES.md) (canonical machine state: [`rewrite_leaves.json`](rewrite_leaves.json)).
 
 > **Honest Dual-Track Rules (`decision-007`)**:
