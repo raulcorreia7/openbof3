@@ -24,9 +24,38 @@ Build `my_game_run` to run a pack with the imported host. Without `PACK`, the he
 
 To install only the headers and CMake package, run `cmake -S sdk -B build/headers` and `cmake --install build/headers --prefix "$PWD/build/contract"`. This configuration never builds the engine.
 
+## Input, drawing and state
+
+The [C example](../../../tests/external/game.c) moves a marker with the arrow keys or a stick. Confirm centers it. The [C++ example](../../../tests/external/game.cpp) plays a paddle match. Move the gold paddle with Up and Down. First to seven wins. Confirm restarts play. F7 reloads the C++ module and restores the current match.
+
+From a graphical package, launch either example directly.
+
+```sh
+bin/openbof --standalone --game ./lib/libexternal_game.so
+bin/openbof --standalone --game ./lib/libexternal_game_cpp.so
+```
+
+To change the match, edit `example/game.cpp` and build that directory against the extracted SDK. Run `cmake --build example-build` again after editing. Press F7 in the running client.
+
+```sh
+cmake -S example -B example-build -G Ninja -DCMAKE_PREFIX_PATH="$PWD"
+cmake --build example-build
+bin/openbof --standalone --game "$(cat example-build/module_cpp.txt)"
+```
+
+Call `engine_validate_services_abi` before using the original service table. Call `engine_supports_play` before using its optional extension. The probe checks the table size, capability bits and pointers in that order. On an earlier host the examples still tick and log. Keep all service calls on the module thread.
+
+| Service | Contract |
+| --- | --- |
+| `instance_storage` | One zero-filled allocation per activation. Request the same nonzero size and power-of-two alignment each time. Construct C++ objects in `on_load` and destroy nontrivial ones in `on_unload`. The host frees storage after unload. |
+| `read_input` | Copies the held and newly pressed action masks, analog axes and viewport dimensions. It returns false without a host bridge. Both dimensions are zero in the headless host. |
+| `draw_2d` | Submit a clear color and a readable array of quads from `on_tick` or `on_render_extract`. Positions use a normalized top-left origin. Colors use straight alpha with each component in [0, 1]. The host copies a valid list and preserves the previous frame on rejection. No graphics device is needed to simulate the game. |
+
+Set `ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE` to opt in to F7. The example uses a versioned state writer and reader to move only simulation data. A failed activation restores the previous module. A reload always creates fresh storage. Never serialize host pointers or borrowed memory addresses.
+
 ## Use the shared world
 
-The [embedded example](../../../tests/embedded) builds the [sandbox](../../../../games/sandbox) inside a parent CMake project. This path requires matching C++23, EnTT and compiler layouts. The legacy `engine_game_get_api` entry point shares the host registry and gives modules access to the [host bridge](host_bridge.hpp), including input and drawing. The flat service table has no equivalent typed UI service.
+The [embedded example](../../../tests/embedded) builds the [sandbox](../../../../games/sandbox) inside a parent CMake project. This path requires matching C++23, EnTT and compiler layouts. The legacy `engine_game_get_api` entry point shares the host registry and gives modules access to the [host bridge](host_bridge.hpp), including input and drawing. Use this path for typed UI, sprites, audio and direct EnTT access. The portable drawing service currently supports solid quads.
 
 ```cmake
 set(BUILD_TESTING OFF)

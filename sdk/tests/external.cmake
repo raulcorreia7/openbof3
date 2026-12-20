@@ -37,3 +37,26 @@ if(HOST)
 		message(FATAL_ERROR "Host never ticked the external C++ game")
 	endif()
 endif()
+
+if(CLIENT)
+	# Replay identical input with and without a library swap. The fresh
+	# instance must restore the paddle and ball before the next tick.
+	file(READ "${work}/build/module_cpp-${build_config}.txt" module)
+	foreach(action IN ITEMS none module)
+		file(WRITE "${work}/commands.txt"
+			"up 12 ${work}/start.png\n${action} 1\nnone 8 ${work}/${action}.png\n")
+		execute_process(
+			COMMAND "${CLIENT}" --standalone --game "${module}" --offscreen --capture-only
+				--size 640x360 --profile "${work}/profile" --mute-audio
+			INPUT_FILE "${work}/commands.txt" OUTPUT_VARIABLE frames
+			COMMAND_ERROR_IS_FATAL ANY)
+		if(action STREQUAL "module" AND NOT frames MATCHES "generation=2 ")
+			message(FATAL_ERROR "The module reload did not occur: ${frames}")
+		endif()
+		file(SHA256 "${work}/${action}.png" hash_${action})
+	endforeach()
+	file(SHA256 "${work}/start.png" initial)
+	if(initial STREQUAL hash_module OR NOT hash_none STREQUAL hash_module)
+		message(FATAL_ERROR "External game failed to animate or changed across reload")
+	endif()
+endif()
