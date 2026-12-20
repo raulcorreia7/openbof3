@@ -2,9 +2,11 @@
 
 #include "test_module_shared.hpp"
 
+#include <chrono>
 #include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace {
@@ -140,6 +142,137 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
 
     set_structured_log_sink(nullptr, nullptr);
     reset_log_levels();
+}
+
+TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
+    auto tmp_dir = create_private_temp_dir("engine_module_reload_");
+    REQUIRE(tmp_dir.has_value());
+    const std::filesystem::path dir{*tmp_dir};
+    struct DirCleanup {
+        std::filesystem::path path;
+        ~DirCleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(path, ec);
+        }
+    } cleanup{dir};
+
+    const std::filesystem::path live_path = dir / "live_game_module.so";
+    std::error_code ec;
+    std::filesystem::copy_file(TEST_MODULE_V1_PATH, live_path, std::filesystem::copy_options::overwrite_existing, ec);
+    REQUIRE(!ec);
+
+    SimWorld world;
+    GameHost host{world};
+    REQUIRE(host.load_dynamic(live_path.string()));
+    REQUIRE(host.is_loaded());
+    REQUIRE(host.is_module_contract());
+    CHECK(host.active_game_id() == "contract.module.rev1");
+    const u64 gen = host.reload_generation();
+    const Str rev1_shadow = host.shadow_path();
+    REQUIRE(GameHost::is_library_mapped(rev1_shadow));
+
+    // 3 ticks: score = 100 + 15 = 115, ticks = 3, first hp = 56.
+    for (int t = 0; t < 3; ++t) {
+        world.begin_frame(1.0 / 60.0);
+        host.tick(1.0 / 60.0);
+        world.end_frame();
+    }
+
+    std::vector<PongPod> pongs;
+    auto sub_pod = world.event_bus().subscribe<PodBoundaryEvent>([&](const PodBoundaryEvent& ev) {
+        if (ev.type_id == kEventPongId && ev.payload.size() == sizeof(PongPod)) {
+            PongPod p{};
+            std::memcpy(&p, ev.payload.data(), sizeof(p));
+            pongs.push_back(p);
+        }
+    });
+
+    REQUIRE(host.trigger_pod_event(kEventPingId, PingPod{2}));
+    world.event_bus().flush();
+    REQUIRE(pongs.size() == 1u);
+    CHECK(pongs.back().score == 135);
+    CHECK(pongs.back().ticks == 3u);
+
+    // Same-path overwrite with a bad-ABI module; poll_hot_reload must fail and roll back atomically.
+    std::filesystem::copy_file(TEST_MODULE_BAD_ABI_PATH, live_path, std::filesystem::copy_options::overwrite_existing,
+                               ec);
+    REQUIRE(!ec);
+    const auto stamp = std::filesystem::last_write_time(live_path, ec);
+    REQUIRE(!ec);
+    std::filesystem::last_write_time(live_path, stamp + std::chrono::seconds(5), ec);
+    REQUIRE(!ec);
+
+    CHECK_FALSE(host.poll_hot_reload());
+    REQUIRE(host.is_loaded());
+    CHECK(host.is_module_contract());
+    CHECK(host.active_game_id() == "contract.module.rev1");
+    CHECK(host.reload_generation() == gen);
+    CHECK(host.shadow_path() == rev1_shadow);
+    REQUIRE(GameHost::is_library_mapped(rev1_shadow));
+
+    // State handover survived the rollback: score = 135 + 1*10 = 145, ticks remains 3.
+    REQUIRE(host.trigger_pod_event(kEventPingId, PingPod{1}));
+    world.event_bus().flush();
+    REQUIRE(pongs.size() == 2u);
+    CHECK(pongs.back().module_rev == 1u);
+    CHECK(pongs.back().score == 145);
+    CHECK(pongs.back().ticks == 3u);
+
+    // Non-ELF bytes at the same path are rejected and rolled back.
+    {
+        std::ofstream out(live_path, std::ios::binary | std::ios::trunc);
+        out << "definitely not a shared object";
+    }
+    CHECK_FALSE(host.reload_dynamic(live_path.string()));
+    REQUIRE(host.is_loaded());
+    CHECK(host.active_game_id() == "contract.module.rev1");
+    CHECK(host.reload_generation() == gen);
+    REQUIRE(GameHost::is_library_mapped(host.shadow_path()));
+
+    // Truncated ELF bytes at the same path are rejected and rolled back too.
+    std::vector<char> truncated(256);
+    {
+        std::ifstream in(TEST_MODULE_V1_PATH, std::ios::binary);
+        in.read(truncated.data(), static_cast<std::streamsize>(truncated.size()));
+        truncated.resize(static_cast<usize>(in.gcount()));
+    }
+    {
+        std::ofstream out(live_path, std::ios::binary | std::ios::trunc);
+        out.write(truncated.data(), static_cast<std::streamsize>(truncated.size()));
+    }
+    CHECK_FALSE(host.reload_dynamic(live_path.string()));
+    REQUIRE(host.is_loaded());
+    CHECK(host.active_game_id() == "contract.module.rev1");
+    CHECK(host.reload_generation() == gen);
+
+    // State still preserved after both invalid-candidate failures (score 145 + 10 = 155, ticks 3).
+    REQUIRE(host.trigger_pod_event(kEventPingId, PingPod{1}));
+    world.event_bus().flush();
+    REQUIRE(pongs.size() == 3u);
+    CHECK(pongs.back().score == 155);
+    CHECK(pongs.back().ticks == 3u);
+
+    // Same-path recovery: valid rev2 replaces the file and migrates state, retiring rev1's shadow.
+    std::filesystem::copy_file(TEST_MODULE_V2_PATH, live_path, std::filesystem::copy_options::overwrite_existing, ec);
+    REQUIRE(!ec);
+    REQUIRE(host.reload_dynamic(live_path.string()));
+    CHECK(host.active_game_id() == "contract.module.rev2");
+    CHECK(host.reload_generation() == gen + 1u);
+    CHECK_FALSE(GameHost::is_library_mapped(rev1_shadow));
+    const Str rev2_shadow = host.shadow_path();
+    REQUIRE(GameHost::is_library_mapped(rev2_shadow));
+
+    REQUIRE(host.trigger_pod_event(kEventPingId, PingPod{1}));
+    world.event_bus().flush();
+    REQUIRE(pongs.size() == 4u);
+    CHECK(pongs.back().module_rev == 2u);
+    CHECK(pongs.back().score == 455);
+    CHECK(pongs.back().ticks == 3u);
+    CHECK(pongs.back().multiplier == 3);
+
+    host.unload();
+    CHECK_FALSE(host.is_loaded());
+    CHECK_FALSE(GameHost::is_library_mapped(rev2_shadow));
 }
 
 } // namespace

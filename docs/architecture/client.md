@@ -18,6 +18,17 @@ A profile's `input.toml` overrides the game defaults. For example, put `confirm 
 
 Use `make run` to play through Dauna Mine. The `make run-legacy` comparison stops at the mine camera and uses WASD, Enter to confirm and Tab for Start. See [disc playback](compatibility.md) for the independent external core option.
 
+## Playback controls
+
+| Action                                                        | Key        | Profile binding |
+| ------------------------------------------------------------- | ---------- | --------------- |
+| Pause or resume                                               | P          | `pause`         |
+| Advance one tick and stay paused                              | Period     | `frame_step`    |
+| Fast-forward while held                                       | Left Shift | `fast_forward`  |
+| Save PNG under the current profile’s `screenshots/` directory | F12        | `screenshot`    |
+
+Fast-forward defaults to 3×. Use `--fast-forward 2` or `--fast-forward 4` to change it. The host runs extra fixed ticks with continuous game audio muted. Source PCM recordings still include every tick. External cores, host movie playback and `--vanilla` disable acceleration. A campaign screenshot uses the native image. A vector scene uses the window dimensions.
+
 ## Change menu and reward timing
 
 With `BOF3_DISC` set, start the campaign from the repository root.
@@ -34,9 +45,9 @@ Try the three packs below. [Quick menus plus](../../games/bof3/packs/quick_menus
 make run ARGS="--mod games/bof3/packs/quick_menus --mod games/bof3/packs/quick_menus_plus --mod games/bof3/packs/menu_labels"
 ```
 
-Press **F6** to reload the entire selection. If validation fails, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts only menu labels and timing data. It rejects control scripts, locale files and pack replacements. Use `--vanilla` to ignore the selection.
+Press **F6** to reload the entire selection. If validation fails, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses and replacement textures. It rejects control scripts, locale files and pack replacements. Use `--vanilla` to ignore the selection.
 
-Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. A campaign data mod can supply timing, menu labels or both. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
+Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. A campaign data mod can combine these records. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
 
 | Setting           | Default | Quick menus | Effect                                                                                     |
 | ----------------- | ------: | ----------: | ------------------------------------------------------------------------------------------ |
@@ -51,6 +62,34 @@ Use whole numbers up to 4,294,967,295. Only reward duration accepts zero. The ti
 Press F6 to apply an edit. A running title countdown finishes with its original duration. The next phase uses the new value. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
 
 The campaign supports the SDK's three data phases. It rejects packs with a control script. Live replacement of the campaign library and general gameplay scripts remain separate work.
+
+## Adjust random encounters
+
+Run `make run ARGS="--mod games/bof3/packs/fast_start --mod games/bof3/packs/reduced_encounters"` to try the [three-stage pack](../../games/bof3/packs/fast_start/README.md) with a lower encounter rate. The [encounter rule](../../games/bof3/packs/reduced_encounters/scripts/data.luau) scales distance toward the next random battle. Set `encounter/pacing.percent` to a whole number from 0 to 400. The default is 100. At 50 the same movement counts for half as much. Zero suppresses random encounters. Scripted battles remain active.
+
+## Change escape bonuses
+
+Run `make run ARGS="--mod games/bof3/packs/escape_rule"`. The [example](../../games/bof3/packs/escape_rule/scripts/data.luau) evaluates a strict Luau function during loading. It publishes four whole numbers from 0 to 64 as `combat_formula/escape`. The battle code adds the matching bonus to the agility result. Only attempt 2 selects the second-attempt branch. Low HP selects the matching low-HP value. The original rule applies when the record is absent. Each world keeps its own values.
+
+## Replace textures
+
+With `BOF3_DISC` set, select archives from one texture edition. Add one `--mod` per part. For example, from a shell with the indicated Studio checkout, run
+
+```sh
+make game
+packs="$HOME/bof3-studio/editions/faithful/packs"
+build/linux-game/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title-01.pk4" --mod "$packs/faithful-menus-01.pk4"
+```
+
+For a complete edition, use the [catalog launcher](../../games/bof3/tools/edition.py). It verifies sizes, SHA-256 digests, manifests and texture keys, skips profile-only archives and starts the client. Pass the catalog alone for verification.
+
+```sh
+python3 games/bof3/tools/edition.py "$packs/catalog.json" build/linux-game/bin/openbof --disc "$BOF3_DISC"
+```
+
+An Enhanced v1 ZIP archive has a root `mod.toml` with `api_version = 1`, `textures = true`, a name and an ID equal to the filename stem. Place RGB or RGBA PNGs under `media/render/<width>x<height>-<hash>.png`. Use the native dimensions in the key and exactly four times those dimensions in the image. The hash is 16 lowercase hex digits of FNV-1a64 over the native decoded RGBA bytes, including the palette choice and original mask bit. A raw, tightly packed 4× RGBA8 file with the same stem and `.rgba` extension wins over a PNG in the same pack.
+
+A later pack wins for the same key. Missing keys retain the original pixels. F6 validates the selected files and replaces the cache on success. A world holds at most 1 GiB of encoded texture data with a 16 MiB per-file limit and a 64 MiB decoded cache. Allow space for both generations while reloading. The transition renderer preserves native coverage and semi-transparency and filters 4×4 samples into each 15-bit texel. The framebuffer still has native resolution. Display profiles and optional brightmaps have no effect here.
 
 ## Change menu labels
 
@@ -106,6 +145,8 @@ The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, rende
 The default renderer uses SDL_GPU. The optional bgfx backend presents through Vulkan. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
 ## Reproduce the evidence
+
+To stop the Save and Load route at the first Yraall capture, run `python3 games/bof3/tools/replay.py save-and-load --through yraall --capture-only` with `BOF3_DISC` set and both hosts built. This keeps the original commands through tick 48,500. Partial evidence compares both current runs and omits the full recording’s end-of-route card and audio expectations.
 
 Check all bundled recordings without starting either game. To review an existing run, pass one or more explicit evidence files. Both commands work offline.
 

@@ -51,11 +51,12 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def recording(path: Path) -> tuple[dict, list[str]]:
+def recording(path: Path, through: str | None = None) -> tuple[dict, list[str]]:
     """Compile the native Enhanced replay into bounded OpenBOF controller spans.
 
     Each hold starts after the named number of ticks. Observations sample the
     completed tick before the next button change, including during idle gaps.
+    A partial run stops at the named shot marker and drops later expectations.
     """
     header, *lines = path.read_text().splitlines()
     if header != VANILLA:
@@ -149,6 +150,22 @@ def recording(path: Path) -> tuple[dict, list[str]]:
     for label, (tick, area) in markers.items():
         if not any(t <= tick and image == area for t, image in case["images"]):
             raise ValueError(f"shot {label} names an image that has not loaded yet")
+    if through is not None:
+        if not isinstance(through, str) or through not in markers:
+            raise ValueError(f"unknown through marker {through!r}")
+        cutoff = markers[through][0]
+        markers = {
+            label: marker for label, marker in markers.items() if marker[0] <= cutoff
+        }
+        shots = {at: label for at, label in shots.items() if at <= cutoff}
+        changes = {at: chord for at, chord in changes.items() if at <= cutoff}
+        case["images"] = [event for event in case["images"] if event[0] <= cutoff]
+        images = [event[0] for event in case["images"]]
+        case["ticks"] = cutoff
+        case["through"] = through
+        case["pcm_sha256"] = None
+        case["final_cards"] = None
+        ticks = cutoff
     previous = 0
     buttons = "none"
     commands = []
@@ -262,6 +279,13 @@ def play(
         "--checkpoints",
         checkpoints,
     ]
+    if case.get("through") is not None:
+        cmd.extend(
+            [
+                "--enhanced-shots",
+                ",".join(str(tick) for tick, _ in case["markers"].values()),
+            ]
+        )
     if args.capture_only:
         cmd.append("--capture-only")
     result = subprocess.run(cmd, env=env, cwd=ROOT, check=False)
@@ -290,8 +314,17 @@ def trial_result(out: Path, case: dict, returncode: int = 0) -> dict:
     ):
         failures.append({"error": "wrong capture dimensions"})
     audio = report.get("audio", {})
-    if audio.get("openbof_sha256") != case["pcm_sha256"]:
-        failures.append({"error": "source PCM baseline changed"})
+    expected_pcm = case.get("pcm_sha256")
+    if expected_pcm is not None:
+        if audio.get("openbof_sha256") != expected_pcm:
+            failures.append({"error": "source PCM baseline changed"})
+    elif (
+        audio.get("rate") != case["audio_rate"]
+        or not audio.get("frames")
+        or audio.get("enhanced_sha256") != audio.get("openbof_sha256")
+        or audio.get("first_different_frame") is not None
+    ):
+        failures.append({"error": "partial source PCM differs"})
     images = [[event["vblank"], event["image"]] for event in reference["images"]]
     if images != case["images"]:
         failures.append({"error": "reference image timeline differs"})
@@ -322,13 +355,14 @@ def trial_result(out: Path, case: dict, returncode: int = 0) -> dict:
     }
 
 
-def preflight(routes: list[Path]) -> int:
+def preflight(routes: list[Path], through: str | None = None) -> int:
     if not routes:
         raise ValueError("no recordings found")
     for route in routes:
-        case, commands = recording(route)
+        case, commands = recording(route, through)
+        scope = f" partial through {through}" if through else ""
         print(
-            f"{route.name} {case['ticks']} ticks, {len(commands)} commands, {len(case['markers'])} captures"
+            f"{route.name}{scope} {case['ticks']} ticks, {len(commands)} commands, {len(case['markers'])} captures"
         )
     return 0
 
@@ -426,7 +460,13 @@ def audit_file(path: Path, route: Path | None = None) -> None:
         route = REPLAYS / f"{name}.replay"
     elif route.stem != name:
         raise ValueError(f"{name} does not match {route.name}")
-    case, commands = recording(route)
+    parameters = evidence["parameters"]
+    if not isinstance(parameters, dict):
+        raise TypeError("invalid recording parameters")
+    through = parameters.get("through")
+    if evidence.get("through") != through:
+        raise ValueError("recording scope changed")
+    case, commands = recording(route, through)
     inputs = root / "commands.txt"
     if (
         evidence["parameters"] != case
@@ -510,26 +550,37 @@ def main() -> int:
     parser.add_argument(
         "--enhanced-bin",
         type=Path,
-        default=ROOT.parent / "enhanced/build/linux-x64/bof3-enhanced",
+        default=ROOT.parent / "enhanced/build/linux-x64/bin/bof3-enhanced",
     )
     parser.add_argument("--out", type=Path, default=ROOT / "build/port/replays")
     parser.add_argument("--trials", type=int, default=2)
     parser.add_argument(
         "--capture-only", action="store_true", help="Present only at shot markers"
     )
+    parser.add_argument(
+        "--through",
+        metavar="SHOT",
+        help="Stop at the named shot marker; partial runs have no full PCM or card baseline",
+    )
     args = parser.parse_args()
     if args.replay and args.replay.parent == Path(".") and not args.replay.suffix:
         args.replay = REPLAYS / (args.replay.name + ".replay")
     if args.audit:
+        if args.through:
+            parser.error(
+                "--through is recorded in evidence and is not used with --audit"
+            )
         return audit(args.audit, args.replay)
     if not args.replay:
+        if args.through:
+            parser.error("--through requires a recording")
         if not args.preflight:
             parser.error("choose a recording, --preflight or --audit")
         return preflight(sorted(REPLAYS.glob("*.replay")))
     route = args.replay.resolve()
     if args.preflight:
-        return preflight([route])
-    case, commands = recording(route)
+        return preflight([route], args.through)
+    case, commands = recording(route, args.through)
     if not args.disc or args.trials < 1 or bool(case.get("cards")) != bool(args.cards):
         parser.error(
             "provide the USA CUE, positive trial count, and --cards only for a saved start"
@@ -574,6 +625,7 @@ def main() -> int:
     evidence = {
         "case": route.stem,
         "parameters": case,
+        "through": args.through,
         "capture_only": args.capture_only,
         "environment": ENVIRONMENT,
         "provider": {k: pins[k] for k in ("decomp", "enhanced")},
@@ -594,7 +646,8 @@ def main() -> int:
     exact = all(not item["failures"] for item in evidence["trials"])
     evidence.update(repeatable=repeatable if args.trials > 1 else None, exact=exact)
     (root / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
-    print(f"{root} repeatable={evidence['repeatable']} exact={exact}")
+    partial = f" partial-through={args.through}" if args.through else ""
+    print(f"{root} repeatable={evidence['repeatable']} exact={exact}{partial}")
     return int(not repeatable or not exact)
 
 

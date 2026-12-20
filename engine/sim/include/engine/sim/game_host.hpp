@@ -42,7 +42,8 @@ public:
 
     // Executes the full Pre-Unload Quiesce Protocol, versioned state handover capture,
     // dlclose() + dl_iterate_phdr unmap check, shadow-copy load, ABI validation, on_load(is_reload=true),
-    // component schema migration / state restore. Rolls back to the previous module on failure.
+    // component schema migration / state restore. Rolls back to the previous module's preserved shadow on
+    // failure, including when the source path was overwritten in place.
     [[nodiscard]] bool reload_dynamic(StrView new_path_or_stem, cstr entry_symbol = nullptr);
 
     // Polls the loaded source shared library mtime and triggers reload_dynamic() if modified on disk.
@@ -150,6 +151,8 @@ private:
 
     [[nodiscard]] bool open_shadow_module(StrView resolved_source, cstr entry_symbol, u64 generation,
                                           ResolvedModule& out);
+    [[nodiscard]] static bool open_shadow_library(StrView shadow_path, StrView resolved_source, cstr entry_symbol,
+                                                  ResolvedModule& out);
     [[nodiscard]] bool activate_loaded_module(ResolvedModule&& mod, bool is_reload,
                                               const std::vector<SchemaBuffer>* buffers, const HandoverState* handover);
 

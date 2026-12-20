@@ -422,6 +422,12 @@ def collision(out: Projection) -> None:
             raise ValueError(f"unexpected {group}")
 
     for path, sigs in (
+        (f"{MOTION}/actor_in_range.c", ("u8 Actor_IsInRange", "s8 Actor_FindInRange")),
+        (f"{MODE}/game_party_size.c", ("s8 Game_FindPartyMemberAt",)),
+        (
+            "src/engine/area/map/area_actor_facing_step_x.c",
+            ("s32 Area_GetActorFacingStepX",),
+        ),
         (f"{coll}/area_is_within_reach.c", ("bool Area_IsWithinReach",)),
         (f"{coll}/area_reach_check.c", ("s32 Area_CheckReach",)),
         (
@@ -433,6 +439,16 @@ def collision(out: Projection) -> None:
             ),
         ),
         ("src/engine/area/map/area_grab_ladder.c", ("void Area_GrabLadder",)),
+        (
+            f"{coll}/area_height_sample.c",
+            (
+                "s16 Area_HeightSample",
+                "s32 Area_HeightGet",
+                "void Area_HeightEnableOffset",
+                "s16 Area_HeightRead",
+                "s32 Area_HeightReadStep",
+            ),
+        ),
         (f"{coll}/area_climb.c", ("void Area_Climb",)),
         (
             f"{coll}/area_climb_start.c",
@@ -478,25 +494,19 @@ def collision(out: Projection) -> None:
         "void Area_ClimbFollower",
         "void Area_ClimbFollowerLadder",
     )
+    order = f"{PARTY}/party_order.c"
+    out.files[order] = replace_handler(out.files[order], "s16 Party_ClampFloorHeight")
     out.headers(coll, "session_collision.h")
     out.files[f"{coll}/area_climb_ladder.c"] += "\n" + bridge("area_collision.inc")
+    heights = f"{coll}/area_height_set.c"
+    out.files[heights] = out.source(heights) + "\n" + bridge("area_height.inc")
 
 
 def actor_schedule(out: Projection) -> None:
-    """Keep wait provider effects, with all cursor holds owned by ActorSchedule."""
+    """Route actor scripts through the world schedule and native effect bindings."""
     folder = "src/engine/actor/script"
     out.headers(folder, "session_schedule.h")
     run = f"{folder}/script_run.c"
     out.files[run] = replace_handler(
         out.source(run), "u8 Script_Run", bridge("schedule.inc")
     )
-    wait = "src/engine/actor/ops/script_ops_wait.c"
-    body = out.source(wait)
-    for name in ("PARTY_SLOT_MOVE", "MESSAGE", "WINDOW_EFFECT", "BATTLE"):
-        tag = f"case ACTOR_SCRIPT_WAIT_WAIT_{name}:"
-        start = body.index(tag)
-        end = body.index("break;", start) + len("break;")
-        if "state->cursor--;" not in body[start:end]:
-            raise ValueError(f"unexpected wait handler for {name}")
-        body = body[:start] + body[end:]
-    out.files[wait] = body.replace("    u32       index;\n", "")

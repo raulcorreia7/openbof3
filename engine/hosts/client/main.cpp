@@ -38,6 +38,26 @@ using engine::core::DynLib;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
+fs::path executable_directory(cstr argv0) {
+#if defined(__linux__)
+    std::error_code ec;
+    const auto exe = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec && !exe.empty()) return exe.parent_path();
+#endif
+    std::error_code abs_ec;
+    const auto self = fs::absolute(fs::path(argv0 && *argv0 ? argv0 : "openbof"), abs_ec);
+    return abs_ec ? fs::path{} : self.parent_path();
+}
+
+Str resolve_default_module_path(StrView compiled, cstr argv0) {
+    if (compiled.empty()) return {};
+    const fs::path path{compiled};
+    if (path.is_absolute()) return Str(compiled);
+    const auto exe_dir = executable_directory(argv0);
+    if (exe_dir.empty()) return Str(compiled);
+    return (exe_dir / ".." / "lib" / path).lexically_normal().string();
+}
+
 struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
@@ -52,7 +72,11 @@ struct Options {
     bool capture_only = false;
     bool fluid = false;
     bool vanilla = false;
+    bool standalone = false;
+    bool game_explicit = false;
+    bool adapter_explicit = false;
     u32 present_hz = 60u;
+    u32 fast_forward = 3u;
     bool help = false;
     bool help_all = false;
     bool version = false;
@@ -116,6 +140,10 @@ Options parse_options(int argc, char** argv) {
             opts.offscreen = true;
             continue;
         }
+        if (arg == "--standalone") {
+            opts.standalone = true;
+            continue;
+        }
         if (arg == "--fluid") {
             opts.fluid = true;
             if (opts.present_hz == 60u) opts.present_hz = 120u;
@@ -139,7 +167,12 @@ Options parse_options(int argc, char** argv) {
             continue;
         }
         if (++i == argc) throw std::invalid_argument("missing value for " + Str(arg));
-        if (arg == "--present-hz") {
+        if (arg == "--fast-forward") {
+            const StrView speed(argv[i]);
+            if (speed.size() != 1 || speed.front() < '2' || speed.front() > '4')
+                throw std::invalid_argument("expected --fast-forward 2, 3 or 4");
+            opts.fast_forward = static_cast<u32>(speed.front() - '0');
+        } else if (arg == "--present-hz") {
             const long hz = std::strtol(argv[i], nullptr, 10);
             if (hz < 30 || hz > 1000) throw std::invalid_argument("expected --present-hz in [30, 1000]");
             opts.present_hz = static_cast<u32>(hz);
@@ -167,11 +200,15 @@ Options parse_options(int argc, char** argv) {
                 throw std::invalid_argument("expected --size WIDTHxHEIGHT");
             }
         } else if (arg == "--game") {
+            if (!*argv[i]) throw std::invalid_argument("missing value for --game");
             opts.game = argv[i];
+            opts.game_explicit = true;
         } else if (arg == "--core") {
             opts.core = argv[i];
         } else if (arg == "--adapter") {
+            if (!*argv[i]) throw std::invalid_argument("missing value for --adapter");
             opts.adapter = argv[i];
+            opts.adapter_explicit = true;
         } else if (arg == "--profile") {
             opts.profile = argv[i];
         } else if (arg == "--mod") {
@@ -185,16 +222,36 @@ Options parse_options(int argc, char** argv) {
             throw std::invalid_argument("unknown option " + Str(arg));
         }
     }
-    if (opts.disc.empty())
-        throw std::invalid_argument(
-            "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
+    const cstr argv0 = argc > 0 ? argv[0] : nullptr;
+    if (!opts.game_explicit) opts.game = resolve_default_module_path(DEFAULT_GAME_PATH, argv0);
+    if (!opts.adapter_explicit) opts.adapter = resolve_default_module_path(DEFAULT_ADAPTER_PATH, argv0);
+    if (opts.standalone) {
+        if (!opts.game_explicit || opts.game.empty()) throw std::invalid_argument("--standalone requires --game FILE");
+        if (!opts.disc.empty())
+            throw std::invalid_argument("--standalone is incompatible with a disc, --disc, or --source");
+        if (opts.adapter_explicit) throw std::invalid_argument("--standalone is incompatible with --adapter");
+        if (!opts.movie.empty()) throw std::invalid_argument("--standalone is incompatible with --movie");
+        if (!opts.core.empty()) throw std::invalid_argument("--standalone is incompatible with --core");
+        if (!opts.pcm_out.empty()) throw std::invalid_argument("--standalone is incompatible with --pcm-out");
+    } else {
+        if (opts.disc.empty())
+            throw std::invalid_argument(
+                "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
+        if (opts.core.empty()) {
+            if (opts.game.empty())
+                throw std::invalid_argument(
+                    "game module is required: pass --game FILE (no default game was configured)");
+            if (opts.adapter.empty())
+                throw std::invalid_argument(
+                    "content adapter is required: pass --adapter FILE (no default content adapter was configured)");
+        }
+    }
     if (!opts.core.empty() && (!opts.movie.empty() || !opts.mods.empty()))
         throw std::invalid_argument("--core is incompatible with --movie and --mod");
     if (opts.profile.empty()) {
         const char* home = std::getenv("HOME");
         if (!home) throw std::invalid_argument("specify --config or --profile DIRECTORY");
-        const fs::path profile_name =
-            opts.game == DEFAULT_GAME_PATH ? fs::path{DEFAULT_PROFILE_NAME} : fs::path(opts.game).stem();
+        const fs::path profile_name = opts.game_explicit ? fs::path(opts.game).stem() : fs::path{DEFAULT_PROFILE_NAME};
         opts.profile = (fs::path{home} / ".local/share" / profile_name).string();
     }
     return opts;
@@ -228,6 +285,10 @@ Command parse_command(const Str& line) {
                                                        {"leader", InputKeyLeader},
                                                        {"aux_west", InputKeyAuxWest},
                                                        {"share", InputKeyShare},
+                                                       {"pause", InputKeyPause},
+                                                       {"step", InputKeyFrameStep},
+                                                       {"fast", InputKeyFastForward},
+                                                       {"screenshot", InputKeyScreenshot},
                                                        {"previous", InputKeyPrevious},
                                                        {"next", InputKeyNext}};
     Command cmd;
@@ -277,7 +338,13 @@ public:
         }
         if (!options.pcm_out.empty() && (!options.offscreen || !options.core.empty()))
             throw std::invalid_argument("stream capture requires an offscreen game module");
-        if (options.core.empty()) open_game();
+        if (options.standalone) {
+            if (!host.load_dynamic(options.game))
+                throw std::runtime_error("cannot start game module " + options.game + ": " +
+                                         bridge.frame.status_banner);
+        } else if (options.core.empty()) {
+            open_game();
+        }
         if (!window.initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false, options.fullscreen}))
             throw std::runtime_error("window creation failed");
         load_input_bindings();
@@ -288,6 +355,7 @@ public:
             retro.emplace().open(options.core, options.disc, options.profile);
             return;
         }
+        if (options.standalone) return;
         const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
         const auto* stream = world.registry().ctx().find<PlaybackStream>();
         if (stream) {
@@ -330,16 +398,63 @@ public:
         std::cerr << "Diagnostic bundle " << result->share_zip_path << '\n';
     }
 
+    void screenshot() const try {
+        const auto folder = fs::path(options.profile) / "screenshots";
+        fs::create_directories(folder);
+        const auto now = std::chrono::system_clock::now().time_since_epoch();
+        const auto stamp = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+        const auto path = (folder / (std::to_string(stamp) + ".png")).string();
+        // Keep the native image free of borders and host overlays. Vector scenes
+        // use the offscreen pipeline so swapchain format never affects readback.
+        const auto& frame = bridge.frame;
+        if (frame.images.size() == 1 && frame.triangles.empty() && frame.quads.empty()) {
+            const auto& image = frame.images.front();
+            const auto bytes = image.view.empty() ? ByteSpan{image.rgba} : image.view;
+            std::vector<byte> pixels(bytes.begin(), bytes.end());
+            if (!save_png_rgba8(path.c_str(), image.width, image.height, pixels))
+                throw std::runtime_error("native PNG write failed");
+        } else {
+            Renderer capture;
+            if (!capture.open(nullptr, options.font.empty() ? nullptr : options.font.c_str()) ||
+                !capture.draw(frame, bridge.width, bridge.height, path.c_str()))
+                throw std::runtime_error("scene PNG write failed");
+        }
+        std::cerr << "Screenshot saved to " << path << '\n';
+    } catch (const std::exception& e) {
+        std::cerr << "Screenshot failed: " << e.what() << '\n';
+    }
+
     void step(Command cmd) {
         if ((cmd.input.pressed_mask & InputKeyReloadGame) && bridge.frame.reload_safe &&
-            !host.reload_dynamic(options.game))
-            throw std::runtime_error("game module reload failed");
+            !host.reload_dynamic(options.game)) {
+            if (!host.is_loaded()) throw std::runtime_error("game module reload failed");
+            std::cerr << "Reload rejected. Continuing with the previous game module.\n";
+        }
         if (cmd.input.pressed_mask & InputKeyShare) {
             report("Player diagnostic");
             ++shares;
         }
         if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
         if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
+        if (cmd.input.pressed_mask & InputKeyPause) paused = !paused;
+        const bool single = (cmd.input.pressed_mask & InputKeyFrameStep) != 0;
+        if (single) paused = true;
+        const bool snapshot = (cmd.input.pressed_mask & InputKeyScreenshot) != 0;
+        const bool fast = !options.vanilla && !paused && !retro && !media.playing_movie() &&
+                          (cmd.input.held_mask & InputKeyFastForward) != 0;
+        constexpr u32 host_keys = InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot;
+        cmd.input.held_mask &= ~host_keys;
+        cmd.input.pressed_mask &= ~host_keys;
+        if (paused && !single) {
+            if (snapshot) screenshot();
+            if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
+                               cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
+                throw std::runtime_error("paused frame presentation failed");
+            engine::core::global_frame_arena().swap(false);
+            return;
+        }
+        if (single) cmd.frames = 1;
+        if (fast) cmd.frames *= options.fast_forward;
         const f64 dt = tick_seconds;
         for (u32 i = 0; i < cmd.frames; ++i) {
             ENGINE_PROFILE_ZONE_NAMED("client_frame");
@@ -348,12 +463,13 @@ public:
                 cmd.input = {};
             }
             if (!media.present_opening(bridge.frame, dt, bridge.width, bridge.height)) {
-                tick_game(cmd.input, dt);
+                tick_game(cmd.input, dt, fast);
             }
             engine::core::global_frame_arena().swap(false);
             cmd.input.pressed_mask = 0;
             // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
             if (bridge.request_quit) break;
+            if (snapshot && i + 1 == cmd.frames) screenshot();
             if (options.capture_only && (i + 1 != cmd.frames || cmd.capture.empty())) continue;
             if ((!options.offscreen || retro) && i + 1 != cmd.frames) continue;
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
@@ -363,27 +479,30 @@ public:
         }
     }
 
-    void tick_game(const InputSnapshot& input, f64 dt) {
-        bridge.input = media.playing_movie() ? InputSnapshot{} : input;
+    void tick_game(const InputSnapshot& input, f64 dt, bool fast) {
+        bridge.input = !options.standalone && media.playing_movie() ? InputSnapshot{} : input;
         world.begin_frame(dt);
         if (retro) {
             retro->tick(bridge);
         } else {
             host.tick(dt);
-            if (auto* stream = world.registry().ctx().find<PlaybackStream>()) {
-                if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
-                if (pcm.is_open()) {
-                    const auto samples = stream->stereo;
-                    if (!samples.empty())
-                        pcm.write(reinterpret_cast<const char*>(samples.data()),
-                                  static_cast<std::streamsize>(samples.size_bytes()));
-                    if (!pcm) throw std::runtime_error("PCM capture write failed");
-                    bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
+            if (!options.standalone) {
+                if (auto* stream = world.registry().ctx().find<PlaybackStream>()) {
+                    if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
+                    if (pcm.is_open()) {
+                        const auto samples = stream->stereo;
+                        if (!samples.empty())
+                            pcm.write(reinterpret_cast<const char*>(samples.data()),
+                                      static_cast<std::streamsize>(samples.size_bytes()));
+                        if (!pcm) throw std::runtime_error("PCM capture write failed");
+                        bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
+                    }
+                    // Record every source sample above. Do not queue accelerated PCM at normal device speed.
+                    if (!fast) media.submit(stream->stereo, bridge.frame);
+                    stream->stereo = {};
                 }
-                media.submit(stream->stereo, bridge.frame);
-                stream->stereo = {};
+                media.update(bridge.frame, dt, bridge.width, bridge.height);
             }
-            media.update(bridge.frame, dt, bridge.width, bridge.height);
             if (bridge.frame.rumble.duration_ms > 0u) {
                 window.rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
                               bridge.frame.rumble.duration_ms);
@@ -580,6 +699,7 @@ private:
     std::ofstream pcm;
     f64 tick_seconds = FrameSchedule::seconds;
     u64 shares = 0;
+    bool paused = false;
 };
 } // namespace
 
@@ -601,7 +721,9 @@ int main(int argc, char** argv) try {
                   << "  --windowed            Start in windowed mode (default)\n"
                   << "  --profile DIR         Keep saves and settings in this directory\n"
                   << "  --mod PATH            Load a pack directory or .pk4 (repeat for multiple packs)\n"
-                  << "  --mute-audio          Mute all audio output\n";
+                  << "  --fast-forward N      Speed while holding Left Shift (2, 3 or 4, default 3)\n"
+                  << "  --mute-audio          Mute all audio output\n"
+                  << "  --standalone          Run --game FILE without a disc, adapter, or movie\n";
         if (options.help_all) {
             std::cout << "\nDisplay and content\n"
                       << "  --size WIDTHxHEIGHT   Initial window size (default 1280x720)\n"
@@ -631,7 +753,9 @@ int main(int argc, char** argv) try {
     if (!options.log_file.empty()) {
         (void)engine::core::set_log_file(options.log_file);
         ENGINE_LOG_CH_INFO(engine::core::LogChannel::Engine,
-                           "starting " + prog + " disc=" + options.disc + " level=" + options.log_level);
+                           "starting " + prog +
+                               (options.standalone ? " standalone game=" + options.game : " disc=" + options.disc) +
+                               " level=" + options.log_level);
     }
     Client client(options);
     client.open();

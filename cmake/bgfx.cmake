@@ -26,7 +26,7 @@ block()
     set(BGFX_CUSTOM_TARGETS OFF)
     set(BGFX_CONFIG_VIDEO OFF)
     set(CMAKE_VERIFY_INTERFACE_HEADER_SETS OFF)
-    add_subdirectory("${BGFX_SOURCE_ROOT}/bgfx.cmake" "${CMAKE_BINARY_DIR}/third_party/bgfx"
+    add_subdirectory("${BGFX_SOURCE_ROOT}/bgfx.cmake" "${PROJECT_BINARY_DIR}/third_party/bgfx"
                      EXCLUDE_FROM_ALL SYSTEM)
     if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         foreach(dep IN ITEMS bx bimg bgfx)

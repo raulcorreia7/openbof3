@@ -18,6 +18,7 @@
 
 #include <ankerl/unordered_dense.h>
 #include <filesystem>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -65,6 +66,15 @@ struct ModLoadReport {
     Stage1Report stage1;
     Stage2Report stage2;
 };
+
+// Keep the same alias-aware provider used for data and scripts. Mount assets in
+// resolved pack order and decode loose files before publishing a reload.
+struct MountedPackage {
+    ModPackage package;
+    std::shared_ptr<const foundation::io::mount> assets;
+};
+
+[[nodiscard]] Expected<MountedPackage, ModLoadError> mount_package_from_path(const std::filesystem::path& path);
 
 // Loads a ModPackage from any foundation::io::mount (directory, .pk4 zip archive, or memory mount).
 [[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& source);

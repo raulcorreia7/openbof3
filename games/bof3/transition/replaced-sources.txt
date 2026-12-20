@@ -2,6 +2,13 @@ emi+etc+game+00/engine+party+party+party_follower.c
 emi+etc+game+00/engine+area+encounter+area_encounter_build.c
 emi+etc+game+00/engine+actor+motion+actor_snap_facing.c
 emi+etc+game+00/engine+actor+ops+script_ops_flow.c
+emi+etc+game+00/engine+actor+ops+script_ops_wait.c
+emi+etc+game+00/engine+actor+ops+script_ops_face.c
+emi+etc+game+00/engine+actor+ops+script_ops_spawn.c
+emi+etc+game+00/engine+actor+motion+actor_in_range.c
+emi+etc+game+00/engine+area+map+area_actor_facing_step_x.c
+emi+etc+game+00/engine+state+mode+game_party_size.c
+emi+etc+game+00/engine+actor+script+script_labels.c
 emi+etc+game+00/engine+area+map+area_walk_turn.c
 emi+etc+game+00/engine+area+map+area_is_step_too_high.c
 emi+etc+game+00/engine+area+map+area_idle_actor.c
@@ -56,6 +63,7 @@ emi+scenario+scena01+00/overlays+scenario+scena01+00+bunyan_plate.c
 emi+etc+game+00/engine+area+collision+area_cell_blocked.c
 emi+etc+game+00/engine+area+collision+area_climb.c
 emi+etc+game+00/engine+area+collision+area_climb_start.c
+exe+slus_004_22/engine+area+collision+area_height_sample.c
 emi+etc+game+00/engine+area+collision+area_is_within_reach.c
 emi+etc+game+00/engine+area+collision+area_reach_check.c
 emi+etc+game+00/engine+area+map+area_grab_ladder.c

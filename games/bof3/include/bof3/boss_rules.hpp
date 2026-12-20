@@ -109,12 +109,23 @@ struct BossEndBattleDecision {
     bool clear_scale{false};
 };
 
-// Stateless parameterized enemy AI and scripted-encounter ending rules for the 15
-// pure-data simple boss overlays. Unmigrated custom bosses (including boss050's attack
-// effect and all 5 boss .bss holders) remain on native overlay dispatch untouched.
+enum class MineCollapsePhase : std::uint8_t { None, Start, Wait, Drop, Animate };
+
+enum class MineCollapseActor : std::uint8_t { Gary, Mogu, MineCrew };
+
+struct MineCollapse {
+    MineCollapsePhase phase{};
+    std::uint16_t timer{};
+    MineCollapseActor actor{};
+    bool mirror{};
+    std::uint8_t script_id{};
+    std::span<const std::uint8_t> scripts{};
+};
 struct BossRules {
     static constexpr std::uint8_t kBattleResultVictory = 0x02;
 
+    [[nodiscard]] static MineCollapse mine_collapse(unsigned ai_id, unsigned encounter_id, std::uint8_t step,
+                                                    std::uint16_t shared_timer, std::uint8_t actor_timer) noexcept;
     [[nodiscard]] static BossEnemySpec enemy_spec(unsigned ai_id, std::uint8_t var2 = 0) noexcept;
     [[nodiscard]] static BossEncounterSpec encounter_spec(unsigned encounter_id) noexcept;
     [[nodiscard]] static BossEndingDecision evaluate_ending(unsigned encounter_id, std::uint8_t result_flags,

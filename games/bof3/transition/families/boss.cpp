@@ -2,6 +2,13 @@
 
 #include <bof3/boss_rules.hpp>
 
+MineCollapseMeta session_mine_collapse(unsigned ai_id, unsigned encounter_id, uint8_t step, uint16_t shared_timer,
+                                       uint8_t actor_timer) {
+    const auto d = bof3::BossRules::mine_collapse(ai_id, encounter_id, step, shared_timer, actor_timer);
+    return {
+        static_cast<uint8_t>(d.phase), d.timer, static_cast<uint8_t>(d.actor), d.mirror, d.script_id, d.scripts.data()};
+}
+
 BossEnemyMeta session_boss_enemy_meta(unsigned ai_id, uint8_t var2) {
     const auto spec = bof3::BossRules::enemy_spec(ai_id, var2);
     return {

@@ -107,7 +107,7 @@ enum {
     SND_BANK_COMMON = 0,
     BATTLE_EFFECT_MODE_MAGIC = 1,
     BATTLE_PARTY_CHARACTERS_COUNT = 3,
-    BATTLE_TARGET_ENEMY_SIDE = 0x80,
+    BATTLE_TARGET_ENEMY_SIDE = 1 << 6,
     BATTLE_STATE_EFFECT_PLAYING = 1 << 2,
     BMAGIC_TASK_PAIR_COUNT = 2,
     BMAGIC_EFFECT_IN_USE = 0x01,
@@ -121,6 +121,15 @@ enum {
     BMAGIC_RING_EXPAND_LIMIT = 0x10,
     BMAGIC_EFFECT_EBONFIRE = 52,
     BMAGIC_EFFECT_FLARE = 22,
+    BMAGIC_EFFECT_WHELP_BREATH = 15,
+    BMAGIC_WHELP_BREATH_EFFECT_STREAM = 0,
+    BMAGIC_WHELP_BREATH_EFFECT_ACTOR = 1,
+    BMAGIC_WHELP_BREATH_ACTOR_PLAY = 0,
+    BMAGIC_WHELP_BREATH_ACTOR_LOOP = 1,
+    BMAGIC_WHELP_BREATH_ACTOR_PUFFS = 2,
+    BMAGIC_WHELP_BREATH_ACTOR_SHADE = 3,
+    BMAGIC_WHELP_BREATH_AIM_DELAY = 4,
+    BMAGIC_WHELP_BREATH_GROWN = 1,
     AREA_PALETTE_COLORS = 16,
     AREA_PALETTE_BATL_OVR_ROW = 26,
     AREA_PALETTE_BMAGIC_ROW = 27,
@@ -202,6 +211,7 @@ enum {
     EV_PAL_ALLOC,
     EV_FADE_POISON,
     EV_ALLOC_EFFECT,
+    EV_CHECK_TARGET,
     EV_SPARKLE_STEP,
     EV_REVIVE_SLOT,
     EV_VITALIZE_SLOT,
@@ -222,8 +232,8 @@ typedef struct {
     BattleEffect revive_slots[8];
     BMagicEffect* cur_sparkle;
     PartyMember* effect_battler;
-    u16 palette_arena[30][32];
-    u16 palette_copy[30][32];
+    u16 palette_arena[30][48];
+    u16 palette_copy[30][48];
     u8 palette_pending;
     PaletteFade palette_fades[8];
     u16 battle_flags;
@@ -259,8 +269,8 @@ static BMagicEffect* g_BMagicSparkle;
 static BMagicEffect* g_BMagicVitalizeSparkle;
 static BMagicEffect* g_BMagicVigorSparkle;
 static BattleEffect g_BMagicReviveEffects[8];
-static u16 g_AreaPaletteArena[30][32];
-static u16 g_AreaPaletteCopy[30][32];
+static u16 g_AreaPaletteArena[30][48];
+static u16 g_AreaPaletteCopy[30][48];
 static u8 g_GfxPalettePending;
 static PaletteFade g_PaletteFades[8];
 static struct {
@@ -338,7 +348,10 @@ static u32 Battle_AllocEffect(u8 mode, u8 id) {
     trace_push(EV_ALLOC_EFFECT, mode, id, slot);
     return slot;
 }
-static u8 Battle_SlotIsBlocked(u8 slot) { return slot < 11 ? g_Env.blocked_mask[slot] : 1; }
+static u8 Battle_SlotIsBlocked(u32 slot) {
+    trace_push(EV_CHECK_TARGET, (s32)slot, g_Env.work.param.timer, g_Env.work.header.mode);
+    return slot < 11 ? g_Env.blocked_mask[slot] : 1;
+}
 static s32 BMagic_StatBuffSelectAbility(void) { return g_Env.stat_buff_variant; }
 static u8 BMagic_ActionIsNotRaiseDead(void) { return g_Env.revive_not_raise_dead; }
 static u8 BMagic_VitalizeCountBusy(void) {
@@ -379,6 +392,7 @@ static void mock_mode_step1(void) { trace_push(EV_MODE_STEP, 1, 0, 0); }
 #define BOF3_BMAGIC_BRIDGE_SPIKE
 #define BOF3_BMAGIC_BRIDGE_BOLT
 #define BOF3_BMAGIC_BRIDGE_GROUP_HEAL
+#define BOF3_BMAGIC_BRIDGE_WHELP
 #include "families/bmagic.inc"
 
 static void reset_env(u32 seed) {
@@ -418,8 +432,8 @@ static void reset_env(u32 seed) {
         g_BattleEnemyBattlers[i].pos.z.fixed = (i + 10) * 3000;
     }
     for (int r = 0; r < 30; ++r) {
-        for (int c = 0; c < 32; ++c) {
-            g_AreaPaletteArena[r][c] = (u16)(0x0100u + (u16)(r * 32 + c));
+        for (int c = 0; c < 48; ++c) {
+            g_AreaPaletteArena[r][c] = (u16)(0x0100u + (u16)(r * 48 + c));
         }
     }
     g_BMagicRingModeHandlers.steps[0] = mock_mode_step0;
@@ -435,7 +449,7 @@ typedef struct {
     BattleEffect effects[32];
     BMagicEffect sparkles[EFFECT_SPARKLE_COUNT];
     BattleEffect revive_slots[8];
-    u16 palette_copy[30][32];
+    u16 palette_copy[30][48];
     u8 palette_pending;
     PaletteFade palette_fades[8];
     u16 battle_flags;
@@ -479,6 +493,35 @@ static int compare_snapshots(const char* label, const Snapshot* a, const Snapsho
                 b->work.arg.count, a->work.timer, b->work.timer, a->work.param.timer, b->work.param.timer);
     }
     return 0;
+}
+
+static void reset_targets(int enemies, unsigned blocked) {
+    reset_env(800u + blocked);
+    g_Battle.target_selector = enemies ? BATTLE_TARGET_ENEMY_SIDE : 0;
+    const int first = enemies ? BATTLE_PARTY_CHARACTERS_COUNT : 0;
+    const int count = enemies ? 8 : BATTLE_PARTY_CHARACTERS_COUNT;
+    for (int i = 0; i < count; ++i) {
+        g_Env.blocked_mask[first + i] = (u8)((blocked >> i) & 1u);
+    }
+    /* Bolts use slot zero's position if every candidate is blocked. */
+    g_BattleEffects[0].pos = g_Env.selected.pos;
+    g_Env.work.param.timer = 0xFF;
+}
+
+static PartyMember* whelp_battler(int owner) {
+    if (owner == 1) return &g_Game.members[1];
+    if (owner == 2) return &g_BattleEnemyBattlers[2];
+    return &g_Env.selected;
+}
+
+static void reset_whelp(int owner, int facing, u8 mode) {
+    reset_env(1000u + (u32)(owner * 64 + facing * 8 + mode));
+    g_BattleEffectBattler = whelp_battler(owner);
+    g_BattleEffectBattler->facing = (u8)facing;
+    g_Env.work.header.mode = mode;
+    g_Env.work.pos.x.fixed = 0x112233;
+    g_Env.work.pos.y.fixed = 0x445566;
+    g_Env.work.pos.z.fixed = 0x778899;
 }
 
 int compat_check_bmagic(void) {
@@ -830,37 +873,26 @@ int compat_check_bmagic(void) {
 
     /* 6. Bolt family (Jolt & Lightning spawn, StartOnZeroTick, CountDownAndPickRandom, BoltRise, ReleaseTarget). */
     for (int enemy_side = 0; enemy_side <= 1; ++enemy_side) {
-        reset_env(800u + (u32)enemy_side);
-        g_Battle.target_selector = enemy_side ? BATTLE_TARGET_ENEMY_SIDE : 0;
-        g_Env.blocked_mask[1] = 1;
-        g_Env.blocked_mask[4] = 1;
-        g_Env.blocked_mask[6] = 1;
-        orig_BMagic_JoltStart();
-        a = capture(0);
+        const unsigned masks = 1u << (enemy_side ? 8 : BATTLE_PARTY_CHARACTERS_COUNT);
+        for (unsigned blocked = 0; blocked < masks; ++blocked) {
+            reset_targets(enemy_side, blocked);
+            orig_BMagic_JoltStart();
+            a = capture(0);
 
-        reset_env(800u + (u32)enemy_side);
-        g_Battle.target_selector = enemy_side ? BATTLE_TARGET_ENEMY_SIDE : 0;
-        g_Env.blocked_mask[1] = 1;
-        g_Env.blocked_mask[4] = 1;
-        g_Env.blocked_mask[6] = 1;
-        bof3_bmagic_bolt_start(BMAGIC_BOLT_JOLT);
-        b = capture(0);
-        if (!compare_snapshots("BMagic_JoltStart", &a, &b)) return 0;
+            reset_targets(enemy_side, blocked);
+            bof3_bmagic_bolt_start(BMAGIC_BOLT_JOLT);
+            b = capture(0);
+            if (!compare_snapshots("BMagic_JoltStart", &a, &b)) return 0;
 
-        reset_env(810u + (u32)enemy_side);
-        g_Battle.target_selector = enemy_side ? BATTLE_TARGET_ENEMY_SIDE : 0;
-        g_Env.blocked_mask[0] = 1;
-        g_Env.blocked_mask[5] = 1;
-        orig_BMagic_LightningStart();
-        a = capture(0);
+            reset_targets(enemy_side, blocked);
+            orig_BMagic_LightningStart();
+            a = capture(0);
 
-        reset_env(810u + (u32)enemy_side);
-        g_Battle.target_selector = enemy_side ? BATTLE_TARGET_ENEMY_SIDE : 0;
-        g_Env.blocked_mask[0] = 1;
-        g_Env.blocked_mask[5] = 1;
-        bof3_bmagic_bolt_start(BMAGIC_BOLT_LIGHTNING);
-        b = capture(0);
-        if (!compare_snapshots("BMagic_LightningStart", &a, &b)) return 0;
+            reset_targets(enemy_side, blocked);
+            bof3_bmagic_bolt_start(BMAGIC_BOLT_LIGHTNING);
+            b = capture(0);
+            if (!compare_snapshots("BMagic_LightningStart", &a, &b)) return 0;
+        }
 
         /* Full 3-phase bolt lifecycle: CountDownAndPickRandom (5 ticks) -> BoltRise (4 ticks) -> ReleaseTarget (8 ticks). */
         reset_env(820u + (u32)enemy_side);
@@ -919,41 +951,28 @@ int compat_check_bmagic(void) {
 
     /* 7. Group heal family (Vitalize with short-circuit count_busy + Vigor on both sides). */
     for (int enemy_side = 0; enemy_side <= 1; ++enemy_side) {
-        reset_env(900u + (u32)enemy_side);
-        g_Battle.target_selector = enemy_side ? BATTLE_TARGET_ENEMY_SIDE : 0;
-        g_Env.blocked_mask[1] = 1;
-        g_Env.blocked_mask[5] = 1;
-        g_Env.work.header.mode = 0;
-        orig_BMagic_VitalizeTask();
-        a = capture(0);
+        const unsigned masks = 1u << (enemy_side ? 8 : BATTLE_PARTY_CHARACTERS_COUNT);
+        for (unsigned blocked = 0; blocked < masks; ++blocked) {
+            reset_targets(enemy_side, blocked);
+            orig_BMagic_VitalizeTask();
+            a = capture(0);
 
-        reset_env(900u + (u32)enemy_side);
-        g_Battle.target_selector = enemy_side ? BATTLE_TARGET_ENEMY_SIDE : 0;
-        g_Env.blocked_mask[1] = 1;
-        g_Env.blocked_mask[5] = 1;
-        g_Env.work.header.mode = 0;
-        bof3_bmagic_group_heal_task(BMAGIC_GROUP_HEAL_VITALIZE, g_BMagicSparkles, EFFECT_SPARKLE_COUNT,
-                                    &g_BMagicVitalizeSparkle, BMagic_VitalizeSlotUpdate, BMagic_VitalizeCountBusy);
-        b = capture(0);
-        if (!compare_snapshots("BMagic_VitalizeTask_Spawn", &a, &b)) return 0;
+            reset_targets(enemy_side, blocked);
+            bof3_bmagic_group_heal_task(BMAGIC_GROUP_HEAL_VITALIZE, g_BMagicSparkles, EFFECT_SPARKLE_COUNT,
+                                        &g_BMagicVitalizeSparkle, BMagic_VitalizeSlotUpdate, BMagic_VitalizeCountBusy);
+            b = capture(0);
+            if (!compare_snapshots("BMagic_VitalizeTask_Spawn", &a, &b)) return 0;
 
-        reset_env(910u + (u32)enemy_side);
-        g_Battle.target_selector = enemy_side ? BATTLE_TARGET_ENEMY_SIDE : 0;
-        g_Env.blocked_mask[2] = 1;
-        g_Env.blocked_mask[7] = 1;
-        g_Env.work.header.mode = 0;
-        orig_BMagic_VigorTask();
-        a = capture(0);
+            reset_targets(enemy_side, blocked);
+            orig_BMagic_VigorTask();
+            a = capture(0);
 
-        reset_env(910u + (u32)enemy_side);
-        g_Battle.target_selector = enemy_side ? BATTLE_TARGET_ENEMY_SIDE : 0;
-        g_Env.blocked_mask[2] = 1;
-        g_Env.blocked_mask[7] = 1;
-        g_Env.work.header.mode = 0;
-        bof3_bmagic_group_heal_task(BMAGIC_GROUP_HEAL_VIGOR, g_BMagicSparkles, EFFECT_SPARKLE_COUNT,
-                                    &g_BMagicVigorSparkle, BMagic_VigorSlotUpdate, 0);
-        b = capture(0);
-        if (!compare_snapshots("BMagic_VigorTask_Spawn", &a, &b)) return 0;
+            reset_targets(enemy_side, blocked);
+            bof3_bmagic_group_heal_task(BMAGIC_GROUP_HEAL_VIGOR, g_BMagicSparkles, EFFECT_SPARKLE_COUNT,
+                                        &g_BMagicVigorSparkle, BMagic_VigorSlotUpdate, 0);
+            b = capture(0);
+            if (!compare_snapshots("BMagic_VigorTask_Spawn", &a, &b)) return 0;
+        }
     }
 
     for (u8 live = 0; live <= 1; ++live) {
@@ -982,6 +1001,104 @@ int compat_check_bmagic(void) {
         }
     }
 
-    puts("Matched verbatim bmagic C oracle across all 38 retired Tier 1A+1B unit behaviors");
+    /* 8. Whelp Breath family (Init, WaitGrown, StreamGrow, full stream/task lifecycle). */
+    for (int owner = 0; owner < 3; ++owner) {
+        for (int facing = 0; facing < 8; ++facing) {
+            for (int mode = 0; mode < 2; ++mode) {
+                reset_whelp(owner, facing, (u8)mode);
+                orig_BMagic_WhelpBreathInit();
+                a = capture(0);
+
+                reset_whelp(owner, facing, (u8)mode);
+                bof3_bmagic_breath_init();
+                b = capture(0);
+                if (!compare_snapshots("BMagic_WhelpBreathInit", &a, &b)) return 0;
+            }
+        }
+    }
+
+    {
+        const u8 signals[4] = {0u, 1u, 2u, 0xFFu};
+        for (int index = 0; index < 4; ++index) {
+            for (int mode = 0; mode < 3; ++mode) {
+                reset_env(1010u + (u32)(index * 4 + mode));
+                g_Env.work.param.timer = signals[index];
+                g_Env.work.header.mode = (u8)mode;
+                g_Env.work.arg.count = 7u;
+                orig_BMagic_WhelpBreathWaitGrown();
+                a = capture(0);
+
+                reset_env(1010u + (u32)(index * 4 + mode));
+                g_Env.work.param.timer = signals[index];
+                g_Env.work.header.mode = (u8)mode;
+                g_Env.work.arg.count = 7u;
+                bof3_bmagic_breath_wait();
+                b = capture(0);
+                if (!compare_snapshots("BMagic_WhelpBreathWaitGrown", &a, &b)) return 0;
+            }
+        }
+    }
+
+    {
+        const u8 timers[4] = {0u, 1u, 253u, 255u};
+        for (int index = 0; index < 4; ++index) {
+            for (int ticks = 0; ticks < 10; ++ticks) {
+                reset_env(1020u + (u32)(index * 16 + ticks));
+                g_Env.work.timer = timers[index];
+                g_Env.work.arg.count = (u8)ticks;
+                g_Env.work.header.step = 5u;
+                g_Env.selected.param.timer = 0x5Au;
+                orig_BMagic_WhelpBreathStreamGrow();
+                a = capture(0);
+
+                reset_env(1020u + (u32)(index * 16 + ticks));
+                g_Env.work.timer = timers[index];
+                g_Env.work.arg.count = (u8)ticks;
+                g_Env.work.header.step = 5u;
+                g_Env.selected.param.timer = 0x5Au;
+                bof3_bmagic_breath_grow();
+                b = capture(0);
+                if (!compare_snapshots("BMagic_WhelpBreathStreamGrow", &a, &b)) return 0;
+            }
+        }
+
+        reset_env(1020u + 255u);
+        g_Env.work.arg.count = 0xFFu;
+        g_Env.selected.param.timer = 0x5Au;
+        orig_BMagic_WhelpBreathStreamGrow();
+        a = capture(0);
+
+        reset_env(1020u + 255u);
+        g_Env.work.arg.count = 0xFFu;
+        g_Env.selected.param.timer = 0x5Au;
+        bof3_bmagic_breath_grow();
+        b = capture(0);
+        if (!compare_snapshots("BMagic_WhelpBreathStreamGrowWrap", &a, &b)) return 0;
+    }
+
+    for (int facing = 0; facing < 8; ++facing) {
+        reset_env(1030u + (u32)facing);
+        g_Env.selected.facing = (u8)facing;
+        orig_BMagic_WhelpBreathInit();
+        g_Self = &g_BattleEffects[0];
+        g_BattleEffectBattler = &g_Env.work;
+        for (int t = 0; t < 8; ++t) orig_BMagic_WhelpBreathStreamGrow();
+        g_Self = &g_Env.work;
+        orig_BMagic_WhelpBreathWaitGrown();
+        a = capture(0);
+
+        reset_env(1030u + (u32)facing);
+        g_Env.selected.facing = (u8)facing;
+        bof3_bmagic_breath_init();
+        g_Self = &g_BattleEffects[0];
+        g_BattleEffectBattler = &g_Env.work;
+        for (int t = 0; t < 8; ++t) bof3_bmagic_breath_grow();
+        g_Self = &g_Env.work;
+        bof3_bmagic_breath_wait();
+        b = capture(0);
+        if (!compare_snapshots("WhelpBreathLifecycle", &a, &b)) return 0;
+    }
+
+    puts("Matched verbatim bmagic C oracle across all 38 retired Tier 1A+1B unit behaviors and Whelp Breath");
     return 1;
 }

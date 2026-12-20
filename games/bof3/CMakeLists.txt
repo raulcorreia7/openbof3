@@ -1,13 +1,15 @@
+include(gameplay.cmake)
+if(NOT OPENBOF_BUILD_BOF3)
+	return()
+endif()
+
 option(BOF3_BUILD_CAMPAIGN "Build the private disc runtime from pinned local sources" OFF)
 set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Use a separately built campaign runtime")
 
 add_subdirectory(compat)
 
 add_library(bof3_slice STATIC
-	src/battle/bmagic_rules.cpp
-	src/battle/boss_rules.cpp
 	src/field/triggers.cpp
-	src/field/personal_actions.cpp
 	src/field/chapter_triggers.cpp
 	src/sys/input.cpp
 	src/sys/flags.cpp
@@ -28,48 +30,14 @@ target_sources(bof3_slice PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
-		include/bof3/ability_rules.hpp
-		include/bof3/actor_schedule.hpp
 		include/bof3/battle_animation.hpp
-		include/bof3/battle_party.hpp
-		include/bof3/bmagic_rules.hpp
-		include/bof3/boss_rules.hpp
 		include/bof3/content.hpp
-		include/bof3/encounter_layout.hpp
-		include/bof3/encounter_pacing.hpp
-		include/bof3/field_contact.hpp
-		include/bof3/field_forage.hpp
-		include/bof3/field_actor.hpp
-		include/bof3/field_controls.hpp
-		include/bof3/field_motion.hpp
-		include/bof3/roster.hpp
-		include/bof3/walk_step.hpp
-		include/bof3/walk_steering.hpp
-		include/bof3/walk_dispatch.hpp
-		include/bof3/walk_arrival.hpp
-		include/bof3/cell_walk.hpp
-		include/bof3/party_gather.hpp
-		include/bof3/party_jump.hpp
-		include/bof3/party_ladder.hpp
-		include/bof3/party_modes.hpp
-		include/bof3/party_walk.hpp
-		include/bof3/script_walk.hpp
-		include/bof3/walk_cells.hpp
-		include/bof3/walk_velocity.hpp
-		include/bof3/field_path.hpp
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
-		include/bof3/personal_actions.hpp
-		include/bof3/trigger_axis.hpp
 		include/bof3/woods_triggers.hpp
 		include/bof3/cedar_scene.hpp
 		include/bof3/map_geometry.hpp
-		include/bof3/combat_formulas.hpp
-		include/bof3/vitals.hpp
 		include/bof3/rpg_formulas.hpp
-		include/bof3/inventory_rules.hpp
-		include/bof3/shop_prices.hpp
-		include/bof3/scripted_battle.hpp
 		include/bof3/combat_bindings.hpp
 		include/bof3/field_bindings.hpp
 		include/bof3/menu_bindings.hpp
@@ -77,27 +45,17 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/story_bindings.hpp
 		include/bof3/session_controls.hpp
 		include/bof3/session.hpp
-		include/bof3/title_sequence.hpp
-		include/bof3/title_choice.hpp
-		include/bof3/continue_menu.hpp
-		include/bof3/save_record.hpp
-		include/bof3/diary_menu.hpp
-		include/bof3/menu_exit.hpp
-		include/bof3/menu_labels.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/campaign_entry.hpp
 		include/bof3/chapter_flow.hpp
 		include/bof3/cage_escape.hpp
-		include/bof3/camera_orbit.hpp
-		include/bof3/config_menu.hpp
 		include/bof3/whelp_scene.hpp
-		include/bof3/name_editor.hpp
 		include/bof3/ui_art.hpp
-		include/bof3/world_map_controls.hpp
 		include/bof3/world_map_content.hpp
 )
 target_link_libraries(bof3_slice
 	PUBLIC
+		bof3::gameplay
 		openbof3::sdk_api
 		openbof3::sdk_pack
 		openbof3::sdk_modding
@@ -117,9 +75,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml" campaign_manifest)
 configure_file(src/sys/campaign_pack.hpp.in campaign_pack.hpp @ONLY)
 function(add_campaign_entry target)
-    target_sources(${target} PRIVATE src/game.cpp src/sys/campaign_data.cpp)
+    target_sources(${target} PRIVATE src/game.cpp src/sys/campaign_data.cpp src/sys/texture_pack.cpp)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(${target} PRIVATE openbof3::sdk_modding)
+    target_link_libraries(${target} PRIVATE openbof3::sdk_modding foundation::host tomlplusplus::tomlplusplus)
 endfunction()
 
 if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY)
@@ -139,7 +97,7 @@ if(TARGET bof3_session)
 	target_sources(bof3_legacy PRIVATE src/native_game.cpp)
 	target_include_directories(bof3_legacy PRIVATE src)
 	if(NOT BUILD_TESTING)
-		set_target_properties(bof3_legacy bof3_slice PROPERTIES EXCLUDE_FROM_ALL TRUE)
+		set_target_properties(bof3_legacy bof3_slice bof3_gameplay PROPERTIES EXCLUDE_FROM_ALL TRUE)
 	endif()
 endif()
 if(UNIX AND NOT APPLE)

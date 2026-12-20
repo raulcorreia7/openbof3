@@ -29,7 +29,8 @@ unsigned session_encounter_arm(unsigned base, unsigned cap, unsigned previous, i
 }
 
 unsigned session_encounter_distance(unsigned steps, int running) {
-    return session_field_controls().encounters.distance(steps, running != 0);
+    const auto& policy = session_field_controls().encounters;
+    return policy.scaled_distance(policy.distance(steps, running != 0));
 }
 
 unsigned session_encounter_route(unsigned distance, unsigned threshold, int draw_time, int blocked, int on_map,
@@ -39,6 +40,6 @@ unsigned session_encounter_route(unsigned distance, unsigned threshold, int draw
                   static_cast<unsigned>(Route::World) == ENCOUNTER_WORLD &&
                   static_cast<unsigned>(Route::Field) == ENCOUNTER_FIELD);
     const auto& policy = session_field_controls().encounters;
-    return static_cast<unsigned>(
-        policy.route({distance, threshold, draw_time, blocked != 0, on_map != 0, hidden != 0}, policy.last_draw_time));
+    return static_cast<unsigned>(policy.decide_route(
+        {distance, threshold, draw_time, blocked != 0, on_map != 0, hidden != 0}, policy.last_draw_time));
 }

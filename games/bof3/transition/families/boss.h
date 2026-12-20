@@ -68,6 +68,20 @@ typedef struct {
     uint8_t clear_scale;
 } BossEndBattleMeta;
 
+enum { COLLAPSE_GARY, COLLAPSE_MOGU, COLLAPSE_MINE_CREW };
+enum { COLLAPSE_NONE, COLLAPSE_START, COLLAPSE_WAIT, COLLAPSE_DROP, COLLAPSE_ANIMATE };
+
+typedef struct {
+    uint8_t phase;
+    uint16_t timer;
+    uint8_t actor;
+    uint8_t mirror;
+    uint8_t script_id;
+    const uint8_t* scripts;
+} MineCollapseMeta;
+
+MineCollapseMeta session_mine_collapse(unsigned ai_id, unsigned encounter_id, uint8_t step, uint16_t shared_timer,
+                                       uint8_t actor_timer);
 BossEnemyMeta session_boss_enemy_meta(unsigned ai_id, uint8_t var2);
 BossEncounterMeta session_boss_encounter_meta(unsigned encounter_id);
 BossEndingMeta session_boss_evaluate_ending(unsigned encounter_id, uint8_t result_flags, uint8_t current_script_var0);

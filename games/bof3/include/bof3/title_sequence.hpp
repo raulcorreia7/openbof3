@@ -1,8 +1,72 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 
 namespace bof3 {
+
+struct TitleFades {
+    enum class Phase : std::uint8_t { Hidden, Rising, Full, Falling };
+    Phase mural{}, prompt{};
+    unsigned scroll{}, alpha{}, primary{}, secondary{}, pulse{};
+
+    void begin() noexcept { *this = {.mural = Phase::Rising, .scroll = 200}; }
+
+    void open_prompt() noexcept {
+        mural = Phase::Falling;
+        prompt = Phase::Rising;
+    }
+
+    [[nodiscard]] bool prompt_open() const noexcept { return mural == Phase::Hidden && prompt == Phase::Full; }
+
+    [[nodiscard]] int marker_brightness() const noexcept {
+        if (!prompt_open()) return -1;
+        return static_cast<int>(std::min(pulse, 64u - pulse) * 4);
+    }
+
+    // Each visible tile advances the shared fade, including tiles in a wider viewport.
+    [[nodiscard]] std::array<unsigned, 4> advance(int left) noexcept {
+        std::array<unsigned, 4> tiles{};
+        if (mural != Phase::Hidden) {
+            scroll += 2;
+            bool visible = false;
+            for (unsigned i = 0; i < tiles.size(); ++i) {
+                const int right = 320 - static_cast<int>(scroll) + 255 * static_cast<int>(i) + 256;
+                if (i < scroll / 640 && right <= left) continue;
+                visible = true;
+                advance_tile();
+                if (mural != Phase::Hidden) tiles[i] = alpha;
+            }
+            // Custom durations can scroll the entire mural away before Start.
+            if (!visible && mural == Phase::Falling) {
+                alpha = 0;
+                mural = Phase::Hidden;
+            }
+        }
+        if (prompt == Phase::Rising) {
+            primary = std::min(primary + 4, 128u);
+            secondary = std::min(secondary + 2, 128u);
+            if (primary == 128 && secondary == 128) prompt = Phase::Full;
+        }
+        pulse = prompt_open() ? (pulse + 1) % 64 : 0;
+        return tiles;
+    }
+
+private:
+    void advance_tile() noexcept {
+        if (mural == Phase::Rising) {
+            ++alpha;
+            if (alpha >= 128) mural = Phase::Full;
+        } else if (mural == Phase::Falling) {
+            if (alpha > 0) --alpha;
+            if (alpha == 0) mural = Phase::Hidden;
+        } else {
+            // Remaining tiles still reset alpha on the frame the mural disappears.
+            alpha = 128;
+        }
+    }
+};
 
 // Title time advances on frontend dispatches, including a dispatch that consumes Start.
 struct TitleSequence {
@@ -39,10 +103,12 @@ struct TitleSequence {
     Phase phase = Phase::Load;
     std::uint32_t remaining = 0;
     Timing timing{};
+    TitleFades fades{};
 
     void reset() noexcept {
         phase = Phase::Load;
         remaining = 0;
+        fades = {};
     }
 
     [[nodiscard]] Action advance(const Input& input) noexcept {

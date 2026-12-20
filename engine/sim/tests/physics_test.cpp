@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
+#include <entt/entity/registry.hpp>
 
 namespace {
 
@@ -36,6 +37,29 @@ PhysicsWorld make_test_world(u32& out_char_id) {
     init.position = Vec3{1.0f, 2.0f, 4.5f};
     out_char_id = world.create_character(init);
     return world;
+}
+
+TEST_CASE("physics_test: world context owns optional physics and independent replay state") {
+    entt::registry active;
+    entt::registry other;
+    auto& physics = active.ctx().emplace<PhysicsWorld>();
+    const auto id = physics.create_character({});
+    physics.step(1.0f / 60.0f);
+    CHECK(other.ctx().find<PhysicsWorld>() == nullptr);
+
+    auto& replay = other.ctx().emplace<PhysicsWorld>();
+    replay.restore(physics.snapshot());
+    const auto next = physics.create_character({});
+    CHECK(replay.create_character({}) == next);
+    CHECK(replay.state_hash() == physics.state_hash());
+
+    REQUIRE(active.ctx().erase<PhysicsWorld>());
+    CHECK(active.ctx().find<PhysicsWorld>() == nullptr);
+    CHECK(replay.character(id) != nullptr);
+    CHECK(replay.tick_index() == 1u);
+    auto& fresh = active.ctx().emplace<PhysicsWorld>();
+    CHECK(fresh.tick_index() == 0u);
+    CHECK(fresh.character(id) == nullptr);
 }
 
 TEST_CASE("physics_test: test_deterministic_replay_and_snapshot") {

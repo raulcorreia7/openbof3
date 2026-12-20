@@ -272,3 +272,23 @@ emit_overlay_fn(
         ("Effect_StartOnZeroTick", "orig_Effect_StartOnZeroTick"),
     ),
 )
+emit_overlay_fn(
+    "magic120/03/whelp_breath.c",
+    "MATCH void BMagic_WhelpBreathInit(void)",
+    (("void BMagic_WhelpBreathInit(", "void orig_BMagic_WhelpBreathInit("),),
+)
+emit_overlay_fn(
+    "magic120/03/whelp_breath.c",
+    "MATCH void BMagic_WhelpBreathWaitGrown(void)",
+    (("void BMagic_WhelpBreathWaitGrown(", "void orig_BMagic_WhelpBreathWaitGrown("),),
+)
+emit_overlay_fn(
+    "magic120/03/whelp_breath.c",
+    "MATCH static void BMagic_WhelpBreathStreamGrow(void)",
+    (
+        (
+            "static void BMagic_WhelpBreathStreamGrow(",
+            "static void orig_BMagic_WhelpBreathStreamGrow(",
+        ),
+    ),
+)

@@ -7,7 +7,7 @@ import re
 import subprocess
 import tarfile
 
-from . import PARTY, Projection, bridge
+from . import PARTY, Projection, bridge, replace_handler
 
 
 def project_header(source: str) -> str:
@@ -132,6 +132,9 @@ BOSS_RETIRED_UNITS = (
 
 _BOSS_MIGRATED_AI_INDICES = frozenset(
     {
+        3,
+        6,
+        7,
         15,
         16,
         18,
@@ -360,6 +363,22 @@ def bmagic(out: Projection) -> None:
 
     out.files["src/overlays/bmagic/bmagic_bridge.h"] = bridge("families/bmagic.h")
     inc = bridge("families/bmagic.inc")
+
+    path = "src/overlays/bmagic/magic120/03/whelp_breath.c"
+    text = out.files.get(path, out.source(path))
+    for signature, action in (
+        ("void BMagic_WhelpBreathInit", "init"),
+        ("void BMagic_WhelpBreathWaitGrown", "wait"),
+        ("static void BMagic_WhelpBreathStreamGrow", "grow"),
+    ):
+        body = f"MATCH {signature}(void) {{ bof3_bmagic_breath_{action}(); }}"
+        if action == "init":
+            body = (
+                '#include "overlays/bmagic/bmagic_bridge.h"\n'
+                f"#define BOF3_BMAGIC_BRIDGE_WHELP\n{inc}\n#undef BOF3_BMAGIC_BRIDGE_WHELP\n{body}"
+            )
+        text = replace_handler(text, signature, body)
+    out.files[path] = text
 
     # Allocator-only overlays (7 overlays).
     alloc_only = (

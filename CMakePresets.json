@@ -24,6 +24,16 @@
       }
     },
     {
+      "name": "linux-sdk",
+      "displayName": "Headless engine and game SDK",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "OPENBOF_BUILD_BOF3": "OFF",
+        "OPENBOF_BUILD_CLIENT": "OFF"
+      }
+    },
+    {
       "name": "linux-debug",
       "displayName": "Linux Debug (Ninja)",
       "inherits": "linux-base",
@@ -97,6 +107,10 @@
   ],
   "buildPresets": [
     {
+      "name": "linux-sdk",
+      "configurePreset": "linux-sdk"
+    },
+    {
       "name": "linux-debug",
       "configurePreset": "linux-debug"
     },
@@ -147,6 +161,11 @@
       "output": {
         "outputOnFailure": true
       }
+    },
+    {
+      "name": "linux-sdk",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-sdk"
     },
     {
       "name": "linux-debug",
