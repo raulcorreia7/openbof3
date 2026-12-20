@@ -46,3 +46,24 @@ ctest --preset linux-sdk
 ```
 
 Add `--physics` for the optional simulation demo. The [pack](../../../../games/sandbox/pack.toml) runs data, updates and final fixes before freezing the prototypes and starting control. See the [modding guide](../../../../docs/architecture/modding-and-assets.md) for ordering, validation and reload behavior.
+
+## Standalone gameplay rules
+
+Use the C module ABI for a reloadable game. Apply `OPENBOF3_GAME_MODULE_EXPORT` on the definition of `engine_game_module_get_api` so hidden-visibility and Windows builds export that entry point.
+
+To embed rules in a C++23 application with its own world, install them directly. This build requires CMake 3.24 or newer and a C++23 toolchain. It runs without a host, registry, disc, or third-party game libraries.
+
+```sh
+cmake -S games/bof3 -B build/rules -DCMAKE_BUILD_TYPE=Release
+cmake --build build/rules --config Release
+cmake --install build/rules --config Release --component Gameplay --prefix "$PWD/build/rules-sdk"
+```
+
+Point `CMAKE_PREFIX_PATH` at the installed directory, then link the exported target.
+
+```cmake
+find_package(OpenBOFGameplay CONFIG REQUIRED)
+target_link_libraries(my_game PRIVATE OpenBOF::Gameplay)
+```
+
+Use [CharacterStats](../../../../games/bof3/include/bof3/character_stats.hpp) for 64-bit growth and optional caps. For large encounters, set `turns.sort_ranks = bof3::TurnOrder::initiative_order` on a `bof3::TurnOrder` instance. This sorts by descending score and then ascending slot in O(n log n) comparisons. The default preserves the campaign's swap order for ties. Rebuild consumers when changing C++ headers or toolchain ABI.
