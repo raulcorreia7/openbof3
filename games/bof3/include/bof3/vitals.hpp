@@ -20,7 +20,7 @@ struct Vitals {
         bool applied;
     };
 
-    [[nodiscard]] static constexpr Result adjust(Change change) noexcept {
+    [[nodiscard]] static constexpr Result adjust(const Change& change) noexcept {
         const auto [gauge, action, current, maximum, amount] = change;
         if (current < 0 || maximum < 0) return {current, false};
         // These field costs leave at least one point, even when the gauge started empty.
@@ -63,7 +63,9 @@ struct Vitals {
     }
 
     // Two copies of the same accessory grant a single recovery event.
-    [[nodiscard]] static constexpr std::int64_t regeneration(Equipment gear) noexcept { return gear.copies ? 1 : 0; }
+    [[nodiscard]] static constexpr std::int64_t regeneration(const Equipment& gear) noexcept {
+        return gear.copies ? 1 : 0;
+    }
 
     struct FloorDamage {
         std::uint64_t hp, ap, status;

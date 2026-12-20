@@ -24,6 +24,7 @@ CAMPAIGN_PACKS = (
     "fast_start",
     "reduced_encounters",
     "escape_rule",
+    "wide_stats",
     "menu_labels",
     "quick_menus",
     "quick_menus_plus",
@@ -37,13 +38,21 @@ def copy_file(source: Path, destination: Path) -> None:
     shutil.copy(source, destination)
 
 
-def stage_files(build: Path, stage: Path, sandbox: Path, campaign: bool) -> None:
+def stage_files(
+    build: Path, stage: Path, sandbox: Path, campaign: bool, standalone: bool = False
+) -> None:
     # One build tree supplies the module, host and runtime to keep C++ layouts in sync.
     subprocess.run(
         ["cmake", "--install", build, "--component", "GameSDK", "--prefix", stage],
         check=True,
     )
     copy_file(build / "lib/libsandbox_game.so", stage / "lib/libsandbox_game.so")
+    if standalone:
+        copy_file(build / "bin/openbof", stage / "bin/openbof")
+        for library in sorted((build / "lib").glob("libengine*.so*")):
+            destination = stage / "lib" / library.name
+            if not destination.exists():
+                copy_file(library, destination)
     for name in SANDBOX_PACK_FILES:
         copy_file(sandbox / name, stage / "sandbox" / name)
     for name in ("CMakeLists.txt", "game.c", "game.cpp", "pack.toml"):
@@ -98,7 +107,9 @@ def relocate(stage: Path) -> list[str]:
     return sorted(external)
 
 
-def write_metadata(stage: Path, campaign: bool, libraries: list[str]) -> None:
+def write_metadata(
+    stage: Path, campaign: bool, libraries: list[str], standalone: bool = False
+) -> None:
     text = """OpenBOF Linux development build
 
 Run these commands from the unpacked directory.
@@ -109,6 +120,14 @@ Run these commands from the unpacked directory.
 
 Use OpenBOF::GameSDK for C and C++ modules and OpenBOF::Headless for the host.
 Third-party notices are in notices/. Payload hashes are in manifest.json.
+"""
+    if standalone:
+        text += """
+  bin/openbof --standalone --game ./lib/libsandbox_game.so
+
+The graphical sandbox runs without a disc, campaign provider, or campaign
+packs. Collect six beacons with the arrow keys or WASD; Confirm resets the
+rover. C and C++ module samples are in example/.
 """
     if campaign:
         text += """
@@ -161,10 +180,16 @@ def main() -> None:
         "output", type=Path, help="new directory outside the build tree"
     )
     parser.add_argument("--sandbox-dir", type=Path, default=ROOT / "games/sandbox")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--campaign",
         action="store_true",
         help="include the graphical client and local campaign",
+    )
+    mode.add_argument(
+        "--standalone",
+        action="store_true",
+        help="include the graphical sandbox client without campaign or disc assets",
     )
     args = parser.parse_args()
     output = args.output.resolve()
@@ -178,8 +203,14 @@ def main() -> None:
         output.parent.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as temp:
             stage = Path(temp) / "openbof"
-            stage_files(args.build.resolve(), stage, args.sandbox_dir, args.campaign)
-            write_metadata(stage, args.campaign, relocate(stage))
+            stage_files(
+                args.build.resolve(),
+                stage,
+                args.sandbox_dir,
+                args.campaign,
+                args.standalone,
+            )
+            write_metadata(stage, args.campaign, relocate(stage), args.standalone)
             stage.rename(output)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))

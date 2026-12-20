@@ -340,7 +340,7 @@ void lower_items(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
     }
 }
 
-std::vector<Ability> parse_spellbook(const DiscCueReader& disc, ByteSpan payload) {
+std::vector<Ability> parse_spellbook(const CatalogSource& disc, ByteSpan payload) {
     const auto first = read_archive(disc, "bin/etc/first.emi");
     const auto resources = content::retail::parse_resources(entry(first, content::retail::usa_addresses.resources));
     const auto table = content::retail::parse_abilities(payload);
@@ -358,7 +358,7 @@ std::vector<Ability> parse_spellbook(const DiscCueReader& disc, ByteSpan payload
     return abilities;
 }
 
-void lower_abilities(const DiscCueReader& disc, ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
+void lower_abilities(const CatalogSource& disc, ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
     const auto abilities = parse_spellbook(disc, payload);
     counts.abilities = abilities.size();
     for (const auto& ability : abilities) {
@@ -421,7 +421,7 @@ void lower_enemy(const Enemy& unit, const Str& path, PrototypeDb& db, RetailTabl
     db.upsert(std::move(rec));
 }
 
-void lower_encounters(const DiscCueReader& disc, PrototypeDb& db, RetailTableCounts& counts) {
+void lower_encounters(const CatalogSource& disc, PrototypeDb& db, RetailTableCounts& counts) {
     const auto battle_archive = read_archive(disc, "bin/battle/battle.emi");
     const auto battle = entry(battle_archive, content::retail::usa_addresses.modules[0]);
     for (const auto& file : disc.list_files(".emi")) {
@@ -501,12 +501,12 @@ Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle) {
     return unit;
 }
 
-std::vector<Ability> load_abilities(const DiscCueReader& disc) {
+std::vector<Ability> load_abilities(const CatalogSource& disc) {
     const auto game = read_archive(disc, "bin/etc/game.emi");
     return parse_spellbook(disc, entry(game, content::retail::usa_addresses.game));
 }
 
-std::vector<Item> load_items(const DiscCueReader& disc) {
+std::vector<Item> load_items(const CatalogSource& disc) {
     const auto game = read_archive(disc, "bin/etc/game.emi");
     auto result = parse_items(entry(game, content::retail::usa_addresses.game));
     describe_items(disc, result);

@@ -5,8 +5,8 @@
 #include <openbof3/sdk/game_api.hpp>
 
 #include <cstddef>
+#include <deque>
 #include <utility>
-#include <vector>
 
 namespace bof3 {
 
@@ -16,7 +16,8 @@ struct FieldParty {
         FieldMotion published;
         FieldActor last_task;
     };
-    std::vector<Slot> slots;
+    // A script may acquire a new slot while a previous FieldWalker is live.
+    std::deque<Slot> slots;
     std::uint64_t dispatches{}, projections{};
 
     static bool register_components(const EngineApi* api) {

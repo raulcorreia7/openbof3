@@ -48,7 +48,7 @@ struct EncounterPacing {
         unsigned left, top, right, bottom;
     };
     struct Threshold {
-        unsigned steps;
+        unsigned steps{};
         bool halve{};
     };
     struct Providers {

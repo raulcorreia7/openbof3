@@ -21,6 +21,7 @@ struct CampaignData {
     InputRepeat::Cadence repeat;
     InventoryRules::Rewards rewards;
     TexturePack textures;
+    Progression progression{};
     unsigned encounter_percent{100};
     std::optional<EscapeBonuses> escape_bonuses;
 

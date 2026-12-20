@@ -280,6 +280,7 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
     )
     assert skipped[-1]["area"] == "emi/etc/game/01", skipped
     assert int(audio[-1]["audible"]) > 0 and int(audio[-1]["pcm"]) > 0, audio
+    assert audio[-1]["dropped_pcm"] == "0", audio
     assert audio[-1]["xruns"] == "0", audio
     assert inspect_png(movie)[3] > 500
     assert inspect_png(fade)[3] == 0

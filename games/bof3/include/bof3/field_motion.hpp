@@ -3,6 +3,7 @@
 #include <bof3/field_controls.hpp>
 
 #include <cstdint>
+#include <functional>
 
 namespace bof3 {
 
@@ -38,7 +39,7 @@ struct FieldWalker {
     FieldMotion& route;
     FieldMotion& last_route;
 
-    [[nodiscard]] FieldActor resume(FieldActor input) const noexcept {
+    [[nodiscard]] FieldActor resume(const FieldActor& input) const noexcept {
         const bool changed_owner = input.character != current.character || input.follower != current.follower;
         if (changed_owner || input != published) {
             // A walk assigns its timer step *after* the first displacement.
@@ -58,8 +59,8 @@ struct WalkingParty {
     FieldWalker (*acquire)(void*, unsigned slot, bool moving){};
 
     [[nodiscard]] bool valid() const noexcept { return world && acquire; }
-    [[nodiscard]] FieldWalker motion(unsigned slot) const { return acquire(world, slot, true); }
-    [[nodiscard]] FieldWalker task(unsigned slot) const { return acquire(world, slot, false); }
+    [[nodiscard]] FieldWalker motion(unsigned slot) const { return std::invoke(acquire, world, slot, true); }
+    [[nodiscard]] FieldWalker task(unsigned slot) const { return std::invoke(acquire, world, slot, false); }
 };
 
 } // namespace bof3

@@ -77,7 +77,7 @@ void village_menu(ByteSpan menu, PrototypeDb& db) {
     }
 }
 
-void text(const DiscCueReader& disc, PrototypeDb& db, StrView path, StrView category,
+void text(const CatalogSource& disc, PrototypeDb& db, StrView path, StrView category,
           std::initializer_list<u32> slots) {
     const auto area = read_archive(disc, path);
     const auto table = content::retail::parse_messages(entry(area, usa_addresses.messages));
@@ -91,7 +91,7 @@ void text(const DiscCueReader& disc, PrototypeDb& db, StrView path, StrView cate
 }
 } // namespace
 
-void lower_minigames_catalog(const DiscCueReader& disc, PrototypeDb& db) {
+void lower_minigames_catalog(const CatalogSource& disc, PrototypeDb& db) {
     const auto village = read_archive(disc, "bin/etc/commu00.emi");
     const auto menu = read_archive(disc, "bin/etc/commu01.emi");
     fairies(entry(village, usa_addresses.modules[5]), db);

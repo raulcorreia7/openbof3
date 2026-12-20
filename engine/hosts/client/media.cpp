@@ -8,6 +8,8 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <stdexcept>
+#include <thread>
 
 namespace engine::client {
 
@@ -419,14 +421,26 @@ void present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 }
 } // namespace
 
-void Media::submit(Span<const i16> stereo, sim::RenderFrameOutput& frame) {
+void Media::submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode) {
     if (!playlist_->continuous || !audio_->is_sdl_stream_open() || (movie_ && movie_->decoder)) return;
     auto& sink = *playlist_;
     sink.submitted += stereo.size() / 2u;
     for (usize i = 0; i + 1 < stereo.size(); i += 2) {
-        if (!sink.pcm.push({static_cast<f32>(stereo[i]) / 32768.0f, static_cast<f32>(stereo[i + 1]) / 32768.0f})) {
+        const Vec2 sample{static_cast<f32>(stereo[i]) / 32768.0f, static_cast<f32>(stereo[i + 1]) / 32768.0f};
+        if (sink.pcm.push(sample)) continue;
+        if (mode == Playback::Live) {
             sink.dropped += (stereo.size() - i) / 2u;
             break;
+        }
+        // An unpaced script can generate seconds of audio before the device
+        // consumes its first buffer. Only the script producer may wait.
+        using namespace std::chrono_literals;
+        const auto deadline = std::chrono::steady_clock::now() + 2s;
+        while (!sink.pcm.push(sample)) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                throw std::runtime_error("audio device stopped draining offscreen playback");
+            }
+            std::this_thread::sleep_for(4ms);
         }
     }
     frame.counters.emplace_back("pcm", sink.submitted);

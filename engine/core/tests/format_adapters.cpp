@@ -481,4 +481,153 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
     CHECK(res_ppm_px.error() == AssetError::DecodeFailed);
 }
 
+std::vector<u8> make_ktx2_image(u32 vk_format, u32 width, u32 height, u32 level_count,
+                                const std::vector<std::vector<u8>>& level_data, u32 supercompression_scheme = 0u,
+                                const std::vector<u64>& uncompressed_lengths = {}) {
+    static constexpr u8 kKtx2Magic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
+    const u32 entries = level_count == 0u ? 1u : level_count;
+    const usize table_end = 80u + static_cast<usize>(entries) * 24u;
+    std::vector<u8> out(table_end, 0u);
+    std::memcpy(out.data(), kKtx2Magic, sizeof(kKtx2Magic));
+
+    auto put_u32 = [&](usize off, u32 value) { std::memcpy(out.data() + off, &value, sizeof(value)); };
+    auto put_u64 = [&](usize off, u64 value) { std::memcpy(out.data() + off, &value, sizeof(value)); };
+    put_u32(12u, vk_format);
+    put_u32(20u, width);
+    put_u32(24u, height);
+    put_u32(40u, level_count);
+    put_u32(44u, supercompression_scheme);
+
+    usize payload_offset = table_end;
+    for (u32 i = 0; i < entries; ++i) {
+        const auto& data = level_data[i];
+        const usize entry = 80u + static_cast<usize>(i) * 24u;
+        put_u64(entry, payload_offset);
+        put_u64(entry + 8u, data.size());
+        const u64 uncompressed = i < uncompressed_lengths.size() ? uncompressed_lengths[i] : data.size();
+        put_u64(entry + 16u, uncompressed);
+        out.insert(out.end(), data.begin(), data.end());
+        payload_offset += data.size();
+    }
+    return out;
+}
+
+TEST_CASE("format_adapters: ktx2_uncompressed_color_formats_channel_order") {
+    FormatAdapterRegistry reg;
+    register_standard_format_adapters(reg);
+
+    struct FormatCase {
+        u32 vk_format;
+        u8 channels;
+        bool bgr;
+    };
+    constexpr FormatCase cases[] = {
+        {9u, 1u, false}, {15u, 1u, false}, {16u, 2u, false}, {22u, 2u, false}, {23u, 3u, false}, {29u, 3u, false},
+        {30u, 3u, true}, {36u, 3u, true},  {37u, 4u, false}, {43u, 4u, false}, {44u, 4u, true},  {50u, 4u, true},
+    };
+
+    for (const FormatCase& tc : cases) {
+        std::vector<u8> source(2u * tc.channels);
+        for (u32 px = 0; px < 2u; ++px) {
+            for (u32 ch = 0; ch < tc.channels; ++ch) {
+                source[px * tc.channels + ch] = static_cast<u8>(0x10u * px + ch + 1u);
+            }
+        }
+        const auto ktx2 = make_ktx2_image(tc.vk_format, 2u, 1u, 1u, {source});
+        const ByteSpan span{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
+        const auto res = reg.decode(kFormatKtx2, span);
+        REQUIRE_MESSAGE(res.has_value(), "KTX2 format " << tc.vk_format << " decode failed");
+        const auto hdr = std::static_pointer_cast<const DecodedKtx2Header>(res->custom);
+        REQUIRE(hdr);
+        REQUIRE_MESSAGE(hdr->rgba8_level0.size() == 8u, "KTX2 format " << tc.vk_format << " RGBA8 size mismatch");
+
+        for (u32 px = 0; px < 2u; ++px) {
+            const u8* p = source.data() + px * tc.channels;
+            u8 r = p[0];
+            const u8 g = tc.channels >= 2u ? p[1] : 0u;
+            u8 b = tc.channels >= 3u ? p[2] : 0u;
+            const u8 a = tc.channels == 4u ? p[3] : 0xFFu;
+            if (tc.bgr) std::swap(r, b);
+            CHECK(hdr->rgba8_level0[px * 4u + 0u] == static_cast<byte>(r));
+            CHECK(hdr->rgba8_level0[px * 4u + 1u] == static_cast<byte>(g));
+            CHECK(hdr->rgba8_level0[px * 4u + 2u] == static_cast<byte>(b));
+            CHECK(hdr->rgba8_level0[px * 4u + 3u] == static_cast<byte>(a));
+        }
+    }
+}
+
+TEST_CASE("format_adapters: ktx2_mip_size_validation_and_bounds") {
+    FormatAdapterRegistry reg;
+    register_standard_format_adapters(reg);
+    auto span = [](const std::vector<u8>& bytes) {
+        return ByteSpan{reinterpret_cast<const byte*>(bytes.data()), bytes.size()};
+    };
+
+    // 2x2 RGB8 with two tightly packed mips: 12 bytes then 3 bytes.
+    const std::vector<std::vector<u8>> mip_data = {
+        {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u},
+        {0xAAu, 0xBBu, 0xCCu},
+    };
+    auto ktx2 = make_ktx2_image(23u, 2u, 2u, 2u, mip_data);
+    auto res = reg.decode(kFormatKtx2, span(ktx2));
+    REQUIRE(res);
+    auto hdr = std::static_pointer_cast<const DecodedKtx2Header>(res->custom);
+    REQUIRE((hdr && hdr->levels.size() == 2u && hdr->levels[1].byte_length == 3u));
+    REQUIRE(hdr->rgba8_level0.size() == 16u);
+    CHECK(hdr->rgba8_level0[0] == byte{0x00});
+    CHECK(hdr->rgba8_level0[2] == byte{0x02});
+    CHECK(hdr->rgba8_level0[3] == byte{0xFF});
+
+    // Non-tight level sizes and mismatched uncompressed lengths are rejected for every mip.
+    auto wrong_uncompressed = make_ktx2_image(23u, 2u, 2u, 2u, mip_data, 0u, {12u, 4u});
+    CHECK_FALSE(reg.decode(kFormatKtx2, span(wrong_uncompressed)));
+
+    auto wrong_mip_length = ktx2;
+    const u64 bad_length = 4u;
+    std::memcpy(wrong_mip_length.data() + 80u + 24u + 8u, &bad_length, sizeof(bad_length));
+    CHECK_FALSE(reg.decode(kFormatKtx2, span(wrong_mip_length)));
+
+    // level_count beyond the mip chain defined by the dimensions is rejected.
+    auto too_many_mips = make_ktx2_image(23u, 2u, 2u, 3u, {mip_data[0], mip_data[1], mip_data[1]});
+    CHECK_FALSE(reg.decode(kFormatKtx2, span(too_many_mips)));
+
+    // Strict payload bounds: truncated, overlapping the level table, zero length, and out of range.
+    auto truncated = ktx2;
+    truncated.pop_back();
+    CHECK_FALSE(reg.decode(kFormatKtx2, span(truncated)));
+
+    auto overlaps_table = ktx2;
+    const u64 bad_offset = 96u;
+    std::memcpy(overlaps_table.data() + 80u, &bad_offset, sizeof(bad_offset));
+    CHECK_FALSE(reg.decode(kFormatKtx2, span(overlaps_table)));
+
+    auto zero_length = ktx2;
+    const u64 zero = 0u;
+    std::memcpy(zero_length.data() + 80u + 8u, &zero, sizeof(zero));
+    CHECK_FALSE(reg.decode(kFormatKtx2, span(zero_length)));
+
+    auto out_of_range = ktx2;
+    const u64 past_end = ktx2.size() + 1u;
+    std::memcpy(out_of_range.data() + 80u, &past_end, sizeof(past_end));
+    CHECK_FALSE(reg.decode(kFormatKtx2, span(out_of_range)));
+}
+
+TEST_CASE("format_adapters: ktx2_compressed_container_path_preserved") {
+    FormatAdapterRegistry reg;
+    register_standard_format_adapters(reg);
+
+    const std::vector<std::vector<u8>> payload = {{0x10u, 0x20u, 0x30u, 0x40u}};
+    const auto ktx2 = make_ktx2_image(0u, 1u, 1u, 1u, payload, 1u);
+    const ByteSpan span{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
+    const auto res = reg.decode(kFormatKtx2, span);
+    REQUIRE(res);
+    const auto hdr = std::static_pointer_cast<const DecodedKtx2Header>(res->custom);
+    REQUIRE(hdr);
+    CHECK(hdr->supercompression_scheme == 1u);
+    CHECK(hdr->rgba8_level0.empty());
+    CHECK(res->bytes.size() == ktx2.size());
+    REQUIRE(hdr->levels.size() == 1u);
+    CHECK(hdr->levels[0].byte_length == payload[0].size());
+}
+
 } // namespace

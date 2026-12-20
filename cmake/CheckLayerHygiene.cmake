@@ -2,7 +2,7 @@
 # Enforces:
 #   1. engine/ contains zero game, publisher, console, or retail format tokens.
 #   2. SDL includes appear only in the client and GPU backends.
-#   3. POSIX file/socket headers are forbidden in engine/core/ except arena_vm_*.cpp.
+#   3. Portable modules cannot include OS headers or depend on higher layers.
 #   4. content/retail/ includes appear only under sdk/content/ or games/bof3/legacy/.
 #
 #   cmake -DROOT=<checkout> -P cmake/CheckLayerHygiene.cmake
@@ -41,6 +41,9 @@ set(sdl_include "#[ \t]*include[ \t]*[<\"]sdl")
 set(gpu_win_include "#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)")
 set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]")
 set(retail_include "#[ \t]*include[ \t]*[<\"]content/retail/")
+set(include_prefix "#[ \t]*include[ \t]*[<\"]")
+set(platform_header "(windows|winsock2?|dlfcn|unistd|fcntl|dirent|pthread|sys/(mman|socket|stat|resource|ioctl))[.]h[>\"]")
+set(portable "^(engine/(foundation/(include|src/io)|core/(include|src)|sim/(include|src)|hosts/headless)|sdk/(include|pack/(include|src)|modding/(include|src))|games/[^/]+/(include|src))/")
 set(ffmpeg_pattern "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
 set(sdk_forbidden_lore
 	"breath of fire"
@@ -105,6 +108,22 @@ foreach(file IN LISTS files)
 		endif()
 	endif()
 
+	if(path MATCHES "${portable}" AND NOT path MATCHES "^engine/core/src/(arena_vm|dynlib)_(posix|win32)[.]cpp$"
+			AND text MATCHES "${include_prefix}${platform_header}")
+		message(STATUS "layer-hygiene: platform include '${CMAKE_MATCH_0}' in portable module ${path}")
+		math(EXPR violations "${violations} + 1")
+	endif()
+
+	# CMake link edges alone do not catch dependencies on header-only code.
+	if((path MATCHES "^engine/foundation/(include/foundation|src)/base/" AND text MATCHES "${include_prefix}foundation/(io|host)/")
+			OR (path MATCHES "^engine/foundation/(include/foundation|src)/io/" AND text MATCHES "${include_prefix}foundation/host/")
+			OR (path MATCHES "^engine/foundation/(include|src)/" AND text MATCHES "${include_prefix}engine/")
+			OR (path MATCHES "^engine/core/(include|src)/" AND text MATCHES "${include_prefix}engine/(sim|rhi|client|slang)/")
+			OR (path MATCHES "^engine/(foundation|core|sim)/(include|src)/" AND text MATCHES "${include_prefix}openbof3/sdk/"))
+		message(STATUS "layer-hygiene: upward include '${CMAKE_MATCH_0}' in ${path}")
+		math(EXPR violations "${violations} + 1")
+	endif()
+
 	# 4. content/retail/ isolated strictly to sdk/content/ and games/bof3/legacy/
 	if(text MATCHES "${retail_include}")
 		if(NOT path MATCHES "^(sdk/content/|games/bof3/legacy/)")
@@ -124,6 +143,10 @@ endforeach()
 set(build_files "${ROOT}/CMakeLists.txt" "${ROOT}/CMakePresets.json")
 file(GLOB_RECURSE cmake_files LIST_DIRECTORIES false "${ROOT}/cmake/*.cmake")
 list(APPEND build_files ${cmake_files})
+foreach(dir IN ITEMS engine sdk games)
+	file(GLOB_RECURSE modules LIST_DIRECTORIES false "${ROOT}/${dir}/CMakeLists.txt" "${ROOT}/${dir}/*.cmake")
+	list(APPEND build_files ${modules})
+endforeach()
 
 set(non_portable_flags "(^|[ \t\"'])-(march|mtune|mavx|mavx2|mavx512)")
 foreach(bf IN LISTS build_files)

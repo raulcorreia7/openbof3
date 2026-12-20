@@ -1,6 +1,10 @@
 #pragma once
 
+#include <bof3/actor_effects.hpp>
+#include <bof3/actor_motion.hpp>
 #include <bof3/actor_schedule.hpp>
+#include <bof3/actor_turn.hpp>
+#include <bof3/block_motion.hpp>
 #include <bof3/cell_walk.hpp>
 #include <bof3/encounter_pacing.hpp>
 #include <bof3/field_actor.hpp>
@@ -61,6 +65,10 @@ struct FieldControls {
     WorldMapControls map{};
     FieldContact contact{};
     FieldForage forage{};
+    ActorMotion motion{};
+    ActorTurn turning{};
+    BlockMotion blocks{};
+    ActorEffects effects{};
 
     unsigned (*directions)(unsigned, bool) noexcept = [](unsigned keys, bool confused) noexcept {
         if (!confused) return keys;
@@ -105,9 +113,10 @@ struct FieldControls {
     [[nodiscard]] bool valid() const noexcept {
         return routine.valid() && walk.test && walk.advance && velocity.valid() && steering.valid() && path.valid() &&
                directions && face && pace && stride && map.choose && map.camp && map.region && map.landmark &&
-               contact.valid() && forage.valid() && cells.valid() && movement.dispatch && movement.damage &&
-               arrival.valid() && encounters.valid() && jump.update && ladder.valid() && party_modes.valid() &&
-               cell_walk.valid() && party_walk.valid() && script_walk.valid() && schedule.valid();
+               contact.valid() && forage.valid() && motion.valid() && turning.valid() && blocks.valid() &&
+               effects.valid() && cells.valid() && movement.dispatch && movement.damage && arrival.valid() &&
+               encounters.valid() && jump.update && ladder.valid() && party_modes.valid() && cell_walk.valid() &&
+               party_walk.valid() && script_walk.valid() && schedule.valid();
     }
 };
 

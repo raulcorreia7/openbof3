@@ -58,7 +58,18 @@ Str resolve_default_module_path(StrView compiled, cstr argv0) {
     return (exe_dir / ".." / "lib" / path).lexically_normal().string();
 }
 
+PresentationFilter presentation_filter(StrView name) {
+    if (name == "nearest") return PresentationFilter::Nearest;
+    if (name == "linear") return PresentationFilter::Linear;
+    if (name == "sharp") return PresentationFilter::Sharp;
+    if (name == "cubic") return PresentationFilter::Cubic;
+    if (name == "crt") return PresentationFilter::Crt;
+    if (name == "scale2x") return PresentationFilter::Scale2x;
+    throw std::invalid_argument("expected --filter nearest, linear, sharp, cubic, crt or scale2x");
+}
+
 struct Options {
+    PresentationFilter filter = PresentationFilter::Nearest;
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
     Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, core;
@@ -216,6 +227,8 @@ Options parse_options(int argc, char** argv) {
             opts.mods.emplace_back(argv[i]);
         } else if (arg == "--movie") {
             opts.movie = argv[i];
+        } else if (arg == "--filter") {
+            opts.filter = presentation_filter(argv[i]);
         } else if (arg == "--font") {
             opts.font = argv[i];
         } else {
@@ -232,7 +245,6 @@ Options parse_options(int argc, char** argv) {
         if (opts.adapter_explicit) throw std::invalid_argument("--standalone is incompatible with --adapter");
         if (!opts.movie.empty()) throw std::invalid_argument("--standalone is incompatible with --movie");
         if (!opts.core.empty()) throw std::invalid_argument("--standalone is incompatible with --core");
-        if (!opts.pcm_out.empty()) throw std::invalid_argument("--standalone is incompatible with --pcm-out");
     } else {
         if (opts.disc.empty())
             throw std::invalid_argument(
@@ -349,15 +361,15 @@ public:
             throw std::runtime_error("window creation failed");
         load_input_bindings();
         if (!renderer.open(options.offscreen ? nullptr : window.native_window(),
-                           options.font.empty() ? nullptr : options.font.c_str()))
+                           options.font.empty() ? nullptr : options.font.c_str(), options.filter))
             throw std::runtime_error("graphics initialization failed");
         if (!options.core.empty()) {
             retro.emplace().open(options.core, options.disc, options.profile);
             return;
         }
-        if (options.standalone) return;
         const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
         const auto* stream = world.registry().ctx().find<PlaybackStream>();
+        if (options.standalone && !stream && options.pcm_out.empty()) return;
         if (stream) {
             if (!std::isfinite(stream->tick_rate) || stream->tick_rate < 1 || stream->tick_rate > 1000)
                 throw std::runtime_error("invalid stream tick rate");
@@ -379,9 +391,14 @@ public:
         if (resolved_adapter.empty()) resolved_adapter = options.adapter;
         if (!adapter.open(resolved_adapter)) throw std::runtime_error("cannot open content adapter " + options.adapter);
         const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
+        const auto modded =
+            options.vanilla || options.mods.empty()
+                ? nullptr
+                : reinterpret_cast<LoadContentWithMods>(adapter.symbol("engine_load_content_with_mods"));
         Str error;
-        if (!load || !load(options.disc.c_str(), &bridge.content, &error))
-            throw std::runtime_error("cannot load disc content: " + error);
+        const bool loaded = modded ? modded(options.disc.c_str(), options.mods, &bridge.content, &error)
+                                   : load && load(options.disc.c_str(), &bridge.content, &error);
+        if (!loaded) throw std::runtime_error("cannot load disc content: " + error);
         if (!host.load_dynamic(options.game))
             throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
     }
@@ -415,7 +432,7 @@ public:
                 throw std::runtime_error("native PNG write failed");
         } else {
             Renderer capture;
-            if (!capture.open(nullptr, options.font.empty() ? nullptr : options.font.c_str()) ||
+            if (!capture.open(nullptr, options.font.empty() ? nullptr : options.font.c_str(), options.filter) ||
                 !capture.draw(frame, bridge.width, bridge.height, path.c_str()))
                 throw std::runtime_error("scene PNG write failed");
         }
@@ -486,8 +503,9 @@ public:
             retro->tick(bridge);
         } else {
             host.tick(dt);
-            if (!options.standalone) {
-                if (auto* stream = world.registry().ctx().find<PlaybackStream>()) {
+            auto* stream = world.registry().ctx().find<PlaybackStream>();
+            if (!options.standalone || stream) {
+                if (stream) {
                     if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
                     if (pcm.is_open()) {
                         const auto samples = stream->stereo;
@@ -498,7 +516,10 @@ public:
                         bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
                     }
                     // Record every source sample above. Do not queue accelerated PCM at normal device speed.
-                    if (!fast) media.submit(stream->stereo, bridge.frame);
+                    if (!fast) {
+                        const auto mode = options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
+                        media.submit(stream->stereo, bridge.frame, mode);
+                    }
                     stream->stereo = {};
                 }
                 media.update(bridge.frame, dt, bridge.width, bridge.height);
@@ -729,6 +750,7 @@ int main(int argc, char** argv) try {
                       << "  --size WIDTHxHEIGHT   Initial window size (default 1280x720)\n"
                       << "  --config PATH         Configuration and fallback profile directory\n"
                       << "  --movie FILE          Opening video, 'disc' for bundled movie, or 'none'\n"
+                      << "  --filter MODE         nearest (default), linear, sharp, cubic, crt or scale2x\n"
                       << "  --font FILE           Override shaping fallback font\n"
                       << "  --game FILE           Override game module shared library\n"
                       << "  --adapter FILE        Override content adapter shared library\n"

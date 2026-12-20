@@ -6,7 +6,23 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-from projection import Projection, battle, families, menu, pace, party, world
+from projection import (
+    Projection,
+    actor_effects,
+    actor_motion,
+    actor_turn,
+    battle,
+    battle_damage,
+    block_motion,
+    families,
+    menu,
+    pace,
+    party,
+    progression,
+    status_fade,
+    turn_order,
+    world,
+)
 
 
 def publish(path: Path, text: str) -> None:
@@ -69,6 +85,14 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     menu.save_diary(out)
     menu.labels(out)
     pace.install(out)
+    actor_motion.install(out)
+    actor_turn.install(out)
+    block_motion.install(out)
+    actor_effects.install(out)
+    battle_damage.install(out)
+    turn_order.install(out)
+    status_fade.install(out)
+    progression.install(out)
     families.overlay_headers(out)
     for path, text in out.files.items():
         publish(game / path, text)

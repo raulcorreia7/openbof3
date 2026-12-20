@@ -39,7 +39,7 @@ struct PartyGather {
 
     void stop() noexcept { active = false; }
 
-    [[nodiscard]] Plan advance(State s) const noexcept {
+    [[nodiscard]] Plan advance(const State& s) const noexcept {
         if (!active || s.count == 0) return {};
         if (mode == Mode::Drop) {
             if (slot && !s.previous_ready) return {};

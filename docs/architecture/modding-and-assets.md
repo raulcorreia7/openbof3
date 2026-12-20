@@ -30,7 +30,21 @@ The [planner](../../engine/foundation/src/io/packages.cpp) validates requests be
 
 - [PrototypeDb](../../engine/sim/include/engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
 - [PrototypeRegistry](../../sdk/modding/include/openbof3/modding/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
-- The loader publishes frozen records and merged locales together. A failed data phase leaves previously published records, locales and saves intact. The new plan remains available for correction. The campaign applies validated timing, labels, [escape bonuses](client.md#change-escape-bonuses) and texture changes together to one world.
+- The loader publishes frozen records and merged locales together. A failed data phase leaves previously published records, locales and saves intact. The new plan remains available for correction. The campaign applies validated timing, labels, [escape bonuses](client.md#change-escape-bonuses), progression limits and texture changes together to one world.
+
+### Progression limits
+
+Try `make run ARGS="--mod games/bof3/packs/wide_stats"` in a separate save profile. The [example pack](../../games/bof3/packs/wide_stats/scripts/data.luau) registers a single `progression` prototype named `limits`. Set at least one of the following fields to an integer from 0 to 65,535. The [campaign loader](../../games/bof3/src/sys/campaign_data.cpp) preserves the previous settings if validation fails.
+
+| Field  | Unset             | `0`     | Nonzero value |
+| ------ | ----------------- | ------- | ------------- |
+| `hp`   | provider HP cap   | `65535` | explicit cap  |
+| `ap`   | provider AP cap   | `65535` | explicit cap  |
+| `stat` | provider stat cap | `65535` | explicit cap  |
+
+The [campaign bridge](../../games/bof3/transition/progression.inc) applies these limits during growth, stat changes and battle scaling. Its default cap is 999 before hooks. A zero value selects the full unsigned 16-bit range. The 99-level growth table, memory cards and display fields still use the original layouts.
+
+For independent games, [CharacterStats and StatCaps](../../games/bof3/include/bof3/character_stats.hpp) support signed 64-bit stats and experience. Zero means no configured cap. Gains saturate at the chosen cap or the largest representable value.
 
 ### Control scripts
 
@@ -58,6 +72,29 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof3/modding/
 
 **Remaining integration work:** Wire live BOF3 gameplay hooks and area/chapter triggers onto `HookRegistry` and `TriggerRegistry` during Stage 2 ownership transfers ([`full-transparent-port.md`](../plans/full-transparent-port.md)), and emit typed hook/trigger definitions into [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau) via `LuauHost::emit_dts()`. (`games/bof3/compat/` holds test-only parity oracles, not runtime triggers.)
 
+## Per-world rules
+
+Session ABI 33 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+
+| Policy                                                          | Responsibility                                            |
+| --------------------------------------------------------------- | --------------------------------------------------------- |
+| [ActorMotion](../../games/bof3/include/bof3/actor_motion.hpp)   | Velocity, grid alignment and motion reset                 |
+| [ActorTurn](../../games/bof3/include/bof3/actor_turn.hpp)       | Ramp state, angle deltas and random facing                |
+| [BlockMotion](../../games/bof3/include/bof3/block_motion.hpp)   | Cell claims, path probes, pushes, slides and shattering   |
+| [ActorEffects](../../games/bof3/include/bof3/actor_effects.hpp) | Toss arcs, landing and one-shot animations                |
+| [BattleDamage](../../games/bof3/include/bof3/battle_damage.hpp) | Hits, damage rolls, defenses and status effects           |
+| [TurnOrder](../../games/bof3/include/bof3/turn_order.hpp)       | Eligibility, priority, preemptive turns and sorting       |
+| [StatusFade](../../games/bof3/include/bof3/status_fade.hpp)     | Poison palettes, recovery chances, countdowns and flashes |
+| [Progression](../../games/bof3/include/bof3/progression.hpp)    | Gains, scaling and [campaign limits](#progression-limits) |
+
+## Virtual EMI in the comparison importer
+
+Use `make run-legacy ARGS="--mod /path/to/overrides"` for a directory or ZIP containing `emi/<normalized archive path>/<decimal slot>.bin`. Choose a zero-based data slot that the importer uses. For example, an entry from `bin/world00/area002.emi` belongs under `emi/bin/world00/area002.emi/`. Use the default campaign loader for the separate prototype and texture packs. It cannot consume EMI overrides.
+
+The [disc mount](../../games/bof3/legacy/include/bof3/legacy/disc_mount.hpp) exposes bytes through the VFS. [CatalogSource](../../games/bof3/legacy/src/catalog_source.cpp) keeps the edition index separate, identifies the decoder from the original entry and validates each changed payload with it. Code, auxiliary, reserved and unknown entries reject replacements. The importer never executes overlay bytes.
+
+[Virtual EMI](../../games/bof3/legacy/include/bof3/legacy/virtual_emi.hpp) checks the selected overlay before publishing an archive. Unknown slots, ambiguous names such as `0.bin` and `00.bin`, read errors and budget violations fail the load. Missing directories leave the original intact. The default total budget is 256 MiB per archive. The EMI size field is 32 bits. Replacement preserves placement, type, unknown fields and padding.
+
 ## Source Assets → `openbof_cook` Runtime Packs
 
 Modders edit open file formats directly instead of proprietary binary containers, while shipping builds load pre-validated cooked packs.
@@ -66,16 +103,47 @@ Modders edit open file formats directly instead of proprietary binary containers
 
 Registered in [`engine/core/include/engine/core/format_adapters.hpp`](../../engine/core/include/engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVfs`:
 
-| Asset Class     | Authoring Formats                                                                                        | Engine Decoder (`engine/core` or `engine/client`)                                                               |
-| --------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Textures        | PNG, WebP, KTX2, QOI (plus JPEG/BMP/GIF/TGA)                                                             | `wuffs` (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) + guarded `stb_image` exotic fallback, KTX2 header + level-0 RGBA8/Zstd |
-| Sprites & VFX   | PNG/WebP/KTX2 + Aseprite JSON (`frames`/`meta.frameTags`/`meta.slices`) + `.gpl` + `meta.bof3` ABR/STP   | Wuffs/KTX2 + JSON metadata + palette table (clean round-trip with Aseprite & Godot)                             |
-| Audio & Music   | WAV, OGG (`LOOPSTART`/`LOOPLENGTH`), FLAC; SoundFont 2 (`.sf2`) + SMF (`.mid`) + `.vab.json`/`.seq.json` | system `miniaudio` + `vorbisfile`/`opusfile` + retail VAB/SEP synth (clean round-trip with Audacity/DAWs)       |
-| 3D Areas/Models | glTF 2.0 (`.glb`, `.gltf`) with `extras` collision/lighting metadata                                     | `cgltf` (clean round-trip with Blender & Godot)                                                                 |
-| Video           | WebM (AV1+Opus), retail STR/MDEC                                                                         | system `dav1d` + `libopus` (`IMovieSource`), built-in MDEC (100% permissive license, zero FFmpeg)               |
-| Fonts           | TTF, OTF, bitmap PNG                                                                                     | FreeType + HarfBuzz (13-language shaping)                                                                       |
-| Data & i18n     | UTF-8 JSON, TOML, CSV                                                                                    | `toml++`, JSON/CSV adapters + TOML deep merge                                                                   |
-| Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.750` compiler/AST + sandboxed VM                                                                        |
+| Asset Class     | Authoring Formats                                                                                        | Engine Decoder (`engine/core` or `engine/client`)                                                                                                          |
+| --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Textures        | PNG, WebP, KTX2, QOI (plus JPEG/BMP/GIF/TGA)                                                             | `wuffs` (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) + guarded `stb_image` exotic fallback. KTX2 8-bit R/RG/RGB/BGR/RGBA/BGRA UNORM/SRGB (raw or Zstd level 0) to RGBA8 |
+| Sprites & VFX   | PNG/WebP/KTX2 + Aseprite JSON (`frames`/`meta.frameTags`/`meta.slices`) + `.gpl` + `meta.bof3` ABR/STP   | Wuffs/KTX2 + JSON metadata + palette table (clean round-trip with Aseprite & Godot)                                                                        |
+| Audio & Music   | WAV, OGG (`LOOPSTART`/`LOOPLENGTH`), FLAC; SoundFont 2 (`.sf2`) + SMF (`.mid`) + `.vab.json`/`.seq.json` | system `miniaudio` + `vorbisfile`/`opusfile` + retail VAB/SEP synth (clean round-trip with Audacity/DAWs)                                                  |
+| 3D Areas/Models | glTF 2.0 (`.glb`, `.gltf`) with `extras` collision/lighting metadata                                     | `cgltf` (clean round-trip with Blender & Godot)                                                                                                            |
+| Video           | WebM (AV1+Opus), retail STR/MDEC                                                                         | system `dav1d` + `libopus` (`IMovieSource`), built-in MDEC (100% permissive license, zero FFmpeg)                                                          |
+| Fonts           | TTF, OTF, bitmap PNG                                                                                     | FreeType + HarfBuzz (13-language shaping)                                                                                                                  |
+| Data & i18n     | UTF-8 JSON, TOML, CSV                                                                                    | `toml++`, JSON/CSV adapters + TOML deep merge                                                                                                              |
+| Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.750` compiler/AST + sandboxed VM                                                                                                                   |
+
+### Replacement Texture Packs
+
+Use `media/render/<width>x<height>-<hash>.<ext>`. Width and height are native dimensions. Hash the original decoded RGBA bytes with FNV-1a64 and write 16 lowercase hex digits. Supply a 4× image along each axis. [TexturePack](../../games/bof3/src/sys/texture_pack.cpp) validates the selection before replacing the current generation.
+
+| Layer type                       | Accepted formats under `media/render/`                                            |
+| -------------------------------- | --------------------------------------------------------------------------------- |
+| SDK pack (`pack.toml`)           | `.png`, `.jpg`/`.jpeg`, `.bmp`, `.gif`, `.tga`, `.webp`, `.qoi`, `.ktx2`, `.rgba` |
+| Enhanced v1 archive (`mod.toml`) | `.png` only (other formats under `media/render/` reject the selection)            |
+
+PNG must be 4× RGB or RGBA. `.rgba` is raw, tightly packed 4× RGBA8 of exactly `64 × native-width × native-height` bytes. KTX2 expands uncompressed 8-bit level-0 color data to RGBA8 for `VkFormat` `9`/`15` (R8), `16`/`22` (RG8), `23`/`29` (RGB8), `30`/`36` (BGR8), `37`/`43` (RGBA8), and `44`/`50` (BGRA8). Missing channels become `0` (alpha `255`) and BGR channels are swapped. KTX2 must use supercompression scheme `0` (raw) or `2` (Zstd), `pixel_depth = 0`, `layer_count = 0`, `face_count <= 1`, and valid tightly packed sizes for every declared mip level.
+
+Within one layer, `.rgba` wins over `.png` for the same key. Any other duplicate format is ambiguous. Later selected layers win for the same key, missing keys retain native pixels, and all selected files are validated atomically. Limits are 16 MiB per encoded file, 1 GiB of encoded data per world, a 64 MiB decoded cache (1024 entries), and decoded images no larger than 16384 pixels per 4× axis or 256 MiB. F6 reloads the selection and keeps the previous generation on error.
+
+```toml
+# textures.pk4/pack.toml — SDK layer, non-PNG formats allowed
+[pack]
+id = "mod.my_textures"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+```
+
+```text
+textures.pk4/
+├── pack.toml
+└── media/render/
+    └── 256x192-0123456789abcdef.qoi
+```
+
+Enhanced v1 archives instead use a root `mod.toml` with `api_version = 1`, `textures = true` (or `profile = "profile.toml"`), a name, and an ID equal to the file stem. Only `.png` keys are accepted. A display-profile archive may not include `media/render/`.
 
 ### Offline Cooker Pipeline (`openbof_cook`)
 

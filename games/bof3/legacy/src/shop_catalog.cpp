@@ -70,7 +70,7 @@ u32 average_length(StrView guide) {
     return value;
 }
 
-std::vector<Shop> stores(const DiscCueReader& disc) {
+std::vector<Shop> stores(const CatalogSource& disc) {
     const auto game = read_archive(disc, "bin/etc/game.emi");
     const auto shops = parse_shops(entry(game, usa_addresses.game));
     std::vector<Shop> result(shops.profile().count);
@@ -84,7 +84,7 @@ std::vector<Shop> stores(const DiscCueReader& disc) {
 }
 } // namespace
 
-void describe_items(const DiscCueReader& disc, std::vector<Item>& items) {
+void describe_items(const CatalogSource& disc, std::vector<Item>& items) {
     const auto first = read_archive(disc, "bin/etc/first.emi");
     const auto resources = parse_resources(entry(first, usa_addresses.resources));
     const auto area = read_archive(disc, "bin/world00/area030.emi");
@@ -102,7 +102,7 @@ void describe_items(const DiscCueReader& disc, std::vector<Item>& items) {
 
 // The USA fishing overlay follows the rod and lure records with a 23rd species
 // (Manillo), the population matrix, barter recipes and ten recipe indices per spot.
-void lower_fishing_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db) {
+void lower_fishing_catalog(const CatalogSource& disc, engine::sim::PrototypeDb& db) {
     const auto area = read_archive(disc, "bin/world00/area030.emi");
     const auto data = entry(area, usa_addresses.modules[4]);
     if (data.size() < 0x125de) throw std::runtime_error("truncated fishing catalog");
@@ -164,7 +164,7 @@ void lower_fishing_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& 
     }
 }
 
-std::vector<Shop> load_stores(const DiscCueReader& disc) {
+std::vector<Shop> load_stores(const CatalogSource& disc) {
     return stores(disc);
 }
 

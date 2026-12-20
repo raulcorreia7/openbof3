@@ -18,6 +18,12 @@ A profile's `input.toml` overrides the game defaults. For example, put `confirm 
 
 Use `make run` to play through Dauna Mine. The `make run-legacy` comparison stops at the mine camera and uses WASD, Enter to confirm and Tab for Start. See [disc playback](compatibility.md) for the independent external core option.
 
+## Output filters
+
+Use `make run ARGS="--filter sharp"` or `make sandbox ARGS="--filter crt"`. The GPU compiles the selected filter for the final presentation pass. Choose `nearest` (default), `linear`, `sharp` (sharp bilinear), `cubic` (Catmull-Rom), `crt` (scanlines and mask) or `scale2x`. Filtering leaves game pixels, texture hashes, native captures and save data unchanged.
+
+For offscreen scripts with sound, the producer waits when the audio queue fills. A two-second stall stops playback with an error. Muted runs bypass the device. Use `--mute-audio --pcm-out PATH` for a fast recording of a game that supplies a continuous stream. Live input never waits for the audio queue.
+
 ## Playback controls
 
 | Action                                                        | Key        | Profile binding |

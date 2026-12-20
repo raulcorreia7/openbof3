@@ -200,7 +200,7 @@ void decode_genes(ByteSpan battle, const MessageTable& text, const MessageTable&
 
 } // namespace
 
-void lower_party_catalog(const DiscCueReader& disc, PrototypeDb& db) {
+void lower_party_catalog(const CatalogSource& disc, PrototypeDb& db) {
     const auto resources = read_archive(disc, "bin/etc/afldkwa.emi");
     const auto text = content::retail::parse_resources(entry(resources, usa_addresses.resources));
     const auto menu = read_archive(disc, "bin/etc/sisyou.emi");
@@ -216,7 +216,7 @@ void lower_party_catalog(const DiscCueReader& disc, PrototypeDb& db) {
 }
 
 extern "C" bool engine_load_party(const char* source, PrototypeDb* out, Str* error) {
-    return load_catalog(source, out, error, [](const DiscCueReader& disc) {
+    return load_catalog(source, out, error, [](const CatalogSource& disc) {
         PrototypeDb db;
         lower_party_catalog(disc, db);
         return db;

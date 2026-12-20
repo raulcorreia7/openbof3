@@ -12,7 +12,7 @@ struct ContinueMenu {
     enum class Notice { Missing, Inserted, Error, Full, Loaded, NoFile, BadChecksum, Failed };
     enum class Route { Retry, Title, Restore };
     struct Report {
-        Notice notice;
+        Notice notice{};
         Route route{Route::Retry};
     };
     struct Ports {

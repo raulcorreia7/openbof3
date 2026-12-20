@@ -9,8 +9,8 @@
 namespace bof3::legacy {
 
 std::array<Opt<u16>, 8> scripted_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index);
-void load_battle_party(const DiscCueReader& disc, GameContent& content);
-void load_enemy_art(const DiscCueReader& disc, GameContent& content);
+void load_battle_party(const CatalogSource& disc, GameContent& content);
+void load_enemy_art(const CatalogSource& disc, GameContent& content);
 
 struct SpriteLayer {
     u16 actor;

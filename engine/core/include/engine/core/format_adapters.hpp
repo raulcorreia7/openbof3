@@ -57,7 +57,8 @@ struct DecodedKtx2Header {
     u32 level_count = 0;
     u32 supercompression_scheme = 0;
     std::vector<DecodedKtx2Level> levels;
-    // Populated for uncompressed RGBA8/SRGB8_ALPHA8 (VkFormat 37 / 43) level-0 textures.
+    // Populated for uncompressed R8/RG8/RGB8/BGR8/RGBA8/BGRA8 UNORM and SRGB level-0 textures
+    // (VkFormat 9/15, 16/22, 23/29, 30/36, 37/43, 44/50), expanded to tightly packed RGBA8.
     std::vector<byte> rgba8_level0;
 };
 

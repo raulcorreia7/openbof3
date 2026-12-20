@@ -270,7 +270,7 @@ BattleClip AreaSprites::layered_animation(Span<const SpriteLayer> layers) const 
 
 namespace {
 
-std::vector<RenderImage> party_sprites(const DiscCueReader& disc, std::vector<BattleAnimation>* animations) {
+std::vector<RenderImage> party_sprites(const CatalogSource& disc, std::vector<BattleAnimation>* animations) {
     // Records 6 and 14 face left. Use the same orientation for standing and walking.
     constexpr usize stride = 9;
     constexpr usize battle = stride * 3;
@@ -508,12 +508,12 @@ std::vector<RenderImage> party_sprites(const DiscCueReader& disc, std::vector<Ba
 
 } // namespace
 
-void bof3::legacy::load_battle_party(const DiscCueReader& disc, GameContent& content) {
+void bof3::legacy::load_battle_party(const CatalogSource& disc, GameContent& content) {
     content.sprites = party_sprites(disc, &content.party_animations);
 }
 
 extern "C" bool engine_load_sprites(const char* source, std::vector<engine::sim::RenderImage>* sprites,
                                     engine::core::Str* error) {
     return bof3::legacy::load_catalog(source, sprites, error,
-                                      [](const DiscCueReader& disc) { return party_sprites(disc, nullptr); });
+                                      [](const CatalogSource& disc) { return party_sprites(disc, nullptr); });
 }

@@ -74,8 +74,124 @@ struct CompiledSceneShaders {
     return BlendState::Alpha;
 }
 
+struct PresentVariant {
+    StrId id{};
+    cstr path = nullptr;
+    cstr body = nullptr;
+};
+
+[[nodiscard]] PresentVariant present_variant(PresentationFilter filter) noexcept {
+    switch (filter) {
+    case PresentationFilter::Linear:
+        return {"scene_present_linear.fs"_id, "scene_present_linear.frag", R"(
+vec4 sample_filter(vec2 norm_uv) {
+    vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 coord = clamp(norm_uv, vec2(0.0), vec2(1.0)) * tex_size - vec2(0.5);
+    return sample_bilinear_at(coord);
+}
+)"};
+    case PresentationFilter::Sharp:
+        return {"scene_present_sharp.fs"_id, "scene_present_sharp.frag", R"(
+vec4 sample_filter(vec2 norm_uv) {
+    vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 clamped_uv = clamp(norm_uv, vec2(0.0), vec2(1.0));
+    vec2 coord = clamped_uv * tex_size - vec2(0.5);
+    vec2 base = floor(coord);
+    vec2 frac = coord - base;
+    vec2 footprint = clamp(abs(dFdx(clamped_uv)) * tex_size + abs(dFdy(clamped_uv)) * tex_size,
+                           vec2(1e-5), vec2(1.0));
+    vec2 weight = clamp((frac - vec2(0.5)) / footprint + vec2(0.5), vec2(0.0), vec2(1.0));
+    return sample_bilinear_at(base + weight);
+}
+)"};
+    case PresentationFilter::Cubic:
+        return {"scene_present_cubic.fs"_id, "scene_present_cubic.frag", R"(
+vec4 catmull_rom_weights(float x) {
+    float x2 = x * x;
+    float x3 = x2 * x;
+    return vec4(
+        -0.5 * x + x2 - 0.5 * x3,
+        1.0 - 2.5 * x2 + 1.5 * x3,
+        0.5 * x + 2.0 * x2 - 1.5 * x3,
+        -0.5 * x2 + 0.5 * x3);
+}
+vec4 sample_filter(vec2 norm_uv) {
+    vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 coord = clamp(norm_uv, vec2(0.0), vec2(1.0)) * tex_size - vec2(0.5);
+    vec2 base = floor(coord);
+    vec2 frac = coord - base;
+    vec4 wx = catmull_rom_weights(frac.x);
+    vec4 wy = catmull_rom_weights(frac.y);
+    vec4 sum = vec4(0.0);
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            vec2 index = base + vec2(float(x) - 1.0, float(y) - 1.0);
+            sum += fetch_texel(index) * (wx[x] * wy[y]);
+        }
+    }
+    vec4 lo = min(min(fetch_texel(base), fetch_texel(base + vec2(1.0, 0.0))),
+                  min(fetch_texel(base + vec2(0.0, 1.0)), fetch_texel(base + vec2(1.0, 1.0))));
+    vec4 hi = max(max(fetch_texel(base), fetch_texel(base + vec2(1.0, 0.0))),
+                  max(fetch_texel(base + vec2(0.0, 1.0)), fetch_texel(base + vec2(1.0, 1.0))));
+    return clamp(sum, lo, hi);
+}
+)"};
+    case PresentationFilter::Crt:
+        return {"scene_present_crt.fs"_id, "scene_present_crt.frag", R"(
+vec4 sample_filter(vec2 norm_uv) {
+    vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 coord = clamp(norm_uv, vec2(0.0), vec2(1.0)) * tex_size - vec2(0.5);
+    vec4 color = sample_bilinear_at(coord);
+    vec4 bleed = 0.25 * (
+        sample_bilinear_at(coord + vec2(1.5, 0.0)) +
+        sample_bilinear_at(coord - vec2(1.5, 0.0)) +
+        sample_bilinear_at(coord + vec2(0.0, 1.5)) +
+        sample_bilinear_at(coord - vec2(0.0, 1.5)));
+    float luma = dot(bleed.rgb, vec3(0.2126, 0.7152, 0.0722));
+    vec3 light_bleed = bleed.rgb * smoothstep(0.35, 0.85, luma) * 0.12;
+    const float phase = 2.09439510239;
+    float scan = 0.5 + 0.5 * cos(gl_FragCoord.y * phase);
+    float scanline = mix(0.90, 1.0, scan) / 0.95;
+    float column = floor(gl_FragCoord.x);
+    vec3 mask = vec3(
+        0.5 + 0.5 * cos(column * phase),
+        0.5 + 0.5 * cos((column - 1.0) * phase),
+        0.5 + 0.5 * cos((column - 2.0) * phase));
+    vec3 mask_gain = vec3(1.0) + (mask - vec3(0.5)) * 0.12;
+    vec3 rgb = color.rgb * scanline * mask_gain + light_bleed;
+    return vec4(clamp(rgb, vec3(0.0), vec3(1.0)), color.a);
+}
+)"};
+    case PresentationFilter::Scale2x:
+        return {"scene_present_scale2x.fs"_id, "scene_present_scale2x.frag", R"(
+vec4 sample_filter(vec2 norm_uv) {
+    vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 cell = clamp(norm_uv, vec2(0.0), vec2(1.0)) * tex_size;
+    vec2 cell_floor = floor(cell);
+    vec2 local = cell - cell_floor;
+    vec2 base = clamp(cell_floor, vec2(0.0), tex_size - vec2(1.0));
+    bool right = local.x >= 0.5;
+    bool bottom = local.y >= 0.5;
+    vec4 p = fetch_texel(base);
+    vec4 up = fetch_texel(base + vec2(0.0, -1.0));
+    vec4 down = fetch_texel(base + vec2(0.0, 1.0));
+    vec4 left = fetch_texel(base + vec2(-1.0, 0.0));
+    vec4 right_px = fetch_texel(base + vec2(1.0, 0.0));
+    if (all(equal(up, down)) || all(equal(left, right_px))) return p;
+    if (!right && !bottom) return all(equal(left, up)) ? left : p;
+    if (right && !bottom) return all(equal(up, right_px)) ? right_px : p;
+    if (!right && bottom) return all(equal(left, down)) ? left : p;
+    return all(equal(down, right_px)) ? right_px : p;
+}
+)"};
+    case PresentationFilter::Nearest:
+        break;
+    }
+    return {};
+}
+
 // Compile the shared scene vertex shader and fragment variants once per renderer open.
-Opt<CompiledSceneShaders> compile_scene_shaders(RhiBackendKind backend_kind) {
+Opt<CompiledSceneShaders> compile_scene_shaders(RhiBackendKind backend_kind, PresentationFilter filter) {
     constexpr cstr vertex_source = R"(#version 450
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texel;
@@ -132,10 +248,39 @@ vec4 sample_present(vec2 norm_uv) {
     pixel = vec4(tint.rgb, a);
 }
 )";
-    const Str frag_present_src = frag_header + R"(void main() {
+    Str frag_present_src = frag_header + R"(void main() {
     pixel = tint * sample_present(uv);
 }
 )";
+    StrId present_id = "scene_present.fs"_id;
+    cstr present_path = "scene_present.frag";
+    if (const PresentVariant variant = present_variant(filter); variant.body != nullptr) {
+        constexpr cstr helpers = R"(
+vec4 fetch_texel(vec2 index) {
+    vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 texel = clamp(index, vec2(0.0), tex_size - vec2(1.0));
+    return texture(image, (texel + vec2(0.5)) / tex_size);
+}
+vec4 sample_bilinear_at(vec2 center_coord) {
+    vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 coord = clamp(center_coord, vec2(0.0), tex_size - vec2(1.0));
+    vec2 base = floor(coord);
+    vec2 frac = coord - base;
+    vec2 hi = min(base + vec2(1.0), tex_size - vec2(1.0));
+    vec4 a = fetch_texel(base);
+    vec4 b = fetch_texel(vec2(hi.x, base.y));
+    vec4 c = fetch_texel(vec2(base.x, hi.y));
+    vec4 d = fetch_texel(hi);
+    return mix(mix(a, b, frac.x), mix(c, d, frac.x), frac.y);
+}
+)";
+        frag_present_src = frag_header + helpers + variant.body + R"(void main() {
+    pixel = tint * sample_filter(uv);
+}
+)";
+        present_id = variant.id;
+        present_path = variant.path;
+    }
     slang::ShaderCache cache;
     const auto vs = cache.compile_or_load(
         {"scene.vs"_id, "scene.vert", vertex_source, "main", slang::ShaderTarget::SpirV, slang::ShaderStage::Vertex});
@@ -148,8 +293,8 @@ vec4 sample_present(vec2 norm_uv) {
     const auto ffc =
         cache.compile_or_load({"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", frag_flash_cutout_src, "main",
                                slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
-    const auto fp = cache.compile_or_load({"scene_present.fs"_id, "scene_present.frag", frag_present_src, "main",
-                                           slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
+    const auto fp = cache.compile_or_load(
+        {present_id, present_path, frag_present_src, "main", slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
     if (!vs || !fn || !fc || !ff || !ffc || !fp) {
         std::cerr << "Scene shader compilation failed\n";
         return std::nullopt;
@@ -734,7 +879,7 @@ struct Renderer::Impl {
 Renderer::Renderer() = default;
 Renderer::~Renderer() = default;
 
-bool Renderer::open(void* window, cstr font_path) {
+bool Renderer::open(void* window, cstr font_path, PresentationFilter filter) {
     const RhiBackendKind backend_kind = Device::backend();
     if (impl_ || (backend_kind != RhiBackendKind::SdlGpu && backend_kind != RhiBackendKind::Bgfx)) return false;
     auto state = std::make_unique<Impl>();
@@ -742,7 +887,7 @@ bool Renderer::open(void* window, cstr font_path) {
     if (!device.is_ready() || !state->atlas.load(font_path)) return false;
     if (window != nullptr && !device.claim_window(window)) return false;
     state->window = window;
-    const auto shaders = compile_scene_shaders(backend_kind);
+    const auto shaders = compile_scene_shaders(backend_kind, filter);
     if (!shaders) return false;
     const TextureFormat format = device.swapchain_format(window);
     constexpr std::array blends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};

@@ -17,8 +17,8 @@ struct PartyRoster {
     template <std::unsigned_integral Id> struct Orders {
         std::span<Id> field;
         std::span<Id> battle;
-        std::size_t active;
-        Id empty;
+        std::size_t active{};
+        Id empty{};
 
         [[nodiscard]] constexpr bool valid() const noexcept {
             return field.size() == battle.size() && active <= field.size();

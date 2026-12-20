@@ -1,5 +1,13 @@
+# EMI composition has no host, client, or disc dependency.
+add_library(bof3_emi STATIC src/virtual_emi.cpp)
+add_library(bof3::emi ALIAS bof3_emi)
+target_sources(bof3_emi PUBLIC FILE_SET HEADERS BASE_DIRS include FILES include/bof3/legacy/virtual_emi.hpp)
+target_link_libraries(bof3_emi PUBLIC foundation::io openbof3::sdk_content_retail PRIVATE openbof3::warnings)
+
 add_library(bof3_legacy SHARED
 	src/retail_adapter.cpp
+	src/disc_mount.cpp
+	src/catalog_source.cpp
 	src/boot.cpp
 	src/content.cpp
 	src/system_messages.cpp
@@ -31,6 +39,7 @@ target_sources(bof3_legacy PUBLIC
 	FILES
 		include/bof3/legacy/retail_adapter.hpp
 		include/bof3/legacy/retail_tables.hpp
+		include/bof3/legacy/disc_mount.hpp
 )
 # The adapter produces AudioClip data and synth callbacks. Only playback tests need the client runtime.
 target_include_directories(bof3_legacy PUBLIC "$<TARGET_PROPERTY:engine::client,HEADER_DIRS>")
@@ -40,6 +49,8 @@ target_link_libraries(bof3_legacy
 		bof3::slice
 	PRIVATE
 		bof3::compat
+		bof3::emi
+		foundation::host
 		openbof3::sdk_content_retail
 		openbof3::sdk_content_localization
 		openbof3::warnings
@@ -49,6 +60,7 @@ if(BUILD_TESTING)
 	add_executable(bof3_legacy_tests)
 	target_link_libraries(bof3_legacy_tests PRIVATE
 		bof3::compat
+		bof3::emi
 		bof3::legacy
 		bof3::slice
 		openbof3::sdk_client
@@ -56,6 +68,8 @@ if(BUILD_TESTING)
 		openbof3::test_main
 		openbof3::warnings
 	)
+	add_doctest_source(bof3_legacy_tests games_bof3_disc_mount tests/disc_mount_test.cpp)
+	add_doctest_source(bof3_legacy_tests games_bof3_virtual_emi tests/virtual_emi_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_legacy tests/legacy_adapter_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_ui_assets tests/ui_assets_test.cpp)
 	foreach(name IN ITEMS retail_tables areas_enumerating media_overlays world_map)
