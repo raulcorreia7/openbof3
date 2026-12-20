@@ -96,6 +96,20 @@
       }
     },
     {
+      "name": "linux-sandbox",
+      "displayName": "Linux standalone sandbox (Release, SDL_GPU)",
+      "inherits": "linux-sdl-gpu",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "OPENBOF_BUILD_BOF3": "OFF",
+        "OPENBOF_BUILD_GAMEPLAY": "OFF",
+        "OPENBOF_BUILD_SANDBOX": "ON",
+        "OPENBOF_BUILD_CLIENT": "ON",
+        "ENGINE_RHI_BACKEND": "sdl_gpu"
+      }
+    },
+    {
       "name": "linux-bgfx",
       "displayName": "Linux Debug bgfx Vulkan Backend (Ninja)",
       "inherits": "linux-base",
@@ -138,6 +152,10 @@
       "name": "linux-game",
       "configurePreset": "linux-game",
       "targets": ["openbof3_campaign", "openbof3_comparison"]
+    },
+    {
+      "name": "linux-sandbox",
+      "configurePreset": "linux-sandbox"
     },
     {
       "name": "linux-bgfx",
