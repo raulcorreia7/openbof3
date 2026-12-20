@@ -466,6 +466,7 @@ public:
         cmd.input.held_mask &= ~host_keys;
         cmd.input.pressed_mask &= ~host_keys;
         if (paused && !single) {
+            if (!retro && !media.playing_movie()) host.render_extract(bridge.present_alpha);
             if (snapshot) screenshot();
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
                                cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
@@ -478,22 +479,22 @@ public:
         const f64 dt = tick_seconds;
         for (u32 i = 0; i < cmd.frames; ++i) {
             ENGINE_PROFILE_ZONE_NAMED("client_frame");
+            const bool last = i + 1 == cmd.frames;
+            const bool present =
+                options.capture_only ? last && !cmd.capture.empty() : last || (options.offscreen && !retro);
+            const bool extract = present || (snapshot && last);
             if (media.should_skip(cmd.input)) {
                 media.skip_movie();
                 cmd.input = {};
             }
             if (!media.present_opening(bridge.frame, dt, bridge.width, bridge.height)) {
-                tick_game(cmd.input, dt, fast);
+                tick_game(cmd.input, dt, fast, extract);
             }
             engine::core::global_frame_arena().swap(false);
             cmd.input.pressed_mask = 0;
             // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
             if (bridge.request_quit) break;
-            const bool last = i + 1 == cmd.frames;
-            const bool present =
-                options.capture_only ? last && !cmd.capture.empty() : last || (options.offscreen && !retro);
-            if (!present && !(snapshot && last)) continue;
-            if (host.game_module_api()) host.render_extract(bridge.present_alpha);
+            if (!extract) continue;
             if (snapshot && last) screenshot();
             if (!present) continue;
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
@@ -503,7 +504,7 @@ public:
         }
     }
 
-    void tick_game(const InputSnapshot& input, f64 dt, bool fast) {
+    void tick_game(const InputSnapshot& input, f64 dt, bool fast, bool extract) {
         bridge.input = !options.standalone && media.playing_movie() ? InputSnapshot{} : input;
         world.begin_frame(dt);
         if (retro) {
@@ -511,26 +512,27 @@ public:
         } else {
             host.tick(dt);
             auto* stream = world.registry().ctx().find<PlaybackStream>();
-            if (!options.standalone || stream) {
-                if (stream) {
-                    if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
-                    if (pcm.is_open()) {
-                        const auto samples = stream->stereo;
-                        if (!samples.empty())
-                            pcm.write(reinterpret_cast<const char*>(samples.data()),
-                                      static_cast<std::streamsize>(samples.size_bytes()));
-                        if (!pcm) throw std::runtime_error("PCM capture write failed");
-                        bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
-                    }
-                    // Record every source sample above. Do not queue accelerated PCM at normal device speed.
-                    if (!fast) {
-                        const auto mode = options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
-                        media.submit(stream->stereo, bridge.frame, mode);
-                    }
-                    stream->stereo = {};
+            const bool update_media = !options.standalone || stream;
+            if (stream) {
+                if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
+                if (pcm.is_open()) {
+                    const auto samples = stream->stereo;
+                    if (!samples.empty())
+                        pcm.write(reinterpret_cast<const char*>(samples.data()),
+                                  static_cast<std::streamsize>(samples.size_bytes()));
+                    if (!pcm) throw std::runtime_error("PCM capture write failed");
+                    bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
                 }
-                media.update(bridge.frame, dt, bridge.width, bridge.height);
+                // Record every source sample above. Do not queue accelerated PCM at normal device speed.
+                if (!fast) {
+                    const auto mode = options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
+                    media.submit(stream->stereo, bridge.frame, mode);
+                }
+                stream->stereo = {};
             }
+            // End the audio borrow before another game callback. Movies own the display while playing.
+            if (extract && !media.playing_movie()) host.render_extract(bridge.present_alpha);
+            if (update_media) media.update(bridge.frame, dt, bridge.width, bridge.height);
             if (bridge.frame.rumble.duration_ms > 0u) {
                 window.rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
                               bridge.frame.rumble.duration_ms);
@@ -643,7 +645,7 @@ public:
                         const auto latched = late_input.latch(true, {});
                         step({latched, res.sim_ticks, {}});
                     } else {
-                        host.render_extract(bridge.present_alpha);
+                        if (!media.playing_movie()) host.render_extract(bridge.present_alpha);
                         if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
                             throw std::runtime_error("GPU draw failed");
                         }

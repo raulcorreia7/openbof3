@@ -106,9 +106,10 @@ struct Hold {
     unsigned ticks;
     std::uint16_t buttons;
 };
-struct Install {
+struct ImageChange {
     unsigned tick;
     const char* name;
+    bool install;
 };
 #include "mine_replay.inc"
 
@@ -150,9 +151,9 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
     std::size_t next_battle = 0;
     std::uint64_t camera = digest;
     std::size_t next = 0;
-    std::size_t next_install = 0;
+    std::size_t next_change = 0;
     const auto& images = session.Images();
-    const auto* expected = images.Named(installs[0].name);
+    std::vector<const machine::ProgramImage*> expected;
     constexpr unsigned camera_start = 8562;
     constexpr unsigned camera_release = camera_start + 192;
     constexpr unsigned camera_end = camera_release + 96;
@@ -167,14 +168,18 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
             const auto step = session.RunVBlank({.port1 = buttons});
             if (!step.running || step.vsync != previous + 1) return false;
             const auto time = step.vsync;
-            if (next_install < std::size(installs)) {
-                const auto& event = installs[next_install];
-                if (!expected || images.IsInstalled(*expected) != (time == event.tick)) {
-                    std::cerr << event.name << " expected at tick " << event.tick << ", diverged at " << time << '\n';
+            while (next_change < std::size(changes) && changes[next_change].tick == time) {
+                const auto& change = changes[next_change++];
+                const auto* image = images.Named(change.name);
+                if (!image) return false;
+                if (change.install)
+                    expected.push_back(image);
+                else if (std::erase(expected, image) != 1)
                     return false;
-                }
-                if (time == event.tick && ++next_install < std::size(installs))
-                    expected = images.Named(installs[next_install].name);
+            }
+            if (!std::ranges::equal(images.Installed(), expected)) {
+                std::cerr << "Installed image order diverged at tick " << time << '\n';
+                return false;
             }
             if (time == 1795 && (choice.phase != bof3::TitleChoice::Phase::Pick || !choice.new_game || choice.has_save))
                 return false;
@@ -237,7 +242,7 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
             }
         }
     }
-    return !look && next_install == std::size(installs) &&
+    return !look && next_change == std::size(changes) &&
            session.VSync() == checkpoints[std::size(checkpoints) - 1].tick && next == std::size(checkpoints) &&
            next_battle == std::size(battles) && psx::StubHits().empty();
 }

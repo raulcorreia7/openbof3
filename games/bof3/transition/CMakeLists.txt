@@ -142,7 +142,7 @@ target_compile_options(campaign_observer PRIVATE "$<TARGET_PROPERTY:bof3_native_
 set(mine_replay "${CMAKE_CURRENT_SOURCE_DIR}/../tests/replays/dauna-exit.replay")
 add_custom_command(OUTPUT mine_replay.inc
 	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/boot_fixture.py" "${mine_replay}" mine_replay.inc
-	DEPENDS boot_fixture.py ../tools/replay.py ../tools/disc_source.py "${mine_replay}"
+	DEPENDS boot_fixture.py ../tools/image_trace.py ../tools/replay.py ../tools/disc_source.py "${mine_replay}"
 	VERBATIM)
 add_executable(bof3_transition_boot_tests boot.cpp ../src/sys/input.cpp mine_replay.inc)
 target_include_directories(bof3_transition_boot_tests PRIVATE ../include ../src "${CMAKE_CURRENT_BINARY_DIR}")

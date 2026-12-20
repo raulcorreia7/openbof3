@@ -12,15 +12,16 @@
 # provenance = "Enhanced tests/routes/one-slot-save.toml in slot 1 of a fresh card, port 2 blank"
 # cards = ["018163fd428bd7402fea2350ad8712c1849185a4b5a3ba642545dc07f7fcdb2e", "ac0dbcb89e54bcddf7c698fb6fe52cb0ca71977dba2d28e521d6ed556c7a11b5"]
 # final_cards = ["018163fd428bd7402fea2350ad8712c1849185a4b5a3ba642545dc07f7fcdb2e", "ac0dbcb89e54bcddf7c698fb6fe52cb0ca71977dba2d28e521d6ed556c7a11b5"]
-# images = [
-#   [1, "exe/slus_004_22"],
-#   [631, "emi/etc/game/00"],
-#   [633, "emi/etc/game/01"],
-#   [1327, "emi/etc/start/08"],
-#   [1328, "emi/etc/start/09"],
-#   [2353, "emi/plchar/plp012/00"],
-#   [2461, "emi/scenario/scena00/00"],
-#   [2708, "emi/world00/area000/13"],
+# residency = [
+#   [1, "+exe/slus_004_22"],
+#   [631, "+emi/etc/game/00"],
+#   [633, "+emi/etc/game/01"],
+#   [1305, "-emi/etc/game/01"],
+#   [1327, "+emi/etc/start/08"],
+#   [1328, "+emi/etc/start/09"],
+#   [2353, "+emi/plchar/plp012/00"],
+#   [2461, "+emi/scenario/scena00/00"],
+#   [2708, "+emi/world00/area000/13"],
 # ]
 
 # shot 1507 choice emi/etc/start/09

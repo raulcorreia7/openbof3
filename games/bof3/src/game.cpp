@@ -10,9 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <entt/entity/registry.hpp>
 #include <expected>
+#include <new>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -80,8 +80,52 @@ void reload_packs(const EngineApi* api, HostBridge& host) {
     ++host.frame.reload_count;
 }
 
+// The host owns the display buffer. A presentation can follow many ticks or repeat while paused.
+struct CampaignDisplay {
+    HostBridge& host;
+    float aspect{};
+
+    static u8* acquire(void* context, u32 width, u32 height, float ratio) noexcept {
+        if (!width || !height || !std::isfinite(ratio) || ratio <= 0.f) return nullptr;
+        auto& self = *static_cast<CampaignDisplay*>(context);
+        auto& images = self.host.frame.images;
+        try {
+            images.resize(1);
+            auto& image = images.front();
+            if (image.rgba.max_size() / 4u / width < height) return nullptr;
+            image.rgba.resize(static_cast<usize>(width) * height * 4u);
+            image.view = {};
+            image.width = width;
+            image.height = height;
+            self.aspect = ratio;
+            return reinterpret_cast<u8*>(image.rgba.data());
+        } catch (const std::bad_alloc&) {
+            return nullptr;
+        }
+    }
+
+    void extract(const RenderExtractEvent&) {
+        if (!host.width || !host.height || host.request_quit) return;
+        const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
+        if (!session.present(session.instance, this, acquire)) {
+            host.frame.status_banner = "Game display unavailable";
+            host.request_quit = true;
+            return;
+        }
+        // A window can resize while the simulation and pixel buffer stay still.
+        if (aspect <= 0.f || host.frame.images.empty()) return;
+        auto& image = host.frame.images.front();
+        const auto width = static_cast<f32>(host.width);
+        const auto height = static_cast<f32>(host.height);
+        image.w = std::min(1.0f, std::round(height * aspect) / width);
+        image.h = std::min(1.0f, std::round(width / aspect) / height);
+        image.x = (1.f - image.w) * .5f;
+        image.y = (1.f - image.h) * .5f;
+    }
+};
+
 bool on_load(const EngineApi* api, bool) {
-    if (api == nullptr || api->registry == nullptr) return false;
+    if (!api || !api->registry || !api->world) return false;
     bind_game_meta_context(api);
     auto& ctx = context(api);
     auto* bridge = ctx.find<HostBridge>();
@@ -129,6 +173,10 @@ right_stick = ["4"]
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     apply_campaign_data(api, std::move(*data));
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
+    auto& events = static_cast<SimWorld*>(api->world)->event_bus();
+    auto& display = ctx.emplace<CampaignDisplay>(*bridge);
+    auto connection = events.connect<RenderExtractEvent, &CampaignDisplay::extract>(display);
+    track_game_connection(api, entt::scoped_connection{connection});
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
     bridge->frame.background_music = 0u;
@@ -139,6 +187,12 @@ right_stick = ["4"]
 void on_unload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
+    if (auto* display = ctx.find<CampaignDisplay>(); display && api->world) {
+        static_cast<SimWorld*>(api->world)
+            ->event_bus()
+            .disconnect<RenderExtractEvent, &CampaignDisplay::extract>(*display);
+        ctx.erase<CampaignDisplay>();
+    }
     if (auto* party = ctx.find<bof3::FieldParty>()) {
         party->clear(*static_cast<entt::registry*>(api->registry));
         ctx.erase<bof3::FieldParty>();
@@ -174,11 +228,8 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
         };
     }
     auto& frame = host.frame;
-    auto* previous = frame.images.size() == 1 ? &frame.images.front() : nullptr;
     const bof3::SessionPad input{.controls = &controls,
                                  .textures = source,
-                                 .display = previous ? reinterpret_cast<u8*>(previous->rgba.data()) : nullptr,
-                                 .display_bytes = previous ? previous->rgba.size() : 0,
                                  .up = active(HostInputUp),
                                  .down = active(HostInputDown),
                                  .left = active(HostInputLeft),
@@ -207,19 +258,6 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
     frame.counters.emplace_back("ticks", output.ticks);
     frame.counters.emplace_back("samples", output.sample_count);
     frame.counters.emplace_back("stubs", output.stub_count);
-    if (!output.rgba || !host.width || !host.height) return;
-    frame.images.resize(1);
-    auto& image = frame.images.front();
-    image.width = output.width;
-    image.height = output.height;
-    image.rgba.resize(static_cast<usize>(output.width) * output.height * 4u);
-    if (output.rgba != input.display) std::memcpy(image.rgba.data(), output.rgba, image.rgba.size());
-    const auto width = static_cast<f32>(host.width);
-    const auto height = static_cast<f32>(host.height);
-    image.w = std::min(1.0f, std::round(height * output.aspect) / width);
-    image.h = std::min(1.0f, std::round(width / output.aspect) / height);
-    image.x = (1.f - image.w) * .5f;
-    image.y = (1.f - image.h) * .5f;
 }
 
 void on_tick(const EngineApi* api, f64) {
