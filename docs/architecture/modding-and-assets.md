@@ -74,7 +74,7 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof3/modding/
 
 ## Per-world rules
 
-Session ABI 34 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 35 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
 
 | Policy                                                            | Responsibility                                              |
 | ----------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -94,13 +94,19 @@ Session ABI 34 binds rules through [FieldControls](../../games/bof3/include/bof3
 | [StatusFade](../../games/bof3/include/bof3/status_fade.hpp)       | Poison palettes, recovery chances, countdowns and flashes   |
 | [Progression](../../games/bof3/include/bof3/progression.hpp)      | Gains, scaling and [campaign limits](#progression-limits)   |
 
-## Virtual EMI in the comparison importer
+## Replace EMI data in a campaign
 
-Use `make run-legacy ARGS="--mod /path/to/overrides"` for a directory or ZIP containing `emi/<normalized archive path>/<decimal slot>.bin`. Choose a zero-based data slot that the importer uses. For example, an entry from `bin/world00/area002.emi` belongs under `emi/bin/world00/area002.emi/`. Use the default campaign loader for the separate prototype and texture packs. It cannot consume EMI overrides.
+An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP-based PK4 with the same root layout. The Enhanced v1 texture manifest has a separate contract.
 
-The [disc mount](../../games/bof3/legacy/include/bof3/legacy/disc_mount.hpp) exposes bytes through the VFS. [CatalogSource](../../games/bof3/legacy/src/catalog_source.cpp) keeps the edition index separate, identifies the decoder from the original entry and validates each changed payload with it. Code, auxiliary, reserved and unknown entries reject replacements. The importer never executes overlay bytes.
+1. [CampaignData](../../games/bof3/src/sys/campaign_data.cpp) resolves dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
+2. [The session loader](../../games/bof3/legacy/src/session_media.cpp) reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/legacy/include/bof3/legacy/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Only known data and tables qualify. Code, auxiliary modules, reserved entries, unknown slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
+3. [The disc adapter](../../games/bof3/transition/session_disc.cpp) publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 
-[Virtual EMI](../../games/bof3/legacy/include/bof3/legacy/virtual_emi.hpp) checks the selected overlay before publishing an archive. Unknown slots, ambiguous names such as `0.bin` and `00.bin`, read errors and budget violations fail the load. Missing directories leave the original intact. The default total budget is 256 MiB per archive. The EMI size field is 32 bits. Replacement preserves placement, type, unknown fields and padding.
+The campaign requires each replacement to have exactly the original length. That preserves offsets used by streaming reads. Staged original archives and replacement payloads each have a 256 MiB budget for the full selection. F6 accepts the same effective archive bytes. Restart to add, change or remove an archive once the game has started. A rejected reload preserves the previous settings and media.
+
+### Comparison importer
+
+Use `make run-legacy ARGS="--mod /path/to/overrides"` for a directory or ZIP with an `emi/` tree. The [disc mount](../../games/bof3/legacy/include/bof3/legacy/disc_mount.hpp) exposes the source to [CatalogSource](../../games/bof3/legacy/src/catalog_source.cpp) through the VFS. This path accepts raw layers in argument order, without campaign manifests. It uses the same slot policy and can resize decoded entries. It budgets 256 MiB of overrides per archive. EMI payload lengths fit a 32-bit field.
 
 ## Source Assets → `openbof_cook` Runtime Packs
 
