@@ -11,9 +11,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import struct
 import sys
+import tempfile
 import zipfile
 import zlib
 from dataclasses import dataclass, field
@@ -889,9 +891,19 @@ def cook_pack(
     all_items.append(("cook_manifest.json", manifest_bytes, "deflate"))
     all_items.sort(key=lambda item: item[0])
 
-    with zipfile.ZipFile(output_pk4, mode="w") as zf:
-        for arcname, payload, comp in all_items:
-            _write_deterministic_entry(zf, arcname, payload, comp, compression_level)
+    # Running worlds keep the previous file open. Publish a complete new file
+    # on the same filesystem so they can finish reading their original bytes.
+    with tempfile.TemporaryDirectory(dir=output_pk4.parent) as staging:
+        candidate = Path(staging) / output_pk4.name
+        with candidate.open("wb") as stream:
+            with zipfile.ZipFile(stream, mode="w") as zf:
+                for arcname, payload, comp in all_items:
+                    _write_deterministic_entry(
+                        zf, arcname, payload, comp, compression_level
+                    )
+            stream.flush()
+            os.fsync(stream.fileno())
+        candidate.replace(output_pk4)
 
     return manifest
 

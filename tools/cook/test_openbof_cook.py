@@ -14,6 +14,7 @@ import unittest
 import zipfile
 import zlib
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import openbof_cook as cooker
@@ -164,6 +165,31 @@ result_count = 1
 
 
 class TestOpenBofCook(unittest.TestCase):
+    def test_recook_keeps_mounted_and_failed_generations_intact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "mod"
+            build_sample_mod(src)
+            pack = root / "live.pk4"
+            cooker.cook_pack(src, pack)
+            previous = pack.read_bytes()
+            (src / "assets/textures/hero.png").write_bytes(make_valid_png(13, 9))
+            with (
+                mock.patch.object(
+                    cooker.os, "fsync", side_effect=OSError("write interrupted")
+                ),
+                self.assertRaisesRegex(OSError, "write interrupted"),
+            ):
+                cooker.cook_pack(src, pack)
+            self.assertEqual(pack.read_bytes(), previous)
+            self.assertEqual(set(root.iterdir()), {src, pack})
+
+            with pack.open("rb") as mounted:
+                cooker.cook_pack(src, pack)
+                self.assertEqual(mounted.read(), previous)
+            self.assertNotEqual(pack.read_bytes(), previous)
+            cooker.verify_pack(pack)
+
     def test_round_trip_cook_verify_extract_and_determinism(self) -> None:
         with tempfile.TemporaryDirectory(prefix="openbof_cook_rt_") as tmp:
             tmp_path = Path(tmp)
