@@ -38,10 +38,36 @@ def copy_file(source: Path, destination: Path) -> None:
     shutil.copy(source, destination)
 
 
+def build_examples(stage: Path) -> None:
+    """Build the same external consumer that a player can edit after unpacking."""
+    build = stage.parent / "examples"
+    subprocess.run(
+        [
+            "cmake",
+            "-S",
+            stage / "example",
+            "-B",
+            build,
+            "-DCMAKE_BUILD_TYPE=Release",
+            f"-DOpenBOF_DIR={stage / 'share/cmake/OpenBOF'}",
+        ],
+        check=True,
+    )
+    subprocess.run(["cmake", "--build", build, "--config", "Release"], check=True)
+    for name, output in (
+        ("module", "libexternal_game.so"),
+        ("module_cpp", "libexternal_game_cpp.so"),
+    ):
+        module = Path(
+            (build / f"{name}-Release.txt").read_text(encoding="utf-8").strip()
+        )
+        copy_file(module, stage / "lib" / output)
+
+
 def stage_files(
     build: Path, stage: Path, sandbox: Path, campaign: bool, standalone: bool = False
 ) -> None:
-    # One build tree supplies the module, host and runtime to keep C++ layouts in sync.
+    # One build tree supplies the module, host and runtime.
     subprocess.run(
         ["cmake", "--install", build, "--component", "GameSDK", "--prefix", stage],
         check=True,
@@ -57,6 +83,8 @@ def stage_files(
         copy_file(sandbox / name, stage / "sandbox" / name)
     for name in ("CMakeLists.txt", "game.c", "game.cpp", "pack.toml"):
         copy_file(ROOT / "sdk/tests/external" / name, stage / "example" / name)
+    if campaign or standalone:
+        build_examples(stage)
     for notice in sorted((ROOT / "docs/notices").glob("*.txt")):
         copy_file(notice, stage / "notices" / notice.name)
     if not campaign:
@@ -121,6 +149,16 @@ Run these commands from the unpacked directory.
 Use OpenBOF::GameSDK for C and C++ modules and OpenBOF::Headless for the host.
 Third-party notices are in notices/. Payload hashes are in manifest.json.
 """
+    if standalone or campaign:
+        text += """
+Play the included SDK examples without building anything.
+  bin/openbof --standalone --game ./lib/libexternal_game.so
+  bin/openbof --standalone --game ./lib/libexternal_game_cpp.so
+
+The C example moves a marker with the arrows. Confirm centers it.
+The C++ example is a paddle match. Move with Up and Down. First to seven
+wins. Confirm restarts the match. F7 reloads the C++ module and restores play.
+"""
     if standalone:
         text += """
   bin/openbof --standalone --game ./lib/libsandbox_game.so
@@ -173,9 +211,8 @@ P pauses, Period steps, Left Shift accelerates and F12 saves a PNG in the profil
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "build", type=Path, help="configured and built Linux preset directory"
-    )
+    parser.add_argument("build", type=Path, help="configured Linux preset directory")
+    parser.add_argument("--jobs", type=int, default=4, help="parallel build jobs")
     parser.add_argument(
         "output", type=Path, help="new directory outside the build tree"
     )
@@ -192,6 +229,8 @@ def main() -> None:
         help="include the graphical sandbox client without campaign or disc assets",
     )
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     output = args.output.resolve()
     if output.exists():
         parser.error(f"output already exists: {output}")
@@ -200,6 +239,25 @@ def main() -> None:
     ):
         parser.error("output must be outside the input directories")
     try:
+        # A partial client build can leave an older headless executable using
+        # a different C++ GameHost layout. Reconcile all targets before install.
+        targets = ["openbof3_headless", "sandbox_game"]
+        if args.campaign:
+            targets.append("openbof3_campaign")
+        elif args.standalone:
+            targets.append("openbof3_client")
+        subprocess.run(
+            [
+                "cmake",
+                "--build",
+                args.build,
+                "--parallel",
+                str(args.jobs),
+                "--target",
+                *targets,
+            ],
+            check=True,
+        )
         output.parent.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as temp:
             stage = Path(temp) / "openbof"

@@ -333,6 +333,7 @@ public:
         bridge.width = options.size.x;
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
+        bridge.quad_capacity = Renderer::quad_capacity();
         if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
         if (options.mods.size() > 1) world.registry().ctx().emplace<ModSources>(ModSources{options.mods});
         engine::core::RuntimePerfConfig perf_cfg = options.fluid
@@ -442,8 +443,10 @@ public:
     }
 
     void step(Command cmd) {
-        if ((cmd.input.pressed_mask & InputKeyReloadGame) && bridge.frame.reload_safe &&
-            !host.reload_dynamic(options.game)) {
+        const auto* module = host.game_module_api();
+        const bool reloadable =
+            module ? (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) != 0 : bridge.frame.reload_safe;
+        if ((cmd.input.pressed_mask & InputKeyReloadGame) && reloadable && !host.reload_dynamic(options.game)) {
             if (!host.is_loaded()) throw std::runtime_error("game module reload failed");
             std::cerr << "Reload rejected. Continuing with the previous game module.\n";
         }
@@ -486,9 +489,13 @@ public:
             cmd.input.pressed_mask = 0;
             // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
             if (bridge.request_quit) break;
-            if (snapshot && i + 1 == cmd.frames) screenshot();
-            if (options.capture_only && (i + 1 != cmd.frames || cmd.capture.empty())) continue;
-            if ((!options.offscreen || retro) && i + 1 != cmd.frames) continue;
+            const bool last = i + 1 == cmd.frames;
+            const bool present =
+                options.capture_only ? last && !cmd.capture.empty() : last || (options.offscreen && !retro);
+            if (!present && !(snapshot && last)) continue;
+            if (host.game_module_api()) host.render_extract(bridge.present_alpha);
+            if (snapshot && last) screenshot();
+            if (!present) continue;
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
                                i + 1 == cmd.frames && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr))
                 throw std::runtime_error("GPU draw or capture failed");
@@ -564,6 +571,7 @@ public:
         const auto effective_perf = bridge.perf.effective();
         const bool decoupled_present =
             !options.offscreen && !retro && effective_perf.high_hz_interpolation && effective_perf.present_hz > 60u;
+        if (!decoupled_present && host.game_module_api()) bridge.present_alpha = 1.0;
         const auto present_period =
             decoupled_present
                 ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(effective_perf.present_hz))}

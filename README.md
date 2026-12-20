@@ -8,6 +8,8 @@ Run `make sandbox` for the graphical example. Steer with the arrow keys or WASD,
 
 Run `make gameplay` for the [standalone C++23 game rules](sdk/include/openbof3/sdk/README.md#standalone-gameplay-rules). It needs CMake, Ninja, a C++23 compiler and cppcheck with C++23 support. The command analyzes the exported sources, builds an external consumer, and times stats, damage and two initiative policies for groups of 3 to 1,024.
 
+The [portable plugin examples](sdk/include/openbof3/sdk/README.md#input-drawing-and-state) run with the two installed C headers. The graphical package includes both compiled modules and their source. Try the paddle match with `bin/openbof --standalone --game ./lib/libexternal_game_cpp.so` from the extracted directory.
+
 ## Play on Linux
 
 Pass a directory with one USA CUE alongside its BIN tracks, the CUE itself, Track 1 BIN, or an extracted disc root. The [campaign](docs/architecture/client.md) runs the supplied game code inside OpenBOF while individual systems move to C++23. No disc assets ship here.
@@ -43,11 +45,10 @@ Each preset stores programs in `bin/`, libraries in `lib/`, test executables in 
 
 Run `make bundle` with `patchelf` on PATH. The output in `build/openbof-linux` includes the client, matching campaign libraries, sandbox, SDK, two external examples, seven example mods, the catalog launcher, checksums and a list of system libraries. Pass a new `BUNDLE_DIR` to preserve an earlier build. Copy the entire directory to a compatible Linux system and follow `README.txt`. The transitional provider is for private use. Supply the original disc separately.
 
-For a graphical bundle without campaign dependencies, run the following from the checkout root. The [package tool](tools/package_linux.py) records required system libraries and payload hashes.
+For a graphical bundle without campaign dependencies, run the following from the checkout root. The [package tool](tools/package_linux.py) builds the selected hosts and modules together, compiles both examples against the staged SDK and records system libraries and payload hashes. Keep each distribution in its own directory so the C++ engine libraries match their hosts.
 
 ```sh
 cmake --preset linux-sandbox
-cmake --build --preset linux-sandbox --target openbof3_client openbof3_headless sandbox_game
 python3 tools/package_linux.py build/linux-sandbox build/openbof-standalone --standalone
 ```
 
