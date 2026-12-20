@@ -1,8 +1,18 @@
 # OpenBOF migration log
 
-This record preserves the evidence and design decisions through session ABI 33. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
+This record preserves the evidence and design decisions through session ABI 34. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
 
 Jump to the [first transfers](#input-and-title), [save checks](#commerce-and-memory-cards), [field components](#field-components-and-encounters), [renderer comparisons](#renderer-comparisons), [recordings](#recorded-route-results), [retired units](#unit-retirements) or [library measurements](#package-validation-and-library-selection).
+
+## Session 34 and actor state
+
+[Turn ramps](../../games/bof3/include/bof3/actor_turn.hpp) now belong to each world. The private adapter supplies the slot count. Route waits, movement, toss and one-shot animation decisions, rock contacts and projectile hits share the [field rules](../architecture/modding-and-assets.md#per-world-rules). The [combat rules](../../games/bof3/include/bof3/combat_formulas.hpp) cover turn cancellation and insertion, reprisal checks, round-end recovery and damage, rewards and damage number timing. The provider still applies the effects and owns the original record layouts.
+
+Six original actor units left the build and six C++ adapters entered it. The [inventory](full-transparent-port.md#reproducible-inventory) records four fewer writable symbols. With `BOF3_DISC` set, `make test-game` rebuilds the test executable against the current campaign before running the disc and raster checks.
+
+The 85,000-tick save-and-load route matched all 18 prior OpenBOF PNGs, both cards and stereo PCM with zero reported stubs. Stock Enhanced still differs in display output. The ledger remains at **974/974 Unit/Decoder and 3/974 Interactive Playable**.
+
+For the same route, isolated builds of the two pinned runtimes recorded each image activation or eviction with the tick, mutable-state reset flag, active and pending execution images and the complete ordered resident stack. The 107 rows matched byte for byte (SHA-256 `2bfb0f6b1f503cbb165d0954862e217ef6c3aefa4e84a5d6a703d027e405b4b8`). Both evicted `magic120` at tick 13,096 and reloaded it at 13,097 while `boss004` remained installed. The previous explanation of a boss unload was wrong. The Enhanced observer only records the first installation of each name.
 
 ## Session 33 and standalone rules
 
