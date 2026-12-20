@@ -249,6 +249,8 @@ class PackageLinuxTest(unittest.TestCase):
                 "bin/openbof3_headless",
                 "bin/openbof",
                 "lib/libsandbox_game.so",
+                "lib/libexternal_game.so",
+                "lib/libexternal_game_cpp.so",
                 "example/CMakeLists.txt",
                 "example/game.c",
                 "example/game.cpp",
