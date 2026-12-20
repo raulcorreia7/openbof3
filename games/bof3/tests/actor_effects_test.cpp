@@ -25,6 +25,18 @@ TEST_CASE("ActorEffects default toss arcs match the pinned retail table") {
     Effects missing{};
     missing.toss_launch = nullptr;
     CHECK_FALSE(missing.valid());
+
+    missing = Effects{};
+    missing.toss_stage = nullptr;
+    CHECK_FALSE(missing.valid());
+
+    missing = Effects{};
+    missing.anim_once_stage = nullptr;
+    CHECK_FALSE(missing.valid());
+
+    missing = Effects{};
+    missing.linked_offset = nullptr;
+    CHECK_FALSE(missing.valid());
 }
 
 TEST_CASE("ActorEffects toss start orders packed writes and route launch") {
@@ -319,6 +331,83 @@ TEST_CASE("ActorEffects one-shot animation play counts down and checks the low s
     CHECK(context.result.order == std::vector<int>{1, 3});
     CHECK(context.result.timer == 255);
     CHECK(context.result.modes == 0);
+}
+
+TEST_CASE("ActorEffects deep dispatch maps modes to typed stages and ignores unknown modes") {
+    const Effects policy{};
+    CHECK(policy.toss_stage(0u) == Effects::TossStage::Start);
+    CHECK(policy.toss_stage(1u) == Effects::TossStage::Launch);
+    CHECK(policy.toss_stage(2u) == Effects::TossStage::Fall);
+    CHECK(policy.toss_stage(3u) == Effects::TossStage::ClearSelf);
+    CHECK(policy.toss_stage(4u) == Effects::TossStage::None);
+    CHECK(policy.toss_stage(0xFFu) == Effects::TossStage::None);
+
+    CHECK(policy.anim_once_stage(0u) == Effects::AnimOnceStage::Start);
+    CHECK(policy.anim_once_stage(1u) == Effects::AnimOnceStage::Play);
+    CHECK(policy.anim_once_stage(2u) == Effects::AnimOnceStage::ClearSelf);
+    CHECK(policy.anim_once_stage(3u) == Effects::AnimOnceStage::None);
+    CHECK(policy.anim_once_stage(0xFFu) == Effects::AnimOnceStage::None);
+}
+
+TEST_CASE("ActorEffects linked offset writes visible offsets and clears when the linked slot is free") {
+    const Effects policy{};
+    Effects::LinkedOffsetState state{};
+    state.index = 4;
+    state.slot_count = 34;
+    state.hidden = false;
+    state.screen_x = 0xFFF0;
+    state.screen_y = -0x20;
+    state.draw_layer = 7;
+    state.target_screen_x = 0x0020;
+    state.target_screen_y = 0x0010;
+    state.target_draw_layer = 1;
+    state.target_flags = 0x01;
+
+    const auto visible = policy.linked_offset(state);
+    CHECK(visible.write);
+    CHECK(visible.screen_x == 0x0010);
+    CHECK(visible.screen_y == -0x10);
+    CHECK(visible.draw_layer == 7);
+    CHECK_FALSE(visible.clear_self);
+
+    state.hidden = true;
+    const auto hidden = policy.linked_offset(state);
+    CHECK_FALSE(hidden.write);
+    CHECK_FALSE(hidden.clear_self);
+
+    state.hidden = false;
+    state.target_flags = 0xFE;
+    const auto free_target = policy.linked_offset(state);
+    CHECK(free_target.write);
+    CHECK(free_target.screen_x == 0x0010);
+    CHECK(free_target.clear_self);
+
+    state.hidden = true;
+    const auto hidden_free = policy.linked_offset(state);
+    CHECK_FALSE(hidden_free.write);
+    CHECK(hidden_free.clear_self);
+
+    state.hidden = false;
+    state.target_flags = 0x01;
+    state.target_screen_x = 0xFFFF;
+    state.screen_x = 0x0002;
+    state.target_screen_y = 0x7FFF;
+    state.screen_y = 1;
+    const auto wrapped = policy.linked_offset(state);
+    CHECK(wrapped.write);
+    CHECK(wrapped.screen_x == 0x0001);
+    CHECK(wrapped.screen_y == -32768);
+
+    state.index = 34;
+    state.target_flags = 0;
+    const auto absent = policy.linked_offset(state);
+    CHECK_FALSE(absent.write);
+    CHECK_FALSE(absent.clear_self);
+
+    state.index = 33;
+    const auto last_slot = policy.linked_offset(state);
+    CHECK(last_slot.write);
+    CHECK(last_slot.clear_self);
 }
 
 } // namespace

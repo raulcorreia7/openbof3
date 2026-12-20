@@ -104,7 +104,7 @@ def plchar(out: Projection) -> None:
     for path, old, new in replacements:
         folder = path.rsplit("/", 1)[0]
         out.files[f"{folder}/plchar.h"] = bridge("families/plchar.h")
-        text = out.files.get(path, out.source(path))
+        text = out.current(path)
         if text.count(old) != 1:
             raise ValueError(f"unexpected plchar call site in {path}")
         out.files[path] = '#include "plchar.h"\n' + text.replace(old, new)
@@ -222,7 +222,7 @@ def boss(out: Projection) -> None:
 
     # 1. Replace ONLY the 24 migrated entries in g_BattleEnemyAIHandlers (leaving all 39 custom entries intact).
     battle_data_path = f"{battle03}/battle_data.c"
-    battle_data = out.files.get(battle_data_path, out.source(battle_data_path))
+    battle_data = out.current(battle_data_path)
     out.files[battle_data_path] = _replace_callback_table_entries(
         battle_data,
         r"((?:PORT\(const\)\s+)?Callback g_BattleEnemyAIHandlers\[BATTLE_ENEMY_AI_HANDLER_COUNT\]\s*=\s*\{)(.*?)(\};)",
@@ -233,7 +233,7 @@ def boss(out: Projection) -> None:
 
     # Intercept migrated AI IDs at battle_enemy_ai.c; unmigrated custom IDs fall through to native slots.
     enemy_ai_path = f"{battle03}/battle_enemy_ai.c"
-    enemy_ai = out.files.get(enemy_ai_path, out.source(enemy_ai_path))
+    enemy_ai = out.current(enemy_ai_path)
     ai_call = "g_BattleEnemyAIHandlers[g_BattleCurrentEnemy->voice_bank_offset]();"
     if enemy_ai.count(ai_call) != 1:
         raise ValueError("unexpected enemy AI call site in battle_enemy_ai.c")
@@ -255,7 +255,7 @@ def boss(out: Projection) -> None:
 
     # 2. Replace ONLY the 21 migrated entries in g_BattleLoadScriptedEncounterHandlers (leaving 0 and all 34 custom entries intact).
     setup_path = f"{battle15}/battle_enemy_setup.c"
-    setup_src = out.files.get(setup_path, out.source(setup_path))
+    setup_src = out.current(setup_path)
     setup_src = _replace_callback_table_entries(
         setup_src,
         r"((?:PORT\(const\)\s+)?Callback g_BattleLoadScriptedEncounterHandlers\[BATTLE_ENC_COUNT\]\s*=\s*\{)(.*?)(\};)",
@@ -340,7 +340,7 @@ BMAGIC_RETIRED_UNITS = (
 def _attach_bmagic_bridge(
     out: Projection, host_path: str, flags: tuple[str, ...], body: str, inc_text: str
 ) -> None:
-    src = out.files.get(host_path, out.source(host_path))
+    src = out.current(host_path)
     defs = "".join(f"#define {flag}\n" for flag in flags)
     undefs = "".join(f"#undef {flag}\n" for flag in flags)
     out.files[host_path] = (
@@ -365,7 +365,7 @@ def bmagic(out: Projection) -> None:
     inc = bridge("families/bmagic.inc")
 
     path = "src/overlays/bmagic/magic120/03/whelp_breath.c"
-    text = out.files.get(path, out.source(path))
+    text = out.current(path)
     for signature, action in (
         ("void BMagic_WhelpBreathInit", "init"),
         ("void BMagic_WhelpBreathWaitGrown", "wait"),

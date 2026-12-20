@@ -8,7 +8,7 @@ from . import Projection, bridge, remove_handlers
 def install(out: Projection) -> None:
     path = "src/overlays/battle/battle/03/battle_turn_order.c"
     # Compose after battle.combat(out), which keeps the ex_turn agility checks.
-    text = out.files[path] if path in out.files else out.source(path)
+    text = out.current(path)
     if "session_turn_order.h" in text or "session_turn_order_able" in text:
         raise ValueError("turn-order source is already projected")
     protected = (

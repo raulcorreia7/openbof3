@@ -120,3 +120,9 @@ emi+bmagic+magic167+03/overlays+bmagic+magic167+03+last_resort.c
 emi+bmagic+magic076+03/overlays+bmagic+magic076+03+revive.c
 emi+bmagic+magic073+03/overlays+bmagic+magic073+03+vitalize.c
 emi+bmagic+magic074+03/overlays+bmagic+magic074+03+vigor.c
+emi+etc+game+00/engine+actor+task+actor_turn_ramp_clear.c
+emi+etc+game+00/engine+actor+task+actor_turn_ramp_step.c
+emi+etc+game+00/engine+actor+task+actor_turn_random.c
+exe+slus_004_22/engine+actor+motion+actor_apply_velocity.c
+emi+etc+game+00/engine+actor+motion+actor_reset_motion.c
+emi+etc+game+00/engine+actor+motion+actor_route_wait.c

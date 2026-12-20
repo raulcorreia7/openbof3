@@ -6,10 +6,6 @@ CHARACTER = "src/engine/party/character"
 BATTLE = "src/overlays/battle/battle"
 
 
-def _current(out: Projection, path: str) -> str:
-    return out.files[path] if path in out.files else out.source(path)
-
-
 def _remove(text: str, path: str, signatures: tuple[str, ...], marker: str) -> str:
     if marker in text:
         raise ValueError(f"progression already projected in {path}")
@@ -30,7 +26,7 @@ def _attach(
     flag: str,
     inc: str,
 ) -> None:
-    text = _current(out, path)
+    text = out.current(path)
     text = _remove(text, path, signatures, "session_progression.h")
     guard = f"/* {flag} */\n#define {flag} 1\n{inc}\n#undef {flag}\n"
     out.files[path] = text.rstrip() + "\n\n" + guard
@@ -48,7 +44,7 @@ def install(out: Projection) -> None:
         inc,
     )
     level = f"{CHARACTER}/char_apply_level_ups.c"
-    text = _current(out, level)
+    text = out.current(level)
     for required in (
         "HOOK_FUNC_VOID(HOOK_FUNC_CHAR_APPLY_LEVEL_UPS, char_id);",
         "HOOK_CAP(level, LEVEL_GROWTH_LEVEL_COUNT)",

@@ -148,6 +148,18 @@ static @schedule_run@
 #undef Script_Run
 #include "schedule.inc"
 
+void session_actor_turn_start(unsigned slot, int frames_xy, int frames_z, int x, int y, int z) {
+    fixture.ramps[slot].frames_xy = (s8)frames_xy;
+    fixture.ramps[slot].frames_z = (s8)frames_z;
+    fixture.ramps[slot].delta = (Turn){x,y,z};
+}
+
+int session_actor_turn_moving(unsigned slot) {
+    return fixture.ramps[slot].frames_xy + fixture.ramps[slot].frames_z != 0;
+}
+
+void session_actor_turn_toggle(unsigned slot) { fixture.ramps[slot].flags ^= 1; }
+
 static int compare(u8* bytes, unsigned pc, unsigned count) {
     struct Fixture expected;
     unsigned owner = variant % 3;

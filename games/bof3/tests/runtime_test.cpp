@@ -549,8 +549,18 @@ texture_policy = "all"
     CHECK_FALSE(first.start());
     CHECK_FALSE(ctx.contains<ScriptedBattle>());
     first.session->abi_version = Session::version;
+    first.session->turn_slots = 513;
+    second.session->turn_slots = 1;
     REQUIRE(first.start());
     REQUIRE(second.start());
+    auto& ramps = ctx.get<TurnRamps>();
+    auto& other_ramps = second.world.registry().ctx().get<TurnRamps>();
+    REQUIRE(ramps.slots.size() == 513);
+    REQUIRE(other_ramps.slots.size() == 1);
+    ramps.start(0, 3, 5, {7, 11, 13});
+    CHECK_FALSE(other_ramps.moving(0));
+    CHECK(other_ramps.find(512) == nullptr);
+    CHECK(ramps.moving(0));
     CHECK_FALSE(first.bridge.frame.reload_safe);
     first.bridge.input.pressed_mask = HostInputConfirm;
     first.host.tick(1.0 / 60.0);

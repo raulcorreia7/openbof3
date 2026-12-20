@@ -9,7 +9,7 @@ def install(out: Projection) -> None:
     out.headers("include", "session_pace.h")
 
     def adapt(path: str, *changes: tuple[str, str]) -> None:
-        text = out.files[path] if path in out.files else out.source(path)
+        text = out.current(path)
         for old, new in changes:
             if text.count(old) != 1:
                 raise ValueError(f"unexpected field pacing in {path}: {old}")
