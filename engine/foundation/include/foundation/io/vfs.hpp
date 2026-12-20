@@ -26,6 +26,30 @@ enum class vfs_error {
     unsynced,     // a write is visible, but flushing it to storage failed; it may not survive power loss
 };
 
+[[nodiscard]] constexpr std::string_view vfs_error_name(vfs_error error) noexcept {
+    switch (error) {
+    case vfs_error::invalid_path:
+        return "invalid path";
+    case vfs_error::not_found:
+        return "not found";
+    case vfs_error::ambiguous:
+        return "ambiguous";
+    case vfs_error::out_of_range:
+        return "out of range";
+    case vfs_error::denied:
+        return "denied";
+    case vfs_error::corrupt:
+        return "corrupt";
+    case vfs_error::too_large:
+        return "too large";
+    case vfs_error::io:
+        return "io error";
+    case vfs_error::unsynced:
+        return "unsynced";
+    }
+    return "unknown";
+}
+
 struct entry_info {
     std::uint64_t size = 0; // 0 for a directory
     bool directory = false;
@@ -110,6 +134,8 @@ public:
         std::expected<mount_id, vfs_error> winner;   // what resolve() picks: a mount, ambiguous, or not_found when hidden
         bool operator==(const overlap&) const = default;
     };
+
+    [[nodiscard]] bool empty() const noexcept { return slots_.empty(); }
 
     mount_id add(std::shared_ptr<const mount> provider, std::int32_t priority);
     // Above every current mount, so a later mount wins. Automatic levels may rise past INT32_MAX.

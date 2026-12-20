@@ -177,7 +177,8 @@ public:
     }
     std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const override {
         if (path != "emi/bin/area001.emi/0.bin") return std::unexpected(vfs_error::not_found);
-        return std::make_unique<declared_size_source>(size_);
+        ++open_calls;
+        return std::unexpected(vfs_error::io);
     }
     std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const override {
         if (directory == "emi/bin/area001.emi") {
@@ -186,8 +187,53 @@ public:
         return std::unexpected(vfs_error::not_found);
     }
 
+    mutable std::size_t open_calls = 0;
+
 private:
     std::uint64_t size_;
+};
+
+class tracked_size_source final : public byte_source {
+public:
+    tracked_size_source(std::uint64_t size, std::shared_ptr<std::size_t> reads)
+        : size_(size), reads_(std::move(reads)) {}
+    std::uint64_t size() const noexcept override { return size_; }
+    std::expected<std::size_t, foundation::io::read_error> read_at(std::uint64_t, std::span<std::byte>) const override {
+        ++*reads_;
+        return std::unexpected(foundation::io::read_error::source_failed);
+    }
+
+private:
+    std::uint64_t size_;
+    std::shared_ptr<std::size_t> reads_;
+};
+
+class mismatched_size_mount final : public mount {
+public:
+    mismatched_size_mount(std::uint64_t declared_size, std::uint64_t source_size)
+        : declared_size_(declared_size), source_size_(source_size), reads_(std::make_shared<std::size_t>(0)) {}
+    std::expected<entry_info, vfs_error> stat(std::string_view path) const override {
+        if (path == "emi/bin/area001.emi") return entry_info{0, true};
+        if (path == "emi/bin/area001.emi/0.bin") return entry_info{declared_size_, false};
+        return std::unexpected(vfs_error::not_found);
+    }
+    std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const override {
+        if (path != "emi/bin/area001.emi/0.bin") return std::unexpected(vfs_error::not_found);
+        return std::make_unique<tracked_size_source>(source_size_, reads_);
+    }
+    std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const override {
+        if (directory == "emi/bin/area001.emi") {
+            return std::vector<dir_entry>{{"0.bin", false}};
+        }
+        return std::unexpected(vfs_error::not_found);
+    }
+
+    std::size_t reads() const { return *reads_; }
+
+private:
+    std::uint64_t declared_size_;
+    std::uint64_t source_size_;
+    std::shared_ptr<std::size_t> reads_;
 };
 
 constexpr std::string_view kArchivePath = "bin/area001.emi";
@@ -339,21 +385,70 @@ TEST_CASE("virtual_emi: duplicate slot names and VFS conflicts are ambiguous") {
     check_archive_equal(archive, original);
 }
 
-TEST_CASE("virtual_emi: default overlay budgets reject huge declared sizes before reading") {
+TEST_CASE("virtual_emi: default overlay budgets reject huge declared sizes before opening") {
     const auto original = make_archive();
     auto archive = make_archive();
 
+    auto huge_total_mount = std::make_shared<declared_size_mount>(std::uint64_t{512} * 1024 * 1024);
     vfs huge_total;
-    huge_total.add(std::make_shared<declared_size_mount>(std::uint64_t{512} * 1024 * 1024));
+    huge_total.add(huge_total_mount);
     check_error(resolve_virtual_emi(archive, huge_total, kArchivePath, classify_by_type()),
                 VirtualEmiErrorCode::oversize_overlay);
+    CHECK(huge_total_mount->open_calls == 0);
     check_archive_equal(archive, original);
 
+    auto beyond_u32_mount = std::make_shared<declared_size_mount>(std::uint64_t{1} << 32);
     vfs beyond_u32;
-    beyond_u32.add(std::make_shared<declared_size_mount>(std::uint64_t{1} << 32));
+    beyond_u32.add(beyond_u32_mount);
     check_error(resolve_virtual_emi(archive, beyond_u32, kArchivePath, classify_by_type()),
                 VirtualEmiErrorCode::oversize_overlay);
+    CHECK(beyond_u32_mount->open_calls == 0);
     check_archive_equal(archive, original);
+
+    auto per_slot_mount = std::make_shared<declared_size_mount>(2048);
+    vfs per_slot_files;
+    per_slot_files.add(per_slot_mount);
+    VirtualEmiOptions per_slot;
+    per_slot.max_overlay_bytes = 1024;
+    check_error(resolve_virtual_emi(archive, per_slot_files, kArchivePath, classify_by_type(), per_slot),
+                VirtualEmiErrorCode::oversize_overlay);
+    CHECK(per_slot_mount->open_calls == 0);
+    check_archive_equal(archive, original);
+}
+
+TEST_CASE("virtual_emi: overlay source must match stat before reading") {
+    const auto original = make_archive();
+
+    const std::pair<std::uint64_t, std::uint64_t> mismatches[] = {{4, 8}, {8, 4}};
+    for (const auto& [declared, actual] : mismatches) {
+        auto archive = make_archive();
+        auto provider = std::make_shared<mismatched_size_mount>(declared, actual);
+        vfs files;
+        files.add(provider);
+        check_error(resolve_virtual_emi(archive, files, kArchivePath, classify_by_type()),
+                    VirtualEmiErrorCode::io_failed);
+        CHECK(provider->reads() == 0);
+        check_archive_equal(archive, original);
+    }
+}
+
+TEST_CASE("virtual_emi: fixed layout keeps original payload lengths") {
+    const auto original = make_archive();
+    VirtualEmiOptions fixed;
+    fixed.layout = EmiLayout::Fixed;
+
+    auto archive = make_archive();
+    const auto same_size = make_vfs({{"emi/bin/area001.emi/0.bin", to_bytes("new!!")}});
+    const auto accepted = resolve_virtual_emi(archive, same_size, kArchivePath, classify_by_type(), fixed);
+    REQUIRE(accepted.has_value());
+    CHECK(accepted->entries[0].payload == to_bytes("new!!"));
+    check_archive_equal(archive, original);
+
+    auto resized_archive = make_archive();
+    const auto resized = make_vfs({{"emi/bin/area001.emi/2.bin", to_bytes("resized-data")}});
+    check_error(resolve_virtual_emi(resized_archive, resized, kArchivePath, classify_by_type(), fixed),
+                VirtualEmiErrorCode::invalid_overlay);
+    check_archive_equal(resized_archive, original);
 }
 
 TEST_CASE("virtual_emi: per-slot and total overlay budgets fail atomically") {

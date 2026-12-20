@@ -77,6 +77,18 @@ Run `make run ARGS="--mod games/bof3/packs/fast_start --mod games/bof3/packs/red
 
 Run `make run ARGS="--mod games/bof3/packs/escape_rule"`. The [example](../../games/bof3/packs/escape_rule/scripts/data.luau) evaluates a strict Luau function during loading. It publishes four whole numbers from 0 to 64 as `combat_formula/escape`. The battle code adds the matching bonus to the agility result. Only attempt 2 selects the second-attempt branch. Low HP selects the matching low-HP value. The original rule applies when the record is absent. Each world keeps its own values.
 
+## Recolour the title palette
+
+With `BOF3_DISC` set, generate the [sample pack](../../games/bof3/tools/title_palette.py) from your own USA disc. Choose a new output directory. The tool checks the original archive digest and leaves the extracted files alone.
+
+```sh
+make extract
+python3 games/bof3/tools/title_palette.py build/disc/usa/BIN/ETC/DEMO.EMI --out build/title-swap
+make run ARGS="--mod build/title-swap"
+```
+
+The title art swaps red and blue. Green, transparency and the original blending flags stay intact. Restart without the pack to restore the original art. See [EMI slot selection and reload rules](modding-and-assets.md#replace-emi-data-in-a-campaign).
+
 ## Replace textures
 
 With `BOF3_DISC` set, select archives from one texture edition. Add one `--mod` per part. For example, from a shell with the indicated Studio checkout, run
