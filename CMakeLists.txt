@@ -148,3 +148,11 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
 		)
 	endif()
 endif()
+
+include(cmake/CheckDependencyGraph.cmake)
+if(BUILD_TESTING)
+	add_test(NAME openbof3_dependency_graph COMMAND ${CMAKE_COMMAND}
+		-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckDependencyGraph.cmake
+		-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/dependency_graph_test
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/dependency_graph.cmake)
+endif()
