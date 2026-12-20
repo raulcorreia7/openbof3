@@ -17,7 +17,7 @@ template <class T> T read(ByteSpan bytes, usize at) {
     return *value;
 }
 
-WorldMapContent::Region region(const DiscCueReader& disc, ByteSpan executable, RegionLayout layout) {
+WorldMapContent::Region region(const CatalogSource& disc, ByteSpan executable, RegionLayout layout) {
     const auto id = layout.area;
     const auto archive =
         read_archive(disc, std::format("bin/world{:02}/area{:03}.emi", std::min<usize>(4, id / 38), id));
@@ -53,7 +53,7 @@ WorldMapContent::Region region(const DiscCueReader& disc, ByteSpan executable, R
 }
 } // namespace
 
-void load_world_map(const DiscCueReader& disc, WorldMapContent& map) {
+void load_world_map(const CatalogSource& disc, WorldMapContent& map) {
     const auto executable = disc.read_file("slus_004.22");
     if (!executable) throw std::runtime_error(executable.error());
     map.regions.clear();

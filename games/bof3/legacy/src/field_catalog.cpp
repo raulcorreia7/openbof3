@@ -618,7 +618,7 @@ void decode_units(const EmiArchive& archive, ByteSpan battle, FieldMap& area) {
     }
 }
 
-FieldMap decode_area(const DiscCueReader& disc, const DiscFileEntry& file, ByteSpan executable, ByteSpan battle,
+FieldMap decode_area(const CatalogSource& disc, const DiscFileEntry& file, ByteSpan executable, ByteSpan battle,
                      usize index) {
     const auto archive = read_archive(disc, file.path);
     FieldMap area;
@@ -631,7 +631,7 @@ FieldMap decode_area(const DiscCueReader& disc, const DiscFileEntry& file, ByteS
     return area;
 }
 
-std::vector<FieldMap> field_catalog(const DiscCueReader& disc) {
+std::vector<FieldMap> field_catalog(const CatalogSource& disc) {
     auto files = disc.list_files(".emi");
     std::erase_if(files, [](const DiscFileEntry& f) {
         return !std::filesystem::path(f.path).filename().string().starts_with("area");
@@ -670,7 +670,7 @@ std::vector<FieldMap> field_catalog(const DiscCueReader& disc) {
 } // namespace
 
 namespace bof3::legacy {
-std::vector<bof3::FieldMap> load_areas(const DiscCueReader& disc) {
+std::vector<bof3::FieldMap> load_areas(const CatalogSource& disc) {
     return field_catalog(disc);
 }
 } // namespace bof3::legacy

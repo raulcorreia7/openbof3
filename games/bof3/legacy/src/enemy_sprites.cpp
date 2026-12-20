@@ -50,7 +50,7 @@ u16 dragon_lord(const EmiArchive& archive) {
     return foundation::base::load_be<u16>(module.data() + event + 5);
 }
 
-bof3::BattleClip myria_idle(const DiscCueReader& disc, const AreaSprites& sprites) {
+bof3::BattleClip myria_idle(const CatalogSource& disc, const AreaSprites& sprites) {
     const auto boss = read_archive(disc, "bin/boss/boss055.emi");
     const auto module = entry(boss, usa_addresses.modules[1]);
     // The setup routines load two actor IDs. The draw routine at BOSS055+0x1c64
@@ -65,7 +65,7 @@ bof3::BattleClip myria_idle(const DiscCueReader& disc, const AreaSprites& sprite
     return sprites.layered_animation(layers);
 }
 
-std::vector<RenderImage> enemy_sprites(const DiscCueReader& disc, bof3::GameContent* content) {
+std::vector<RenderImage> enemy_sprites(const CatalogSource& disc, bof3::GameContent* content) {
     std::vector<RenderImage> result;
     auto files = disc.list_files(".emi");
     std::erase_if(files, [](const auto& file) { return !file.path.contains("/area"); });
@@ -129,12 +129,12 @@ std::vector<RenderImage> enemy_sprites(const DiscCueReader& disc, bof3::GameCont
 
 } // namespace
 
-void bof3::legacy::load_enemy_art(const DiscCueReader& disc, GameContent& content) {
+void bof3::legacy::load_enemy_art(const CatalogSource& disc, GameContent& content) {
     content.enemies = enemy_sprites(disc, &content);
 }
 
 extern "C" bool engine_load_enemies(const char* source, std::vector<engine::sim::RenderImage>* out,
                                     engine::core::Str* error) {
     return bof3::legacy::load_catalog(source, out, error,
-                                      [](const DiscCueReader& disc) { return enemy_sprites(disc, nullptr); });
+                                      [](const CatalogSource& disc) { return enemy_sprites(disc, nullptr); });
 }

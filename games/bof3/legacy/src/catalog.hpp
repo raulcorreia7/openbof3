@@ -7,29 +7,31 @@
 #include <content/retail/texture.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include "catalog_source.hpp"
+
 #include <stdexcept>
 
 namespace bof3::legacy {
 
-void load_system_messages(const DiscCueReader& disc, GameContent& content);
+void load_system_messages(const CatalogSource& disc, GameContent& content);
 std::vector<Str> decode_field_messages(const content::retail::EmiArchive& archive,
                                        std::vector<std::vector<Str>>* choices = nullptr);
-void load_scores(const DiscCueReader& disc, GameContent& content);
+void load_scores(const CatalogSource& disc, GameContent& content);
 void decode_music_zones(ByteSpan data, usize area, FieldMap& out);
 void decode_field_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index,
                          const content::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
                          bof3::FieldMap& area);
 void connect_field_entrances(std::vector<bof3::FieldMap>& areas);
 
-void lower_fishing_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
-void lower_minigames_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
-void load_world_map(const DiscCueReader& disc, WorldMapContent& map);
-void lower_party_catalog(const DiscCueReader& disc, engine::sim::PrototypeDb& db);
-std::vector<bof3::FieldMap> load_areas(const DiscCueReader& disc);
-std::vector<bof3::Item> load_items(const DiscCueReader& disc);
-std::vector<bof3::Ability> load_abilities(const DiscCueReader& disc);
-std::vector<bof3::Shop> load_stores(const DiscCueReader& disc);
-std::vector<engine::sim::RenderImage> load_art_catalog(const DiscCueReader& disc);
+void lower_fishing_catalog(const CatalogSource& disc, engine::sim::PrototypeDb& db);
+void lower_minigames_catalog(const CatalogSource& disc, engine::sim::PrototypeDb& db);
+void load_world_map(const CatalogSource& disc, WorldMapContent& map);
+void lower_party_catalog(const CatalogSource& disc, engine::sim::PrototypeDb& db);
+std::vector<bof3::FieldMap> load_areas(const CatalogSource& disc);
+std::vector<bof3::Item> load_items(const CatalogSource& disc);
+std::vector<bof3::Ability> load_abilities(const CatalogSource& disc);
+std::vector<bof3::Shop> load_stores(const CatalogSource& disc);
+std::vector<engine::sim::RenderImage> load_art_catalog(const CatalogSource& disc);
 
 template <class T, class Decode> bool load_catalog(const char* source, T* out, Str* error, Decode decode) {
     if (!error) return false;
@@ -48,12 +50,6 @@ template <class T, class Decode> bool load_catalog(const char* source, T* out, S
         *error = e.what();
         return false;
     }
-}
-
-inline content::retail::EmiArchive read_archive(const DiscCueReader& disc, StrView path) {
-    const auto raw = disc.read_file(path);
-    if (!raw) throw std::runtime_error(raw.error());
-    return content::retail::parse_emi(*raw);
 }
 
 inline ByteSpan entry(const content::retail::EmiArchive& archive, u32 address, u16 type = 0) {
@@ -78,6 +74,6 @@ inline Str catalog_name(ByteSpan bytes) {
 }
 
 Str catalog_description(const content::retail::MessageTable& table, usize slot);
-void describe_items(const DiscCueReader& disc, std::vector<bof3::Item>& items);
+void describe_items(const CatalogSource& disc, std::vector<bof3::Item>& items);
 
 } // namespace bof3::legacy
