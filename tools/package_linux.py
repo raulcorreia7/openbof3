@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Stage an OpenBOF Linux build without copying player profiles or disc assets."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import stat
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SANDBOX_PACK_FILES = (
+    "pack.toml",
+    "data.luau",
+    "data-updates.luau",
+    "data-final-fixes.luau",
+    "control.luau",
+)
+CAMPAIGN_PACKS = (
+    "fast_start",
+    "reduced_encounters",
+    "escape_rule",
+    "menu_labels",
+    "quick_menus",
+    "quick_menus_plus",
+)
+
+
+def copy_file(source: Path, destination: Path) -> None:
+    if source.is_symlink() or not source.is_file():
+        raise ValueError(f"expected regular file at {source}")
+    destination.parent.mkdir(exist_ok=True, parents=True)
+    shutil.copy(source, destination)
+
+
+def stage_files(build: Path, stage: Path, sandbox: Path, campaign: bool) -> None:
+    # One build tree supplies the module, host and runtime to keep C++ layouts in sync.
+    subprocess.run(
+        ["cmake", "--install", build, "--component", "GameSDK", "--prefix", stage],
+        check=True,
+    )
+    copy_file(build / "lib/libsandbox_game.so", stage / "lib/libsandbox_game.so")
+    for name in SANDBOX_PACK_FILES:
+        copy_file(sandbox / name, stage / "sandbox" / name)
+    for name in ("CMakeLists.txt", "game.c", "game.cpp", "pack.toml"):
+        copy_file(ROOT / "sdk/tests/external" / name, stage / "example" / name)
+    for notice in sorted((ROOT / "docs/notices").glob("*.txt")):
+        copy_file(notice, stage / "notices" / notice.name)
+    if not campaign:
+        return
+    for target in ("bin/openbof", "lib/game.so", "lib/game_session.so"):
+        copy_file(build / target, stage / target)
+    copy_file(
+        build / "campaign/libbof3_transition.so", stage / "lib/libbof3_transition.so"
+    )
+    copy_file(ROOT / "games/bof3/tools/edition.py", stage / "edition.py")
+    for pack in CAMPAIGN_PACKS:
+        source = ROOT / "games/bof3/packs" / pack
+        dest = stage / "packs" / pack
+        copy_file(source / "pack.toml", dest / "pack.toml")
+        for name in (
+            "data/labels.toml",
+            "scripts/data.luau",
+            "scripts/data-updates.luau",
+            "scripts/data-final-fixes.luau",
+        ):
+            if (source / name).is_file():
+                copy_file(source / name, dest / name)
+
+
+def relocate(stage: Path) -> list[str]:
+    """Rewrite only the staged copies and report required system libraries."""
+    external = set()
+    for folder, runpath in (("bin", "$ORIGIN/../lib"), ("lib", "$ORIGIN")):
+        for path in sorted((stage / folder).iterdir()):
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"unexpected staged entry {path}")
+            subprocess.run(["patchelf", "--set-rpath", runpath, path], check=True)
+            dependencies = subprocess.check_output(
+                ["patchelf", "--print-needed", path], text=True
+            )
+            for name in dependencies.splitlines():
+                if Path(name).name != name:
+                    raise ValueError(
+                        f"{path.name} requires non-relocatable dependency {name}"
+                    )
+                if (stage / "lib" / name).is_file():
+                    continue
+                if name.startswith(
+                    ("libengine_", "libbof3_", "libsandbox_", "game_session.")
+                ):
+                    raise ValueError(f"missing library {name} required by {path.name}")
+                external.add(name)
+    return sorted(external)
+
+
+def write_metadata(stage: Path, campaign: bool, libraries: list[str]) -> None:
+    text = """OpenBOF Linux development build
+
+Run these commands from the unpacked directory.
+  bin/openbof3_headless --pack sandbox --game ./lib/libsandbox_game.so --ticks 120 --verify-zero-alloc
+  cmake -S example -B example-build -DCMAKE_PREFIX_PATH="$PWD"
+  cmake --build example-build
+  bin/openbof3_headless --pack example --game "$(cat example-build/module.txt)"
+
+Use OpenBOF::GameSDK for C and C++ modules and OpenBOF::Headless for the host.
+Third-party notices are in notices/. Payload hashes are in manifest.json.
+"""
+    if campaign:
+        text += """
+  bin/openbof --standalone --game ./lib/libsandbox_game.so
+  bin/openbof --disc "$BOF3_DISC" --profile "$HOME/.local/share/openbof-test"
+  bin/openbof --disc "$BOF3_DISC" --mod packs/fast_start --mod packs/reduced_encounters
+  python3 edition.py /path/to/packs/catalog.json bin/openbof --disc "$BOF3_DISC"
+
+Collect six beacons in the sandbox with the arrow keys. Confirm resets the rover.
+The campaign requires your own USA CUE and matching BIN files. Keep this
+development build private. It still uses the transitional campaign provider.
+Enter skips the opening, Z confirms and X cancels. F6 reloads selected packs.
+P pauses, Period steps, Left Shift accelerates and F12 saves a PNG in the profile.
+"""
+    text += "\nSystem library requirements\n" + "\n".join(libraries) + "\n"
+    (stage / "README.txt").write_text(text)
+    files = []
+    for path in sorted(stage.rglob("*")):
+        if path.is_dir():
+            continue
+        with path.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        info = path.stat()
+        files.append(
+            {
+                "path": path.relative_to(stage).as_posix(),
+                "sha256": digest,
+                "size": info.st_size,
+                "mode": f"{stat.S_IMODE(info.st_mode):04o}",
+            }
+        )
+    manifest = {
+        "format": 1,
+        "campaign_included": campaign,
+        "files": files,
+        "external_shared_libraries": libraries,
+    }
+    (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "build", type=Path, help="configured and built Linux preset directory"
+    )
+    parser.add_argument(
+        "output", type=Path, help="new directory outside the build tree"
+    )
+    parser.add_argument("--sandbox-dir", type=Path, default=ROOT / "games/sandbox")
+    parser.add_argument(
+        "--campaign",
+        action="store_true",
+        help="include the graphical client and local campaign",
+    )
+    args = parser.parse_args()
+    output = args.output.resolve()
+    if output.exists():
+        parser.error(f"output already exists: {output}")
+    if output.is_relative_to(args.build.resolve()) or output.is_relative_to(
+        args.sandbox_dir.resolve()
+    ):
+        parser.error("output must be outside the input directories")
+    try:
+        output.parent.mkdir(exist_ok=True, parents=True)
+        with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+            stage = Path(temp) / "openbof"
+            stage_files(args.build.resolve(), stage, args.sandbox_dir, args.campaign)
+            write_metadata(stage, args.campaign, relocate(stage))
+            stage.rename(output)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+    print(output)
+
+
+if __name__ == "__main__":
+    main()
