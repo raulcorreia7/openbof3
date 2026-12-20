@@ -30,6 +30,7 @@ if(BUILD_TESTING)
 	add_test(NAME sdk_external_c_game
 		COMMAND "${CMAKE_COMMAND}"
 			"-DHOST=${OPENBOF_HEADLESS}"
+			"-DCLIENT=$<$<TARGET_EXISTS:openbof3_client>:$<TARGET_FILE:openbof3_client>>"
 			"-DROOT=${PROJECT_BINARY_DIR}"
 			"-DREQUIRE_HOST=$<TARGET_EXISTS:OpenBOF::Headless>"
 			"-DCONFIG=$<CONFIG>"

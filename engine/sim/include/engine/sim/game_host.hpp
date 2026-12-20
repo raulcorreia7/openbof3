@@ -21,6 +21,7 @@
 #include <cstring>
 #include <entt/meta/factory.hpp>
 #include <filesystem>
+#include <memory>
 #include <type_traits>
 #include <vector>
 
@@ -146,6 +147,9 @@ private:
     static void cb_unsubscribe_event(void* host_ptr, EngineEventSubHandle handle);
     static u64 cb_frame_index(void* host_ptr);
     static u64 cb_rng_next_u64(void* host_ptr, u64 stream_id);
+    static void* cb_instance_storage(void* host, usize size, usize alignment) noexcept;
+    static bool cb_read_input(void* host, EngineGameInput* out) noexcept;
+    static bool cb_draw_2d(void* host, const EngineDrawList* frame) noexcept;
 
     void on_pod_boundary_event(const PodBoundaryEvent& ev);
 
@@ -164,6 +168,10 @@ private:
     core::RngHub* rng_ = nullptr;
     EngineApi api_{};
     EngineServices services_{};
+    std::unique_ptr<void, decltype(&core::engine_free)> instance_{nullptr, &core::engine_free};
+    usize instance_size_{};
+    usize instance_alignment_{};
+    bool module_active_{};
 
     core::DynLib dynlib_;
     Str shadow_dir_;

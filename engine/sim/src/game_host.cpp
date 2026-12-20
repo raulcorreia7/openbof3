@@ -80,7 +80,9 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* ass
     services_.abi_version = ENGINE_CONTRACT_ABI_VERSION;
     services_.struct_size = static_cast<u32>(sizeof(EngineServices));
     services_.capability_flags = ENGINE_SERVICE_CAP_LOGGING | ENGINE_SERVICE_CAP_ARENA_TLSF |
-                                 ENGINE_SERVICE_CAP_POD_EVENTS | ENGINE_SERVICE_CAP_STATE_HANDOVER;
+                                 ENGINE_SERVICE_CAP_POD_EVENTS | ENGINE_SERVICE_CAP_STATE_HANDOVER |
+                                 ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT |
+                                 ENGINE_SERVICE_CAP_DRAW_2D;
     services_.reserved = 0u;
     services_.host = this;
     services_.heap_alloc = &core::engine_alloc;
@@ -101,6 +103,9 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* ass
     services_.unsubscribe_event = &GameHost::cb_unsubscribe_event;
     services_.frame_index = &GameHost::cb_frame_index;
     services_.rng_next_u64 = &GameHost::cb_rng_next_u64;
+    services_.instance_storage = &GameHost::cb_instance_storage;
+    services_.read_input = &GameHost::cb_read_input;
+    services_.draw_2d = &GameHost::cb_draw_2d;
 
     // Engine-internal subscription on SimWorld::event_bus() to forward POD boundary events to active module C
     // callbacks.
@@ -302,6 +307,7 @@ void GameHost::cleanup_shadow_file() noexcept {
 std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reload, HandoverState* out_handover) {
     std::vector<SchemaBuffer> buffers;
     if (!is_loaded()) return buffers;
+    module_active_ = false;
 
     const Str unloading_id(active_game_id());
     world_.event_bus().trigger<GameModuleUnloadingEvent>(
@@ -344,6 +350,9 @@ std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reloa
 
     // 2. Clear all flat C POD event subscriptions BEFORE dlclose so zero module code pointers remain.
     pod_event_subs_.clear();
+    // The old instance remains available through serialization and on_unload.
+    // A replacement or rollback gets new storage before deserializing.
+    instance_.reset();
 
     // 3. Unregister all legacy game-owned systems from PhaseScheduler.
     for (const StrId sys_id : registered_systems_) {
@@ -593,6 +602,7 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, cons
         }
     }
 
+    module_active_ = game_module_api_ != nullptr;
     ++reload_generation_;
     const Str loaded_id(active_game_id());
     ENGINE_LOG_CH_INFO(core::LogChannel::HotReload,
@@ -702,6 +712,7 @@ bool GameHost::load_static(EngineGameModuleGetApiFn get_module_fn) {
         unload();
         return false;
     }
+    module_active_ = true;
 
     const Str loaded_id(active_game_id());
     world_.event_bus().trigger<GameModuleLoadedEvent>(GameModuleLoadedEvent{loaded_id, reload_generation_, false});

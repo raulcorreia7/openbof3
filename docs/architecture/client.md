@@ -51,7 +51,7 @@ Try the three packs below. [Quick menus plus](../../games/bof3/packs/quick_menus
 make run ARGS="--mod games/bof3/packs/quick_menus --mod games/bof3/packs/quick_menus_plus --mod games/bof3/packs/menu_labels"
 ```
 
-Press **F6** to reload the entire selection. If validation fails, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses and replacement textures. It rejects control scripts, locale files and pack replacements. Use `--vanilla` to ignore the selection.
+Press **F6** to reload the entire selection. If validation fails, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits) and replacement textures. It rejects control scripts, locale files and pack replacements. Use `--vanilla` to ignore the selection.
 
 Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. A campaign data mod can combine these records. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
 

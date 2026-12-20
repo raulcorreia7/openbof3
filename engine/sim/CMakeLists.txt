@@ -11,6 +11,7 @@ add_library(engine_sim SHARED
 	src/scheduler.cpp
 	src/snapshot.cpp
 	src/game_host.cpp
+	src/game_host_play.cpp
 	src/luau_host.cpp
 	src/luau_ecs_bridge.cpp
 	src/luau_dts_emitter.cpp

@@ -97,8 +97,7 @@ sandbox: $(SANDBOX_BUILD_DIR)/build.ninja ## Play the example game without a dis
 	./$(SANDBOX_BUILD_DIR)/bin/openbof --standalone --game "$(CURDIR)/$(SANDBOX_BUILD_DIR)/lib/libsandbox_game.so" $(ARGS)
 
 bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build in a new BUNDLE_DIR.
-	cmake --build --preset $(GAME_PRESET) --target openbof3_campaign openbof3_headless sandbox_game -j $(JOBS)
-	python3 -B tools/package_linux.py "$(GAME_BUILD_DIR)" "$(BUNDLE_DIR)" --campaign
+	python3 -B tools/package_linux.py "$(GAME_BUILD_DIR)" "$(BUNDLE_DIR)" --campaign --jobs $(JOBS)
 
 legacy: $(GAME_BUILD_DIR)/build.ninja ## Build the comparison module and host only.
 	cmake --build --preset $(GAME_PRESET) --target openbof3_comparison -j $(JOBS)
