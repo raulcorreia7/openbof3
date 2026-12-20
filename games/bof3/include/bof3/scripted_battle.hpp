@@ -27,7 +27,7 @@ struct ScriptedBattle {
         unsigned step{}, sub_step{};
     };
     struct Event {
-        Moment moment;
+        Moment moment{};
         Pair pair{};
         unsigned encounter{}, options{};
         bool reprisal{}, targets_leader{}, armed{}, leader_breath{}, knocked_out{}, defeat{};

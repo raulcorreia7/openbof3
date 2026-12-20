@@ -41,7 +41,9 @@ void apply_campaign_data(const EngineApi* api, bof3::CampaignData&& data) {
     ctx.get<bof3::InputRepeat>().cadence = data.repeat;
     ctx.get<bof3::InventoryRules>().rewards = data.rewards;
     ctx.get<bof3::FieldControls>().encounters.percent = data.encounter_percent;
-    ctx.get<bof3::CombatFormulas>().escape_bonuses = data.escape_bonuses;
+    auto& combat = ctx.get<bof3::CombatFormulas>();
+    combat.escape_bonuses = data.escape_bonuses;
+    combat.progression = data.progression;
 }
 
 void reload_packs(const EngineApi* api, HostBridge& host) {

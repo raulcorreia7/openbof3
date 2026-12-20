@@ -41,7 +41,7 @@ struct ConfigMenu {
 
     // Options and assignments run before the direction-repeat query. Entering the
     // binding list skips that query, preserving the existing input repeat clock.
-    [[nodiscard]] Step advance(Input input) noexcept {
+    [[nodiscard]] Step advance(const Input& input) noexcept {
         switch (phase) {
         case Phase::Header:
             return header(input);
@@ -58,7 +58,7 @@ struct ConfigMenu {
 private:
     static constexpr unsigned first_button = static_cast<unsigned>(Row::FirstButton);
 
-    Step header(Input input) noexcept {
+    Step header(const Input& input) noexcept {
         timer = 0;
         Step result;
         if (input.left || input.right) {
@@ -89,7 +89,7 @@ private:
         return value ? value - 1 : count - 1;
     }
 
-    Step edit(Input input) noexcept {
+    Step edit(const Input& input) noexcept {
         const auto option = static_cast<Row>(row);
         if (!input.left && !input.right && !(option == Row::Bindings && input.accept)) return {};
         switch (option) {
@@ -118,7 +118,7 @@ private:
         return {Cue::Change};
     }
 
-    Step navigate(Input input) noexcept {
+    Step navigate(const Input& input) noexcept {
         Step result;
         if (input.up || input.down) {
             result.first = Cue::Move;
@@ -140,7 +140,7 @@ private:
         return result;
     }
 
-    static Step assign(Input input) noexcept {
+    static Step assign(const Input& input) noexcept {
         if (!input.assignment) return {};
         const auto bit = static_cast<std::uint16_t>(1u << std::countr_zero(input.assignment));
         std::size_t index = 0;
@@ -148,7 +148,7 @@ private:
         return {.first = Cue::Assign, .binding = bit, .swap = index};
     }
 
-    Step move_binding(Input input) noexcept {
+    Step move_binding(const Input& input) noexcept {
         if (input.up || input.down) {
             const auto next = cycle(row - first_button, button_count, !input.up);
             const bool wrapped = input.up ? row == first_button : next == 0;

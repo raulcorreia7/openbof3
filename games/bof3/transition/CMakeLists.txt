@@ -110,6 +110,7 @@ set(session_adapters
 	families/bmagic.cpp ../src/battle/bmagic_rules.cpp
 	families/boss.cpp ../src/battle/boss_rules.cpp
 	families/plchar.cpp ../src/field/personal_actions.cpp
+	actor_motion.cpp actor_turn.cpp block_motion.cpp actor_effects.cpp battle_damage.cpp turn_order.cpp status_fade.cpp progression.cpp
 	ability.cpp collision.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp schedule.cpp shop.cpp walk.cpp)
 target_sources(bof3_machine PRIVATE ${session_adapters})
 set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine

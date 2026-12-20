@@ -66,6 +66,7 @@ std::string validate_display_profile(std::string_view text) {
 struct MountedCampaign {
     MountedPackage mounted;
     bool profile{};
+    bool enhanced{};
 };
 
 std::expected<MountedCampaign, std::string> mount_campaign(const std::filesystem::path& path) {
@@ -120,6 +121,7 @@ std::expected<MountedCampaign, std::string> mount_campaign(const std::filesystem
             return std::unexpected("invalid Enhanced v1 display profile: " + problem);
     }
     MountedCampaign result;
+    result.enhanced = true;
     result.profile = selects_profile;
     result.mounted.package.manifest.id = *id;
     result.mounted.package.manifest.version = {1, 0, 0};
@@ -132,7 +134,8 @@ std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& 
     CampaignData settings;
     settings.textures = std::move(textures);
     for (const auto& category : prototypes.categories()) {
-        if (category == "menu_label" || category == "timing" || category == "combat_formula" || category == "encounter")
+        if (category == "menu_label" || category == "timing" || category == "combat_formula" ||
+            category == "encounter" || category == "progression")
             continue;
         const auto* row = prototypes.find(category, prototypes.ids(category).front());
         return std::unexpected(writer(*row) + ": unsupported campaign category '" + category + "'");
@@ -183,11 +186,20 @@ std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& 
             return std::unexpected(writer(*row) + ": encounter/pacing.percent must be a whole number from 0 to 400");
         settings.encounter_percent = static_cast<unsigned>(*percent);
     }
+    for (const auto& id : prototypes.ids("progression")) {
+        const auto& row = *prototypes.find("progression", id);
+        if (id != "limits" || row.fields.empty())
+            return std::unexpected(writer(row) + ": expected progression/limits with at least one setting");
+        // The schema rejects non-integers and values outside the provider record.
+        if (auto hp = row.get_int("hp")) settings.progression.hp_limit = static_cast<unsigned>(*hp);
+        if (auto ap = row.get_int("ap")) settings.progression.ap_limit = static_cast<unsigned>(*ap);
+        if (auto stat = row.get_int("stat")) settings.progression.stat_limit = static_cast<unsigned>(*stat);
+    }
     const auto* timing = prototypes.find("timing", "campaign");
     if (!timing) {
         if (settings.textures.empty() && !settings.textures.high_resolution() && prototypes.count("menu_label") == 0 &&
-            !settings.escape_bonuses && prototypes.count("encounter") == 0)
-            return std::unexpected("Expected menu_label, timing, combat_formula or encounter data");
+            !settings.escape_bonuses && prototypes.count("encounter") == 0 && prototypes.count("progression") == 0)
+            return std::unexpected("Expected menu_label, timing, combat_formula, progression or encounter data");
         return settings;
     }
     if (auto ticks = timing->get_int("title_banner")) settings.title.banner = static_cast<std::uint32_t>(*ticks);
@@ -206,7 +218,11 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
     auto base = parse_pack_manifest(campaign_pack);
     if (!base) return std::unexpected(base.error().message);
     std::vector<ModPackage> packages;
-    std::map<std::string, std::shared_ptr<const foundation::io::mount>> layers;
+    struct Assets {
+        std::shared_ptr<const foundation::io::mount> source;
+        bool enhanced;
+    };
+    std::map<std::string, Assets> layers;
     packages.reserve(paths.size() + 1);
     packages.emplace_back().manifest = std::move(*base);
     std::string profile_id;
@@ -214,7 +230,7 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
         if (path.empty()) return std::unexpected("Empty campaign pack path");
         auto layer = mount_campaign(path);
         if (!layer) return std::unexpected(path + ": " + layer.error());
-        auto& [mounted, profile] = *layer;
+        auto& [mounted, profile, enhanced] = *layer;
         auto& package = mounted.package;
         const auto& manifest = package.manifest;
         if (manifest.kind != PackKind::Mod || !package.control_luau.empty())
@@ -234,7 +250,7 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
                 return std::unexpected("duplicate Enhanced v1 display profile: " + profile_id + " and " + manifest.id);
             profile_id = manifest.id;
         }
-        layers.emplace(manifest.id, std::move(mounted.assets));
+        layers.emplace(manifest.id, Assets{std::move(mounted.assets), enhanced});
         packages.push_back(std::move(package));
     }
 
@@ -265,17 +281,28 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
          false});
     loader.prototypes().register_schema(
         {"encounter", {{"percent", PrototypeFieldType::Int, false, 0, 400, false, {}}}, false});
+    loader.prototypes().register_schema(
+        {"progression",
+         {
+             {"hp", PrototypeFieldType::Int, false, 0, Progression::full_cap, false, {}},
+             {"ap", PrototypeFieldType::Int, false, 0, Progression::full_cap, false, {}},
+             {"stat", PrototypeFieldType::Int, false, 0, Progression::full_cap, false, {}},
+         },
+         false});
     if (auto plan = loader.plan_mods(std::move(packages), {1, 0, 0}, foundation::io::package_order::by_request); !plan)
         return std::unexpected(describe(plan.error()));
     if (auto data = loader.run_stage1_data(); !data) return std::unexpected(describe(data.error()));
-    TexturePack textures;
-    textures.high_resolution_ = !profile_id.empty();
+    std::vector<TexturePack::Layer> selected;
+    selected.reserve(layers.size());
     for (const auto& pack : loader.plan().order) {
         const auto layer = layers.find(pack.id);
         if (layer == layers.end()) continue;
-        if (auto added = textures.add(*layer->second); !added) return std::unexpected(pack.id + ": " + added.error());
+        selected.push_back({layer->second.source.get(), layer->second.enhanced, pack.id});
     }
-    return read_campaign(loader.prototypes(), std::move(textures));
+    auto textures = TexturePack::load(selected);
+    if (!textures) return std::unexpected(textures.error());
+    textures->high_resolution_ = !profile_id.empty();
+    return read_campaign(loader.prototypes(), std::move(*textures));
 } catch (const std::exception& error) {
     return std::unexpected(error.what());
 }
