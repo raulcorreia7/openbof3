@@ -2,6 +2,8 @@
 
 #include <engine/core/types.hpp>
 
+#include "presentation.hpp"
+
 #include <memory>
 
 namespace engine::sim {
@@ -19,7 +21,8 @@ public:
     Renderer& operator=(const Renderer&) = delete;
 
     // A null window selects offscreen rendering and enables PNG readback.
-    [[nodiscard]] bool open(void* window, cstr font_path = nullptr);
+    [[nodiscard]] bool open(void* window, cstr font_path = nullptr,
+                            PresentationFilter filter = PresentationFilter::Nearest);
     [[nodiscard]] bool draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path = nullptr);
 
 private:
