@@ -1,8 +1,16 @@
 # OpenBOF migration log
 
-This record preserves the evidence and design decisions through session ABI 35. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
+This record preserves the evidence and design decisions through session ABI 36. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
 
 Jump to the [first transfers](#input-and-title), [save checks](#commerce-and-memory-cards), [field components](#field-components-and-encounters), [renderer comparisons](#renderer-comparisons), [recordings](#recorded-route-results), [retired units](#unit-retirements) or [library measurements](#package-validation-and-library-selection).
+
+## Session 36 and replay evidence
+
+The [six recordings](../../games/bof3/tests/replays) now record 212 image activations and evictions. Paired instrumented runs matched byte for byte on tick, operation, reset, active image, pending transfer and the ordered resident stack. At Dauna Mine, Magic 120 left on tick 13,096 and returned one tick later while Boss 004 stayed resident. The former command stream first observed the change at 14,503.
+
+Both current hosts sent the old Bunyan controller sequence into a world map battle. The revised sequence walks left and then up after closing the party menu. It enters Cedar Woods, fights twice and reaches the cottage. The final inventory observation shows the Plate. Both current builds produced identical audio and cards for the revised route. The previous audio digest describes the old input. Save and Load now checks defeat at 79,600 and the return to the title at 80,949 separately.
+
+The [session](../../games/bof3/include/bof3/session.hpp) advances audio and simulation on every tick. A render request converts the latest pending display directly into host-owned pixels. Three same-core 36,000-tick Release runs on Talos, with one final capture and source PCM enabled, took a median 9.03 seconds against 14.03 seconds before extraction moved. The final capture and PCM matched byte for byte. The 85,000-tick run reproduced the prior 18 OpenBOF PNGs, PCM and cards with zero stubs. Stock Enhanced pixels still differ on this build. The provider owns the remaining game execution, so the ledger stays at 974/974 Unit/Decoder and 3/974 Interactive Playable.
 
 ## Session 35 and campaign media
 
