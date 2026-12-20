@@ -2,6 +2,7 @@
 // Area_HeightGet, Area_IsStepTooHighAt, and Party_IsLedgeFacingMatch.
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 typedef int8_t s8;
 typedef uint8_t u8;
@@ -46,9 +47,39 @@ static _Thread_local struct {
     u8 direction;
 } s_actor;
 
+typedef struct {
+    struct { u8 value; } param;
+    struct { struct { struct { u8 unsigned_value; } flags; } field; } status;
+} ActorBase;
+static _Thread_local struct {
+    ActorBase indicator;
+    ActorBase* current;
+} g_Game;
+static _Thread_local ActorBase member;
+
 @height_sample@
 
 @height_get@
+
+#undef SELF
+#define SELF(T) (g_Game.current)
+@height_enable@
+@height_read@
+@height_read_step@
+
+#define Area_HeightEnableOffset projected_enable
+#define Area_HeightSample projected_sample
+#define Area_HeightGet projected_get
+#define Area_HeightRead projected_read
+#define Area_HeightReadStep projected_read_step
+#include "area_height.inc"
+#undef Area_HeightEnableOffset
+#undef Area_HeightSample
+#undef Area_HeightGet
+#undef Area_HeightRead
+#undef Area_HeightReadStep
+#undef SELF
+#define SELF(T) (&s_actor)
 
 @step_too_high@
 
@@ -97,4 +128,49 @@ struct NativeHeightStep compat_height_step(unsigned width, unsigned height, cons
 u8 compat_ladder_facing(u8 code, u8 facing) {
     s_actor.direction = facing;
     return Party_IsLedgeFacingMatch((s32)code) ? 1u : 0u;
+}
+
+static bool compare_height(s32 x, s32 y, u8 mode, unsigned flags) {
+    g_Game.current = flags & 1 ? &g_Game.indicator : &member;
+    g_Game.indicator.param.value = flags & 2 ? 1 : 2;
+    member.status.field.flags.unsigned_value = flags & 2 ? 2 : 1;
+    const int latch = (flags >> 2) & 1;
+    g_AreaHeightOffsetEnabled = latch;
+    g_ScratchPad.cells.bytes[0] = 7;
+    const s16 floor = Area_HeightSample(x, y);
+    const s32 step = Area_HeightGet(x, y, mode);
+    const u8 seam = g_ScratchPad.cells.bytes[0];
+    const s16 lifted = Area_HeightRead(x, y);
+    g_AreaHeightOffsetEnabled = latch;
+    const s32 rise = Area_HeightReadStep(x, y, mode);
+    const u8 lifted_seam = g_ScratchPad.cells.bytes[0];
+
+    g_AreaHeightOffsetEnabled = latch;
+    g_ScratchPad.cells.bytes[0] = 7;
+    if (projected_sample(x, y) != floor || g_ScratchPad.cells.bytes[0] != 7) return false;
+    if (projected_get(x, y, mode) != step || g_ScratchPad.cells.bytes[0] != seam) return false;
+    if (projected_read(x, y) != lifted || g_AreaHeightOffsetEnabled || g_ScratchPad.cells.bytes[0] != seam) return false;
+    g_AreaHeightOffsetEnabled = latch;
+    return projected_read_step(x, y, mode) == rise && g_ScratchPad.cells.bytes[0] == lifted_seam &&
+           !g_AreaHeightOffsetEnabled;
+}
+
+bool compat_check_terrain(void) {
+    // The last junction reads one row plus one cell beyond the 3x2 grid.
+    const s8 corners[12 * 4] = {124, 125, 126, 127, -128, -127, -126, -125, 1, 2, 3, 4, 1, 1, 1, 1,
+                          1, 1, 1, 1, 1, 1, 1, 1, 4, 3, 2, 1, 4, 3, 2, 1, 7, 7, 7, 7, 8, 8, 8, 8};
+    const s8 lifts[12] = {8, -8, 0, 0, 0, 0, -4, 1, 0, 1};
+    load_grid(3, 4, corners, lifts, 0);
+    g_AreaMapBundle.height = 2;
+    const s32 points[] = {-1, 0, 32767, 32768, 65535, 65536, 98304, 131071, 131072, 163840, 196608};
+    for (unsigned i = 0; i < sizeof(points) / sizeof(*points); ++i) {
+        for (unsigned j = 0; j < sizeof(points) / sizeof(*points); ++j) {
+            for (unsigned k = 0; k < 64; ++k) {
+                if (compare_height(points[i], points[j], k & 7, k >> 3)) continue;
+                fprintf(stderr, "Terrain mismatch x=%d y=%d facing=%u flags=%u\n", points[i], points[j], k & 7, k >> 3);
+                return false;
+            }
+        }
+    }
+    return true;
 }

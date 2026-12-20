@@ -14,6 +14,11 @@ read_match(orig_check_reach ${coll_dir}/area_reach_check.c "s32 Area_CheckReach"
 read_match(orig_cell_is_blocked ${coll_dir}/area_cell_blocked.c "u8 Area_CellIsBlocked")
 read_match(orig_is_step_too_high_at ${coll_dir}/area_cell_blocked.c "s32 Area_IsStepTooHighAt")
 read_match(orig_check_step_too_high ${coll_dir}/area_cell_blocked.c "s32 Area_CheckStepTooHigh")
+read_match(orig_party_clamp_floor_height engine/party/party/party_order.c "s16 Party_ClampFloorHeight")
+read_match(orig_actor_is_in_range engine/actor/motion/actor_in_range.c "u8 Actor_IsInRange")
+read_match(orig_actor_find_in_range engine/actor/motion/actor_in_range.c "s8 Actor_FindInRange")
+read_match(orig_game_find_party_member_at engine/state/mode/game_party_size.c "s8 Game_FindPartyMemberAt")
+read_match(orig_area_actor_facing_step_x engine/area/map/area_actor_facing_step_x.c "s32 Area_GetActorFacingStepX")
 read_match(orig_grab_ladder engine/area/map/area_grab_ladder.c "void Area_GrabLadder")
 read_match(orig_climb ${coll_dir}/area_climb.c "void Area_Climb")
 foreach(fn

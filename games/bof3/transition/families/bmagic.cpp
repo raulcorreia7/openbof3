@@ -1,6 +1,35 @@
 #include "bmagic.h"
 
 #include <bof3/bmagic_rules.hpp>
+#include <bof3/combat_formulas.hpp>
+
+#include "../session_combat.h"
+
+namespace {
+auto breath_actor(BMagicBreathActor spawn) {
+    return [spawn](bof3::WhelpBreath::Actor actor, bof3::WhelpBreath::Owner owner) {
+        spawn(static_cast<uint8_t>(actor), owner == bof3::WhelpBreath::Owner::Task);
+    };
+}
+} // namespace
+
+void session_bmagic_breath_start(uint8_t facing, uint8_t* delay, BMagicBreathActor spawn) {
+    const auto& breath = session_combat().effects.whelp;
+    *delay = breath.aim_delay;
+    breath.start(facing, breath_actor(spawn));
+}
+
+void session_bmagic_breath_grow(uint8_t* segments, uint8_t* ticks, uint8_t* step, uint8_t* signal) {
+    const auto stream = session_combat().effects.whelp.grow({*segments, *ticks, *step, *signal});
+    *segments = stream.segments;
+    *ticks = stream.ticks;
+    *step = stream.step;
+    *signal = stream.task_signal;
+}
+
+void session_bmagic_breath_wait(uint8_t signal, uint8_t* mode, BMagicBreathActor spawn) {
+    session_combat().effects.whelp.wait_grown(signal, *mode, breath_actor(spawn));
+}
 
 uint8_t session_bmagic_alloc_slot(uint8_t* flags_base, size_t stride, size_t count, uint8_t in_use_mask) {
     return bof3::BMagicRules::alloc_free_slot(flags_base, stride, count, in_use_mask);
@@ -85,8 +114,9 @@ BMagicBuffSpikeOrbitMeta session_bmagic_step_buff_spike_orbit(int32_t var0, int3
     return {res.angle, res.radius, static_cast<uint8_t>(res.finished ? 1u : 0u)};
 }
 
-uint8_t session_bmagic_bolt_child_effect_id(uint8_t spell) {
-    return bof3::BMagicRules::bolt_child_effect_id(static_cast<bof3::BMagicBoltSpell>(spell));
+uint8_t session_bmagic_spawn_bolts(uint8_t spell, uint8_t first, uint8_t count, uint8_t (*blocked)(uint32_t),
+                                   BMagicSpawnBolt spawn) {
+    return bof3::BMagicRules::spawn_bolts(static_cast<bof3::BMagicBoltSpell>(spell), first, count, blocked, spawn);
 }
 
 uint8_t session_bmagic_step_countdown_pick_random(uint8_t* arg_count, uint8_t* param_timer, uint8_t* timer,
@@ -107,9 +137,10 @@ uint8_t session_bmagic_target_battler_id(uint8_t enemy_side, uint8_t sub_battler
     return bof3::BMagicRules::target_battler_id(enemy_side != 0u, sub_battler);
 }
 
-BMagicGroupHealMeta session_bmagic_group_heal_spec(uint8_t spell) {
-    const auto spec = bof3::BMagicRules::group_heal_spec(static_cast<bof3::BMagicGroupHealSpell>(spell));
-    return {spec.fade_handler_id, spec.task_variant, spec.stagger_frames};
+void session_bmagic_spawn_heals(uint8_t spell, uint8_t first, uint8_t count, uint8_t* variant,
+                                uint8_t (*blocked)(uint32_t), BMagicSpawnHeal spawn) {
+    bof3::BMagicRules::spawn_heals(static_cast<bof3::BMagicGroupHealSpell>(spell), first, count, *variant, blocked,
+                                   spawn);
 }
 
 uint8_t session_bmagic_should_finish_zero_tick(uint8_t live_count, uint8_t busy_count) {

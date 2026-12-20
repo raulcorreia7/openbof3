@@ -6,10 +6,10 @@ namespace {
 
 using namespace bof3;
 
-TEST_CASE("BossRules parameterizes all 15 simple boss overlays and leaves unmigrated custom bosses untouched") {
-    // All 23 AI slots belonging to the 15 retired simple boss overlays are parameterized.
-    for (unsigned ai_id : {15u, 16u, 18u, 19u, 20u, 27u, 28u, 29u, 34u, 35u, 36u, 37u,
-                           38u, 44u, 45u, 47u, 49u, 51u, 52u, 53u, 55u, 56u, 60u}) {
+TEST_CASE("BossRules parameterizes Dauna Mine enemies and 15 simple boss overlays and leaves unmigrated custom bosses "
+          "untouched") {
+    for (unsigned ai_id : {3u,  6u,  7u,  15u, 16u, 18u, 19u, 20u, 27u, 28u, 29u, 34u, 35u,
+                           36u, 37u, 38u, 44u, 45u, 47u, 49u, 51u, 52u, 53u, 55u, 56u, 60u}) {
         const auto spec = BossRules::enemy_spec(ai_id);
         CHECK(spec.parameterized);
         if (spec.init_kind != BossEnemyInitKind::UnusedStub) {
@@ -25,9 +25,8 @@ TEST_CASE("BossRules parameterizes all 15 simple boss overlays and leaves unmigr
     CHECK(BossRules::enemy_spec(18u).sound_ids[11] == 0xFFFFu);
     CHECK(BossRules::enemy_spec(53u).sound_ids.size() == 4u);
 
-    // Dauna Mine early bosses, custom .bss bosses, boss050 (custom attack effect), and out-of-range IDs stay native.
-    for (unsigned custom_ai :
-         {0u, 1u, 2u, 4u, 5u, 6u, 7u, 8u, 13u, 14u, 21u, 25u, 33u, 40u, 41u, 57u, 58u, 62u, 10000u}) {
+    // Custom .bss bosses, boss050 (custom attack effect), and out-of-range IDs stay native.
+    for (unsigned custom_ai : {0u, 1u, 2u, 4u, 5u, 8u, 13u, 14u, 21u, 25u, 33u, 40u, 41u, 57u, 58u, 62u, 10000u}) {
         CHECK_FALSE(BossRules::enemy_spec(custom_ai).parameterized);
     }
 
@@ -41,6 +40,23 @@ TEST_CASE("BossRules parameterizes all 15 simple boss overlays and leaves unmigr
     for (unsigned custom_enc : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 16u, 25u, 26u, 27u, 34u, 35u, 50u, 55u, 9999u}) {
         CHECK_FALSE(BossRules::encounter_spec(custom_enc).parameterized_hooks);
     }
+}
+
+TEST_CASE("Gary waits for Mogu's countdown while the other miners count individually") {
+    const auto start = BossRules::mine_collapse(7, 1, 0, 0, 0);
+    REQUIRE(start.timer == 60);
+    auto timer = start.timer;
+    for (unsigned frame = 1; frame <= 60; ++frame) {
+        const auto gary = BossRules::mine_collapse(6, 1, 1, timer, 1);
+        CHECK(gary.phase == MineCollapsePhase::Wait);
+        CHECK(gary.timer == timer);
+        const auto mogu = BossRules::mine_collapse(7, 1, 1, timer, 1);
+        timer = mogu.timer;
+        CHECK(mogu.phase == (frame == 60 ? MineCollapsePhase::Drop : MineCollapsePhase::Wait));
+    }
+    CHECK(BossRules::mine_collapse(6, 1, 1, timer, 2).phase == MineCollapsePhase::Drop);
+    CHECK(BossRules::mine_collapse(3, 5, 1, timer, 2).phase == MineCollapsePhase::Wait);
+    CHECK(BossRules::mine_collapse(3, 5, 1, 60, 1).phase == MineCollapsePhase::Drop);
 }
 
 TEST_CASE("BossRules handles specialized simple boss variants, endings, and end-battle hooks") {

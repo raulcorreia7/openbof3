@@ -25,6 +25,7 @@
 #include "sys/field_motion.hpp"
 #include "sys/flags.hpp"
 #include "sys/input.hpp"
+#include "sys/texture_pack.hpp"
 
 #include <algorithm>
 #include <array>
@@ -231,6 +232,9 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         std::shared_ptr<Session> session = std::make_shared<Session>();
 
         FieldActor projected{7, 1, 0, false};
+        std::array<u32, 2> native{0, 0x80112233};
+        std::array<u32, 32> pixels{};
+        bool replaced{};
 
         Campaign() {
             bridge.profile_dir = "campaign";
@@ -244,6 +248,10 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
             session->tick = [](void* owner, const SessionPad* pad, SessionFrame* frame) noexcept {
                 auto& ctx = static_cast<Campaign*>(owner)->world.registry().ctx();
                 if (!pad || !pad->controls || !pad->controls->valid()) return false;
+                auto& campaign = *static_cast<Campaign*>(owner);
+                const auto& textures = pad->textures;
+                campaign.replaced = textures.resolve && textures.resolve(textures.context, 2, 1, campaign.native.data(),
+                                                                         campaign.pixels.data());
                 const auto& controls = *pad->controls;
                 bool same_world = true;
                 controls.visit(
@@ -282,6 +290,74 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     constexpr auto quick = PACKS_DIR "/quick_menus";
     constexpr auto label_pack = PACKS_DIR "/menu_labels";
     constexpr auto plus = PACKS_DIR "/quick_menus_plus";
+    {
+        const auto temp = engine::core::create_private_temp_dir();
+        REQUIRE(temp);
+        const auto dir = std::filesystem::path{*temp};
+        const auto top = dir / "overlay";
+        std::filesystem::create_directories(top / "media/render");
+        std::ofstream(top / "pack.toml")
+            << "[pack]\nid='test.overlay'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'\n";
+        constexpr char rgba[] = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08"
+                                "\x00\x00\x00\x04\x08\x06\x00\x00\x00\xb3\xcd\x7e\xf0\x00\x00\x00\x12\x49\x44\x41"
+                                "\x54\x78\x9c\x63\x70\x09\x4d\x13\xc0\x87\x19\x68\xaf\x00\x00\xc5\x6c\x21\xe1\x5e"
+                                "\xc3\x33\x2b\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+        std::ofstream(top / "media/render/2x1-230d92a9ad425289.png", std::ios::binary).write(rgba, sizeof(rgba) - 1);
+        std::ofstream(dir / "pack.toml")
+            << "[pack]\nid='test.art'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'\n";
+        std::ofstream(dir / "cook_manifest.json")
+            << R"({"format_version":1,"aliases":{"media/render/2x1-230d92a9ad425289.png":"sample.png"}})";
+        // An 8x4 RGB texture for two native pixels, transparent and half-opaque.
+        constexpr char rgb[] = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08"
+                               "\x00\x00\x00\x04\x08\x02\x00\x00\x00\x3c\xaf\xe9\xa7\x00\x00\x00\x11\x49\x44\x41"
+                               "\x54\x78\x9c\x63\x10\x54\x32\xc6\x8a\x18\xa8\x27\x01\x00\x79\xc2\x0c\xc1\x39\x3f"
+                               "\x1e\x18\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+        std::ofstream(dir / "sample.png", std::ios::binary).write(rgb, sizeof(rgb) - 1);
+        Campaign modded;
+        auto& world = modded.world.registry().ctx();
+        auto& selection = world.emplace<ModSources>(ModSources{{quick, top.string(), *temp}});
+        REQUIRE_MESSAGE(modded.start(), modded.bridge.frame.status_banner);
+        REQUIRE(world.contains<TexturePack>());
+        modded.host.tick(1.0 / 60.0);
+        REQUIRE(modded.replaced);
+        for (usize i = 0; i < modded.pixels.size(); ++i) CHECK(modded.pixels[i] == (i % 8 < 4 ? 0u : 0x80332211u));
+        modded.native[1] ^= 1;
+        modded.host.tick(1.0 / 60.0);
+        CHECK_FALSE(modded.replaced);
+        modded.native[1] ^= 1;
+        modded.bridge.input.pressed_mask = HostInputReload;
+        selection.paths = {*temp, top.string()};
+        modded.host.tick(1.0 / 60.0);
+        REQUIRE_MESSAGE(modded.bridge.frame.reload_count == 1, modded.bridge.frame.status_banner);
+        CHECK(modded.pixels[4] == 0x80665544u);
+
+        std::ofstream(top / "media/render/2x1-230d92a9ad425289.png") << "invalid";
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 1);
+        CHECK(modded.bridge.frame.status_banner.contains("4x RGB"));
+        CHECK(modded.replaced);
+        CHECK(modded.pixels[4] == 0x80665544u);
+        selection.paths = {quick};
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 2);
+        CHECK_FALSE(modded.replaced);
+        // A raw .rgba texture overrides a PNG with the same texture id.
+        std::array<u8, 128> raw{};
+        for (usize i = 0; i < raw.size(); i += 4) {
+            raw[i] = 0x33;
+            raw[i + 1] = 0x44;
+            raw[i + 2] = 0x55;
+            raw[i + 3] = 0x66;
+        }
+        std::ofstream(top / "media/render/2x1-230d92a9ad425289.rgba", std::ios::binary)
+            .write(reinterpret_cast<const char*>(raw.data()), raw.size());
+        selection.paths = {*temp, top.string()};
+        modded.host.tick(1.0 / 60.0);
+        REQUIRE_MESSAGE(modded.bridge.frame.reload_count == 3, modded.bridge.frame.status_banner);
+        CHECK(modded.replaced);
+        CHECK(modded.pixels[4] == 0x80554433u);
+        std::filesystem::remove_all(dir);
+    }
     {
         Campaign modded;
         auto& world = modded.world.registry().ctx();
@@ -656,6 +732,56 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     CHECK(ctx.get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     second.host.tick(1.0 / 60.0);
     CHECK_FALSE(second.bridge.request_quit);
+    {
+        Campaign modded;
+        auto& world = modded.world.registry().ctx();
+        auto& selection =
+            world.emplace<ModSources>(ModSources{{PACKS_DIR "/escape_rule", PACKS_DIR "/reduced_encounters"}});
+        REQUIRE_MESSAGE(modded.start(), modded.bridge.frame.status_banner);
+        auto& rules = world.get<CombatFormulas>();
+        const auto& encounters = world.get<FieldControls>().encounters;
+        CHECK(encounters.percent == 50);
+        CHECK(encounters.scaled_distance(91) == 45);
+        REQUIRE(rules.escape_bonuses);
+        CHECK(rules.escape_bonuses->bonus(1, false) == 1);
+        CHECK(rules.escape_bonuses->bonus(2, false) == 12);
+        CHECK(rules.escape_bonuses->bonus(1, true) == 5);
+        CHECK(rules.escape_bonuses->bonus(2, true) == 16);
+        Campaign other;
+        REQUIRE_MESSAGE(other.start(), other.bridge.frame.status_banner);
+        const auto& defaults = other.world.registry().ctx().get<CombatFormulas>();
+        CHECK_FALSE(defaults.escape_bonuses);
+        CHECK(defaults.escape_points(20, 2, true) == 36);
+        const auto temp = engine::core::create_private_temp_dir();
+        REQUIRE(temp);
+        const auto dir = std::filesystem::path{*temp};
+        std::filesystem::create_directories(dir / "scripts");
+        std::ofstream(dir / "pack.toml")
+            << "[pack]\nid='test.bad_escape'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'\n";
+        std::ofstream(dir / "scripts/data.luau")
+            << R"(data.extend({{type="combat_formula",id="escape",first_attempt=65,second_attempt=0,first_attempt_low_hp=0,second_attempt_low_hp=0}}))";
+        selection.paths = {*temp};
+        modded.bridge.input.pressed_mask = HostInputReload;
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 0);
+        CHECK(modded.bridge.frame.status_banner.contains("first_attempt"));
+        REQUIRE(rules.escape_bonuses);
+        CHECK(rules.escape_bonuses->bonus(2, false) == 12);
+        selection.paths = {};
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 1);
+        CHECK(modded.bridge.frame.status_banner.empty());
+        CHECK_FALSE(rules.escape_bonuses);
+        CHECK(rules.escape_points(20, 2, true) == 36);
+        CHECK(encounters.scaled_distance(91) == 91);
+        selection.paths = {PACKS_DIR "/fast_start"};
+        modded.host.tick(1.0 / 60.0);
+        REQUIRE_MESSAGE(modded.bridge.frame.reload_count == 2, modded.bridge.frame.status_banner);
+        CHECK(world.get<TitleSequence>().timing.banner == 120);
+        CHECK(world.get<MenuLabels>().get("command.quit") == "Exit");
+        CHECK(rules.escape_bonuses.has_value());
+        std::filesystem::remove_all(dir);
+    }
 }
 
 TEST_CASE("InputRepeat matches retail compat::InputRepeatOracle with zero drift") {
@@ -751,6 +877,24 @@ TEST_CASE("Campaign worlds advance title time independently and respect the wind
     CHECK(idle.advance(ready) == Action::ClearChoice);
     CHECK(idle.phase == Phase::Load);
     CHECK(play.phase == Phase::Leave);
+
+    idle.timing.banner = 1200;
+    REQUIRE(idle.advance({}) == Action::Load);
+    idle.fades.begin();
+    REQUIRE(idle.advance(ready) == Action::Wait);
+    for (unsigned tick = 0; tick < idle.timing.banner; ++tick) {
+        (void)idle.fades.advance(0);
+        if (idle.advance(ready) == Action::OpenPrompt) idle.fades.open_prompt();
+    }
+    for (unsigned tick = 0; tick < 64; ++tick) (void)idle.fades.advance(0);
+    ready.start = true;
+    ready.prompt_open = idle.fades.prompt_open();
+    CHECK(idle.fades.marker_brightness() == 4);
+    for (unsigned tick = 0; tick < 31; ++tick) (void)idle.fades.advance(0);
+    CHECK(idle.fades.marker_brightness() == 128);
+    for (unsigned tick = 0; tick < 32; ++tick) (void)idle.fades.advance(0);
+    CHECK(idle.fades.marker_brightness() == 0);
+    CHECK(idle.advance(ready) == Action::Select);
 }
 
 TEST_CASE("FlagStore handles arbitrary bit indices and script variables without caps") {
@@ -922,6 +1066,12 @@ TEST_CASE("Field movement and encounter paths use the rules of the active world"
     CHECK(custom.encounters.distance(100000, false) == 0);
     CHECK(original.encounters.distance(100000, false) == 70000);
     CHECK(original.encounters.distance(100000, true) == 100000);
+    custom.encounters.percent = 0;
+    CHECK(custom.encounters.decide_route({}, 0) == EncounterPacing::Route::Wait);
+    custom.encounters.percent = 400;
+    constexpr auto max_distance = std::numeric_limits<unsigned>::max();
+    CHECK(custom.encounters.scaled_distance(max_distance) == max_distance);
+    custom.encounters.percent = 100;
     custom.cells.action = [](unsigned) noexcept { return WalkStep::Terrain::Jump; };
     CHECK(custom.cells.action(WalkCells::Door) == WalkStep::Terrain::Jump);
     CHECK(original.cells.action(WalkCells::Door) == WalkStep::Terrain::Exit);

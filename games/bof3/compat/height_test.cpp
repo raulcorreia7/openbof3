@@ -14,6 +14,7 @@ struct NativeHeightStep {
 };
 extern "C" {
 int compat_check_walk(void);
+bool compat_check_terrain(void);
 std::int16_t compat_height_sample(unsigned width, unsigned height, const std::int8_t* corners,
                                   const std::int8_t* heights, std::int32_t x, std::int32_t y, int offset_enabled);
 NativeHeightStep compat_height_step(unsigned width, unsigned height, const std::int8_t* corners,
@@ -93,8 +94,8 @@ bool check_height_and_ladders() {
         for (int gy = -1; gy <= static_cast<int>(h) * 2; ++gy) {
             for (int gx = -1; gx <= static_cast<int>(w) * 2; ++gx) {
                 // Skip out-of-bounds right/bottom half-cell neighbors where retail C reads past the row.
-                const int cx = gx >> 1;
-                const int cy = gy >> 1;
+                const int cx = gx < 0 ? -1 : gx / 2;
+                const int cy = gy < 0 ? -1 : gy / 2;
                 if (cx >= 0 && cy >= 0 && std::cmp_less(cx, w) && std::cmp_less(cy, h)) {
                     if ((gx & 1) && cx + 1 >= static_cast<int>(w)) continue;
                     if ((gy & 1) && cy + 1 >= static_cast<int>(h)) continue;
@@ -126,7 +127,7 @@ bool check_height_and_ladders() {
             }
         }
     }
-    if (!compat_check_walk()) return false;
+    if (!compat_check_terrain() || !compat_check_walk()) return false;
     std::puts("Matched native Area_HeightSample, Area_HeightGet, Area_IsStepTooHighAt, and Party_IsLedgeFacingMatch");
 #endif
     return true;

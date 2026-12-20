@@ -80,11 +80,13 @@ typedef struct {
     uint8_t finished;
 } BMagicBuffSpikeOrbitMeta;
 
-typedef struct {
-    uint8_t fade_handler_id;
-    uint8_t task_variant;
-    uint8_t stagger_frames;
-} BMagicGroupHealMeta;
+typedef void (*BMagicBreathActor)(uint8_t actor, uint8_t task_owner);
+void session_bmagic_breath_start(uint8_t facing, uint8_t* delay, BMagicBreathActor spawn);
+void session_bmagic_breath_grow(uint8_t* segments, uint8_t* ticks, uint8_t* step, uint8_t* signal);
+void session_bmagic_breath_wait(uint8_t signal, uint8_t* mode, BMagicBreathActor spawn);
+
+typedef uint8_t (*BMagicSpawnBolt)(uint8_t effect_id, uint8_t index, uint8_t battler, uint8_t delay);
+typedef void (*BMagicSpawnHeal)(uint8_t effect_id, uint8_t battler, uint8_t delay);
 
 uint8_t session_bmagic_alloc_slot(uint8_t* flags_base, size_t stride, size_t count, uint8_t in_use_mask);
 uint8_t session_bmagic_step_countdown_advance(uint8_t* count, uint8_t* mode, uint8_t reload_count);
@@ -102,13 +104,15 @@ BMagicBuffSpikeSpinMeta session_bmagic_step_buff_spike_spin(int32_t* var0, int32
                                                             uint8_t* step);
 BMagicBuffSpikeOrbitMeta session_bmagic_step_buff_spike_orbit(int32_t var0, int32_t* var1, uint8_t* arg_count,
                                                               uint8_t* param_timer, uint8_t* timer);
-uint8_t session_bmagic_bolt_child_effect_id(uint8_t spell);
+uint8_t session_bmagic_spawn_bolts(uint8_t spell, uint8_t first, uint8_t count, uint8_t (*blocked)(uint32_t),
+                                   BMagicSpawnBolt spawn);
 uint8_t session_bmagic_step_countdown_pick_random(uint8_t* arg_count, uint8_t* param_timer, uint8_t* timer,
                                                   uint8_t* step, uint8_t random_nibble);
 uint8_t session_bmagic_step_bolt_rise(uint8_t* param_timer, uint8_t* timer, uint8_t* arg_count, uint8_t* step);
 uint8_t session_bmagic_step_release_target(uint8_t* param_timer, uint8_t* arg_count, uint8_t* step);
 uint8_t session_bmagic_target_battler_id(uint8_t enemy_side, uint8_t sub_battler);
-BMagicGroupHealMeta session_bmagic_group_heal_spec(uint8_t spell);
+void session_bmagic_spawn_heals(uint8_t spell, uint8_t first, uint8_t count, uint8_t* variant,
+                                uint8_t (*blocked)(uint32_t), BMagicSpawnHeal spawn);
 uint8_t session_bmagic_should_finish_zero_tick(uint8_t live_count, uint8_t busy_count);
 
 #ifdef __cplusplus
