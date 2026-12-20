@@ -2,13 +2,12 @@
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/rewind.hpp>
+#include <foundation/io/vfs.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
-#include <filesystem>
-#include <fstream>
 #include <vector>
 
 namespace {
@@ -399,26 +398,46 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     CHECK(bad_quota.error().message.contains("quota"));
     CHECK(luau.reload_generation("battle_mod") == 0u);
 
-    // 4. Valid live hot-reload from file: verifies v1 saves were rolled back (not CORRUPTED/INFINITE)
-    //    and ticks advanced cleanly (2 ticks total), then upgrades formula to +40!
-    auto tmp_dir = create_private_temp_dir("engine_luau_reload_");
-    REQUIRE(tmp_dir.has_value());
-    const std::filesystem::path script_path = std::filesystem::path(*tmp_dir) / "control.luau";
-    {
-        std::ofstream out(script_path);
-        out << R"luau(
-            assert(saves.get("phase") == "v1_active", "saves were corrupted by failed reload!")
-            assert(saves.get("ticks") == "2", "v1 system did not keep ticking after rollback!")
-            assert(saves.get("last_ping") == "v1:9", "v1 event handler did not survive rollback!")
-            saves.set("phase", "v2_active")
-            rules.add("combat_dmg", "mod_add", "before", 1, function(v, cancelled)
-                return v + 40, cancelled
-            end)
-            ui.action { id = "status", label = "Status", on_press = function() return "v2_ok" end }
-        )luau";
-    }
+    // 4. Valid live hot-reload from mounted VFS memory: verifies the higher-priority source wins,
+    //    v1 saves were rolled back (not CORRUPTED/INFINITE), and ticks advanced cleanly (2 ticks total),
+    //    then upgrades formula to +40!
+    const auto to_bytes = [](StrView text) {
+        std::vector<byte> out(text.size());
+        if (!text.empty()) std::memcpy(out.data(), text.data(), text.size());
+        return out;
+    };
+    constexpr StrView script_path = "mods/battle_mod/scripts/control.luau";
+    const Str v2_source = R"luau(
+        assert(saves.get("phase") == "v1_active", "saves were corrupted by failed reload!")
+        assert(saves.get("ticks") == "2", "v1 system did not keep ticking after rollback!")
+        assert(saves.get("last_ping") == "v1:9", "v1 event handler did not survive rollback!")
+        saves.set("phase", "v2_active")
+        rules.add("combat_dmg", "mod_add", "before", 1, function(v, cancelled)
+            return v + 40, cancelled
+        end)
+        ui.action { id = "status", label = "Status", on_press = function() return "v2_ok" end }
+    )luau";
+    auto shadow_mount = foundation::io::make_memory_mount({
+        {Str(script_path), to_bytes("error('lower priority source must not win')")},
+    });
+    REQUIRE(shadow_mount.has_value());
+    foundation::io::vfs files;
+    files.add(*shadow_mount, 10);
+    auto memory_mount = foundation::io::make_memory_mount({
+        {Str(script_path), to_bytes(v2_source)},
+    });
+    REQUIRE(memory_mount.has_value());
+    files.add(*memory_mount, 20);
 
-    auto ok_reload = luau.reload_mod_from_file("battle_mod", script_path.string());
+    auto missing = luau.reload_mod_from_file("battle_mod", files, "mods/battle_mod/scripts/missing.luau");
+    REQUIRE_FALSE(missing.has_value());
+    CHECK(missing.error().message.contains("not found"));
+    auto directory = luau.reload_mod_from_file("battle_mod", files, "mods/battle_mod/scripts");
+    REQUIRE_FALSE(directory.has_value());
+    CHECK(directory.error().message.contains("not found"));
+    CHECK(luau.reload_generation("battle_mod") == 0u);
+
+    auto ok_reload = luau.reload_mod_from_file("battle_mod", files, script_path);
     REQUIRE_MESSAGE(ok_reload.has_value(), (ok_reload ? "" : ok_reload.error().message.c_str()));
     CHECK(luau.reload_generation("battle_mod") == 1u);
     CHECK(reload_events.back().succeeded);
@@ -430,8 +449,17 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     CHECK(world.registry().valid(hero));
     CHECK(world.registry().get<Transform>(hero).position.z == doctest::Approx(30.0f));
 
-    std::error_code ec;
-    std::filesystem::remove_all(*tmp_dir, ec);
+    // 5. Bounded VFS read rejects scripts above LuauQuotas::max_script_bytes without reloading.
+    SimWorld limited_world;
+    LuauHost limited{limited_world, LuauQuotas{usize{16} * 1024 * 1024, 50'000, 32}};
+    auto oversized_mount = foundation::io::make_memory_mount({
+        {"mods/oversized/control.luau", to_bytes(Str(33, 'x'))},
+    });
+    REQUIRE(oversized_mount.has_value());
+    files.add(*oversized_mount);
+    auto too_large = limited.reload_mod_from_file("oversized", files, "mods/oversized/control.luau");
+    REQUIRE_FALSE(too_large.has_value());
+    CHECK(too_large.error().message.contains("too large"));
 }
 
 TEST_CASE("engine_contract: rewind_buffer_exact_memory_accounting") {

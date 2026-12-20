@@ -1,11 +1,11 @@
 #include <engine/core/log.hpp>
+#include <foundation/io/vfs.hpp>
 
 #include "luau_internal.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <sstream>
 
 namespace engine::sim {
@@ -543,15 +543,12 @@ Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_contr
     return res;
 }
 
-Expected<void, LuauError> LuauHost::reload_mod_from_file(StrView mod_id, StrView file_path) {
-    const Str path_str(file_path);
-    std::ifstream in(path_str, std::ios::binary);
-    if (!in) {
-        return std::unexpected(LuauError{Str("failed to open script file: ") + path_str});
-    }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return reload_mod(mod_id, ss.str());
+Expected<void, LuauError> LuauHost::reload_mod_from_file(StrView mod_id, const foundation::io::vfs& files,
+                                                         StrView path) {
+    auto source = foundation::io::read_text(files, path, impl_->quotas.max_script_bytes);
+    if (!source)
+        return std::unexpected(LuauError{Str(path) + ": " + Str(foundation::io::vfs_error_name(source.error()))});
+    return reload_mod(mod_id, *source);
 }
 
 u64 LuauHost::reload_generation(StrView mod_id) const noexcept {

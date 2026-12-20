@@ -1,7 +1,8 @@
 #pragma once
 
-// Cross-platform RAII dynamic library loader and private temporary directory helper (engine::core).
-// Zero OS-specific headers in public API (POSIX dlopen/dl_iterate_phdr and Win32 LoadLibraryW live in .cpp).
+// Cross-platform RAII dynamic library loader and private temporary directory/shadow helpers (engine::core).
+// Zero OS-specific or filesystem headers in public API (POSIX dlopen/dl_iterate_phdr and Win32 LoadLibraryW live
+// in .cpp).
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -63,6 +64,20 @@ enum class ModulePlatform : u8 {
 
 // Creates a private process-owned temporary directory with restricted permissions (0700 via mkdtemp on POSIX).
 [[nodiscard]] Expected<Str, Str> create_private_temp_dir(StrView prefix = "engine_tmp_");
+
+// Copies a shared library into `private_dir` under a generation/sequence-qualified shadow filename.
+// Returns an empty string when the source is missing or the copy fails.
+[[nodiscard]] Str copy_library_to_shadow_dir(StrView source_path, StrView private_dir, u64 generation, u64 unique_seq);
+
+// Removes a shadow library file (errors ignored).
+void remove_library_file(StrView path) noexcept;
+
+// Removes a private temporary directory tree created by create_private_temp_dir (errors ignored).
+void remove_private_temp_dir(StrView dir_path) noexcept;
+
+// Reads the modification stamp of `path` for hot-reload polling. Returns false when it cannot be queried;
+// two successful reads of the same modification time compare equal.
+[[nodiscard]] bool query_library_mtime(StrView path, i64& out_stamp) noexcept;
 
 // RAII dynamic shared library handle (non-copyable, movable).
 class DynLib {
