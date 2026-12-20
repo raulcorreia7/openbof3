@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <filesystem>
 #include <string>
 
 #ifndef ENGINE_GAME_PRODUCT_LEGACY_SYMBOL
@@ -12,24 +11,6 @@
 namespace engine::sim {
 
 namespace {
-
-[[nodiscard]] Str make_shadow_copy_in_dir(StrView original_so_path, StrView private_dir, u64 generation,
-                                          u64 unique_seq) {
-    std::error_code ec;
-    const std::filesystem::path src{Str(original_so_path)};
-    if (!std::filesystem::exists(src, ec) || private_dir.empty()) {
-        return {};
-    }
-
-    const Str stem = src.stem().string();
-    const Str ext = src.extension().string();
-    const Str filename = stem + "_shadow_g" + std::to_string(generation) + "_" + std::to_string(unique_seq) + ext;
-    const std::filesystem::path dst = std::filesystem::path(Str(private_dir)) / filename;
-
-    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
-    if (ec) return {};
-    return dst.string();
-}
 
 [[nodiscard]] bool is_module_symbol(StrView sym) noexcept {
     return sym == ENGINE_GAME_MODULE_SYMBOL;
@@ -298,8 +279,7 @@ bool GameHost::is_library_mapped(StrView path_substring) noexcept {
 
 void GameHost::cleanup_shadow_file() noexcept {
     if (!shadow_path_.empty()) {
-        std::error_code ec;
-        std::filesystem::remove(shadow_path_, ec);
+        core::remove_library_file(shadow_path_);
         shadow_path_.clear();
     }
 }
@@ -462,15 +442,14 @@ bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u6
     }
 
     // Each host has a private directory. A failed reload can retry the same generation.
-    const Str shadow = make_shadow_copy_in_dir(resolved_source, shadow_dir_, generation, ++shadow_sequence_);
+    const Str shadow = core::copy_library_to_shadow_dir(resolved_source, shadow_dir_, generation, ++shadow_sequence_);
     if (shadow.empty()) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to create shadow copy for game module");
         return false;
     }
 
     if (!open_shadow_library(shadow, resolved_source, entry_symbol, out)) {
-        std::error_code ec;
-        std::filesystem::remove(shadow, ec);
+        core::remove_library_file(shadow);
         return false;
     }
     return true;
@@ -564,9 +543,7 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, cons
     game_api_ = mod.legacy_api;
     is_static_ = false;
 
-    std::error_code ec;
-    source_mtime_ = std::filesystem::last_write_time(source_path_, ec);
-    has_source_mtime_ = !ec;
+    has_source_mtime_ = core::query_library_mtime(source_path_, source_mtime_);
 
     auto abort_activation = [&](StrView message) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
@@ -656,8 +633,7 @@ bool GameHost::reload_dynamic(StrView new_path_or_stem, cstr entry_symbol) {
     if (open_shadow_module(resolved, entry_symbol, reload_generation_ + 1u, next_mod) &&
         activate_loaded_module(std::move(next_mod), true, &buffers, &handover)) {
         if (!old_shadow.empty() && old_shadow != shadow_path_) {
-            std::error_code ec;
-            std::filesystem::remove(old_shadow, ec);
+            core::remove_library_file(old_shadow);
         }
         return true;
     }
@@ -678,9 +654,8 @@ bool GameHost::reload_dynamic(StrView new_path_or_stem, cstr entry_symbol) {
 
 bool GameHost::poll_hot_reload() {
     if (is_static_ || !is_loaded() || source_path_.empty()) return false;
-    std::error_code ec;
-    const auto current_mtime = std::filesystem::last_write_time(source_path_, ec);
-    if (ec) return false;
+    i64 current_mtime = 0;
+    if (!core::query_library_mtime(source_path_, current_mtime)) return false;
     if (!has_source_mtime_ || current_mtime != source_mtime_) {
         const Str path_copy = source_path_;
         return reload_dynamic(path_copy);
@@ -757,8 +732,7 @@ void GameHost::unload() {
     dynlib_.close();
     cleanup_shadow_file();
     if (!shadow_dir_.empty()) {
-        std::error_code ec;
-        std::filesystem::remove_all(shadow_dir_, ec);
+        core::remove_private_temp_dir(shadow_dir_);
         shadow_dir_.clear();
     }
     source_path_.clear();

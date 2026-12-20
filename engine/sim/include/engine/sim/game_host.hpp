@@ -20,7 +20,6 @@
 
 #include <cstring>
 #include <entt/meta/factory.hpp>
-#include <filesystem>
 #include <memory>
 #include <type_traits>
 #include <vector>
@@ -179,7 +178,7 @@ private:
     Str shadow_path_;
     Str source_path_;
     Str active_entry_symbol_;
-    std::filesystem::file_time_type source_mtime_{};
+    i64 source_mtime_{};
     bool has_source_mtime_ = false;
     u64 reload_generation_ = 0;
     const GameModuleApi* game_module_api_ = nullptr;

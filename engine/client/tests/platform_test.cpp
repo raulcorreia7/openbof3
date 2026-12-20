@@ -1,7 +1,10 @@
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
 
+#include <chrono>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 
 #if defined(ENGINE_HAS_SDL3)
   #include <SDL3/SDL.h>
@@ -250,6 +253,136 @@ TEST_CASE("platform: host-only playback controls are optional rebindable binding
     map.rebind_primary_key(InputKeyPause, 73u);
     CHECK(map.action_mask_for_key(73u) == InputKeyPause);
     CHECK(map.action_mask_for_key(70u) == InputKeyNone);
+}
+
+TEST_CASE("platform: polling file watcher classifies and recursively detects mod scripts, textures, and locales") {
+    using namespace engine::core;
+
+    CHECK(classify_watched_path("scripts/control.luau") == WatchAssetKind::Script);
+    CHECK(classify_watched_path("textures/hero.png") == WatchAssetKind::Texture);
+    CHECK(classify_watched_path("locales/en.toml") == WatchAssetKind::Locale);
+    CHECK(classify_watched_path("data/items.toml") == WatchAssetKind::Data);
+
+    namespace fs = std::filesystem;
+    const fs::path root =
+        fs::temp_directory_path() /
+        ("openbof_watch_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(root / "scripts");
+    fs::create_directories(root / "locales");
+    {
+        std::ofstream(root / "scripts/control.luau") << "return 1\n";
+        std::ofstream(root / "locales/en.toml") << "hello = \"world\"\n";
+    }
+
+    auto watcher = make_polling_file_watcher(0u);
+    REQUIRE(watcher->watch_directory(root.string()));
+    CHECK(watcher->poll_changes().empty());
+
+    // Modify script and create texture.
+    {
+        std::ofstream(root / "scripts/control.luau") << "return 2 -- edited\n";
+        std::ofstream(root / "hero.png", std::ios::binary) << "PNGDATA";
+    }
+    const auto changes = watcher->poll_changes();
+    REQUIRE(changes.size() == 2u);
+    bool saw_script = false;
+    bool saw_tex = false;
+    for (const auto& ev : changes) {
+        if (ev.path == "scripts/control.luau" && ev.kind == WatchAssetKind::Script && !ev.removed) saw_script = true;
+        if (ev.path == "hero.png" && ev.kind == WatchAssetKind::Texture && !ev.removed) saw_tex = true;
+    }
+    CHECK(saw_script);
+    CHECK(saw_tex);
+
+    // Remove locale file.
+    fs::remove(root / "locales/en.toml");
+    const auto removed = watcher->poll_changes();
+    REQUIRE(removed.size() == 1u);
+    CHECK(removed[0].path == "locales/en.toml");
+    CHECK(removed[0].kind == WatchAssetKind::Locale);
+    CHECK(removed[0].removed);
+
+    // Debounced watcher suppresses changes until the interval elapses.
+    auto debounced = make_polling_file_watcher(60'000u);
+    REQUIRE(debounced->watch_directory(root.string()));
+    {
+        std::ofstream(root / "debounced.luau") << "return 3\n";
+    }
+    CHECK(debounced->poll_changes().empty());
+
+    debounced->stop();
+    watcher->stop();
+    fs::remove_all(root);
+}
+
+TEST_CASE("platform: poll file watcher tracks multiple roots with full paths and stops") {
+    namespace fs = std::filesystem;
+    const fs::path base =
+        fs::temp_directory_path() /
+        ("openbof_watch_roots_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root_a = base / "a";
+    const fs::path root_b = base / "b";
+    fs::create_directories(root_a / "scripts");
+    fs::create_directories(root_b / "scripts");
+    {
+        std::ofstream(root_a / "scripts/shared.luau") << "return 1\n";
+        std::ofstream(root_b / "scripts/shared.luau") << "return 1\n";
+    }
+
+    PollFileWatcher watcher;
+    REQUIRE(watcher.watch_directory(root_a.string()));
+    REQUIRE(watcher.watch_directory(root_b.string()));
+    CHECK(watcher.poll_changes().empty());
+
+    // The same relative filename in another root must not mask changes in this root.
+    {
+        std::ofstream(root_b / "scripts/shared.luau") << "return 22\n";
+    }
+    const auto single = watcher.poll_changes();
+    REQUIRE(single.size() == 1u);
+    const Str path_a = (root_a / "scripts/shared.luau").string();
+    const Str path_b = (root_b / "scripts/shared.luau").string();
+    CHECK(single[0].path == path_b);
+    CHECK(single[0].kind == engine::core::WatchAssetKind::Script);
+
+    {
+        std::ofstream(root_a / "scripts/shared.luau") << "return 333\n";
+        std::ofstream(root_b / "scripts/shared.luau") << "return 4444\n";
+    }
+    const auto both = watcher.poll_changes();
+    REQUIRE(both.size() == 2u);
+    CHECK(both[0].path == (path_a < path_b ? path_a : path_b));
+    CHECK(both[1].path == (path_a < path_b ? path_b : path_a));
+
+    fs::remove(root_b / "scripts/shared.luau");
+    const auto removed = watcher.poll_changes();
+    REQUIRE(removed.size() == 1u);
+    CHECK(removed[0].path == path_b);
+    CHECK(removed[0].removed);
+
+    watcher.stop();
+    {
+        std::ofstream(root_a / "scripts/shared.luau") << "return 55555\n";
+    }
+    CHECK(watcher.poll_changes().empty());
+
+    // Factory watchers stay relative and isolate identically named files per root.
+    {
+        std::ofstream(root_b / "scripts/shared.luau") << "return 55555\n";
+    }
+    auto relative = make_polling_file_watcher(0u);
+    REQUIRE(relative->watch_directory(root_a.string()));
+    REQUIRE(relative->watch_directory(root_b.string()));
+    CHECK(relative->poll_changes().empty());
+    {
+        std::ofstream(root_b / "scripts/shared.luau") << "return 666666\n";
+    }
+    const auto relative_changes = relative->poll_changes();
+    REQUIRE(relative_changes.size() == 1u);
+    CHECK(relative_changes[0].path == "scripts/shared.luau");
+
+    relative->stop();
+    fs::remove_all(base);
 }
 
 } // namespace

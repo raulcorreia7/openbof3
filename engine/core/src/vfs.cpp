@@ -1,11 +1,8 @@
 #include <engine/core/vfs.hpp>
 
 #include <algorithm>
-#include <ankerl/unordered_dense.h>
 #include <cctype>
-#include <chrono>
 #include <cstring>
-#include <filesystem>
 #include <limits>
 #include <utility>
 #include <zstd.h>
@@ -274,106 +271,6 @@ WatchAssetKind classify_watched_path(StrView path) noexcept {
         return WatchAssetKind::Data;
     }
     return WatchAssetKind::Other;
-}
-
-namespace {
-
-class PollingFileWatcher final : public IFileWatcher {
-public:
-    explicit PollingFileWatcher(u64 debounce_ms) noexcept : debounce_ns_(debounce_ms * 1'000'000ull) {}
-
-    bool watch_directory(StrView directory) override {
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        fs::path root{directory};
-        if (directory.empty() || !fs::exists(root, ec) || !fs::is_directory(root, ec)) {
-            return false;
-        }
-        root_ = std::move(root);
-        snapshots_.clear();
-        active_ = true;
-        scan_snapshot(snapshots_);
-        last_poll_ns_ = now_ns();
-        return true;
-    }
-
-    std::vector<FileChangeEvent> poll_changes() override {
-        std::vector<FileChangeEvent> events;
-        if (!active_ || root_.empty()) return events;
-
-        const u64 now = now_ns();
-        if (debounce_ns_ > 0u && now >= last_poll_ns_ && (now - last_poll_ns_) < debounce_ns_) {
-            return events;
-        }
-        last_poll_ns_ = now;
-
-        ankerl::unordered_dense::map<Str, FileStamp> current;
-        scan_snapshot(current);
-
-        for (const auto& [path, stamp] : current) {
-            const auto it = snapshots_.find(path);
-            if (it == snapshots_.end() || it->second.mtime_ns != stamp.mtime_ns || it->second.size != stamp.size) {
-                events.push_back(FileChangeEvent{path, now, classify_watched_path(path), false});
-            }
-        }
-        for (const auto& [path, _] : snapshots_) {
-            if (!current.contains(path)) {
-                events.push_back(FileChangeEvent{path, now, classify_watched_path(path), true});
-            }
-        }
-
-        snapshots_ = std::move(current);
-        std::ranges::sort(events, {}, &FileChangeEvent::path);
-        return events;
-    }
-
-    void stop() override {
-        active_ = false;
-        root_.clear();
-        snapshots_.clear();
-    }
-
-private:
-    struct FileStamp {
-        i64 mtime_ns = 0;
-        u64 size = 0;
-    };
-
-    [[nodiscard]] static u64 now_ns() noexcept {
-        return static_cast<u64>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
-                .count());
-    }
-
-    void scan_snapshot(ankerl::unordered_dense::map<Str, FileStamp>& out) const {
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        if (!fs::exists(root_, ec)) return;
-        for (fs::recursive_directory_iterator it(root_, fs::directory_options::skip_permission_denied, ec), end;
-             !ec && it != end; it.increment(ec)) {
-            if (!it->is_regular_file(ec)) continue;
-            const auto rel = fs::relative(it->path(), root_, ec);
-            if (ec) continue;
-            const auto ftime = it->last_write_time(ec);
-            if (ec) continue;
-            const auto fsize = it->file_size(ec);
-            if (ec) continue;
-            const i64 ns = std::chrono::duration_cast<std::chrono::nanoseconds>(ftime.time_since_epoch()).count();
-            out.insert_or_assign(rel.generic_string(), FileStamp{ns, static_cast<u64>(fsize)});
-        }
-    }
-
-    u64 debounce_ns_ = 0u;
-    u64 last_poll_ns_ = 0u;
-    bool active_ = false;
-    std::filesystem::path root_;
-    ankerl::unordered_dense::map<Str, FileStamp> snapshots_;
-};
-
-} // namespace
-
-std::unique_ptr<IFileWatcher> make_polling_file_watcher(u64 debounce_ms) {
-    return std::make_unique<PollingFileWatcher>(debounce_ms);
 }
 
 } // namespace engine::vfs

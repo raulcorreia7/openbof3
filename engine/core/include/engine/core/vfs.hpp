@@ -2,7 +2,7 @@
 
 // Caller-agnostic Virtual File System (engine::vfs):
 //   - AsyncVfs: worker-thread async reads/streaming over foundation::io::vfs + engine::core::JobSystem
-//   - Zstd compression/decompression helpers and OS-agnostic IFileWatcher contract.
+//   - Zstd compression/decompression helpers and IFileWatcher contract.
 // Backend implementation details are isolated strictly in vfs.cpp.
 
 #include <engine/core/jobs.hpp>
@@ -64,9 +64,6 @@ public:
     [[nodiscard]] virtual std::vector<FileChangeEvent> poll_changes() = 0;
     virtual void stop() = 0;
 };
-
-// Portable recursive directory polling watcher for live hot-reload of scripts, textures, and locales.
-[[nodiscard]] std::unique_ptr<IFileWatcher> make_polling_file_watcher(u64 debounce_ms = 50u);
 
 // Executes all foundation::io::vfs byte_source reads strictly on JobSystem worker threads.
 class AsyncVfs {
@@ -134,7 +131,6 @@ using engine::vfs::AsyncVfs;
 using engine::vfs::classify_watched_path;
 using engine::vfs::FileChangeEvent;
 using engine::vfs::IFileWatcher;
-using engine::vfs::make_polling_file_watcher;
 using engine::vfs::physfs_global_mutex;
 using engine::vfs::WatchAssetKind;
 using engine::vfs::zstd_compress;
