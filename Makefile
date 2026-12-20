@@ -15,6 +15,8 @@ SANDBOX_BUILD_DIR = build/$(SANDBOX_PRESET)
 BUNDLE_DIR ?= build/openbof-linux
 CMAKE_ARGS ?=
 JOBS ?= 4
+# Nested CMake builds inherit the requested parallelism as well.
+export CMAKE_BUILD_PARALLEL_LEVEL ?= $(JOBS)
 CHECK ?= 0
 DISC ?=
 BOF3_DISC ?=
@@ -34,7 +36,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test asan tsan hygiene format lint check clean distclean
+.PHONY: help presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -123,6 +125,10 @@ run run-legacy:
 test: $(BUILD_DIR)/build.ninja ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
 	cmake --build --preset $(PRESET) -j $(JOBS)
 	$(HEADLESS_ENV) ctest --preset $(PRESET)
+
+test-game: game ## Rebuild and check the campaign through the mine with DISC or BOF3_DISC.
+	cmake --build "$(GAME_BUILD_DIR)/campaign" --target bof3_transition_boot_tests -j $(JOBS)
+	$(HEADLESS_ENV) ctest --test-dir "$(GAME_BUILD_DIR)/campaign" --no-tests=error --output-on-failure -j $(JOBS)
 
 asan: build/linux-asan/build.ninja ## Configure, build, and test with ASan + UBSan (headless isolated).
 	cmake --build --preset linux-asan -j $(JOBS)
