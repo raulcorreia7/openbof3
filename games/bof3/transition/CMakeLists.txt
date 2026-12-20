@@ -48,7 +48,7 @@ set(enhanced "${CMAKE_CURRENT_BINARY_DIR}/enhanced-${host_revision}")
 snapshot("${_bof3_decomp_resolved}" "${COMPAT_DECOMP_DIR}" "${revision}"
 	CMakeLists.txt asm cmake config include src tools LICENSE NOTICE)
 snapshot("${enhanced}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
-	src/api src/base src/console src/game src/runtime src/platform/video/software_video.cpp tools
+	src/api src/base src/console src/game src/runtime tools
 	third_party/CMakeLists.txt third_party/minicoro third_party/sha1 LICENSE NOTICE)
 execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_ENHANCED_DIR}"
 	rev-parse "${host_revision}:third_party/psyz"
@@ -63,7 +63,6 @@ file(GLOB projection_inputs LIST_DIRECTORIES false CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/families/*.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 	"${CMAKE_CURRENT_SOURCE_DIR}/*.inc")
-list(REMOVE_ITEM projection_inputs "${CMAKE_CURRENT_SOURCE_DIR}/detail.inc" "${CMAKE_CURRENT_SOURCE_DIR}/quad.inc" "${CMAKE_CURRENT_SOURCE_DIR}/textures.inc") # raster.py
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" ${projection_inputs})
 execute_process(
@@ -156,22 +155,19 @@ foreach(input images idle start mine look)
 endforeach()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-	set(raster "${enhanced}/src/platform/video/software_video.cpp")
-	add_custom_command(OUTPUT software.inc
-		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/raster.py" "${raster}" software.inc
-		DEPENDS raster.py detail.inc quad.inc textures.inc "${raster}"
-		VERBATIM)
-	target_sources(bof3_transition_boot_tests PRIVATE raster_test.cpp software.inc session_disc.cpp session_disc_test.cpp)
+	add_subdirectory(../video video)
+	target_sources(bof3_transition_boot_tests PRIVATE video_adapter.cpp video_adapter_test.cpp session_disc.cpp session_disc_test.cpp)
+	target_link_libraries(bof3_transition_boot_tests PRIVATE bof3::video)
 	target_compile_definitions(bof3_transition_boot_tests PRIVATE BOF3_TEST_RASTER)
 	add_test(NAME boot_raster COMMAND bof3_transition_boot_tests raster)
 	add_test(NAME boot_session_disc COMMAND bof3_transition_boot_tests disc)
-	add_library(bof3_transition SHARED session.cpp session_disc.cpp software.inc)
+	add_library(bof3_transition SHARED session.cpp session_disc.cpp video_adapter.cpp)
 	# The scalar rasterizer runs for every displayed pixel. Preserve explicit build modes.
 	if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-		target_compile_options(bof3_transition PRIVATE "$<$<CXX_COMPILER_ID:GNU,Clang>:-O2>")
+		target_compile_options(bof3_video PRIVATE "$<$<CXX_COMPILER_ID:GNU,Clang>:-O2>")
 	endif()
 	target_include_directories(bof3_transition PRIVATE ../include "${CMAKE_CURRENT_BINARY_DIR}")
-	target_link_libraries(bof3_transition PRIVATE bof3_game bof3_code bof3_machine
+	target_link_libraries(bof3_transition PRIVATE bof3::video bof3_game bof3_code bof3_machine
 		"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 	# Enhanced's Linux diagnostic stack walk needs the module's actual text bounds.
 	target_link_options(bof3_transition PRIVATE
@@ -182,7 +178,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	# Count compiled inputs, even when the linker discards some archive members.
 	set(support "")
 	foreach(target bof3_core bof3_platform bof3_psx bof3_machine bof3_game bof3_native_bindings
-			bof3_native_runtime bof3_data_tables psyz bof3_transition)
+			bof3_native_runtime bof3_data_tables psyz bof3_transition bof3_video)
 		string(APPEND support "$<JOIN:$<TARGET_OBJECTS:${target}>,\n>\n")
 	endforeach()
 	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/support.txt" CONTENT "${support}")

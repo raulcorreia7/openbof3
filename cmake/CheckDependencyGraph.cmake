@@ -37,6 +37,7 @@ function(openbof_check_dependency_graph)
 	)
 	set(layer_gameplay
 		bof3_gameplay
+		bof3_video
 	)
 	set(layer_game
 		bof3_compat

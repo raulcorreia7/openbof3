@@ -96,3 +96,35 @@ target_link_libraries(my_game PRIVATE OpenBOF::Gameplay)
 ```
 
 Use [CharacterStats](../../../../games/bof3/include/bof3/character_stats.hpp) for 64-bit growth and optional caps. For large encounters, set `turns.sort_ranks = bof3::TurnOrder::initiative_order` on a `bof3::TurnOrder` instance. This sorts by descending score and then ascending slot in O(n log n) comparisons. The default preserves the campaign's swap order for ties. Rebuild consumers when changing C++ headers or toolchain ABI.
+
+## Drawing without a host
+
+The Gameplay installation also exports `OpenBOF::Video`. It has no engine, device, disc or game rules dependency. Link only this target to render a sprite sheet, inspect imported data or draw a preview in an editor.
+
+```cmake
+find_package(OpenBOFGameplay CONFIG REQUIRED)
+target_link_libraries(preview PRIVATE OpenBOF::Video)
+```
+
+Each [Surface](../../../../games/bof3/include/bof3/video/surface.hpp) owns an independent drawing state, native words and replacement cache. This example draws one red pixel and reads the RGBA result.
+
+```cpp
+#include <bof3/video/surface.hpp>
+#include <array>
+
+int main() {
+    bof3::video::Surface surface;
+    constexpr std::array<std::uint32_t, 2> dot{0x680000ff, 0};
+    if (surface.draw(dot) != dot.size()) return 1;
+    std::array<std::uint8_t, 4> pixel{};
+    if (!surface.render({.area = {0, 0, 1, 1}}, pixel)) return 2;
+    return pixel == decltype(pixel){255, 0, 0, 255} ? 0 : 3;
+}
+```
+
+- `configure` supplies the clip rectangle, draw offsets, page, mask, dither and texture window. `draw` consumes one polygon, rectangle or line packet. Zero means the input was invalid or incomplete.
+- `upload` and `read` transfer exactly two little-endian bytes per word. The original memory layout wraps coordinates over 1024 × 512 words. Overlapping moves process rows from top to bottom. A full snapshot occupies `bof3::video::native_bytes` bytes.
+- `render` takes a view and exactly `w * h * scale(format) * scale(format) * 4` bytes. Its output is tightly packed RGBA8. `DisplayFormat::Rgb24` starts at a word address and reads three bytes per pixel. It stays at native scale.
+- `bind` borrows a [TextureSource](../../../../games/bof3/include/bof3/video/texture_source.hpp). A resolver receives native pixels and writes 4× replacements. Advance its generation when the contents or resolver change. Set it to zero to disable reuse across calls. `unbind` releases the callbacks and retains the pending frame. `bind({})` restores native resolution.
+
+See the [independent consumer](../../../../games/bof3/tests/gameplay_consumer/main.cpp), [packet tests](../../../../games/bof3/video/tests/surface_test.cpp) and [benchmark](../../../../games/bof3/video/benchmarks/surface.cpp).
