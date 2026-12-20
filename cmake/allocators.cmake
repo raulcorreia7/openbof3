@@ -14,7 +14,7 @@ if((OPENBOF3_ALLOCATOR STREQUAL "mimalloc" OR ENABLE_BENCHMARKS) AND NOT TARGET 
 	set(MI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 	set(MI_OVERRIDE OFF CACHE BOOL "" FORCE)
 	set(MI_INSTALL_TOPLEVEL OFF CACHE BOOL "" FORCE)
-	add_subdirectory("${_mi_dir}" "${CMAKE_BINARY_DIR}/third_party/mimalloc" EXCLUDE_FROM_ALL)
+	add_subdirectory("${_mi_dir}" "${PROJECT_BINARY_DIR}/third_party/mimalloc" EXCLUDE_FROM_ALL)
 	if(TARGET mimalloc-static)
 		target_compile_options(mimalloc-static PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
 	endif()

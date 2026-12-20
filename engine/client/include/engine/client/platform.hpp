@@ -45,6 +45,10 @@ enum InputKeyBits : u32 {
     InputKeySelect = sim::HostInputSelect,
     InputKeyLeftStick = sim::HostInputLeftStick,
     InputKeyRightStick = sim::HostInputRightStick,
+    InputKeyPause = 1u << 25u,
+    InputKeyFrameStep = 1u << 26u,
+    InputKeyFastForward = 1u << 27u,
+    InputKeyScreenshot = 1u << 28u,
 };
 
 [[nodiscard]] bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);
