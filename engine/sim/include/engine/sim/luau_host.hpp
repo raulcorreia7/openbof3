@@ -11,6 +11,10 @@
 #include <memory>
 #include <vector>
 
+namespace foundation::io {
+class vfs;
+}
+
 namespace engine::sim {
 
 using namespace engine::types;
@@ -21,6 +25,7 @@ using engine::core::StrView;
 struct LuauQuotas {
     usize max_memory_bytes = usize{64} * 1024 * 1024;
     u64 max_interrupt_ticks = 200'000;
+    usize max_script_bytes = usize{4} * 1024 * 1024;
 };
 
 struct LuauError {
@@ -129,8 +134,9 @@ public:
     // error.
     [[nodiscard]] Expected<void, LuauError> reload_mod(StrView mod_id, StrView new_control_source);
 
-    // Reads a control script from disk and performs transactional hot-reload via reload_mod().
-    [[nodiscard]] Expected<void, LuauError> reload_mod_from_file(StrView mod_id, StrView file_path);
+    // Reload from an explicit mount table. No host paths or persistent I/O state.
+    [[nodiscard]] Expected<void, LuauError> reload_mod_from_file(StrView mod_id, const foundation::io::vfs& files,
+                                                                 StrView path);
 
     [[nodiscard]] u64 reload_generation(StrView mod_id) const noexcept;
 

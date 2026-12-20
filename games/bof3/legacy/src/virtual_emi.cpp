@@ -140,16 +140,12 @@ compose(EmiArchive base, const foundation::io::vfs& files, std::string_view arch
                         "EMI slot classifier returned an unknown kind for slot " + std::to_string(slot));
         }
 
-        const auto info = files.stat(path);
+        const auto info = files.select_file(path);
         if (!info) {
             return fail(map_vfs_error(info.error()),
                         "cannot stat EMI overlay '" + path + "': " + std::string(vfs_error_name(info.error())));
         }
-        if (info->directory) {
-            return fail(VirtualEmiErrorCode::io_failed, "EMI overlay '" + path + "' is no longer a file");
-        }
-
-        const std::uint64_t size = info->size;
+        const std::uint64_t size = info->size();
         if (size > std::numeric_limits<std::uint32_t>::max()) {
             return fail(VirtualEmiErrorCode::oversize_overlay,
                         "EMI overlay '" + path + "' exceeds the 32-bit EMI entry size");
@@ -170,13 +166,10 @@ compose(EmiArchive base, const foundation::io::vfs& files, std::string_view arch
                                                                   " to " + std::to_string(size));
         }
 
-        auto source = files.open(path);
+        auto source = info->open();
         if (!source) {
             return fail(map_vfs_error(source.error()),
                         "cannot open EMI overlay '" + path + "': " + std::string(vfs_error_name(source.error())));
-        }
-        if ((*source)->size() != size) {
-            return fail(VirtualEmiErrorCode::io_failed, "EMI overlay '" + path + "' changed size after open");
         }
         total_bytes += size;
 

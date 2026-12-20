@@ -64,8 +64,6 @@ target_link_libraries(bof3_slice
 	PUBLIC
 		bof3::gameplay
 		openbof3::sdk_api
-		openbof3::sdk_pack
-		openbof3::sdk_modding
 	PRIVATE
 		foundation::host
 		openbof3::warnings

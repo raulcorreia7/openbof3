@@ -36,7 +36,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
+.PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -74,6 +74,10 @@ PSX_SOURCE ?= ../decomp
 export PSX_SOURCE
 psx psx-disc: ## Verify matched PSX images or rebuild the local disc (psx-disc).
 	python3 -B tools/build_psx.py --source "$$PSX_SOURCE" --disc "$$OPENBOF_DISC" --output build/psx --jobs $(JOBS) $(if $(filter psx-disc,$@),--disc-image build/psx-rebuilt)
+
+graph: ## Refresh the first-party dependency diagrams from the campaign build.
+	cmake --preset linux-game
+	python3 tools/dependencies.py build/linux-game --write
 
 game: $(GAME_BUILD_DIR)/build.ninja ## Build the campaign and host only.
 	cmake --build --preset $(GAME_PRESET) --target openbof3_campaign -j $(JOBS)

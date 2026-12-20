@@ -9,6 +9,7 @@
 
 #include <ankerl/unordered_dense.h>
 #include <array>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -172,16 +173,43 @@ private:
     std::array<u8, kMaxScancodes> key_down_{};
 };
 
-// Portable polling file watcher implementing core::IFileWatcher for shader/asset hot reload.
+// Portable recursive directory polling watcher implementing core::IFileWatcher for mod/asset hot reload.
 class PollFileWatcher final : public core::IFileWatcher {
 public:
+    enum class PathMode : u8 { Relative, Full };
+
+    // Direct construction preserves the original multi-root full-path watcher with no debounce.
+    PollFileWatcher() noexcept;
+    explicit PollFileWatcher(u64 debounce_ms, PathMode path_mode = PathMode::Full) noexcept;
+
     bool watch_directory(StrView directory) override;
     [[nodiscard]] std::vector<core::FileChangeEvent> poll_changes() override;
     void stop() override;
 
 private:
-    std::vector<Str> directories_;
-    ankerl::unordered_dense::map<Str, i64> mtimes_;
+    struct FileStamp {
+        i64 mtime_ticks = 0;
+        u64 size = 0;
+    };
+
+    using Snapshot = ankerl::unordered_dense::map<Str, FileStamp>;
+    struct WatchedRoot {
+        Str root;
+        Str key;
+        Snapshot snapshot;
+        Snapshot scratch;
+    };
+
+    [[nodiscard]] static u64 now_ns() noexcept;
+    static bool scan_snapshot(StrView root, Snapshot& out);
+
+    u64 debounce_ns_ = 0u;
+    u64 last_poll_ns_ = 0u;
+    PathMode path_mode_ = PathMode::Full;
+    std::vector<WatchedRoot> roots_;
 };
+
+// Portable recursive directory polling watcher for live hot-reload of scripts, textures, and locales.
+[[nodiscard]] std::unique_ptr<core::IFileWatcher> make_polling_file_watcher(u64 debounce_ms = 50u);
 
 } // namespace engine::client

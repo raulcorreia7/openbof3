@@ -4,8 +4,9 @@
 // Optional Breath of Fire III retail adapter plugin (game_legacy.{dll,so,dylib}).
 // Strictly optional: games/bof3/ and games/sandbox/ link ZERO sdk_content_retail or game_legacy.{dll,so,dylib}.
 
-#include <engine/client/audio.hpp>
 #include <engine/core/asset_store.hpp>
+#include <engine/core/audio_clip.hpp>
+#include <engine/core/audio_synth.h>
 #include <engine/core/jobs.hpp>
 #include <engine/core/lru_cache.hpp>
 #include <engine/core/strings.hpp>
@@ -109,7 +110,7 @@ struct CookedAreaSummary {
 
 struct SpuSynthState {
     // The producer retains the decoded SPU clip until the callback has stopped.
-    const engine::client::AudioClip* clip = nullptr;
+    const engine::audio::AudioClip* clip = nullptr;
     f32 gain = 1.0f;
     u64 rendered_frames = 0;
 };
@@ -127,7 +128,7 @@ void register_retail_format_adapters(engine::core::FormatAdapterRegistry& regist
 [[nodiscard]] AudioSynthNode make_spu_synth_node(SpuSynthState* state) noexcept;
 
 // Decode the score and effect bank to immutable 48 kHz stereo clips. Slot zero is the looping score.
-extern "C" bool engine_load_audio(const char* source, std::vector<engine::client::AudioClip>* clips, Str* error);
+extern "C" bool engine_load_audio(const char* source, std::vector<engine::audio::AudioClip>* clips, Str* error);
 
 } // namespace bof3::legacy
 
@@ -144,7 +145,7 @@ extern "C" void* engine_open_media(const char* source, std::vector<engine::core:
                                    engine::u32* movie_id = nullptr);
 extern "C" void engine_opening_policy(engine::u32* frame_limit, engine::u32* skip_mask);
 extern "C" void engine_close_media(void* catalog);
-extern "C" bool engine_select_media(void* catalog, engine::u32 id, engine::client::AudioClip* clip,
+extern "C" bool engine_select_media(void* catalog, engine::u32 id, engine::audio::AudioClip* clip,
                                     std::vector<engine::sim::RenderImage>* frames, engine::f32* fps, bool* loop,
                                     engine::core::Str* error);
 extern "C" bool engine_load_art(const char* source, std::vector<engine::sim::RenderImage>* out,

@@ -1,60 +1,124 @@
-# Subsystem Architecture & Dependency Rules
+# Subsystem architecture
 
-OpenBOF is organized as a strict directed acyclic graph of game-agnostic engine libraries, a public C/C++23 SDK, thin host executables, and dynamically loaded game modules. Every layer boundary is enforced in CI by CMake target visibility, `all_verify_interface_header_sets`, [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake), and [`rules/ast-grep/`](../../rules/ast-grep/).
+The engine builds without a game. The C module SDK and the gameplay and video libraries also build independently. Choose the [C ABI](../../sdk/include/openbof3/sdk/README.md) for a module that owns its state. A module that directly uses the host's EnTT registry must link `openbof3::sdk_api` and share the host's C++ layout.
 
-## Layer Dependency Graph
+## Layer dependency graph
+
+Each arrow points from a CMake target to a first-party library it requires. Rounded nodes continue in another section. The diagrams omit a direct link when another visible path already reaches the same library. The command-line tool prints every direct link. A target with no outgoing edge in its own section has no first-party link dependency. The [configure check](../../cmake/CheckDependencyGraph.cmake) follows aliases, object libraries and both branches of conditional link expressions. It rejects unclassified production targets under `engine`, `sdk` and `games`, disallowed layer edges and cycles. The [include check](../../cmake/CheckLayerHygiene.cmake) separately protects portable headers and source files.
+
+The diagrams show the `linux-game` configuration. They omit third-party libraries, tests, build ordering and runtime module loads. The graphical host opens the game and adapter dynamically. Only `bof3_session` can link the imported provider. The provider has its own private build graph and uses the same video library as the standalone SDK.
+
+Use `make graph` to refresh these diagrams. To inspect just the dependencies of one target, configure the desired preset and run the [graph tool](../../tools/dependencies.py).
+
+```sh
+cmake --preset linux-sdk
+python3 tools/dependencies.py build/linux-sdk --target openbof3_headless
+```
+
+<!-- dependencies -->
+
+### Engine and hosts
 
 ```mermaid
-flowchart TD
-    FBase["foundation::base"] --> FIO["foundation::io"]
-    FIO --> FHost["foundation::host"]
-    FBase --> Core["engine::core (SHARED)"]
-    FIO --> Core
-    Core --> Sim["engine::sim (SHARED)"]
-    Core --> RHI["engine::rhi (null | sdl_gpu | bgfx)"]
-    Core --> Slang["engine::slang"]
-    RHI --> Client["engine::client (STATIC)"]
-    Slang --> Client
-    Sim --> Client
-    Core --> Client
-
-    Sim --> SdkApi["openbof3::sdk_api (INTERFACE)"]
-    Core --> SdkApi
-    FBase --> SdkApi
-    SdkApi --> SdkPack["openbof3::sdk_pack"]
-    FIO --> SdkPack
-    SdkApi --> SdkModding["openbof3::sdk_modding"]
-    SdkPack --> SdkModding
-    SdkApi --> SdkClient["openbof3::sdk_client"]
-    Client --> SdkClient
-
-    Client --> HostClient["openbof3_client (bin/openbof)"]
-    FHost --> HostClient
-    Sim --> HostHeadless["openbof3_headless"]
-    RHI --> HostHeadless
-    FHost --> HostHeadless
-
-    SdkApi --> Sandbox["libsandbox_game (.so/.dll/.dylib)"]
-    SdkApi --> Bof3Slice["bof3::slice (STATIC)"]
-    SdkPack --> Bof3Slice
-    SdkModding --> Bof3Slice
-    Bof3Compat["bof3::compat headers"] --> Bof3Legacy
-    Bof3Slice --> Bof3Legacy
-    SdkApi --> Bof3Game["game.so"]
-    SdkModding --> Bof3Game
-    Machine["private campaign provider"] --> Session["game_session.so"]
-    HostClient -. "content adapter" .-> Session
-
-    SdkContent["sdk/content (retail/loc/data)"] --> Bof3Legacy["game_legacy.{dll,so,dylib} (optional adapter)"]
-    HostClient -. "dlopen (C ABI)" .-> Bof3Game
-    HostClient -. "dlopen (optional)" .-> Bof3Legacy
-    HostHeadless -. "dlopen (C ABI)" .-> Sandbox
-    HostHeadless -. "dlopen (C ABI)" .-> Bof3Game
+flowchart LR
+    engine_client --> engine_rhi
+    engine_client --> engine_sim
+    engine_client --> engine_slang
+    engine_core --> foundation_io
+    engine_rhi --> engine_core
+    engine_rhi_null --> engine_rhi_null_objects
+    engine_rhi_null_objects --> engine_core
+    engine_sim --> engine_core
+    engine_slang --> engine_core
+    foundation_base
+    foundation_host --> foundation_io
+    foundation_io --> foundation_base
+    openbof3_client --> engine_client
+    openbof3_client --> foundation_host
+    openbof3_headless --> engine_rhi_null
+    openbof3_headless --> engine_sim
+    openbof3_headless --> foundation_host
 ```
+
+### SDK and packs
+
+```mermaid
+flowchart LR
+    openbof3_sdk --> openbof3_sdk_modding
+    openbof3_sdk_api --> engine_core
+    openbof3_sdk_api --> engine_sim
+    openbof3_sdk_api --> foundation_base
+    openbof3_sdk_client --> engine_client
+    openbof3_sdk_client --> openbof3_sdk_api
+    openbof3_sdk_modding --> foundation_host
+    openbof3_sdk_modding --> openbof3_sdk_api
+    openbof3_sdk_modding --> openbof3_sdk_pack
+    openbof3_sdk_pack --> foundation_base
+    openbof3_sdk_pack --> foundation_io
+    openbof_game_sdk
+    engine_client(["engine_client"])
+    engine_core(["engine_core"])
+    engine_sim(["engine_sim"])
+    foundation_base(["foundation_base"])
+    foundation_host(["foundation_host"])
+    foundation_io(["foundation_io"])
+```
+
+### Game modules and standalone libraries
+
+```mermaid
+flowchart LR
+    bof3_game --> foundation_host
+    bof3_game --> openbof3_sdk_api
+    bof3_game --> openbof3_sdk_modding
+    bof3_gameplay
+    bof3_slice --> bof3_gameplay
+    bof3_slice --> foundation_host
+    bof3_slice --> openbof3_sdk_api
+    bof3_video
+    sandbox_game --> openbof3_sdk_api
+    sandbox_game --> openbof_game_sdk
+    foundation_host(["foundation_host"])
+    openbof3_sdk_api(["openbof3_sdk_api"])
+    openbof3_sdk_modding(["openbof3_sdk_modding"])
+    openbof_game_sdk(["openbof_game_sdk"])
+```
+
+### Content and legacy adapters
+
+```mermaid
+flowchart LR
+    bof3_compat
+    bof3_emi --> content_retail
+    bof3_emi --> foundation_io
+    bof3_legacy --> bof3_compat
+    bof3_legacy --> bof3_emi
+    bof3_legacy --> bof3_slice
+    bof3_legacy --> content_localization
+    bof3_legacy --> engine_core
+    bof3_legacy --> foundation_host
+    bof3_session --> bof3_emi
+    bof3_session --> bof3_transition
+    bof3_session --> engine_core
+    bof3_session --> openbof3_sdk_api
+    bof3_transition
+    content_data
+    content_localization --> content_retail
+    content_mounted --> content_retail
+    content_mounted --> foundation_io
+    content_retail
+    bof3_slice(["bof3_slice"])
+    engine_core(["engine_core"])
+    foundation_host(["foundation_host"])
+    foundation_io(["foundation_io"])
+    openbof3_sdk_api(["openbof3_sdk_api"])
+```
+
+<!-- /dependencies -->
 
 ## Namespace & Swappable-Boundary Table
 
-OpenBOF follows a strict 2-level namespace and link-time seam discipline (`engine::<subsys>`, `sdk::<subsys>`, `bof3::*` strictly inside `games/bof3/`). Single-active subsystems use a narrow caller-agnostic header contract with opaque handles/POD structs + a single swappable `.cpp` backend (all third-party headers strictly hidden in `.cpp`), including the link-time multi-backend RHI seam (`engine::rhi`: `null` | `sdl_gpu` | `bgfx`). The engine ↔ game DLL boundary is a pure-C ABI (`EngineApi` ↔ `GameApi` for shared-registry modules, and flat C `EngineServices` ↔ `GameModuleApi` for self-contained modules).
+The engine exposes subsystems under `engine` and the SDK exports C++ contracts under `openbof3::sdk`. Game policies live under `bof3`. Use the narrowest target that provides the required contract. For example, an importer that produces interleaved samples uses [AudioClip](../../engine/core/include/engine/core/audio_clip.hpp). Only a consumer that plays the samples needs [the mixer](../../engine/client/include/engine/client/audio.hpp).
 
 | Namespace         | Public Header Contract                                                                                                                                            | Isolated Backend (`.cpp` only)                                                                                                                            | CMake Seam / Toggle                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

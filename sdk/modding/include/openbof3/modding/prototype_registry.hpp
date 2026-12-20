@@ -5,13 +5,17 @@
 // area, quest, recipe) plus arbitrary mod-defined custom categories with full load/override
 // and cross-reference validation.
 
-#include <engine/sim/luau_host.hpp>
 #include <openbof3/sdk/types.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <compare>
 #include <functional>
 #include <variant>
 #include <vector>
+
+namespace engine::sim {
+class PrototypeDb;
+}
 
 namespace openbof3::sdk::modding {
 

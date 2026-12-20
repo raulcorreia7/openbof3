@@ -77,6 +77,46 @@ std::vector<Str> candidate_module_paths(StrView path_or_stem, ModulePlatform pla
     return out;
 }
 
+Str copy_library_to_shadow_dir(StrView source_path, StrView private_dir, u64 generation, u64 unique_seq) {
+    std::error_code ec;
+    const std::filesystem::path src{Str(source_path)};
+    if (!std::filesystem::exists(src, ec) || private_dir.empty()) {
+        return {};
+    }
+
+    const Str stem = src.stem().string();
+    const Str ext = src.extension().string();
+    const Str filename = stem + "_shadow_g" + std::to_string(generation) + "_" + std::to_string(unique_seq) + ext;
+    const std::filesystem::path dst = std::filesystem::path(Str(private_dir)) / filename;
+
+    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) return {};
+    return dst.string();
+}
+
+void remove_library_file(StrView path) noexcept {
+    if (path.empty()) return;
+    std::error_code ec;
+    std::filesystem::remove(Str(path), ec);
+}
+
+void remove_private_temp_dir(StrView dir_path) noexcept {
+    if (dir_path.empty()) return;
+    std::error_code ec;
+    std::filesystem::remove_all(Str(dir_path), ec);
+}
+
+bool query_library_mtime(StrView path, i64& out_stamp) noexcept {
+    if (path.empty()) return false;
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(Str(path), ec);
+    if (ec) return false;
+    // The epoch and period are platform-specific. Comparing native ticks avoids
+    // overflowing nanoseconds on clocks that count from 1601.
+    out_stamp = static_cast<i64>(mtime.time_since_epoch().count());
+    return true;
+}
+
 Str resolve_module_path(StrView path_or_stem) {
     if (path_or_stem.empty()) return {};
     std::error_code ec;

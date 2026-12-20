@@ -48,6 +48,8 @@ For independent games, [CharacterStats and StatCaps](../../games/bof3/include/bo
 
 ### Control scripts
 
+For an in-memory update, pass the script bytes to `LuauHost::reload_mod`. For a mounted script, pass the mod ID, the host's VFS and a virtual path to `reload_mod_from_file`. The latter reads at most `LuauQuotas::max_script_bytes` (4 MiB by default). A disappearing file fails the reload even if another pack has a file of the same size and name. The client owns directory watching and debounce timing.
+
 The SDK runs `control.luau` against frozen records. Reset an active loader before selecting a different set of packs. Failure during control startup detaches the new script registrations and restores mod saves. An individual control reload also retains previous hooks on syntax and runtime errors. Direct mutations to world entities during startup are outside this rollback. The campaign keeps control scripts disabled while it still depends on the temporary adapter. Campaign F6 repeats the data phase only.
 
 ## Typed Hook & Trigger Registries

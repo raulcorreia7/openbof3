@@ -41,7 +41,7 @@ All non-vanilla fluidity and background optimizations are gated behind `engine::
 - **High-Hz Fluidity, Late-Latch Input, Async Zstd Saves & `/mods/` Live-Reload**:
   - `FixedTimestepClock`, `interpolate_camera()`, and lock-free `LateLatchInput` ([interpolation.hpp](../../engine/client/include/engine/client/interpolation.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../engine/hosts/client/main.cpp).
   - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/include/engine/sim/snapshot.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR` saves and synchronous in deterministic mode.
-  - Portable `make_polling_file_watcher()` ([vfs.hpp](../../engine/core/include/engine/core/vfs.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
+  - Client `make_polling_file_watcher()` ([platform.hpp](../../engine/client/include/engine/client/platform.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
 
 ## 4. Measured Before / After Benchmarks (`linux-release`)
 

@@ -6,12 +6,16 @@
 // directional ladders (0xB0..0xB8), spatial triggers, NPCs, stations, spawners,
 // and portals while reusing retail/base tile and sprite atlases.
 
-#include <engine/sim/luau_host.hpp>
+#include <engine/core/types.hpp>
 #include <openbof3/modding/prototype_registry.hpp>
 #include <openbof3/sdk/types.hpp>
 
 #include <array>
 #include <vector>
+
+namespace engine::sim {
+class PrototypeDb;
+}
 
 namespace openbof3::sdk::modding {
 

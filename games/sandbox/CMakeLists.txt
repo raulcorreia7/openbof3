@@ -1,5 +1,5 @@
 openbof_add_game(sandbox_game src/sandbox_game.cpp)
-target_link_libraries(sandbox_game PRIVATE openbof3::warnings)
+target_link_libraries(sandbox_game PRIVATE openbof3::sdk_api openbof3::warnings)
 
 if(BUILD_TESTING)
 	set(sandbox_command

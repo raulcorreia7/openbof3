@@ -73,6 +73,8 @@ If startup reports incompatible campaign modules, run `make game` from the check
 
 ## Trace an original routine
 
+See the [build graph](docs/architecture/subsystems.md#layer-dependency-graph) for the engine, SDK, hosts and loadable game modules. Run `make graph` to regenerate the diagrams from CMake.
+
 The [Enhanced source map](docs/architecture/source-map.md) indexes C functions, IDs, data tables, callback slots and the tests for reviewed ports. The [Trance walkthrough](docs/architecture/source-map.md#trace-a-gene-discovery) follows one area script through the shared event table into the native client.
 
 ## Check the build

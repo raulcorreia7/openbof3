@@ -1,4 +1,5 @@
 find_package(PkgConfig REQUIRED)
+find_package(Threads REQUIRED)
 pkg_check_modules(OPENBOF3_LZ4 REQUIRED IMPORTED_TARGET liblz4)
 
 add_library(engine_sim SHARED
@@ -58,13 +59,16 @@ target_link_libraries(engine_sim
 	PUBLIC
 		engine::core
 		EnTT::EnTT
+		ankerl::unordered_dense
 	PRIVATE
 		openbof3::warnings
+		foundation::base
+		foundation::io
+		Threads::Threads
 		Luau::Compiler
 		Luau::VM
 		Luau::Ast
 		PkgConfig::OPENBOF3_LZ4
-		${CMAKE_DL_LIBS}
 )
 if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)

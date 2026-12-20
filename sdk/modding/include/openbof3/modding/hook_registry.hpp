@@ -3,8 +3,6 @@
 // Declarative, typed, priority-ordered HookRegistry with error isolation, RAII guards,
 // and seamless C++ <-> Luau RulePipeline interoperability.
 
-#include <engine/sim/events.hpp>
-#include <engine/sim/luau_host.hpp>
 #include <openbof3/modding/prototype_registry.hpp>
 #include <openbof3/sdk/types.hpp>
 
@@ -17,6 +15,10 @@
 #include <typeindex>
 #include <utility>
 #include <vector>
+
+namespace engine::sim {
+class RulePipelineRegistry;
+}
 
 namespace openbof3::sdk::modding {
 

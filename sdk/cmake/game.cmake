@@ -1,5 +1,6 @@
-# Build a shared game module. With PACK <dir>,
-# also creates <target>_run to tick the game in the headless host.
+# Build a shared game module against the portable OpenBOF::GameSDK contract.
+# Shared-world games must link openbof3::sdk_api explicitly.
+# With PACK <dir>, also creates <target>_run to tick the game in the headless host.
 include(CheckCompilerFlag)
 
 function(openbof_add_game)
@@ -38,12 +39,8 @@ function(openbof_add_game)
 		message(FATAL_ERROR "openbof_add_game(${target}): expected at least one source file")
 	endif()
 
-	if(TARGET openbof3::sdk_api)
-		set(sdk_target openbof3::sdk_api)
-	elseif(TARGET OpenBOF::GameSDK)
-		set(sdk_target OpenBOF::GameSDK)
-	else()
-		message(FATAL_ERROR "openbof_add_game(${target}): no OpenBOF SDK target found")
+	if(NOT TARGET OpenBOF::GameSDK)
+		message(FATAL_ERROR "openbof_add_game(${target}): no OpenBOF::GameSDK target found")
 	endif()
 
 	add_library(${target} SHARED ${sources})
@@ -52,7 +49,7 @@ function(openbof_add_game)
 		CXX_VISIBILITY_PRESET hidden
 		VISIBILITY_INLINES_HIDDEN ON
 	)
-	target_link_libraries(${target} PRIVATE ${sdk_target})
+	target_link_libraries(${target} PRIVATE OpenBOF::GameSDK)
 	if(UNIX AND NOT APPLE)
 		if(CMAKE_C_COMPILER_LOADED)
 			check_compiler_flag(C "-fno-gnu-unique" OPENBOF_SDK_HAS_FNO_GNU_UNIQUE_C)

@@ -1,3 +1,4 @@
+#include <engine/sim/luau_host.hpp>
 #include <openbof3/modding/hook_registry.hpp>
 #include <openbof3/modding/trigger_registry.hpp>
 
