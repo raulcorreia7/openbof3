@@ -161,10 +161,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/raster.py" "${raster}" software.inc
 		DEPENDS raster.py detail.inc quad.inc textures.inc "${raster}"
 		VERBATIM)
-	target_sources(bof3_transition_boot_tests PRIVATE raster_test.cpp software.inc)
+	target_sources(bof3_transition_boot_tests PRIVATE raster_test.cpp software.inc session_disc.cpp session_disc_test.cpp)
 	target_compile_definitions(bof3_transition_boot_tests PRIVATE BOF3_TEST_RASTER)
 	add_test(NAME boot_raster COMMAND bof3_transition_boot_tests raster)
-	add_library(bof3_transition SHARED session.cpp software.inc)
+	add_test(NAME boot_session_disc COMMAND bof3_transition_boot_tests disc)
+	add_library(bof3_transition SHARED session.cpp session_disc.cpp software.inc)
 	# The scalar rasterizer runs for every displayed pixel. Preserve explicit build modes.
 	if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 		target_compile_options(bof3_transition PRIVATE "$<$<CXX_COMPILER_ID:GNU,Clang>:-O2>")

@@ -57,7 +57,7 @@ target_link_libraries(bof3_legacy
 )
 
 if(BUILD_TESTING)
-	add_executable(bof3_legacy_tests)
+	add_executable(bof3_legacy_tests src/session_media.cpp)
 	target_link_libraries(bof3_legacy_tests PRIVATE
 		bof3::compat
 		bof3::emi
@@ -70,6 +70,7 @@ if(BUILD_TESTING)
 	)
 	add_doctest_source(bof3_legacy_tests games_bof3_disc_mount tests/disc_mount_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_virtual_emi tests/virtual_emi_test.cpp)
+	add_doctest_source(bof3_legacy_tests games_bof3_session_media tests/session_media_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_legacy tests/legacy_adapter_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_ui_assets tests/ui_assets_test.cpp)
 	foreach(name IN ITEMS retail_tables areas_enumerating media_overlays world_map)

@@ -2,6 +2,8 @@
 #include <engine/core/dynlib.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
+#include "session_media.hpp"
+
 #include <filesystem>
 #include <memory>
 
@@ -86,6 +88,7 @@ extern "C" bool engine_load_content(const char* source, engine::sim::ContentPack
         if (error) *error = startup_message(session->open_error);
         return false;
     }
+    session->load_media = bof3::legacy::load_session_media;
     *package = {bof3::Session::schema, std::static_pointer_cast<const bof3::Session>(std::move(session))};
     return true;
 }
