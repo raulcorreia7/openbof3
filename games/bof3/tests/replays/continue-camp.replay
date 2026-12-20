@@ -11,16 +11,18 @@
 # start = "camp"
 # provenance = "Slot 1 from save-and-load.replay after normal-speed Camp Diary, cold process"
 # cards = ["8ec2794e00ad6ad710a7ce72f844a74b63ccf9132a1ad013465ba2b11c123ea7", "ac0dbcb89e54bcddf7c698fb6fe52cb0ca71977dba2d28e521d6ed556c7a11b5"]
-# images = [
-#   [1, "exe/slus_004_22"],
-#   [631, "emi/etc/game/00"],
-#   [633, "emi/etc/game/01"],
-#   [1327, "emi/etc/start/08"],
-#   [1328, "emi/etc/start/09"],
-#   [2263, "emi/plchar/plp034/00"],
-#   [2361, "emi/scenario/scena01/00"],
-#   [2579, "emi/world02/area090/13"],
-#   [3415, "emi/world00/area033/13"],
+# residency = [
+#   [1, "+exe/slus_004_22"],
+#   [631, "+emi/etc/game/00"],
+#   [633, "+emi/etc/game/01"],
+#   [1305, "-emi/etc/game/01"],
+#   [1327, "+emi/etc/start/08"],
+#   [1328, "+emi/etc/start/09"],
+#   [2263, "+emi/plchar/plp034/00"],
+#   [2361, "+emi/scenario/scena01/00"],
+#   [2579, "+emi/world02/area090/13"],
+#   [3413, "-emi/world02/area090/13"],
+#   [3415, "+emi/world00/area033/13"],
 # ]
 
 # shot 1883 continue_slot_list emi/etc/start/09

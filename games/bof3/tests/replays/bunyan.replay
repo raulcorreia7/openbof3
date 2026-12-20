@@ -7,38 +7,67 @@
 # dimensions = [1280, 960]
 # audio_rate = 44100
 # ticks = 64500
-# pcm_sha256 = "5e42a4c4928866c41bfdeda98b0bc58758bdd7c1d9cd9e28b1f3f3c52c025343"
+# pcm_sha256 = "d2fbb79e5785284dae2fd761c1d9526044d338e93e4158c1a73236335b927f7f"
 # start = "camp"
 # provenance = "Slot 1 from save-and-load.replay after normal-speed Camp Diary, cold process"
 # cards = ["8ec2794e00ad6ad710a7ce72f844a74b63ccf9132a1ad013465ba2b11c123ea7", "ac0dbcb89e54bcddf7c698fb6fe52cb0ca71977dba2d28e521d6ed556c7a11b5"]
-# images = [
-#   [1, "exe/slus_004_22"],
-#   [631, "emi/etc/game/00"],
-#   [633, "emi/etc/game/01"],
-#   [1327, "emi/etc/start/08"],
-#   [1328, "emi/etc/start/09"],
-#   [2263, "emi/plchar/plp034/00"],
-#   [2361, "emi/scenario/scena01/00"],
-#   [2579, "emi/world02/area090/13"],
-#   [3415, "emi/world00/area033/13"],
-#   [3996, "emi/world00/area007/13"],
-#   [5739, "emi/world00/area014/13"],
-#   [7383, "emi/world00/area033/13"],
-#   [7909, "emi/world00/area019/13"],
-#   [8456, "emi/battle/battle/03"],
-#   [8515, "emi/battle/battle/15"],
-#   [8764, "emi/bmagic/magic069/03"],
-#   [11387, "emi/battle/batl_end/00"],
-#   [36248, "emi/bmagic/magic069/03"],
-#   [38191, "emi/battle/batl_end/00"],
-#   [43145, "emi/world00/area033/13"],
-#   [43470, "emi/etc/start/08"],
-#   [47476, "emi/world00/area008/13"],
-#   [47940, "emi/battle/battle/03"],
-#   [48276, "emi/bmagic/magic069/03"],
-#   [49872, "emi/bmagic/magic010/00"],
-#   [50367, "emi/battle/batl_end/00"],
-#   [63780, "emi/etc/start/08"],
+# residency = [
+#   [1, "+exe/slus_004_22"],
+#   [631, "+emi/etc/game/00"],
+#   [633, "+emi/etc/game/01"],
+#   [1305, "-emi/etc/game/01"],
+#   [1327, "+emi/etc/start/08"],
+#   [1328, "+emi/etc/start/09"],
+#   [2263, "+emi/plchar/plp034/00"],
+#   [2361, "+emi/scenario/scena01/00"],
+#   [2579, "+emi/world02/area090/13"],
+#   [3413, "-emi/world02/area090/13"],
+#   [3415, "+emi/world00/area033/13"],
+#   [3996, "-emi/world00/area033/13"],
+#   [3996, "+emi/world00/area007/13"],
+#   [5738, "-emi/world00/area007/13"],
+#   [5739, "+emi/world00/area014/13"],
+#   [7381, "-emi/world00/area014/13"],
+#   [7383, "+emi/world00/area033/13"],
+#   [7909, "-emi/world00/area033/13"],
+#   [7909, "+emi/world00/area019/13"],
+#   [8401, "-emi/etc/start/08"],
+#   [8424, "+emi/battle/battle/03"],
+#   [8483, "+emi/battle/battle/15"],
+#   [8733, "-emi/etc/start/09"],
+#   [8734, "+emi/bmagic/magic069/03"],
+#   [9946, "-emi/bmagic/magic069/03"],
+#   [9947, "+emi/battle/batl_end/00"],
+#   [36005, "-emi/battle/battle/03"],
+#   [36028, "+emi/battle/battle/03"],
+#   [36061, "-emi/battle/battle/15"],
+#   [36087, "+emi/battle/battle/15"],
+#   [36960, "-emi/battle/batl_end/00"],
+#   [36961, "+emi/battle/batl_end/00"],
+#   [42925, "-emi/world00/area019/13"],
+#   [42927, "+emi/world00/area033/13"],
+#   [43448, "-emi/battle/battle/03"],
+#   [43470, "+emi/etc/start/08"],
+#   [47474, "-emi/world00/area033/13"],
+#   [47476, "+emi/world00/area008/13"],
+#   [47937, "-emi/etc/start/08"],
+#   [47960, "+emi/battle/battle/03"],
+#   [47993, "-emi/battle/battle/15"],
+#   [48019, "+emi/battle/battle/15"],
+#   [49398, "-emi/battle/batl_end/00"],
+#   [49399, "+emi/battle/batl_end/00"],
+#   [54361, "-emi/battle/battle/03"],
+#   [54384, "+emi/battle/battle/03"],
+#   [54417, "-emi/battle/battle/15"],
+#   [54443, "+emi/battle/battle/15"],
+#   [54685, "-emi/battle/batl_end/00"],
+#   [54686, "+emi/bmagic/magic069/03"],
+#   [55945, "-emi/bmagic/magic069/03"],
+#   [55946, "+emi/bmagic/magic069/03"],
+#   [57172, "-emi/bmagic/magic069/03"],
+#   [57173, "+emi/battle/batl_end/00"],
+#   [63758, "-emi/battle/battle/03"],
+#   [63780, "+emi/etc/start/08"],
 # ]
 
 # shot 1883 slot_list emi/etc/start/09
@@ -50,10 +79,10 @@
 # shot 38250 ambush_win emi/battle/batl_end/00
 # shot 43600 party_change emi/etc/start/08
 # shot 47680 cedar emi/world00/area008/13
-# shot 49000 cedar_battle emi/bmagic/magic069/03
+# shot 49000 cedar_battle emi/battle/battle/15
 # shot 50375 cedar_win emi/battle/batl_end/00
 # shot 59350 cottage emi/battle/batl_end/00
-# shot 64320 herb emi/etc/start/08
+# shot 60200 interior emi/battle/batl_end/00
 # shot 64458 plate emi/etc/start/08
 
 at 886 hold start for 30
@@ -2280,10 +2309,8 @@ at 44942 hold triangle for 12
 at 45044 hold triangle for 12
 at 45146 hold triangle for 12
 at 45248 hold triangle for 12
-at 45380 hold up left for 400
-at 45825 hold up left for 400
-at 46270 hold up left for 400
-at 46715 hold up for 400
+at 45380 hold left for 300
+at 45680 hold up for 400
 at 47160 hold cross for 12
 at 47656 hold up left for 400
 at 48101 hold cross for 8
@@ -3115,4 +3142,3 @@ at 63115 hold cross for 8
 at 63730 hold square for 12
 at 63962 hold cross for 12
 at 64194 hold cross for 12
-at 64326 hold down for 12
