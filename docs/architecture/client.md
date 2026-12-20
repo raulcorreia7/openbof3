@@ -164,7 +164,7 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 
 The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/legacy/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/src/game_host.cpp) loads [game.so](../../games/bof3/src/game.cpp). The [session adapter](../../games/bof3/legacy/src/session.cpp) supplies a versioned table and keeps the private provider alive. Linux maps a private copy of the provider per package. Use distinct save profiles when running two worlds. The [campaign lifetime test](../../games/bof3/tests/runtime_test.cpp) advances them on the same thread, unloads one and continues the other. Simulation follows the provider clock. Only a tick advances the machine, even if the host extracts several frames. The native [comparison module](../../games/bof3/src/native_game.cpp) runs the [five-mode dispatcher](../../games/bof3/src/runtime.cpp) separately.
+[GameHost](../../engine/sim/src/game_host.cpp) loads [game.so](../../games/bof3/src/game.cpp). The [session adapter](../../games/bof3/legacy/src/session.cpp) supplies a versioned table and keeps the private provider alive. Linux maps a private copy of the provider per package. Use distinct save profiles when running two worlds. The [campaign lifetime test](../../games/bof3/tests/runtime_test.cpp) advances them on the same thread, unloads one and continues the other. Simulation follows the provider clock. Only a tick advances the machine. The host drains the borrowed stereo stream before asking for a frame. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time. The native [comparison module](../../games/bof3/src/native_game.cpp) runs the [five-mode dispatcher](../../games/bof3/src/runtime.cpp) separately.
 
 The default renderer uses SDL_GPU. The optional bgfx backend presents through Vulkan. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
@@ -180,6 +180,15 @@ python3 -B games/bof3/tools/replay.py --audit path/to/evidence.json
 ```
 
 For custom recordings, put the original `.replay` path before `--audit`. Keep the entire run directory. Review reads both trials, compares the original PNGs at the specified ticks, checks card hashes and rechecks the stereo samples. A single trial cannot pass this review. A passing result describes the recorded build. It cannot certify another build, physical output or interactive coverage.
+
+To compare all image installs and evictions, use the two pinned Linux Ninja builds. The [trace builder](../../games/bof3/transition/trace/build.py) relinks private copies of both programs in a new directory. Give it the build directory containing the reference runner’s `build.ninja`. The registry source must match the pin.
+
+```sh
+python3 -B games/bof3/transition/trace/build.py --enhanced path/to/enhanced-build --out build/image-trace
+python3 -B games/bof3/tools/replay.py dauna-exit --trace-build build/image-trace --capture-only
+```
+
+Each trial keeps `enhanced.tsv` and `openbof.tsv`. The checker compares every byte, validates the complete stack at each event and matches the events to the recording. Run `python3 -B games/bof3/tools/image_trace.py path/to/enhanced.tsv path/to/openbof.tsv` from the repository root to print the recording metadata. A normal run without the tracing binaries checks the resident image at each command boundary. Older custom recordings with `images` metadata can still be played without tracing.
 
 To record a fresh opening, build the campaign and [reference runner](../plans/full-transparent-port.md#reproduce-a-session), set `BOF3_DISC` and run `python3 -B games/bof3/tools/replay.py new-game`. The real-disc client suite runs with `make test PRESET=linux-sdl-gpu JOBS=4`.
 
