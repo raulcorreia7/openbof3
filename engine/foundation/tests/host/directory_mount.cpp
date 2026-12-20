@@ -1,9 +1,12 @@
 #include <foundation/host/directory_mount.hpp>
+#include <foundation/host/files.hpp>
 
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstdint>
 #include <fstream>
+#include <span>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -24,6 +27,14 @@ std::string read_all(const io::vfs& table, std::string_view path) {
     std::string out(static_cast<std::size_t>((*source)->size()), '\0');
     const auto count = (*source)->read_at(0, std::as_writable_bytes(std::span(out)));
     return count && *count == out.size() ? out : "<short>";
+}
+
+std::string read_range(const io::byte_source& source, std::uint64_t offset, std::size_t count) {
+    std::string out(count, '\0');
+    const auto got = source.read_at(offset, std::as_writable_bytes(std::span(out)));
+    if (!got) return "<error>";
+    out.resize(*got);
+    return out;
 }
 
 bool lists(const std::expected<std::vector<io::dir_entry>, vfs_error>& actual, const std::vector<io::dir_entry>& wanted) {
@@ -102,6 +113,56 @@ void test_rejected_trees(const fs::path& root) {
     CHECK(host::make_directory_mount(root / "many/a") == std::unexpected(vfs_error::denied));
 }
 
+void test_open_file_source(const fs::path& root) {
+    write(root / "bytes.bin", "0123456789");
+
+    auto source = host::open_file_source(root / "bytes.bin");
+    REQUIRE(source);
+    CHECK((*source)->size() == 10);
+    std::array<std::byte, 4> out{};
+    CHECK(read_range(**source, 0, 4) == "0123");
+    CHECK(read_range(**source, 8, 4) == "89");
+    CHECK(read_range(**source, 10, 4).empty());
+    CHECK((**source).read_at(10, out) == 0u);
+    CHECK((**source).read_at(11, out) == std::unexpected(io::read_error::out_of_range));
+
+    const auto relative = fs::relative(root / "bytes.bin", fs::current_path());
+    CHECK_FALSE(relative.is_absolute());
+    auto by_relative = host::open_file_source(relative);
+    REQUIRE(by_relative);
+    CHECK(read_range(**by_relative, 0, 10) == "0123456789");
+
+    auto pinned = host::open_file_source(root / "bytes.bin");
+    REQUIRE(pinned);
+    fs::rename(root / "bytes.bin", root / "renamed.bin");
+    CHECK(read_range(**pinned, 0, 10) == "0123456789");
+    CHECK(host::open_file_source(root / "bytes.bin") == std::unexpected(vfs_error::not_found));
+    auto moved = host::open_file_source(root / "renamed.bin");
+    REQUIRE(moved);
+    CHECK(read_range(**moved, 0, 10) == "0123456789");
+
+    auto replaced = host::open_file_source(root / "renamed.bin");
+    REQUIRE(replaced);
+    host::replace_file(root / "renamed.bin", "replacement");
+    CHECK(read_range(**replaced, 0, 10) == "0123456789");
+    auto fresh = host::open_file_source(root / "renamed.bin");
+    REQUIRE(fresh);
+    CHECK(read_range(**fresh, 0, 11) == "replacement");
+
+    auto truncated = host::open_file_source(root / "renamed.bin");
+    REQUIRE(truncated);
+    fs::resize_file(root / "renamed.bin", 4);
+    CHECK(read_range(**truncated, 0, 11) == "<error>");
+
+    fs::create_directories(root / "dir");
+    CHECK(host::open_file_source(root / "dir") == std::unexpected(vfs_error::denied));
+    CHECK(host::open_file_source(root / "missing.bin") == std::unexpected(vfs_error::not_found));
+    ::mkfifo((root / "fifo").c_str(), 0600);
+    CHECK(host::open_file_source(root / "fifo") == std::unexpected(vfs_error::denied));
+    fs::create_symlink(root / "renamed.bin", root / "link.bin");
+    CHECK(host::open_file_source(root / "link.bin") == std::unexpected(vfs_error::denied));
+}
+
 void test_truncated_file(const fs::path& root) {
     write(root / "shrink/f", "0123456789");
     auto mount = host::make_directory_mount(root / "shrink");
@@ -123,6 +184,7 @@ TEST_CASE("foundation_host_directory_mount") {
     test_reads_and_overlay(root / "overlay");
     test_links_and_special_files(root / "links");
     test_rejected_trees(root / "rejected");
+    test_open_file_source(root / "source");
     test_truncated_file(root / "truncated");
     fs::remove_all(root);
 }

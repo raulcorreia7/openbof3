@@ -61,7 +61,7 @@ Set `BOF3_DISC` to the USA CUE file. Run `make psx` to check 428 original images
 
 ### Build requirements
 
-Use C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, PhysFS, spdlog, GLM, zlib, Zstd, LZ4, simdjson, miniaudio, vorbisfile, opus, opusfile, dav1d, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. See the [vendor pins](third_party/vendor.toml) for bundled libraries.
+Use C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, spdlog, GLM, zlib, Zstd, LZ4, simdjson, miniaudio, vorbisfile, opus, opusfile, dav1d, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. See the [vendor pins](third_party/vendor.toml) for bundled libraries.
 
 The campaign needs `../enhanced` with its PsyZ submodule initialized and a local decomp repository containing the [pinned enhanced commit](games/bof3/compat/revision.txt). On first configuration CMake checks `.cache/port/decomp.git`, `build/port/decomp.git` and `../decomp` in that order. To use different locations, run the following once before `make run`.
 

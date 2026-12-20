@@ -121,9 +121,6 @@ private:
     u64 in_flight_ = 0;
 };
 
-// Single process-wide mutex serializing all global PhysFS operations across DSOs (used by foundation::host::zip_mount).
-[[nodiscard]] std::mutex& physfs_global_mutex() noexcept;
-
 } // namespace engine::vfs
 
 namespace engine::core {
@@ -131,7 +128,6 @@ using engine::vfs::AsyncVfs;
 using engine::vfs::classify_watched_path;
 using engine::vfs::FileChangeEvent;
 using engine::vfs::IFileWatcher;
-using engine::vfs::physfs_global_mutex;
 using engine::vfs::WatchAssetKind;
 using engine::vfs::zstd_compress;
 using engine::vfs::zstd_decompress;

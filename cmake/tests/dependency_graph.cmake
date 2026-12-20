@@ -52,6 +52,9 @@ add_library(openbof3_headless STATIC dummy.c)
 target_link_libraries(openbof3_headless PRIVATE $<TARGET_NAME_IF_EXISTS:compat_native_mine>)
 add_library(foundation_io INTERFACE)
 add_library(foundation_host INTERFACE)
+add_library(foundation_archive INTERFACE)
+target_link_libraries(foundation_archive INTERFACE foundation_host)
+target_link_libraries(engine_core PRIVATE foundation_archive)
 target_link_libraries(foundation_io INTERFACE $<INSTALL_INTERFACE:foundation_host>)
 ]=])
 	elseif(name STREQUAL "missing")
@@ -146,6 +149,8 @@ openbof_run_fixture(reverse FAIL
 		"bof3_gameplay -> engine_core"
 		"openbof3_headless -> compat_native_mine"
 		"foundation_io -> foundation_host"
+		"foundation_archive -> foundation_host"
+		"engine_core -> foundation_archive"
 )
 openbof_run_fixture(missing FAIL EXPECT "unclassified target accidental_bridge")
 openbof_run_fixture(indirect FAIL EXPECT

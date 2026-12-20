@@ -240,15 +240,6 @@ void AsyncVfs::wait_all() {
     flight_cv_.wait(lock, [this] { return in_flight_ == 0; });
 }
 
-extern "C" std::mutex* engine_core_physfs_global_mutex() noexcept {
-    static std::mutex mtx;
-    return &mtx;
-}
-
-std::mutex& physfs_global_mutex() noexcept {
-    return *engine_core_physfs_global_mutex();
-}
-
 WatchAssetKind classify_watched_path(StrView path) noexcept {
     const usize dot = path.rfind('.');
     if (dot == StrView::npos) return WatchAssetKind::Other;
