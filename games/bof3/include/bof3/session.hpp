@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/video/texture_source.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -22,17 +24,7 @@ struct SessionFrame {
     std::uint32_t stub_count{};
 };
 
-// Source pixels are native RGBA words. A hit fills a fourfold image on both axes.
-struct SessionTextures {
-    void* context{};
-    bool (*resolve)(void*, std::uint32_t width, std::uint32_t height, const std::uint32_t* native,
-                    std::uint32_t* output) noexcept {};
-    bool (*contains)(void*, std::uint32_t width, std::uint32_t height) noexcept {};
-    // Zero disables cross-tick reuse. Increment on each successful pack change.
-    std::uint64_t generation{};
-    // Keep replacement samples in a separate display surface. Readbacks stay native.
-    bool high_resolution{};
-};
+using SessionTextures = video::TextureSource;
 
 struct SessionPad {
     // The provider may borrow these bindings only during this call to tick.

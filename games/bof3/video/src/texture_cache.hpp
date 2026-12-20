@@ -1,5 +1,12 @@
-// Enhanced keys use replicated five-bit channels and STP in the alpha byte.
-Word texture_rgba(Pixel source) {
+// SPDX-License-Identifier: MIT
+// Adapted from the Enhanced software renderer and BOF3 Player.
+// Copyright (c) 2026 Raúl Correia and BOF3 contributors. See docs/notices/bof3-player.txt.
+#pragma once
+
+#include "raster_state.hpp"
+
+namespace bof3::video::detail {
+inline Word texture_rgba(Pixel source) {
     const auto expand = [](Word x) { return ((x & 31u) << 3) | ((x & 31u) >> 2); };
     return expand(source) | (expand(source >> 5) << 8) | (expand(source >> 10) << 16) |
            (source & kMask ? 0xff000000u : 0u);
@@ -7,7 +14,7 @@ Word texture_rgba(Pixel source) {
 
 // The machine reads back native VRAM. Filter each 4x4 footprint before shading
 // so draw masks, semi-transparency and subsequent framebuffer reads still agree.
-Pixel filtered_texel(Word source, const Word* block, int stride) {
+inline Pixel filtered_texel(Word source, const Word* block, int stride) {
     if (!source) return 0;
     unsigned r{}, g{}, b{};
     for (int y = 0; y < 4; ++y) {
@@ -26,13 +33,14 @@ Pixel filtered_texel(Word source, const Word* block, int stride) {
 
 // Source pixels have bit-replicated RGB channels. Dropping the low bits
 // recovers the exact original word, even for masked black.
-Pixel texture_color(Word rgba) noexcept {
+inline Pixel texture_color(Word rgba) noexcept {
     return static_cast<Pixel>(((rgba >> 3) & 31u) | ((rgba >> 6) & 0x3e0u) | ((rgba >> 9) & 0x7c00u));
 }
 
-void unpack_detail(DetailPixels& out, const Word* block, int stride, Pixel mask) noexcept {
+inline void unpack_detail(DetailPixels& out, const Word* block, int stride, Pixel mask) noexcept {
     for (int v = 0; v < 4; ++v)
-        for (int u = 0; u < 4; ++u) out[v * 4 + u] = static_cast<Pixel>(texture_color(block[v * stride + u]) | mask);
+        for (int u = 0; u < 4; ++u)
+            out[static_cast<std::size_t>(v * 4 + u)] = static_cast<Pixel>(texture_color(block[v * stride + u]) | mask);
 }
 
 struct TextureRegion {
@@ -40,11 +48,11 @@ struct TextureRegion {
     bool operator==(const TextureRegion&) const = default;
 };
 
-bool default_window(const RasterState& st) {
-    return st.keep_u == kColorMax && st.keep_v == kColorMax && st.set_u == 0 && st.set_v == 0;
+inline bool default_window(const RasterState& raster) {
+    return raster.keep_u == kColorMax && raster.keep_v == kColorMax && raster.set_u == 0 && raster.set_v == 0;
 }
 
-TextureRegion align_region(int min_u, int max_u, int min_v, int max_v, int depth) {
+inline TextureRegion align_region(int min_u, int max_u, int min_v, int max_v, int depth) {
     const bool wrap_u = (max_u - min_u >= 255) || ((min_u & ~255) != (max_u & ~255));
     const bool wrap_v = (max_v - min_v >= 255) || ((min_v & ~255) != (max_v & ~255));
     int u0 = 0, u1 = 255, v0 = 0, v1 = 255;
@@ -62,12 +70,12 @@ TextureRegion align_region(int min_u, int max_u, int min_v, int max_v, int depth
     return {x0 * tpw, v0, (x1 - x0) * tpw, v1 - v0 + 1};
 }
 
-TextureRegion window_region(const RasterState& st) {
-    const int min_u = st.set_u;
-    const int max_u = st.set_u | st.keep_u;
-    const int min_v = st.set_v;
-    const int max_v = st.set_v | st.keep_v;
-    const int tpw = 1 << (kDepth16 - st.depth);
+inline TextureRegion window_region(const RasterState& raster) {
+    const int min_u = raster.set_u;
+    const int max_u = raster.set_u | raster.keep_u;
+    const int min_v = raster.set_v;
+    const int max_v = raster.set_v | raster.keep_v;
+    const int tpw = 1 << (kDepth16 - raster.depth);
     const int x0 = min_u / tpw;
     const int x1 = max_u / tpw + 1;
     return {x0 * tpw, min_v, (x1 - x0) * tpw, max_v - min_v + 1};
@@ -75,7 +83,7 @@ TextureRegion window_region(const RasterState& st) {
 
 // GPU packets unwrap a UV axis that crosses the 256-texel seam before keys and
 // rasterization agree. Keep the same rule when a polygon spans the seam.
-void unwrap_polygon_uv(std::span<Vertex> corners, const RasterState& st) {
+inline void unwrap_polygon_uv(std::span<Vertex> corners, const RasterState& raster) {
     if (corners.empty()) return;
     const auto unwrap_axis = [&](std::size_t attribute, bool horizontal, int mask) {
         if (mask != kColorMax) return;
@@ -105,18 +113,18 @@ void unwrap_polygon_uv(std::span<Vertex> corners, const RasterState& st) {
         const int pos_span = pos_max - pos_min;
         if (wrap_span == 1 && pos_span > 2) return;
         const bool accept = wrap_span < raw_span &&
-            (wrap_span <= 128 || std::abs(wrap_span - pos_span) < std::abs(raw_span - pos_span));
+                            (wrap_span <= 128 || std::abs(wrap_span - pos_span) < std::abs(raw_span - pos_span));
         if (!accept) return;
 
         for (auto& corner : corners) {
             if (corner.attributes[attribute] < 128) corner.attributes[attribute] += 256;
         }
     };
-    unwrap_axis(kU, true, st.keep_u);
-    unwrap_axis(kV, false, st.keep_v);
+    unwrap_axis(kU, true, raster.keep_u);
+    unwrap_axis(kV, false, raster.keep_v);
 }
 
-bool sprite_quad_flags(std::span<const Vertex> corners, int depth, bool& flipped_u) {
+inline bool sprite_quad_flags(std::span<const Vertex> corners, int depth, bool& flipped_u) {
     if (corners.size() != kQuadVertices) return false;
     const auto& a = corners[0];
     const auto& b = corners[1];
@@ -140,8 +148,8 @@ bool sprite_quad_flags(std::span<const Vertex> corners, int depth, bool& flipped
     return true;
 }
 
-TextureRegion polygon_region(std::span<const Vertex> corners, const RasterState& st) {
-    if (!default_window(st)) return window_region(st);
+inline TextureRegion polygon_region(std::span<const Vertex> corners, const RasterState& raster) {
+    if (!default_window(raster)) return window_region(raster);
     if (corners.empty()) return {};
     int min_u = corners[0].attributes[kU];
     int max_u = min_u;
@@ -154,7 +162,7 @@ TextureRegion polygon_region(std::span<const Vertex> corners, const RasterState&
         max_v = std::max(max_v, corner.attributes[kV]);
     }
     bool flipped_u = false;
-    if (sprite_quad_flags(corners, st.depth, flipped_u)) {
+    if (sprite_quad_flags(corners, raster.depth, flipped_u)) {
         const int sprite_min = min_u + (flipped_u ? 1 : 0);
         const int sprite_max = max_u - (flipped_u ? 0 : 1);
         const int sprite_max_v = max_v - 1;
@@ -164,25 +172,26 @@ TextureRegion polygon_region(std::span<const Vertex> corners, const RasterState&
             if (w > 0 && h > 0) return {sprite_min, min_v, w, h};
         }
     }
-    return align_region(min_u, max_u, min_v, max_v, st.depth);
+    return align_region(min_u, max_u, min_v, max_v, raster.depth);
 }
 
 struct TextureEntry {
     TextureRegion region;
     int depth{};
-    std::vector<Pixel> source, pixels;
+    std::vector<Pixel> source;
+    std::vector<Pixel> pixels;
     std::vector<DetailPixels> detail;
 
     // Compare the packed words and palette, including after a draw or upload
     // inside the same tick. Cache misses as well as successful replacements.
-    bool unchanged(const RasterState& st, TextureRegion area) {
-        const int shift = kDepth16 - st.depth;
+    bool unchanged(const RasterState& raster, TextureRegion area) {
+        const int shift = kDepth16 - raster.depth;
         const int left = area.u >> shift;
         const int width = ((area.u + area.w - 1) >> shift) + 1 - left;
-        const int palette = st.depth == kDepth4 ? 16 : st.depth == kDepth8 ? 256 : 0;
-        bool same = region == area && depth == st.depth;
+        const int palette = raster.depth == kDepth4 ? 16 : raster.depth == kDepth8 ? 256 : 0;
+        bool same = region == area && depth == raster.depth;
         region = area;
-        depth = st.depth;
+        depth = raster.depth;
         source.resize(static_cast<std::size_t>(width * area.h + palette));
         Pixel* out = source.data();
         const auto append = [&](const Pixel* row, int size) {
@@ -190,22 +199,76 @@ struct TextureEntry {
             if (!same) std::copy_n(row, size, out);
             out += size;
         };
-        for (int y = 0; y < area.h; ++y) append(st.vram + (st.page_y + area.v + y) * kWidth + st.page_x + left, width);
-        const int first = std::min(palette, kWidth - st.clut_x);
-        append(st.clut_base, first);
-        append(st.clut_row, palette - first);
+        const int start = (raster.page_x + left) & kXMask;
+        const int contiguous = std::min(width, kWidth - start);
+        for (int y = 0; y < area.h; ++y) {
+            const auto* row = raster.vram + (raster.page_y + area.v + y) * kWidth;
+            append(row + start, contiguous);
+            if (contiguous < width) append(row, width - contiguous);
+        }
+        const int first = std::min(palette, kWidth - raster.clut_x);
+        append(raster.clut_base, first);
+        append(raster.clut_row, palette - first);
         return same;
     }
 };
 
-struct TextureOverrides {
-    bof3::SessionTextures bindings{};
+template <typename Fn> void dispatch_depth(const RasterState& raster, Fn&& fn) {
+    if (raster.replacement) {
+        fn.template operator()<kReplacement>();
+        return;
+    }
+    const int depth = raster.depth;
+    if (depth == kDepth4) {
+        fn.template operator()<kDepth4>();
+    } else if (depth == kDepth8) {
+        fn.template operator()<kDepth8>();
+    } else {
+        fn.template operator()<kDepth16>();
+    }
+}
+
+template <int Depth>
+inline Pixel sample_texel_row(const RasterState& raster, const Pixel* tex_row, int u_raw) noexcept {
+    const int u = (u_raw & raster.keep_u) | raster.set_u;
+    if constexpr (Depth == kReplacement) {
+        const auto& area = raster.replacement->region;
+        const int x = u - area.u;
+        const int y = static_cast<int>((tex_row - raster.vram) / kWidth) - raster.page_y - area.v;
+        if (x >= 0 && x < area.w && y >= 0 && y < area.h)
+            return raster.replacement->pixels[static_cast<std::size_t>(y * area.w + x)];
+        if (raster.depth == kDepth4) return sample_texel_row<kDepth4>(raster, tex_row, u_raw);
+        if (raster.depth == kDepth8) return sample_texel_row<kDepth8>(raster, tex_row, u_raw);
+    }
+    if constexpr (Depth == kDepth4) {
+        const int packed = tex_row[(raster.page_x + (u >> 2)) & kXMask];
+        const int index = (packed >> ((u & kTwoBitMask) << 2)) & kNibbleMask;
+        return raster.clut_base[index];
+    } else if constexpr (Depth == kDepth8) {
+        const int packed = tex_row[(raster.page_x + (u >> 1)) & kXMask];
+        const int index = (packed >> ((u & 1) * 8)) & 255;
+        return raster.clut_row[(raster.clut_x + index) & kXMask];
+    } else {
+        return tex_row[(raster.page_x + u) & kXMask];
+    }
+}
+
+template <int Depth> inline Pixel sample_texel(const RasterState& raster, int u_raw, int v_raw) noexcept {
+    const int v = (v_raw & raster.keep_v) | raster.set_v;
+    const Pixel* tex_row = raster.vram + (static_cast<std::size_t>((raster.page_y + v) & kYMask) * kWidth);
+    return sample_texel_row<Depth>(raster, tex_row, u_raw);
+}
+
+struct TextureCache {
+    TextureSource bindings{};
     std::uint64_t generation{};
+    std::uintptr_t source_identity{};
     // Polygons and sprites alternate on the same page, origin and CLUT; keep
     // their covering rectangles in separate slots so neither invalidates the other.
     std::array<TextureEntry, 64> polygons;
     std::array<TextureEntry, 64> sprites;
-    std::vector<Word> native, scaled;
+    std::vector<Word> native;
+    std::vector<Word> scaled;
     std::vector<DetailBlock> detail;
     std::vector<DetailBlock> transfer_row;
 
@@ -215,10 +278,11 @@ struct TextureOverrides {
         for (auto& block : detail) block.active = false;
     }
 
-    void bind(bof3::SessionTextures next) {
+    void bind(const TextureSource& next) {
         bindings = next;
         const bool changed = next.high_resolution != (surface() != nullptr);
-        if (!changed && (next.generation ? next.generation == generation : !next.resolve)) return;
+        const auto identity = reinterpret_cast<std::uintptr_t>(next.context);
+        if (!changed && next.generation && next.generation == generation && identity == source_identity) return;
         if (next.high_resolution) {
             if (changed) {
                 transfer_row.resize(kWidth);
@@ -233,45 +297,44 @@ struct TextureOverrides {
             for (auto& entry : sprites) entry.detail = std::vector<DetailPixels>{};
         }
         generation = next.generation;
+        source_identity = identity;
         for (auto& entry : polygons) entry.region = {};
         for (auto& entry : sprites) entry.region = {};
     }
 
-    const TextureEntry* lookup(RasterState st, TextureRegion area, bool polygon = false) {
-        if (st.page_x + (64 << st.depth) > kWidth) return nullptr;
-        if (!default_window(st)) {
-            area = window_region(st);
-        } else if (area.w <= 0 || area.h <= 0 || area.u < 0 || area.v < 0 ||
-                   area.u + area.w > 256 || area.v + area.h > 256) {
+    const TextureEntry* lookup(RasterState raster, TextureRegion area, bool polygon = false) {
+        if (!default_window(raster)) {
+            area = window_region(raster);
+        } else if (area.w <= 0 || area.h <= 0 || area.u < 0 || area.v < 0 || area.u + area.w > 256 ||
+                   area.v + area.h > 256) {
             if (area.w <= 0 || area.h <= 0) return nullptr;
-            area = align_region(area.u, area.u + area.w - 1, area.v, area.v + area.h - 1, st.depth);
+            area = align_region(area.u, area.u + area.w - 1, area.v, area.v + area.h - 1, raster.depth);
         }
-        if (area.w <= 0 || area.h <= 0 || area.u < 0 || area.v < 0 || area.u + area.w > 256 ||
-            area.v + area.h > 256)
+        if (area.w <= 0 || area.h <= 0 || area.u < 0 || area.v < 0 || area.u + area.w > 256 || area.v + area.h > 256)
             return nullptr;
-        if (bindings.contains &&
-            !bindings.contains(bindings.context, static_cast<std::uint32_t>(area.w),
-                               static_cast<std::uint32_t>(area.h)))
+        if (bindings.contains && !bindings.contains(bindings.context, static_cast<std::uint32_t>(area.w),
+                                                    static_cast<std::uint32_t>(area.h)))
             return nullptr;
 
-        const auto page = static_cast<unsigned>((st.page_x >> 6) + (st.page_y >> 4));
-        const auto palette = static_cast<unsigned>((st.clut_row - st.vram) / kWidth + (st.clut_x >> 4));
+        const auto page = static_cast<unsigned>((raster.page_x >> 6) + (raster.page_y >> 4));
+        const auto palette = static_cast<unsigned>((raster.clut_row - raster.vram) / kWidth + (raster.clut_x >> 4));
         const auto origin = static_cast<unsigned>((area.u >> 2) * 7 + (area.v >> 2) * 13);
-        const auto key = page + (st.depth == kDepth16 ? 0u : palette);
-        auto& entry = polygon ? polygons[(key + origin) % polygons.size()]
-                              : sprites[(key + origin) % sprites.size()];
-        if (entry.unchanged(st, area)) return entry.pixels.empty() ? nullptr : &entry;
+        const auto key = page + (raster.depth == kDepth16 ? 0u : palette);
+        auto& entry = polygon ? polygons[(key + origin) % polygons.size()] : sprites[(key + origin) % sprites.size()];
+        if (entry.unchanged(raster, area)) return entry.pixels.empty() ? nullptr : &entry;
 
-        st.keep_u = st.keep_v = kColorMax;
-        st.set_u = st.set_v = 0;
+        raster.keep_u = raster.keep_v = kColorMax;
+        raster.set_u = raster.set_v = 0;
         native.resize(static_cast<std::size_t>(area.w * area.h));
-        DispatchDepth(st, [&]<int Depth>() {
+        dispatch_depth(raster, [&]<int Depth>() {
             auto out = native.begin();
             for (int y = 0; y < area.h; ++y)
-                for (int x = 0; x < area.w; ++x) *out++ = texture_rgba(SampleTexel<Depth>(st, area.u + x, area.v + y));
+                for (int x = 0; x < area.w; ++x)
+                    *out++ = texture_rgba(sample_texel<Depth>(raster, area.u + x, area.v + y));
         });
         if (scaled.size() < native.size() * 16) scaled.resize(native.size() * 16);
-        if (!bindings.resolve(bindings.context, area.w, area.h, native.data(), scaled.data())) {
+        if (!bindings.resolve(bindings.context, static_cast<unsigned>(area.w), static_cast<unsigned>(area.h),
+                              native.data(), scaled.data())) {
             entry.pixels.clear();
             return nullptr;
         }
@@ -294,3 +357,5 @@ struct TextureOverrides {
         return &entry;
     }
 };
+
+} // namespace bof3::video::detail
