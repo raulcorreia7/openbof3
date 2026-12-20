@@ -345,7 +345,7 @@ public:
         bridge.perf = perf_cfg.effective();
         if (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode) {
             for (const auto& path : options.mods) {
-                auto watcher = engine::vfs::make_polling_file_watcher(100u);
+                auto watcher = engine::client::make_polling_file_watcher(100u);
                 if (watcher->watch_directory(path)) mod_watchers.push_back(std::move(watcher));
             }
         }

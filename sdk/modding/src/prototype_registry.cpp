@@ -1,3 +1,4 @@
+#include <engine/sim/luau_host.hpp>
 #include <openbof3/modding/prototype_registry.hpp>
 
 #include <algorithm>

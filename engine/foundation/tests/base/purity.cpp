@@ -3,6 +3,7 @@
 #include <foundation/base/bytes.hpp>
 #include <foundation/base/checked.hpp>
 #include <foundation/base/hash.hpp>
+#include <foundation/base/strings.hpp>
 #include <foundation/base/types.hpp>
 #include <foundation/io/path.hpp>
 #include <foundation/io/source.hpp>

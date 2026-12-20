@@ -27,6 +27,8 @@ target_sources(engine_core PUBLIC
 	BASE_DIRS include
 	FILES
 		include/engine/core/types.hpp
+		include/engine/core/audio_clip.hpp
+		include/engine/core/audio_synth.h
 		include/engine/core/strings.hpp
 		include/engine/core/log.hpp
 		include/engine/core/arena.hpp

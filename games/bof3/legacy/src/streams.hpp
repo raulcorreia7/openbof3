@@ -91,7 +91,7 @@ struct Track {
 
 Str opening_movie(const DiscCueReader& disc);
 void index_streams(const DiscCueReader& disc, std::vector<Track>& tracks);
-engine::client::AudioClip decode_stream(const DiscCueReader& disc, const Track& track,
-                                        std::vector<engine::sim::RenderImage>& frames, f32& fps);
+engine::audio::AudioClip decode_stream(const DiscCueReader& disc, const Track& track,
+                                       std::vector<engine::sim::RenderImage>& frames, f32& fps);
 
 } // namespace bof3::legacy

@@ -1,7 +1,6 @@
 #include <engine/core/jobs.hpp>
 #include <engine/core/vfs.hpp>
 #include <foundation/host/directory_mount.hpp>
-#include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/pack.hpp>
 
 #include <array>

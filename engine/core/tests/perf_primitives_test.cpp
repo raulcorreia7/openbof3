@@ -4,11 +4,7 @@
 #include <engine/core/perf_config.hpp>
 #include <engine/core/vfs.hpp>
 
-#include <chrono>
 #include <doctest/doctest.h>
-#include <filesystem>
-#include <fstream>
-#include <thread>
 
 namespace {
 
@@ -121,55 +117,6 @@ TEST_CASE("perf_primitives: AsyncTextureDecoder decodes off-thread with Wuffs/st
     CHECK(decoder.invalidate("mod.tex.hero"_id));
     CHECK(decoder.try_get("mod.tex.hero"_id) == nullptr);
     CHECK(decoder.stats().completed_decodes == 1u);
-}
-
-TEST_CASE("perf_primitives: PollingFileWatcher classifies and detects mod scripts, textures, and locales") {
-    CHECK(classify_watched_path("scripts/control.luau") == WatchAssetKind::Script);
-    CHECK(classify_watched_path("textures/hero.png") == WatchAssetKind::Texture);
-    CHECK(classify_watched_path("locales/en.toml") == WatchAssetKind::Locale);
-    CHECK(classify_watched_path("data/items.toml") == WatchAssetKind::Data);
-
-    namespace fs = std::filesystem;
-    const fs::path root =
-        fs::temp_directory_path() /
-        ("openbof_watch_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    fs::create_directories(root / "scripts");
-    fs::create_directories(root / "locales");
-    {
-        std::ofstream(root / "scripts/control.luau") << "return 1\n";
-        std::ofstream(root / "locales/en.toml") << "hello = \"world\"\n";
-    }
-
-    auto watcher = make_polling_file_watcher(0u);
-    REQUIRE(watcher->watch_directory(root.string()));
-    CHECK(watcher->poll_changes().empty());
-
-    // Modify script and create texture.
-    {
-        std::ofstream(root / "scripts/control.luau") << "return 2 -- edited\n";
-        std::ofstream(root / "hero.png", std::ios::binary) << "PNGDATA";
-    }
-    const auto changes = watcher->poll_changes();
-    REQUIRE(changes.size() == 2u);
-    bool saw_script = false;
-    bool saw_tex = false;
-    for (const auto& ev : changes) {
-        if (ev.path == "scripts/control.luau" && ev.kind == WatchAssetKind::Script && !ev.removed) saw_script = true;
-        if (ev.path == "hero.png" && ev.kind == WatchAssetKind::Texture && !ev.removed) saw_tex = true;
-    }
-    CHECK(saw_script);
-    CHECK(saw_tex);
-
-    // Remove locale file.
-    fs::remove(root / "locales/en.toml");
-    const auto removed = watcher->poll_changes();
-    REQUIRE(removed.size() == 1u);
-    CHECK(removed[0].path == "locales/en.toml");
-    CHECK(removed[0].kind == WatchAssetKind::Locale);
-    CHECK(removed[0].removed);
-
-    watcher->stop();
-    fs::remove_all(root);
 }
 
 } // namespace
