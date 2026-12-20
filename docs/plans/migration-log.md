@@ -10,7 +10,9 @@ The campaign now links the same [drawing library](../../games/bof3/video) that a
 
 Native 15-bit words remain authoritative for readbacks. The display remembers how each pixel was written. Uploads replicate bits, shader writes use a table computed with integer arithmetic, and hardware blends preserve their eight-bit result. The table accounts for rounding to half precision before conversion to the display target. Unmodified areas retain their display colors when fourfold detail is active.
 
-The first integrated comparison against the stock renderer matched 50 of 52 images. The remaining captures differed by a single native pixel each at Save and Load tick 51,000 and Bunyan tick 59,350. In a separate offscreen Vulkan probe of the first triangle, the NVIDIA device sampled U=147 and AMD sampled U=148. The two interpolated values differed by one float step. The CPU sampled U=148. The [replay check](../../games/bof3/tools/replay.py) still requires exact pixels.
+Two trials of all six routes matched 51 of 53 images each against the stock renderer. The remaining captures differed by a single native pixel each at Save and Load tick 51,000 and Bunyan tick 59,350. In a separate offscreen Vulkan probe of the first triangle, the NVIDIA device sampled U=147 and AMD sampled U=148. The two interpolated values differed by one float step. The CPU sampled U=148. The [replay check](../../games/bof3/tools/replay.py) still requires exact pixels.
+
+The [Save and Load recording](../../games/bof3/tests/replays/save-and-load.replay) uses the source audio from Enhanced `445d6155` with decomp `b052e612`. Both traced runs and an independent uninstrumented run produced the same 62,665,717 stereo frames in both players. The SHA-256 of those PCM bytes is `c8466ac599755a82065d1f818e5d0c06d63a39a5c8964d68aee207eb2f808c08`. The previous reference in `cfc5c8a` was `d7b3ad4e16bdc41a4f9ed6dd9bf64ea1a897150cca3a14419b2789acf6b2e197`. The input sequence and card hashes are unchanged. The cause of the historical audio change remains open.
 
 ## Session 36 and replay evidence
 
