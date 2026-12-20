@@ -28,9 +28,12 @@ add_library(foundation::io ALIAS foundation_io)
 add_library(engine_core STATIC dummy.c)
 add_library(engine::core ALIAS engine_core)
 target_link_libraries(engine_core PUBLIC foundation::io)
+add_library(engine_sim STATIC dummy.c)
+add_library(engine::sim ALIAS engine_sim)
+target_link_libraries(engine_core PRIVATE "$<$<TARGET_EXISTS:engine::sim>:foundation_io>")
 add_library(openbof3_sdk_pack STATIC dummy.c)
 add_library(openbof3::sdk_pack ALIAS openbof3_sdk_pack)
-target_link_libraries(openbof3_sdk_pack PUBLIC engine::core)
+target_link_libraries(openbof3_sdk_pack PUBLIC foundation::io)
 add_library(bof3_legacy STATIC dummy.c)
 target_link_libraries(bof3_legacy PRIVATE openbof3::sdk_pack)
 add_library(openbof3_headless STATIC dummy.c)
@@ -50,6 +53,44 @@ target_link_libraries(openbof3_headless PRIVATE $<TARGET_NAME_IF_EXISTS:compat_n
 add_library(foundation_io INTERFACE)
 add_library(foundation_host INTERFACE)
 target_link_libraries(foundation_io INTERFACE $<INSTALL_INTERFACE:foundation_host>)
+]=])
+	elseif(name STREQUAL "missing")
+		file(MAKE_DIRECTORY "${source_dir}/engine/core")
+		file(WRITE "${source_dir}/engine/core/CMakeLists.txt"
+			"add_library(accidental_bridge INTERFACE)\n"
+			"target_link_libraries(accidental_bridge INTERFACE engine_core)\n")
+		set(body [=[
+add_library(engine_core STATIC dummy.c)
+add_subdirectory(engine/core)
+]=])
+	elseif(name STREQUAL "indirect")
+		set(body [=[
+add_library(engine_sim OBJECT dummy.c)
+add_library(engine::sim ALIAS engine_sim)
+add_library(engine_client STATIC dummy.c)
+add_library(bof3_video STATIC dummy.c $<TARGET_OBJECTS:engine_sim>)
+add_library(foundation_io STATIC dummy.c)
+add_library(wrapper INTERFACE IMPORTED)
+set_property(TARGET wrapper PROPERTY INTERFACE_LINK_LIBRARIES engine::sim)
+target_link_libraries(foundation_io PRIVATE "$<$<CONFIG:Release>:wrapper;engine_client>")
+add_library(engine_core STATIC dummy.c)
+set_property(TARGET engine_core PROPERTY INTERFACE_LINK_LIBRARIES_DIRECT "$<LINK_GROUP:RESCAN,engine_client>")
+add_library(openbof_game_sdk INTERFACE)
+target_link_libraries(openbof_game_sdk INTERFACE "$<IF:$<BOOL:0>,engine::sim,engine_core>")
+add_library(openbof3_sdk_pack STATIC dummy.c)
+target_link_libraries(openbof3_sdk_pack PRIVATE debug engine_core)
+add_library(bof3_game STATIC dummy.c)
+add_library(bof3_transition SHARED IMPORTED)
+target_link_libraries(bof3_game PRIVATE bof3_transition)
+add_library(extra_objects INTERFACE)
+target_sources(extra_objects INTERFACE $<TARGET_OBJECTS:engine_sim>)
+add_library(bof3_gameplay INTERFACE)
+target_link_libraries(bof3_gameplay INTERFACE extra_objects)
+add_library(openbof3_sdk_client INTERFACE)
+target_link_libraries(openbof3_sdk_client INTERFACE engine_client)
+target_link_libraries(bof3_game PRIVATE openbof3_sdk_client)
+add_library(openbof3_headless STATIC dummy.c)
+target_link_libraries(openbof3_headless PRIVATE openbof3_sdk_client)
 ]=])
 	elseif(name STREQUAL "cycle")
 		set(body [=[
@@ -101,14 +142,28 @@ openbof_run_fixture(reverse FAIL
 	EXPECT
 		"foundation -> core"
 		"foundation_base -> engine_core"
-		"gameplay -> engine"
+		"gameplay -> core"
 		"bof3_gameplay -> engine_core"
 		"openbof3_headless -> compat_native_mine"
 		"foundation_io -> foundation_host"
+)
+openbof_run_fixture(missing FAIL EXPECT "unclassified target accidental_bridge")
+openbof_run_fixture(indirect FAIL EXPECT
+	"bof3_video -> engine_sim"
+	"foundation_io -> engine_sim"
+	"foundation_io -> engine_client"
+	"engine_core -> engine_client"
+	"openbof_game_sdk -> engine_sim"
+	"openbof_game_sdk -> engine_core"
+	"openbof3_sdk_pack -> engine_core"
+	"bof3_game -> bof3_transition"
+	"bof3_gameplay -> engine_sim"
+	"bof3_game reaches engine_client"
+	"openbof3_headless reaches engine_client"
 )
 openbof_run_fixture(cycle FAIL
 	EXPECT
 		"dependency cycle"
 		"bof3_game -> bof3_legacy -> bof3_game"
 )
-message(STATUS "dependency-graph tests: valid, reverse, cycle passed")
+message(STATUS "dependency-graph tests: valid, reverse, missing, indirect, cycle passed")

@@ -42,6 +42,8 @@ set(gpu_win_include "#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|waylan
 set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]")
 set(retail_include "#[ \t]*include[ \t]*[<\"]content/retail/")
 set(include_prefix "#[ \t]*include[ \t]*[<\"]")
+set(host_io "(filesystem|fstream|cstdio|stdio[.]h)[>\"]")
+set(no_host_io "^(engine/(foundation/(include/foundation/(base|io)|src/io)|sim/(include|src)|core/include)|sdk/(include|pack/(src|include))|games/[^/]+/(include|video/src))/")
 set(platform_header "(windows|winsock2?|dlfcn|unistd|fcntl|dirent|pthread|sys/(mman|socket|stat|resource|ioctl))[.]h[>\"]")
 set(portable "^(engine/(foundation/(include|src/io)|core/(include|src)|sim/(include|src)|hosts/headless)|sdk/(include|pack/(include|src)|modding/(include|src))|games/[^/]+/(include|src|video/src))/")
 set(ffmpeg_pattern "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
@@ -115,6 +117,10 @@ foreach(file IN LISTS files)
 	endif()
 
 	# CMake link edges alone do not catch dependencies on header-only code.
+	if(path MATCHES "${no_host_io}" AND text MATCHES "${include_prefix}${host_io}")
+		message(STATUS "layer-hygiene: direct host file I/O in ${path}")
+		math(EXPR violations "${violations} + 1")
+	endif()
 	if(path MATCHES "^games/bof3/(include/bof3/video|video/src)/" AND
 			(text MATCHES "${include_prefix}(console|game|runtime|engine|openbof3|foundation|platform|entt)/" OR
 			 text MATCHES "${gpu_win_include}"))

@@ -96,6 +96,9 @@ if(BUILD_TESTING)
 		NAME openbof3_layer_hygiene
 		COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckLayerHygiene.cmake
 	)
+	add_test(NAME openbof3_layer_hygiene_fixtures COMMAND ${CMAKE_COMMAND}
+		-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/layer_hygiene_test
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/layer_hygiene.cmake)
 endif()
 
 if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")

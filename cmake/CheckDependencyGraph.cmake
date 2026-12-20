@@ -1,156 +1,161 @@
-# First-party production target dependency DAG.
-# Include after all targets are declared. Reads actual CMake link properties,
-# resolves aliases, unwraps simple LINK_ONLY/BUILD_INTERFACE generator
-# expressions, rejects reverse layer edges, and fails on any cycle.
-
-function(openbof_check_dependency_graph)
-	set(layer_foundation
-		foundation_base
-		foundation_io
-		foundation_host
-	)
-	set(layer_core
-		engine_core
-	)
-	set(layer_sim
-		engine_sim
-	)
-	set(layer_engine_aux
-		engine_rhi_null
-		engine_rhi
-		engine_slang
-	)
-	set(layer_client
-		engine_client
-	)
-	set(layer_sdk
-		openbof_game_sdk
-		openbof3_sdk_api
-		openbof3_sdk_client
-		openbof3_sdk_pack
-		openbof3_sdk_modding
-		openbof3_sdk
-		content_data
-		content_retail
-		content_localization
-		content_mounted
-	)
-	set(layer_gameplay
-		bof3_gameplay
-		bof3_video
-	)
-	set(layer_game
-		bof3_compat
-		compat_native_mine
-		bof3_emi
-		bof3_slice
-		bof3_game
-		bof3_legacy
-		bof3_session
-		sandbox_game
-	)
-	set(layer_hosts
-		openbof3_headless
-		openbof3_client
-	)
-
-	set(rank_foundation 0)
-	set(rank_core 1)
-	set(rank_sim 2)
-	set(rank_engine_aux 3)
-	set(rank_client 4)
-	set(rank_sdk 5)
-	set(rank_gameplay 6)
-	set(rank_game 7)
-	set(rank_hosts 8)
-	set(engine_layers foundation core sim engine_aux client sdk)
-
-	set(layers foundation core sim engine_aux client sdk gameplay game hosts)
-	set(production_targets)
-	foreach(layer IN LISTS layers)
-		list(APPEND production_targets ${layer_${layer}})
-	endforeach()
-
-	set(present)
-	foreach(candidate IN LISTS production_targets)
-		if(TARGET "${candidate}")
-			list(APPEND present "${candidate}")
-			foreach(layer IN LISTS layers)
-				if(candidate IN_LIST layer_${layer})
-					set(layer_of_${candidate} "${layer}")
-					break()
-				endif()
-			endforeach()
+# Configure-time checks for the production graph. The installed ABI and
+# standalone gameplay libraries are roots, even when embedded in a host.
+function(openbof_collect_targets directory out)
+	get_property(children DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+	get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
+	foreach(child IN LISTS children)
+		file(RELATIVE_PATH path "${CMAKE_CURRENT_SOURCE_DIR}" "${child}")
+		if(path MATCHES "^(engine|games|sdk)(/|$)" AND NOT path MATCHES "(^|/)tests(/|$)")
+			openbof_collect_targets("${child}" child_targets)
+			list(APPEND targets ${child_targets})
 		endif()
 	endforeach()
+	set(${out} "${targets}" PARENT_SCOPE)
+endfunction()
 
+# Consider dependencies in either branch of a generator expression, including
+# groups, conditional lists and object libraries. Resolve aliases before testing
+# membership. Imported interface wrappers can route back into the project.
+function(openbof_dependencies target out)
+	set(queue "${target}")
+	set(visited)
+	set(result)
+	while(queue)
+		list(POP_FRONT queue current)
+		if(current IN_LIST visited)
+			continue()
+		endif()
+		list(APPEND visited "${current}")
+		set(entries)
+		foreach(property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES INTERFACE_LINK_LIBRARIES_DIRECT LINK_INTERFACE_LIBRARIES)
+			get_target_property(values "${current}" "${property}")
+			if(values)
+				list(APPEND entries ${values})
+			endif()
+		endforeach()
+		foreach(property SOURCES INTERFACE_SOURCES)
+			get_target_property(sources "${current}" "${property}")
+			foreach(source IN LISTS sources)
+				if(source MATCHES "[$]<TARGET_OBJECTS:")
+					list(APPEND entries "${source}")
+				endif()
+			endforeach()
+		endforeach()
+		foreach(entry IN LISTS entries)
+			if(entry MATCHES "[$]<|>")
+				# Predicates can mention a target without linking it.
+				string(REGEX REPLACE "[$]<(TARGET_EXISTS|CONFIG|BOOL|PLATFORM_ID|STREQUAL):[^$<>]*>" "" entry "${entry}")
+				string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*" tokens "${entry}")
+			else()
+				set(tokens "${entry}")
+			endif()
+			foreach(dep IN LISTS tokens)
+				if(NOT TARGET "${dep}")
+					continue()
+				endif()
+				get_target_property(alias "${dep}" ALIASED_TARGET)
+				if(alias)
+					set(dep "${alias}")
+				endif()
+				if(dep IN_LIST present)
+					list(APPEND result "${dep}")
+				else()
+					get_target_property(imported "${dep}" IMPORTED)
+					get_target_property(kind "${dep}" TYPE)
+					if(imported OR kind STREQUAL "INTERFACE_LIBRARY")
+						list(APPEND queue "${dep}")
+					endif()
+				endif()
+			endforeach()
+		endforeach()
+	endwhile()
+	list(REMOVE_DUPLICATES result)
+	list(SORT result)
+	set(${out} "${result}" PARENT_SCOPE)
+endfunction()
+
+function(openbof_check_dependency_graph)
+	set(layers foundation core sim devices client contract pack content sdk gameplay provider game adapters hosts)
+	set(layer_foundation foundation_base foundation_io foundation_host)
+	set(layer_core engine_core)
+	set(layer_sim engine_sim)
+	set(layer_devices engine_rhi_null_objects engine_rhi_null engine_rhi engine_slang)
+	set(layer_client engine_client)
+	set(layer_contract openbof_game_sdk)
+	set(layer_pack openbof3_sdk_pack)
+	set(layer_content content_data content_retail content_localization content_mounted)
+	set(layer_sdk openbof3_sdk_api openbof3_sdk_client openbof3_sdk_modding openbof3_sdk)
+	set(layer_gameplay bof3_gameplay bof3_video)
+	set(layer_provider bof3_transition)
+	set(layer_game bof3_slice bof3_game sandbox_game)
+	set(layer_adapters bof3_compat compat_native_mine bof3_emi bof3_legacy bof3_session)
+	set(layer_hosts openbof3_headless openbof3_client)
+
+	# Siblings cannot rely on each other merely because one is listed first.
+	set(allowed_foundation foundation)
+	set(allowed_core foundation)
+	set(allowed_sim foundation core)
+	set(allowed_devices foundation core devices)
+	set(allowed_client foundation core sim devices)
+	set(allowed_pack foundation)
+	set(allowed_content foundation content)
+	set(allowed_sdk foundation core sim devices client contract pack sdk)
+	set(allowed_game foundation core sim contract pack sdk gameplay game)
+	set(allowed_adapters foundation core sim contract pack content sdk game provider adapters)
+	set(allowed_hosts foundation core sim devices client contract pack sdk)
+
+	set(present)
+	foreach(layer IN LISTS layers)
+		foreach(candidate IN LISTS layer_${layer})
+			if(NOT TARGET "${candidate}")
+				continue()
+			endif()
+			get_target_property(alias "${candidate}" ALIASED_TARGET)
+			if(alias)
+				continue()
+			endif()
+			if(candidate IN_LIST present)
+				message(FATAL_ERROR "dependency-graph: duplicate layer for ${candidate}")
+			endif()
+			list(APPEND present "${candidate}")
+			set(layer_of_${candidate} "${layer}")
+		endforeach()
+	endforeach()
 	list(LENGTH present present_count)
 	if(present_count EQUAL 0)
 		message(FATAL_ERROR "dependency-graph: no first-party production targets found")
 	endif()
 
 	set(violations)
-
-	foreach(target IN LISTS present)
-		set(deps)
-		set(raw_entries)
-		foreach(property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
-			get_target_property(values "${target}" ${property})
-			if(values)
-				list(APPEND raw_entries ${values})
-			endif()
-		endforeach()
-
-		foreach(entry IN LISTS raw_entries)
-			set(dep "${entry}")
-			while(dep)
-				if(dep MATCHES "^\\$<LINK_ONLY:(.+)>$")
-					set(dep "${CMAKE_MATCH_1}")
-				elseif(dep MATCHES "^\\$<(BUILD_INTERFACE|BUILD_LOCAL_INTERFACE|INSTALL_INTERFACE|TARGET_NAME_IF_EXISTS):(.+)>$")
-					set(dep "${CMAKE_MATCH_2}")
-				else()
-					break()
-				endif()
-			endwhile()
-			if(dep STREQUAL "" OR NOT TARGET "${dep}")
-				continue()
-			endif()
-
-			get_target_property(aliased "${dep}" ALIASED_TARGET)
-			if(aliased)
-				set(dep "${aliased}")
-			endif()
-			if(NOT dep IN_LIST present)
-				continue()
-			endif()
-			if(NOT dep IN_LIST deps)
-				list(APPEND deps "${dep}")
-			endif()
-		endforeach()
-
-		list(SORT deps)
-		set(edges_${target} "${deps}")
-		if(deps)
-			list(JOIN deps ", " dep_text)
-		else()
-			set(dep_text "(none)")
+	openbof_collect_targets("${CMAKE_CURRENT_SOURCE_DIR}" all_targets)
+	foreach(target IN LISTS all_targets)
+		get_target_property(kind "${target}" TYPE)
+		get_target_property(directory "${target}" SOURCE_DIR)
+		file(RELATIVE_PATH path "${CMAKE_CURRENT_SOURCE_DIR}" "${directory}")
+		if(path MATCHES "^(engine|games|sdk)(/|$)" AND NOT kind STREQUAL "UTILITY"
+				AND NOT target MATCHES "(^test_|^base_purity$|_tests?$|_bench(marks)?$)"
+				AND NOT target IN_LIST present)
+			list(APPEND violations "unclassified target ${target} in ${path}")
 		endif()
-		message(VERBOSE "dependency-graph: ${target} [${layer_of_${target}}] -> ${dep_text}")
+	endforeach()
 
+	set(inventory "")
+	foreach(target IN LISTS present)
+		openbof_dependencies("${target}" deps)
+		set(edges_${target} "${deps}")
+		set(source_layer "${layer_of_${target}}")
+		string(APPEND inventory "${target}\t${source_layer}\t${deps}\n")
+		message(VERBOSE "dependency-graph: ${target} [${source_layer}] -> ${deps}")
 		foreach(dep IN LISTS deps)
-			set(source_layer "${layer_of_${target}}")
 			set(dep_layer "${layer_of_${dep}}")
-			if(rank_${dep_layer} GREATER rank_${source_layer})
-				list(APPEND violations
-					"forbidden reverse edge (${source_layer} -> ${dep_layer}): ${target} -> ${dep}")
-			elseif(source_layer STREQUAL "hosts" AND dep_layer STREQUAL "game")
-				list(APPEND violations "host must load a module dynamically: ${target} -> ${dep}")
-			elseif((target STREQUAL "foundation_base" AND dep_layer STREQUAL "foundation")
-					OR (target STREQUAL "foundation_io" AND dep STREQUAL "foundation_host"))
+			if(NOT dep_layer IN_LIST allowed_${source_layer})
+				list(APPEND violations "forbidden reverse edge (${source_layer} -> ${dep_layer}): ${target} -> ${dep}")
+			elseif(target STREQUAL "foundation_base"
+					OR (target STREQUAL "foundation_io" AND dep STREQUAL "foundation_host")
+					OR (dep STREQUAL "foundation_host" AND source_layer MATCHES "^(core|sim|devices|pack|content)$"))
 				list(APPEND violations "forbidden foundation dependency: ${target} -> ${dep}")
-			elseif(source_layer STREQUAL "gameplay" AND dep_layer IN_LIST engine_layers)
-				list(APPEND violations
-					"forbidden reverse edge (gameplay -> engine): ${target} -> ${dep}")
+			elseif(dep_layer STREQUAL "provider" AND NOT target STREQUAL "bof3_session")
+				list(APPEND violations "private provider dependency: ${target} -> ${dep}")
 			endif()
 		endforeach()
 	endforeach()
@@ -166,6 +171,11 @@ function(openbof_check_dependency_graph)
 			if(NOT deps)
 				list(REMOVE_ITEM active "${node}")
 				list(APPEND finished "${node}")
+				set(reachable_${node} ${edges_${node}})
+				foreach(child IN LISTS edges_${node})
+					list(APPEND reachable_${node} ${reachable_${child}})
+				endforeach()
+				list(REMOVE_DUPLICATES reachable_${node})
 			endif()
 		endforeach()
 		if("${previous}" STREQUAL "${active}")
@@ -186,11 +196,22 @@ function(openbof_check_dependency_graph)
 		endif()
 	endwhile()
 
+	# The shared world and headless host must stay usable without a window or
+	# GPU driver, including when a dependency arrives through an SDK facade.
+	foreach(node IN LISTS layer_game layer_adapters layer_sim layer_core layer_content layer_pack ITEMS openbof3_headless)
+		foreach(dep IN ITEMS engine_client engine_slang engine_rhi)
+			if(dep IN_LIST reachable_${node})
+				list(APPEND violations "presentation dependency: ${node} reaches ${dep}")
+			endif()
+		endforeach()
+	endforeach()
+
 	list(LENGTH violations violation_count)
 	if(violation_count GREATER 0)
 		list(JOIN violations "\n  " violation_text)
 		message(FATAL_ERROR "dependency-graph: ${violation_count} violation(s):\n  ${violation_text}")
 	endif()
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/openbof-dependencies.tsv" CONTENT "${inventory}" @ONLY)
 	message(STATUS "dependency-graph: ${present_count} targets acyclic")
 endfunction()
 

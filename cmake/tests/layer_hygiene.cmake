@@ -1,0 +1,77 @@
+# Exercises CheckLayerHygiene.cmake against synthetic allow/forbid trees.
+#   cmake -DCHECK=<...>/CheckLayerHygiene.cmake
+#         -DWORKDIR=<scratch-dir>
+#         -P cmake/tests/layer_hygiene.cmake
+
+if(NOT CHECK)
+	get_filename_component(CHECK "${CMAKE_CURRENT_LIST_DIR}/../CheckLayerHygiene.cmake" ABSOLUTE)
+endif()
+if(NOT WORKDIR)
+	message(FATAL_ERROR "layer-hygiene test: pass -DWORKDIR=<scratch-dir>")
+endif()
+get_filename_component(WORKDIR "${WORKDIR}" ABSOLUTE)
+
+function(openbof_write_fixture root relpath content)
+	get_filename_component(full "${root}/${relpath}" ABSOLUTE)
+	get_filename_component(dir "${full}" DIRECTORY)
+	file(MAKE_DIRECTORY "${dir}")
+	file(WRITE "${full}" "${content}")
+endfunction()
+
+function(openbof_new_fixture name)
+	set(root "${WORKDIR}/${name}")
+	file(REMOVE_RECURSE "${root}")
+	file(MAKE_DIRECTORY "${root}")
+	set(OPENBOF_LAYER_ROOT "${root}" PARENT_SCOPE)
+endfunction()
+
+function(openbof_run_layer name)
+	cmake_parse_arguments(ARG "FAIL" "" "EXPECT" ${ARGN})
+	set(root "${WORKDIR}/${name}")
+	execute_process(
+		COMMAND "${CMAKE_COMMAND}" "-DROOT=${root}" -P "${CHECK}"
+		RESULT_VARIABLE result
+		OUTPUT_VARIABLE stdout
+		ERROR_VARIABLE stderr
+	)
+	string(CONCAT output "${stdout}" "${stderr}")
+	if(ARG_FAIL)
+		if(result EQUAL 0)
+			message(FATAL_ERROR "layer-hygiene test: '${name}' unexpectedly passed:\n${output}")
+		endif()
+		foreach(needle IN LISTS ARG_EXPECT)
+			string(FIND "${output}" "${needle}" found)
+			if(found EQUAL -1)
+				message(FATAL_ERROR "layer-hygiene test: '${name}' missing '${needle}':\n${output}")
+			endif()
+		endforeach()
+	else()
+		if(NOT result EQUAL 0)
+			message(FATAL_ERROR "layer-hygiene test: '${name}' failed:\n${output}")
+		endif()
+		string(FIND "${output}" "files clean" found)
+		if(found EQUAL -1)
+			message(FATAL_ERROR "layer-hygiene test: '${name}' made no clean inventory:\n${output}")
+		endif()
+	endif()
+endfunction()
+
+function(openbof_forbidden_fixture name relpath content)
+	openbof_new_fixture(${name})
+	openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "${relpath}" "${content}")
+	openbof_run_layer(${name} FAIL EXPECT "${relpath}")
+endfunction()
+
+openbof_new_fixture(allowed)
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/foundation/include/foundation/base/array.hpp"
+	"#pragma once\n#include <array>\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/client/src/paths.cpp"
+	"#pragma once\n#include <filesystem>\n")
+openbof_run_layer(allowed)
+
+openbof_forbidden_fixture(sdl_in_sim "engine/sim/src/display.cpp" "#include <SDL3/SDL.h>\n")
+openbof_forbidden_fixture(filesystem_in_sim "engine/sim/src/paths.cpp" "#include <filesystem>\n")
+openbof_forbidden_fixture(fstream_in_sim "engine/sim/src/loader.cpp" "#include <fstream>\n")
+openbof_forbidden_fixture(game_token_in_engine "engine/core/include/core/owner.hpp" "// bof3 owner reference\n")
+
+message(STATUS "layer-hygiene tests: allowed, sdl_in_sim, filesystem_in_sim, fstream_in_sim, game_token_in_engine passed")
