@@ -246,11 +246,13 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
 
 #ifdef BOF3_TEST_RASTER
 bool verify_raster();
+int verify_session_disc();
 #endif
 
 int main(int argc, char** argv) {
 #ifdef BOF3_TEST_RASTER
     if (argc == 2 && std::string_view(argv[1]) == "raster") return verify_raster() ? 0 : 1;
+    if (argc == 2 && std::string_view(argv[1]) == "disc") return verify_session_disc();
 #endif
     const char* path = std::getenv("BOF3_DISC");
     if (!path || !*path || argc != 2) {

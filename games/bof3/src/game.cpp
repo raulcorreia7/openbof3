@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <entt/entity/registry.hpp>
+#include <expected>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -25,6 +26,10 @@ entt::registry::context& context(const EngineApi* api) {
     return static_cast<entt::registry*>(api->registry)->ctx();
 }
 
+struct PackState {
+    bool loaded{};
+};
+
 // Older hosts pass a single path in the bridge. A world selection takes precedence.
 std::span<const Str> selected_packs(const EngineApi* api, const HostBridge& bridge) {
     if (bridge.perf.vanilla_mode) return {};
@@ -33,8 +38,23 @@ std::span<const Str> selected_packs(const EngineApi* api, const HostBridge& brid
     return {&bridge.mod_path, 1};
 }
 
+std::expected<bof3::CampaignData, std::string> prepare_campaign(const EngineApi* api, const HostBridge& host) {
+    auto data = bof3::CampaignData::load(selected_packs(api, host));
+    if (!data) return data;
+    const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
+    if (!session.disc || !session.load_media) {
+        if (!data->media.empty()) return std::unexpected("Session does not support media replacements");
+        return data;
+    }
+    // An empty selection must also be checked. Removing active media requires a fresh session.
+    std::string error;
+    if (!session.load_media(*session.disc, data->media, error)) return std::unexpected(std::move(error));
+    return data;
+}
+
 void apply_campaign_data(const EngineApi* api, bof3::CampaignData&& data) {
     auto& ctx = context(api);
+    ctx.get<PackState>().loaded = !selected_packs(api, ctx.get<HostBridge>()).empty();
     ctx.get<bof3::TexturePack>() = std::move(data.textures);
     ctx.get<bof3::MenuLabels>() = std::move(data.labels);
     ctx.get<bof3::TitleSequence>().timing = data.title;
@@ -48,8 +68,9 @@ void apply_campaign_data(const EngineApi* api, bof3::CampaignData&& data) {
 
 void reload_packs(const EngineApi* api, HostBridge& host) {
     const auto* selection = context(api).find<ModSources>();
-    if (host.perf.vanilla_mode || (!selection && host.mod_path.empty())) return;
-    auto data = bof3::CampaignData::load(selected_packs(api, host));
+    if (host.perf.vanilla_mode || (!selection && host.mod_path.empty() && !context(api).get<PackState>().loaded))
+        return;
+    auto data = prepare_campaign(api, host);
     if (!data) {
         host.frame.status_banner = "Campaign mod: " + data.error();
         return;
@@ -70,7 +91,7 @@ bool on_load(const EngineApi* api, bool) {
         bridge->frame.status_banner = "Incompatible game session";
         return false;
     }
-    auto data = bof3::CampaignData::load(selected_packs(api, *bridge));
+    auto data = prepare_campaign(api, *bridge);
     if (!data) {
         bridge->frame.status_banner = "Campaign mod: " + data.error();
         return false;
@@ -102,6 +123,7 @@ left_stick = ["3"]
 right_stick = ["4"]
 )"});
     ctx.emplace<bof3::InputRepeat>();
+    ctx.emplace<PackState>();
     ctx.emplace<bof3::TexturePack>();
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.emplace<T>(); });
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
@@ -122,6 +144,7 @@ void on_unload(const EngineApi* api, bool) {
         ctx.erase<bof3::FieldParty>();
     }
     ctx.erase<InputDefaults>();
+    ctx.erase<PackState>();
     ctx.erase<bof3::TexturePack>();
     ctx.erase<bof3::InputRepeat>();
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.erase<T>(); });

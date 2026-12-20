@@ -2,10 +2,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+
+namespace foundation::io {
+class vfs;
+}
 
 namespace bof3 {
 
 struct SessionControls;
+struct SessionDisc;
 
 // Borrowed output remains valid until the next tick. A null image repeats the last display.
 struct SessionFrame {
@@ -46,7 +52,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 34;
+    static constexpr std::uint32_t version = 35;
     enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
@@ -60,6 +66,9 @@ struct Session {
     OpenError open_error{OpenError::Incompatible};
     // Providers describe their slot layout. Independent games size their own worlds.
     std::uint32_t turn_slots{};
+    // The provider owns the source. Only the content adapter can interpret and publish a mod layer.
+    const SessionDisc* disc{};
+    bool (*load_media)(const SessionDisc&, const foundation::io::vfs&, std::string&) noexcept {};
 
     [[nodiscard]] bool valid() const noexcept {
         return abi_version == version && struct_size >= sizeof(Session) && sample_rate && tick_rate > 0 && instance &&

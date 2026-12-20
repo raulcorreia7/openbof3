@@ -130,9 +130,11 @@ std::expected<MountedCampaign, std::string> mount_campaign(const std::filesystem
     return result;
 }
 
-std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& prototypes, TexturePack textures) {
+std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& prototypes, TexturePack textures,
+                                                       foundation::io::vfs media) {
     CampaignData settings;
     settings.textures = std::move(textures);
+    settings.media = std::move(media);
     for (const auto& category : prototypes.categories()) {
         if (category == "menu_label" || category == "timing" || category == "combat_formula" ||
             category == "encounter" || category == "progression")
@@ -198,7 +200,8 @@ std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& 
     const auto* timing = prototypes.find("timing", "campaign");
     if (!timing) {
         if (settings.textures.empty() && !settings.textures.high_resolution() && prototypes.count("menu_label") == 0 &&
-            !settings.escape_bonuses && prototypes.count("encounter") == 0 && prototypes.count("progression") == 0)
+            !settings.escape_bonuses && prototypes.count("encounter") == 0 && prototypes.count("progression") == 0 &&
+            settings.media.empty())
             return std::unexpected("Expected menu_label, timing, combat_formula, progression or encounter data");
         return settings;
     }
@@ -221,6 +224,7 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
     struct Assets {
         std::shared_ptr<const foundation::io::mount> source;
         bool enhanced;
+        bool emi;
     };
     std::map<std::string, Assets> layers;
     packages.reserve(paths.size() + 1);
@@ -242,15 +246,21 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
         if (render && !render->directory) return std::unexpected(manifest.id + ": expected media/render directory");
         if (profile && render)
             return std::unexpected(manifest.id + ": standalone display profile cannot contain media/render");
+        const auto emi = mounted.assets->stat("emi");
+        if (!emi && emi.error() != foundation::io::vfs_error::not_found)
+            return std::unexpected(manifest.id +
+                                   ": cannot read emi directory: " + std::string(vfs_error_name(emi.error())));
+        if (emi && !emi->directory) return std::unexpected(manifest.id + ": expected emi directory");
+        const bool offers_emi = emi && emi->directory;
         if (package.data_toml_files.empty() && package.data_luau.empty() && package.data_updates_luau.empty() &&
-            package.data_final_fixes_luau.empty() && !render && !profile)
+            package.data_final_fixes_luau.empty() && !render && !profile && !offers_emi)
             return std::unexpected(manifest.id + " has no campaign data");
         if (profile) {
             if (!profile_id.empty())
                 return std::unexpected("duplicate Enhanced v1 display profile: " + profile_id + " and " + manifest.id);
             profile_id = manifest.id;
         }
-        layers.emplace(manifest.id, Assets{std::move(mounted.assets), enhanced});
+        layers.emplace(manifest.id, Assets{std::move(mounted.assets), enhanced, offers_emi});
         packages.push_back(std::move(package));
     }
 
@@ -294,15 +304,18 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
     if (auto data = loader.run_stage1_data(); !data) return std::unexpected(describe(data.error()));
     std::vector<TexturePack::Layer> selected;
     selected.reserve(layers.size());
+    foundation::io::vfs media;
     for (const auto& pack : loader.plan().order) {
         const auto layer = layers.find(pack.id);
         if (layer == layers.end()) continue;
         selected.push_back({layer->second.source.get(), layer->second.enhanced, pack.id});
+        if (!layer->second.emi) continue;
+        media.add(layer->second.source);
     }
     auto textures = TexturePack::load(selected);
     if (!textures) return std::unexpected(textures.error());
     textures->high_resolution_ = !profile_id.empty();
-    return read_campaign(loader.prototypes(), std::move(*textures));
+    return read_campaign(loader.prototypes(), std::move(*textures), std::move(media));
 } catch (const std::exception& error) {
     return std::unexpected(error.what());
 }

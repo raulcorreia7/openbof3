@@ -12,10 +12,12 @@
 #include <bof3/scripted_battle.hpp>
 #include <bof3/session.hpp>
 #include <bof3/session_controls.hpp>
+#include <bof3/session_media.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world_map_controls.hpp>
 #include <engine/core/dynlib.hpp>
+#include <foundation/io/vfs.hpp>
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/test/stored_zip.hpp>
 
@@ -292,6 +294,62 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
     constexpr auto quick = PACKS_DIR "/quick_menus";
     constexpr auto label_pack = PACKS_DIR "/menu_labels";
     constexpr auto plus = PACKS_DIR "/quick_menus_plus";
+    {
+        Campaign legacy;
+        legacy.bridge.mod_path = quick;
+        REQUIRE(legacy.start());
+        auto& repeat = legacy.world.registry().ctx().get<InputRepeat>();
+        CHECK(repeat.cadence.delay == 6);
+        legacy.bridge.mod_path.clear();
+        legacy.bridge.input.pressed_mask = HostInputReload;
+        legacy.host.tick(1.0 / 60.0);
+        CHECK(legacy.bridge.frame.reload_count == 1);
+        CHECK(repeat.cadence.delay == InputRepeat::Cadence{}.delay);
+        legacy.host.tick(1.0 / 60.0);
+        CHECK(legacy.bridge.frame.reload_count == 1);
+    }
+    {
+        const auto temp = engine::core::create_private_temp_dir();
+        REQUIRE(temp);
+        const auto root = std::filesystem::path{*temp};
+        const auto write_pack = [&](std::string_view id, std::string_view requires_id, char byte) {
+            const auto directory = root / id;
+            std::filesystem::create_directories(directory / "emi/bin/demo.emi");
+            std::ofstream(directory / "pack.toml")
+                << "[pack]\nid='" << id << "'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'\n"
+                << "[dependencies]\n'" << requires_id << "'='1.0.0'\n";
+            std::ofstream(directory / "emi/bin/demo.emi/3.bin", std::ios::binary).put(byte);
+            return directory.string();
+        };
+        const auto first = write_pack("test.first", "bof3.quick_menus", 'a');
+        const auto second = write_pack("test.second", "test.first", 'b');
+        Campaign modded;
+        auto& ctx = modded.world.registry().ctx();
+        auto& selection = ctx.emplace<ModSources>(ModSources{{second, first, quick}});
+        SessionDisc disc;
+        modded.session->disc = &disc;
+        modded.session->load_media = [](const SessionDisc&, const foundation::io::vfs& files,
+                                        std::string& error) noexcept {
+            std::array<std::byte, 1> bytes{};
+            if (files.read_range("emi/bin/demo.emi/3.bin", 0, bytes) == 1 && bytes[0] == std::byte{'b'}) return true;
+            error = "restart to change archives";
+            return false;
+        };
+        REQUIRE_MESSAGE(modded.start(), modded.bridge.frame.status_banner);
+        CHECK(ctx.get<InputRepeat>().cadence.delay == 6);
+        modded.bridge.input.pressed_mask = HostInputReload;
+        selection.paths.clear();
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.status_banner.contains("restart"));
+        CHECK(modded.bridge.frame.reload_count == 0);
+        CHECK(ctx.get<InputRepeat>().cadence.delay == 6);
+        selection.paths = {first, quick, second};
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.status_banner.empty());
+        CHECK(modded.bridge.frame.reload_count == 1);
+        modded.host.unload();
+        std::filesystem::remove_all(root);
+    }
     {
         const auto temp = engine::core::create_private_temp_dir();
         REQUIRE(temp);
