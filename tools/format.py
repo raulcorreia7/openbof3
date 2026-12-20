@@ -76,9 +76,7 @@ def main() -> int:
     # 1. C/C++ clang-format
     cpp_files = collect_cpp_files()
     if cpp_files:
-        cf_default = (
-            "uvx --quiet clang-format@20.1.8" if shutil.which("uvx") else "clang-format"
-        )
+        cf_default = "clang-format"
         cf_cmd = resolve_tool("CLANG_FORMAT", cf_default)
         cf_flags = ["--dry-run", "--Werror"] if args.check else ["-i"]
         rc |= run_cmd(cf_cmd + cf_flags + [str(p.relative_to(ROOT)) for p in cpp_files])

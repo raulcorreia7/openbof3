@@ -228,9 +228,7 @@ def main() -> int:
         return 1
 
     db_dir = prepare_filtered_compile_db(build_dir)
-    ct_default = (
-        "uvx --quiet clang-tidy==20.1.0" if shutil.which("uvx") else "clang-tidy"
-    )
+    ct_default = "clang-tidy"
     ct_cmd = resolve_tool("CLANG_TIDY", ct_default)
 
     failed = 0
