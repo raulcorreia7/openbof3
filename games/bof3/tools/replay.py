@@ -16,6 +16,7 @@ import wave
 import zlib
 from pathlib import Path
 
+import image_trace
 import tomllib
 from disc_source import cue_tracks, resolve_disc
 
@@ -49,6 +50,15 @@ BUTTONS = {
 def digest(path: Path) -> str:
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def resident_top_at(tops: list, tick: int) -> str | None:
+    top = None
+    for at, image in tops:
+        if at > tick:
+            break
+        top = image
+    return top
 
 
 def recording(path: Path, through: str | None = None) -> tuple[dict, list[str]]:
@@ -110,12 +120,15 @@ def recording(path: Path, through: str | None = None) -> tuple[dict, list[str]]:
         "pcm_sha256",
         "start",
         "images",
+        "residency",
         "cards",
         "final_cards",
         "provenance",
     }
     if unexpected := case.keys() - policy.keys() - allowed:
         raise ValueError(f"unsupported replay parameters {sorted(unexpected)}")
+    if ("images" in case) == ("residency" in case):
+        raise ValueError("provide exactly one of images or residency")
     if case["start"] not in ("blank", "camp", "cards") or len(
         case.get("cards", [])
     ) != (0 if case["start"] == "blank" else 2):
@@ -135,21 +148,30 @@ def recording(path: Path, through: str | None = None) -> tuple[dict, list[str]]:
         raise ValueError("invalid recording duration")
     if not shots or end > ticks or min(shots) <= 0 or max(shots) > ticks:
         raise ValueError("missing observations or events outside recording")
-    images = [at for at, _ in case["images"]]
-    if (
-        not images
-        or any(a >= b for a, b in itertools.pairwise(images))
-        or images[0] != 1
-        or any(
-            type(t) is not int or not isinstance(area, str) or not area
-            for t, area in case["images"]
-        )
-        or images[-1] > ticks
-    ):
-        raise ValueError("invalid image timeline")
-    for label, (tick, area) in markers.items():
-        if not any(t <= tick and image == area for t, image in case["images"]):
-            raise ValueError(f"shot {label} names an image that has not loaded yet")
+    if "residency" in case:
+        resident_tops, case["images"] = image_trace.timeline(case["residency"], ticks)
+        case["resident_tops"] = resident_tops
+        for label, (tick, area) in markers.items():
+            if resident_top_at(resident_tops, tick) != area:
+                raise ValueError(f"shot {label} names stale resident image {area!r}")
+        timeline_ticks = [tick for tick, _ in resident_tops]
+    else:
+        image_ticks = [at for at, _ in case["images"]]
+        if (
+            not image_ticks
+            or any(a >= b for a, b in itertools.pairwise(image_ticks))
+            or image_ticks[0] != 1
+            or any(
+                type(t) is not int or not isinstance(area, str) or not area
+                for t, area in case["images"]
+            )
+            or image_ticks[-1] > ticks
+        ):
+            raise ValueError("invalid image timeline")
+        for label, (tick, area) in markers.items():
+            if not any(t <= tick and image == area for t, image in case["images"]):
+                raise ValueError(f"shot {label} names an image that has not loaded yet")
+        timeline_ticks = image_ticks
     if through is not None:
         if not isinstance(through, str) or through not in markers:
             raise ValueError(f"unknown through marker {through!r}")
@@ -159,8 +181,10 @@ def recording(path: Path, through: str | None = None) -> tuple[dict, list[str]]:
         }
         shots = {at: label for at, label in shots.items() if at <= cutoff}
         changes = {at: chord for at, chord in changes.items() if at <= cutoff}
-        case["images"] = [event for event in case["images"] if event[0] <= cutoff]
-        images = [event[0] for event in case["images"]]
+        for key in ("residency", "resident_tops", "images"):
+            if key in case:
+                case[key] = [event for event in case[key] if event[0] <= cutoff]
+        timeline_ticks = [at for at in timeline_ticks if at <= cutoff]
         case["ticks"] = cutoff
         case["through"] = through
         case["pcm_sha256"] = None
@@ -169,7 +193,7 @@ def recording(path: Path, through: str | None = None) -> tuple[dict, list[str]]:
     previous = 0
     buttons = "none"
     commands = []
-    for at in sorted({ticks, *shots, *images, *changes} - {0}):
+    for at in sorted({ticks, *shots, *timeline_ticks, *changes} - {0}):
         while previous < at:
             length = min(36000, at - previous)
             if previous in changes:
@@ -193,6 +217,26 @@ def check_client_timeline(observed: list, case: dict) -> list[dict]:
         failures.append(
             {"error": "client timeline incomplete, non-increasing, or invoked a stub"}
         )
+    if "residency" in case:
+        changes = dict(case["resident_tops"])
+        expected = None
+        for tick, area, _ in observed:
+            expected = changes.pop(tick, expected)
+            if area != expected:
+                failures.append(
+                    {
+                        "error": "unexpected resident top",
+                        "tick": tick,
+                        "expected": expected,
+                        "actual": area,
+                    }
+                )
+                break
+        if changes:
+            failures.append(
+                {"error": "missing residency event tick", "tick": min(changes)}
+            )
+        return failures
     # Enhanced records activations. OpenBOF reports the last *resident* image.
     # An unload can expose an earlier image without another activation.
     transitions = dict(case["images"])
@@ -246,6 +290,12 @@ def play(
     }
     env["BOF3_SAVE_DIR"] = str(enhanced / "saves")
     env["SDL_GPU_DRIVER"] = "vulkan"
+    if args.trace_build:
+        env["BOF3_OVERLAY_TRACE"] = str(out)
+        paths = [str(args.trace_build / "openbof"), str(args.build / "lib")]
+        if env.get("LD_LIBRARY_PATH"):
+            paths.append(env["LD_LIBRARY_PATH"])
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(paths)
     for name in (
         "HOME",
         "XDG_CONFIG_HOME",
@@ -289,10 +339,12 @@ def play(
     if args.capture_only:
         cmd.append("--capture-only")
     result = subprocess.run(cmd, env=env, cwd=ROOT, check=False)
-    return trial_result(out, case, result.returncode)
+    return trial_result(out, case, result.returncode, traced=bool(args.trace_build))
 
 
-def trial_result(out: Path, case: dict, returncode: int = 0) -> dict:
+def trial_result(
+    out: Path, case: dict, returncode: int = 0, *, traced: bool = False
+) -> dict:
     """Check original artifacts both after capture and during offline review."""
     enhanced = out / "enhanced"
     profile = out / "openbof/profile"
@@ -315,16 +367,15 @@ def trial_result(out: Path, case: dict, returncode: int = 0) -> dict:
         failures.append({"error": "wrong capture dimensions"})
     audio = report.get("audio", {})
     expected_pcm = case.get("pcm_sha256")
-    if expected_pcm is not None:
-        if audio.get("openbof_sha256") != expected_pcm:
-            failures.append({"error": "source PCM baseline changed"})
-    elif (
+    if expected_pcm is not None and audio.get("openbof_sha256") != expected_pcm:
+        failures.append({"error": "source PCM baseline changed"})
+    if (
         audio.get("rate") != case["audio_rate"]
         or not audio.get("frames")
         or audio.get("enhanced_sha256") != audio.get("openbof_sha256")
         or audio.get("first_different_frame") is not None
     ):
-        failures.append({"error": "partial source PCM differs"})
+        failures.append({"error": "source PCM differs"})
     images = [[event["vblank"], event["image"]] for event in reference["images"]]
     if images != case["images"]:
         failures.append({"error": "reference image timeline differs"})
@@ -335,6 +386,18 @@ def trial_result(out: Path, case: dict, returncode: int = 0) -> dict:
         for base in [enhanced, out / "openbof"]
         for p in base.glob("*.png")
     }
+    if traced:
+        try:
+            reference_trace, client_trace = out / "enhanced.tsv", out / "openbof.tsv"
+            if reference_trace.is_symlink() or client_trace.is_symlink():
+                raise ValueError("overlay traces must be local")
+            if image_trace.compare(reference_trace, client_trace) != case.get(
+                "residency"
+            ):
+                raise ValueError("ordered residency events differ from the recording")
+            outputs["enhanced.tsv"] = outputs["openbof.tsv"] = digest(reference_trace)
+        except (ValueError, OSError) as exc:
+            failures.append({"error": f"image trace comparison failed: {exc}"})
     for port in (1, 2):
         name = f"card{port}.mcr"
         for owner, folder in (("openbof", profile), ("enhanced", enhanced)):
@@ -387,7 +450,7 @@ def audit_trial(out: Path, case: dict, commands: list[str], trial: dict) -> None
         or client["returncode"]
         or client.get("frame_errors")
         or trial["failures"]
-        or trial_result(out, case) != trial
+        or trial_result(out, case, traced="enhanced.tsv" in trial["outputs"]) != trial
     ):
         raise ValueError("failed trial or changed artifacts")
     ticks = list(itertools.accumulate(int(line.split()[1]) for line in commands))
@@ -496,6 +559,8 @@ def audit_file(path: Path, route: Path | None = None) -> None:
         raise ValueError("requires at least two identical, exact trials")
     for index, trial in enumerate(trials):
         out = root / str(index)
+        if evidence.get("traced", False) != ("enhanced.tsv" in trial["outputs"]):
+            raise ValueError("missing or unexpected image trace")
         if trial["flat_route"] != evidence["files"][route.name]:
             raise ValueError("recorded Enhanced input changed")
         audit_trial(out, case, commands, trial)
@@ -555,6 +620,11 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=ROOT / "build/port/replays")
     parser.add_argument("--trials", type=int, default=2)
     parser.add_argument(
+        "--trace-build",
+        type=Path,
+        help="directory created by transition/trace/build.py",
+    )
+    parser.add_argument(
         "--capture-only", action="store_true", help="Present only at shot markers"
     )
     parser.add_argument(
@@ -607,6 +677,14 @@ def main() -> int:
         pins = next(csv.DictReader(manifest, delimiter="\t"), None)
         if not pins:
             parser.error("missing runtime pin inventory")
+    if args.trace_build:
+        if "residency" not in case:
+            parser.error("a trace comparison requires recorded residency events")
+        args.trace_build = args.trace_build.resolve()
+        args.enhanced_bin = args.trace_build / "enhanced/bof3-enhanced"
+        provider = args.trace_build / "openbof/libbof3_transition.so"
+        if not (provider.is_file() and args.enhanced_bin.is_file()):
+            parser.error("missing instrumented binaries")
     args.out.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix=route.stem + "-", dir=args.out.resolve()))
     inputs = root / "commands.txt"
@@ -627,6 +705,7 @@ def main() -> int:
         "parameters": case,
         "through": args.through,
         "capture_only": args.capture_only,
+        "traced": bool(args.trace_build),
         "environment": ENVIRONMENT,
         "provider": {k: pins[k] for k in ("decomp", "enhanced")},
         "openbof": subprocess.check_output(

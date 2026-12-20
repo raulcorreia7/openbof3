@@ -1,6 +1,5 @@
 """Use the client replay compiler for the private machine test as well."""
 
-import re
 import sys
 from pathlib import Path
 
@@ -21,11 +20,12 @@ def compile_fixture(path: Path) -> str:
         buttons, length, *_ = command.split()
         chord = " | ".join(bits[button] for button in buttons.split("+"))
         lines.append(f"    {{{length}, {chord}}},")
-    lines.extend(["};", "constexpr Install installs[]{"])
-    for tick, image in case["images"]:
-        if type(tick) is not int or not re.fullmatch("[a-z0-9_/]+", image):
-            raise ValueError(f"invalid image event {tick} {image!r}")
-        lines.append(f'    {{{tick}, "{image}"}},')
+    if "residency" not in case:
+        raise ValueError("the boot test needs a full image residency trace")
+    lines.extend(["};", "constexpr ImageChange changes[]{"])
+    for tick, op in case["residency"]:
+        install = "true" if op[0] == "+" else "false"
+        lines.append(f'    {{{tick}, "{op[1:]}", {install}}},')
     lines.append("};")
     return "\n".join(lines) + "\n"
 

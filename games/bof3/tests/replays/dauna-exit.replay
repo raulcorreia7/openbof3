@@ -9,20 +9,30 @@
 # ticks = 15408
 # pcm_sha256 = "85db265ca6e7bd7ee0662ca0baff6a5575c5a65f9c92d0ac95d244ff7c2e129c"
 # start = "blank"
-# images = [
-#   [1, "exe/slus_004_22"],
-#   [631, "emi/etc/game/00"],
-#   [633, "emi/etc/game/01"],
-#   [1327, "emi/etc/start/08"],
-#   [1328, "emi/etc/start/09"],
-#   [2316, "emi/scenario/scena00/00"],
-#   [2334, "emi/plchar/plp27a/00"],
-#   [2606, "emi/world00/area024/14"],
-#   [7385, "emi/battle/battle/03"],
-#   [7445, "emi/battle/battle/15"],
-#   [7446, "emi/boss/boss001/13"],
-#   [7947, "emi/bmagic/magic120/03"],
-#   [12238, "emi/boss/boss004/13"],
+# residency = [
+#   [1, "+exe/slus_004_22"],
+#   [631, "+emi/etc/game/00"],
+#   [633, "+emi/etc/game/01"],
+#   [1305, "-emi/etc/game/01"],
+#   [1327, "+emi/etc/start/08"],
+#   [1328, "+emi/etc/start/09"],
+#   [2316, "+emi/scenario/scena00/00"],
+#   [2334, "+emi/plchar/plp27a/00"],
+#   [2606, "+emi/world00/area024/14"],
+#   [7363, "-emi/etc/start/08"],
+#   [7385, "+emi/battle/battle/03"],
+#   [7445, "+emi/battle/battle/15"],
+#   [7446, "+emi/boss/boss001/13"],
+#   [7946, "-emi/etc/start/09"],
+#   [7947, "+emi/bmagic/magic120/03"],
+#   [12155, "-emi/battle/battle/03"],
+#   [12177, "+emi/battle/battle/03"],
+#   [12211, "-emi/battle/battle/15"],
+#   [12237, "+emi/battle/battle/15"],
+#   [12238, "-emi/boss/boss001/13"],
+#   [12238, "+emi/boss/boss004/13"],
+#   [13096, "-emi/bmagic/magic120/03"],
+#   [13097, "+emi/bmagic/magic120/03"],
 # ]
 
 # shot 7187 area_exit emi/world00/area024/14

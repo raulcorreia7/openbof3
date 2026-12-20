@@ -20,6 +20,35 @@ if str(REPLAY_TOOLS) not in sys.path:
 import replay as replay_tool
 
 
+def replay_file(
+    *,
+    ticks: int,
+    shots: list[tuple[int, str, str]],
+    images: list | None = None,
+    residency: list | None = None,
+) -> str:
+    lines = [
+        replay_tool.VANILLA,
+        "# version = 1",
+        '# serial = "SLUS-00422"',
+        f'# track_sha256 = ["{"a" * 64}", "{"a" * 64}"]',
+        "# tick_rate = [53693175, 897619]",
+        "# soak_seed = 0",
+        "# dimensions = [1280, 960]",
+        "# audio_rate = 44100",
+        f"# ticks = {ticks}",
+        f'# pcm_sha256 = "{"b" * 64}"',
+        '# start = "blank"',
+    ]
+    if images is not None:
+        lines.append(f"# images = {json.dumps(images)}")
+    if residency is not None:
+        lines.append(f"# residency = {json.dumps(residency)}")
+    for tick, label, area in shots:
+        lines.append(f"# shot {tick} {label} {area}")
+    return "\n".join(lines) + "\n"
+
+
 class ParityTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -281,6 +310,7 @@ class ParityTest(unittest.TestCase):
             enhanced_bin=self.out / "bof3-enhanced",
             build=self.out / "build",
             capture_only=False,
+            trace_build=None,
         )
         seen = {}
 
@@ -310,15 +340,11 @@ class ParityTest(unittest.TestCase):
             for port in (1, 2):
                 (folder / f"card{port}.mcr").write_bytes(b"blank")
         (enhanced / "route_raw.txt").write_bytes(b"route\n")
-        transitions = dict(case["images"])
-        resident, observed = [], []
-        for tick in sorted({case["ticks"], *transitions}):
-            if tick in transitions:
-                image = transitions.pop(tick)
-                if image in resident:
-                    resident.remove(image)
-                resident.append(image)
-            observed.append([tick, resident[-1], 0])
+        tops = case["resident_tops"]
+        observed = [
+            [tick, replay_tool.resident_top_at(tops, tick), 0]
+            for tick in sorted({case["ticks"], *(t for t, _ in tops)})
+        ]
         summary = {
             "failures": [],
             "comparisons": [],
@@ -346,12 +372,255 @@ class ParityTest(unittest.TestCase):
         result = replay_tool.trial_result(out, case)
         self.assertEqual(result["failures"], [])
         self.assertEqual(result["audio"]["openbof_sha256"], "c" * 64)
+        stale = [list(row) for row in observed]
+        stale[-1][1] = "stale/area"
+        summary["openbof"]["timeline"] = stale
+        (out / "summary.json").write_text(json.dumps(summary))
+        self.assertTrue(replay_tool.trial_result(out, case)["failures"])
+        summary["openbof"]["timeline"] = observed
+        (out / "summary.json").write_text(json.dumps(summary))
         (enhanced / "saves/card1.mcr").write_bytes(b"changed")
         self.assertTrue(replay_tool.trial_result(out, case)["failures"])
         (enhanced / "saves/card1.mcr").write_bytes(b"blank")
         summary["audio"]["first_different_frame"] = 4
         (out / "summary.json").write_text(json.dumps(summary))
         self.assertTrue(replay_tool.trial_result(out, case)["failures"])
+
+    def test_event_residency_same_tick_operations_and_derived_fields(self):
+        events = [
+            [1, "+exe/a"],
+            [5, "+emi/b"],
+            [10, "-emi/b"],
+            [10, "+emi/c"],
+            [10, "-emi/c"],
+            [10, "+emi/b"],
+            [15, "-exe/a"],
+        ]
+        route = self.out / "residency.replay"
+        route.write_text(
+            replay_file(
+                ticks=20,
+                residency=events,
+                shots=[(12, "mid", "emi/b"), (20, "end", "emi/b")],
+            )
+        )
+        case, commands = replay_tool.recording(route)
+        self.assertEqual(case["residency"], events)
+        self.assertEqual(
+            case["images"],
+            [[1, "exe/a"], [5, "emi/b"], [10, "emi/c"]],
+        )
+        self.assertEqual(
+            case["resident_tops"],
+            [[1, "exe/a"], [5, "emi/b"], [10, "emi/b"], [15, "emi/b"]],
+        )
+        elapsed, ticks = 0, []
+        for command in commands:
+            elapsed += int(command.split()[1])
+            ticks.append(elapsed)
+        self.assertEqual(ticks, [1, 5, 10, 12, 15, 20])
+        self.assertEqual(case["markers"], {"mid": [12, "emi/b"], "end": [20, "emi/b"]})
+
+    def test_event_residency_rejects_invalid_traces(self):
+        cases = {
+            "empty": [],
+            "first_tick": [[2, "+a"]],
+            "backwards": [[1, "+a"], [4, "+b"], [3, "+c"]],
+            "missing_prefix": [[1, "a"]],
+            "empty_area": [[1, "+"]],
+            "space_in_area": [[1, "+a b"]],
+            "non_string_op": [[1, 7]],
+            "repeat_activation": [[1, "+a"], [2, "+a"]],
+            "same_tick_repeat": [[1, "+a"], [1, "+a"]],
+            "invalid_removal": [[1, "+a"], [2, "-b"]],
+            "empty_stack": [[1, "+a"], [2, "-a"]],
+            "same_tick_empty_stack": [[1, "+a"], [1, "-a"]],
+            "tick_bool": [[True, "+a"]],
+            "tick_zero": [[0, "+a"]],
+            "tick_beyond": [[1, "+a"], [21, "-a"]],
+            "event_shape": [[1, "+a", "extra"]],
+        }
+        for tag, events in cases.items():
+            with self.subTest(trace=tag):
+                route = self.out / f"{tag}.replay"
+                route.write_text(
+                    replay_file(ticks=20, residency=events, shots=[(20, "end", "a")])
+                )
+                with self.assertRaises(ValueError):
+                    replay_tool.recording(route)
+        both = self.out / "both.replay"
+        both.write_text(
+            replay_file(
+                ticks=20,
+                residency=[[1, "+a"]],
+                images=[[1, "a"]],
+                shots=[(20, "end", "a")],
+            )
+        )
+        with self.assertRaises(ValueError):
+            replay_tool.recording(both)
+        neither = self.out / "neither.replay"
+        neither.write_text(replay_file(ticks=20, shots=[(20, "end", "a")]))
+        with self.assertRaises(ValueError):
+            replay_tool.recording(neither)
+
+    def test_event_residency_markers_require_current_top(self):
+        stale = self.out / "stale.replay"
+        stale.write_text(
+            replay_file(
+                ticks=20,
+                residency=[[1, "+a"], [5, "+b"]],
+                shots=[(6, "behind", "a")],
+            )
+        )
+        with self.assertRaises(ValueError):
+            replay_tool.recording(stale)
+        reveal = self.out / "reveal.replay"
+        reveal.write_text(
+            replay_file(
+                ticks=20,
+                residency=[[1, "+a"], [5, "+b"], [8, "-b"]],
+                shots=[(10, "back", "a"), (20, "end", "a")],
+            )
+        )
+        case, _ = replay_tool.recording(reveal)
+        self.assertEqual(case["resident_tops"], [[1, "a"], [5, "b"], [8, "a"]])
+        self.assertEqual(case["markers"]["back"], [10, "a"])
+
+    def test_event_residency_timeline_requires_exact_tops_and_all_events(self):
+        route = self.out / "timeline.replay"
+        route.write_text(
+            replay_file(
+                ticks=20,
+                residency=[[1, "+a"], [3, "+b"], [5, "-b"], [8, "-a"], [8, "+c"]],
+                shots=[(20, "end", "c")],
+            )
+        )
+        case, _ = replay_tool.recording(route)
+        self.assertEqual(
+            case["resident_tops"],
+            [[1, "a"], [3, "b"], [5, "a"], [8, "c"]],
+        )
+        good = [
+            [1, "a", 0],
+            [2, "a", 0],
+            [3, "b", 0],
+            [4, "b", 0],
+            [5, "a", 0],
+            [6, "a", 0],
+            [8, "c", 0],
+            [20, "c", 0],
+        ]
+        self.assertEqual(replay_tool.check_client_timeline(good, case), [])
+        self.assertTrue(
+            replay_tool.check_client_timeline(
+                [row for row in good if row[0] != 5], case
+            )
+        )
+        for tick, image, stubs in [(4, "a", 0), (6, "b", 0), (8, "a", 0), (8, "c", 1)]:
+            observed = [[tick, image, stubs] if row[0] == tick else row for row in good]
+            with self.subTest(tick=tick, image=image, stubs=stubs):
+                self.assertTrue(replay_tool.check_client_timeline(observed, case))
+
+    def test_paired_traces_validate_order_and_all_observer_fields(self):
+        ref, client = self.out / "ref.tsv", self.out / "client.tsv"
+        first = "1\tactivate\texe/a\t1\t-\t-\texe/a\n"
+        second = "2\tactivate\temi/b\t1\texe/a\temi/b\texe/a\temi/b\n"
+        last = "2\tevict\temi/b\t0\texe/a\t-\texe/a\n"
+        trace = first + second + last
+        ref.write_text(trace)
+        client.write_text(trace)
+        events = replay_tool.image_trace.compare(ref, client)
+        self.assertEqual(events, [[1, "+exe/a"], [2, "+emi/b"], [2, "-emi/b"]])
+        route = self.out / "paired.replay"
+        route.write_text(
+            replay_file(ticks=2, residency=events, shots=[(2, "now", "exe/a")])
+        )
+        case, _ = replay_tool.recording(route)
+        self.assertEqual(case["images"], [[1, "exe/a"], [2, "emi/b"]])
+        self.assertEqual(case["resident_tops"], [[1, "exe/a"], [2, "exe/a"]])
+        client.write_text(trace.replace("1\texe/a\temi/b", "0\texe/a\temi/b"))
+        with self.assertRaises(ValueError):
+            replay_tool.image_trace.compare(ref, client)
+        for malformed in (
+            "",
+            first + first,
+            second,
+            first.replace("1", "0", 1),
+            first + last,
+            first + second.replace("exe/a\temi/b\n", "emi/b\texe/a\n"),
+            first.replace("exe/a", "bad name"),
+        ):
+            with self.subTest(row=malformed), self.assertRaises(ValueError):
+                ref.write_text(malformed)
+                client.write_text(malformed)
+                replay_tool.image_trace.compare(ref, client)
+
+    def test_event_residency_partial_through_crops_events_and_tops(self):
+        events = [
+            [1, "+exe/a"],
+            [4, "+emi/b"],
+            [4, "-emi/b"],
+            [8, "-exe/a"],
+            [8, "+emi/c"],
+            [12, "+emi/d"],
+        ]
+        route = self.out / "partial-residency.replay"
+        route.write_text(
+            replay_file(
+                ticks=20,
+                residency=events,
+                shots=[
+                    (6, "mid", "exe/a"),
+                    (8, "same", "emi/c"),
+                    (10, "late", "emi/c"),
+                    (20, "end", "emi/d"),
+                ],
+            )
+        )
+        full, full_commands = replay_tool.recording(route)
+        self.assertEqual(
+            full["resident_tops"],
+            [[1, "exe/a"], [4, "exe/a"], [8, "emi/c"], [12, "emi/d"]],
+        )
+        self.assertEqual(
+            full["images"],
+            [[1, "exe/a"], [4, "emi/b"], [8, "emi/c"], [12, "emi/d"]],
+        )
+        part, commands = replay_tool.recording(route, through="late")
+        self.assertEqual(part["ticks"], 10)
+        self.assertEqual(part["through"], "late")
+        self.assertIsNone(part["pcm_sha256"])
+        self.assertIsNone(part["final_cards"])
+        self.assertEqual(set(part["markers"]), {"mid", "same", "late"})
+        self.assertEqual(part["residency"], events[:5])
+        self.assertEqual(
+            part["resident_tops"],
+            [[1, "exe/a"], [4, "exe/a"], [8, "emi/c"]],
+        )
+        self.assertEqual(
+            part["images"],
+            [[1, "exe/a"], [4, "emi/b"], [8, "emi/c"]],
+        )
+        self.assertEqual(commands, full_commands[: len(commands)])
+        self.assertEqual(sum(int(c.split()[1]) for c in commands), 10)
+        self.assertEqual(commands[-1].split()[-1], "late")
+        elapsed, ticks = 0, []
+        for command in commands:
+            elapsed += int(command.split()[1])
+            ticks.append(elapsed)
+        self.assertEqual(ticks, [1, 4, 6, 8, 10])
+        same, same_commands = replay_tool.recording(route, through="same")
+        self.assertEqual(same["ticks"], 8)
+        self.assertEqual(
+            same["resident_tops"], [[1, "exe/a"], [4, "exe/a"], [8, "emi/c"]]
+        )
+        self.assertEqual(same["images"], [[1, "exe/a"], [4, "emi/b"], [8, "emi/c"]])
+        self.assertEqual(set(same["markers"]), {"mid", "same"})
+        self.assertEqual(sum(int(c.split()[1]) for c in same_commands), 8)
+        self.assertEqual(same_commands[-1].split()[-1], "same")
+        with self.assertRaises(ValueError):
+            replay_tool.recording(route, through="missing")
 
     def test_unloads_can_expose_an_older_resident_image(self):
         case = {"ticks": 20, "images": [[1, "a"], [3, "b"], [5, "c"]]}
