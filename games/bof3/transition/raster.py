@@ -39,6 +39,7 @@ constexpr SimdKernels SelectSimdKernels() noexcept
         "    bool Open(SDL_Window",
         "    void Reset()",
         """    float aspect() const;
+    unsigned display_scale() const { return textures.detail.empty() || m_gpu.display_rgb24 ? 1u : 4u; }
     void rgba(std::span<std::uint8_t> pixels) const;
 """,
     )
@@ -221,6 +222,142 @@ template <typename Fn> void DispatchDepth(const RasterState& st, Fn&& fn)
             if (paint.replacement) v = candidate;
         }
         DrawPolygon(std::span(v).first(cmd.vertices), paint);""",
+    )
+    # Detail is private to the display. Keep the original depth specializations
+    # and bulk writes for runs without a Studio display profile.
+    patch(
+        "    std::int64_t v_dx;", "    std::int64_t v_dx;\n    std::int64_t u_dy, v_dy;"
+    )
+    patch(
+        ".v_dx = v_plane.dx};",
+        ".v_dx = v_plane.dx, .u_dy = u_plane.dy, .v_dy = v_plane.dy};",
+    )
+    patch(
+        "    const QuadBackdrop* backdrop = nullptr;",
+        "    DetailBlock* detail{};\n    const QuadBackdrop* backdrop = nullptr;",
+    )
+    patch(
+        "MakeRasterState(int clut) const noexcept",
+        "MakeRasterState(int clut) noexcept",
+        2,
+    )
+    patch(
+        "        .vram = m_vram.data(),",
+        "        .detail = textures.surface(),\n        .vram = m_vram.data(),",
+    )
+    patch(
+        "{m_top, m_bottom, m_left, m_right});",
+        "{m_top, m_bottom, m_left, m_right}, textures.surface());",
+    )
+    patch(
+        "struct ColorPlanes",
+        Path(__file__).with_name("detail.inc").read_text() + "\nstruct ColorPlanes",
+    )
+    patch(
+        "if (st.check_mask == 0)\n        {\n            DrawFlat",
+        "if (!st.detail && st.check_mask == 0)\n        {\n            DrawFlat",
+    )
+    shade = """                ShadeAndStoreTexel<Raw, Semi, Dither>(
+                    dest, texel, ColorChannelAt<Shaded>(color.r), ColorChannelAt<Shaded>(color.g),
+                    ColorChannelAt<Shaded>(color.b), DitherAt<Dither>(dither_row, x), st);"""
+    patch(
+        shade,
+        shade.replace("ShadeAndStoreTexel", "if (st.detail) shade_detail").replace(
+            ", st);", ", st, uv);"
+        )
+        + "\n"
+        + shade,
+        2,
+    )
+    patch(
+        "const Pixel* tex_row, int u, int du,",
+        "const Pixel* tex_row, int u, int du, bool flip_y,",
+    )
+    patch("tex_row, u0, du,", "tex_row, u0, du, flip_y,")
+    shade_rect = "            ShadeAndStoreTexel<Raw, Semi, false>(dest, texel, attr[0], attr[1], attr[2], 0, st);"
+    patch(
+        shade_rect,
+        """            if (st.detail) {
+                const auto v = (tex_row - st.vram) / kWidth - st.page_y;
+                shade_detail<Raw, Semi, false>(dest, texel, attr[0], attr[1], attr[2], 0, st,
+                    {u * kOne + kOne / 2, du * kOne, v * kOne + kOne / 2, 0, 0, flip_y ? -kOne : kOne});
+            }
+"""
+        + shade_rect,
+    )
+
+    # Every successful write replaces or blends its display block, even when
+    # the old and new native colors happen to match.
+    patch(
+        "Pixel solid, int check_mask) noexcept\n{",
+        """Pixel solid, const RasterState& st) noexcept
+{
+    const int check_mask = st.check_mask;
+    if (st.detail) {
+        auto* blocks = st.detail + (row - st.vram);
+        for (int x = start; x <= end; ++x)
+            if ((row[x] & check_mask) == 0) blocks[x].active = false;
+    }""",
+    )
+    patch("solid, st.check_mask);", "solid, st);", 2)
+    for statement, dest, semi in (
+        ("StoreUntexturedPixel<Semi>(dest, r5, g5, b5, st);", "dest", "Semi"),
+        ("dest = paint.semi ? BlendRgb", "dest", "paint.semi"),
+        ("dst_row[x] = BlendRgb", "dst_row[x]", "true"),
+    ):
+        patch(
+            statement,
+            f"shade_solid_detail({dest}, {semi}, r5, g5, b5, st);\n    " + statement,
+        )
+    for statement in ("m_vram.fill(0);", "core::CopyLe16ToNative(vram_in, m_vram);"):
+        patch(statement, statement + "\n    textures.reset_detail();")
+    for statement in (
+        "std::fill_n(row + rx, rect.w, color);",
+        "std::memcpy(row + rx, bytes, row_bytes);",
+    ):
+        patch(
+            statement,
+            statement
+            + """
+            if (auto* detail = textures.surface())
+                for (int i = 0; i < rect.w; ++i) detail[(row - m_vram.data()) + rx + i].active = false;""",
+        )
+    patch(
+        "m_vram[Address(rect.x + x, rect.y + y)] = color;",
+        """const auto index = Address(rect.x + x, rect.y + y);
+            m_vram[index] = color;
+            if (auto* detail = textures.surface()) detail[index].active = false;""",
+    )
+    patch(
+        "p = static_cast<Pixel>(value | m_set);",
+        """p = static_cast<Pixel>(value | m_set);
+            if (auto* detail = textures.surface()) detail[Address(x, y)].active = false;""",
+    )
+    patch(
+        "std::memmove(dst_row, src_row, row_bytes);",
+        """std::memmove(dst_row, src_row, row_bytes);
+            if (auto* detail = textures.surface())
+                std::memmove(detail + (dst_row - m_vram.data()), detail + (src_row - m_vram.data()),
+                             static_cast<std::size_t>(width) * sizeof(DetailBlock));""",
+    )
+    patch(
+        "std::array<Pixel, psx::kCanonicalVramWidth> row{};",
+        """auto& blocks = textures.transfer_row;
+    std::array<Pixel, psx::kCanonicalVramWidth> row{};""",
+    )
+    patch(
+        "row[static_cast<std::size_t>(i)] = m_vram[Address(rect.x + i, rect.y + j)];",
+        """const auto index = Address(rect.x + i, rect.y + j);
+            row[static_cast<std::size_t>(i)] = m_vram[index];
+            if (auto* detail = textures.surface()) blocks[i] = detail[index];""",
+    )
+    patch(
+        "Write(dst_x + i, dst_y + j, row[static_cast<std::size_t>(i)]);",
+        """const auto index = Address(dst_x + i, dst_y + j);
+            if ((m_vram[index] & m_check) == 0) {
+                Write(dst_x + i, dst_y + j, row[static_cast<std::size_t>(i)]);
+                if (auto* detail = textures.surface()) detail[index] = blocks[i];
+            }""",
     )
     return source[: source.index("void ExpandScanoutRow15(")] + "}\n}\n"
 

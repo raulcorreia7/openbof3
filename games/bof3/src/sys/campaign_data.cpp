@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <string_view>
 #include <toml++/toml.hpp>
 #include <utility>
 #include <vector>
@@ -34,13 +35,46 @@ const std::string& writer(const Prototype& row) {
     return row.override_history.empty() ? row.source_mod : row.override_history.back();
 }
 
-std::expected<MountedPackage, std::string> mount_campaign(const std::filesystem::path& path) {
+std::string validate_display_profile(std::string_view text) {
+    toml::table profile;
+    try {
+        profile = toml::parse(text);
+    } catch (const toml::parse_error& error) {
+        return "malformed TOML: " + std::string(error.description());
+    }
+    auto* display = profile["display"].as_table();
+    if (profile.size() != 2u || profile["schema_version"].value_exact<std::int64_t>() != 2 || !display)
+        return "expected schema_version = 2 and display";
+    auto* resolution = (*display)["resolution"].as_table();
+    auto* rendering = (*display)["rendering"].as_table();
+    if (display->size() != 2u || !resolution || !rendering) return "expected display.resolution and display.rendering";
+    if (resolution->size() != 1u || (*resolution)["internal_res"].value_exact<std::int64_t>() != 4)
+        return "expected display.resolution.internal_res = 4";
+    const auto geometry = rendering->contains("precise_geometry");
+    const auto interpolation = rendering->contains("motion_interpolation");
+    const auto scale = (*rendering)["texture_scale"].value_exact<std::string_view>();
+    const auto policy = (*rendering)["texture_policy"].value_exact<std::string_view>();
+    if (rendering->size() != static_cast<std::size_t>(2u + geometry + interpolation) || !scale || *scale != "4x" ||
+        !policy || *policy != "all")
+        return R"(expected display.rendering texture_scale = "4x" and texture_policy = "all")";
+    if (geometry && !(*rendering)["precise_geometry"].value_exact<bool>()) return "precise_geometry must be a boolean";
+    if (interpolation && !(*rendering)["motion_interpolation"].value_exact<std::string_view>())
+        return "motion_interpolation must be a string";
+    return {};
+}
+
+struct MountedCampaign {
+    MountedPackage mounted;
+    bool profile{};
+};
+
+std::expected<MountedCampaign, std::string> mount_campaign(const std::filesystem::path& path) {
     auto mounted = mount_package_from_path(path);
-    if (mounted) return std::move(*mounted);
+    if (mounted) return MountedCampaign{std::move(*mounted), false};
     const auto error = std::unexpected(describe(mounted.error()));
     if (path.extension() != ".pk4") return error;
 
-    // Enhanced v1 texture archives have no SDK version. Accept only the texture-only manifest.
+    // Enhanced v1 archives have no SDK version. Accept texture and display profile manifests.
     auto archive = foundation::host::make_zip_mount(path);
     if (!archive) return error;
     auto root = (*archive)->list("");
@@ -61,18 +95,36 @@ std::expected<MountedPackage, std::string> mount_campaign(const std::filesystem:
     const auto name = mod["name"].value_exact<std::string_view>();
     const auto description = mod["description"].value_exact<std::string_view>();
     const auto profile = mod["profile"].value_exact<std::string_view>();
-    const auto fields =
-        4u + static_cast<unsigned>(mod.contains("description")) + static_cast<unsigned>(mod.contains("profile"));
+    const auto has_description = mod.contains("description");
+    const auto has_profile = mod.contains("profile");
+    const auto has_textures = mod.contains("textures");
+    const auto fields = 3u + static_cast<unsigned>(has_description) + static_cast<unsigned>(has_profile) +
+                        static_cast<unsigned>(has_textures);
+    const auto valid_textures = !has_textures || mod["textures"].value_exact<bool>() == true;
+    const auto selects_profile = !has_textures && has_profile;
     if (mod.size() != fields || mod["api_version"].value_exact<std::int64_t>() != 1 || !id ||
-        *id != path.stem().string() || !name || name->empty() || mod["textures"].value_exact<bool>() != true ||
-        (mod.contains("description") && !description) ||
-        (mod.contains("profile") && (!profile || *profile != "profile.toml")))
-        return std::unexpected("invalid Enhanced v1 texture manifest: " + error.error());
-    MountedPackage result;
-    result.package.manifest.id = *id;
-    result.package.manifest.version = {1, 0, 0};
-    result.package.manifest.sdk_api_version = {1, 0, 0};
-    result.assets = std::move(*archive);
+        *id != path.stem().string() || !name || name->empty() || (!has_textures && !has_profile) || !valid_textures ||
+        (has_description && !description) || (has_profile && (!profile || *profile != "profile.toml"))) {
+        const auto* const label =
+            selects_profile ? "invalid Enhanced v1 profile manifest: " : "invalid Enhanced v1 texture manifest: ";
+        return std::unexpected(std::string(label) + error.error());
+    }
+    if (selects_profile) {
+        auto profile_file = (*archive)->open("profile.toml");
+        if (!profile_file || (*profile_file)->size() > 65536)
+            return std::unexpected("invalid Enhanced v1 display profile: expected profile.toml up to 64 KiB");
+        std::string profile_text(static_cast<std::size_t>((*profile_file)->size()), '\0');
+        if (!foundation::io::read_exact(**profile_file, 0, std::as_writable_bytes(std::span(profile_text))))
+            return std::unexpected("invalid Enhanced v1 display profile: cannot read profile.toml");
+        if (auto problem = validate_display_profile(profile_text); !problem.empty())
+            return std::unexpected("invalid Enhanced v1 display profile: " + problem);
+    }
+    MountedCampaign result;
+    result.profile = selects_profile;
+    result.mounted.package.manifest.id = *id;
+    result.mounted.package.manifest.version = {1, 0, 0};
+    result.mounted.package.manifest.sdk_api_version = {1, 0, 0};
+    result.mounted.assets = std::move(*archive);
     return result;
 }
 
@@ -133,8 +185,8 @@ std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& 
     }
     const auto* timing = prototypes.find("timing", "campaign");
     if (!timing) {
-        if (settings.textures.empty() && prototypes.count("menu_label") == 0 && !settings.escape_bonuses &&
-            prototypes.count("encounter") == 0)
+        if (settings.textures.empty() && !settings.textures.high_resolution() && prototypes.count("menu_label") == 0 &&
+            !settings.escape_bonuses && prototypes.count("encounter") == 0)
             return std::unexpected("Expected menu_label, timing, combat_formula or encounter data");
         return settings;
     }
@@ -157,23 +209,32 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
     std::map<std::string, std::shared_ptr<const foundation::io::mount>> layers;
     packages.reserve(paths.size() + 1);
     packages.emplace_back().manifest = std::move(*base);
+    std::string profile_id;
     for (const auto& path : paths) {
         if (path.empty()) return std::unexpected("Empty campaign pack path");
-        auto mounted = mount_campaign(path);
-        if (!mounted) return std::unexpected(path + ": " + mounted.error());
-        auto& package = mounted->package;
+        auto layer = mount_campaign(path);
+        if (!layer) return std::unexpected(path + ": " + layer.error());
+        auto& [mounted, profile] = *layer;
+        auto& package = mounted.package;
         const auto& manifest = package.manifest;
         if (manifest.kind != PackKind::Mod || !package.control_luau.empty())
             return std::unexpected(manifest.id + " must be a data mod without a control script");
         if (!manifest.replaces.empty()) return std::unexpected(manifest.id + " cannot replace another pack");
         if (!package.locale_toml_files.empty())
             return std::unexpected(manifest.id + " contains unsupported campaign locales");
-        const auto render = mounted->assets->stat("media/render");
+        const auto render = mounted.assets->stat("media/render");
         if (render && !render->directory) return std::unexpected(manifest.id + ": expected media/render directory");
+        if (profile && render)
+            return std::unexpected(manifest.id + ": standalone display profile cannot contain media/render");
         if (package.data_toml_files.empty() && package.data_luau.empty() && package.data_updates_luau.empty() &&
-            package.data_final_fixes_luau.empty() && !render)
+            package.data_final_fixes_luau.empty() && !render && !profile)
             return std::unexpected(manifest.id + " has no campaign data");
-        layers.emplace(manifest.id, std::move(mounted->assets));
+        if (profile) {
+            if (!profile_id.empty())
+                return std::unexpected("duplicate Enhanced v1 display profile: " + profile_id + " and " + manifest.id);
+            profile_id = manifest.id;
+        }
+        layers.emplace(manifest.id, std::move(mounted.assets));
         packages.push_back(std::move(package));
     }
 
@@ -208,6 +269,7 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
         return std::unexpected(describe(plan.error()));
     if (auto data = loader.run_stage1_data(); !data) return std::unexpected(describe(data.error()));
     TexturePack textures;
+    textures.high_resolution_ = !profile_id.empty();
     for (const auto& pack : loader.plan().order) {
         const auto layer = layers.find(pack.id);
         if (layer == layers.end()) continue;
