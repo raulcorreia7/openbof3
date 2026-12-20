@@ -1,5 +1,8 @@
 """Regression checks for route timing and differential evidence."""
 
+import argparse
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -232,6 +235,123 @@ class ParityTest(unittest.TestCase):
         ):
             with self.subTest(timeline=tag):
                 self.assertTrue(replay_tool.check_client_timeline(observed, case))
+
+    def test_partial_recording_stops_at_marker_and_keeps_command_prefix(self):
+        route = replay_tool.REPLAYS / "save-and-load.replay"
+        full_case, full_commands = replay_tool.recording(route)
+        case, commands = replay_tool.recording(route, through="yraall")
+        self.assertEqual(case["ticks"], 48500)
+        self.assertEqual(case["through"], "yraall")
+        self.assertIsNone(case["pcm_sha256"])
+        self.assertIsNone(case["final_cards"])
+        self.assertEqual(case["markers"]["yraall"], [48500, "emi/world00/area033/13"])
+        self.assertNotIn("mcneil", case["markers"])
+        self.assertEqual(
+            case["images"],
+            [event for event in full_case["images"] if event[0] <= 48500],
+        )
+        self.assertEqual(case["track_sha256"], full_case["track_sha256"])
+        prefix, elapsed = [], 0
+        for command in full_commands:
+            prefix.append(command)
+            elapsed += int(command.split()[1])
+            if elapsed == 48500:
+                break
+        self.assertEqual(commands, prefix)
+        self.assertEqual(commands[-1].split()[-1], "yraall")
+        with self.assertRaises(ValueError):
+            replay_tool.recording(route, through="missing")
+        with (
+            patch.object(
+                sys,
+                "argv",
+                ["replay.py", "save-and-load", "--preflight", "--through", "yraall"],
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(replay_tool.main(), 0)
+        self.assertIn("partial through yraall 48500 ticks", output.getvalue())
+
+    def test_partial_run_uses_marker_boundary_and_exact_comparisons(self):
+        route = replay_tool.REPLAYS / "save-and-load.replay"
+        case, _ = replay_tool.recording(route, through="yraall")
+        args = argparse.Namespace(
+            disc=self.out / "disc.cue",
+            cards=None,
+            enhanced_bin=self.out / "bof3-enhanced",
+            build=self.out / "build",
+            capture_only=False,
+        )
+        seen = {}
+
+        def fake_run(cmd, **kwargs):
+            seen["cmd"] = cmd
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with (
+            patch.object(subprocess, "run", side_effect=fake_run),
+            patch.object(replay_tool, "trial_result", return_value={"failures": []}),
+        ):
+            replay_tool.play(
+                args, case, self.out / "trial", route, self.out / "commands.txt"
+            )
+        cmd = seen["cmd"]
+        self.assertEqual(cmd[cmd.index("--enhanced-frames") + 1], "48500")
+        self.assertEqual(
+            cmd[cmd.index("--enhanced-shots") + 1],
+            ",".join(str(tick) for tick, _ in case["markers"].values()),
+        )
+
+        out = self.out / "verified"
+        enhanced = out / "enhanced"
+        profile = out / "openbof/profile"
+        for folder in (enhanced / "saves", profile / "saves"):
+            folder.mkdir(parents=True)
+            for port in (1, 2):
+                (folder / f"card{port}.mcr").write_bytes(b"blank")
+        (enhanced / "route_raw.txt").write_bytes(b"route\n")
+        transitions = dict(case["images"])
+        resident, observed = [], []
+        for tick in sorted({case["ticks"], *transitions}):
+            if tick in transitions:
+                image = transitions.pop(tick)
+                if image in resident:
+                    resident.remove(image)
+                resident.append(image)
+            observed.append([tick, resident[-1], 0])
+        summary = {
+            "failures": [],
+            "comparisons": [],
+            "audio": {
+                "rate": 44100,
+                "frames": 1234,
+                "enhanced_sha256": "c" * 64,
+                "openbof_sha256": "c" * 64,
+                "first_different_frame": None,
+            },
+            "openbof": {"timeline": observed, "checkpoints": {}},
+        }
+        reference = {
+            "seed": case["soak_seed"],
+            "vblanks": case["ticks"],
+            "stubs": 0,
+            "low_reads": 0,
+            "status": 0,
+            "images": [
+                {"vblank": tick, "image": area} for tick, area in case["images"]
+            ],
+        }
+        (out / "summary.json").write_text(json.dumps(summary))
+        (enhanced / "report.json").write_text(json.dumps(reference))
+        result = replay_tool.trial_result(out, case)
+        self.assertEqual(result["failures"], [])
+        self.assertEqual(result["audio"]["openbof_sha256"], "c" * 64)
+        (enhanced / "saves/card1.mcr").write_bytes(b"changed")
+        self.assertTrue(replay_tool.trial_result(out, case)["failures"])
+        (enhanced / "saves/card1.mcr").write_bytes(b"blank")
+        summary["audio"]["first_different_frame"] = 4
+        (out / "summary.json").write_text(json.dumps(summary))
+        self.assertTrue(replay_tool.trial_result(out, case)["failures"])
 
     def test_unloads_can_expose_an_older_resident_image(self):
         case = {"ticks": 20, "images": [[1, "a"], [3, "b"], [5, "c"]]}
