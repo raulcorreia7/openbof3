@@ -15,6 +15,7 @@
 #include <foundation/paths/utf8.hpp>
 
 #include "media.hpp"
+#include "mod_overlay.hpp"
 #include "renderer.hpp"
 #include "retro.hpp"
 
@@ -274,6 +275,7 @@ Command parse_command(const Str& line) {
                                                        {"load", InputKeyLoad},
                                                        {"reload", InputKeyReload},
                                                        {"module", InputKeyReloadGame},
+                                                       {"mods", InputKeyMods},
                                                        {"rewind", InputKeyRewind},
                                                        {"aux_north", InputKeyAuxNorth},
                                                        {"action", InputKeyAction},
@@ -319,6 +321,10 @@ public:
         bridge.quad_capacity = Renderer::quad_capacity();
         if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
         if (options.mods.size() > 1) world.registry().ctx().emplace<ModSources>(ModSources{options.mods});
+        if (!options.mods.empty()) {
+            mod_overlay.load_profile(options.profile);
+            world.registry().ctx().emplace<ModStateSnapshot>(mod_overlay.initial_state());
+        }
         engine::core::RuntimePerfConfig perf_cfg = options.fluid
                                                        ? engine::core::RuntimePerfConfig::fluid(options.present_hz)
                                                        : engine::core::RuntimePerfConfig{};
@@ -427,12 +433,18 @@ public:
     }
 
     void step(Command cmd) {
+        mod_overlay.reclaim(bridge.frame);
         const auto* module = host.game_module_api();
         const bool reloadable =
             module ? (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) != 0 : bridge.frame.reload_safe;
-        if ((cmd.input.pressed_mask & InputKeyReloadGame) && reloadable && !host.reload_dynamic(options.game)) {
-            if (!host.is_loaded()) throw std::runtime_error("game module reload failed");
-            std::cerr << "Reload rejected. Continuing with the previous game module.\n";
+        if ((cmd.input.pressed_mask & InputKeyReloadGame) && reloadable) {
+            mod_overlay.invalidate();
+            late_input.clear();
+            cmd.input = {};
+            if (!host.reload_dynamic(options.game)) {
+                if (!host.is_loaded()) throw std::runtime_error("game module reload failed");
+                std::cerr << "Reload rejected. Continuing with the previous game module.\n";
+            }
         }
         if (cmd.input.pressed_mask & InputKeyShare) {
             report("Player diagnostic");
@@ -440,6 +452,14 @@ public:
         }
         if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
         if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
+        if (mod_overlay.consume(cmd.input, world.registry().ctx().find<ModOptions>())) {
+            if (!retro && !media.playing_movie()) host.render_extract(bridge.present_alpha);
+            draw_mod_overlay();
+            if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
+                               cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
+                throw std::runtime_error("mod overlay presentation failed");
+            return;
+        }
         if (cmd.input.pressed_mask & InputKeyPause) paused = !paused;
         const bool single = (cmd.input.pressed_mask & InputKeyFrameStep) != 0;
         if (single) paused = true;
@@ -452,6 +472,7 @@ public:
         if (paused && !single) {
             if (!retro && !media.playing_movie()) host.render_extract(bridge.present_alpha);
             if (snapshot) screenshot();
+            draw_mod_overlay();
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
                                cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
                 throw std::runtime_error("paused frame presentation failed");
@@ -466,6 +487,8 @@ public:
             const bool present =
                 options.capture_only ? last && !cmd.capture.empty() : last || (options.offscreen && !retro);
             const bool extract = present || (snapshot && last);
+            mod_overlay.reclaim(bridge.frame);
+            if (cmd.input.pressed_mask & InputKeyReload) mod_overlay.invalidate();
             if (media.should_skip(cmd.input)) {
                 media.skip_movie();
                 cmd.input = {};
@@ -479,6 +502,7 @@ public:
             if (!extract) continue;
             if (snapshot && last) screenshot();
             if (!present) continue;
+            draw_mod_overlay();
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
                                i + 1 == cmd.frames && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr))
                 throw std::runtime_error("GPU draw or capture failed");
@@ -544,6 +568,14 @@ public:
                   << std::flush;
     }
 
+    void close() {
+        mod_overlay.reclaim(bridge.frame);
+        host.unload();
+        if (auto* saved = world.registry().ctx().find<ModStateSnapshot>();
+            saved && !mod_overlay.save_blobs(saved->saves))
+            throw std::runtime_error("Could not save mod data. Check the profile and concurrent edits.");
+    }
+
     void run() {
         auto period = std::chrono::nanoseconds{std::llround(1e9 * tick_seconds)};
         if (retro) {
@@ -575,6 +607,9 @@ public:
                     reset_input_bindings();
                     save_input_bindings();
                     bridge.last_rebind_status = "Controls reset to defaults";
+                    mod_overlay.reclaim(bridge.frame);
+                    mod_overlay.invalidate();
+                    late_input.clear();
                 }
                 if (pcm.is_open() && !pcm.flush()) throw std::runtime_error("PCM capture flush failed");
                 print_frame();
@@ -585,6 +620,9 @@ public:
                 reset_input_bindings();
                 save_input_bindings();
                 bridge.last_rebind_status = "Controls reset to defaults";
+                mod_overlay.reclaim(bridge.frame);
+                mod_overlay.invalidate();
+                late_input.clear();
             }
             const bool rebinding = bridge.rebind_action_bit != 0u;
             if (rebinding) {
@@ -598,6 +636,9 @@ public:
                         bridge.last_rebind_status = "Bound to " + InputActionMap::scancode_name(sc);
                     }
                     bridge.rebind_action_bit = 0u;
+                    mod_overlay.reclaim(bridge.frame);
+                    mod_overlay.invalidate();
+                    late_input.clear();
                 }
             }
             if (rebinding || !window.has_focus()) late_input.clear();
@@ -627,7 +668,9 @@ public:
                         const auto latched = late_input.latch(true, {});
                         step({latched, res.sim_ticks, {}});
                     } else {
+                        mod_overlay.reclaim(bridge.frame);
                         if (!media.playing_movie()) host.render_extract(bridge.present_alpha);
+                        draw_mod_overlay();
                         if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
                             throw std::runtime_error("GPU draw failed");
                         }
@@ -659,6 +702,16 @@ public:
     }
 
 private:
+    void draw_mod_overlay() {
+        if (!mod_overlay.is_open()) return;
+        auto* mod_options = world.registry().ctx().find<ModOptions>();
+        if (!mod_options) {
+            mod_overlay.sync(nullptr);
+            return;
+        }
+        mod_overlay.draw(bridge.frame, *mod_options, bridge.width, bridge.height);
+    }
+
     void reset_input_bindings() {
         auto& bindings = window.action_map();
         bindings.reset_defaults();
@@ -701,6 +754,7 @@ private:
     engine::core::RngHub rng{0xB0F3'0001ULL};
     SimWorld world;
     Media media;
+    ModOverlay mod_overlay;
     const Options& options;
     HostBridge& bridge;
     GameHost host;
@@ -775,6 +829,7 @@ int main(int argc, char** argv) try {
     client.open();
     try {
         client.run();
+        client.close();
     } catch (const std::runtime_error& error) {
         client.report(error.what());
         engine::core::close_log_file();

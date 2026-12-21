@@ -5,8 +5,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <cstring>
-#include <sstream>
 
 namespace engine::sim {
 
@@ -68,49 +66,6 @@ int luau_safe_require(lua_State* L) {
 Expected<void, LuauError> check_script_size(StrView label, StrView source, usize max_bytes) {
     if (source.size() <= max_bytes) return {};
     return std::unexpected(LuauError{Str(label) + ": script too large"});
-}
-
-Str serialize_kv_blob(const ankerl::unordered_dense::map<Str, Str>& kv) {
-    std::ostringstream oss;
-    for (const auto& [k, v] : kv) {
-        oss << k.size() << ':' << k << v.size() << ':' << v << '\n';
-    }
-    return oss.str();
-}
-
-void deserialize_kv_blob(ByteSpan blob, ankerl::unordered_dense::map<Str, Str>& out) {
-    out.clear();
-    const StrView sv{reinterpret_cast<const char*>(blob.data()), blob.size()};
-    usize pos = 0;
-    usize entries = 0;
-    const usize max_entries = sv.size() / 4u + 1u;
-    while (pos < sv.size() && entries < max_entries) {
-        auto read_len_str = [&](Str& dst) -> bool {
-            const usize colon = sv.find(':', pos);
-            if (colon == StrView::npos || colon == pos) return false;
-            const usize after_colon = colon + 1u;
-            const usize remaining = sv.size() - after_colon;
-            usize len = 0;
-            for (usize i = pos; i < colon; ++i) {
-                if (sv[i] < '0' || sv[i] > '9') return false;
-                const auto digit = static_cast<usize>(sv[i] - '0');
-                if (len > (remaining - digit) / 10u) return false;
-                len = len * 10u + digit;
-            }
-            if (len > remaining) return false;
-            pos = after_colon;
-            dst.assign(sv.data() + pos, len);
-            pos += len;
-            return true;
-        };
-
-        Str key;
-        Str val;
-        if (!read_len_str(key) || !read_len_str(val)) break;
-        if (pos < sv.size() && sv[pos] == '\n') ++pos;
-        out.insert_or_assign(std::move(key), std::move(val));
-        ++entries;
-    }
 }
 
 } // namespace
@@ -254,31 +209,22 @@ LuauHost::Impl::~Impl() {
     if (alive_token) {
         alive_token->store(false, std::memory_order_release);
     }
-    event_bridge.reset();
-    // saves.set writes through to the world. Teardown must not overwrite a restored snapshot.
-    for (auto& [mod_id, rt] : mods) {
-        detach_mod_hooks(mod_id, rt);
-        unref_mod_runtime(rt);
-    }
-    event_handlers.clear();
-    mods.clear();
-
+    clear_controls();
     if (L != nullptr) {
         lua_close(L);
         L = nullptr;
     }
 }
 
-void LuauHost::Impl::load_mod_save_from_world(StrView mod_id, ModRuntime& rt) {
-    if (auto blob = world.mod_saves().get(mod_id)) {
-        deserialize_kv_blob(*blob, rt.save_kv);
+void LuauHost::Impl::clear_controls() {
+    event_bridge.reset();
+    for (auto& [mod_id, rt] : mods) {
+        detach_mod_hooks(mod_id, rt);
+        unref_mod_runtime(rt);
     }
-}
-
-void LuauHost::Impl::persist_single_mod_save(StrView mod_id, const ModRuntime& rt) {
-    if (rt.save_kv.empty()) return;
-    const Str encoded = serialize_kv_blob(rt.save_kv);
-    world.mod_saves().set(mod_id, ByteSpan{reinterpret_cast<const byte*>(encoded.data()), encoded.size()});
+    event_handlers.clear();
+    mods.clear();
+    rule_errors.clear();
 }
 
 bool LuauHost::Impl::callbacks_live() const noexcept {
@@ -327,7 +273,7 @@ void LuauHost::Impl::detach_mod_hooks(StrView mod_id, const ModRuntime& rt) {
     }
 }
 
-void LuauHost::Impl::reattach_mod_hooks(StrView mod_id, ModRuntime& rt) {
+void LuauHost::Impl::attach_mod_hooks(StrView mod_id, ModRuntime& rt) {
     std::vector<StrId> failed_base;
     for (const SavedSystem& sys : rt.registered_systems) {
         if (!world.scheduler().try_register_system(sys.phase, sys.id, sys.fn, sys.priority)) {
@@ -352,6 +298,7 @@ void LuauHost::Impl::reattach_mod_hooks(StrView mod_id, ModRuntime& rt) {
     }
 
     if (!rt.registered_events.empty()) {
+        connect_events();
         const Str mod_key(mod_id);
         const u64 order = system_order_for(rt);
         u64 seq = 0;
@@ -443,25 +390,32 @@ Expected<void, LuauError> LuauHost::Impl::compile_and_run(StrView mod_id, StrVie
 
 int LuauHost::Impl::call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults, const LuauRuleContext* context) {
     if (!L || fn_ref == LUA_NOREF) return LUA_ERRRUN;
-    const auto* previous = std::exchange(active_rule, context);
-    ++callback_dispatch_depth;
-    const int rc = invoke(mod_id, nargs, nresults);
-    --callback_dispatch_depth;
-    active_rule = previous;
-    return rc;
+    return invoke(mod_id, nargs, nresults, true, context);
 }
 
-int LuauHost::Impl::invoke(StrView mod_id, int nargs, int nresults) {
-    const StrView prev_mod = current_mod_id;
+int LuauHost::Impl::invoke(StrView mod_id, int nargs, int nresults, bool callback, const LuauRuleContext* context) {
+    struct Frame {
+        Impl& host;
+        StrView mod{host.current_mod_id};
+        const LuauRuleContext* rule{host.active_rule};
+        u32 depth{host.callback_dispatch_depth};
+        u64 ticks{host.interrupt_ticks};
+        bool armed{host.interrupt_armed};
+        ~Frame() {
+            host.current_mod_id = mod;
+            host.active_rule = rule;
+            host.callback_dispatch_depth = depth;
+            host.interrupt_ticks = ticks;
+            host.interrupt_armed = armed;
+        }
+    };
+    const Frame frame{*this};
     current_mod_id = mod_id;
+    active_rule = context;
+    if (callback) ++callback_dispatch_depth;
     interrupt_ticks = 0;
     interrupt_armed = true;
-
-    const int rc = lua_pcall(L, nargs, nresults, 0);
-
-    interrupt_armed = false;
-    current_mod_id = prev_mod;
-    return rc;
+    return lua_pcall(L, nargs, nresults, 0);
 }
 
 // --- LuauHost public API ---
@@ -471,7 +425,7 @@ LuauHost::LuauHost(SimWorld& world, LuauQuotas quotas) : impl_(std::make_unique<
 LuauHost::~LuauHost() = default;
 
 void LuauHost::reset() {
-    if (impl_->callbacks_live()) {
+    if (impl_->callbacks_live() || impl_->pending) {
         ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "Luau reset rejected while callbacks are dispatching");
         return;
     }
@@ -486,78 +440,29 @@ Expected<void, LuauError> LuauHost::eval_mod_chunk(StrView mod_id, StrView chunk
 }
 
 Expected<void, LuauError> LuauHost::run_stage1_data(Span<const ModScriptSet> ordered_mods) {
-    // Stage 1a: data.luau across all packs in topological order
-    for (const ModScriptSet& mod : ordered_mods) {
-        if (!mod.data_luau.empty()) {
-            if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/data.luau", mod.data_luau); !r) {
-                return r;
-            }
+    if (impl_->pending || impl_->callbacks_live())
+        return std::unexpected(LuauError{"Cannot load data during dispatch"});
+    SimWorld scratch;
+    Impl data{scratch, impl_->quotas};
+    data.prototypes = impl_->prototypes;
+    struct Phase {
+        Str ModScriptSet::* source;
+        cstr file;
+    };
+    constexpr Phase phases[]{
+        {&ModScriptSet::data_luau, "/data.luau"},
+        {&ModScriptSet::data_updates_luau, "/data-updates.luau"},
+        {&ModScriptSet::data_final_fixes_luau, "/data-final-fixes.luau"},
+    };
+    for (const auto& phase : phases) {
+        for (const auto& mod : ordered_mods) {
+            const auto& source = mod.*phase.source;
+            if (source.empty()) continue;
+            if (auto result = data.compile_and_run(mod.mod_id, mod.mod_id + phase.file, source); !result) return result;
         }
     }
-    // Stage 1b: data-updates.luau across all packs in topological order
-    for (const ModScriptSet& mod : ordered_mods) {
-        if (!mod.data_updates_luau.empty()) {
-            if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/data-updates.luau", mod.data_updates_luau);
-                !r) {
-                return r;
-            }
-        }
-    }
-    // Stage 1c: data-final-fixes.luau across all packs in topological order
-    for (const ModScriptSet& mod : ordered_mods) {
-        if (!mod.data_final_fixes_luau.empty()) {
-            if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/data-final-fixes.luau",
-                                                mod.data_final_fixes_luau);
-                !r) {
-                return r;
-            }
-        }
-    }
+    impl_->prototypes = std::move(data.prototypes);
     return {};
-}
-
-Expected<void, LuauError> LuauHost::run_stage2_control(Span<const ModScriptSet> ordered_mods) {
-    for (const ModScriptSet& mod : ordered_mods) {
-        if (!mod.control_luau.empty()) {
-            if (auto r = impl_->compile_and_run(mod.mod_id, mod.mod_id + "/control.luau", mod.control_luau); !r) {
-                return r;
-            }
-        }
-    }
-    persist_mod_saves();
-    return {};
-}
-
-Expected<void, LuauError> LuauHost::Impl::replace_control(StrView mod_id) {
-    auto& rt = mod_runtime(mod_id);
-    const bool had_bridge = event_bridge.active();
-    const u64 order = next_system_order;
-    auto backup = std::move(rt);
-    detach_mod_hooks(mod_id, backup);
-    rt = {};
-    rt.system_order = backup.system_order;
-    rt.reload_generation = backup.reload_generation;
-
-    LuauReload changes(world);
-    pending = &changes;
-    auto result = run_loaded_chunk(mod_id);
-    pending = nullptr;
-    if (result) {
-        changes.commit();
-        unref_mod_runtime(backup);
-        ++rt.reload_generation;
-        persist_single_mod_save(mod_id, rt);
-        return {};
-    }
-
-    detach_mod_hooks(mod_id, rt);
-    unref_mod_runtime(rt);
-    changes.discard_rules();
-    if (!had_bridge) event_bridge.reset();
-    next_system_order = order;
-    rt = std::move(backup);
-    reattach_mod_hooks(mod_id, rt);
-    return result;
 }
 
 Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_control_source) {
@@ -565,9 +470,8 @@ Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_contr
     if (impl_->callbacks_live() || impl_->pending) {
         return std::unexpected(LuauError{Str("cannot reload mod '") + key + "' while callbacks are dispatching"});
     }
-    // The compiler checks syntax and the size budget before any live handlers are detached.
-    auto result = impl_->compile_and_load_chunk(key + "/control.luau", new_control_source);
-    if (result) result = impl_->replace_control(key);
+    const Impl::Script script{key, new_control_source};
+    auto result = impl_->activate({&script, 1}, {}, true);
     const Str error = result ? Str{} : result.error().message;
     if (result) {
         ENGINE_LOG_CH_INFO(core::LogChannel::HotReload, Str("reloaded Luau script: ") + key);
@@ -581,7 +485,7 @@ Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_contr
 
 Expected<void, LuauError> LuauHost::reload_mod_from_file(StrView mod_id, const foundation::io::vfs& files,
                                                          StrView path) {
-    if (impl_->callbacks_live()) {
+    if (impl_->callbacks_live() || impl_->pending) {
         return std::unexpected(
             LuauError{Str("cannot reload mod '") + Str(mod_id) + "' while callbacks are dispatching"});
     }
@@ -636,19 +540,6 @@ Expected<Str, LuauError> LuauHost::activate_option(StrView mod_id, StrView id, i
     lua_pop(state, 1);
     if (rc != 0) return std::unexpected(LuauError{message.empty() ? "Control callback failed" : message});
     return message;
-}
-
-void LuauHost::persist_mod_saves() {
-    for (const auto& [mod_id, rt] : impl_->mods) {
-        impl_->persist_single_mod_save(mod_id, rt);
-    }
-}
-
-void LuauHost::restore_mod_saves() {
-    for (auto& [mod_id, rt] : impl_->mods) {
-        rt.save_kv.clear();
-        impl_->load_mod_save_from_world(mod_id, rt);
-    }
 }
 
 PrototypeDb& LuauHost::prototypes() noexcept {

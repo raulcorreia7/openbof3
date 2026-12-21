@@ -1,0 +1,9 @@
+[pack]
+id = "test.campaign_control"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+title = "Campaign control"
+
+[dependencies]
+"bof3.base" = "0.1.0"

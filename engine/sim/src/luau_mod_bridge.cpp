@@ -210,19 +210,32 @@ template <LuauOptionKind Kind> int ui_add(lua_State* state) {
 
 // --- saves.* (isolated saves.mods[mod_id]) ---
 
+StrView save_string(lua_State* state, int index) {
+    usize length{};
+    const char* data = luaL_checklstring(state, index, &length);
+    return {data, length};
+}
+
 int saves_set(lua_State* L) {
     auto* host = get_host(L);
-    const char* key = luaL_checkstring(L, 1);
-    const char* val = luaL_checkstring(L, 2);
+    const auto key = save_string(L, 1);
+    const auto val = save_string(L, 2);
     auto& rt = host->mod_runtime(host->current_mod_id);
-    rt.save_kv[key] = val;
+    if (!rt.save_valid) luaL_error(L, "Cannot overwrite a malformed mod save");
+    if (auto it = rt.save_kv.find(key); it != rt.save_kv.end()) {
+        if (it->second == val) return 0;
+        it->second.assign(val);
+    } else {
+        rt.save_kv.emplace(key, val);
+    }
+    rt.save_dirty = true;
     if (!host->pending) host->persist_single_mod_save(host->current_mod_id, rt);
     return 0;
 }
 
 int saves_get(lua_State* L) {
     auto* host = get_host(L);
-    const char* key = luaL_checkstring(L, 1);
+    const auto key = save_string(L, 1);
     const auto& rt = host->mod_runtime(host->current_mod_id);
     const auto it = rt.save_kv.find(key);
     if (it == rt.save_kv.end()) {

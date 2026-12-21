@@ -6,7 +6,7 @@
 namespace openbof3::sdk::modding {
 
 TwoStageModLoader::TwoStageModLoader(engine::sim::SimWorld& world, engine::sim::LuauQuotas quotas)
-    : world_(world), quotas_(quotas), luau_(world, quotas) {}
+    : quotas_(quotas), luau_(world, quotas) {}
 
 Expected<PackPlan, ModLoadError> TwoStageModLoader::plan_mods(std::vector<ModPackage> packages,
                                                               foundation::io::version sdk_version,
@@ -132,7 +132,8 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
     return report;
 }
 
-Expected<Stage2Report, ModLoadError> TwoStageModLoader::run_stage2_control() {
+Expected<Stage2Report, ModLoadError>
+TwoStageModLoader::run_stage2_control(const engine::sim::ControlActivation& activation) {
     if (stage_ != ModLoaderStage::Stage1Frozen) {
         return std::unexpected(
             ModLoadError{stage_, {}, "run_stage2_control requires Stage 1 prototypes to be frozen first", {}});
@@ -153,14 +154,7 @@ Expected<Stage2Report, ModLoadError> TwoStageModLoader::run_stage2_control() {
         });
     }
 
-    auto saves = world_.mod_saves();
-    if (auto s2 = luau_.run_stage2_control(script_sets); !s2) {
-        // Undo registrations and save writes from earlier packs in this attempt.
-        // Scripts can still change entities, so this is not a world snapshot.
-        auto frozen = std::move(luau_.prototypes());
-        luau_.reset();
-        luau_.prototypes() = std::move(frozen);
-        world_.mod_saves() = std::move(saves);
+    if (auto s2 = luau_.run_stage2_control(script_sets, activation); !s2) {
         return std::unexpected(
             ModLoadError{ModLoaderStage::Stage1Frozen, {}, "Stage 2 Luau error: " + s2.error().message, {}});
     }

@@ -6,6 +6,11 @@ add_library(engine_client STATIC
 	src/audio_simd.cpp
 	src/ui.cpp
 	src/crash_share.cpp
+	src/mod_menu.cpp
+	src/mod_menu_input.cpp
+	src/mod_menu_view.cpp
+	src/mod_storage.cpp
+	src/mod_preferences.cpp
 )
 add_library(engine::client ALIAS engine_client)
 target_compile_features(engine_client PUBLIC cxx_std_23)
@@ -19,6 +24,11 @@ target_sources(engine_client PUBLIC
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
 		include/engine/client/crash_share.hpp
+		include/engine/client/mod_menu.hpp
+		include/engine/client/mod_menu_input.hpp
+		include/engine/client/mod_menu_view.hpp
+		include/engine/client/mod_storage.hpp
+		include/engine/client/mod_preferences.hpp
 )
 target_link_libraries(engine_client
 	PUBLIC
@@ -28,6 +38,7 @@ target_link_libraries(engine_client
 	PRIVATE
 		engine::warnings
 		foundation::paths
+		foundation::host
 		tomlplusplus::tomlplusplus
 		PkgConfig::ENGINE_HARFBUZZ
 		PkgConfig::ENGINE_FREETYPE
@@ -70,7 +81,7 @@ endif()
 if(BUILD_TESTING)
 	add_executable(engine_client_tests)
 	target_link_libraries(engine_client_tests PRIVATE engine::client engine::test_main engine::warnings)
-	set(client_test_names interpolation ui crash_share platform)
+	set(client_test_names interpolation ui crash_share platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)
@@ -87,10 +98,14 @@ if(BUILD_TESTING)
 		target_compile_definitions(engine_client_tests PRIVATE ENGINE_HAS_SDL3=1)
 	endif()
 
-	# Each allocation probe replaces global operator new.
-	add_executable(engine_client_zero_frame_alloc_tests tests/zero_frame_alloc_test.cpp)
+	# Only the allocation tests replace global operator new.
+	add_executable(engine_client_zero_frame_alloc_tests tests/zero_frame_alloc_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
 	target_link_libraries(engine_client_zero_frame_alloc_tests PRIVATE engine::client engine::sim engine::core engine::test_main engine::warnings)
 	add_test(NAME engine_client_zero_frame_alloc COMMAND engine_client_zero_frame_alloc_tests)
+
+	add_executable(engine_client_mod_menu_cache_tests tests/mod_menu_cache_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
+	target_link_libraries(engine_client_mod_menu_cache_tests PRIVATE engine::client engine::sim engine::core engine::test_main engine::warnings)
+	add_test(NAME engine_client_mod_menu_cache COMMAND engine_client_mod_menu_cache_tests)
 
 	add_executable(engine_client_audio_tests tests/audio_test.cpp)
 	target_link_libraries(engine_client_audio_tests PRIVATE engine::client engine::test_main engine::warnings)

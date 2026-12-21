@@ -78,7 +78,9 @@ struct LuauHost::Impl {
         int env_ref = LUA_NOREF;
         u64 reload_generation = 0;
         u64 system_order = 0;
-        ankerl::unordered_dense::map<Str, Str> save_kv;
+        bool save_dirty = false;
+        ankerl::unordered_dense::map<Str, Str, ModKeyHash, std::equal_to<>> save_kv;
+        bool save_valid = true;
         std::vector<SavedSystem> registered_systems;
         std::vector<SavedSystemOverride> system_overrides;
         std::vector<SavedRule> registered_rules;
@@ -89,16 +91,6 @@ struct LuauHost::Impl {
         ankerl::unordered_dense::map<Str, int> option_callbacks;
     };
 
-    struct ModIdHash {
-        using is_transparent = void;
-        [[nodiscard]] usize operator()(StrView text) const noexcept { return std::hash<StrView>{}(text); }
-    };
-
-    struct ModIdEqual {
-        using is_transparent = void;
-        [[nodiscard]] bool operator()(StrView lhs, StrView rhs) const noexcept { return lhs == rhs; }
-    };
-
     struct EventHandlerRef {
         Str mod_id;
         int fn_ref = LUA_NOREF;
@@ -106,11 +98,12 @@ struct LuauHost::Impl {
         u64 seq = 0;
     };
 
-    ankerl::unordered_dense::segmented_map<Str, ModRuntime, ModIdHash, ModIdEqual> mods;
+    ankerl::unordered_dense::segmented_map<Str, ModRuntime, ModKeyHash, std::equal_to<>> mods;
     ankerl::unordered_dense::map<StrId, std::vector<EventHandlerRef>> event_handlers;
     EventSubscription event_bridge;
     const LuauRuleContext* active_rule{};
     u64 next_system_order = 1;
+    u64 save_revision = 0;
     // Callbacks must not mutate dispatch containers (systems, events, rules) they may be running inside.
     u32 callback_dispatch_depth = 0;
     std::shared_ptr<std::atomic<bool>> alive_token = std::make_shared<std::atomic<bool>>(true);
@@ -124,15 +117,24 @@ struct LuauHost::Impl {
     Expected<void, LuauError> run_loaded_chunk(StrView mod_id);
     Expected<void, LuauError> compile_and_run(StrView mod_id, StrView chunk_name, StrView source);
     void load_mod_save_from_world(StrView mod_id, ModRuntime& rt);
-    void persist_single_mod_save(StrView mod_id, const ModRuntime& rt);
+    bool persist_single_mod_save(StrView mod_id, ModRuntime& rt);
     u64 system_order_for(ModRuntime& rt) noexcept;
     void add_event_handler(StrId event_id, EventHandlerRef handler);
     void detach_mod_hooks(StrView mod_id, const ModRuntime& rt);
-    void reattach_mod_hooks(StrView mod_id, ModRuntime& rt);
+    void attach_mod_hooks(StrView mod_id, ModRuntime& rt);
+    void connect_events();
+    void clear_controls();
     void unref_mod_runtime(ModRuntime& rt) const;
-    int invoke(StrView mod_id, int nargs, int nresults);
+    int invoke(StrView mod_id, int nargs, int nresults, bool callback = false,
+               const LuauRuleContext* context = nullptr);
     int call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults, const LuauRuleContext* context = nullptr);
-    Expected<void, LuauError> replace_control(StrView mod_id);
+    struct Script {
+        StrView mod_id;
+        StrView source;
+    };
+    class Batch;
+    Expected<void, LuauError> activate(Span<const Script> scripts, const ControlActivation& activation,
+                                       bool reload = false);
     // Lifecycle changes must reject before detaching refs or moving a runtime whose callbacks are live.
     [[nodiscard]] bool callbacks_live() const noexcept;
 };

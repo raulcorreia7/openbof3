@@ -5,6 +5,7 @@
 #include "session_battle_damage.h"
 #include "session_combat.h"
 
+#include <limits>
 #include <span>
 
 using bof3::i32;
@@ -14,6 +15,19 @@ using bof3::u8;
 i32 session_battle_scale_damage(i32 damage_value, i32 multiplier, u16 elements, i32 element_modifier, i32 holy_rate) {
     return session_combat().damage.scale_damage(
         bof3::BattleScaleDamageInput{damage_value, multiplier, elements, element_modifier, holy_rate});
+}
+
+i32 session_battle_final_damage(i32 damage, bof3::i32 player_attacker) {
+    if (!player_attacker || damage == 0) return damage;
+    const auto& modifier = session_combat().normal_damage_modifier;
+    if (!modifier.active()) return damage;
+
+    const i32 modified = modifier.modulate(damage);
+    constexpr i32 low = std::numeric_limits<bof3::i16>::min();
+    constexpr i32 high = std::numeric_limits<bof3::i16>::max();
+    if (modified < low) return low;
+    if (modified > high) return high;
+    return modified;
 }
 
 i32 session_battle_base_damage(i32 power, i32 defense, bof3::i32 skip_reduction, i32 random_low) {
