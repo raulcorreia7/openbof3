@@ -1,14 +1,19 @@
-#include <foundation/io/name_table.hpp>
 #include <foundation/io/path.hpp>
-#include <foundation/io/vfs.hpp>
+#include <foundation/io/vfs/overlay.hpp>
+
+#include "internal.hpp"
 
 #include <algorithm>
-#include <cstdint>
+#include <expected>
 #include <limits>
+#include <memory>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 using namespace foundation::scalars;
 
@@ -24,17 +29,14 @@ struct vfs::claim {
 
 namespace {
 
-std::expected<std::string, vfs_error> read_text_file(u64 size, usize max_bytes, auto open) {
-    std::string text;
-    if (size > max_bytes || size > text.max_size()) return std::unexpected(vfs_error::too_large);
-    auto input = open();
-    // An optional file may be absent, but it may not disappear mid-load.
-    if (!input) return std::unexpected(input.error() == vfs_error::not_found ? vfs_error::io : input.error());
-    if ((*input)->size() != size) return std::unexpected(vfs_error::io);
-    text.resize(static_cast<usize>(size));
-    if (!text.empty() && !read_exact(**input, 0, std::as_writable_bytes(std::span(text))))
-        return std::unexpected(vfs_error::io);
-    return text;
+// Whether a file at one of path's ancestors hides it within this mount.
+std::expected<bool, vfs_error> under_file(const mount& provider, const std::string& path) {
+    for (auto slash = path.find('/'); slash != std::string::npos; slash = path.find('/', slash + 1)) {
+        const auto info = provider.stat(std::string_view(path).substr(0, slash));
+        if (info && !info->directory) return true;
+        if (!info && info.error() != vfs_error::not_found) return std::unexpected(info.error());
+    }
+    return false;
 }
 
 // Keeps the mount alive while a source it handed out is still open.
@@ -53,198 +55,7 @@ private:
     std::unique_ptr<byte_source> source_;
 };
 
-// Mount adapter that exposes validated logical -> canonical aliases while keeping exact paths first.
-class aliased_mount final : public mount {
-public:
-    aliased_mount(std::shared_ptr<const mount> provider, name_table alias_names, std::vector<std::string> targets)
-        : provider_(std::move(provider)), alias_names_(std::move(alias_names)), targets_(std::move(targets)) {}
-
-    std::expected<entry_info, vfs_error> stat(std::string_view path) const override {
-        const auto exact = provider_->stat(path);
-        if (exact || exact.error() != vfs_error::not_found) return exact;
-        if (const auto index = alias_names_.find(path)) {
-            const auto target = provider_->stat(targets_[*index]);
-            if (target && target->directory) return std::unexpected(vfs_error::corrupt);
-            return target;
-        }
-        if (alias_names_.is_directory(path)) return entry_info{0, true};
-        return std::unexpected(vfs_error::not_found);
-    }
-
-    std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const override {
-        auto exact = provider_->open(path);
-        if (exact || exact.error() != vfs_error::not_found) return exact;
-        if (const auto index = alias_names_.find(path)) return provider_->open(targets_[*index]);
-        return std::unexpected(vfs_error::not_found);
-    }
-
-    std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const override {
-        const auto base = provider_->list(directory);
-        if (!base && base.error() != vfs_error::not_found) return std::unexpected(base.error());
-        const auto aliased = alias_names_.list(directory);
-        if (!aliased && aliased.error() != vfs_error::not_found) return std::unexpected(aliased.error());
-        if (!base && !aliased) return std::unexpected(vfs_error::not_found);
-
-        std::vector<dir_entry> merged;
-        if (base) merged.insert(merged.end(), base->begin(), base->end());
-        if (aliased) merged.insert(merged.end(), aliased->begin(), aliased->end());
-        std::ranges::sort(merged);
-        const auto [first, last] = std::ranges::unique(merged);
-        merged.erase(first, last);
-        const auto same_name = [](const dir_entry& a, const dir_entry& b) { return a.name == b.name; };
-        if (std::ranges::adjacent_find(merged, same_name) != merged.end()) return std::unexpected(vfs_error::ambiguous);
-        return merged;
-    }
-
-private:
-    std::shared_ptr<const mount> provider_;
-    name_table alias_names_;
-    std::vector<std::string> targets_;
-};
-
-std::expected<void, vfs_error> collect_files(const mount& provider, std::string_view root, auto add) {
-    std::vector<std::string> pending;
-    pending.emplace_back(root);
-    while (!pending.empty()) {
-        auto directory = std::move(pending.back());
-        pending.pop_back();
-        auto entries = provider.list(directory);
-        if (!entries) {
-            if (directory != root && entries.error() == vfs_error::not_found) return std::unexpected(vfs_error::io);
-            return std::unexpected(entries.error());
-        }
-        for (auto& entry : *entries) {
-            auto path = directory.empty() ? std::move(entry.name) : directory + '/' + entry.name;
-            if (entry.directory)
-                pending.push_back(std::move(path));
-            else
-                add(std::move(path));
-        }
-    }
-    return {};
-}
-
-// Whether a file at one of path's ancestors hides it within this mount.
-std::expected<bool, vfs_error> under_file(const mount& provider, const std::string& path) {
-    for (auto slash = path.find('/'); slash != std::string::npos; slash = path.find('/', slash + 1)) {
-        const auto info = provider.stat(std::string_view(path).substr(0, slash));
-        if (info && !info->directory) return true;
-        if (!info && info.error() != vfs_error::not_found) return std::unexpected(info.error());
-    }
-    return false;
-}
-
 } // namespace
-
-std::expected<std::vector<std::string>, vfs_error> mount::list_files(std::string_view directory) const {
-    std::vector<std::string> files;
-    const auto result = collect_files(*this, directory, [&](std::string path) { files.push_back(std::move(path)); });
-    if (!result) return std::unexpected(result.error());
-    std::ranges::sort(files);
-    return files;
-}
-
-std::expected<std::string, vfs_error> read_text(const mount& files, std::string_view path, usize max_bytes) {
-    const auto entry = files.stat(path);
-    if (!entry) return std::unexpected(entry.error());
-    if (entry->directory) return std::unexpected(vfs_error::invalid_path);
-    return read_text_file(entry->size, max_bytes, [&] { return files.open(path); });
-}
-
-std::expected<std::string, vfs_error> read_text(const vfs& files, std::string_view path, usize max_bytes) {
-    const auto selected = files.select_file(path);
-    if (!selected) return std::unexpected(selected.error());
-    return read_text_file(selected->size(), max_bytes, [&] { return selected->open(); });
-}
-
-std::expected<name_table, vfs_error> name_table::build_aliases(std::vector<path_alias>& aliases) {
-    std::vector<std::string_view> raw_logicals;
-    raw_logicals.reserve(aliases.size());
-    for (auto& entry : aliases) {
-        auto logical = normalize_path(entry.logical);
-        if (!logical) return std::unexpected(vfs_error::invalid_path);
-        auto target = normalize_path(entry.canonical);
-        if (!target) return std::unexpected(vfs_error::invalid_path);
-        entry.logical = std::move(*logical);
-        entry.canonical = std::move(*target);
-    }
-    for (const auto& entry : aliases) raw_logicals.push_back(entry.logical);
-
-    auto alias_names = name_table::build(raw_logicals);
-    if (!alias_names) return std::unexpected(alias_names.error());
-
-    // Reject self-loops and multi-hop alias cycles before consulting the backing mount.
-    std::vector<u8> visit_state(aliases.size(), 0u);
-    std::vector<usize> trail;
-    for (usize start = 0; start < aliases.size(); ++start) {
-        if (visit_state[start] != 0u) continue;
-        trail.clear();
-        for (std::optional<usize> cur = start; cur; cur = alias_names->find(aliases[*cur].canonical)) {
-            if (visit_state[*cur] == 1u) return std::unexpected(vfs_error::corrupt);
-            if (visit_state[*cur] == 2u) break;
-            visit_state[*cur] = 1u;
-            trail.push_back(*cur);
-        }
-        for (const usize idx : trail) visit_state[idx] = 2u;
-    }
-
-    return alias_names;
-}
-
-std::expected<std::shared_ptr<const mount>, vfs_error> make_aliased_mount(std::shared_ptr<const mount> provider,
-                                                                          std::vector<path_alias> aliases) {
-    if (!provider) return std::unexpected(vfs_error::corrupt);
-    if (aliases.empty()) return provider;
-
-    auto alias_names = name_table::build_aliases(aliases);
-    if (!alias_names) return std::unexpected(alias_names.error());
-
-    // Reject file/directory kind conflicts between alias paths and entries already in provider.
-    std::set<std::string> implied_dirs;
-    for (const auto& entry : aliases) {
-        const auto info = provider->stat(entry.logical);
-        if (info && info->directory) return std::unexpected(vfs_error::ambiguous);
-        if (!info && info.error() != vfs_error::not_found) return std::unexpected(info.error());
-        for (auto slash = entry.logical.find('/'); slash != std::string::npos;
-             slash = entry.logical.find('/', slash + 1)) {
-            implied_dirs.emplace(entry.logical.substr(0, slash));
-        }
-    }
-    for (const auto& dir : implied_dirs) {
-        const auto info = provider->stat(dir);
-        if (info && !info->directory) return std::unexpected(vfs_error::ambiguous);
-        if (!info && info.error() != vfs_error::not_found) return std::unexpected(info.error());
-    }
-
-    // Resolve each alias to its concrete file target within provider.
-    std::vector<std::string> resolved_targets(aliases.size());
-    for (usize i = 0; i < aliases.size(); ++i) {
-        if (!resolved_targets[i].empty()) continue;
-        std::string_view target = aliases[i].canonical;
-        std::vector<usize> chain;
-        for (;;) {
-            const auto info = provider->stat(target);
-            if (info) {
-                if (info->directory) return std::unexpected(vfs_error::corrupt);
-                resolved_targets[i] = std::string(target);
-                break;
-            }
-            if (info.error() != vfs_error::not_found) return std::unexpected(info.error());
-            const auto next = alias_names->find(target);
-            if (!next) return std::unexpected(vfs_error::corrupt);
-            if (!resolved_targets[*next].empty()) {
-                resolved_targets[i] = resolved_targets[*next];
-                break;
-            }
-            chain.push_back(*next);
-            target = aliases[*next].canonical;
-        }
-        for (const auto link : chain) resolved_targets[link] = resolved_targets[i];
-    }
-
-    return std::make_shared<const aliased_mount>(std::move(provider), std::move(*alias_names),
-                                                 std::move(resolved_targets));
-}
 
 vfs::mount_id vfs::insert(std::shared_ptr<const mount> provider, i64 priority) {
     const auto id = next_id_++;
@@ -416,7 +227,7 @@ std::expected<std::vector<dir_entry>, vfs_error> vfs::list(std::string_view dire
 std::expected<std::vector<vfs::overlap>, vfs_error> vfs::overlaps() const {
     std::set<std::string> files;
     for (const auto& s : slots_) {
-        auto result = collect_files(*s.provider, "", [&](std::string path) { files.insert(std::move(path)); });
+        auto result = detail::collect_files(*s.provider, "", [&](std::string path) { files.insert(std::move(path)); });
         if (!result) return std::unexpected(result.error());
     }
 
