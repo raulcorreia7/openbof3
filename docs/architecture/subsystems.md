@@ -310,7 +310,7 @@ Foundational types, virtual filesystems, memory arenas, threading, and format de
 
 - **Lock-free game ↔ RT boundary:** [`AudioEngine`](../../engine/client/include/engine/client/audio.hpp) accepts `play_clip`, `set_listener`, `attach_synth_node`, and `detach_synth_node` on the game thread and pushes `AudioCommand` structs into a power-of-two `SpscRingBuffer<AudioCommand, 1024>` (64-byte cache-line aligned acquire/release atomics, TSan-clean).
 - The real-time callback must avoid heap allocations, blocking locks and system calls. Apply the same rule to every registered synth.
-- The client uses miniaudio to decode WAV, FLAC and MP3 to float32 PCM. Vorbis and Opus support depend on installed adapters. The [stereo mixer](../../engine/client/src/audio_simd.cpp) uses a portable, compiler-vectorizable loop. `AudioSynthNode` supplies the versioned C callback. SDL owns the device stream.
+- The client uses miniaudio to decode WAV, FLAC and MP3 to float32 PCM. Vorbis and Opus support depend on installed adapters. The [stereo mixer](../../engine/client/src/audio/audio_simd.cpp) uses a portable, compiler-vectorizable loop. `AudioSynthNode` supplies the versioned C callback. SDL owns the device stream.
 
 ### `vfs` (`engine/foundation/io`, `engine/core/vfs.hpp`, `engine/core/asset_store.hpp`)
 

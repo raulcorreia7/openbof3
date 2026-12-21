@@ -1,25 +1,25 @@
 add_library(engine_client STATIC
-	src/frame_graph.cpp
-	src/interpolation.cpp
-	src/platform.cpp
+	src/render/frame_graph.cpp
+	src/render/interpolation.cpp
+	src/platform/platform.cpp
 	src/platform/file_watcher.cpp
 	src/platform/input_map.cpp
-	src/audio.cpp
+	src/audio/audio.cpp
 	src/audio/decode.cpp
 	src/audio/sdl_stream.cpp
-	src/audio_simd.cpp
-	src/ui.cpp
+	src/audio/audio_simd.cpp
+	src/ui/ui.cpp
 	src/ui/text_shaper.cpp
-	src/crash_share.cpp
-	src/mod_menu.cpp
-	src/mod_menu/model.cpp
-	src/mod_menu_input.cpp
-	src/mod_menu_view.cpp
-	src/mod_menu_view/draw.cpp
-	src/mod_menu_view/metrics.cpp
-	src/mod_menu_view/text.cpp
-	src/mod_storage.cpp
-	src/mod_preferences.cpp
+	src/diagnostics/crash_share.cpp
+	src/mod/mod_menu.cpp
+	src/mod/mod_menu/model.cpp
+	src/mod/mod_menu_input.cpp
+	src/mod/mod_menu_view.cpp
+	src/mod/mod_menu_view/draw.cpp
+	src/mod/mod_menu_view/metrics.cpp
+	src/mod/mod_menu_view/text.cpp
+	src/mod/mod_storage.cpp
+	src/mod/mod_preferences.cpp
 )
 add_library(engine::client ALIAS engine_client)
 target_compile_features(engine_client PUBLIC cxx_std_23)
@@ -56,7 +56,7 @@ target_include_directories(engine_client SYSTEM PRIVATE ${ENGINE_MINIAUDIO_INCLU
 if(TARGET PkgConfig::ENGINE_MINIAUDIO)
 	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_MINIAUDIO)
 else()
-	target_sources(engine_client PRIVATE src/miniaudio.c)
+	target_sources(engine_client PRIVATE src/audio/miniaudio.c)
 	target_link_libraries(engine_client PRIVATE ${CMAKE_DL_LIBS})
 endif()
 find_path(ENGINE_VORBIS_ADAPTER miniaudio_libvorbis.h HINTS ${ENGINE_MINIAUDIO_INCLUDE_DIR} PATH_SUFFIXES extras)
@@ -72,7 +72,7 @@ if(ENGINE_OPUSFILE_FOUND AND ENGINE_OPUS_ADAPTER)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_LIBOPUS=1)
 endif()
 if(TARGET engine::slang)
-	target_sources(engine_client PRIVATE src/advanced_render.cpp)
+	target_sources(engine_client PRIVATE src/render/advanced_render.cpp)
 	target_sources(engine_client PUBLIC
 		FILE_SET HEADERS
 		BASE_DIRS include
