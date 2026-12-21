@@ -97,13 +97,13 @@ foreach(library IN ITEMS foundation_io foundation_archive foundation_host)
 		if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 			target_compile_options(${library} PRIVATE -fno-gnu-unique)
 		endif()
-		if(TARGET openbof3::warnings)
-			target_link_libraries(${library} PRIVATE openbof3::warnings)
+		if(TARGET engine::warnings)
+			target_link_libraries(${library} PRIVATE engine::warnings)
 		endif()
 	endif()
 endforeach()
 
-if(BUILD_TESTING AND TARGET openbof3::test_main AND TARGET foundation::host)
+if(BUILD_TESTING AND TARGET engine::test_main AND TARGET foundation::host)
 	add_executable(foundation_tests
 		tests/base/base.cpp
 		tests/io/source.cpp
@@ -114,7 +114,7 @@ if(BUILD_TESTING AND TARGET openbof3::test_main AND TARGET foundation::host)
 		tests/host/directory_mount.cpp
 		tests/host/writable_directory.cpp
 	)
-	target_link_libraries(foundation_tests PRIVATE foundation::host openbof3::test_main openbof3::warnings)
+	target_link_libraries(foundation_tests PRIVATE foundation::host engine::test_main engine::warnings)
 	if(FOUNDATION_ZIP)
 		find_package(Threads REQUIRED)
 		target_sources(foundation_tests PRIVATE tests/host/zip_mount.cpp)
@@ -133,7 +133,7 @@ if(BUILD_TESTING AND TARGET openbof3::test_main AND TARGET foundation::host)
 	# The fault injector wraps syscalls process-wide.
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		add_executable(foundation_host_faults_tests tests/host/faults.cpp)
-		target_link_libraries(foundation_host_faults_tests PRIVATE foundation::host openbof3::test_main openbof3::warnings)
+		target_link_libraries(foundation_host_faults_tests PRIVATE foundation::host engine::test_main engine::warnings)
 		target_link_options(foundation_host_faults_tests PRIVATE "LINKER:--wrap=readdir,--wrap=fstatat,--wrap=fsync")
 		add_test(NAME foundation_host_faults COMMAND foundation_host_faults_tests)
 	endif()
