@@ -91,15 +91,28 @@ make format CHECK=1
 # Full static analysis gate (layer hygiene, ast-grep, docs links, ruff, clang-tidy)
 make lint PRESET=linux-debug
 
-# Run ASan + UBSan or TSan suites
+# Run ASan, leak detection, UBSan and the threaded test selection
 make asan
+make asan-game
 make tsan
+
+# Run generated operation sequences, or replay a single trial
+make fuzz
+make fuzz DOMAIN=world SEED=1081 TRIALS=1
+
+# Measure optimized engine paths and optionally a local pack
+make bench
+make bench ARCHIVE=/path/to/example.pk4 READERS=4
 
 # Verify every public FILE_SET HEADERS header compiles standalone
 cmake --build --preset linux-debug --target all_verify_interface_header_sets
 ```
 
-With `BOF3_DISC` set, run the GPU suite to include the input and screenshot test.
+`make fuzz` runs 5,000 deterministic trials per available [domain](tests/properties) under the sanitizers. The full build checks virtual files, pack ordering, world snapshots, EMI edits, gameplay and display output. Each trial starts from its own domain and seed. Failures print a replay command. Ordinary CTest runs 50 trials per domain. These checks generate structured operations and compare results with a reference model or an invariant.
+
+`make bench` uses an independent release build. The optional archive measurement includes decompression, CRC checks, reads and a sampled checksum. It reports the median of nine runs after warmup. The job pool limits parallel readers to the smaller of the file count and reported hardware concurrency. Compare checksums and timings on the same machine and pack.
+
+Set `BOF3_DISC` for `make asan-game` and the GPU suite. The former instruments the separate campaign build, including the C code. The latter includes the input and screenshot test.
 
 ```sh
 make test PRESET=linux-sdl-gpu JOBS=4

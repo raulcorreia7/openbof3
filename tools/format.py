@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CPP_DIRS = ("engine", "sdk", "games", "benchmarks")
+CPP_DIRS = ("engine", "sdk", "games", "benchmarks", "tests/properties")
 CPP_EXTS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inl"}
 SKIP_SUBSTRINGS = (
     "third_party",

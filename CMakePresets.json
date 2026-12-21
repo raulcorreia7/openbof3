@@ -55,6 +55,7 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
       }
     },
@@ -64,6 +65,7 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer"
       }
     },
@@ -198,7 +200,12 @@
     {
       "name": "linux-asan",
       "inherits": "linux-test-base",
-      "configurePreset": "linux-asan"
+      "configurePreset": "linux-asan",
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1:exitcode=91",
+        "LSAN_OPTIONS": "exitcode=92",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      }
     },
     {
       "name": "linux-tsan",
@@ -206,7 +213,7 @@
       "configurePreset": "linux-tsan",
       "filter": {
         "include": {
-          "name": "engine_core_types_strings|engine_core_jobs|engine_core_vfs_assets|engine_sim_events_scheduler|engine_client_audio"
+          "name": "^foundation_tests$|engine_core_types_strings|engine_core_jobs|engine_core_vfs_assets|engine_sim_events_scheduler|engine_client_audio"
         }
       }
     },
