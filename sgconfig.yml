@@ -1,2 +1,16 @@
 ruleDirs:
   - rules/ast-grep
+testConfigs:
+  - testDir: rules/tests
+languageGlobs:
+  Cpp:
+    - "*.inc"
+    - "*.inl"
+    - "*.ixx"
+    - "*.cppm"
+    - "*.cpp.in"
+    - "*.hpp.in"
+    - "*.h.in"
+    - "*.c.in"
+    - "*.c"
+    - "*.h"

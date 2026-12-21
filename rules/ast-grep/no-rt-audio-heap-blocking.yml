@@ -1,0 +1,35 @@
+id: no-rt-audio-heap-blocking
+language: Cpp
+severity: error
+message: "Keep real-time mixing bounded. Prepare buffers and perform blocking work off the device thread."
+files:
+  - "engine/client/include/engine/client/audio.hpp"
+  - "engine/client/src/audio.cpp"
+  - "engine/client/src/audio_simd.cpp"
+rule:
+  all:
+    - any:
+        - kind: new_expression
+        - kind: delete_expression
+        - kind: qualified_identifier
+          regex: '^(::)?std::(make_shared|make_unique|allocate_shared|allocate_unique|mutex|recursive_mutex|shared_mutex|timed_mutex|recursive_timed_mutex|condition_variable|condition_variable_any|lock_guard|unique_lock|shared_lock|scoped_lock|thread|jthread|async|future|promise|packaged_task|counting_semaphore|binary_semaphore|latch|barrier|filesystem|fstream|ifstream|ofstream|random_device|vector|basic_string|string|deque|map|unordered_map|unordered_set|multimap|multiset|set|list|forward_list|function|shared_ptr|unique_ptr|weak_ptr)(<|::|$)'
+        - kind: call_expression
+          has:
+            field: function
+            regex: '^(::)?(std::)?(malloc|calloc|realloc|free|aligned_alloc|posix_memalign|_aligned_malloc|_aligned_free|operator new|operator delete|system|popen|_popen|fork|vfork|execve|execv|execvp|execl|execlp|posix_spawn)$'
+        - kind: call_expression
+          has:
+            field: function
+            regex: '(^|[.>:])(lock|try_lock|lock_shared|unlock_shared|sleep_for|sleep_until|yield|join|detach|wait|wait_for|wait_until)$'
+        - kind: call_expression
+          has:
+            field: function
+            regex: '(^|[.>:])(push_back|emplace_back|emplace|insert|assign|shrink_to_fit|rehash|reserve|resize)$'
+    - inside:
+        stopBy: end
+        kind: function_definition
+        not:
+          # Setup/teardown and decode helpers may allocate before audio enters the RT callback.
+          has:
+            field: declarator
+            regex: '(AudioEngine::AudioEngine|AudioEngine::~AudioEngine|decode_audio_memory|open_sdl_stream|close_sdl_stream|vorbis_backend_(init|uninit)|opus_backend_(init|uninit))'

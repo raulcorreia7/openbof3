@@ -10,7 +10,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 if __package__:
@@ -44,64 +43,16 @@ def run_ast_grep_self_test() -> int:
         print("lint.py: ast-grep/sg not found on PATH", file=sys.stderr)
         return 1
 
-    cases: list[tuple[str, str, str]] = [
-        (
-            "rules/ast-grep/no-std-any.yml",
-            "engine/core/src/sample.cpp",
-            "void f() { std::any x; }\n",
-        ),
-        (
-            "rules/ast-grep/hot-path-dense-maps.yml",
-            "engine/core/src/sample.cpp",
-            "std::unordered_map<int, int> m;\n",
-        ),
-        (
-            "rules/ast-grep/no-version-suffix-api.yml",
-            "sdk/include/sample.hpp",
-            "struct EngineApiV1 { int x; };\n",
-        ),
-        (
-            "rules/ast-grep/no-retail-caps-in-game-cpp.yml",
-            "games/bof3/src/sample.cpp",
-            "std::array<int, 3> party; int cap = 999;\n",
-        ),
-        (
-            "rules/ast-grep/no-platform-calls.yml",
-            "engine/sim/src/sample.cpp",
-            "void f() { ::SDL_GetTicks(); }\n",
-        ),
-        (
-            "rules/ast-grep/no-platform-calls.yml",
-            "games/sample/src/game.cpp",
-            "void f() { dlopen(path, mode); }\n",
-        ),
-    ]
-    failed = 0
-    with tempfile.TemporaryDirectory(prefix="openbof3_sg_selftest_") as tmp_dir:
-        tmp_root = Path(tmp_dir)
-        for rule_rel, sample_rel, snippet in cases:
-            rule_path = ROOT / rule_rel
-            sample = tmp_root / sample_rel
-            sample.parent.mkdir(parents=True, exist_ok=True)
-            sample.write_text(snippet, encoding="utf-8")
-            proc = subprocess.run(
-                [sg_bin, "scan", "--rule", str(rule_path), sample_rel],
-                cwd=tmp_root,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode == 0:
-                failed += 1
-                print(
-                    f"lint.py: ast-grep self-test FAILED — rule {rule_rel} did not fire on violating snippet",
-                    file=sys.stderr,
-                )
-    if failed == 0:
-        print(
-            f"lint.py: ast-grep self-test passed ({len(cases)}/{len(cases)} rules fired on synthetic violations)"
-        )
-    return 1 if failed > 0 else 0
+    examples = subprocess.run(
+        [sg_bin, "test", "--skip-snapshot-tests"], cwd=ROOT, check=False
+    )
+    if examples.returncode:
+        return examples.returncode
+    return subprocess.run(
+        [sys.executable, "-B", "tools/tests/test_architecture.py"],
+        cwd=ROOT,
+        check=False,
+    ).returncode
 
 
 def run_ast_grep_scan() -> int:
@@ -188,7 +139,7 @@ def main() -> int:
     parser.add_argument(
         "--self-test",
         action="store_true",
-        help="Run only the ast-grep negative self-test and exit.",
+        help="Test rule examples and their directory filters.",
     )
     args = parser.parse_args()
 
