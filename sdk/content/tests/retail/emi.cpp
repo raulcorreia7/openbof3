@@ -82,7 +82,7 @@ void synthetic_tests() {
 
     const std::vector<std::byte> replacement{std::byte{'X'}, std::byte{'Y'}, std::byte{'Z'}};
     auto expected = original;
-    for (std::size_t i = 0; i < replacement.size(); ++i) {
+    for (usize i = 0; i < replacement.size(); ++i) {
         expected.at(emi_sector_size + i) = replacement[i];
     }
     expected[emi_header_size + 8] = std::byte{'X'};

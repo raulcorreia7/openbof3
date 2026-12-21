@@ -1,8 +1,7 @@
 #include <bof3/turn_queue.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstddef>
-#include <cstdint>
 #include <doctest/doctest.h>
 #include <optional>
 #include <utility>
@@ -11,13 +10,13 @@
 namespace {
 
 using TurnQueue = bof3::TurnQueue;
-using Index = std::size_t;
+using Index = bof3::usize;
 
 constexpr Index empty_id = static_cast<Index>(-1);
 
-template <std::size_t N> using OptionalSlots = std::array<std::optional<Index>, N>;
+template <bof3::usize N> using OptionalSlots = std::array<std::optional<Index>, N>;
 
-template <std::size_t N> TurnQueue::Slots slots_over(OptionalSlots<N>& values) {
+template <bof3::usize N> TurnQueue::Slots slots_over(OptionalSlots<N>& values) {
     return TurnQueue::Slots::over(values);
 }
 
@@ -26,7 +25,7 @@ TurnQueue::CancelResult reference_cancel(const TurnQueue::CancelState& state) {
     return {TurnQueue::kCommandExamine, true, false};
 }
 
-bool reference_reprisal(const TurnQueue::ReprisalInput& input, Index threshold, int roll) {
+bool reference_reprisal(const TurnQueue::ReprisalInput& input, Index threshold, bof3::i32 roll) {
     if (input.pending) return false;
     if (input.examining) return false;
     if (input.active_battler < input.party_count) return false;
@@ -63,7 +62,7 @@ struct AttackContext {
 struct ReprisalContext {
     mutable std::vector<Index> log;
     Index threshold{};
-    int roll{};
+    bof3::i32 roll{};
 
     void clear_pending() const { log.push_back(1); }
     Index filter_chance(Index chance, Index slot) const {
@@ -72,7 +71,7 @@ struct ReprisalContext {
         log.push_back(slot);
         return threshold;
     }
-    int roll_percent() const {
+    bof3::i32 roll_percent() const {
         log.push_back(3);
         return roll;
     }
@@ -103,7 +102,7 @@ TEST_CASE("TurnQueue exposes the pinned command and action layout and defaults")
 
 TEST_CASE("TurnQueue cancel clears defending and pose rules for party and enemy") {
     TurnQueue policy;
-    for (unsigned command = 0; command < 8; ++command) {
+    for (bof3::u32 command = 0; command < 8; ++command) {
         for (const bool defending : {false, true}) {
             for (const bool alt_pose : {false, true}) {
                 const TurnQueue::CancelState party{true, static_cast<Index>(command), defending, alt_pose};
@@ -150,9 +149,9 @@ TEST_CASE("TurnQueue clear_turn removes every matching wide ID over any span len
                    });
 
     OptionalSlots<600> wide{};
-    for (std::size_t i = 0; i < wide.size(); ++i) wide[i] = Index{300} + (i % 7u);
+    for (bof3::usize i = 0; i < wide.size(); ++i) wide[i] = Index{300} + (i % 7u);
     policy.clear_turn(slots_over(wide), 303u);
-    for (std::size_t i = 0; i < wide.size(); ++i) {
+    for (bof3::usize i = 0; i < wide.size(); ++i) {
         if (i % 7u == 3u)
             CHECK_FALSE(wide[i].has_value());
         else
@@ -264,7 +263,7 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
     };
     CountFixed wide;
     OptionalSlots<512> active{};
-    for (std::size_t i = 0; i < active.size(); ++i) active[i] = Index{300} + i;
+    for (bof3::usize i = 0; i < active.size(); ++i) active[i] = Index{300} + i;
     const auto result = TurnQueue::apply_queue_attacks({0u, slots_over(active), 512u}, wide);
     CHECK(result == 512u);
     CHECK(wide.members.size() == 512u);
@@ -282,7 +281,7 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
     // Start above 255 with wide IDs and a large party count.
     CountFixed large_count;
     OptionalSlots<600> large_order{};
-    for (std::size_t i = 0; i < large_order.size(); ++i) large_order[i] = Index{300} + i;
+    for (bof3::usize i = 0; i < large_order.size(); ++i) large_order[i] = Index{300} + i;
     const auto large = TurnQueue::apply_queue_attacks({300u, slots_over(large_order), 512u}, large_count);
     CHECK(large == 512u);
     CHECK(large_count.members.front() == 600u);
@@ -410,7 +409,7 @@ TEST_CASE("TurnQueue reprisal chance and roll comparisons match the pinned rule"
 
     // Compare the default rule against the pinned reference across representative states.
     const std::array<Index, 4> chances{{0u, 1u, 40u, 255u}};
-    const std::array<int, 5> rolls{{0, 1, 39, 40, 99}};
+    const std::array<bof3::i32, 5> rolls{{0, 1, 39, 40, 99}};
     for (const Index active : {Index{0}, Index{2}, Index{3}, Index{300}, Index{512}}) {
         for (const bool examining : {false, true}) {
             for (const bool reprisal : {false, true}) {
@@ -418,7 +417,7 @@ TEST_CASE("TurnQueue reprisal chance and roll comparisons match the pinned rule"
                     for (const bool exempt : {false, true}) {
                         for (const bool blocked : {false, true}) {
                             for (const Index chance : chances) {
-                                for (const int roll : rolls) {
+                                for (const bof3::i32 roll : rolls) {
                                     auto state = base_reprisal();
                                     state.examining = examining;
                                     state.reprisal = reprisal;

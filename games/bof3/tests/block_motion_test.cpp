@@ -1,30 +1,29 @@
 #include <bof3/block_motion.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <doctest/doctest.h>
 
 namespace {
 
 using namespace bof3;
 
-constexpr std::int32_t fix(int integer, unsigned fraction = 0u) {
-    return static_cast<std::int32_t>((static_cast<std::uint32_t>(static_cast<std::uint16_t>(integer)) << 16) |
-                                     fraction);
+constexpr bof3::i32 fix(bof3::i32 integer, bof3::u32 fraction = 0u) {
+    return static_cast<bof3::i32>((static_cast<bof3::u32>(static_cast<bof3::u16>(integer)) << 16) | fraction);
 }
 
-bool reference_solid(unsigned code) {
-    const unsigned low = code & 0xffu;
+bool reference_solid(bof3::u32 code) {
+    const bof3::u32 low = code & 0xffu;
     return low != 0u && low != 0xc0u && (code & 0xf0u) != 0x80u && (code & 0xf0u) != 0xa0u && low != 0x20u;
 }
 
 TEST_CASE("BlockMotion cell classification matches the pinned solidity rule") {
     BlockMotion blocks{};
     REQUIRE(blocks.valid());
-    for (unsigned code = 0; code < 0x10000u; ++code) {
+    for (bof3::u32 code = 0; code < 0x10000u; ++code) {
         CHECK(blocks.solid(code) == reference_solid(code));
     }
-    for (unsigned code : {0u, 0x20u, 0x80u, 0xa0u, 0xc0u, 0x120u, 0x1c0u, 0xffu, 0x7fffu}) {
+    for (bof3::u32 code : {0u, 0x20u, 0x80u, 0xa0u, 0xc0u, 0x120u, 0x1c0u, 0xffu, 0x7fffu}) {
         CHECK(blocks.solid(code) == reference_solid(code));
     }
 }
@@ -32,43 +31,43 @@ TEST_CASE("BlockMotion cell classification matches the pinned solidity rule") {
 TEST_CASE("BlockMotion path probe preserves corner order, height samples and actor signalling") {
     BlockMotion blocks{};
     struct Log {
-        unsigned count{};
-        int find_x{}, find_y{}, find_reach{};
-        unsigned signalled{0xffu}, signal_calls{};
-        int solid_calls{};
-        int height_calls{};
-        unsigned solid_mask{};
-        std::array<int, 4> heights{10, 10, 10, 10};
+        bof3::u32 count{};
+        bof3::i32 find_x{}, find_y{}, find_reach{};
+        bof3::u32 signalled{0xffu}, signal_calls{};
+        bof3::i32 solid_calls{};
+        bof3::i32 height_calls{};
+        bof3::u32 solid_mask{};
+        std::array<bof3::i32, 4> heights{10, 10, 10, 10};
     } log;
     // Static callbacks use a function-local pointer only during each call.
     static Log* active = nullptr;
     active = &log;
-    const auto probe = [&](std::int32_t x, std::int32_t y) {
+    const auto probe = [&](bof3::i32 x, bof3::i32 y) {
         BlockMotion::PathProbe p{};
         p.x = x;
         p.y = y;
-        p.find = [](int x, int y, int reach) -> int {
+        p.find = [](bof3::i32 x, bof3::i32 y, bof3::i32 reach) -> bof3::i32 {
             active->find_x = x;
             active->find_y = y;
             active->find_reach = reach;
             return 3;
         };
-        p.signal = [](unsigned slot) {
+        p.signal = [](bof3::u32 slot) {
             active->signalled = slot;
             ++active->signal_calls;
         };
-        p.solid = [](int cx, int cy) -> int {
+        p.solid = [](bof3::i32 cx, bof3::i32 cy) -> bof3::i32 {
             (void)cx;
             (void)cy;
             ++active->solid_calls;
-            const auto bit = static_cast<unsigned>(active->solid_calls - 1);
+            const auto bit = static_cast<bof3::u32>(active->solid_calls - 1);
             return (active->solid_mask >> bit) & 1u;
         };
-        p.height = [](std::int32_t x, std::int32_t y) -> int {
+        p.height = [](bof3::i32 x, bof3::i32 y) -> bof3::i32 {
             (void)x;
             (void)y;
             ++active->height_calls;
-            return active->heights[static_cast<unsigned>(active->height_calls - 1)];
+            return active->heights[static_cast<bof3::u32>(active->height_calls - 1)];
         };
         return blocks.blocked(p);
     };
@@ -85,13 +84,13 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
     CHECK(log.height_calls == 4);
 
     // First, second, third and fourth solid corners short-circuit in that order.
-    for (unsigned corner = 0; corner < 4; ++corner) {
+    for (bof3::u32 corner = 0; corner < 4; ++corner) {
         log = {};
         active = &log;
         log.solid_mask = 1u << corner;
         CHECK(probe(fix(-2, 0x10u), fix(9, 0x20u)));
-        CHECK(log.height_calls == static_cast<int>(corner));
-        CHECK(log.solid_calls == static_cast<int>(corner + 1));
+        CHECK(log.height_calls == static_cast<bof3::i32>(corner));
+        CHECK(log.solid_calls == static_cast<bof3::i32>(corner + 1));
     }
 
     // Uneven heights only fail after every solid and height probe has run.
@@ -114,32 +113,32 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
     BlockMotion::PathProbe none{};
     none.x = 0;
     none.y = 0;
-    none.find = [](int, int, int) -> int { return -1; };
-    none.signal = [](unsigned) { active->signal_calls++; };
-    none.solid = [](int, int) -> int { return 0; };
-    none.height = [](std::int32_t, std::int32_t) -> int { return 0; };
+    none.find = [](bof3::i32, bof3::i32, bof3::i32) -> bof3::i32 { return -1; };
+    none.signal = [](bof3::u32) { active->signal_calls++; };
+    none.solid = [](bof3::i32, bof3::i32) -> bof3::i32 { return 0; };
+    none.height = [](bof3::i32, bof3::i32) -> bof3::i32 { return 0; };
     active = &log;
     CHECK_FALSE(blocks.blocked(none));
     CHECK(log.signal_calls == 0u);
 
     // Coordinates are masked to whole cells before the solid probe, with 16-bit cell wrap.
     log = {};
-    static int first_x = 0;
-    static int first_y = 0;
+    static bof3::i32 first_x = 0;
+    static bof3::i32 first_y = 0;
     first_x = first_y = 0;
     BlockMotion::PathProbe masked{};
     masked.x = fix(5, 0xffffu);
     masked.y = fix(6, 0x1234u);
-    masked.find = [](int, int, int) -> int { return 0xff; };
-    masked.signal = [](unsigned) {};
-    masked.solid = [](int cx, int cy) -> int {
+    masked.find = [](bof3::i32, bof3::i32, bof3::i32) -> bof3::i32 { return 0xff; };
+    masked.signal = [](bof3::u32) {};
+    masked.solid = [](bof3::i32 cx, bof3::i32 cy) -> bof3::i32 {
         if (first_x == 0 && first_y == 0) {
             first_x = cx;
             first_y = cy;
         }
         return 0;
     };
-    masked.height = [](std::int32_t, std::int32_t) -> int { return 1; };
+    masked.height = [](bof3::i32, bof3::i32) -> bof3::i32 { return 1; };
     active = &log;
     CHECK_FALSE(blocks.blocked(masked));
     CHECK(first_x == 5);
@@ -147,11 +146,11 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
 
     // Per-world override and validity.
     BlockMotion custom{};
-    custom.solid = [](unsigned) noexcept { return true; };
+    custom.solid = [](bof3::u32) noexcept { return true; };
     CHECK(custom.solid(0u));
     CHECK(blocks.solid(0u) == reference_solid(0u));
     custom.blocked = [](BlockMotion::PathProbe) noexcept { return false; };
-    custom.claim = [](int, int, BlockMotion::CellEffects) noexcept { return 73u; };
+    custom.claim = [](bof3::i32, bof3::i32, BlockMotion::CellEffects) noexcept { return 73u; };
     custom.release = nullptr;
     CHECK_FALSE(custom.blocked(masked));
     CHECK(custom.claim(0, 0, {}) == 73u);
@@ -167,28 +166,28 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
 TEST_CASE("BlockMotion claim and release mirror fractional cell footprint and save order") {
     BlockMotion blocks{};
     struct Trace {
-        unsigned cells[32]{};
-        unsigned heights[32]{};
-        int cx[32]{}, cy[32]{};
-        unsigned count{}, height_count{};
-        unsigned writes{};
+        bof3::u32 cells[32]{};
+        bof3::u32 heights[32]{};
+        bof3::i32 cx[32]{}, cy[32]{};
+        bof3::u32 count{}, height_count{};
+        bof3::u32 writes{};
     } trace;
     static Trace* state = nullptr;
     state = &trace;
 
     BlockMotion::CellEffects fx{
-        [](int x, int y, unsigned value) {
+        [](bof3::i32 x, bof3::i32 y, bof3::u32 value) {
             state->heights[state->height_count] = value;
             state->cx[state->height_count] = x;
             state->cy[state->height_count] = y;
             ++state->height_count;
         },
-        [](int x, int y) -> unsigned {
+        [](bof3::i32 x, bof3::i32 y) -> bof3::u32 {
             (void)x;
             (void)y;
             return 0x40u + state->writes;
         },
-        [](int x, int y, unsigned code) {
+        [](bof3::i32 x, bof3::i32 y, bof3::u32 code) {
             state->cells[state->count] = code;
             state->cx[state->count] = x;
             state->cy[state->count] = y;
@@ -199,7 +198,7 @@ TEST_CASE("BlockMotion claim and release mirror fractional cell footprint and sa
     };
 
     // Integer-aligned coordinates claim one cell and restore only that cell.
-    unsigned saved = blocks.claim(fix(5), fix(-9), fx);
+    bof3::u32 saved = blocks.claim(fix(5), fix(-9), fx);
     CHECK(saved == 0x40u);
     CHECK(trace.height_count == 1u);
     CHECK(trace.count == 1u);
@@ -322,7 +321,7 @@ TEST_CASE("BlockMotion push, slide, shatter and start responses preserve retail 
 
     // Replacement policies are per world and null callbacks invalidate.
     BlockMotion custom{};
-    custom.shatter = [](unsigned timer) noexcept { return BlockMotion::Shatter{timer, true}; };
+    custom.shatter = [](bof3::u32 timer) noexcept { return BlockMotion::Shatter{timer, true}; };
     CHECK(custom.shatter(9u).clear);
     CHECK_FALSE(blocks.shatter(9u).clear);
     custom.shatter = nullptr;

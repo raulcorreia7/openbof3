@@ -1,8 +1,8 @@
 #pragma once
 
+#include <bof3/types.hpp>
 #include <bof3/walk_step.hpp>
 
-#include <cstdint>
 #include <span>
 
 namespace bof3 {
@@ -10,24 +10,24 @@ namespace bof3 {
 // Samples have already passed the individual height and facing tests.
 // A footprint combines the results without probing the terrain again.
 struct WalkCells {
-    enum class Kind : std::uint8_t { Floor, Blocked, Layer, Ledge, Ladder, Exit, Threshold };
-    enum class Width : std::uint8_t { Single, Wide };
-    enum class Turn : std::uint8_t { Keep, Stop, SnapHorizontal, SnapVertical, Clockwise };
-    enum Exit : std::uint8_t { Edge = 0, Door = 1, Passage = 2, LadderEntry = 3, Warp = 14, Return = 15 };
+    enum class Kind : u8 { Floor, Blocked, Layer, Ledge, Ladder, Exit, Threshold };
+    enum class Width : u8 { Single, Wide };
+    enum class Turn : u8 { Keep, Stop, SnapHorizontal, SnapVertical, Clockwise };
+    enum Exit : u8 { Edge = 0, Door = 1, Passage = 2, LadderEntry = 3, Warp = 14, Return = 15 };
 
     struct Cell {
         Kind kind{};
-        unsigned variant{};
+        u32 variant{};
         constexpr bool operator==(const Cell&) const noexcept = default;
     };
     using Footprint = std::span<const Cell>;
 
-    enum class Surface : std::uint8_t { Floor, Hazard, Obstacle, Gate, Examine, Layer, Ledge, Exit };
-    enum class Check : std::uint8_t { None, Step, Drop };
-    enum class Result : std::uint8_t { Reject, Open, Keep, Layer, Ladder, Door };
+    enum class Surface : u8 { Floor, Hazard, Obstacle, Gate, Examine, Layer, Ledge, Exit };
+    enum class Check : u8 { None, Step, Drop };
+    enum class Result : u8 { Reject, Open, Keep, Layer, Ladder, Door };
     struct Sample {
         Surface surface{};
-        unsigned variant{};
+        u32 variant{};
         Cell approach{};
         WalkStep::Facing facing{};
         bool follower{}, world_map{}, gate_open{};
@@ -39,9 +39,9 @@ struct WalkCells {
 
     // Six ladder selectors specify an exact heading. The shared approach
     // accepts both positive axes.
-    [[nodiscard]] static constexpr bool accepts_ladder(unsigned selector, WalkStep::Facing facing) noexcept {
+    [[nodiscard]] static constexpr bool accepts_ladder(u32 selector, WalkStep::Facing facing) noexcept {
         using Facing = WalkStep::Facing;
-        if (selector <= static_cast<unsigned>(Facing::South)) return selector == static_cast<unsigned>(facing);
+        if (selector <= static_cast<u32>(Facing::South)) return selector == static_cast<u32>(facing);
         return selector == 8 && (facing == Facing::East || facing == Facing::South);
     }
 
@@ -145,7 +145,7 @@ struct WalkCells {
     }
 
     decltype(&classify) evaluate{classify};
-    WalkStep::Terrain (*action)(unsigned) noexcept = [](unsigned variant) noexcept {
+    WalkStep::Terrain (*action)(u32) noexcept = [](u32 variant) noexcept {
         using Terrain = WalkStep::Terrain;
         if (variant == Door || variant == Return) return Terrain::Exit;
         return variant == Passage ? Terrain::Passage : Terrain::Ladder;

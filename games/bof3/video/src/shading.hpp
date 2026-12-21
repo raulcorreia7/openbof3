@@ -3,10 +3,12 @@
 // Copyright (c) 2026 Raúl Correia and BOF3 contributors. See docs/notices/bof3-player.txt.
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include "texture_cache.hpp"
 
 namespace bof3::video::detail {
-inline int blend_channel(int mode, int back, int front) noexcept {
+inline i32 blend_channel(i32 mode, i32 back, i32 front) noexcept {
     switch (mode) {
     case 0:
         return (back + front) >> 1;
@@ -19,21 +21,21 @@ inline int blend_channel(int mode, int back, int front) noexcept {
     }
 }
 
-inline Pixel blend_rgb(int mode, Pixel dest, int r5, int g5, int b5, int mask_bits) noexcept {
-    const int br = dest & kChannelMax;
-    const int bg = (dest >> kChannelBits) & kChannelMax;
-    const int bb = (dest >> (2 * kChannelBits)) & kChannelMax;
-    const int nr = blend_channel(mode, br, r5);
-    const int ng = blend_channel(mode, bg, g5);
-    const int nb = blend_channel(mode, bb, b5);
+inline Pixel blend_rgb(i32 mode, Pixel dest, i32 r5, i32 g5, i32 b5, i32 mask_bits) noexcept {
+    const i32 br = dest & kChannelMax;
+    const i32 bg = (dest >> kChannelBits) & kChannelMax;
+    const i32 bb = (dest >> (2 * kChannelBits)) & kChannelMax;
+    const i32 nr = blend_channel(mode, br, r5);
+    const i32 ng = blend_channel(mode, bg, g5);
+    const i32 nb = blend_channel(mode, bb, b5);
     return static_cast<Pixel>(mask_bits | nr | (ng << kChannelBits) | (nb << (2 * kChannelBits)));
 }
 
-inline Pixel pack_rgb555(int r5, int g5, int b5, int mask_bits) noexcept {
+inline Pixel pack_rgb555(i32 r5, i32 g5, i32 b5, i32 mask_bits) noexcept {
     return static_cast<Pixel>(mask_bits | r5 | (g5 << kChannelBits) | (b5 << (2 * kChannelBits)));
 }
 
-inline int quantize_channel(int value) noexcept {
+inline i32 quantize_channel(i32 value) noexcept {
     return std::clamp(value, 0, kColorMax) >> kColorDropBits;
 }
 
@@ -46,25 +48,25 @@ inline bool is_neutral_tint(const Attributes& attr) noexcept {
 // A per-pixel mode tag keeps the common presentations lazy: normalized draw
 // results and bit-replicated uploads are widened only when read, while an
 // explicit 8-bit value is stored only for hardware blend results.
-using DisplayPixel = std::uint32_t;
+using DisplayPixel = u32;
 
-enum DisplayMode : std::uint8_t {
+enum DisplayMode : u8 {
     kDisplayModeNormalized = 0,
     kDisplayModeBitReplicated = 1,
     kDisplayModeCustom = 2,
 };
 
-constexpr int kDisplayNormalized = 0;
-constexpr int kDisplayAdd = 1;
-constexpr int kDisplaySub = 2;
-constexpr int kDisplayAddQuarter = 3;
+constexpr i32 kDisplayNormalized = 0;
+constexpr i32 kDisplayAdd = 1;
+constexpr i32 kDisplaySub = 2;
+constexpr i32 kDisplayAddQuarter = 3;
 
 // Normalize the five-bit channel, round once to the ten stored fraction
 // bits of the GPU half-precision color and then convert to an eight-bit UNORM target.
 // No floating-point mode or platform half type is needed at runtime.
 constexpr auto normalized_channels() {
-    std::array<unsigned, 32> channels{};
-    for (unsigned i = 1; i < channels.size(); ++i) {
+    std::array<u32, 32> channels{};
+    for (u32 i = 1; i < channels.size(); ++i) {
         const auto scale = 1u << (16 - std::bit_width(i));
         const auto half = (i * scale + 15u) / 31u;
         channels[i] = (half * 255u + scale / 2u) / scale;
@@ -72,8 +74,8 @@ constexpr auto normalized_channels() {
     return channels;
 }
 inline constexpr auto kExpanded = normalized_channels();
-inline int expand_shaded_channel(unsigned v) {
-    return static_cast<int>(kExpanded[v]);
+inline i32 expand_shaded_channel(u32 v) {
+    return static_cast<i32>(kExpanded[v]);
 }
 inline DisplayPixel expand_shaded_rgb(Pixel word) noexcept {
     return (kExpanded[word & 31] << 16U) | (kExpanded[(word >> 5) & 31] << 8U) | kExpanded[(word >> 10) & 31];
@@ -82,22 +84,21 @@ inline DisplayPixel expand_shaded_rgb(Pixel word) noexcept {
 // Enhanced uploads 15-bit VRAM to its GPU target with bit replication, not the
 // normalized expansion used by shader writes.
 inline DisplayPixel expand_uploaded_rgb(Pixel native) noexcept {
-    const auto expand = [](unsigned channel) { return ((channel & 31U) << 3) | ((channel & 31U) >> 2); };
+    const auto expand = [](u32 channel) { return ((channel & 31U) << 3) | ((channel & 31U) >> 2); };
     return (static_cast<DisplayPixel>(expand(native & 31U)) << 16U) |
            (static_cast<DisplayPixel>(expand((native >> 5U) & 31U)) << 8U) |
            static_cast<DisplayPixel>(expand((native >> 10U) & 31U));
 }
 
-inline DisplayPixel read_display_pixel(const RasterState& raster, std::size_t offset, Pixel native) noexcept {
-    const auto mode =
-        raster.display_mode ? raster.display_mode[offset] : static_cast<std::uint8_t>(kDisplayModeNormalized);
+inline DisplayPixel read_display_pixel(const RasterState& raster, usize offset, Pixel native) noexcept {
+    const auto mode = raster.display_mode ? raster.display_mode[offset] : static_cast<u8>(kDisplayModeNormalized);
     if (mode == kDisplayModeCustom) {
         return raster.display_custom[offset];
     }
     return mode == kDisplayModeBitReplicated ? expand_uploaded_rgb(native) : expand_shaded_rgb(native);
 }
 
-inline int display_blend_mode(const Paint& paint, const RasterState& raster) noexcept {
+inline i32 display_blend_mode(const Paint& paint, const RasterState& raster) noexcept {
     if (!paint.semi || paint.software_blend || raster.check_mask != 0) {
         return kDisplayNormalized;
     }
@@ -121,18 +122,18 @@ inline void store_shaded_pixel(Pixel& dest, const RasterState& raster) noexcept 
     if (!raster.display_mode) {
         return;
     }
-    const auto offset = static_cast<std::size_t>(&dest - raster.vram);
+    const auto offset = static_cast<usize>(&dest - raster.vram);
     if (raster.display_mode[offset] != kDisplayModeNormalized) {
         raster.display_mode[offset] = kDisplayModeNormalized;
     }
 }
 
-inline void store_display_blend(Pixel& dest, Pixel old_native, const RasterState& raster, int r5, int g5,
-                                int b5) noexcept {
+inline void store_display_blend(Pixel& dest, Pixel old_native, const RasterState& raster, i32 r5, i32 g5,
+                                i32 b5) noexcept {
     if (!raster.display_mode) {
         return;
     }
-    const auto offset = static_cast<std::size_t>(&dest - raster.vram);
+    const auto offset = static_cast<usize>(&dest - raster.vram);
     if (raster.display_blend == kDisplayNormalized) {
         if (raster.display_mode[offset] != kDisplayModeNormalized) {
             raster.display_mode[offset] = kDisplayModeNormalized;
@@ -144,36 +145,36 @@ inline void store_display_blend(Pixel& dest, Pixel old_native, const RasterState
         g5 >>= 2;
         b5 >>= 2;
     }
-    const int sr = expand_shaded_channel(static_cast<unsigned>(r5));
-    const int sg = expand_shaded_channel(static_cast<unsigned>(g5));
-    const int sb = expand_shaded_channel(static_cast<unsigned>(b5));
+    const i32 sr = expand_shaded_channel(static_cast<u32>(r5));
+    const i32 sg = expand_shaded_channel(static_cast<u32>(g5));
+    const i32 sb = expand_shaded_channel(static_cast<u32>(b5));
     const DisplayPixel old = read_display_pixel(raster, offset, old_native);
-    const int dr = static_cast<int>((old >> 16U) & 0xFFU);
-    const int dg = static_cast<int>((old >> 8U) & 0xFFU);
-    const int db = static_cast<int>(old & 0xFFU);
-    const int nr = raster.display_blend == kDisplaySub ? std::max(0, dr - sr) : std::min(255, dr + sr);
-    const int ng = raster.display_blend == kDisplaySub ? std::max(0, dg - sg) : std::min(255, dg + sg);
-    const int nb = raster.display_blend == kDisplaySub ? std::max(0, db - sb) : std::min(255, db + sb);
+    const i32 dr = static_cast<i32>((old >> 16U) & 0xFFU);
+    const i32 dg = static_cast<i32>((old >> 8U) & 0xFFU);
+    const i32 db = static_cast<i32>(old & 0xFFU);
+    const i32 nr = raster.display_blend == kDisplaySub ? std::max(0, dr - sr) : std::min(255, dr + sr);
+    const i32 ng = raster.display_blend == kDisplaySub ? std::max(0, dg - sg) : std::min(255, dg + sg);
+    const i32 nb = raster.display_blend == kDisplaySub ? std::max(0, db - sb) : std::min(255, db + sb);
     raster.display_custom[offset] =
         (static_cast<DisplayPixel>(nr) << 16U) | (static_cast<DisplayPixel>(ng) << 8U) | static_cast<DisplayPixel>(nb);
     raster.display_mode[offset] = kDisplayModeCustom;
 }
 
-inline void write_solid_span(Pixel* row, int start, int end, Pixel solid, const RasterState& raster) noexcept {
-    const int check_mask = raster.check_mask;
+inline void write_solid_span(Pixel* row, i32 start, i32 end, Pixel solid, const RasterState& raster) noexcept {
+    const i32 check_mask = raster.check_mask;
     if (raster.detail) {
         auto* blocks = raster.detail + (row - raster.vram);
-        for (int x = start; x <= end; ++x)
+        for (i32 x = start; x <= end; ++x)
             if ((row[x] & check_mask) == 0) blocks[x].active = false;
     }
     if (check_mask == 0) {
         std::fill_n(row + start, end - start + 1, solid);
         if (raster.display_mode)
             std::fill_n(raster.display_mode + (row - raster.vram) + start, end - start + 1,
-                        static_cast<std::uint8_t>(kDisplayModeNormalized));
+                        static_cast<u8>(kDisplayModeNormalized));
         return;
     }
-    for (int x = start; x <= end; ++x) {
+    for (i32 x = start; x <= end; ++x) {
         if ((row[x] & check_mask) == 0) {
             row[x] = solid;
             if (raster.display_mode) raster.display_mode[(row - raster.vram) + x] = kDisplayModeNormalized;
@@ -182,7 +183,7 @@ inline void write_solid_span(Pixel* row, int start, int end, Pixel solid, const 
 }
 
 template <bool Semi, bool Display = true>
-inline void store_raw_texel(Pixel& dest, Pixel texel, const RasterState& raster, int mask_bits) noexcept {
+inline void store_raw_texel(Pixel& dest, Pixel texel, const RasterState& raster, i32 mask_bits) noexcept {
     if constexpr (Semi) {
         if ((texel & kMask) != 0) {
             const Pixel old_native = dest;
@@ -199,16 +200,16 @@ inline void store_raw_texel(Pixel& dest, Pixel texel, const RasterState& raster,
 }
 
 template <bool Raw, bool Semi, bool Dither, bool Display = true>
-inline void shade_and_store_texel(Pixel& dest, Pixel texel, int r, int g, int b, int dither,
+inline void shade_and_store_texel(Pixel& dest, Pixel texel, i32 r, i32 g, i32 b, i32 dither,
                                   const RasterState& raster) noexcept {
-    const int mask_bits = raster.set_mask | (texel & kMask);
+    const i32 mask_bits = raster.set_mask | (texel & kMask);
     if constexpr (Raw) {
         store_raw_texel<Semi, Display>(dest, texel, raster, mask_bits);
     } else {
-        const int d = Dither ? dither : 0;
-        const int r5 = quantize_channel((((texel & kChannelMax) * r) >> kModulateShift) + d);
-        const int g5 = quantize_channel(((((texel >> kChannelBits) & kChannelMax) * g) >> kModulateShift) + d);
-        const int b5 = quantize_channel(((((texel >> (2 * kChannelBits)) & kChannelMax) * b) >> kModulateShift) + d);
+        const i32 d = Dither ? dither : 0;
+        const i32 r5 = quantize_channel((((texel & kChannelMax) * r) >> kModulateShift) + d);
+        const i32 g5 = quantize_channel(((((texel >> kChannelBits) & kChannelMax) * g) >> kModulateShift) + d);
+        const i32 b5 = quantize_channel(((((texel >> (2 * kChannelBits)) & kChannelMax) * b) >> kModulateShift) + d);
         if constexpr (Semi) {
             if ((texel & kMask) != 0) {
                 const Pixel old_native = dest;
@@ -224,7 +225,7 @@ inline void shade_and_store_texel(Pixel& dest, Pixel texel, int r, int g, int b,
 
 // Display color follows the native draw order and mask checks. Texture reads,
 // framebuffer reads and snapshots continue to see the original console pixels.
-inline void shade_solid_detail(Pixel& dest, bool semi, int r, int g, int b, const RasterState& raster) noexcept {
+inline void shade_solid_detail(Pixel& dest, bool semi, i32 r, i32 g, i32 b, const RasterState& raster) noexcept {
     if (!raster.detail) return;
     auto& block = raster.detail[&dest - raster.vram];
     if (!semi)
@@ -233,7 +234,7 @@ inline void shade_solid_detail(Pixel& dest, bool semi, int r, int g, int b, cons
         for (auto& sample : block.pixels) sample = blend_rgb(raster.blend_mode, sample, r, g, b, raster.set_mask);
 }
 
-inline const DetailPixels* detail_at(const RasterState& raster, int u, int v) noexcept {
+inline const DetailPixels* detail_at(const RasterState& raster, i32 u, i32 v) noexcept {
     const auto& region = raster.replacement->region;
     const auto x = ((u & raster.keep_u) | raster.set_u) - region.u;
     const auto y = ((v & raster.keep_v) | raster.set_v) - region.v;
@@ -244,28 +245,28 @@ inline const DetailPixels* detail_at(const RasterState& raster, int u, int v) no
 
 // Project the sixteen sample centers through the same UV planes as the parent
 // pixel. Keep silhouettes and STP at native coverage, including cutout edges.
-inline Pixel detail_sample(const RasterState& raster, const SpanUv& uv, const DetailPixels& center, int i) noexcept {
-    const int dx = (i % 4) * 2 - 3;
-    const int dy = (i / 4) * 2 - 3;
-    const auto u = static_cast<int>((uv.u + (uv.u_dx * dx + uv.u_dy * dy) / 8) >> (kFracBits - 2));
-    const auto v = static_cast<int>((uv.v + (uv.v_dx * dx + uv.v_dy * dy) / 8) >> (kFracBits - 2));
+inline Pixel detail_sample(const RasterState& raster, const SpanUv& uv, const DetailPixels& center, i32 i) noexcept {
+    const i32 dx = (i % 4) * 2 - 3;
+    const i32 dy = (i / 4) * 2 - 3;
+    const auto u = static_cast<i32>((uv.u + (uv.u_dx * dx + uv.u_dy * dy) / 8) >> (kFracBits - 2));
+    const auto v = static_cast<i32>((uv.v + (uv.v_dx * dx + uv.v_dy * dy) / 8) >> (kFracBits - 2));
     const auto* block = detail_at(raster, u >> 2, v >> 2);
-    return (block ? *block : center)[static_cast<unsigned>((v & 3) * 4 + (u & 3))];
+    return (block ? *block : center)[static_cast<u32>((v & 3) * 4 + (u & 3))];
 }
 
 template <bool Raw, bool Semi, bool Dither>
-inline void shade_detail_texel(Pixel& dest, Pixel texel, int r, int g, int b, int dither,
+inline void shade_detail_texel(Pixel& dest, Pixel texel, i32 r, i32 g, i32 b, i32 dither,
                                const RasterState& raster) noexcept {
     shade_and_store_texel<Raw, Semi, Dither, false>(dest, texel, r, g, b, dither, raster);
 }
 
 template <bool Raw, bool Semi, bool Dither>
-inline void shade_detail(Pixel& dest, Pixel texel, int r, int g, int b, int dither, const RasterState& raster,
+inline void shade_detail(Pixel& dest, Pixel texel, i32 r, i32 g, i32 b, i32 dither, const RasterState& raster,
                          const SpanUv& uv) noexcept {
-    const auto offset = static_cast<std::size_t>(&dest - raster.vram);
+    const auto offset = static_cast<usize>(&dest - raster.vram);
     auto& block = raster.detail[offset];
     const auto* source =
-        raster.replacement ? detail_at(raster, static_cast<int>(uv.u >> kFracBits), static_cast<int>(uv.v >> kFracBits))
+        raster.replacement ? detail_at(raster, static_cast<i32>(uv.u >> kFracBits), static_cast<i32>(uv.v >> kFracBits))
                            : nullptr;
     const bool blend = Semi && (texel & kMask);
     if (blend && raster.backdrop) block = raster.backdrop->detail[offset - raster.backdrop->first_row];
@@ -276,10 +277,10 @@ inline void shade_detail(Pixel& dest, Pixel texel, int r, int g, int b, int dith
     if (blend && !block.active) block.pixels.fill(dest);
     block.active = true;
     const bool aligned = uv.u_dx == kOne && uv.v_dy == kOne && !uv.v_dx && !uv.u_dy;
-    for (std::size_t i = 0; i < block.pixels.size(); ++i) {
+    for (usize i = 0; i < block.pixels.size(); ++i) {
         Pixel sample = texel;
         if (source) {
-            const Pixel color = aligned ? (*source)[i] : detail_sample(raster, uv, *source, static_cast<int>(i));
+            const Pixel color = aligned ? (*source)[i] : detail_sample(raster, uv, *source, static_cast<i32>(i));
             sample = static_cast<Pixel>((color & ~kMask) | (texel & kMask));
         }
         shade_detail_texel<Raw, Semi, Dither>(block.pixels[i], sample, r, g, b, dither, raster);

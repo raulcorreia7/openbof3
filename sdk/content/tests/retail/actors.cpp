@@ -31,7 +31,7 @@ void synthetic() {
 
 void retail(const Disc& bin) {
     const auto& format = find_format("area-actors");
-    std::size_t count = 0;
+    usize count = 0;
     archives(bin, [&](EmiArchive& archive) {
         auto before = count;
         for (auto& entry : archive.entries) {

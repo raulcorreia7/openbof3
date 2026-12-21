@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/session_media.hpp>
+#include <bof3/types.hpp>
 
 #include "console/cdrom/disc.h"
 
@@ -27,12 +28,11 @@ public:
     std::optional<psx::DiscFile> Find(std::string_view path) override;
     [[nodiscard]] std::string_view DataSerial() const override;
     std::optional<psx::DiscFile> TimingExtent(std::string_view path) override;
-    bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override;
-    std::span<const std::uint8_t> SectorView(std::uint32_t lba,
-                                             std::span<std::uint8_t, psx::kRawSectorSize> scratch) override;
-    void BindSlotLbas(std::span<const std::uint32_t> slot_lbas) override;
+    bool ReadSector(u32 lba, u8* raw) override;
+    std::span<const u8> SectorView(u32 lba, std::span<u8, psx::kRawSectorSize> scratch) override;
+    void BindSlotLbas(std::span<const u32> slot_lbas) override;
     [[nodiscard]] std::filesystem::path Cue() const override;
-    [[nodiscard]] std::uint32_t TotalSectors() const override;
+    [[nodiscard]] u32 TotalSectors() const override;
     [[nodiscard]] psx::DiscCacheStats CacheStats() const override;
     [[nodiscard]] std::string Describe() const override;
 
@@ -44,9 +44,9 @@ private:
     };
 
     struct SectorRange {
-        std::uint32_t lba;
-        std::uint32_t sectors;
-        std::size_t replacement;
+        u32 lba;
+        u32 sectors;
+        usize replacement;
     };
 
     struct State {
@@ -54,10 +54,9 @@ private:
         std::vector<SectorRange> ranges;
     };
 
-    [[nodiscard]] const SectorRange* findRange(std::uint32_t lba) const noexcept;
+    [[nodiscard]] const SectorRange* findRange(u32 lba) const noexcept;
     [[nodiscard]] bool matches(std::span<const bof3::SessionArchive> archives) const;
-    bool readImpl(std::string_view path, std::size_t available, std::vector<std::byte>& out,
-                  std::string& error) noexcept;
+    bool readImpl(std::string_view path, usize available, std::vector<std::byte>& out, std::string& error) noexcept;
     bool replaceImpl(std::span<const bof3::SessionArchive> archives, std::string& error) noexcept;
 
     std::unique_ptr<psx::IDiscSource> original_;

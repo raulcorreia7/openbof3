@@ -1,54 +1,52 @@
 #pragma once
 
+#include <bof3/types.hpp>
 #include <bof3/walk_step.hpp>
-
-#include <cstdint>
 
 namespace bof3 {
 
 // Arrival is a separate dispatch after the final movement tick. An exit can
 // change the active actor, so probes must observe the cell at the time of use.
 struct WalkArrival {
-    enum class Member : std::uint8_t { Leader, Follower };
-    enum class Route : std::uint8_t { Stay, Gate, Script, Border, Link, Return, Forced };
+    enum class Member : u8 { Leader, Follower };
+    enum class Route : u8 { Stay, Gate, Script, Border, Link, Return, Forced };
     struct Approach {
-        Member member;
-        bool on_map, running;
-        unsigned streak;
+        Member member{};
+        bool on_map{}, running{};
+        u32 streak{};
     };
     struct Landing {
-        unsigned streak;
-        bool regenerate, poison;
+        u32 streak{};
+        bool regenerate{}, poison{};
     };
     struct Probes {
-        int (*gate)();
-        int (*scripted)();
+        i32 (*gate)();
+        i32 (*scripted)();
         void (*stage_link)();
-        int (*border)();
-        int (*linked)();
-        int (*inside)();
-        int (*forced)();
+        i32 (*border)();
+        i32 (*linked)();
+        i32 (*inside)();
+        i32 (*forced)();
     };
     struct Travel {
         bool on_map, forced, pending;
     };
 
     struct Boundary {
-        unsigned counter;
-        bool change, arrived;
+        u32 counter{};
+        bool change{}, arrived{};
     };
 
     // Request the next area before its last outgoing stride. On arrival the
     // extra count returns control to the player without moving another cell.
-    unsigned entry{4}, large_entry{6}, exit{3};
-    Boundary (*boundary)(bool, unsigned, unsigned) noexcept = [](bool leaving, unsigned counter,
-                                                                 unsigned last) noexcept {
+    u32 entry{4}, large_entry{6}, exit{3};
+    Boundary (*boundary)(bool, u32, u32) noexcept = [](bool leaving, u32 counter, u32 last) noexcept {
         if (leaving) return Boundary{counter + 1, counter + 1 == last, false};
         return Boundary{counter - 1, false, counter == 1};
     };
 
-    unsigned run_threshold{17};
-    Landing (*land)(Approach, unsigned) noexcept = [](Approach step, unsigned threshold) noexcept {
+    u32 run_threshold{17};
+    Landing (*land)(Approach, u32) noexcept = [](Approach step, u32 threshold) noexcept {
         const bool follower = step.member == Member::Follower;
         if (!follower) step.streak = step.running ? step.streak + (step.streak < threshold) : 0;
         return Landing{step.streak, follower || !step.on_map, follower};
@@ -68,7 +66,7 @@ struct WalkArrival {
         return probe.forced() ? Route::Forced : Route::Stay;
     };
 
-    unsigned (*distance)(WalkStep::Facing) noexcept = [](WalkStep::Facing facing) noexcept {
+    u32 (*distance)(WalkStep::Facing) noexcept = [](WalkStep::Facing facing) noexcept {
         using enum WalkStep::Facing;
         return facing == NorthEast || facing == SouthWest ? 2u : 1u;
     };

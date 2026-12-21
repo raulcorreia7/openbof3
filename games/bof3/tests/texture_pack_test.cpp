@@ -1,3 +1,4 @@
+#include <bof3/types.hpp>
 #include <foundation/base/hash.hpp>
 #include <foundation/io/vfs.hpp>
 
@@ -5,7 +6,6 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <doctest/doctest.h>
@@ -24,16 +24,16 @@ using namespace bof3;
 using Byte = std::byte;
 using Bytes = std::vector<Byte>;
 
-constexpr std::uint32_t kOpaqueNative = 0xff000000u;
+constexpr bof3::u32 kOpaqueNative = 0xff000000u;
 
 // Four 4x4 fixtures decoded through the engine format adapters.
-constexpr std::uint8_t kPng[] = {
+constexpr bof3::u8 kPng[] = {
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
     0x04, 0x00, 0x00, 0x00, 0x04, 0x08, 0x06, 0x00, 0x00, 0x00, 0xA9, 0xF1, 0x9E, 0x7E, 0x00, 0x00, 0x00, 0x12, 0x49,
     0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x30, 0x76, 0x09, 0x5D, 0x85, 0x8C, 0x19, 0x48, 0x17, 0x00, 0x00, 0x0F, 0x81,
     0x17, 0x61, 0xE5, 0xD8, 0xA2, 0x39, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 };
-constexpr std::uint8_t kJpeg[] = {
+constexpr bof3::u8 kJpeg[] = {
     0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48, 0x00, 0x48,
     0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08, 0x07, 0x07, 0x07, 0x09,
     0x09, 0x08, 0x0A, 0x0C, 0x14, 0x0D, 0x0C, 0x0B, 0x0B, 0x0C, 0x19, 0x12, 0x13, 0x0F, 0x14, 0x1D, 0x1A, 0x1F,
@@ -51,7 +51,7 @@ constexpr std::uint8_t kJpeg[] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x0C,
     0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0x80, 0x00, 0xA1, 0x9F, 0xFF, 0xD9,
 };
-constexpr std::uint8_t kBmp[] = {
+constexpr bof3::u8 kBmp[] = {
     0x42, 0x4D, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7A, 0x00, 0x00, 0x00, 0x6C, 0x00, 0x00, 0x00, 0x04,
     0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x20, 0x00, 0x03, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
     0x6D, 0x0B, 0x00, 0x00, 0x6D, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
@@ -63,23 +63,23 @@ constexpr std::uint8_t kBmp[] = {
     0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55,
     0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA,
 };
-constexpr std::uint8_t kGif[] = {
+constexpr bof3::u8 kGif[] = {
     0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x04, 0x00, 0x04, 0x00, 0xF0, 0x00, 0x00, 0x33, 0x44,
     0x55, 0x00, 0x00, 0x00, 0x21, 0xF9, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00,
     0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x00, 0x02, 0x04, 0x84, 0x8F, 0x09, 0x05, 0x00, 0x3B,
 };
-constexpr std::uint8_t kTga[] = {
+constexpr bof3::u8 kTga[] = {
     0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x20,
     0x28, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA,
     0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55,
     0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44,
     0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA, 0x55, 0x44, 0x33, 0xAA,
 };
-constexpr std::uint8_t kWebp[] = {
+constexpr bof3::u8 kWebp[] = {
     0x52, 0x49, 0x46, 0x46, 0x1E, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4C, 0x11, 0x00, 0x00,
     0x00, 0x2F, 0x03, 0xC0, 0x00, 0x10, 0x07, 0x50, 0xA2, 0xCE, 0xB4, 0xAA, 0xAA, 0x81, 0x88, 0xE8, 0x7F, 0x00, 0x00,
 };
-constexpr std::uint8_t kQoi[] = {
+constexpr bof3::u8 kQoi[] = {
     0x71, 0x6F, 0x69, 0x66, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x04, 0x00, 0xFF, 0x33, 0x44,
     0x55, 0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA,
     0xFF, 0x33, 0x44, 0x55, 0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA, 0xFF, 0x33,
@@ -87,7 +87,7 @@ constexpr std::uint8_t kQoi[] = {
     0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA, 0xFF,
     0x33, 0x44, 0x55, 0xAA, 0xFF, 0x33, 0x44, 0x55, 0xAA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
 };
-constexpr std::uint8_t kKtx2[] = {
+constexpr bof3::u8 kKtx2[] = {
     0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A, 0x25, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -99,13 +99,13 @@ constexpr std::uint8_t kKtx2[] = {
     0x33, 0x44, 0x55, 0xAA, 0x33, 0x44, 0x55, 0xAA, 0x33, 0x44, 0x55, 0xAA, 0x33, 0x44, 0x55, 0xAA,
 };
 
-std::vector<Byte> copy_bytes(std::span<const std::uint8_t> source) {
+std::vector<Byte> copy_bytes(std::span<const bof3::u8> source) {
     return {reinterpret_cast<const Byte*>(source.data()), reinterpret_cast<const Byte*>(source.data()) + source.size()};
 }
 
-std::array<std::uint8_t, 64> solid_raw(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) {
-    std::array<std::uint8_t, 64> out{};
-    for (std::size_t i = 0; i < out.size(); i += 4) {
+std::array<bof3::u8, 64> solid_raw(bof3::u8 r, bof3::u8 g, bof3::u8 b, bof3::u8 a) {
+    std::array<bof3::u8, 64> out{};
+    for (bof3::usize i = 0; i < out.size(); i += 4) {
         out[i] = r;
         out[i + 1] = g;
         out[i + 2] = b;
@@ -114,8 +114,8 @@ std::array<std::uint8_t, 64> solid_raw(std::uint8_t r, std::uint8_t g, std::uint
     return out;
 }
 
-std::string texture_path(std::uint32_t width, std::uint32_t height, std::string_view extension,
-                         std::span<const std::uint32_t> native) {
+std::string texture_path(bof3::u32 width, bof3::u32 height, std::string_view extension,
+                         std::span<const bof3::u32> native) {
     const auto digest = foundation::base::fnv1a64(std::as_bytes(native));
     char text[17];
     std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(digest));
@@ -138,16 +138,16 @@ std::string load_error(const std::expected<TexturePack, std::string>& result) {
     return result ? std::string{} : result.error();
 }
 
-constexpr std::uint32_t abgr(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a = 0xffu) {
-    return (static_cast<std::uint32_t>(a) << 24u) | (static_cast<std::uint32_t>(b) << 16u) |
-           (static_cast<std::uint32_t>(g) << 8u) | static_cast<std::uint32_t>(r);
+constexpr bof3::u32 abgr(bof3::u8 r, bof3::u8 g, bof3::u8 b, bof3::u8 a = 0xffu) {
+    return (static_cast<bof3::u32>(a) << 24u) | (static_cast<bof3::u32>(b) << 16u) | (static_cast<bof3::u32>(g) << 8u) |
+           static_cast<bof3::u32>(r);
 }
 
 TEST_CASE("TexturePack decodes 4x textures from every supported format") {
     const auto raw = solid_raw(0x33, 0x44, 0x55, 0xaa);
     struct FormatCase {
         std::string_view extension;
-        std::span<const std::uint8_t> encoded;
+        std::span<const bof3::u8> encoded;
         bool approximate;
     };
     const std::array<FormatCase, 10> cases{{
@@ -164,7 +164,7 @@ TEST_CASE("TexturePack decodes 4x textures from every supported format") {
     }};
 
     for (const auto& test_case : cases) {
-        const std::array<std::uint32_t, 1> native{kOpaqueNative};
+        const std::array<bof3::u32, 1> native{kOpaqueNative};
         const auto path = texture_path(1, 1, test_case.extension, native);
         auto mount = make_mount({{path, copy_bytes(test_case.encoded)}});
 
@@ -173,7 +173,7 @@ TEST_CASE("TexturePack decodes 4x textures from every supported format") {
         CHECK_FALSE(loaded->empty());
         CHECK(loaded->contains(1, 1));
 
-        std::array<std::uint32_t, 16> output{};
+        std::array<bof3::u32, 16> output{};
         REQUIRE(loaded->resolve(1, 1, native.data(), output.data()));
         for (const auto pixel : output) {
             CHECK((pixel >> 24u) == 0xffu);
@@ -182,9 +182,9 @@ TEST_CASE("TexturePack decodes 4x textures from every supported format") {
                 continue;
             }
 
-            CHECK(std::abs(static_cast<int>(pixel & 0xffu) - 0x33) <= 4);
-            CHECK(std::abs(static_cast<int>((pixel >> 8u) & 0xffu) - 0x44) <= 4);
-            CHECK(std::abs(static_cast<int>((pixel >> 16u) & 0xffu) - 0x55) <= 4);
+            CHECK(std::abs(static_cast<bof3::i32>(pixel & 0xffu) - 0x33) <= 4);
+            CHECK(std::abs(static_cast<bof3::i32>((pixel >> 8u) & 0xffu) - 0x44) <= 4);
+            CHECK(std::abs(static_cast<bof3::i32>((pixel >> 16u) & 0xffu) - 0x55) <= 4);
         }
     }
 }
@@ -216,7 +216,7 @@ TEST_CASE("TexturePack rejects invalid texture dimensions and malformed names") 
 }
 
 TEST_CASE("TexturePack layer precedence picks raw over PNG and later layers over earlier ones") {
-    const std::array<std::uint32_t, 1> native{kOpaqueNative};
+    const std::array<bof3::u32, 1> native{kOpaqueNative};
     const auto png_path = texture_path(1, 1, ".png", native);
     const auto raw_path = texture_path(1, 1, ".rgba", native);
     const auto raw = solid_raw(0x11, 0x22, 0x33, 0x44);
@@ -224,7 +224,7 @@ TEST_CASE("TexturePack layer precedence picks raw over PNG and later layers over
     auto mixed = make_mount({{png_path, copy_bytes(kPng)}, {raw_path, copy_bytes(raw)}});
     const auto raw_wins = load_single(*mixed, false, "mixed");
     REQUIRE_MESSAGE(raw_wins.has_value(), load_error(raw_wins));
-    std::array<std::uint32_t, 16> output{};
+    std::array<bof3::u32, 16> output{};
     REQUIRE(raw_wins->resolve(1, 1, native.data(), output.data()));
     for (const auto pixel : output) CHECK(pixel == abgr(0x11, 0x22, 0x33));
 
@@ -250,7 +250,7 @@ TEST_CASE("TexturePack layer precedence picks raw over PNG and later layers over
 }
 
 TEST_CASE("TexturePack load is atomic on failure") {
-    const std::array<std::uint32_t, 1> native{kOpaqueNative};
+    const std::array<bof3::u32, 1> native{kOpaqueNative};
     const auto png_path = texture_path(1, 1, ".png", native);
     const auto jpeg_path = texture_path(1, 1, ".jpeg", native);
     const auto other_path = texture_path(2, 1, ".png", native);
@@ -259,7 +259,7 @@ TEST_CASE("TexturePack load is atomic on failure") {
     const auto prior = load_single(*good_mount, false, "prior");
     REQUIRE_MESSAGE(prior.has_value(), load_error(prior));
 
-    const std::array<std::uint8_t, 3> corrupt_jpeg{0xff, 0xd8, 0xff};
+    const std::array<bof3::u8, 3> corrupt_jpeg{0xff, 0xd8, 0xff};
     auto bad_layer = make_mount({{jpeg_path, copy_bytes(corrupt_jpeg)}});
     const std::array<TexturePack::Layer, 2> layers{{
         TexturePack::Layer{good_mount.get(), false, "good"},
@@ -276,7 +276,7 @@ TEST_CASE("TexturePack load is atomic on failure") {
     CHECK(partial.error().starts_with("partial: "));
     CHECK(partial.error().contains("expected a 4x RGB or RGBA PNG"));
 
-    std::array<std::uint32_t, 16> output{};
+    std::array<bof3::u32, 16> output{};
     REQUIRE(prior->resolve(1, 1, native.data(), output.data()));
     for (const auto pixel : output) CHECK(pixel == abgr(0x33, 0x44, 0x55));
 }
@@ -285,7 +285,7 @@ TEST_CASE("TexturePack strict PNG layers reject every non-PNG format including r
     const auto raw = solid_raw(0x33, 0x44, 0x55, 0xaa);
     struct StrictCase {
         std::string_view extension;
-        std::span<const std::uint8_t> encoded;
+        std::span<const bof3::u8> encoded;
     };
     const std::array<StrictCase, 9> rejected{{
         {".jpg", kJpeg},
@@ -300,7 +300,7 @@ TEST_CASE("TexturePack strict PNG layers reject every non-PNG format including r
     }};
 
     for (const auto& test_case : rejected) {
-        const std::array<std::uint32_t, 1> native{kOpaqueNative};
+        const std::array<bof3::u32, 1> native{kOpaqueNative};
         const auto path = texture_path(1, 1, test_case.extension, native);
         auto mount = make_mount({{path, copy_bytes(test_case.encoded)}});
         const auto loaded = load_single(*mount, true, "enhanced");
@@ -310,12 +310,12 @@ TEST_CASE("TexturePack strict PNG layers reject every non-PNG format including r
         CHECK(loaded.error().contains(path));
     }
 
-    const std::array<std::uint32_t, 1> native{kOpaqueNative};
+    const std::array<bof3::u32, 1> native{kOpaqueNative};
     const auto png_path = texture_path(1, 1, ".png", native);
     auto png_mount = make_mount({{png_path, copy_bytes(kPng)}});
     const auto accepted = load_single(*png_mount, true, "enhanced");
     REQUIRE_MESSAGE(accepted.has_value(), load_error(accepted));
-    std::array<std::uint32_t, 16> output{};
+    std::array<bof3::u32, 16> output{};
     REQUIRE(accepted->resolve(1, 1, native.data(), output.data()));
     for (const auto pixel : output) CHECK(pixel == abgr(0x33, 0x44, 0x55));
 
@@ -333,8 +333,8 @@ TEST_CASE("TexturePack load handles empty layers and missing mounts") {
     REQUIRE_MESSAGE(empty_pack.has_value(), load_error(empty_pack));
     CHECK(empty_pack->empty());
     CHECK_FALSE(empty_pack->contains(1, 1));
-    const std::array<std::uint32_t, 1> native{kOpaqueNative};
-    std::array<std::uint32_t, 16> output{};
+    const std::array<bof3::u32, 1> native{kOpaqueNative};
+    std::array<bof3::u32, 16> output{};
     CHECK_FALSE(empty_pack->resolve(1, 1, native.data(), output.data()));
 
     const std::array<TexturePack::Layer, 1> missing{{TexturePack::Layer{nullptr, false, "missing"}}};

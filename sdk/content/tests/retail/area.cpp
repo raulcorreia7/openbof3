@@ -1,4 +1,5 @@
 #include <content/retail/area.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "entries.hpp"
 
@@ -16,7 +17,7 @@ void synthetic() {
     bytes[2] = byte{14};
     bytes[4] = byte{15};
     bytes[6] = byte{16};
-    for (unsigned i = 8; i < 20; i += 2) bytes[i] = byte{18};
+    for (foundation::scalars::u32 i = 8; i < 20; i += 2) bytes[i] = byte{18};
     bytes[20] = byte{13};
     bytes[22] = byte{0xee};
     bytes[32] = byte{18};
@@ -40,7 +41,7 @@ void synthetic() {
     require(layout.banks[0].rectangles.at(0).u == 3 && layout.banks[0].quads.at(0)[0].u == 9, "UV order");
     require(layout.cells.at(0).commands.at(0).operands.at(0) == 0xab000000, "opaque operand");
     require(encode_area(map) == bytes, "map padding changed");
-    for (int pos : {0, 2, 4, 6, 20, 32, 36, 40, 42, 74, 76, 80, 84, 90, 94, 100}) {
+    for (foundation::scalars::i32 pos : {0, 2, 4, 6, 20, 32, 36, 40, 42, 74, 76, 80, 84, 90, 94, 100}) {
         auto bad = bytes;
         bad[pos] = byte{33};
         reject([&] { parse_area(bad); });
@@ -51,7 +52,7 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-    std::size_t tiles = 0;
+    usize tiles = 0;
     entries<AreaMap>(bin, "area-map", 200, [&](const AreaMap& map) {
         const auto& layout = map.layout();
         require(layout.tiles.size() == layout.width * layout.height, "map dimensions");

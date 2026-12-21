@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/types.hpp>
 #include <bof3/walk_step.hpp>
 
 namespace bof3 {
@@ -8,19 +9,19 @@ namespace bof3 {
 // A high ledge slows the next attempt by one speed grade.
 struct WalkVelocity {
     struct Plan {
-        double dx, dy;
-        unsigned ticks;
+        f64 dx, dy;
+        u32 ticks;
     };
 
-    int retry_rise{128};
-    Plan (*plan)(WalkStep::Rules, WalkStep::Facing, unsigned, bool, double, double) noexcept =
-        [](WalkStep::Rules timing, WalkStep::Facing facing, unsigned rate, bool wide, double x, double y) noexcept {
+    i32 retry_rise{128};
+    Plan (*plan)(WalkStep::Rules, WalkStep::Facing, u32, bool, f64, f64) noexcept =
+        [](WalkStep::Rules timing, WalkStep::Facing facing, u32 rate, bool wide, f64 x, f64 y) noexcept {
             return Plan{x * rate, y * rate, timing.duration(facing, rate, wide)};
         };
-    double (*rise)(int delta, unsigned ticks) noexcept = [](int delta, unsigned ticks) noexcept {
-        return ticks ? static_cast<double>(delta) / ticks : 0.;
+    f64 (*rise)(i32 delta, u32 ticks) noexcept = [](i32 delta, u32 ticks) noexcept {
+        return ticks ? static_cast<f64>(delta) / ticks : 0.;
     };
-    bool (*retry)(int delta, int threshold) noexcept = [](int delta, int threshold) noexcept {
+    bool (*retry)(i32 delta, i32 threshold) noexcept = [](i32 delta, i32 threshold) noexcept {
         return delta >= threshold;
     };
     bool (*scroll)(bool leader, bool locked) noexcept = [](bool leader, bool locked) noexcept {

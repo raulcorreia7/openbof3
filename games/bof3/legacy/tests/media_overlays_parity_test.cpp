@@ -1,5 +1,6 @@
 #include <bof3/boss_rules.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
+#include <bof3/types.hpp>
 #include <content/localization/text.hpp>
 #include <content/retail/abilities.hpp>
 #include <content/retail/addresses.hpp>
@@ -280,7 +281,7 @@ TEST_CASE("media_overlays_parity_test: 35 boss, 124 bmagic, and 19 plchar overla
     struct BossDiscCheck {
         StrView archive;
         usize entry_index;
-        unsigned ai_id;
+        bof3::u32 ai_id;
         u8 var2;
     };
     constexpr std::array<BossDiscCheck, 19> kBossDiscChecks{{

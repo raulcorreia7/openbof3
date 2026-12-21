@@ -1,5 +1,7 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <compare>
 #include <cstdint>
 #include <expected>
@@ -9,9 +11,9 @@
 namespace foundation::io {
 
 struct version {
-    std::uint32_t major = 0;
-    std::uint32_t minor = 0;
-    std::uint32_t patch = 0;
+    scalars::u32 major = 0;
+    scalars::u32 minor = 0;
+    scalars::u32 patch = 0;
     auto operator<=>(const version&) const = default;
 };
 
@@ -31,19 +33,19 @@ struct package {
 
 struct planned_package {
     std::string id;
-    std::uint32_t level; // 0 for packages that depend on nothing; one above the highest package they follow
+    scalars::u32 level; // 0 for packages that depend on nothing; one above the highest package they follow
     auto operator<=>(const planned_package&) const = default;
 };
 
 struct package_problem {
-    enum class kind : std::uint8_t { duplicate_id, missing_dependency, version_too_old, conflict, cycle };
+    enum class kind : scalars::u8 { duplicate_id, missing_dependency, version_too_old, conflict, cycle };
     kind what;
     std::string package;
     std::string other;
     auto operator<=>(const package_problem&) const = default;
 };
 
-enum class package_order : std::uint8_t {
+enum class package_order : scalars::u8 {
     by_level,   // Default: sorted by (level, id) for deterministic level-based VFS priority.
     by_request, // Dependencies and after first; caller input order breaks ties (last listed wins).
 };

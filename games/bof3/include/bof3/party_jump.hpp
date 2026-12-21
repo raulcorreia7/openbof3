@@ -1,44 +1,44 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
 // Launch moves immediately. The first stationary travel frame still animates
 // before the ground is sampled on the next tick.
 struct PartyJump {
-    enum class Phase : std::uint8_t { Start, Launch, Travel, Fall, Land };
+    enum class Phase : u8 { Start, Launch, Travel, Fall, Land };
     struct Rules {
-        unsigned speed_grade{3}, distance{32};
-        int lift{64}, gravity{-8}, hard_landing{-128};
+        u32 speed_grade{3}, distance{32};
+        i32 lift{64}, gravity{-8}, hard_landing{-128};
     } rules;
     struct Approach {
-        double x, y;
-        unsigned rate, size;
+        f64 x, y;
+        u32 rate, size;
     };
     struct Flight {
-        double dx, dy;
-        std::int64_t rise, gravity;
-        unsigned ticks, camera_speed;
+        f64 dx, dy;
+        i64 rise, gravity;
+        u32 ticks, camera_speed;
     };
     struct Height {
-        int position, floor, speed;
+        i32 position, floor, speed;
     };
     struct Effects {
-        void (*begin)(unsigned grade);
-        int (*animation)();
+        void (*begin)(u32 grade);
+        i32 (*animation)();
         Approach (*approach)();
         void (*launch)(Flight);
-        void (*travel)(bool drop, unsigned ticks);
+        void (*travel)(bool drop, u32 ticks);
         void (*fall)();
         Height (*height)();
-        void (*land)(int floor, bool hard);
+        void (*land)(i32 floor, bool hard);
         void (*animate)(bool respect_lock);
-        int (*walk)();
+        i32 (*walk)();
         void (*release)();
     };
 
-    void (*update)(Rules, Phase, unsigned, Effects) = [](Rules rule, Phase phase, unsigned remaining, Effects effect) {
+    void (*update)(Rules, Phase, u32, Effects) = [](Rules rule, Phase phase, u32 remaining, Effects effect) {
         switch (phase) {
         case Phase::Start:
             effect.begin(rule.speed_grade);
@@ -47,8 +47,8 @@ struct PartyJump {
             if (!effect.animation()) return;
             const auto flight = effect.approach();
             if (!flight.rate || flight.rate > rule.distance) return;
-            const double speed = static_cast<double>(flight.rate) * flight.size;
-            const auto size = static_cast<std::int64_t>(flight.size);
+            const f64 speed = static_cast<f64>(flight.rate) * flight.size;
+            const auto size = static_cast<i64>(flight.size);
             effect.launch({flight.x * speed, flight.y * speed, rule.lift * size, rule.gravity * size,
                            rule.distance / flight.rate, flight.rate * 8});
             break;

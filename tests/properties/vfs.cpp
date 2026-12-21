@@ -1,3 +1,4 @@
+#include <foundation/base/scalars.hpp>
 #include <foundation/io/path.hpp>
 #include <foundation/io/vfs.hpp>
 
@@ -5,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <expected>
 #include <map>
 #include <optional>
@@ -16,13 +16,17 @@
 #include <vector>
 
 namespace {
+using foundation::scalars::i32;
+using foundation::scalars::u32;
+using foundation::scalars::u64;
+using foundation::scalars::usize;
 using namespace foundation::io;
 using properties::Random;
-using u64 = std::uint64_t;
+using u64 = u64;
 
 struct ref_mount {
     u64 id = 0;
-    std::int32_t priority = 0;
+    i32 priority = 0;
     std::vector<named_bytes> files;
 };
 using ref_model = std::vector<ref_mount>;
@@ -35,7 +39,7 @@ const named_bytes* file_at(const ref_mount& m, std::string_view path) {
 }
 
 std::expected<found_file, vfs_error> resolve_ref(const ref_model& model, std::string_view path) {
-    for (std::size_t i = 0; i < model.size();) {
+    for (usize i = 0; i < model.size();) {
         const auto priority = model[i].priority;
         std::optional<found_file> winner;
         for (; i < model.size() && model[i].priority == priority; ++i)
@@ -48,7 +52,7 @@ std::expected<found_file, vfs_error> resolve_ref(const ref_model& model, std::st
     return std::unexpected(vfs_error::not_found);
 }
 
-std::string variant(std::string_view path, std::uint32_t bits) {
+std::string variant(std::string_view path, u32 bits) {
     std::string out = (bits & 4u) ? "./" + std::string(path) : std::string(path);
     if (bits & 1u)
         for (char& c : out) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
@@ -57,11 +61,11 @@ std::string variant(std::string_view path, std::uint32_t bits) {
     return out;
 }
 
-vfs::mount_id add_random_mount(vfs& table, ref_model& model, std::size_t index, Random& random) {
-    ref_mount spec{0, static_cast<std::int32_t>(random.range(0u, 3u)), {}};
+vfs::mount_id add_random_mount(vfs& table, ref_model& model, usize index, Random& random) {
+    ref_mount spec{0, static_cast<i32>(random.range(0u, 3u)), {}};
     std::vector<named_bytes> files;
     auto add = [&](std::string path, u64 low) {
-        std::vector<std::byte> bytes(static_cast<std::size_t>(random.range(low, low + 7u)));
+        std::vector<std::byte> bytes(static_cast<usize>(random.range(low, low + 7u)));
         for (auto& b : bytes) b = static_cast<std::byte>(random.next_u32() & 0xFFu);
         files.push_back({variant(path, random.next_u32()), bytes});
         spec.files.push_back({std::move(path), std::move(bytes)});
@@ -97,11 +101,11 @@ void check_table(const vfs& table, const ref_model& model, Random& random) {
     const auto offset = random.range(0u, size);
     std::array<std::byte, 8> out{};
     const auto read = table.read_range(variant(file.path, random.next_u32()), offset, std::span(out));
-    const auto n = static_cast<std::size_t>(std::min<u64>(8u, size - offset));
-    properties::check(read && *read == n &&
-                          std::ranges::equal(std::span(out).first(n),
-                                             std::span(file.bytes).subspan(static_cast<std::size_t>(offset), n)),
-                      "read_range copies winning bytes");
+    const auto n = static_cast<usize>(std::min<u64>(8u, size - offset));
+    properties::check(
+        read && *read == n &&
+            std::ranges::equal(std::span(out).first(n), std::span(file.bytes).subspan(static_cast<usize>(offset), n)),
+        "read_range copies winning bytes");
     std::map<std::string, std::vector<u64>> holders;
     for (const auto& m : model)
         for (const auto& f : m.files) holders[f.path].push_back(m.id);
@@ -123,7 +127,7 @@ void check_table(const vfs& table, const ref_model& model, Random& random) {
 void properties::check_vfs(Random& random) {
     vfs table;
     ref_model model;
-    for (std::size_t i = 0; i < 3; ++i) add_random_mount(table, model, i, random);
+    for (usize i = 0; i < 3; ++i) add_random_mount(table, model, i, random);
     check_table(table, model, random);
     const auto victim = model.front();
     const auto expected = victim.files.front().bytes;

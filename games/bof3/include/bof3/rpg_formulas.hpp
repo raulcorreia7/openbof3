@@ -3,6 +3,7 @@
 #include <bof3/ability_rules.hpp>
 #include <bof3/combat_formulas.hpp>
 #include <bof3/shop_prices.hpp>
+#include <bof3/types.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -81,7 +82,7 @@ inline constexpr u16 kElementDeath = 1u << 8u;
 
 [[nodiscard]] constexpr i8 dragon_affinity_bonus(i8 affinity) noexcept {
     constexpr std::array<i8, 5> kBonuses{-5, -2, 0, 3, 6};
-    const int idx = std::clamp(static_cast<int>(affinity) + 2, 0, 4);
+    const i32 idx = std::clamp(static_cast<i32>(affinity) + 2, 0, 4);
     return kBonuses[static_cast<usize>(idx)];
 }
 

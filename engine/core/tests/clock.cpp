@@ -10,7 +10,7 @@ using namespace std::chrono_literals;
 
 TEST_CASE("clock: test_partitioned_elapsed") {
     engine::core::FixedStepClock clock(9ms);
-    std::uint64_t steps = 0;
+    engine::types::u64 steps = 0;
     for (const auto elapsed : std::array{1ms, 17ms, 0ms, 2ms, 13ms}) {
         steps += clock.advance(elapsed);
     }

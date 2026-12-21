@@ -1,16 +1,17 @@
 #include <bof3/personal_actions.hpp>
+#include <bof3/types.hpp>
 
 #include "families/plchar.h"
 
 #include <iostream>
 
-extern "C" int compat_check_plchar(void);
+extern "C" bof3::i32 compat_check_plchar(void);
 
 namespace bof3::compat {
 
-int run_personal_action_tests() {
+bof3::i32 run_personal_action_tests() {
     // Check named campaign parties independently of the generated oracle.
-    const auto form = [](unsigned image, unsigned section) {
+    const auto form = [](bof3::u32 image, bof3::u32 section) {
         return static_cast<CharacterForm>(session_plchar_form(image, section));
     };
     if (form(0, 0) != CharacterForm::RyuChild || form(0, 1) != CharacterForm::NinaChild ||

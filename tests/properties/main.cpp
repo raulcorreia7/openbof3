@@ -1,13 +1,16 @@
+#include <foundation/base/scalars.hpp>
+
 #include "trial.hpp"
 
 #include <charconv>
-#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <span>
 #include <string_view>
 
 namespace {
+using foundation::scalars::u64;
+using foundation::scalars::usize;
 
 struct Domain {
     const char* name;
@@ -25,12 +28,12 @@ constexpr Domain domains[] = {
 };
 
 struct Options {
-    std::uint64_t seed = 1;
-    std::uint64_t trials = 50;
+    u64 seed = 1;
+    u64 trials = 50;
     std::string_view domain;
 };
 
-bool number(std::string_view input, std::uint64_t& result) {
+bool number(std::string_view input, u64& result) {
     const auto* first = input.data();
     const auto* end = first + input.size();
     auto parsed = std::from_chars(first, end, result);
@@ -61,7 +64,7 @@ std::optional<Options> parse(std::span<char*> args) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const auto options = parse(std::span(argv, static_cast<std::size_t>(argc)).subspan(1));
+    const auto options = parse(std::span(argv, static_cast<usize>(argc)).subspan(1));
     if (!options) {
         std::fprintf(stderr, "usage: property_tests [--seed N] [--trials N] [--domain NAME]\ndomains:");
         for (const auto& domain : domains) std::fprintf(stderr, " %s", domain.name);
@@ -70,7 +73,7 @@ int main(int argc, char** argv) {
     }
     for (const auto& domain : domains) {
         if (!options->domain.empty() && domain.name != options->domain) continue;
-        for (std::uint64_t trial = 0; trial < options->trials; ++trial) {
+        for (u64 trial = 0; trial < options->trials; ++trial) {
             const auto seed = options->seed + trial;
             try {
                 auto random = properties::Random(seed).split_stream(engine::core::StrId{domain.name});

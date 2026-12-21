@@ -1,4 +1,5 @@
 #include <bof3/legacy/disc_mount.hpp>
+#include <bof3/types.hpp>
 #include <engine/core/dynlib.hpp>
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 
 namespace {
 namespace fs = std::filesystem;
+using bof3::usize;
 using bof3::legacy::DiscCueReader;
 using bof3::legacy::make_disc_mount;
 using foundation::io::vfs_error;
@@ -27,7 +29,7 @@ void write_file(const fs::path& path, std::string_view bytes) {
 std::string read_all(const foundation::io::mount& mount, std::string_view path) {
     auto source = mount.open(path);
     if (!source) return "<error>";
-    std::string out(static_cast<std::size_t>((*source)->size()), '\0');
+    std::string out(static_cast<usize>((*source)->size()), '\0');
     const auto read = (*source)->read_at(0, std::as_writable_bytes(std::span(out)));
     return read && *read == out.size() ? out : "<short>";
 }
@@ -109,11 +111,11 @@ TEST_CASE("disc mount reads from the real disc when available") {
     REQUIRE(expected.has_value());
     auto opened_source = mount.open("system.cnf");
     REQUIRE(opened_source.has_value());
-    std::string actual(static_cast<std::size_t>((*opened_source)->size()), '\0');
+    std::string actual(static_cast<usize>((*opened_source)->size()), '\0');
     const auto read = (*opened_source)->read_at(0, std::as_writable_bytes(std::span(actual)));
     REQUIRE(read.has_value());
     CHECK(*read == actual.size());
     CHECK(actual.size() == expected->size());
     CHECK(std::equal(actual.begin(), actual.end(), expected->begin(),
-                     [](char ch, std::byte value) { return std::byte{static_cast<unsigned char>(ch)} == value; }));
+                     [](char ch, std::byte value) { return std::byte{static_cast<bof3::u8>(ch)} == value; }));
 }

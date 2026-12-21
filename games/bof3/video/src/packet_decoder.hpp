@@ -3,28 +3,30 @@
 // Copyright (c) 2026 Raúl Correia and BOF3 contributors. See docs/notices/bof3-player.txt.
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include "raster_state.hpp"
 
 #include <optional>
 
 namespace bof3::video::detail {
 
-enum class Shape : std::uint8_t {
+enum class Shape : u8 {
     Polygon,
     Line,
     Rectangle,
 };
 
 struct Command {
-    Shape shape;
-    bool shaded;
-    bool textured;
-    unsigned line_count;
-    unsigned vertices;
+    Shape shape{Shape::Polygon};
+    bool shaded{};
+    bool textured{};
+    u32 line_count{};
+    u32 vertices{};
 };
 
 inline Command decode_command(Word code) {
-    Command cmd{.shape = Shape::Polygon, .shaded = false, .textured = false, .line_count = 0U, .vertices = 0U};
+    Command cmd{};
     if ((code & kShapeMask) == kShapeLine) {
         cmd.shape = Shape::Line;
     } else if ((code & kShapeMask) == kShapeRectangle) {
@@ -43,19 +45,19 @@ inline Command decode_command(Word code) {
     return cmd;
 }
 
-inline unsigned vertex_word_count(const Command& cmd) {
+inline u32 vertex_word_count(const Command& cmd) {
     return 1U + cmd.vertices + (cmd.textured ? cmd.vertices : 0U) + (cmd.shaded ? cmd.vertices - 1U : 0U);
 }
 
 struct Primitive {
-    Shape shape{};
+    Shape shape{Shape::Polygon};
     Paint paint{};
     std::array<Vertex, kQuadVertices> vertices{};
-    std::size_t vertex_count{};
-    std::size_t word_count{};
-    std::uint16_t page{};
-    int width{};
-    int height{};
+    usize vertex_count{};
+    usize word_count{};
+    u16 page{};
+    i32 width{};
+    i32 height{};
 };
 
 // Check the entire packet before allowing it to change the current texture page.
@@ -81,15 +83,15 @@ inline std::optional<Primitive> decode_primitive(std::span<const Word> words, co
                      .word_count = vertex_words,
                      .page = state.page};
     if (cmd.shape == Shape::Rectangle) {
-        const int size = kRectSizes[(opcode >> kRectSizeShift) & kTwoBitField];
+        const i32 size = kRectSizes[(opcode >> kRectSizeShift) & kTwoBitField];
         if (size != 0) {
             result.width = size;
             result.height = size;
         } else {
             if (vertex_words == words.size()) return std::nullopt;
             const Word dimensions = words[result.word_count++];
-            result.width = static_cast<int>(dimensions & kRectWidthMask);
-            result.height = static_cast<int>((dimensions >> kHalfShift) & kRectHeightMask);
+            result.width = static_cast<i32>(dimensions & kRectWidthMask);
+            result.height = static_cast<i32>((dimensions >> kHalfShift) & kRectHeightMask);
         }
     }
     if (cmd.shape == Shape::Line && cmd.line_count > 1u) {
@@ -98,24 +100,24 @@ inline std::optional<Primitive> decode_primitive(std::span<const Word> words, co
     }
 
     Word rgb = words[0];
-    std::size_t at = 1;
-    for (unsigned i = 0; i < cmd.vertices; ++i) {
+    usize at = 1;
+    for (u32 i = 0; i < cmd.vertices; ++i) {
         if (i != 0U && cmd.shaded) {
             rgb = words[at++];
         }
         const Word xy = words[at++];
         const Word uv = cmd.textured ? words[at++] : 0U;
         if (cmd.textured && i == 0U) {
-            result.paint.clut = static_cast<int>(uv >> kHalfShift);
+            result.paint.clut = static_cast<i32>(uv >> kHalfShift);
         }
         if (cmd.textured && i == 1U) {
-            result.page = static_cast<std::uint16_t>((uv >> kHalfShift) & kTexpageBits);
+            result.page = static_cast<u16>((uv >> kHalfShift) & kTexpageBits);
         }
         result.vertices[i] = {coordinate(xy) + state.offset_x,
                               coordinate(xy >> kHalfShift) + state.offset_y,
-                              {static_cast<int>(rgb & kByteMask), static_cast<int>((rgb >> kByteBits) & kByteMask),
-                               static_cast<int>((rgb >> kHalfShift) & kByteMask), static_cast<int>(uv & kByteMask),
-                               static_cast<int>((uv >> kByteBits) & kByteMask)}};
+                              {static_cast<i32>(rgb & kByteMask), static_cast<i32>((rgb >> kByteBits) & kByteMask),
+                               static_cast<i32>((rgb >> kHalfShift) & kByteMask), static_cast<i32>(uv & kByteMask),
+                               static_cast<i32>((uv >> kByteBits) & kByteMask)}};
     }
     return result;
 }

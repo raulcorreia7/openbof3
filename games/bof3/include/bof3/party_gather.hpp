@@ -1,9 +1,9 @@
 #pragma once
 
 #include <bof3/encounter_layout.hpp>
+#include <bof3/types.hpp>
 
 #include <cmath>
-#include <cstdint>
 
 namespace bof3 {
 
@@ -11,23 +11,23 @@ namespace bof3 {
 // from live actors, sampled again after each script or area change.
 struct PartyGather {
     using Point = EncounterLayout::Point;
-    enum class Mode : std::uint8_t { Follow, Ladder, Walk, Drop };
-    enum class Action : std::uint8_t { Wait, Leader, Followers, LadderForward, LadderBack, Walk, Skip, Drop, Land };
+    enum class Mode : u8 { Follow, Ladder, Walk, Drop };
+    enum class Action : u8 { Wait, Leader, Followers, LadderForward, LadderBack, Walk, Skip, Drop, Land };
     struct State {
-        unsigned count;
-        Point leader;
-        bool forward, skipped, previous_skipped, previous_ready, leader_ready;
+        u32 count{};
+        Point leader{};
+        bool forward{}, skipped{}, previous_skipped{}, previous_ready{}, leader_ready{};
     };
     struct Plan {
         Action action{};
-        unsigned next{};
+        u32 next{};
         bool complete{};
     };
 
-    double follow_distance{1};
+    f64 follow_distance{1};
     bool active{};
     Mode mode{};
-    unsigned slot{};
+    u32 slot{};
     Point origin{};
 
     void begin(Mode entry, Point at) noexcept {

@@ -1,23 +1,28 @@
 #include <bof3/field_controls.hpp>
+#include <bof3/types.hpp>
 
 #include "session_actor_motion.h"
 #include "session_field.h"
 
-struct ActorMotionPoint session_actor_motion_apply(struct ActorMotionPoint position, int velocity_x, int velocity_y) {
+using bof3::u16;
+using bof3::u8;
+
+struct ActorMotionPoint session_actor_motion_apply(struct ActorMotionPoint position, bof3::i32 velocity_x,
+                                                   bof3::i32 velocity_y) {
     const auto result =
         session_field_controls().motion.apply_velocity({position.x, position.y}, velocity_x, velocity_y);
-    return {static_cast<int>(result.x), static_cast<int>(result.y)};
+    return {static_cast<bof3::i32>(result.x), static_cast<bof3::i32>(result.y)};
 }
 
 struct ActorMotionReset session_actor_motion_reset(struct ActorMotionReset state) {
     using Rules = bof3::ActorMotion;
     Rules::ResetState input{};
     input.self = {
-        static_cast<std::uint8_t>(state.self.var0),
-        static_cast<std::uint8_t>(state.self.var1),
-        static_cast<std::uint8_t>(state.self.active_flags),
-        static_cast<std::uint8_t>(state.self.counter),
-        static_cast<std::uint8_t>(state.self.timer),
+        static_cast<u8>(state.self.var0),
+        static_cast<u8>(state.self.var1),
+        static_cast<u8>(state.self.active_flags),
+        static_cast<u8>(state.self.counter),
+        static_cast<u8>(state.self.timer),
         state.self.scale_x,
         state.self.scale_y,
         state.self.angle_x,
@@ -25,14 +30,10 @@ struct ActorMotionReset session_actor_motion_reset(struct ActorMotionReset state
         state.self.angle_z,
     };
     input.current = {
-        static_cast<std::uint8_t>(state.current.interaction_flags),
-        static_cast<std::uint8_t>(state.current.timer_75),
-        static_cast<std::uint8_t>(state.current.script_count),
-        static_cast<std::uint8_t>(state.current.target_direction),
-        static_cast<std::uint8_t>(state.current.callback_index),
-        static_cast<std::uint8_t>(state.current.move_timer),
-        static_cast<std::uint16_t>(state.current.script_cursor),
-        static_cast<std::uint16_t>(state.current.roll_90),
+        static_cast<u8>(state.current.interaction_flags), static_cast<u8>(state.current.timer_75),
+        static_cast<u8>(state.current.script_count),      static_cast<u8>(state.current.target_direction),
+        static_cast<u8>(state.current.callback_index),    static_cast<u8>(state.current.move_timer),
+        static_cast<u16>(state.current.script_cursor),    static_cast<u16>(state.current.roll_90),
     };
     const auto result = session_field_controls().motion.reset(input);
 

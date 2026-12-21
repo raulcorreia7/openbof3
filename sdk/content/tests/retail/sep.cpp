@@ -31,8 +31,8 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-    std::size_t scores = 0;
-    std::size_t bytes = 0;
+    usize scores = 0;
+    usize bytes = 0;
     entries<SequencePackage>(bin, "sep", 119, [&](const SequencePackage& package) {
         scores += package.sequences.size();
         for (const auto& seq : package.sequences) bytes += seq.score.size();

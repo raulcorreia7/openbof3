@@ -1,8 +1,8 @@
 #include <bof3/combat_formulas.hpp>
 #include <bof3/compat/battle.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <limits>
 
@@ -22,25 +22,25 @@ const bof3::CombatFormulas& session_combat() {
 }
 
 extern "C" {
-int compat_check_vitals(void);
-int compat_check_field_health(void);
-int compat_check_combat(void);
-int compat_check_effects(void);
-int compat_check_scripted(void* owner);
-int compat_check_entry(void);
-std::uint8_t compat_party_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
-std::uint8_t compat_enemy_ex_turn(std::uint16_t agl, std::uint16_t avg_opp, std::uint16_t max_opp);
-std::uint8_t compat_escape_chance(std::int32_t diff, std::uint8_t attempt, std::uint8_t low_hp);
-std::uint32_t compat_party_defense(const std::uint16_t* defs, std::uint8_t count, std::uint16_t target_def);
-std::int32_t compat_poison_damage(std::uint16_t hp, std::uint8_t is_enemy);
+bof3::i32 compat_check_vitals(void);
+bof3::i32 compat_check_field_health(void);
+bof3::i32 compat_check_combat(void);
+bof3::i32 compat_check_effects(void);
+bof3::i32 compat_check_scripted(void* owner);
+bof3::i32 compat_check_entry(void);
+bof3::u8 compat_party_ex_turn(bof3::u16 agl, bof3::u16 avg_opp, bof3::u16 max_opp);
+bof3::u8 compat_enemy_ex_turn(bof3::u16 agl, bof3::u16 avg_opp, bof3::u16 max_opp);
+bof3::u8 compat_escape_chance(bof3::i32 diff, bof3::u8 attempt, bof3::u8 low_hp);
+bof3::u32 compat_party_defense(const bof3::u16* defs, bof3::u8 count, bof3::u16 target_def);
+bof3::i32 compat_poison_damage(bof3::u16 hp, bof3::u8 is_enemy);
 }
 #endif
 
 bool check_battle_formulas() {
     using namespace bof3::compat;
 
-    constexpr auto upper = std::numeric_limits<std::int64_t>::max();
-    constexpr auto lower = std::numeric_limits<std::int64_t>::min();
+    constexpr auto upper = std::numeric_limits<bof3::i64>::max();
+    constexpr auto lower = std::numeric_limits<bof3::i64>::min();
     using Vitals = bof3::Vitals;
     static_assert(Vitals::adjust({Vitals::Gauge::Health, Vitals::Action::Gain, upper - 1, upper, 5}).value == upper);
     static_assert(Vitals::adjust({Vitals::Gauge::Ability, Vitals::Action::Gain, 7, upper, lower}).value == 0);
@@ -67,7 +67,7 @@ bool check_battle_formulas() {
     if (escape_chance(80, 2, true) != 0x40u) return false;
 
     // Party defense and poison rounding.
-    constexpr std::array<std::int64_t, 3> defs{10, 20, 30};
+    constexpr std::array<bof3::i64, 3> defs{10, 20, 30};
     if (calc_party_defense(defs, 10) != 15) return false;
     if (poison_damage(15) != 2 || poison_damage(14) != 1 || poison_damage(9999) != 1000) return false;
 
@@ -78,9 +78,9 @@ bool check_battle_formulas() {
         std::fputs("Scripted battle mismatch\n", stderr);
         return false;
     }
-    for (std::uint16_t avg = 0; avg <= 40; avg += 5) {
-        for (std::uint16_t mx = avg; mx <= 60; mx += 7) {
-            for (std::uint16_t agl = 0; agl <= 90; agl += 3) {
+    for (bof3::u16 avg = 0; avg <= 40; avg += 5) {
+        for (bof3::u16 mx = avg; mx <= 60; mx += 7) {
+            for (bof3::u16 agl = 0; agl <= 90; agl += 3) {
                 const bool expected = is_agility_high_for_ex_turn(agl, avg, mx);
                 if (expected != (compat_party_ex_turn(agl, avg, mx) != 0) ||
                     expected != (compat_enemy_ex_turn(agl, avg, mx) != 0)) {
@@ -90,9 +90,9 @@ bool check_battle_formulas() {
             }
         }
     }
-    for (std::int32_t diff = -80; diff <= 120; ++diff) {
-        for (std::uint8_t attempt = 1; attempt <= 3; ++attempt) {
-            for (std::uint8_t low_hp = 0; low_hp <= 1; ++low_hp) {
+    for (bof3::i32 diff = -80; diff <= 120; ++diff) {
+        for (bof3::u8 attempt = 1; attempt <= 3; ++attempt) {
+            for (bof3::u8 low_hp = 0; low_hp <= 1; ++low_hp) {
                 const auto portable = escape_chance(diff, attempt, low_hp != 0);
                 const auto native = compat_escape_chance(diff, attempt, low_hp);
                 if (portable != native) {
@@ -103,14 +103,14 @@ bool check_battle_formulas() {
             }
         }
     }
-    for (std::uint16_t d0 : {std::uint16_t{0}, std::uint16_t{7}, std::uint16_t{35}, std::uint16_t{200}}) {
-        for (std::uint16_t d1 : {std::uint16_t{1}, std::uint16_t{19}, std::uint16_t{88}}) {
-            for (std::uint16_t d2 : {std::uint16_t{4}, std::uint16_t{50}, std::uint16_t{120}}) {
-                const std::array<std::uint16_t, 3> u16_defs{d0, d1, d2};
-                const std::array<std::int64_t, 3> i64_defs{d0, d1, d2};
-                for (std::uint8_t count = 1; count <= 3; ++count) {
+    for (bof3::u16 d0 : {bof3::u16{0}, bof3::u16{7}, bof3::u16{35}, bof3::u16{200}}) {
+        for (bof3::u16 d1 : {bof3::u16{1}, bof3::u16{19}, bof3::u16{88}}) {
+            for (bof3::u16 d2 : {bof3::u16{4}, bof3::u16{50}, bof3::u16{120}}) {
+                const std::array<bof3::u16, 3> u16_defs{d0, d1, d2};
+                const std::array<bof3::i64, 3> i64_defs{d0, d1, d2};
+                for (bof3::u8 count = 1; count <= 3; ++count) {
                     const auto portable = calc_party_defense(std::span{i64_defs}.first(count), d0);
-                    const auto native = static_cast<std::int64_t>(compat_party_defense(u16_defs.data(), count, d0));
+                    const auto native = static_cast<bof3::i64>(compat_party_defense(u16_defs.data(), count, d0));
                     if (portable != native) {
                         std::fprintf(stderr, "Party defense mismatch count=%u (%u,%u,%u)\n", count, d0, d1, d2);
                         return false;
@@ -119,7 +119,7 @@ bool check_battle_formulas() {
             }
         }
     }
-    for (std::uint16_t hp = 0; hp <= 9999; hp += 13) {
+    for (bof3::u16 hp = 0; hp <= 9999; hp += 13) {
         const auto portable = poison_damage(hp);
         if (portable != compat_poison_damage(hp, 0) || portable != compat_poison_damage(hp, 1)) {
             std::fprintf(stderr, "Poison damage mismatch hp=%u\n", hp);

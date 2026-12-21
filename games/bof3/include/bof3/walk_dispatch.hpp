@@ -1,9 +1,9 @@
 #pragma once
 
+#include <bof3/types.hpp>
 #include <bof3/walk_cells.hpp>
 #include <bof3/walk_steering.hpp>
 
-#include <cstdint>
 #include <initializer_list>
 
 namespace bof3 {
@@ -17,11 +17,11 @@ struct WalkDispatch {
     using Cell = WalkCells::Cell;
     using Kind = WalkCells::Kind;
 
-    enum class Row : std::uint8_t { Corner, Leading, Offset, Spread };
-    enum class Slot : std::uint8_t { Center, First, Second, Middle, RawX, RawY };
-    enum class Height : std::uint8_t { Crossing, Offset, Forward, Reverse };
+    enum class Row : u8 { Corner, Leading, Offset, Spread };
+    enum class Slot : u8 { Center, First, Second, Middle, RawX, RawY };
+    enum class Height : u8 { Crossing, Offset, Forward, Reverse };
     struct Target {
-        int x, y;
+        i32 x, y;
     };
     struct Actor {
         Facing facing;
@@ -181,25 +181,25 @@ struct WalkDispatch {
     }
     decltype(&choose) dispatch{choose};
 
-    enum class Phase : std::uint8_t { Impact, Blink };
+    enum class Phase : u8 { Impact, Blink };
     struct FloorEffects {
         Facing (*prepare)();
         Terrain (*probe)(Facing);
-        int (*occupied)();
-        void (*clear)(int cancel);
+        i32 (*occupied)();
+        void (*clear)(i32 cancel);
         void (*begin)();
-        unsigned (*debit)();
+        u32 (*debit)();
         void (*move)();
         void (*apply)();
-        void (*flash)(Facing, unsigned);
-        unsigned (*moving)();
-        unsigned (*remaining)();
-        void (*display)(unsigned remaining, int hidden, int finished);
+        void (*flash)(Facing, u32);
+        u32 (*moving)();
+        u32 (*remaining)();
+        void (*display)(u32 remaining, i32 hidden, i32 finished);
     };
 
     // The initial knockback spends a tick before moving. Later ticks move
     // first and expire velocity only after the final movement callback.
-    static void impact(const FloorEffects& fx, unsigned ticks) {
+    static void impact(const FloorEffects& fx, u32 ticks) {
         const auto saved = fx.prepare();
         const auto terrain = fx.probe(WalkSteering::opposite(saved));
         if (terrain != Terrain::Open && terrain != Terrain::Step)
@@ -215,7 +215,7 @@ struct WalkDispatch {
         fx.flash(saved, ticks);
     }
 
-    static void react(Phase phase, unsigned ticks, const FloorEffects& fx) {
+    static void react(Phase phase, u32 ticks, const FloorEffects& fx) {
         if (phase == Phase::Impact) {
             impact(fx, ticks);
             return;
@@ -224,13 +224,13 @@ struct WalkDispatch {
             fx.move();
             if (!fx.debit()) fx.clear(false);
         }
-        const unsigned remaining = fx.remaining();
+        const u32 remaining = fx.remaining();
         if (remaining)
             fx.display(remaining - 1, remaining % 2 != 0, false);
         else
             fx.display(0, false, true);
     }
-    unsigned blink_ticks{8};
+    u32 blink_ticks{8};
     decltype(&react) damage{react};
 };
 

@@ -1,6 +1,7 @@
 #include <bof3/compat/shop.hpp>
 #include <bof3/inventory_rules.hpp>
 #include <bof3/shop_prices.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
 #include <cstdio>
@@ -16,19 +17,19 @@ const bof3::InventoryRules& session_inventory() {
     return rules;
 }
 
-extern "C" int check_inventory();
+extern "C" bof3::i32 check_inventory();
 
 const bof3::ShopPrices& session_shop() {
     static const bof3::ShopPrices rules;
     return rules;
 }
 
-extern "C" int check_shop_discounts();
-extern "C" int check_shop_trades();
-extern "C" int port_buy_price(int base, int percent);
-extern "C" unsigned port_sell_price(int category, int item, int antique);
-extern "C" int shop_reference_buy(int base, int percent);
-extern "C" unsigned shop_reference_sell(unsigned base, int category, int item, int antique);
+extern "C" bof3::i32 check_shop_discounts();
+extern "C" bof3::i32 check_shop_trades();
+extern "C" bof3::i32 port_buy_price(bof3::i32 base, bof3::i32 percent);
+extern "C" bof3::u32 port_sell_price(bof3::i32 category, bof3::i32 item, bof3::i32 antique);
+extern "C" bof3::i32 shop_reference_buy(bof3::i32 base, bof3::i32 percent);
+extern "C" bof3::u32 shop_reference_sell(bof3::u32 base, bof3::i32 category, bof3::i32 item, bof3::i32 antique);
 #endif
 
 bool check_shop_prices() {
@@ -64,18 +65,18 @@ bool check_shop_prices() {
 #ifdef COMPAT_NATIVE_SHOP
     if (!check_inventory()) return false;
     if (!check_shop_discounts() || !check_shop_trades()) return false;
-    for (int base = 0; base <= 65535; ++base) {
-        for (const unsigned percent : {70u, 80u, 100u}) {
-            const auto rate = static_cast<int>(percent);
+    for (bof3::i32 base = 0; base <= 65535; ++base) {
+        for (const bof3::u32 percent : {70u, 80u, 100u}) {
+            const auto rate = static_cast<bof3::i32>(percent);
             const auto expected = shop_reference_buy(base, rate);
             if (buy_price(base, percent) != expected || port_buy_price(base, rate) != expected) return false;
         }
-        for (const int item : {42, 43, 54, 55}) {
-            for (const int category : {0, 1}) {
-                for (const int antique : {0, 1}) {
-                    const auto expected = shop_reference_sell(static_cast<unsigned>(base), category, item, antique);
-                    if (sell_price(base, static_cast<unsigned>(category), static_cast<unsigned>(item), antique != 0) !=
-                            expected ||
+        for (const bof3::i32 item : {42, 43, 54, 55}) {
+            for (const bof3::i32 category : {0, 1}) {
+                for (const bof3::i32 antique : {0, 1}) {
+                    const auto expected = shop_reference_sell(static_cast<bof3::u32>(base), category, item, antique);
+                    if (sell_price(base, static_cast<bof3::u32>(category), static_cast<bof3::u32>(item),
+                                   antique != 0) != expected ||
                         port_sell_price(category, item, antique) != expected)
                         return false;
                 }

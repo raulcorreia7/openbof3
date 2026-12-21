@@ -8,13 +8,13 @@
 namespace content::retail {
 namespace {
 
-void check_count(std::size_t count) {
+void check_count(usize count) {
     if (count == 0 || count > 256) throw std::runtime_error("invalid ability count for byte indices");
 }
 
 } // namespace
 
-AbilityTable parse_abilities(wire::Bytes payload, std::size_t offset, std::size_t count) {
+AbilityTable parse_abilities(wire::Bytes payload, usize offset, usize count) {
     check_count(count);
     if (offset > payload.size() || count > (payload.size() - offset) / 20)
         throw std::runtime_error("truncated ability table");
@@ -24,7 +24,7 @@ AbilityTable parse_abilities(wire::Bytes payload, std::size_t offset, std::size_
         std::ranges::copy(payload.subspan(pos, 12), row.name.begin());
         pos += 12;
         for (auto* field : {&row.flags, &row.type, &row.cost, &row.power, &row.elements, &row.ability_flags})
-            *field = std::to_integer<std::uint8_t>(payload[pos++]);
+            *field = std::to_integer<u8>(payload[pos++]);
         std::ranges::copy(payload.subspan(pos, 2), row.reserved.begin());
         pos += 2;
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/story_bindings.hpp>
+#include <bof3/types.hpp>
 
 #include "session_cage.h"
 
@@ -12,9 +13,9 @@ inline CageUpdate dispatch_cage(const StoryBindings& controls, CageInput input) 
     // The scenario pre-decrements a 16-bit timer and stores streaks in bytes.
     const bool pre_decrement =
         state.phase == CageEscape::Enter || state.phase == CageEscape::Prompt || state.phase == CageEscape::Rock;
-    const unsigned timer = pre_decrement && !state.timer ? 1u << 16 : state.timer;
+    const u32 timer = pre_decrement && !state.timer ? 1u << 16 : state.timer;
     scene.state = {state.phase, timer, state.taps, state.idle, state.signal};
-    const auto increment = [](unsigned value) noexcept { return (value + 1u) & 0xffu; };
+    const auto increment = [](u32 value) noexcept { return (value + 1u) & 0xffu; };
     const auto cue =
         controls.advance_cage(scene, {input.frame, input.facing, input.window_idle != 0, input.up != 0,
                                       input.right != 0, input.down != 0, input.left != 0, input.direction, increment});

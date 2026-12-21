@@ -1,5 +1,7 @@
 #include "session_disc.hpp"
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -17,11 +19,11 @@ bool fail(std::string& error, std::string_view message) noexcept {
     return false;
 }
 
-void applyPayload(std::span<const std::byte> bytes, psx::DiscFile file, std::uint32_t lba, std::uint8_t* raw) noexcept {
-    const std::uint32_t sector = lba - file.lba;
-    const std::size_t offset = static_cast<std::size_t>(sector) * psx::kSectorSize;
+void applyPayload(std::span<const std::byte> bytes, psx::DiscFile file, u32 lba, u8* raw) noexcept {
+    const u32 sector = lba - file.lba;
+    const usize offset = static_cast<usize>(sector) * psx::kSectorSize;
     if (offset >= bytes.size()) return;
-    const std::size_t count = std::min<std::size_t>(psx::kSectorSize, bytes.size() - offset);
+    const usize count = std::min<usize>(psx::kSectorSize, bytes.size() - offset);
     std::memcpy(raw + psx::kSectorDataOffset, bytes.data() + offset, count);
 }
 
@@ -37,7 +39,7 @@ bof3::SessionDisc SessionDiscSource::access() noexcept {
     return bof3::SessionDisc{
         .source = this,
         .read =
-            [](void* source, std::string_view path, std::size_t available, std::vector<std::byte>& out,
+            [](void* source, std::string_view path, usize available, std::vector<std::byte>& out,
                std::string& error) noexcept {
                 return static_cast<SessionDiscSource*>(source)->readImpl(path, available, out, error);
             },
@@ -64,7 +66,7 @@ std::optional<psx::DiscFile> SessionDiscSource::TimingExtent(std::string_view pa
     return original_ ? original_->TimingExtent(path) : std::nullopt;
 }
 
-bool SessionDiscSource::ReadSector(std::uint32_t lba, std::uint8_t* raw) {
+bool SessionDiscSource::ReadSector(u32 lba, u8* raw) {
     if (!original_) return false;
     if (state_.ranges.empty()) return original_->ReadSector(lba, raw);
     if (!original_->ReadSector(lba, raw)) return false;
@@ -75,8 +77,7 @@ bool SessionDiscSource::ReadSector(std::uint32_t lba, std::uint8_t* raw) {
     return true;
 }
 
-std::span<const std::uint8_t> SessionDiscSource::SectorView(std::uint32_t lba,
-                                                            std::span<std::uint8_t, psx::kRawSectorSize> scratch) {
+std::span<const u8> SessionDiscSource::SectorView(u32 lba, std::span<u8, psx::kRawSectorSize> scratch) {
     if (!original_) return {};
     if (state_.ranges.empty()) return original_->SectorView(lba, scratch);
     const auto* range = findRange(lba);
@@ -90,7 +91,7 @@ std::span<const std::uint8_t> SessionDiscSource::SectorView(std::uint32_t lba,
     return scratch;
 }
 
-void SessionDiscSource::BindSlotLbas(std::span<const std::uint32_t> slot_lbas) {
+void SessionDiscSource::BindSlotLbas(std::span<const u32> slot_lbas) {
     if (original_) original_->BindSlotLbas(slot_lbas);
 }
 
@@ -98,7 +99,7 @@ std::filesystem::path SessionDiscSource::Cue() const {
     return original_ ? original_->Cue() : std::filesystem::path{};
 }
 
-std::uint32_t SessionDiscSource::TotalSectors() const {
+u32 SessionDiscSource::TotalSectors() const {
     return original_ ? original_->TotalSectors() : 0U;
 }
 
@@ -110,7 +111,7 @@ std::string SessionDiscSource::Describe() const {
     return original_ ? original_->Describe() : std::string{};
 }
 
-const SessionDiscSource::SectorRange* SessionDiscSource::findRange(std::uint32_t lba) const noexcept {
+const SessionDiscSource::SectorRange* SessionDiscSource::findRange(u32 lba) const noexcept {
     const auto next = std::ranges::upper_bound(state_.ranges, lba, {}, &SectorRange::lba);
     if (next == state_.ranges.begin()) return nullptr;
     const auto& range = *std::prev(next);
@@ -128,14 +129,14 @@ bool SessionDiscSource::matches(std::span<const bof3::SessionArchive> archives) 
         const auto path = psx::NormalizeDiscPath(archive.path);
         const auto it = std::ranges::lower_bound(slots, path, {}, &Replacement::path);
         if (it == slots.end() || it->path != path) return false;
-        const auto index = static_cast<std::size_t>(it - slots.begin());
+        const auto index = static_cast<usize>(it - slots.begin());
         if (matched[index] || !std::ranges::equal(it->bytes, archive.bytes)) return false;
         matched[index] = true;
     }
     return true;
 }
 
-bool SessionDiscSource::readImpl(std::string_view path, std::size_t available, std::vector<std::byte>& out,
+bool SessionDiscSource::readImpl(std::string_view path, usize available, std::vector<std::byte>& out,
                                  std::string& error) noexcept {
     try {
         out.clear();
@@ -169,7 +170,7 @@ bool SessionDiscSource::replaceImpl(std::span<const bof3::SessionArchive> archiv
 
         State next;
         next.replacements.reserve(archives.size());
-        std::size_t available = SessionDisc::default_budget;
+        usize available = SessionDisc::default_budget;
         for (const auto& archive : archives) {
             if (!validArchivePath(archive.path)) return fail(error, "invalid replacement archive path");
             if (archive.bytes.size() > available) return fail(error, "replacement archive budget exceeded");
@@ -186,10 +187,8 @@ bool SessionDiscSource::replaceImpl(std::span<const bof3::SessionArchive> archiv
             if (file->size != archive.bytes.size())
                 return fail(error, "replacement archive size does not match original .emi");
 
-            const std::uint64_t sectors =
-                (static_cast<std::uint64_t>(file->size) + psx::kSectorSize - 1U) / psx::kSectorSize;
-            if (file->size != 0U &&
-                static_cast<std::uint64_t>(file->lba) + sectors - 1U > std::numeric_limits<std::uint32_t>::max())
+            const u64 sectors = (static_cast<u64>(file->size) + psx::kSectorSize - 1U) / psx::kSectorSize;
+            if (file->size != 0U && static_cast<u64>(file->lba) + sectors - 1U > std::numeric_limits<u32>::max())
                 return fail(error, "replacement archive sector layout exceeds disc address range");
 
             next.replacements.push_back(
@@ -198,23 +197,22 @@ bool SessionDiscSource::replaceImpl(std::span<const bof3::SessionArchive> archiv
 
         std::sort(next.replacements.begin(), next.replacements.end(),
                   [](const Replacement& left, const Replacement& right) { return left.path < right.path; });
-        for (std::size_t i = 1; i < next.replacements.size(); ++i) {
+        for (usize i = 1; i < next.replacements.size(); ++i) {
             if (next.replacements[i - 1].path == next.replacements[i].path)
                 return fail(error, "duplicate replacement archive path");
         }
 
         next.ranges.reserve(next.replacements.size());
-        for (std::size_t i = 0; i < next.replacements.size(); ++i) {
+        for (usize i = 0; i < next.replacements.size(); ++i) {
             const auto& replacement = next.replacements[i];
             if (replacement.file.size == 0U) continue;
-            const auto sectors =
-                (static_cast<std::uint64_t>(replacement.file.size) + psx::kSectorSize - 1U) / psx::kSectorSize;
-            next.ranges.push_back({replacement.file.lba, static_cast<std::uint32_t>(sectors), i});
+            const auto sectors = (static_cast<u64>(replacement.file.size) + psx::kSectorSize - 1U) / psx::kSectorSize;
+            next.ranges.push_back({replacement.file.lba, static_cast<u32>(sectors), i});
         }
         std::sort(next.ranges.begin(), next.ranges.end(),
                   [](const SectorRange& left, const SectorRange& right) { return left.lba < right.lba; });
-        for (std::size_t i = 1; i < next.ranges.size(); ++i) {
-            const auto previousEnd = static_cast<std::uint64_t>(next.ranges[i - 1].lba) + next.ranges[i - 1].sectors;
+        for (usize i = 1; i < next.ranges.size(); ++i) {
+            const auto previousEnd = static_cast<u64>(next.ranges[i - 1].lba) + next.ranges[i - 1].sectors;
             if (previousEnd > next.ranges[i].lba) return fail(error, "replacement archive sectors overlap");
         }
 

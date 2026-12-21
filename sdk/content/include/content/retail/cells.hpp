@@ -1,15 +1,18 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct CellGrid {
-    using Values = std::array<std::uint8_t, 10000>;
+    using Values = std::array<u8, 10000>;
     const Values values;
 };
 

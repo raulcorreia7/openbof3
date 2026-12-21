@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/story_bindings.hpp>
+#include <bof3/types.hpp>
 
 #include "session_whelp.h"
 
@@ -26,8 +27,7 @@ inline WhelpScene::Sequence whelp_sequence(WhelpSequence sequence) {
 }
 
 inline void publish_whelp(WhelpScene& scene) {
-    scene.published = {static_cast<std::uint8_t>(scene.phase), static_cast<std::uint16_t>(scene.remaining),
-                       scene.strength, true};
+    scene.published = {static_cast<u8>(scene.phase), static_cast<u16>(scene.remaining), scene.strength, true};
 }
 
 // Resolve the live cursor before choosing a room, quake sample or camera probe.
@@ -39,7 +39,7 @@ inline void prepare_whelp(const StoryBindings& controls, WhelpDispatch& frame) {
     scene.sequence = sequence;
     if (entry || frame.phase != last.phase) scene.phase = frame.phase;
     if (entry || frame.timer != last.remaining) scene.remaining = frame.timer;
-    if (entry || frame.strength != last.strength) scene.strength = static_cast<std::uint8_t>(frame.strength);
+    if (entry || frame.strength != last.strength) scene.strength = static_cast<u8>(frame.strength);
     frame.phase = scene.phase;
     frame.timer = scene.remaining;
     frame.strength = scene.strength;
@@ -53,7 +53,7 @@ inline bool commit_whelp(const StoryBindings& controls, WhelpSequence sequence, 
     if (!scene.published.active || scene.sequence != whelp_sequence(sequence)) return false;
     scene.phase = update.phase;
     scene.remaining = update.timer;
-    scene.strength = static_cast<std::uint8_t>(update.strength);
+    scene.strength = static_cast<u8>(update.strength);
     publish_whelp(scene);
     return true;
 }
@@ -66,7 +66,7 @@ inline WhelpUpdate dispatch_whelp(const StoryBindings& controls, WhelpDispatch f
         scene.remaining = 1u << 16;
     const bool rolled = scene.needs_roll(frame.frame);
     const bool ready = scene.needs_music(frame.request) && frame.ready != nullptr && frame.ready() != 0;
-    const unsigned roll = (rolled && frame.roll != nullptr) ? frame.roll() : 0u;
+    const u32 roll = (rolled && frame.roll != nullptr) ? frame.roll() : 0u;
     const WhelpScene::Input input{
         frame.request, frame.room_step, frame.blocked != 0, frame.idle != 0, ready, frame.quake, roll};
     const auto result = controls.advance_whelp(scene, input, rolled);

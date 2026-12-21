@@ -1,4 +1,5 @@
 #include <bof3/play_clock.hpp>
+#include <bof3/types.hpp>
 
 #include "session_play_clock.h"
 
@@ -9,7 +10,7 @@ bof3::PlayClock::Time time_from(const SessionPlayClockTime& source) noexcept {
 }
 
 SessionPlayClockTime time_to(const bof3::PlayClock::Time& source) noexcept {
-    return {static_cast<unsigned char>(source.hours), source.minutes, source.seconds, source.thirtieths};
+    return {static_cast<bof3::u8>(source.hours), source.minutes, source.seconds, source.thirtieths};
 }
 
 bof3::PlayClock::State state_from(const SessionPlayClockState& source) noexcept {
@@ -22,8 +23,8 @@ SessionPlayClockState state_to(const bof3::PlayClock::State& source) noexcept {
 
 } // namespace
 
-struct SessionPlayClockState session_play_clock_update(struct SessionPlayClockState state, int camera,
-                                                       unsigned hour_limit) {
+struct SessionPlayClockState session_play_clock_update(struct SessionPlayClockState state, bof3::i32 camera,
+                                                       bof3::u32 hour_limit) {
     using Phase = bof3::PlayClock::Phase;
     const auto& policy = session_play_clock();
     return state_to(policy.update(state_from(state), camera ? Phase::SceneCamera : Phase::Playing, hour_limit));

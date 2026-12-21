@@ -1,20 +1,23 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct SpriteStep {
-    std::uint8_t delay, target; // delay >= 128 selects a step instead of a frame
+    u8 delay, target; // delay >= 128 selects a step instead of a frame
 };
 
 struct SpriteCell {
-    std::uint8_t size_flags;
-    std::int8_t x, y;
-    std::uint8_t u, v;
+    u8 size_flags;
+    i8 x, y;
+    u8 u, v;
 };
 
 struct SpriteAnimation {

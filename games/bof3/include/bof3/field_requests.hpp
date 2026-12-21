@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 namespace bof3 {
 
 // Field task request gates: leader switch, field menu, camera look, scene
@@ -7,18 +9,18 @@ namespace bof3 {
 // the transition bridge performs the original task writes, route request and
 // sound in order once a gate returns true.
 struct FieldRequests {
-    static constexpr unsigned kMenuLock = 1u << 6;
-    static constexpr unsigned kCameraLock = 0x2000u;
-    static constexpr unsigned kWalkBusyAll = 0x7u;
-    static constexpr unsigned kWalkAcceptLock = 1u << 4;
-    static constexpr unsigned kSceneLoadBlocks = (1u << 0) | (1u << 3) | (1u << 5) | (1u << 6);
+    static constexpr u32 kMenuLock = 1u << 6;
+    static constexpr u32 kCameraLock = 0x2000u;
+    static constexpr u32 kWalkBusyAll = 0x7u;
+    static constexpr u32 kWalkAcceptLock = 1u << 4;
+    static constexpr u32 kSceneLoadBlocks = (1u << 0) | (1u << 3) | (1u << 5) | (1u << 6);
 
     struct AcceptInput {
-        unsigned flags{}, walk_flags{}, party_size{}, second_mode{}, third_mode{};
+        u32 flags{}, walk_flags{}, party_size{}, second_mode{}, third_mode{};
     };
 
     struct SwitchInput {
-        unsigned party_size{}, flags{}, walk_flags{};
+        u32 party_size{}, flags{}, walk_flags{};
         bool pressed{};
         void* context{};
         bool (*can_switch_leader)(void*) noexcept {};
@@ -26,18 +28,18 @@ struct FieldRequests {
 
     struct MenuInput {
         bool pressed{};
-        unsigned flags{};
+        u32 flags{};
     };
 
     struct LookInput {
         bool view_held{};
-        unsigned flags{};
+        u32 flags{};
     };
 
     struct SceneInput {
         bool start_pressed{};
-        unsigned flags{};
-        unsigned request_flags{};
+        u32 flags{};
+        u32 request_flags{};
     };
 
     // Eligible when no party entry is busy, except when the third slot is

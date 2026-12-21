@@ -1,9 +1,9 @@
 #pragma once
 
 #include <bof3/encounter_layout.hpp>
+#include <bof3/types.hpp>
 
 #include <algorithm>
-#include <cstdint>
 #include <limits>
 
 namespace bof3 {
@@ -13,23 +13,23 @@ namespace bof3 {
 struct EncounterPacing {
     EncounterLayout layout{};
 
-    enum class Cadence : std::uint8_t { Free, Single, Double, Alternate };
+    enum class Cadence : u8 { Free, Single, Double, Alternate };
     struct Beat {
-        unsigned moves;
-        bool ready, start;
+        u32 moves{};
+        bool ready{}, start{};
     };
     struct Progress {
-        unsigned steps{}, threshold{}, phase{};
+        u32 steps{}, threshold{}, phase{};
         bool released{};
 
-        void arm(unsigned value) noexcept {
+        void arm(u32 value) noexcept {
             threshold = value;
             released = false;
         }
 
         // Combat temporarily owns the slot. Normal returns roll a new value,
         // but a defeat can jump straight to Continue without that roll.
-        [[nodiscard]] unsigned release() noexcept {
+        [[nodiscard]] u32 release() noexcept {
             const auto prior = threshold;
             threshold = 0;
             released = true;
@@ -38,43 +38,43 @@ struct EncounterPacing {
 
         [[nodiscard]] Beat actor(Cadence cadence, bool sample, bool start, bool pending) const noexcept {
             if (cadence == Cadence::Free) return {0, true, start};
-            const unsigned mask = cadence == Cadence::Alternate ? 2u : 1u;
+            const u32 mask = cadence == Cadence::Alternate ? 2u : 1u;
             if (sample && ((steps ^ phase) & mask)) return {cadence == Cadence::Double ? 2u : 1u, true, false};
             return {0, false, start && pending};
         }
     };
 
     struct Zone {
-        unsigned left, top, right, bottom;
+        u32 left, top, right, bottom;
     };
     struct Threshold {
-        unsigned steps{};
+        u32 steps{};
         bool halve{};
     };
     struct Providers {
-        unsigned (*random)();
-        unsigned (*party_size)();
-        bool (*equipped)(unsigned slot, bool mantle);
+        u32 (*random)();
+        u32 (*party_size)();
+        bool (*equipped)(u32 slot, bool mantle);
     };
     struct Approach {
-        unsigned distance, threshold;
-        int draw_time;
-        bool blocked, on_map, hidden;
+        u32 distance{}, threshold{};
+        i32 draw_time{};
+        bool blocked{}, on_map{}, hidden{};
     };
-    enum class Route : std::uint8_t { Wait, World, Field };
+    enum class Route : u8 { Wait, World, Field };
 
-    bool (*contains)(Zone, unsigned, unsigned) noexcept = [](Zone zone, unsigned x, unsigned y) noexcept {
+    bool (*contains)(Zone, u32, u32) noexcept = [](Zone zone, u32 x, u32 y) noexcept {
         return zone.left <= x && x <= zone.right && zone.top <= y && y <= zone.bottom;
     };
-    Threshold (*arm)(unsigned, unsigned, unsigned, bool, Providers) = [](unsigned base, unsigned cap, unsigned previous,
-                                                                         bool keep, Providers providers) -> Threshold {
+    Threshold (*arm)(u32, u32, u32, bool, Providers) = [](u32 base, u32 cap, u32 previous, bool keep,
+                                                          Providers providers) -> Threshold {
         if (!base) return {};
         if (keep && previous) return {std::min(base, previous)};
-        unsigned steps = base + std::min(cap, providers.random());
-        const unsigned count = providers.party_size();
+        u32 steps = base + std::min(cap, providers.random());
+        const u32 count = providers.party_size();
         // Each accessory gets a separate, short-circuiting pass over field order.
         const auto worn = [&](bool mantle) {
-            for (unsigned i = 0; i < count; ++i) {
+            for (u32 i = 0; i < count; ++i) {
                 if (providers.equipped(i, mantle)) return true;
             }
             return false;
@@ -82,25 +82,25 @@ struct EncounterPacing {
         if (worn(true)) steps *= 2;
         return {steps, worn(false)};
     };
-    unsigned (*distance)(unsigned, bool) noexcept = [](unsigned steps, bool running) noexcept {
-        return running ? steps : static_cast<unsigned>(std::uint64_t{steps} * 7 / 10);
+    u32 (*distance)(u32, bool) noexcept = [](u32 steps, bool running) noexcept {
+        return running ? steps : static_cast<u32>(u64{steps} * 7 / 10);
     };
-    unsigned percent{100};
-    int last_draw_time{240};
-    Route (*route)(Approach, int) noexcept = [](Approach a, int last_draw) noexcept {
+    u32 percent{100};
+    i32 last_draw_time{240};
+    Route (*route)(Approach, i32) noexcept = [](Approach a, i32 last_draw) noexcept {
         if (a.distance < a.threshold || a.blocked || a.hidden || (!a.on_map && a.draw_time > last_draw))
             return Route::Wait;
         return a.on_map ? Route::World : Route::Field;
     };
 
-    [[nodiscard]] unsigned scaled_distance(unsigned value) const noexcept {
+    [[nodiscard]] u32 scaled_distance(u32 value) const noexcept {
         if (percent == 100u) return value;
         if (percent == 0u) return 0u;
-        const auto scaled = static_cast<std::uint64_t>(value) * percent / 100u;
-        return static_cast<unsigned>(std::min<std::uint64_t>(scaled, std::numeric_limits<unsigned>::max()));
+        const auto scaled = static_cast<u64>(value) * percent / 100u;
+        return static_cast<u32>(std::min<u64>(scaled, std::numeric_limits<u32>::max()));
     }
 
-    [[nodiscard]] Route decide_route(Approach a, int last_draw) const noexcept {
+    [[nodiscard]] Route decide_route(Approach a, i32 last_draw) const noexcept {
         return percent == 0u ? Route::Wait : route(a, last_draw);
     }
 

@@ -21,6 +21,7 @@
 #include <bof3/rock_collision.hpp>
 #include <bof3/route_wait.hpp>
 #include <bof3/script_walk.hpp>
+#include <bof3/types.hpp>
 #include <bof3/walk_arrival.hpp>
 #include <bof3/walk_cells.hpp>
 #include <bof3/walk_dispatch.hpp>
@@ -29,25 +30,23 @@
 #include <bof3/walk_velocity.hpp>
 #include <bof3/world_map_controls.hpp>
 
-#include <cstdint>
-
 namespace bof3 {
 
 // One policy per world. Field movement consumes held directions at dispatch time,
 // including during the separate camera script, which reads the unmodified pad.
 struct FieldControls {
-    enum Direction : std::uint8_t { Up = 1, Right = 2, Down = 4, Left = 8 };
+    enum Direction : u8 { Up = 1, Right = 2, Down = 4, Left = 8 };
     using Facing = WalkStep::Facing;
-    enum class Pace : std::uint8_t { Keep, Walk, Run };
+    enum class Pace : u8 { Keep, Walk, Run };
 
     struct Speed {
-        bool poisoned, locked, walk_only, held;
-        unsigned auto_run;
+        bool poisoned{}, locked{}, walk_only{}, held{};
+        u32 auto_run{};
     };
 
     struct Stride {
-        unsigned remaining;
-        bool end, animate;
+        u32 remaining{};
+        bool end{}, animate{};
     };
 
     EncounterPacing encounters{};
@@ -67,7 +66,7 @@ struct FieldControls {
     WalkStep walk{};
     WalkVelocity velocity{};
     WalkSteering steering{};
-    unsigned turn_ticks{2};
+    u32 turn_ticks{2};
     FieldPath path{};
     WorldMapControls map{};
     FieldContact contact{};
@@ -80,12 +79,12 @@ struct FieldControls {
     RouteWait route_wait{};
     RockCollision rocks{};
 
-    unsigned (*directions)(unsigned, bool) noexcept = [](unsigned keys, bool confused) noexcept {
+    u32 (*directions)(u32, bool) noexcept = [](u32 keys, bool confused) noexcept {
         if (!confused) return keys;
         return ((keys & (Up | Right)) << 2) | ((keys & (Down | Left)) >> 2);
     };
 
-    Facing (*face)(unsigned directions) noexcept = [](unsigned keys) noexcept {
+    Facing (*face)(u32 directions) noexcept = [](u32 keys) noexcept {
         switch (keys) {
         case Up:
             return Facing::NorthWest;
@@ -112,12 +111,12 @@ struct FieldControls {
         if (state.poisoned) return Pace::Walk;
         if (state.locked) return Pace::Keep;
         // The save byte is compared to the held bit, even for noncanonical saves.
-        return state.walk_only || state.auto_run == static_cast<unsigned>(state.held) ? Pace::Walk : Pace::Run;
+        return state.walk_only || state.auto_run == static_cast<u32>(state.held) ? Pace::Walk : Pace::Run;
     };
 
     // The last move consumes one tick. Arrival effects wait for the next dispatch.
     // The regular animation step still runs after the leader's mode handler.
-    Stride (*stride)(unsigned, bool) noexcept = [](unsigned ticks, bool running) noexcept {
+    Stride (*stride)(u32, bool) noexcept = [](u32 ticks, bool running) noexcept {
         return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
     };
     [[nodiscard]] bool valid() const noexcept {

@@ -1,5 +1,6 @@
 #include <bof3/field_controls.hpp>
 #include <bof3/field_requests.hpp>
+#include <bof3/types.hpp>
 
 #include "session_field.h"
 #include "session_field_requests.h"
@@ -7,7 +8,7 @@
 namespace {
 
 struct SwitchProvider {
-    int (*can_switch)(void);
+    bof3::i32 (*can_switch)(void);
 };
 
 bool query_leader_switch(void* context) noexcept {
@@ -17,14 +18,14 @@ bool query_leader_switch(void* context) noexcept {
 
 } // namespace
 
-int session_field_requests_can_accept(unsigned flags, unsigned walk_flags, unsigned party_size, unsigned second_mode,
-                                      unsigned third_mode) {
+bof3::i32 session_field_requests_can_accept(bof3::u32 flags, bof3::u32 walk_flags, bof3::u32 party_size,
+                                            bof3::u32 second_mode, bof3::u32 third_mode) {
     const auto& requests = session_field_controls().requests;
     return requests.can_accept({flags, walk_flags, party_size, second_mode, third_mode}) ? 1 : 0;
 }
 
-int session_field_requests_leader_switch(unsigned party_size, unsigned flags, unsigned walk_flags, int pressed,
-                                         int (*can_switch)(void)) {
+bof3::i32 session_field_requests_leader_switch(bof3::u32 party_size, bof3::u32 flags, bof3::u32 walk_flags,
+                                               bof3::i32 pressed, bof3::i32 (*can_switch)(void)) {
     const auto& requests = session_field_controls().requests;
     SwitchProvider provider{can_switch};
     const bool allowed =
@@ -32,17 +33,17 @@ int session_field_requests_leader_switch(unsigned party_size, unsigned flags, un
     return allowed ? 1 : 0;
 }
 
-int session_field_requests_menu(int pressed, unsigned flags) {
+bof3::i32 session_field_requests_menu(bof3::i32 pressed, bof3::u32 flags) {
     const auto& requests = session_field_controls().requests;
     return requests.menu_request({pressed != 0, flags}) ? 1 : 0;
 }
 
-int session_field_requests_camera_look(int view_held, unsigned flags) {
+bof3::i32 session_field_requests_camera_look(bof3::i32 view_held, bof3::u32 flags) {
     const auto& requests = session_field_controls().requests;
     return requests.camera_look({view_held != 0, flags}) ? 1 : 0;
 }
 
-int session_field_requests_scene_camera(int start_pressed, unsigned flags, unsigned request_flags) {
+bof3::i32 session_field_requests_scene_camera(bof3::i32 start_pressed, bof3::u32 flags, bof3::u32 request_flags) {
     const auto& requests = session_field_controls().requests;
     return requests.scene_camera({start_pressed != 0, flags, request_flags}) ? 1 : 0;
 }

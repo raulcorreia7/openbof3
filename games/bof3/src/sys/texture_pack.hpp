@@ -1,6 +1,7 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
+
 #include <expected>
 #include <memory>
 #include <span>
@@ -24,9 +25,8 @@ public:
     // Validate all selected layers before exposing a new immutable generation.
     [[nodiscard]] static std::expected<TexturePack, std::string> load(std::span<const Layer> layers);
     [[nodiscard]] bool empty() const noexcept;
-    [[nodiscard]] bool contains(std::uint32_t width, std::uint32_t height) const noexcept;
-    [[nodiscard]] bool resolve(std::uint32_t width, std::uint32_t height, const std::uint32_t* native,
-                               std::uint32_t* output) const noexcept;
+    [[nodiscard]] bool contains(u32 width, u32 height) const noexcept;
+    [[nodiscard]] bool resolve(u32 width, u32 height, const u32* native, u32* output) const noexcept;
     [[nodiscard]] bool high_resolution() const noexcept { return high_resolution_; }
 
 private:

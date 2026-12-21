@@ -1,4 +1,5 @@
 #include <bof3/play_clock.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -89,7 +90,7 @@ TEST_CASE("PlayClock callbacks replace timing per world without shared state") {
     CHECK(second.update(input, Phase::SceneCamera) == input);
 
     second.suspended = [](Phase phase) noexcept { return phase == Phase::Playing; };
-    second.advance = [](Time time, std::uint64_t) noexcept {
+    second.advance = [](Time time, bof3::u64) noexcept {
         time.hours += 10u;
         return time;
     };

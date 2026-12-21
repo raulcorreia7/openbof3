@@ -1,4 +1,5 @@
 #include <bof3/session_media.hpp>
+#include <bof3/types.hpp>
 #include <content/retail/addresses.hpp>
 #include <content/retail/emi.hpp>
 #include <content/retail/messages.hpp>
@@ -8,7 +9,6 @@
 #include "../src/session_media.hpp"
 
 #include <cstddef>
-#include <cstdint>
 #include <doctest/doctest.h>
 #include <initializer_list>
 #include <map>
@@ -34,7 +34,7 @@ using foundation::io::vfs;
 constexpr std::string_view kArchive = "bin/area001.emi";
 constexpr std::string_view kNestedArchive = "bin/world00/area002.emi";
 
-enum Slot : std::uint8_t {
+enum Slot : u8 {
     kMessageSlot = 0,
     kResourceSlot,
     kCodeSlot,
@@ -46,28 +46,28 @@ enum Slot : std::uint8_t {
 
 std::vector<std::byte> to_bytes(std::string_view text) {
     std::vector<std::byte> out(text.size());
-    for (std::size_t i = 0; i < text.size(); ++i) out[i] = static_cast<std::byte>(text[i]);
+    for (usize i = 0; i < text.size(); ++i) out[i] = static_cast<std::byte>(text[i]);
     return out;
 }
 
-std::vector<std::byte> fill(std::size_t size, std::byte value) {
+std::vector<std::byte> fill(usize size, std::byte value) {
     return std::vector<std::byte>(size, value);
 }
 
-std::uint32_t first_word(std::span<const std::byte> payload) {
-    std::uint32_t word = 0;
-    for (std::size_t i = 0; i < payload.size() && i < 4; ++i) {
-        word |= std::to_integer<std::uint32_t>(payload[i]) << (i * 8);
+u32 first_word(std::span<const std::byte> payload) {
+    u32 word = 0;
+    for (usize i = 0; i < payload.size() && i < 4; ++i) {
+        word |= std::to_integer<u32>(payload[i]) << (i * 8);
     }
     return word;
 }
 
-std::string overlay_path(std::string_view archive, std::size_t slot) {
+std::string overlay_path(std::string_view archive, usize slot) {
     return "emi/" + std::string(archive) + "/" + std::to_string(slot) + ".bin";
 }
 
 MessageTable text_table(std::string_view first, std::string_view second) {
-    return {std::vector<std::optional<std::size_t>>{std::optional<std::size_t>{0}, std::optional<std::size_t>{1}},
+    return {std::vector<std::optional<usize>>{std::optional<usize>{0}, std::optional<usize>{1}},
             std::vector<std::vector<std::byte>>{to_bytes(first), to_bytes(second)}};
 }
 
@@ -99,8 +99,7 @@ std::vector<std::byte> make_archive(const BasePayloads& payloads) {
     archive.header_padding.assign(emi_sector_size - emi_header_size - kSlotCount * emi_toc_entry_size, std::byte{0xd7});
     archive.trailing_padding.assign(emi_sector_size, std::byte{0xa5});
 
-    const auto append = [&](const std::vector<std::byte>& payload, std::uint32_t address, std::byte padding_fill,
-                            std::uint16_t unknown) {
+    const auto append = [&](const std::vector<std::byte>& payload, u32 address, std::byte padding_fill, u16 unknown) {
         EmiEntry entry;
         entry.ram_ptr = address;
         entry.file_type = 0;
@@ -121,13 +120,13 @@ std::vector<std::byte> make_archive(const BasePayloads& payloads) {
 
 struct DiscFixture {
     std::map<std::string, std::vector<std::byte>> archives;
-    std::size_t budget{SessionDisc::default_budget};
-    unsigned archive_reads{};
-    int replace_calls = 0;
+    usize budget{SessionDisc::default_budget};
+    bof3::u32 archive_reads{};
+    bof3::i32 replace_calls = 0;
     std::vector<std::pair<std::string, std::vector<std::byte>>> published;
 };
 
-bool read_archive(void* source, std::string_view path, std::size_t available, std::vector<std::byte>& out,
+bool read_archive(void* source, std::string_view path, usize available, std::vector<std::byte>& out,
                   std::string& error) noexcept {
     auto& disc = *static_cast<DiscFixture*>(source);
     try {
@@ -205,14 +204,14 @@ void check_preserved(const std::vector<std::byte>& original_bytes, const std::ve
     for (const auto& replacement : replacements) {
         const auto& entry = original.entries[replacement.index];
         REQUIRE(entry.payload.size() == replacement.payload.size());
-        const auto offset = static_cast<std::size_t>(entry.offset);
-        for (std::size_t i = 0; i < replacement.payload.size(); ++i) changed[offset + i] = true;
+        const auto offset = static_cast<usize>(entry.offset);
+        for (usize i = 0; i < replacement.payload.size(); ++i) changed[offset + i] = true;
         const auto table_at = emi_header_size + replacement.index * emi_toc_entry_size;
-        for (std::size_t i = 0; i < 4; ++i) changed[table_at + 8 + i] = true;
+        for (usize i = 0; i < 4; ++i) changed[table_at + 8 + i] = true;
 
         const auto& updated = resolved.entries[replacement.index];
         CHECK(updated.offset == entry.offset);
-        CHECK(updated.size == static_cast<std::uint32_t>(replacement.payload.size()));
+        CHECK(updated.size == static_cast<u32>(replacement.payload.size()));
         CHECK(updated.first_word == first_word(replacement.payload));
         CHECK(updated.ram_ptr == entry.ram_ptr);
         CHECK(updated.file_type == entry.file_type);
@@ -221,7 +220,7 @@ void check_preserved(const std::vector<std::byte>& original_bytes, const std::ve
         CHECK(updated.padding == entry.padding);
     }
 
-    for (std::size_t i = 0; i < original_bytes.size(); ++i) {
+    for (usize i = 0; i < original_bytes.size(); ++i) {
         if (!changed[i]) CHECK(published[i] == original_bytes[i]);
     }
     CHECK(resolved.version == original.version);

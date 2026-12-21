@@ -1,4 +1,5 @@
 #include <bof3/field_controls.hpp>
+#include <bof3/types.hpp>
 
 #include <doctest/doctest.h>
 #include <limits>
@@ -25,9 +26,9 @@ TEST_CASE("FieldPath reach separation & footprint clearance are uncapped and per
     CHECK(world_a.path.separated({500000.0, -300000.0}, {500101.0, -300000.0}, 100, 100));
 
     // Footprint clearance with half-cell quadrants and uncapped reach.
-    const auto narrow = [](int, int) { return 1u; };
-    const auto offset = [](int, int) { return 2u; };
-    const auto wide = [](int, int) { return 405u; };
+    const auto narrow = [](bof3::i32, bof3::i32) { return 1u; };
+    const auto offset = [](bof3::i32, bof3::i32) { return 2u; };
+    const auto wide = [](bof3::i32, bof3::i32) { return 405u; };
     CHECK(world_a.path.footprint({2.25, 3.25}, {0}, narrow));
     CHECK_FALSE(world_a.path.footprint({2.75, 3.25}, {0}, narrow));
     CHECK(world_a.path.footprint({2.75, 3.25}, {0}, offset));
@@ -35,10 +36,10 @@ TEST_CASE("FieldPath reach separation & footprint clearance are uncapped and per
     CHECK(world_a.path.footprint({1000.75, -500.75}, {100}, wide));
     CHECK_FALSE(world_a.path.footprint({0, 0}, {64}, narrow));
     CHECK_FALSE(world_a.path.footprint({1e20, 0}, {1}, wide));
-    CHECK_FALSE(world_a.path.footprint({0, std::numeric_limits<double>::quiet_NaN()}, {1}, wide));
+    CHECK_FALSE(world_a.path.footprint({0, std::numeric_limits<bof3::f64>::quiet_NaN()}, {1}, wide));
 
     // Per-world override does not affect world_b.
-    world_a.path.separated = [](FieldPath::Point, FieldPath::Point, unsigned, unsigned) noexcept { return false; };
+    world_a.path.separated = [](FieldPath::Point, FieldPath::Point, bof3::u32, bof3::u32) noexcept { return false; };
     CHECK_FALSE(world_a.path.separated({0.0, 0.0}, {100.0, 100.0}, 0, 0));
     CHECK(world_b.path.separated({0.0, 0.0}, {100.0, 100.0}, 0, 0));
 
@@ -78,61 +79,61 @@ TEST_CASE("WalkCells blocked policy and PartyLadder climb rules are stateless, u
     // Full climb state machine runs cleanly on custom rules without touching vanilla.
     struct MockClimb {
         PartyLadder::Facing facing = WalkStep::Facing::East;
-        unsigned span = 0;
+        bof3::u32 span = 0;
         bool leader = true;
         bool scroll_ok = true;
         bool frame_due = true;
-        unsigned timer = 0;
-        unsigned counter = 0;
-        int z = 500;
-        int floor = 100;
-        int ahead = 700;
-        int grip = 40;
-        int rise = 25;
+        bof3::u32 timer = 0;
+        bof3::u32 counter = 0;
+        bof3::i32 z = 500;
+        bof3::i32 floor = 100;
+        bof3::i32 ahead = 700;
+        bof3::i32 grip = 40;
+        bof3::i32 rise = 25;
         PartyLadder::ClimbStep step = PartyLadder::ClimbStep::Grab;
-        unsigned phase = 0;
-        int jumped_gravity = 0;
+        bof3::u32 phase = 0;
+        bof3::i32 jumped_gravity = 0;
         bool exited = false;
         bool left_bottom = false;
-        std::vector<unsigned> anims;
-        int scrolls = 0;
+        std::vector<bof3::u32> anims;
+        bof3::i32 scrolls = 0;
     };
     static MockClimb* mock = nullptr;
     MockClimb state{};
     mock = &state;
     const PartyLadder::ClimbEffects fx{
         [] { return mock->facing; },
-        [] { mock->facing = static_cast<PartyLadder::Facing>(static_cast<unsigned>(mock->facing) ^ 4u); },
+        [] { mock->facing = static_cast<PartyLadder::Facing>(static_cast<bof3::u32>(mock->facing) ^ 4u); },
         [] { return mock->span; },
         [] { return mock->leader; },
         [] { return mock->scroll_ok; },
         [] { return mock->frame_due; },
         [] { return mock->timer; },
-        [](unsigned t) { return mock->timer = t; },
+        [](bof3::u32 t) { return mock->timer = t; },
         [] { return mock->counter; },
-        [](unsigned c) { return mock->counter = c; },
+        [](bof3::u32 c) { return mock->counter = c; },
         [] { return mock->z; },
-        [](int z) { return mock->z = z; },
-        [](int dz) { return mock->z += dz; },
+        [](bof3::i32 z) { return mock->z = z; },
+        [](bof3::i32 dz) { return mock->z += dz; },
         [] { return mock->floor; },
         [] { return mock->ahead; },
         [] { return mock->grip; },
         [] { return mock->rise; },
         [](PartyLadder::ClimbStep s) { mock->step = s; },
-        [](unsigned p) { mock->phase = p; },
-        [](unsigned) { return 3u; },
+        [](bof3::u32 p) { mock->phase = p; },
+        [](bof3::u32) { return 3u; },
         [] {},
-        [](unsigned id) { mock->anims.push_back(id); },
-        [](unsigned id) { mock->anims.push_back(id); },
+        [](bof3::u32 id) { mock->anims.push_back(id); },
+        [](bof3::u32 id) { mock->anims.push_back(id); },
         [] {},
         [] { return true; },
         [] {},
         [] {},
-        [](int) { ++mock->scrolls; },
+        [](bof3::i32) { ++mock->scrolls; },
         [] { ++mock->scrolls; },
         [] { mock->exited = true; },
         [] { mock->left_bottom = true; },
-        [](int g) { mock->jumped_gravity = g; },
+        [](bof3::i32 g) { mock->jumped_gravity = g; },
         [] { return PartyLadder::ClimbInput::Up; },
         [] { return PartyLadder::FollowerGuide{true, 700, mock->z}; },
     };

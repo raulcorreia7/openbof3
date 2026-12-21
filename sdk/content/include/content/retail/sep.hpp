@@ -1,16 +1,19 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct Sequence {
-    std::uint16_t id, ticks_per_quarter;
-    std::uint32_t microseconds_per_quarter;
-    std::uint8_t beats, denominator_power;
+    u16 id, ticks_per_quarter;
+    u32 microseconds_per_quarter;
+    u8 beats, denominator_power;
     std::vector<std::byte> score;
 };
 

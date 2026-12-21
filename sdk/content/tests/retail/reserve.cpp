@@ -21,7 +21,7 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-    std::size_t bytes = 0;
+    usize bytes = 0;
     entries<Reserve>(bin, "reserve", 53, [&](Reserve reserve) { bytes += reserve.size; });
     require(bytes == 765896, "reserved extents");
 }

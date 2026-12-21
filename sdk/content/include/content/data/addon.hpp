@@ -1,12 +1,15 @@
 #pragma once
 
-#include <cstdint>
+#include <foundation/base/scalars.hpp>
+
 #include <string>
 #include <string_view>
 
 namespace content::data {
 
-enum class Feature : std::uint8_t { Forecast, Lighting };
+using namespace foundation::scalars;
+
+enum class Feature : u8 { Forecast, Lighting };
 
 struct Addon {
     std::string id;

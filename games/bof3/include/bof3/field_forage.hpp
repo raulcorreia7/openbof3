@@ -1,17 +1,18 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <cmath>
-#include <cstdint>
 
 namespace bof3 {
 
 // A field action winds up, tests the facing cell and waits for pickup messages.
 struct FieldForage {
-    enum class Phase : std::uint8_t { Swing, Recover };
-    enum class Action : std::uint8_t { WindUp, Probe, Finish, Select, AwaitMessage };
+    enum class Phase : u8 { Swing, Recover };
+    enum class Action : u8 { WindUp, Probe, Finish, Select, AwaitMessage };
     struct State {
-        Phase phase;
-        unsigned remaining, result;
+        Phase phase{};
+        u32 remaining{}, result{};
     };
 
     Action (*advance)(State) noexcept = [](State state) noexcept {
@@ -22,20 +23,20 @@ struct FieldForage {
 
     // Check the leading cell before either edge. A hit stops the sweep even
     // when the pickup failed because there was no free actor slot.
-    static void sweep(double x, double y, auto probe) {
-        const double column = std::floor(x);
-        const double row = std::floor(y);
+    static void sweep(f64 x, f64 y, auto probe) {
+        const f64 column = std::floor(x);
+        const f64 row = std::floor(y);
         if (probe(column, row)) return;
         if (column != x && probe(column + 1, row)) return;
         if (row != y) probe(column, row + 1);
     }
 
     // The bonus roll is consumed only for a nonzero reward in an eligible area.
-    unsigned (*coins)(unsigned) noexcept = [](unsigned roll) noexcept {
+    u32 (*coins)(u32) noexcept = [](u32 roll) noexcept {
         if (roll < 13) return 0u;
         return roll < 15 ? 2u : 5u;
     };
-    unsigned quantity{1};
+    u32 quantity{1};
     [[nodiscard]] bool valid() const noexcept { return advance && coins; }
 };
 

@@ -29,7 +29,7 @@
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 namespace {
 thread_local bool g_count_steady_allocs = false;
-std::atomic<std::uint64_t> g_steady_alloc_count{0};
+std::atomic<engine::types::u64> g_steady_alloc_count{0};
 } // namespace
 
   #if defined(__GNUC__) || defined(__clang__)
@@ -38,7 +38,7 @@ std::atomic<std::uint64_t> g_steady_alloc_count{0};
     #define HEADLESS_NOINLINE
   #endif
 
-HEADLESS_NOINLINE void* operator new(std::size_t size) {
+HEADLESS_NOINLINE void* operator new(engine::types::usize size) {
     if (g_count_steady_allocs) {
         g_steady_alloc_count.fetch_add(1, std::memory_order_relaxed);
     }
@@ -49,7 +49,7 @@ HEADLESS_NOINLINE void* operator new(std::size_t size) {
 HEADLESS_NOINLINE void operator delete(void* ptr) noexcept {
     std::free(ptr);
 }
-HEADLESS_NOINLINE void operator delete(void* ptr, std::size_t) noexcept {
+HEADLESS_NOINLINE void operator delete(void* ptr, engine::types::usize) noexcept {
     std::free(ptr);
 }
 #endif

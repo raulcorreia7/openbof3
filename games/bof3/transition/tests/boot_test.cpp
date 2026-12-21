@@ -1,4 +1,5 @@
 #include <bof3/session_controls.hpp>
+#include <bof3/types.hpp>
 
 #include "base/endian.h"
 #include "console/cdrom/disc.h"
@@ -15,7 +16,6 @@
 
 #include <algorithm>
 #include <charconv>
-#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
@@ -23,32 +23,32 @@
 #include <type_traits>
 #include <vector>
 
-extern "C" std::uint64_t transition_mine_digest(std::uint64_t hash, unsigned tick, unsigned seed);
-extern "C" std::uint64_t transition_leader_digest(std::uint64_t hash);
-extern "C" std::uint64_t transition_look_digest(std::uint64_t hash, unsigned tick);
-extern "C" std::uint64_t transition_battle_digest(std::uint64_t hash, unsigned tick, unsigned seed);
-extern "C" unsigned transition_title_state();
-extern "C" unsigned transition_title_gate();
+extern "C" bof3::u64 transition_mine_digest(bof3::u64 hash, bof3::u32 tick, bof3::u32 seed);
+extern "C" bof3::u64 transition_leader_digest(bof3::u64 hash);
+extern "C" bof3::u64 transition_look_digest(bof3::u64 hash, bof3::u32 tick);
+extern "C" bof3::u64 transition_battle_digest(bof3::u64 hash, bof3::u32 tick, bof3::u32 seed);
+extern "C" bof3::u32 transition_title_state();
+extern "C" bof3::u32 transition_title_gate();
 
 namespace {
 
 // A missing native ID can link cleanly but prevents activation when its archive loads.
 bool verify_image_ids(psx::IDiscSource& disc, const machine::Game& game) {
     std::vector<game::EmiTocEntry> entries;
-    std::size_t verified = 0;
+    bof3::usize verified = 0;
     for (const auto& image : game.overlays) {
         const std::string_view id{image.disc_id};
         const auto separator = id.rfind('#');
         if (id == game.boot_exe) continue;
         if (separator == id.npos) return false;
         const auto number = id.substr(separator + 1);
-        std::size_t index = 0;
+        bof3::usize index = 0;
         const auto [end, error] = std::from_chars(number.begin(), number.end(), index);
         if (error != std::errc{} || end != number.end()) return false;
         const auto archive = disc.ReadFile(id.substr(0, separator));
         if (!archive || !game::ParseEmiToc(*archive, entries) || index >= entries.size()) return false;
         const auto& entry = entries[index];
-        if (entry.size < sizeof(std::uint32_t) || image.first_word != entry.first_word ||
+        if (entry.size < sizeof(bof3::u32) || image.first_word != entry.first_word ||
             core::TryReadLe32(*archive, entry.data_offset) != image.first_word) {
             std::cerr << "Native image identifier disagrees with " << id << '\n';
             return false;
@@ -67,13 +67,13 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
 
     // The USA new-game route waits 968 vertical blanks after the title overlay loads.
     bool audible = false;
-    for (unsigned tick = 1; tick <= 1601; ++tick) {
+    for (bof3::u32 tick = 1; tick <= 1601; ++tick) {
         const auto step = bof3::transition::run_frame(session, {});
         if (!step.running || step.vsync != tick) return false;
         if (images.IsInstalled(*title) != (tick >= 633)) return false;
         const auto phase = tick < 844 ? Phase::Load : tick < 908 ? Phase::Mural : Phase::Banner;
-        if (tick >= 633 && (transition_title_state() != static_cast<unsigned>(phase) || title_sequence.phase != phase ||
-                            transition_title_gate() != (tick >= 844)))
+        if (tick >= 633 && (transition_title_state() != static_cast<bof3::u32>(phase) ||
+                            title_sequence.phase != phase || transition_title_gate() != (tick >= 844)))
             return false;
         if (images.IsInstalled(*title) && transition_title_gate() && transition_title_state() == 2) {
             audible |= std::ranges::any_of(session.Audio(), [](auto sample) { return sample != 0; });
@@ -82,33 +82,33 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
     if (!audible || !session.Frame().display_on || !transition_title_gate() || transition_title_state() != 2)
         return false;
 
-    const std::uint16_t buttons = start ? psx::PadBit::kStart : 0;
-    for (unsigned tick = 0; tick < 12; ++tick) {
+    const bof3::u16 buttons = start ? psx::PadBit::kStart : 0;
+    for (bof3::u32 tick = 0; tick < 12; ++tick) {
         if (!bof3::transition::run_frame(session, {.port1 = buttons}).running) return false;
     }
     if (transition_title_state() != (start ? 3u : 2u) || !transition_title_gate()) return false;
     if (start) return title_sequence.phase == Phase::Prompt && psx::StubHits().empty();
 
     // Original no-input trace. The scheduler dispatches title handlers every two VBlanks.
-    for (unsigned tick = 1614; tick <= 3628; ++tick) {
+    for (bof3::u32 tick = 1614; tick <= 3628; ++tick) {
         const auto step = bof3::transition::run_frame(session, {});
         const auto phase = tick < 1628   ? Phase::Banner
                            : tick < 3428 ? Phase::Prompt
                            : tick < 3628 ? Phase::Attract
                                          : Phase::Watch;
         if (!step.running || step.vsync != tick || title_sequence.phase != phase ||
-            transition_title_state() != static_cast<unsigned>(phase) || transition_title_gate() != (tick < 3460))
+            transition_title_state() != static_cast<bof3::u32>(phase) || transition_title_gate() != (tick < 3460))
             return false;
     }
     return psx::StubHits().empty();
 }
 
 struct Hold {
-    unsigned ticks;
-    std::uint16_t buttons;
+    bof3::u32 ticks;
+    bof3::u16 buttons;
 };
 struct ImageChange {
-    unsigned tick;
+    bof3::u32 tick;
     const char* name;
     bool install;
 };
@@ -120,9 +120,9 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
                  const bof3::CameraOrbit* look) {
     // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through the mine exit request.
     struct Checkpoint {
-        unsigned tick;
-        std::uint64_t hash;
-        std::uint64_t leader;
+        bof3::u32 tick;
+        bof3::u64 hash;
+        bof3::u64 leader;
     };
     constexpr Checkpoint checkpoints[]{
         {1990, 0x97cb340b53114f79, 0x6af2226bfdc69914},  {2300, 0x266af455414dc2a9, 0xf1b8d8e0f0311864},
@@ -134,13 +134,13 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
         {12066, 0xa6171f5588bc2c28, 0x70173ec240a2b4fb}, {12238, 0xeb65b75a3c43558b, 0xfd8330db34269e95},
         {13534, 0x37b85a17d1a3a211, 0x7cbf34b52d0a6b6d}, {13754, 0x9213250611d0517f, 0x28c188fba44a9ef9},
         {15342, 0x586ca80ebe244cbc, 0x949a2563979f8212}, {15408, 0xe7c78c2b6c430052, 0x5af8d42b981cf5b5}};
-    std::uint64_t digest = 14695981039346656037ull;
-    std::uint64_t movement = digest;
+    bof3::u64 digest = 14695981039346656037ull;
+    bof3::u64 movement = digest;
     // Commands, damage, Breath and field returns. The second pair also
     // collapse together before the script advances from sub-step 12 to 13.
     struct BattleCheckpoint {
-        unsigned tick;
-        std::uint64_t hash;
+        bof3::u32 tick;
+        bof3::u64 hash;
     };
     constexpr BattleCheckpoint battles[]{
         {7568, 0xd6edb85ac4d8f9b0},  {7826, 0x8d44962b913298fd},  {7947, 0x0b0378c09214e8bc},
@@ -148,20 +148,20 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
         {12250, 0xb3a90e8b6845d32f}, {12706, 0x9d4c8173e4605931}, {12976, 0x438df324c640e0a3},
         {13062, 0x514ea0b8f03677d6}, {13064, 0x457383ed616892e9}, {13366, 0x62428d7a4f5b5b51},
         {13482, 0xa3d131cb6cf673d4}, {13754, 0x01447d07b111de05}};
-    std::uint64_t combat_hash = digest;
-    std::size_t next_battle = 0;
-    std::uint64_t camera = digest;
-    std::size_t next = 0;
-    std::size_t next_change = 0;
+    bof3::u64 combat_hash = digest;
+    bof3::usize next_battle = 0;
+    bof3::u64 camera = digest;
+    bof3::usize next = 0;
+    bof3::usize next_change = 0;
     const auto& images = session.Images();
     std::vector<const machine::ProgramImage*> expected;
-    constexpr unsigned camera_start = 8562;
-    constexpr unsigned camera_release = camera_start + 192;
-    constexpr unsigned camera_end = camera_release + 96;
+    constexpr bof3::u32 camera_start = 8562;
+    constexpr bof3::u32 camera_release = camera_start + 192;
+    constexpr bof3::u32 camera_end = camera_release + 96;
     for (const auto& hold : holds) {
-        for (unsigned tick = 0; tick < hold.ticks; ++tick) {
+        for (bof3::u32 tick = 0; tick < hold.ticks; ++tick) {
             const auto previous = session.VSync();
-            std::uint16_t buttons = hold.buttons;
+            bof3::u16 buttons = hold.buttons;
             if (look && previous >= camera_start) {
                 constexpr auto view = psx::PadBit::kR1 | psx::PadBit::kUp | psx::PadBit::kLeft;
                 buttons = previous < camera_release ? view : 0;
@@ -214,7 +214,7 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
                 (time == 13534 &&
                  (battle.phase != Phase::Cleared || battle.resume.step != 6 || battle.resume.sub_step != 13))) {
                 std::cerr << "Scripted battle at tick " << time << ", encounter " << battle.encounter << ", phase "
-                          << static_cast<unsigned>(battle.phase) << '\n';
+                          << static_cast<bof3::u32>(battle.phase) << '\n';
                 return false;
             }
             movement = transition_leader_digest(movement);
@@ -252,7 +252,7 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
 
 #ifdef BOF3_TEST_RASTER
 bool verify_video_adapter();
-int verify_session_disc();
+bof3::i32 verify_session_disc();
 #endif
 
 int main(int argc, char** argv) {
@@ -304,10 +304,10 @@ int main(int argc, char** argv) {
         std::cout << std::dec << input << " walk dispatches=" << walkers.dispatches
                   << " actor projections=" << walkers.projections << '\n';
         // The mine adds forced first steps at VBlanks 9,867 and 15,349. The camera chord suppresses travel.
-        const unsigned expected = input == "look" ? 0u : 1093u + 2u;
+        const bof3::u32 expected = input == "look" ? 0u : 1093u + 2u;
         // Party tasks are projected before and after each mode handler. Camera
         // input still dispatches the leader even when the actor stays put.
-        const unsigned projections = input == "look" ? 4748u : 9706u;
+        const bof3::u32 projections = input == "look" ? 4748u : 9706u;
         return ok && walkers.dispatches == expected && walkers.projections == projections ? 0 : 1;
     }
     const bool passed = verify_title(*session, input == "start", *controls.menu.title);

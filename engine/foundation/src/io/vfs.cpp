@@ -10,11 +10,13 @@
 #include <string>
 #include <utility>
 
+using namespace foundation::scalars;
+
 namespace foundation::io {
 
 // What one priority level says about a path.
 struct vfs::claim {
-    enum class kind : std::uint8_t { none, file, directory, hidden, ambiguous };
+    enum class kind : u8 { none, file, directory, hidden, ambiguous };
     kind what = kind::none;
     resolution found{};
     std::vector<const slot*> directories; // the level's mounts that hold the path as a directory
@@ -22,14 +24,14 @@ struct vfs::claim {
 
 namespace {
 
-std::expected<std::string, vfs_error> read_text_file(std::uint64_t size, std::size_t max_bytes, auto open) {
+std::expected<std::string, vfs_error> read_text_file(u64 size, usize max_bytes, auto open) {
     std::string text;
     if (size > max_bytes || size > text.max_size()) return std::unexpected(vfs_error::too_large);
     auto input = open();
     // An optional file may be absent, but it may not disappear mid-load.
     if (!input) return std::unexpected(input.error() == vfs_error::not_found ? vfs_error::io : input.error());
     if ((*input)->size() != size) return std::unexpected(vfs_error::io);
-    text.resize(static_cast<std::size_t>(size));
+    text.resize(static_cast<usize>(size));
     if (!text.empty() && !read_exact(**input, 0, std::as_writable_bytes(std::span(text))))
         return std::unexpected(vfs_error::io);
     return text;
@@ -41,8 +43,8 @@ public:
     leased_source(std::shared_ptr<const mount> owner, std::unique_ptr<byte_source> source)
         : owner_(std::move(owner)), source_(std::move(source)) {}
 
-    std::uint64_t size() const noexcept override { return source_->size(); }
-    std::expected<std::size_t, read_error> read_at(std::uint64_t offset, std::span<std::byte> out) const override {
+    u64 size() const noexcept override { return source_->size(); }
+    std::expected<usize, read_error> read_at(u64 offset, std::span<std::byte> out) const override {
         return source_->read_at(offset, out);
     }
 
@@ -128,14 +130,14 @@ std::expected<bool, vfs_error> under_file(const mount& provider, const std::stri
 
 } // namespace
 
-std::expected<std::string, vfs_error> read_text(const mount& files, std::string_view path, std::size_t max_bytes) {
+std::expected<std::string, vfs_error> read_text(const mount& files, std::string_view path, usize max_bytes) {
     const auto entry = files.stat(path);
     if (!entry) return std::unexpected(entry.error());
     if (entry->directory) return std::unexpected(vfs_error::invalid_path);
     return read_text_file(entry->size, max_bytes, [&] { return files.open(path); });
 }
 
-std::expected<std::string, vfs_error> read_text(const vfs& files, std::string_view path, std::size_t max_bytes) {
+std::expected<std::string, vfs_error> read_text(const vfs& files, std::string_view path, usize max_bytes) {
     const auto selected = files.select_file(path);
     if (!selected) return std::unexpected(selected.error());
     return read_text_file(selected->size(), max_bytes, [&] { return selected->open(); });
@@ -158,18 +160,18 @@ std::expected<name_table, vfs_error> name_table::build_aliases(std::vector<path_
     if (!alias_names) return std::unexpected(alias_names.error());
 
     // Reject self-loops and multi-hop alias cycles before consulting the backing mount.
-    std::vector<std::uint8_t> visit_state(aliases.size(), 0u);
-    std::vector<std::size_t> trail;
-    for (std::size_t start = 0; start < aliases.size(); ++start) {
+    std::vector<u8> visit_state(aliases.size(), 0u);
+    std::vector<usize> trail;
+    for (usize start = 0; start < aliases.size(); ++start) {
         if (visit_state[start] != 0u) continue;
         trail.clear();
-        for (std::optional<std::size_t> cur = start; cur; cur = alias_names->find(aliases[*cur].canonical)) {
+        for (std::optional<usize> cur = start; cur; cur = alias_names->find(aliases[*cur].canonical)) {
             if (visit_state[*cur] == 1u) return std::unexpected(vfs_error::corrupt);
             if (visit_state[*cur] == 2u) break;
             visit_state[*cur] = 1u;
             trail.push_back(*cur);
         }
-        for (const std::size_t idx : trail) visit_state[idx] = 2u;
+        for (const usize idx : trail) visit_state[idx] = 2u;
     }
 
     return alias_names;
@@ -202,10 +204,10 @@ std::expected<std::shared_ptr<const mount>, vfs_error> make_aliased_mount(std::s
 
     // Resolve each alias to its concrete file target within provider.
     std::vector<std::string> resolved_targets(aliases.size());
-    for (std::size_t i = 0; i < aliases.size(); ++i) {
+    for (usize i = 0; i < aliases.size(); ++i) {
         if (!resolved_targets[i].empty()) continue;
         std::string_view target = aliases[i].canonical;
-        std::vector<std::size_t> chain;
+        std::vector<usize> chain;
         for (;;) {
             const auto info = provider->stat(target);
             if (info) {
@@ -230,21 +232,21 @@ std::expected<std::shared_ptr<const mount>, vfs_error> make_aliased_mount(std::s
                                                  std::move(resolved_targets));
 }
 
-vfs::mount_id vfs::insert(std::shared_ptr<const mount> provider, std::int64_t priority) {
+vfs::mount_id vfs::insert(std::shared_ptr<const mount> provider, i64 priority) {
     const auto id = next_id_++;
     const auto position = std::ranges::find_if(slots_, [&](const slot& s) { return s.priority < priority; });
     slots_.insert(position, slot{id, priority, std::move(provider)});
     return id;
 }
 
-vfs::mount_id vfs::add(std::shared_ptr<const mount> provider, std::int32_t priority) {
+vfs::mount_id vfs::add(std::shared_ptr<const mount> provider, i32 priority) {
     return insert(std::move(provider), priority);
 }
 
 vfs::mount_id vfs::add(std::shared_ptr<const mount> provider) {
     if (slots_.empty()) return insert(std::move(provider), 0);
     const auto top = slots_.front().priority;
-    if (top == std::numeric_limits<std::int64_t>::max())
+    if (top == std::numeric_limits<i64>::max())
         throw std::overflow_error("no priority level is left above the top mount");
     return insert(std::move(provider), top + 1);
 }
@@ -337,8 +339,7 @@ std::expected<std::unique_ptr<byte_source>, vfs_error> vfs::open(std::string_vie
     return file->open();
 }
 
-std::expected<std::size_t, vfs_error> vfs::read_range(std::string_view path, std::uint64_t offset,
-                                                      std::span<std::byte> out) const {
+std::expected<usize, vfs_error> vfs::read_range(std::string_view path, u64 offset, std::span<std::byte> out) const {
     const auto source = open(path);
     if (!source) return std::unexpected(source.error());
     return (*source)->read_at(offset, out).transform_error([](read_error error) {

@@ -1,42 +1,33 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
 // Train cage script. Timers and streaks are shared with the area program, which
 // can replace the whole state on load or between two controller samples.
 struct CageEscape {
-    enum Phase : std::uint8_t {
-        Enter = 0,
-        Settle = 3,
-        Prompt = 4,
-        Rock = 5,
-        Shake = 6,
-        AwaitDrop = 7,
-        Fade = 8,
-        Leave = 9
-    };
+    enum Phase : u8 { Enter = 0, Settle = 3, Prompt = 4, Rock = 5, Shake = 6, AwaitDrop = 7, Fade = 8, Leave = 9 };
 
     struct Rules {
-        unsigned settle{60}, timeout{900}, reset_after{21}, presses{31};
+        u32 settle{60}, timeout{900}, reset_after{21}, presses{31};
     } rules;
 
     struct State {
-        unsigned phase{}, timer{}, taps{}, idle{}, signal{};
+        u32 phase{}, timer{}, taps{}, idle{}, signal{};
     } state{};
 
     struct Input {
-        unsigned frame{}, facing{};
+        u32 frame{}, facing{};
         bool window_idle{}, up{}, right{}, down{}, left{};
-        int direction{-1}; // Negative when the room has no script for this combination.
-        unsigned (*increment)(unsigned) noexcept = [](unsigned value) noexcept { return value + 1; };
+        i32 direction{-1}; // Negative when the room has no script for this combination.
+        u32 (*increment)(u32) noexcept = [](u32 value) noexcept { return value + 1; };
     };
 
     struct Cue {
-        enum Kind : std::uint8_t { None, Start, Tilt, Rattle, FadeOut, Woods } kind{};
+        enum Kind : u8 { None, Start, Tilt, Rattle, FadeOut, Woods } kind{};
         State during{};
-        int x{}, y{}, direction{-1};
+        i32 x{}, y{}, direction{-1};
         bool clear_before{}, clear_after{}, won{};
     };
 
@@ -65,7 +56,7 @@ struct CageEscape {
             return press(input);
         case Shake:
             cue = {Cue::Rattle, state};
-            if (input.frame % 4 == 0) cue.direction = static_cast<int>((input.facing + 1) % 4);
+            if (input.frame % 4 == 0) cue.direction = static_cast<i32>((input.facing + 1) % 4);
             if (state.signal == 21) {
                 cue.clear_after = true;
                 state.phase = AwaitDrop;
@@ -95,8 +86,8 @@ private:
 
     Cue press(const Input& input) noexcept {
         const bool pressed = input.up || input.right || input.down || input.left;
-        const int x = static_cast<int>(input.right) - static_cast<int>(input.left);
-        const int y = static_cast<int>(input.down) - static_cast<int>(input.up);
+        const i32 x = static_cast<i32>(input.right) - static_cast<i32>(input.left);
+        const i32 y = static_cast<i32>(input.down) - static_cast<i32>(input.up);
         if (state.phase == Prompt) {
             if (!expired() && !pressed) return {};
             state.taps = state.idle = 0;

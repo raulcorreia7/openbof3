@@ -20,6 +20,7 @@
 #include <content/retail/texture.hpp>
 #include <content/retail/vab.hpp>
 #include <content/retail/xa.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "wire/wire.hpp"
 
@@ -75,7 +76,7 @@ constexpr Format entries[]{
         [](Input i) {
             return i.type == 0 && (i.address == i.layout.get().magic_script ||
                                    (i.address == i.layout.get().sprite_magic && i.bytes.size() >= 10 &&
-                                    wire::u32(i.bytes, 0) == 4 && wire::u16(i.bytes, 4) == 6));
+                                    wire::read32(i.bytes, 0) == 4 && wire::read16(i.bytes, 4) == 6));
         }),
     codec<[](Input i) { return parse_script(i.bytes); }, encode_script>(
         "area-script", "area-script", [](Input i) { return i.type == 0 && i.address == i.layout.get().area_script; }),
@@ -95,7 +96,8 @@ constexpr Format entries[]{
                    (i.address == i.layout.get().sprite_magic ||
                     std::ranges::contains(i.layout.get().sprites, i.address)) &&
                    i.bytes.size() >= 16 &&
-                   (wire::u32(i.bytes, 0) == 16 || (wire::u32(i.bytes, 0) == 12 && wire::u32(i.bytes, 12) == 16));
+                   (wire::read32(i.bytes, 0) == 16 ||
+                    (wire::read32(i.bytes, 0) == 12 && wire::read32(i.bytes, 12) == 16));
         }),
     codec<[](Input i) { return parse_texture(i.address, i.bytes); }, encode_texture>(
         "vram-upload", "texture", [](Input i) { return i.type == 3; }),
@@ -109,10 +111,10 @@ constexpr Format entries[]{
 
 constexpr Format explicit_formats[]{
     codec<[](Input i) { return parse_str(i.bytes); }, encode_str>(
-        "str", "movie", [](Input i) { return i.bytes.size() >= 2336 && wire::u32(i.bytes, 8) == 0x80010160; }),
+        "str", "movie", [](Input i) { return i.bytes.size() >= 2336 && wire::read32(i.bytes, 8) == 0x80010160; }),
     codec<[](Input i) { return parse_xa(i.bytes); }, encode_xa>(
         "xa", "audio-stream",
-        [](Input i) { return i.bytes.size() == 2336 && wire::u32(i.bytes, 0) == wire::u32(i.bytes, 4); }),
+        [](Input i) { return i.bytes.size() == 2336 && wire::read32(i.bytes, 0) == wire::read32(i.bytes, 4); }),
     codec<[](Input i) { return parse_abilities(i.bytes); }, encode_abilities>(
         "abilities", "data-table", [](Input i) { return i.type == 0 && i.address == i.layout.get().game; }),
     codec<[](Input i) { return parse_animation(i.bytes); }, encode_animation>("animation", "animation",
@@ -120,13 +122,13 @@ constexpr Format explicit_formats[]{
     codec<[](Input i) { return parse_emi(i.bytes); }, encode_emi>("emi", "archive",
                                                                   [](Input i) {
                                                                       return i.bytes.size() >= 16 &&
-                                                                             wire::u32(i.bytes, 8) == 0x4854414d &&
-                                                                             wire::u32(i.bytes, 12) == 0x4c42545f;
+                                                                             wire::read32(i.bytes, 8) == 0x4854414d &&
+                                                                             wire::read32(i.bytes, 12) == 0x4c42545f;
                                                                   }),
     codec<read_shops, write_shops>("shops", "data-table",
                                    [](Input i) { return i.type == 0 && i.address == i.layout.get().game; }),
     codec<[](Input i) { return decode_tim(i.bytes); }, encode_tim>(
-        "tim", "texture", [](Input i) { return i.bytes.size() >= 8 && wire::u32(i.bytes, 0) == 16; }),
+        "tim", "texture", [](Input i) { return i.bytes.size() >= 8 && wire::read32(i.bytes, 0) == 16; }),
 };
 
 constexpr auto registry = [] {
@@ -148,7 +150,7 @@ const Format* classify_entry(Input input) {
     return nullptr;
 }
 
-const Format& find_format(std::string_view id, std::string_view revision, unsigned version,
+const Format& find_format(std::string_view id, std::string_view revision, u32 version,
                           std::span<const Format> catalog) {
     for (const auto& format : catalog)
         if (format.id == id && format.revision == revision && format.version == version) return format;

@@ -1,41 +1,30 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
 // Position in the party selects the task and live pose. Reassigning that
 // position to a different character or role discards edits for the previous occupant.
 struct FieldActor {
-    std::uint32_t character{}, mode{}, step{};
+    u32 character{}, mode{}, step{};
     bool follower{};
-    double x{}, y{}, height{};
-    std::uint32_t facing{};
+    f64 x{}, y{}, height{};
+    u32 facing{};
 
     bool operator==(const FieldActor&) const = default;
 };
 
 struct FieldRoutine {
-    enum class Entry : std::uint8_t { Travel, Hidden, Desert };
-    enum Request : std::uint8_t {
-        HeavyFloor,
-        MediumFloor,
-        IdleAction,
-        Map,
-        Interact,
-        Switch,
-        Menu,
-        Personal,
-        Look,
-        Scene
-    };
+    enum class Entry : u8 { Travel, Hidden, Desert };
+    enum Request : u8 { HeavyFloor, MediumFloor, IdleAction, Map, Interact, Switch, Menu, Personal, Look, Scene };
     struct Idle {
         bool script, pending, leaving;
     };
     struct Actions {
-        int (*try_request)(unsigned);
-        int (*held)();
-        int (*confused)();
+        i32 (*try_request)(u32);
+        i32 (*held)();
+        i32 (*confused)();
         void (*reset)();
     };
 

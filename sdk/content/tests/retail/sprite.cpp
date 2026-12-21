@@ -1,4 +1,5 @@
 #include <content/retail/sprite.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "entries.hpp"
 #include "sprite_fixture.hpp"
@@ -19,7 +20,7 @@ void synthetic() {
     require(section.palettes.at(0)[31] == 0x8000, "palette mask");
     require(section.animations.at(0).frames.at(0).at(0).x == -2, "signed offset");
     require(encode_sprite(sprite) == bytes, "image padding or opaque tail changed");
-    for (int pos : {0, 4, 8, 12, 16, 20, 32, 100, 105, 106, 108}) {
+    for (foundation::scalars::i32 pos : {0, 4, 8, 12, 16, 20, 32, 100, 105, 106, 108}) {
         auto bad = bytes;
         bad[pos] = byte{255};
         reject([&] { parse_sprite(bad); });
@@ -39,11 +40,11 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-    std::size_t sections = 0;
-    std::size_t sheets = 0;
-    std::size_t animations = 0;
-    std::size_t frames = 0;
-    std::size_t records = 0;
+    usize sections = 0;
+    usize sheets = 0;
+    usize animations = 0;
+    usize frames = 0;
+    usize records = 0;
     entries<SpriteData>(bin, "raw-sprite", 76, [&](const SpriteData& sprite) {
         for (const auto& section : sprite.sections()) {
             ++sections;

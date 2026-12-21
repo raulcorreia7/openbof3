@@ -1,5 +1,6 @@
 #include <bof3/field_controls.hpp>
 #include <bof3/field_motion.hpp>
+#include <bof3/types.hpp>
 
 #include "../legacy/src/world_map_layout.hpp"
 #include "session_actor.h"
@@ -18,31 +19,39 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <cstdlib>
 #include <iterator>
 #include <limits>
 
-unsigned session_field_directions(unsigned keys, int confused) {
+using bof3::f64;
+using bof3::i16;
+using bof3::i32;
+using bof3::i8;
+using bof3::u16;
+using bof3::u32;
+using bof3::u8;
+using bof3::usize;
+
+u32 session_field_directions(u32 keys, i32 confused) {
     return session_field_controls().directions(keys, confused != 0);
 }
 
-int session_field_facing(unsigned keys) {
+i32 session_field_facing(u32 keys) {
     const auto direction = session_field_controls().face(keys);
-    return direction == bof3::FieldControls::Facing::None ? -1 : static_cast<int>(direction);
+    return direction == bof3::FieldControls::Facing::None ? -1 : static_cast<i32>(direction);
 }
 
-unsigned session_turn_ticks(void) {
+u32 session_turn_ticks(void) {
     return session_field_controls().turn_ticks;
 }
 
-int session_field_pace(int poisoned, int locked, int walk_only, int held, unsigned auto_run) {
+i32 session_field_pace(i32 poisoned, i32 locked, i32 walk_only, i32 held, u32 auto_run) {
     using Pace = bof3::FieldControls::Pace;
     const auto pace = session_field_controls().pace({poisoned != 0, locked != 0, walk_only != 0, held != 0, auto_run});
-    return pace == Pace::Keep ? -1 : static_cast<int>(pace == Pace::Run);
+    return pace == Pace::Keep ? -1 : static_cast<i32>(pace == Pace::Run);
 }
 
-FieldStride session_field_stride(unsigned ticks, int running) {
+FieldStride session_field_stride(u32 ticks, i32 running) {
     const auto step = session_field_controls().stride(ticks, running != 0);
     return {step.remaining, step.end, step.animate};
 }
@@ -50,29 +59,29 @@ FieldStride session_field_stride(unsigned ticks, int running) {
 namespace {
 // A binary64 value represents every imported coordinate and a full step exactly.
 // Wrap only at the projection boundary, retaining the fractional height bits.
-constexpr double scale = 65536.0;
+constexpr f64 scale = 65536.0;
 
-int project_coordinate(double value, int fallback) {
+i32 project_coordinate(f64 value, i32 fallback) {
     if (!std::isfinite(value)) return fallback;
-    constexpr double half = scale / 2;
-    if (value >= -half && value < half) return static_cast<int>(value * scale);
-    double wrapped = std::fmod(value, scale);
+    constexpr f64 half = scale / 2;
+    if (value >= -half && value < half) return static_cast<i32>(value * scale);
+    f64 wrapped = std::fmod(value, scale);
     if (wrapped >= half) wrapped -= scale;
     if (wrapped < -half) wrapped += scale;
-    return static_cast<int>(wrapped * scale);
+    return static_cast<i32>(wrapped * scale);
 }
 
 bof3::FieldMotion observe_motion(const FieldMotionFrame& frame) {
-    return {frame.dx / scale, frame.dy / scale, static_cast<double>(frame.dz), frame.remaining, true};
+    return {frame.dx / scale, frame.dy / scale, static_cast<f64>(frame.dz), frame.remaining, true};
 }
 
-bof3::FieldActor observe_actor(const FieldPhase& phase, unsigned character, bool follower) {
+bof3::FieldActor observe_actor(const FieldPhase& phase, u32 character, bool follower) {
     return {character,       phase.mode,      phase.step,      follower,
             phase.x / scale, phase.y / scale, phase.z / scale, phase.facing};
 }
 } // namespace
 
-FieldStride session_field_motion(unsigned slot, unsigned character, int first, int running, FieldMotionFrame* frame) {
+FieldStride session_field_motion(u32 slot, u32 character, i32 first, i32 running, FieldMotionFrame* frame) {
     const auto walker = session_walkers().motion(slot);
     auto& actor = walker.current;
     auto& route = walker.route;
@@ -86,7 +95,7 @@ FieldStride session_field_motion(unsigned slot, unsigned character, int first, i
     frame->x = project_coordinate(actor.x, frame->x);
     frame->y = project_coordinate(actor.y, frame->y);
     frame->z = project_coordinate(actor.height, frame->z);
-    constexpr unsigned max_byte = std::numeric_limits<std::uint8_t>::max();
+    constexpr u32 max_byte = std::numeric_limits<u8>::max();
     frame->remaining = std::min(step.remaining, max_byte);
     if (actor.facing <= max_byte) frame->facing = actor.facing;
     walker.published =
@@ -95,149 +104,142 @@ FieldStride session_field_motion(unsigned slot, unsigned character, int first, i
     return {frame->remaining, step.end, step.animate};
 }
 
-int session_field_path(int x0, int y0, int x1, int y1, unsigned (*clearance)(int, int), int single) {
+i32 session_field_path(i32 x0, i32 y0, i32 x1, i32 y1, u32 (*clearance)(i32, i32), i32 single) {
     const auto& field = session_field_controls();
     if (single) return field.path.step({x0, y0}, {x1, y1}, clearance);
     // Only the original overlay uses a signed byte for the remaining distance.
     // A longer route can never complete in that budget, even with both axes advancing.
-    if (std::abs(x0 - x1) + std::abs(y0 - y1) > std::numeric_limits<std::int8_t>::max()) return 0;
+    if (std::abs(x0 - x1) + std::abs(y0 - y1) > std::numeric_limits<i8>::max()) return 0;
     return field.path.walk({x0, y0}, {x1, y1}, clearance);
 }
 
-unsigned session_map_region(const unsigned* areas, unsigned count, unsigned current) {
+u32 session_map_region(const u32* areas, u32 count, u32 current) {
     const auto index = session_field_controls().map.region({areas, count}, current);
-    return index < count ? static_cast<unsigned>(index) : count;
+    return index < count ? static_cast<u32>(index) : count;
 }
 
-MapLandmark session_map_landmark(unsigned region, const unsigned char* records, int x, int y) {
+MapLandmark session_map_landmark(u32 region, const u8* records, i32 x, i32 y) {
     using namespace bof3::legacy;
     const auto* layout = std::ranges::find(regions, region, &RegionLayout::area);
     if (!records || layout == std::end(regions)) return {};
     // The pinned overlays pack four-byte fishing entries immediately before unrelated portal data.
     constexpr auto capacity = std::ranges::max(regions, {}, &RegionLayout::fishing).fishing;
     std::array<bof3::WorldMapControls::Landmark, capacity> points{};
-    for (std::size_t i = 0; i < layout->fishing; ++i) {
+    for (usize i = 0; i < layout->fishing; ++i) {
         const auto* record = records + 4 * i;
         points[i] = {record[0], record[1], record[2], record[3]};
     }
     const auto hit = session_field_controls().map.landmark(std::span{points}.first(layout->fishing), x, y);
-    if (!hit || hit->area > std::numeric_limits<std::uint16_t>::max() ||
-        hit->selector > std::numeric_limits<std::uint8_t>::max())
+    if (!hit || hit->area > std::numeric_limits<u16>::max() || hit->selector > std::numeric_limits<u8>::max())
         return {};
     return {hit->area, hit->selector, 1};
 }
 
-unsigned session_map_action(int enabled, int enter, int banner, int camp, int guide, int cell, int crossing) {
+u32 session_map_action(i32 enabled, i32 enter, i32 banner, i32 camp, i32 guide, i32 cell, i32 crossing) {
     using Action = bof3::WorldMapControls::Action;
-    static_assert(
-        static_cast<unsigned>(Action::None) == MAP_NONE && static_cast<unsigned>(Action::Enter) == MAP_ENTER &&
-        static_cast<unsigned>(Action::Spot) == MAP_SPOT && static_cast<unsigned>(Action::Banner) == MAP_BANNER &&
-        static_cast<unsigned>(Action::Camp) == MAP_CAMP && static_cast<unsigned>(Action::Guide) == MAP_GUIDE);
-    const auto code = static_cast<unsigned char>(cell);
-    return static_cast<unsigned>(
+    static_assert(static_cast<u32>(Action::None) == MAP_NONE && static_cast<u32>(Action::Enter) == MAP_ENTER &&
+                  static_cast<u32>(Action::Spot) == MAP_SPOT && static_cast<u32>(Action::Banner) == MAP_BANNER &&
+                  static_cast<u32>(Action::Camp) == MAP_CAMP && static_cast<u32>(Action::Guide) == MAP_GUIDE);
+    const auto code = static_cast<u8>(cell);
+    return static_cast<u32>(
         session_field_controls().map.choose({enabled != 0, enter != 0, banner != 0, camp != 0, guide != 0, code == 0xae,
                                              (code & 0xf0) == 0xa0, crossing != 0, code == 0xa0 || code == 0xa1}));
 }
 
-unsigned session_map_banner(unsigned current) {
+u32 session_map_banner(u32 current) {
     return session_field_controls().map.next_banner(current);
 }
 
-unsigned session_camp_route(int locked, int unavailable_form, int desert, int event) {
+u32 session_camp_route(i32 locked, i32 unavailable_form, i32 desert, i32 event) {
     using Camp = bof3::WorldMapControls::Camp;
-    static_assert(static_cast<unsigned>(Camp::Blocked) == CAMP_BLOCKED &&
-                  static_cast<unsigned>(Camp::Region) == CAMP_REGION &&
-                  static_cast<unsigned>(Camp::Desert) == CAMP_DESERT &&
-                  static_cast<unsigned>(Camp::DesertEvent) == CAMP_DESERT_EVENT);
-    return static_cast<unsigned>(
+    static_assert(static_cast<u32>(Camp::Blocked) == CAMP_BLOCKED && static_cast<u32>(Camp::Region) == CAMP_REGION &&
+                  static_cast<u32>(Camp::Desert) == CAMP_DESERT &&
+                  static_cast<u32>(Camp::DesertEvent) == CAMP_DESERT_EVENT);
+    return static_cast<u32>(
         session_field_controls().map.camp({locked != 0, unavailable_form != 0, desert != 0, event != 0}));
 }
 
 using Contact = bof3::FieldContact;
 using Role = Contact::Role;
-static_assert(static_cast<unsigned>(Role::Other) == CONTACT_OTHER &&
-              static_cast<unsigned>(Role::Garr) == CONTACT_GARR && static_cast<unsigned>(Role::Rei) == CONTACT_REI &&
-              static_cast<unsigned>(Role::Teepo) == CONTACT_TEEPO &&
-              static_cast<unsigned>(Role::Peco) == CONTACT_PECO &&
-              static_cast<unsigned>(Role::Pajamas) == CONTACT_PAJAMAS &&
-              static_cast<unsigned>(Role::Whelp) == CONTACT_WHELP);
+static_assert(static_cast<u32>(Role::Other) == CONTACT_OTHER && static_cast<u32>(Role::Garr) == CONTACT_GARR &&
+              static_cast<u32>(Role::Rei) == CONTACT_REI && static_cast<u32>(Role::Teepo) == CONTACT_TEEPO &&
+              static_cast<u32>(Role::Peco) == CONTACT_PECO && static_cast<u32>(Role::Pajamas) == CONTACT_PAJAMAS &&
+              static_cast<u32>(Role::Whelp) == CONTACT_WHELP);
 
-int session_personal(unsigned role, int pressed, int on_map) {
+i32 session_personal(u32 role, i32 pressed, i32 on_map) {
     return session_field_controls().contact.personal(static_cast<Role>(role), pressed != 0, on_map != 0);
 }
 
-int session_kick(unsigned role, int straight, int running) {
+i32 session_kick(u32 role, i32 straight, i32 running) {
     return session_field_controls().contact.kick(static_cast<Role>(role), straight != 0, running != 0);
 }
 
-unsigned session_push(unsigned role, int straight, unsigned elapsed) {
+u32 session_push(u32 role, i32 straight, u32 elapsed) {
     using Push = Contact::Push;
-    static_assert(static_cast<unsigned>(Push::None) == PUSH_NONE && static_cast<unsigned>(Push::Hold) == PUSH_HOLD &&
-                  static_cast<unsigned>(Push::Start) == PUSH_START);
+    static_assert(static_cast<u32>(Push::None) == PUSH_NONE && static_cast<u32>(Push::Hold) == PUSH_HOLD &&
+                  static_cast<u32>(Push::Start) == PUSH_START);
     const auto& policy = session_field_controls().contact;
-    return static_cast<unsigned>(policy.push(static_cast<Role>(role), straight != 0, elapsed, policy.push_ticks));
+    return static_cast<u32>(policy.push(static_cast<Role>(role), straight != 0, elapsed, policy.push_ticks));
 }
 
-unsigned session_talk(int scripted, int silent, int on_map, int alternate) {
+u32 session_talk(i32 scripted, i32 silent, i32 on_map, i32 alternate) {
     using Talk = Contact::Talk;
-    static_assert(
-        static_cast<unsigned>(Talk::Ignore) == TALK_IGNORE && static_cast<unsigned>(Talk::Route) == TALK_ROUTE &&
-        static_cast<unsigned>(Talk::Silent) == TALK_SILENT && static_cast<unsigned>(Talk::Direct) == TALK_DIRECT &&
-        static_cast<unsigned>(Talk::Alternate) == TALK_ALTERNATE);
-    return static_cast<unsigned>(
+    static_assert(static_cast<u32>(Talk::Ignore) == TALK_IGNORE && static_cast<u32>(Talk::Route) == TALK_ROUTE &&
+                  static_cast<u32>(Talk::Silent) == TALK_SILENT && static_cast<u32>(Talk::Direct) == TALK_DIRECT &&
+                  static_cast<u32>(Talk::Alternate) == TALK_ALTERNATE);
+    return static_cast<u32>(
         session_field_controls().contact.talk(scripted != 0, silent != 0, on_map != 0, alternate != 0));
 }
 
-int session_interact(int cooling, int pressed, unsigned facing, int (*actor)(unsigned, int), int (*event)(void),
-                     int (*inspect)(unsigned)) {
+i32 session_interact(i32 cooling, i32 pressed, u32 facing, i32 (*actor)(u32, i32), i32 (*event)(void),
+                     i32 (*inspect)(u32)) {
     return session_field_controls().contact.interact(cooling != 0, pressed != 0, {facing, actor, event, inspect});
 }
 
 using Arrival = bof3::WalkArrival;
 
-ArrivalLanding session_arrival_land(int follower, int on_map, int running, unsigned streak) {
+ArrivalLanding session_arrival_land(i32 follower, i32 on_map, i32 running, u32 streak) {
     const auto& policy = session_field_controls().arrival;
     const auto member = follower ? Arrival::Member::Follower : Arrival::Member::Leader;
     const auto start = policy.land({member, on_map != 0, running != 0, streak}, policy.run_threshold);
     return {start.streak, start.regenerate, start.poison};
 }
 
-unsigned session_arrival_route(int on_map, ArrivalProbes probes) {
+u32 session_arrival_route(i32 on_map, ArrivalProbes probes) {
     using Route = Arrival::Route;
-    static_assert(
-        static_cast<unsigned>(Route::Stay) == ARRIVE_STAY && static_cast<unsigned>(Route::Gate) == ARRIVE_GATE &&
-        static_cast<unsigned>(Route::Script) == ARRIVE_SCRIPT &&
-        static_cast<unsigned>(Route::Border) == ARRIVE_BORDER && static_cast<unsigned>(Route::Link) == ARRIVE_LINK &&
-        static_cast<unsigned>(Route::Return) == ARRIVE_RETURN && static_cast<unsigned>(Route::Forced) == ARRIVE_FORCED);
+    static_assert(static_cast<u32>(Route::Stay) == ARRIVE_STAY && static_cast<u32>(Route::Gate) == ARRIVE_GATE &&
+                  static_cast<u32>(Route::Script) == ARRIVE_SCRIPT &&
+                  static_cast<u32>(Route::Border) == ARRIVE_BORDER && static_cast<u32>(Route::Link) == ARRIVE_LINK &&
+                  static_cast<u32>(Route::Return) == ARRIVE_RETURN && static_cast<u32>(Route::Forced) == ARRIVE_FORCED);
     // Probes may suspend or hand control to a script. Copy the callable before the first probe.
     const auto route = session_field_controls().arrival.route;
-    return static_cast<unsigned>(route(on_map != 0, {probes.gate, probes.scripted, probes.stage_link, probes.border,
-                                                     probes.linked, probes.inside, probes.forced}));
+    return static_cast<u32>(route(on_map != 0, {probes.gate, probes.scripted, probes.stage_link, probes.border,
+                                                probes.linked, probes.inside, probes.forced}));
 }
 
-unsigned session_arrival_distance(unsigned facing) {
+u32 session_arrival_distance(u32 facing) {
     return session_field_controls().arrival.distance(static_cast<bof3::WalkStep::Facing>(facing));
 }
 
-int session_arrival_encounter(int on_map, int forced, int pending) {
+i32 session_arrival_encounter(i32 on_map, i32 forced, i32 pending) {
     return session_field_controls().arrival.encounter({on_map != 0, forced != 0, pending != 0});
 }
 
-int session_arrival_continue(int scripted, int pending, int held) {
+i32 session_arrival_continue(i32 scripted, i32 pending, i32 held) {
     return session_field_controls().arrival.continue_walk(scripted != 0, pending != 0, held != 0);
 }
 
-int session_arrival_rest(int moving, int walking) {
+i32 session_arrival_rest(i32 moving, i32 walking) {
     return session_field_controls().arrival.rest(moving != 0, walking != 0);
 }
 
-FieldPhase session_field_resume(unsigned slot, unsigned character, int follower, FieldPhase phase) {
+FieldPhase session_field_resume(u32 slot, u32 character, i32 follower, FieldPhase phase) {
     const auto task = session_walkers().task(slot);
     const auto incoming = observe_actor(phase, character, follower != 0);
     const auto state = task.resume(incoming);
     // Values wider than an imported selector or non-finite pose coordinates
     // cannot project cleanly back into the legacy actor record.
-    constexpr auto limit = std::numeric_limits<std::uint8_t>::max();
+    constexpr auto limit = std::numeric_limits<u8>::max();
     if (state.mode > limit || state.step > limit || state.facing > limit || !std::isfinite(state.x) ||
         !std::isfinite(state.y) || !std::isfinite(state.height)) {
         task.current = task.published = incoming;
@@ -253,78 +255,72 @@ FieldPhase session_field_resume(unsigned slot, unsigned character, int follower,
     return projected;
 }
 
-int session_field_begin(int script, int pending, int leaving, FieldRequests actions) {
+i32 session_field_begin(i32 script, i32 pending, i32 leaving, FieldRequests actions) {
     using Routine = bof3::FieldRoutine;
-    static_assert(static_cast<unsigned>(Routine::HeavyFloor) == FIELD_HEAVY &&
-                  static_cast<unsigned>(Routine::Scene) == FIELD_SCENE);
+    static_assert(static_cast<u32>(Routine::HeavyFloor) == FIELD_HEAVY &&
+                  static_cast<u32>(Routine::Scene) == FIELD_SCENE);
     const auto begin = session_field_controls().routine.begin_walk;
     return begin({script != 0, pending != 0, leaving != 0},
                  {actions.request, actions.held, actions.confused, actions.reset});
 }
 
-unsigned session_field_entry(int hidden, int desert) {
+u32 session_field_entry(i32 hidden, i32 desert) {
     using Entry = bof3::FieldRoutine::Entry;
-    static_assert(static_cast<unsigned>(Entry::Travel) == FIELD_ENTRY_TRAVEL &&
-                  static_cast<unsigned>(Entry::Hidden) == FIELD_ENTRY_HIDDEN &&
-                  static_cast<unsigned>(Entry::Desert) == FIELD_ENTRY_DESERT);
-    return static_cast<unsigned>(session_field_controls().routine.enter(hidden != 0, desert != 0));
+    static_assert(static_cast<u32>(Entry::Travel) == FIELD_ENTRY_TRAVEL &&
+                  static_cast<u32>(Entry::Hidden) == FIELD_ENTRY_HIDDEN &&
+                  static_cast<u32>(Entry::Desert) == FIELD_ENTRY_DESERT);
+    return static_cast<u32>(session_field_controls().routine.enter(hidden != 0, desert != 0));
 }
 
 using Dispatch = bof3::PartyWalk;
 using Intent = Dispatch::Intent;
 using Move = Dispatch::Action;
-static_assert(static_cast<unsigned>(Intent::Wait) == WALK_WAIT &&
-              static_cast<unsigned>(Intent::TryStep) == WALK_TRY_STEP &&
-              static_cast<unsigned>(Intent::Turn) == WALK_TURN &&
-              static_cast<unsigned>(Intent::Release) == WALK_RELEASE &&
-              static_cast<unsigned>(Intent::Camera) == WALK_CAMERA &&
-              static_cast<unsigned>(Intent::Gather) == WALK_GATHER &&
-              static_cast<unsigned>(Intent::Observe) == WALK_OBSERVE);
-static_assert(static_cast<unsigned>(Move::Walk) == WALK_ADVANCE &&
-              static_cast<unsigned>(Move::Blocked) == WALK_BLOCKED &&
-              static_cast<unsigned>(Move::Ladder) == WALK_LADDER &&
-              static_cast<unsigned>(Move::Passage) == WALK_PASSAGE && static_cast<unsigned>(Move::Exit) == WALK_EXIT &&
-              static_cast<unsigned>(Move::Jump) == WALK_JUMP && static_cast<unsigned>(Move::Climb) == WALK_CLIMB &&
-              static_cast<unsigned>(Move::Interrupted) == WALK_INTERRUPTED);
+static_assert(static_cast<u32>(Intent::Wait) == WALK_WAIT && static_cast<u32>(Intent::TryStep) == WALK_TRY_STEP &&
+              static_cast<u32>(Intent::Turn) == WALK_TURN && static_cast<u32>(Intent::Release) == WALK_RELEASE &&
+              static_cast<u32>(Intent::Camera) == WALK_CAMERA && static_cast<u32>(Intent::Gather) == WALK_GATHER &&
+              static_cast<u32>(Intent::Observe) == WALK_OBSERVE);
+static_assert(static_cast<u32>(Move::Walk) == WALK_ADVANCE && static_cast<u32>(Move::Blocked) == WALK_BLOCKED &&
+              static_cast<u32>(Move::Ladder) == WALK_LADDER && static_cast<u32>(Move::Passage) == WALK_PASSAGE &&
+              static_cast<u32>(Move::Exit) == WALK_EXIT && static_cast<u32>(Move::Jump) == WALK_JUMP &&
+              static_cast<u32>(Move::Climb) == WALK_CLIMB && static_cast<u32>(Move::Interrupted) == WALK_INTERRUPTED);
 
-unsigned party_walk_leader(int locked, int (*request)(unsigned), int (*turning)(), int (*input)()) {
+u32 party_walk_leader(i32 locked, i32 (*request)(u32), i32 (*turning)(), i32 (*input)()) {
     const auto choose = session_field_controls().party_walk.leader;
-    return static_cast<unsigned>(choose(locked != 0, {request, turning, input}));
+    return static_cast<u32>(choose(locked != 0, {request, turning, input}));
 }
 
-unsigned party_walk_follower(int camera, int gathering, int busy, int (*request)(unsigned), int (*personal)(),
-                             int (*idle)()) {
+u32 party_walk_follower(i32 camera, i32 gathering, i32 busy, i32 (*request)(u32), i32 (*personal)(), i32 (*idle)()) {
     const auto choose = session_field_controls().party_walk.follower;
-    return static_cast<unsigned>(choose({camera != 0, gathering != 0, busy != 0}, {request, personal, idle}));
+    return static_cast<u32>(choose({camera != 0, gathering != 0, busy != 0}, {request, personal, idle}));
 }
 
-unsigned party_walk_move(int follower, unsigned action) {
+u32 party_walk_move(i32 follower, u32 action) {
     // The source uses its empty byte for a scripted interruption. Unknown
     // terrain outcomes leave this tick untouched, like an already staged exit.
-    if (action == std::numeric_limits<std::uint8_t>::max())
+    if (action == std::numeric_limits<u8>::max())
         action = WALK_INTERRUPTED;
     else if (action > WALK_CLIMB)
         return WALK_EXIT;
-    return static_cast<unsigned>(session_field_controls().party_walk.move(follower != 0, static_cast<Move>(action)));
+    return static_cast<u32>(session_field_controls().party_walk.move(follower != 0, static_cast<Move>(action)));
 }
 
-int party_walk_ascending(unsigned facing) {
+i32 party_walk_ascending(u32 facing) {
     return session_field_controls().party_walk.ascending(static_cast<bof3::WalkStep::Facing>(facing));
 }
 
-int party_walk_clear_marker(int remaining, int (*occupied)()) {
+i32 party_walk_clear_marker(i32 remaining, i32 (*occupied)()) {
     const auto clear = session_field_controls().party_walk.clear_marker;
     return clear(remaining, occupied);
 }
 
-int party_walk_marker_steps() {
-    return static_cast<int>(
-        std::min<unsigned>(session_field_controls().party_walk.marker_steps, std::numeric_limits<int>::max()));
+i32 party_walk_marker_steps() {
+    return static_cast<i32>(
+        std::min<u32>(session_field_controls().party_walk.marker_steps, std::numeric_limits<i32>::max()));
 }
 
-void session_jump(unsigned phase, unsigned remaining) {
+void session_jump(u32 phase, u32 remaining) {
     using Jump = bof3::PartyJump;
-    if (phase > static_cast<unsigned>(Jump::Phase::Land)) return;
+    if (phase > static_cast<u32>(Jump::Phase::Land)) return;
     const auto jump = session_field_controls().jump;
     const Jump::Effects effects{jump_begin,
                                 jump_animation,
@@ -334,27 +330,27 @@ void session_jump(unsigned phase, unsigned remaining) {
                                 },
                                 [](Jump::Flight flight) {
                                     jump_launch(project_coordinate(flight.dx, 0), project_coordinate(flight.dy, 0),
-                                                static_cast<int>(flight.rise), static_cast<int>(flight.gravity),
+                                                static_cast<i32>(flight.rise), static_cast<i32>(flight.gravity),
                                                 flight.ticks, flight.camera_speed);
                                 },
-                                [](bool drop, unsigned ticks) { jump_travel(drop, ticks); },
+                                [](bool drop, u32 ticks) { jump_travel(drop, ticks); },
                                 jump_advance,
                                 [] {
                                     const auto sample = jump_height();
                                     return Jump::Height{sample.position, sample.floor, sample.speed};
                                 },
-                                [](int floor, bool hard) { jump_land(floor, hard); },
+                                [](i32 floor, bool hard) { jump_land(floor, hard); },
                                 [](bool locked) { jump_animate(locked); },
                                 jump_walk,
                                 jump_release};
     jump.update(jump.rules, static_cast<Jump::Phase>(phase), remaining, effects);
 }
 
-int script_walk_align(int coordinate) {
+i32 script_walk_align(i32 coordinate) {
     return project_coordinate(session_field_controls().script_walk.align(coordinate / scale), coordinate);
 }
 
-unsigned script_walk_record(unsigned flags, int blocked, int locked, int moving) {
+u32 script_walk_record(u32 flags, i32 blocked, i32 locked, i32 moving) {
     using Action = bof3::ScriptWalk::Action;
     const auto action =
         session_field_controls().script_walk.interpret({(flags & 8) != 0, (flags & 32) != 0, blocked != 0, locked != 0,
@@ -378,7 +374,7 @@ unsigned script_walk_record(unsigned flags, int blocked, int locked, int moving)
     return ROUTE_TURN;
 }
 
-unsigned script_walk_motion(unsigned ticks, unsigned repeats) {
+u32 script_walk_motion(u32 ticks, u32 repeats) {
     using Motion = bof3::ScriptWalk::Motion;
     switch (session_field_controls().script_walk.motion(ticks, repeats)) {
     case Motion::Read:
@@ -391,14 +387,14 @@ unsigned script_walk_motion(unsigned ticks, unsigned repeats) {
     return ROUTE_READ;
 }
 
-WalkEntrance session_walk_entrance(int large, int dx, int dy) {
+WalkEntrance session_walk_entrance(i32 large, i32 dx, i32 dy) {
     const auto& arrival = session_field_controls().arrival;
     const auto strides = large ? arrival.large_entry : arrival.entry;
     return {project_coordinate(dx / scale * strides * 16, 0), project_coordinate(dy / scale * strides * 16, 0),
             strides + 1};
 }
 
-WalkBoundary session_walk_boundary(int leaving, unsigned counter) {
+WalkBoundary session_walk_boundary(i32 leaving, u32 counter) {
     const auto& arrival = session_field_controls().arrival;
     const auto next = arrival.boundary(leaving != 0, counter, arrival.exit);
     return {next.counter, next.change, next.arrived};
@@ -407,42 +403,42 @@ WalkBoundary session_walk_boundary(int leaving, unsigned counter) {
 namespace {
 using CellWalk = bof3::CellWalk;
 constexpr CellWalk::Terrain cell_terrain{
-    [](CellWalk::Facing facing) { return cell_open(static_cast<unsigned>(facing)) != 0; },
+    [](CellWalk::Facing facing) { return cell_open(static_cast<u32>(facing)) != 0; },
     [](CellWalk::Facing facing) {
-        const auto point = cell_neighbor(static_cast<unsigned>(facing));
+        const auto point = cell_neighbor(static_cast<u32>(facing));
         return CellWalk::Point{point.x / scale, point.y / scale};
     },
     [](CellWalk::Point p, CellWalk::Facing facing) {
         const auto sample =
-            cell_height(project_coordinate(p.x, 0), project_coordinate(p.y, 0), static_cast<unsigned>(facing));
+            cell_height(project_coordinate(p.x, 0), project_coordinate(p.y, 0), static_cast<u32>(facing));
         return CellWalk::Step{sample.rise, sample.active != 0};
     },
     [](CellWalk::Point p) { return cell_floor(project_coordinate(p.x, 0), project_coordinate(p.y, 0)); }};
 } // namespace
 
-unsigned session_cell_facing(unsigned facing, int height) {
+u32 session_cell_facing(u32 facing, i32 height) {
     const auto& field = session_field_controls();
-    return static_cast<unsigned>(
+    return static_cast<u32>(
         field.cell_walk.choose(static_cast<CellWalk::Facing>(facing), height, field.walk.rules.max_step, cell_terrain));
 }
 
-int session_cell_ledge(unsigned facing, int x, int y, int wide) {
+i32 session_cell_ledge(u32 facing, i32 x, i32 y, i32 wide) {
     const auto& field = session_field_controls();
     return field.cell_walk.ledge(static_cast<CellWalk::Facing>(facing), {x / scale, y / scale}, wide != 0,
                                  field.walk.rules.max_step, cell_terrain);
 }
 
-CellFall session_cell_spin(unsigned facing, int height, int speed) {
+CellFall session_cell_spin(u32 facing, i32 height, i32 speed) {
     const auto& cell = session_field_controls().cell_walk;
     const auto fall = cell.spin(static_cast<CellWalk::Facing>(facing), height, speed, cell.gravity);
-    return {static_cast<unsigned>(fall.facing), static_cast<short>(fall.height), static_cast<int>(fall.speed)};
+    return {static_cast<u32>(fall.facing), static_cast<i16>(fall.height), static_cast<i32>(fall.speed)};
 }
 
-int session_cell_exit(int floor, int height) {
+i32 session_cell_exit(i32 floor, i32 height) {
     return session_field_controls().cell_walk.below_exit(floor, height);
 }
 
-void session_ladder(int down, unsigned phase) {
+void session_ladder(i32 down, u32 phase) {
     using Ladder = bof3::PartyLadder;
     static constexpr Ladder::Effects effects{
         ladder_advance,     ladder_select, ladder_animate,    ladder_change_area, ladder_shift,     ladder_floor,
@@ -452,13 +448,13 @@ void session_ladder(int down, unsigned phase) {
         ladder_delay,       ladder_release};
     const auto ladder = session_field_controls().ladder;
     if (down) {
-        if (phase <= static_cast<unsigned>(Ladder::Down::Dismount))
+        if (phase <= static_cast<u32>(Ladder::Down::Dismount))
             ladder.descend(ladder.rules, static_cast<Ladder::Down>(phase), effects);
-    } else if (phase <= static_cast<unsigned>(Ladder::Up::Exit))
+    } else if (phase <= static_cast<u32>(Ladder::Up::Exit))
         ladder.ascend(ladder.rules, static_cast<Ladder::Up>(phase), effects);
 }
 
-unsigned session_forage_action(unsigned step, unsigned remaining, unsigned result) {
+u32 session_forage_action(u32 step, u32 remaining, u32 result) {
     using Forage = bof3::FieldForage;
     const auto phase = step == 1 ? Forage::Phase::Swing : Forage::Phase::Recover;
     switch (session_field_controls().forage.advance({phase, remaining, result})) {
@@ -476,34 +472,34 @@ unsigned session_forage_action(unsigned step, unsigned remaining, unsigned resul
     return FORAGE_WAIT;
 }
 
-unsigned session_forage_coins(unsigned roll) {
+u32 session_forage_coins(u32 roll) {
     return session_field_controls().forage.coins(roll);
 }
 
-unsigned session_forage_quantity(void) {
+u32 session_forage_quantity(void) {
     return session_field_controls().forage.quantity;
 }
 
-void session_forage_probe(int x, int y, unsigned multiplier, ForageSpawn spawn) {
-    bof3::FieldForage::sweep(x / scale, y / scale, [=](double column, double row) {
-        return party_forage_cell(static_cast<short>(static_cast<int>(column)),
-                                 static_cast<short>(static_cast<int>(row)), multiplier, spawn) != 0;
+void session_forage_probe(i32 x, i32 y, u32 multiplier, ForageSpawn spawn) {
+    bof3::FieldForage::sweep(x / scale, y / scale, [=](f64 column, f64 row) {
+        return party_forage_cell(static_cast<i16>(static_cast<i32>(column)), static_cast<i16>(static_cast<i32>(row)),
+                                 multiplier, spawn) != 0;
     });
 }
 
 void session_party_frame(void) {
     using Modes = bof3::PartyModes;
     static constexpr Modes::FrameEffects effects{
-        party_frame_gather, party_frame_size,     [](unsigned slot) { return party_frame_locked(slot) != 0; },
+        party_frame_gather, party_frame_size,     [](u32 slot) { return party_frame_locked(slot) != 0; },
         party_frame_leader, party_frame_follower,
     };
     const auto frame = session_field_controls().party_modes.frame;
     frame(effects);
 }
 
-void session_leader_switch(unsigned step) {
+void session_leader_switch(u32 step) {
     using Modes = bof3::PartyModes;
-    if (step > static_cast<unsigned>(Modes::SwitchStep::End)) return;
+    if (step > static_cast<u32>(Modes::SwitchStep::End)) return;
     const auto modes = session_field_controls().party_modes;
     const Modes::SwitchEffects effects{
         switch_party_size,
@@ -519,11 +515,11 @@ void session_leader_switch(unsigned step) {
         switch_member_width,
         switch_member_facing,
         switch_member_tint,
-        [](double x, double y) { return switch_read_height(project_coordinate(x, 0), project_coordinate(y, 0)); },
-        [](double x, double y, unsigned width, int height) {
+        [](f64 x, f64 y) { return switch_read_height(project_coordinate(x, 0), project_coordinate(y, 0)); },
+        [](f64 x, f64 y, u32 width, i32 height) {
             return switch_probe_spot(project_coordinate(x, 0), project_coordinate(y, 0), width, height) != 0;
         },
-        [](double x, double y) { switch_stage_xy(project_coordinate(x, 0), project_coordinate(y, 0)); },
+        [](f64 x, f64 y) { switch_stage_xy(project_coordinate(x, 0), project_coordinate(y, 0)); },
         switch_stage_height,
         [] { return switch_staged_x() / scale; },
         [] { return switch_staged_y() / scale; },
@@ -539,19 +535,17 @@ void session_leader_switch(unsigned step) {
         switch_swap_members,
         switch_load_member,
         switch_set_follower_facing,
-        [](unsigned slot, double x, double y) {
-            switch_set_member_xy(slot, project_coordinate(x, 0), project_coordinate(y, 0));
-        },
+        [](u32 slot, f64 x, f64 y) { switch_set_member_xy(slot, project_coordinate(x, 0), project_coordinate(y, 0)); },
         switch_set_member_height,
         switch_select_script,
         [] {
             const auto cam = switch_camera();
             return Modes::Camera{cam.x / scale, cam.y / scale, cam.height};
         },
-        [](unsigned speed, double target_x, double target_y, int rise, unsigned steps) {
+        [](u32 speed, f64 target_x, f64 target_y, i32 rise, u32 steps) {
             // Retail stores the scroll divisor in a single unsigned byte and the rise in s16.
             const auto& policy = session_field_controls().party_modes;
-            const int delta = policy.camera_height_delta(static_cast<std::int16_t>(rise), steps & 0xffu);
+            const i32 delta = policy.camera_height_delta(static_cast<i16>(rise), steps & 0xffu);
             switch_apply_camera(speed, project_coordinate(target_x, 0), project_coordinate(target_y, 0), delta);
         },
         switch_set_leader_timer,
@@ -561,7 +555,7 @@ void session_leader_switch(unsigned step) {
     modes.leader_switch(modes, static_cast<Modes::SwitchStep>(step), effects);
 }
 
-void session_menu_run(unsigned step) {
+void session_menu_run(u32 step) {
     using Modes = bof3::PartyModes;
     static constexpr Modes::MenuEffects effects{
         menu_request,
@@ -572,7 +566,7 @@ void session_menu_run(unsigned step) {
     menu(step, effects);
 }
 
-void session_battle_gather(unsigned step) {
+void session_battle_gather(u32 step) {
     using Modes = bof3::PartyModes;
     static constexpr Modes::BattleGatherEffects effects{
         [] { return battle_gather_is_random() != 0; },
@@ -583,7 +577,7 @@ void session_battle_gather(unsigned step) {
         battle_gather_set_wait_step,
         [] { return battle_gather_indicator_pending() != 0; },
         [] { return battle_gather_indicator_done() != 0; },
-        [](unsigned slot) { return battle_gather_follower_ready(slot) != 0; },
+        [](u32 slot) { return battle_gather_follower_ready(slot) != 0; },
         battle_gather_start_battle,
     };
     const auto gather = session_field_controls().party_modes.battle_gather;
@@ -609,29 +603,29 @@ void session_personal_action(const PersonalContext* context) {
     modes.personal_action(modes, state, effects);
 }
 
-int session_follower_resume(int active) {
+i32 session_follower_resume(i32 active) {
     return session_field_controls().party_modes.follower_resume(active != 0) ? 1 : 0;
 }
 
-FieldStride session_route_wait(unsigned remaining) {
+FieldStride session_route_wait(u32 remaining) {
     const auto timer = session_field_controls().route_wait.advance(remaining);
     return {timer.remaining, timer.resume, 0};
 }
 
-int session_route_alternative(unsigned facing, const unsigned char* preferred, unsigned count, unsigned attempt) {
+i32 session_route_alternative(u32 facing, const u8* preferred, u32 count, u32 attempt) {
     using Facing = bof3::RouteWait::Facing;
     const auto result =
         session_field_controls().route_wait.alternative(static_cast<Facing>(facing), {preferred, count}, attempt);
-    return result < Facing::None ? static_cast<int>(result) : -1;
+    return result < Facing::None ? static_cast<i32>(result) : -1;
 }
 
-unsigned session_route_rotate(unsigned facing) {
+u32 session_route_rotate(u32 facing) {
     using Facing = bof3::RouteWait::Facing;
     const auto result = session_field_controls().route_wait.rotate(static_cast<Facing>(facing));
-    return result < Facing::None ? static_cast<unsigned>(result) : facing;
+    return result < Facing::None ? static_cast<u32>(result) : facing;
 }
 
-int session_route_respond(int clear, int walking, int waiting, int scripted) {
+i32 session_route_respond(i32 clear, i32 walking, i32 waiting, i32 scripted) {
     using Step = bof3::RouteWait::Step;
     switch (session_field_controls().route_wait.respond({clear != 0, walking != 0, waiting != 0, scripted != 0})) {
     case Step::Resume:
@@ -646,7 +640,7 @@ int session_route_respond(int clear, int walking, int waiting, int scripted) {
     return ROUTE_BLOCKED;
 }
 
-RouteUpdate session_route_sync(int slope, int walking, int moving, int locked, int unset, int matches) {
+RouteUpdate session_route_sync(i32 slope, i32 walking, i32 moving, i32 locked, i32 unset, i32 matches) {
     using Motion = bof3::RouteWait::Motion;
     const auto change = session_field_controls().route_wait.synchronize(
         {slope != 0, walking != 0, moving != 0, locked != 0, unset != 0, matches != 0});

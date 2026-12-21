@@ -1,7 +1,7 @@
 #include <bof3/damage_numbers.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <doctest/doctest.h>
 #include <utility>
 
@@ -44,7 +44,7 @@ TEST_CASE("DamageNumbers start lays out signed panel offsets and digit count") {
     CHECK(wrapped.x == 2);
     CHECK(wrapped.y == -32768);
 
-    const std::array<std::pair<std::int32_t, std::uint8_t>, 10> digits{{
+    const std::array<std::pair<bof3::i32, bof3::u8>, 10> digits{{
         {0, 0},
         {1, 0},
         {9, 0},
@@ -107,12 +107,12 @@ TEST_CASE("DamageNumbers hold, rise, bounce and end preserve step timers and mot
     CHECK(risen.anchor_x == -5);
 
     // Signed high half plus 32-bit wrapping follows the original fixed-point adds.
-    rise.pos_y = static_cast<std::int32_t>(0x7FFF0000u);
+    rise.pos_y = static_cast<bof3::i32>(0x7FFF0000u);
     rise.pos_x_int = 0x1234;
     rise.count = 0;
     rise.mode = 0;
     risen = rules.rise(rise);
-    CHECK(risen.pos_y == static_cast<std::int32_t>(0x80030000u));
+    CHECK(risen.pos_y == static_cast<bof3::i32>(0x80030000u));
     CHECK(risen.anchor_y == -32765);
 
     DamageNumbers::BounceInput bounce{};
@@ -135,7 +135,7 @@ TEST_CASE("DamageNumbers hold, rise, bounce and end preserve step timers and mot
     bounced = rules.bounce(bounce);
     CHECK_FALSE(bounced.advance);
     CHECK(bounced.pos_x == 0x000A8000);
-    CHECK(bounced.pos_y == static_cast<std::int32_t>(0xFFFE0000u));
+    CHECK(bounced.pos_y == static_cast<bof3::i32>(0xFFFE0000u));
     CHECK(bounced.vy == -0x4C000);
 
     bounce.pos_y = 0x00050000;
@@ -153,8 +153,8 @@ TEST_CASE("DamageNumbers hold, rise, bounce and end preserve step timers and mot
     bounce.vy = 1;
     bounced = rules.bounce(bounce);
     CHECK_FALSE(bounced.advance);
-    CHECK(bounced.pos_x == static_cast<std::int32_t>(0x80000000u));
-    CHECK(bounced.pos_y == static_cast<std::int32_t>(0x80000000u));
+    CHECK(bounced.pos_x == static_cast<bof3::i32>(0x80000000u));
+    CHECK(bounced.pos_y == static_cast<bof3::i32>(0x80000000u));
     CHECK(bounced.vy == 0x14001);
 
     DamageNumbers::EndInput end{};
@@ -182,12 +182,12 @@ TEST_CASE("DamageNumbers draw selection and rolling animated digits preserve coo
     view.palette = 3;
     view.value = 1234;
     auto plan = rules.view(view);
-    CHECK(static_cast<int>(plan.kind) == static_cast<int>(DamageNumbers::DrawKind::RollingDigits));
+    CHECK(static_cast<bof3::i32>(plan.kind) == static_cast<bof3::i32>(DamageNumbers::DrawKind::RollingDigits));
     CHECK(plan.palette == 3);
 
     view.mode = 3;
     plan = rules.view(view);
-    CHECK(static_cast<int>(plan.kind) == static_cast<int>(DamageNumbers::DrawKind::Number));
+    CHECK(static_cast<bof3::i32>(plan.kind) == static_cast<bof3::i32>(DamageNumbers::DrawKind::Number));
     CHECK(plan.x == 88);
     CHECK(plan.y == 50);
     CHECK(plan.palette == 3);
@@ -197,7 +197,7 @@ TEST_CASE("DamageNumbers draw selection and rolling animated digits preserve coo
     plan = rules.view(view);
     CHECK(plan.x == 32756);
 
-    const std::array<std::pair<std::uint8_t, std::int32_t>, 5> labels{{
+    const std::array<std::pair<bof3::u8, bof3::i32>, 5> labels{{
         {1, 2},
         {2, 1},
         {3, 0},
@@ -208,12 +208,12 @@ TEST_CASE("DamageNumbers draw selection and rolling animated digits preserve coo
         view.label = label;
         plan = rules.view(view);
         if (label <= 3) {
-            CHECK(static_cast<int>(plan.kind) == static_cast<int>(DamageNumbers::DrawKind::Label));
+            CHECK(static_cast<bof3::i32>(plan.kind) == static_cast<bof3::i32>(DamageNumbers::DrawKind::Label));
             CHECK(plan.label == expected);
             CHECK(plan.x == -32768);
             CHECK(plan.palette == 3);
         } else {
-            CHECK(static_cast<int>(plan.kind) == static_cast<int>(DamageNumbers::DrawKind::None));
+            CHECK(static_cast<bof3::i32>(plan.kind) == static_cast<bof3::i32>(DamageNumbers::DrawKind::None));
         }
     }
 
@@ -280,7 +280,7 @@ TEST_CASE("DamageNumbers policy is replaceable and validates callbacks") {
         return plan;
     };
     const auto plan = rules.view({});
-    CHECK(static_cast<int>(plan.kind) == static_cast<int>(DamageNumbers::DrawKind::Label));
+    CHECK(static_cast<bof3::i32>(plan.kind) == static_cast<bof3::i32>(DamageNumbers::DrawKind::Label));
     CHECK(plan.label == 7);
 
     rules.hold = [](const DamageNumbers::HoldInput&) noexcept { return DamageNumbers::HoldResult{9, 8, true}; };
@@ -291,7 +291,7 @@ TEST_CASE("DamageNumbers policy is replaceable and validates callbacks") {
         return DamageNumbers::BounceResult{1, 2, 3, 4, 5, true};
     };
     rules.end = [](const DamageNumbers::EndInput&) noexcept { return DamageNumbers::EndResult{6, true}; };
-    rules.rolling_advance = [](std::int16_t) noexcept { return std::int16_t{42}; };
+    rules.rolling_advance = [](bof3::i16) noexcept { return bof3::i16{42}; };
     rules.rolling_glyph = [](const DamageNumbers::GlyphInput&) noexcept { return DamageNumbers::Glyph{1, 2, 3, 4}; };
 
     const auto held = rules.hold({});

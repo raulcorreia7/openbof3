@@ -1,35 +1,35 @@
 #pragma once
 
 #include <bof3/inventory_rules.hpp>
+#include <bof3/types.hpp>
 
 #include <bit>
 #include <concepts>
-#include <cstdint>
 #include <span>
 
 namespace bof3 {
 
 // Round each discount up. Subtracting the savings also handles wide AP costs.
-[[nodiscard]] constexpr std::uint32_t ability_ap_cost(std::uint32_t base, bool spirit, bool shaman) noexcept {
+[[nodiscard]] constexpr u32 ability_ap_cost(u32 base, bool spirit, bool shaman) noexcept {
     if (spirit) return base - base / 2;
     return shaman ? base - base / 4 : base;
 }
 
 struct AbilityRules {
-    enum class Panel : std::uint8_t { Healing, Assist, Attack, Skill, Stock };
+    enum class Panel : u8 { Healing, Assist, Attack, Skill, Stock };
 
-    [[nodiscard]] static constexpr Panel select(unsigned type, Panel fallback) noexcept {
-        return type <= static_cast<unsigned>(Panel::Skill) ? static_cast<Panel>(type) : fallback;
+    [[nodiscard]] static constexpr Panel select(u32 type, Panel fallback) noexcept {
+        return type <= static_cast<u32>(Panel::Skill) ? static_cast<Panel>(type) : fallback;
     }
 
-    [[nodiscard]] static constexpr unsigned first_element(std::uint64_t mask) noexcept {
-        return mask ? static_cast<unsigned>(std::countr_zero(mask)) + 1 : 0;
+    [[nodiscard]] static constexpr u32 first_element(u64 mask) noexcept {
+        return mask ? static_cast<u32>(std::countr_zero(mask)) + 1 : 0;
     }
 
     decltype(&select) panel{select};
     decltype(&first_element) element{first_element};
     decltype(&ability_ap_cost) cost{ability_ap_cost};
-    bool (*accept)(std::uint64_t, Panel) noexcept = [](std::uint64_t id, Panel) noexcept { return id != 0; };
+    bool (*accept)(u64, Panel) noexcept = [](u64 id, Panel) noexcept { return id != 0; };
 
     [[nodiscard]] bool valid() const noexcept { return panel && element && cost && accept; }
 

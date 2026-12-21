@@ -9,10 +9,10 @@
 #include <bof3/scenario_conditions.hpp>
 #include <bof3/scenario_state.hpp>
 #include <bof3/scenario_variables.hpp>
+#include <bof3/types.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 
-#include <cstdint>
 #include <span>
 #include <tuple>
 
@@ -36,10 +36,10 @@ struct StoryBindings {
             return WoodsTriggers::test(triggers.rules, input);
         };
     const MineTriggers* mine{};
-    MineTriggers::Effect (*mine_step)(const MineTriggers&, unsigned, unsigned, int,
-                                      std::span<const std::uint8_t>) noexcept =
-        [](const MineTriggers& triggers, unsigned area, unsigned room, int column,
-           std::span<const std::uint8_t> flags) noexcept { return triggers.test(area, room, column, flags); };
+    MineTriggers::Effect (*mine_step)(const MineTriggers&, u32, u32, i32, std::span<const u8>) noexcept =
+        [](const MineTriggers& triggers, u32 area, u32 room, i32 column, std::span<const u8> flags) noexcept {
+            return triggers.test(area, room, column, flags);
+        };
     CedarScene* cedar{};
     CedarScene::Cue (*advance_cedar)(CedarScene&, CedarScene::Input) noexcept =
         [](CedarScene& scene, CedarScene::Input input) noexcept { return scene.advance(input); };

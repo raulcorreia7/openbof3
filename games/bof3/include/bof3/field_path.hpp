@@ -1,7 +1,8 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <cmath>
-#include <cstdint>
 #include <limits>
 #include <utility>
 
@@ -12,18 +13,18 @@ namespace bof3 {
 // scenario or actor.
 struct FieldPath {
     struct Cell {
-        int x{}, y{};
+        i32 x{}, y{};
         bool operator==(const Cell&) const = default;
     };
     struct Point {
-        double x{}, y{};
+        f64 x{}, y{};
         bool operator==(const Point&) const = default;
     };
     struct Footprint {
-        unsigned reach{};
-        std::uint64_t minimum_clearance = std::uint64_t{reach} * 4 + 1;
+        u32 reach{};
+        u64 minimum_clearance = u64{reach} * 4 + 1;
     };
-    using Clearance = unsigned (*)(int, int);
+    using Clearance = u32 (*)(i32, i32);
 
     using Step = bool (*)(Cell, Cell, Clearance) noexcept;
     Step step = [](Cell a, Cell b, Clearance clearance) noexcept {
@@ -39,27 +40,26 @@ struct FieldPath {
     };
 
     // True when two square footprints of half-extent (reach + 1) * 0.5 cells do not overlap.
-    bool (*separated)(Point, Point, unsigned, unsigned) noexcept = [](Point from, Point to, unsigned reach,
-                                                                      unsigned other) noexcept {
-        const double limit = (static_cast<double>(reach) + static_cast<double>(other) + 2.0) * 0.5;
-        const double dx = from.x - to.x;
-        const double dy = from.y - to.y;
+    bool (*separated)(Point, Point, u32, u32) noexcept = [](Point from, Point to, u32 reach, u32 other) noexcept {
+        const f64 limit = (static_cast<f64>(reach) + static_cast<f64>(other) + 2.0) * 0.5;
+        const f64 dx = from.x - to.x;
+        const f64 dy = from.y - to.y;
         return std::abs(dx) >= limit || std::abs(dy) >= limit;
     };
 
     // Each clearance grade identifies the allowed half-cell offsets at the footprint origin.
     bool (*footprint)(Point, Footprint, Clearance) noexcept = [](Point pos, Footprint size,
                                                                  Clearance clearance) noexcept {
-        const double x = pos.x - size.reach * 0.5;
-        const double y = pos.y - size.reach * 0.5;
-        const auto valid_cell = [](double cell) {
-            return cell >= std::numeric_limits<int>::min() &&
-                   cell < static_cast<double>(std::numeric_limits<int>::max()) + 1;
+        const f64 x = pos.x - size.reach * 0.5;
+        const f64 y = pos.y - size.reach * 0.5;
+        const auto valid_cell = [](f64 cell) {
+            return cell >= std::numeric_limits<i32>::min() &&
+                   cell < static_cast<f64>(std::numeric_limits<i32>::max()) + 1;
         };
         if (!clearance || !valid_cell(x) || !valid_cell(y)) return false;
-        const auto cell_x = static_cast<int>(std::floor(x));
-        const auto cell_y = static_cast<int>(std::floor(y));
-        const unsigned tile = clearance(cell_x, cell_y);
+        const auto cell_x = static_cast<i32>(std::floor(x));
+        const auto cell_y = static_cast<i32>(std::floor(y));
+        const u32 tile = clearance(cell_x, cell_y);
         if (tile < size.minimum_clearance) return false;
         const auto sub = tile - size.minimum_clearance;
         if (sub >= 4u) return true;

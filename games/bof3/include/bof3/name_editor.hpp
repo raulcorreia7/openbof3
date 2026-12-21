@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -11,11 +13,11 @@ namespace bof3 {
 
 // Each cell holds a glyph or a command from the active name-entry page.
 struct NameEditor {
-    using Glyph = std::uint8_t;
+    using Glyph = u8;
     struct Grid {
         std::span<const Glyph> cells;
-        std::size_t columns{};
-        std::size_t command_width{};
+        usize columns{};
+        usize command_width{};
     };
 
     struct Input {
@@ -23,7 +25,7 @@ struct NameEditor {
         bool choose{}, next{}, back{}, erase{}, start{};
     };
 
-    enum class Cue : std::uint8_t { None, Move, Shift, Pick, Accept, Delete, Blocked };
+    enum class Cue : u8 { None, Move, Shift, Pick, Accept, Delete, Blocked };
 
     // Movement, selection and editing can all produce sounds on one dispatch.
     struct Effects {
@@ -32,7 +34,7 @@ struct NameEditor {
     };
 
     std::vector<Glyph> draft;
-    std::size_t row{}, column{}, slot{};
+    usize row{}, column{}, slot{};
 
     void reset(std::span<const Glyph> initial) {
         draft.assign(initial.begin(), initial.end());
@@ -87,7 +89,7 @@ private:
         }
         auto& index = vertical ? row : column;
         const auto extent = vertical ? grid.cells.size() / grid.columns : grid.columns;
-        for (std::size_t visited = 0; visited < extent; ++visited) {
+        for (usize visited = 0; visited < extent; ++visited) {
             if (reverse)
                 index = index ? index - 1 : extent - 1;
             else

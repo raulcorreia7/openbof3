@@ -1,5 +1,7 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -8,7 +10,7 @@
 
 namespace foundation::io {
 
-enum class path_error : std::uint8_t {
+enum class path_error : scalars::u8 {
     empty,             // no file name
     absolute,          // starts at a root or drive
     traversal,         // contains a ".." component
@@ -16,8 +18,8 @@ enum class path_error : std::uint8_t {
     too_long,          // longer than max_path_size, or a component longer than max_component_size
 };
 
-inline constexpr std::size_t max_path_size = 4096;
-inline constexpr std::size_t max_component_size = 255;
+inline constexpr scalars::usize max_path_size = 4096;
+inline constexpr scalars::usize max_component_size = 255;
 
 // Canonical key for a file in the virtual namespace: '/' separators, no empty or "." components,
 // ASCII lowercase, and no ISO 9660 version suffix (";1") or the bare '.' left before it.

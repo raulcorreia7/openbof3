@@ -1,6 +1,6 @@
 #include <bof3/rock_collision.hpp>
+#include <bof3/types.hpp>
 
-#include <cstdint>
 #include <doctest/doctest.h>
 #include <string>
 
@@ -9,40 +9,40 @@ namespace {
 using namespace bof3;
 
 // The disc lookup returns a signed byte even when the caller supplied a wider ID.
-constexpr int provider_slot(unsigned id) noexcept {
-    const auto byte = static_cast<std::uint8_t>(id);
+constexpr bof3::i32 provider_slot(bof3::u32 id) noexcept {
+    const auto byte = static_cast<bof3::u8>(id);
     return byte < 128 ? byte : byte - 256;
 }
 
-template <class Context> int hook_grid(void* context, int cell_x, int cell_y) {
+template <class Context> bof3::i32 hook_grid(void* context, bof3::i32 cell_x, bof3::i32 cell_y) {
     return static_cast<Context*>(context)->grid(cell_x, cell_y);
 }
 
-template <class Context> int hook_height(void* context, int x, int y) {
+template <class Context> bof3::i32 hook_height(void* context, bof3::i32 x, bof3::i32 y) {
     return static_cast<Context*>(context)->height(x, y);
 }
 
-template <class Context> int hook_code(void* context, int cell_x, int cell_y) {
+template <class Context> bof3::i32 hook_code(void* context, bof3::i32 cell_x, bof3::i32 cell_y) {
     return static_cast<Context*>(context)->code(cell_x, cell_y);
 }
 
-template <class Context> int hook_probe(void* context, int x, int y, unsigned direction) {
+template <class Context> bof3::i32 hook_probe(void* context, bof3::i32 x, bof3::i32 y, bof3::u32 direction) {
     return static_cast<Context*>(context)->probe(x, y, direction);
 }
 
-template <class Context> int hook_find_actor(void* context, int x, int y, int reach) {
+template <class Context> bof3::i32 hook_find_actor(void* context, bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
     return static_cast<Context*>(context)->find_actor(x, y, reach);
 }
 
-template <class Context> void hook_signal_actor(void* context, int slot) {
+template <class Context> void hook_signal_actor(void* context, bof3::i32 slot) {
     static_cast<Context*>(context)->signal_actor(slot);
 }
 
-template <class Context> int hook_find_party(void* context, int x, int y, int reach) {
+template <class Context> bof3::i32 hook_find_party(void* context, bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
     return static_cast<Context*>(context)->find_party(x, y, reach);
 }
 
-template <class Context> void hook_signal_party(void* context, int slot) {
+template <class Context> void hook_signal_party(void* context, bof3::i32 slot) {
     static_cast<Context*>(context)->signal_party(slot);
 }
 
@@ -74,8 +74,8 @@ TEST_CASE("RockCollision defaults are valid and nested rules remain replaceable"
 
     // Replaced point rules receive the coordinates transformed by ahead/edge.
     struct Move {
-        std::int32_t x{}, y{};
-        int calls{};
+        bof3::i32 x{}, y{};
+        bof3::i32 calls{};
         bool result{true};
     };
     Move move;
@@ -141,8 +141,8 @@ TEST_CASE("RockCollision defaults are valid and nested rules remain replaceable"
 TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, code order") {
     RockCollision rules{};
     struct Trace {
-        int grid_result{1}, height_result{0}, code_result{0};
-        int grid_x{}, grid_y{}, height_x{}, height_y{}, code_x{}, code_y{};
+        bof3::i32 grid_result{1}, height_result{0}, code_result{0};
+        bof3::i32 grid_x{}, grid_y{}, height_x{}, height_y{}, code_x{}, code_y{};
         std::string events;
 
         void clear_observations() {
@@ -155,21 +155,21 @@ TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, c
             events.clear();
         }
 
-        int grid(int x, int y) {
+        bof3::i32 grid(bof3::i32 x, bof3::i32 y) {
             grid_x = x;
             grid_y = y;
             events.push_back('g');
             return grid_result;
         }
 
-        int height(int x, int y) {
+        bof3::i32 height(bof3::i32 x, bof3::i32 y) {
             height_x = x;
             height_y = y;
             events.push_back('h');
             return height_result;
         }
 
-        int code(int x, int y) {
+        bof3::i32 code(bof3::i32 x, bof3::i32 y) {
             code_x = x;
             code_y = y;
             events.push_back('c');
@@ -177,7 +177,7 @@ TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, c
         }
     };
     Trace trace;
-    const auto check = [&](std::int32_t raw_x, std::int32_t raw_y, std::int16_t z, bool expected) {
+    const auto check = [&](bof3::i32 raw_x, bof3::i32 raw_y, bof3::i16 z, bool expected) {
         trace.clear_observations();
         RockCollision::CellQuery query{
             raw_x, raw_y, z, &trace, &hook_grid<Trace>, &hook_height<Trace>, &hook_code<Trace>};
@@ -199,14 +199,14 @@ TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, c
     check(0x10001, 0x1FFFF, 10, true);
     CHECK(trace.events == "ghc");
     CHECK(trace.height_x == 0x00010000);
-    CHECK(trace.height_y == static_cast<std::int32_t>(0xFFFF0000u));
+    CHECK(trace.height_y == static_cast<bof3::i32>(0xFFFF0000u));
     CHECK(trace.code_x == 1);
     CHECK(trace.code_y == -1);
 
     // Equal height accepts the special solid cell classes only.
     trace = {};
     trace.height_result = 10;
-    for (const int cell_code : {0x10, 0x20, 0x30, 0xA0, 0x120, 0xF0, 0x0F}) {
+    for (const bof3::i32 cell_code : {0x10, 0x20, 0x30, 0xA0, 0x120, 0xF0, 0x0F}) {
         trace.code_result = cell_code;
         const bool special = (cell_code & 0xF0) == 0xF0 || (cell_code & 0xFF) == 0x10 || (cell_code & 0xF0) == 0x20 ||
                              (cell_code & 0xF0) == 0xA0;
@@ -239,51 +239,51 @@ TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, c
     check(-2, -3, 0, false);
     CHECK(trace.code_x == -2);
     CHECK(trace.code_y == -3);
-    CHECK(trace.height_x == static_cast<std::int32_t>(0xFFFE0000u));
-    CHECK(trace.height_y == static_cast<std::int32_t>(0xFFFD0000u));
+    CHECK(trace.height_x == static_cast<bof3::i32>(0xFFFE0000u));
+    CHECK(trace.height_y == static_cast<bof3::i32>(0xFFFD0000u));
 }
 
 TEST_CASE("RockCollision point walk preserves velocity branch, probe order and cell wrap") {
     RockCollision rules{};
     struct Trace {
-        int grid_results[8]{1, 1, 1, 1, 1, 1, 1, 1};
-        int height_results[8]{};
-        int code_results[8]{};
-        int probe_results[8]{1, 1, 1, 1, 1, 1, 1, 1};
-        int grid_count{}, height_count{}, code_count{}, probe_count{};
-        int grid_x[8]{}, grid_y[8]{};
-        int height_x[8]{}, height_y[8]{};
-        int code_x[8]{}, code_y[8]{};
-        int probe_x[8]{}, probe_y[8]{};
-        unsigned probe_dir[8]{};
+        bof3::i32 grid_results[8]{1, 1, 1, 1, 1, 1, 1, 1};
+        bof3::i32 height_results[8]{};
+        bof3::i32 code_results[8]{};
+        bof3::i32 probe_results[8]{1, 1, 1, 1, 1, 1, 1, 1};
+        bof3::i32 grid_count{}, height_count{}, code_count{}, probe_count{};
+        bof3::i32 grid_x[8]{}, grid_y[8]{};
+        bof3::i32 height_x[8]{}, height_y[8]{};
+        bof3::i32 code_x[8]{}, code_y[8]{};
+        bof3::i32 probe_x[8]{}, probe_y[8]{};
+        bof3::u32 probe_dir[8]{};
         std::string events;
 
-        int grid(int x, int y) {
-            const int i = grid_count++;
+        bof3::i32 grid(bof3::i32 x, bof3::i32 y) {
+            const bof3::i32 i = grid_count++;
             grid_x[i] = x;
             grid_y[i] = y;
             events.push_back('g');
             return grid_results[i & 7];
         }
 
-        int height(int x, int y) {
-            const int i = height_count++;
+        bof3::i32 height(bof3::i32 x, bof3::i32 y) {
+            const bof3::i32 i = height_count++;
             height_x[i] = x;
             height_y[i] = y;
             events.push_back('h');
             return height_results[i & 7];
         }
 
-        int code(int x, int y) {
-            const int i = code_count++;
+        bof3::i32 code(bof3::i32 x, bof3::i32 y) {
+            const bof3::i32 i = code_count++;
             code_x[i] = x;
             code_y[i] = y;
             events.push_back('c');
             return code_results[i & 7];
         }
 
-        int probe(int x, int y, unsigned direction) {
-            const int i = probe_count++;
+        bof3::i32 probe(bof3::i32 x, bof3::i32 y, bof3::u32 direction) {
+            const bof3::i32 i = probe_count++;
             probe_x[i] = x;
             probe_y[i] = y;
             probe_dir[i] = direction;
@@ -384,7 +384,7 @@ TEST_CASE("RockCollision point walk preserves velocity branch, probe order and c
     CHECK(rules.point_blocked(rules.context, p, rules));
     CHECK(trace.events == "ghcphghc");
     CHECK(trace.probe_x[0] == 0x00030001);
-    CHECK(trace.probe_y[0] == static_cast<std::int32_t>(0x7FFF8000u));
+    CHECK(trace.probe_y[0] == static_cast<bof3::i32>(0x7FFF8000u));
     CHECK(trace.grid_x[1] == 3);
     CHECK(trace.grid_y[1] == -32768);
 
@@ -416,21 +416,21 @@ TEST_CASE("RockCollision point walk preserves velocity branch, probe order and c
     trace.height_results[0] = 0;
     trace.probe_results[0] = 0;
     p = make_query();
-    p.x = static_cast<std::int32_t>(0xFFFFFFFFu);
-    p.y = static_cast<std::int32_t>(0xFFFFFFFFu);
+    p.x = static_cast<bof3::i32>(0xFFFFFFFFu);
+    p.y = static_cast<bof3::i32>(0xFFFFFFFFu);
     p.velocity_x = -1;
     CHECK_FALSE(rules.point_blocked(rules.context, p, rules));
     CHECK(trace.events == "ghcp");
     CHECK(trace.grid_x[0] == -1);
     CHECK(trace.grid_y[0] == -1);
-    CHECK(trace.probe_x[0] == static_cast<std::int32_t>(0xFFFF8000u));
+    CHECK(trace.probe_x[0] == static_cast<bof3::i32>(0xFFFF8000u));
     CHECK(trace.probe_y[0] == -1);
 }
 
 TEST_CASE("RockCollision ahead and edge transforms match retail facing arithmetic") {
     struct Move {
-        std::int32_t x{}, y{};
-        int calls{};
+        bof3::i32 x{}, y{};
+        bof3::i32 calls{};
         bool result{true};
     };
     Move move;
@@ -455,20 +455,20 @@ TEST_CASE("RockCollision ahead and edge transforms match retail facing arithmeti
     CHECK(move.y == 0x0001FFFC);
     CHECK(move.calls == 1);
 
-    ahead.point.x = static_cast<std::int32_t>(0x7FFFFFFFu);
+    ahead.point.x = static_cast<bof3::i32>(0x7FFFFFFFu);
     ahead.point.y = 0x00000001;
     ahead.step_x = 1;
     ahead.step_y = 1;
     CHECK(rules.blocked_ahead(rules.context, ahead, rules));
-    CHECK(move.x == static_cast<std::int32_t>(0x80000001u));
+    CHECK(move.x == static_cast<bof3::i32>(0x80000001u));
     CHECK(move.y == 0x00000003);
     CHECK(move.calls == 2);
 
     // Edge moves only on the half-cell bit of the active cardinal facing.
     struct EdgeCase {
-        std::uint8_t direction;
-        std::int32_t x, y;
-        std::int32_t expected_x, expected_y;
+        bof3::u8 direction;
+        bof3::i32 x, y;
+        bof3::i32 expected_x, expected_y;
     };
     const EdgeCase cases[] = {
         {1, 0x00028000, 0x00030000, 0x00028000, 0x00020000}, // up, bit 15 clear: y - 1
@@ -483,13 +483,13 @@ TEST_CASE("RockCollision ahead and edge transforms match retail facing arithmeti
         {2, 0x00027FFF, 0x00037FFF, 0x00027FFF, 0x00037FFF},
         {4, 0x00028000, 0x00038000, 0x00028000, 0x00038000},
         {6, 0x00027FFF, 0x00037FFF, 0x00027FFF, 0x00037FFF},
-        {1, 0x00000000, 0x00000000, 0x00000000, static_cast<std::int32_t>(0xFFFF0000u)},
-        {5, 0x00000000, static_cast<std::int32_t>(0xFFFF8000u), 0x00000000, 0x00008000},
+        {1, 0x00000000, 0x00000000, 0x00000000, static_cast<bof3::i32>(0xFFFF0000u)},
+        {5, 0x00000000, static_cast<bof3::i32>(0xFFFF8000u), 0x00000000, 0x00008000},
         {3, 0x00008000, 0x00000000, 0x00018000, 0x00000000},
-        {7, 0x00000000, 0x00000000, static_cast<std::int32_t>(0xFFFF0000u), 0x00000000},
+        {7, 0x00000000, 0x00000000, static_cast<bof3::i32>(0xFFFF0000u), 0x00000000},
     };
     move.calls = 0;
-    int calls = 0;
+    bof3::i32 calls = 0;
     for (const auto& item : cases) {
         RockCollision::PointQuery edge{};
         edge.x = item.x;
@@ -506,16 +506,16 @@ TEST_CASE("RockCollision ahead and edge transforms match retail facing arithmeti
 TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback order") {
     RockCollision rules{};
     struct Trace {
-        int actor_result{-1};
-        int party_result{-1};
-        int actor_calls{}, party_calls{};
-        int actor_x{}, actor_y{}, actor_reach{};
-        int party_x{}, party_y{}, party_reach{};
-        int actor_slot{}, party_slot{};
-        int actor_signal_calls{}, party_signal_calls{};
+        bof3::i32 actor_result{-1};
+        bof3::i32 party_result{-1};
+        bof3::i32 actor_calls{}, party_calls{};
+        bof3::i32 actor_x{}, actor_y{}, actor_reach{};
+        bof3::i32 party_x{}, party_y{}, party_reach{};
+        bof3::i32 actor_slot{}, party_slot{};
+        bof3::i32 actor_signal_calls{}, party_signal_calls{};
         std::string events;
 
-        int find_actor(int x, int y, int reach) {
+        bof3::i32 find_actor(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
             actor_x = x;
             actor_y = y;
             actor_reach = reach;
@@ -524,13 +524,13 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
             return actor_result;
         }
 
-        void signal_actor(int slot) {
+        void signal_actor(bof3::i32 slot) {
             actor_slot = slot;
             ++actor_signal_calls;
             events.push_back('a');
         }
 
-        int find_party(int x, int y, int reach) {
+        bof3::i32 find_party(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
             party_x = x;
             party_y = y;
             party_reach = reach;
@@ -539,7 +539,7 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
             return party_result;
         }
 
-        void signal_party(int slot) {
+        void signal_party(bof3::i32 slot) {
             party_slot = slot;
             ++party_signal_calls;
             events.push_back('s');
@@ -552,7 +552,7 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
     Trace trace;
     RockCollision::HitQuery query{};
     query.x = 0x00123456;
-    query.y = static_cast<std::int32_t>(0xFFEDCBA9u);
+    query.y = static_cast<bof3::i32>(0xFFEDCBA9u);
     query.context = &trace;
     query.find_actor = &hook_find_actor<Trace>;
     query.signal_actor = &hook_signal_actor<Trace>;
@@ -569,7 +569,7 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
     CHECK(trace.actor_calls == 1);
     CHECK(trace.party_calls == 0);
     CHECK(trace.actor_x == 0x00123456);
-    CHECK(trace.actor_y == static_cast<std::int32_t>(0xFFEDCBA9u));
+    CHECK(trace.actor_y == static_cast<bof3::i32>(0xFFEDCBA9u));
     CHECK(trace.actor_reach == 0);
     CHECK(trace.actor_slot == 5);
     CHECK(trace.actor_signal_calls == 1);
@@ -601,7 +601,7 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
     CHECK(trace.party_signal_calls == 0);
 
     // A native lookup returns a signed byte. Other worlds can use larger IDs.
-    for (int id : {255, 256, 4096}) {
+    for (bof3::i32 id : {255, 256, 4096}) {
         trace = {};
         trace.actor_result = id;
         CHECK(rules.rock_hit(rules.context, query));
@@ -644,17 +644,17 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
 TEST_CASE("RockCollision projectile hit gates height and cell-code probes in order") {
     RockCollision rules{};
     struct Trace {
-        int actor_result{-1};
-        int height_result{0};
-        int code_result{0};
-        int actor_calls{}, height_calls{}, code_calls{};
-        int actor_x{}, actor_y{}, actor_reach{};
-        int height_x{}, height_y{};
-        int code_x{}, code_y{};
-        int actor_slot{}, actor_signal_calls{};
+        bof3::i32 actor_result{-1};
+        bof3::i32 height_result{0};
+        bof3::i32 code_result{0};
+        bof3::i32 actor_calls{}, height_calls{}, code_calls{};
+        bof3::i32 actor_x{}, actor_y{}, actor_reach{};
+        bof3::i32 height_x{}, height_y{};
+        bof3::i32 code_x{}, code_y{};
+        bof3::i32 actor_slot{}, actor_signal_calls{};
         std::string events;
 
-        int find_actor(int x, int y, int reach) {
+        bof3::i32 find_actor(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
             actor_x = x;
             actor_y = y;
             actor_reach = reach;
@@ -663,13 +663,13 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
             return actor_result;
         }
 
-        void signal_actor(int slot) {
+        void signal_actor(bof3::i32 slot) {
             actor_slot = slot;
             ++actor_signal_calls;
             events.push_back('a');
         }
 
-        int height(int x, int y) {
+        bof3::i32 height(bof3::i32 x, bof3::i32 y) {
             height_x = x;
             height_y = y;
             ++height_calls;
@@ -677,7 +677,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
             return height_result;
         }
 
-        int code(int x, int y) {
+        bof3::i32 code(bof3::i32 x, bof3::i32 y) {
             code_x = x;
             code_y = y;
             ++code_calls;
@@ -687,7 +687,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
     };
     Trace trace;
     RockCollision::ProjectileQuery query{};
-    query.x = static_cast<std::int32_t>(0x80008000u);
+    query.x = static_cast<bof3::i32>(0x80008000u);
     query.y = 0x7FFF7FFF;
     query.leader_z = 10;
     query.context = &trace;
@@ -701,7 +701,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
     CHECK(rules.projectile_hit(rules.context, query));
     CHECK(trace.events == "fa");
     CHECK(trace.actor_slot == 2);
-    CHECK(trace.actor_x == static_cast<std::int32_t>(0x80008000u));
+    CHECK(trace.actor_x == static_cast<bof3::i32>(0x80008000u));
     CHECK(trace.actor_y == 0x7FFF7FFF);
     CHECK(trace.actor_reach == 0);
     CHECK(trace.height_calls == 0);
@@ -727,7 +727,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
     CHECK(rules.projectile_hit(rules.context, query));
     CHECK(trace.events == "fh");
     CHECK(trace.actor_signal_calls == 0);
-    CHECK(trace.height_x == static_cast<std::int32_t>(0x80008000u));
+    CHECK(trace.height_x == static_cast<bof3::i32>(0x80008000u));
     CHECK(trace.height_y == 0x7FFF7FFF);
     CHECK(trace.code_calls == 0);
 
@@ -744,7 +744,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
     CHECK(trace.code_y == 32767);
 
     // Only the low cell-code byte is compared with 0x11.
-    for (const int code : {0x11, 0x111, 0x10, 0xF1, 0x1F0, 0}) {
+    for (const bof3::i32 code : {0x11, 0x111, 0x10, 0xF1, 0x1F0, 0}) {
         trace = {};
         trace.actor_result = -1;
         trace.height_result = 74;

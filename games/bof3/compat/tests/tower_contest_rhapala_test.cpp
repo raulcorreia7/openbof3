@@ -1,16 +1,16 @@
 #include <bof3/compat/tower_contest_rhapala.hpp>
+#include <bof3/types.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <limits>
 
 namespace {
 using namespace bof3::compat;
 
-constexpr std::uint64_t bit(unsigned index) noexcept {
-    return std::uint64_t{1} << index;
+constexpr bof3::u64 bit(bof3::u32 index) noexcept {
+    return bof3::u64{1} << index;
 }
 } // namespace
 
@@ -63,8 +63,8 @@ bool check_tower_contest_rhapala_triggers() {
         return false;
 
     // Out-of-domain coordinates.
-    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
-    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<bof3::f32>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](bof3::f32 bad) {
         return tower_step(40, 1, bad, 20.f, 0) == MidgameTrigger{} &&
                contest_step(52, bad, 6.f, 0) == MidgameTrigger{} &&
                rhapala_step(77, bad, 5.f, bit(39)) == MidgameTrigger{};
@@ -72,37 +72,37 @@ bool check_tower_contest_rhapala_triggers() {
 
 #ifdef COMPAT_NATIVE_TOWER_CONTEST_RHAPALA
     if (!rejected_bad) return false;
-    for (unsigned facing = 0; facing < 8; ++facing) {
+    for (bof3::u32 facing = 0; facing < 8; ++facing) {
         for (const auto& [x, y] :
              std::array{std::pair{88.f, 20.f}, std::pair{88.f, 12.f}, std::pair{77.5f, 24.f}, std::pair{32.f, 36.5f}}) {
-            for (const auto f : {std::uint64_t{0}, bit(2), bit(2) | bit(3), bit(2) | bit(3) | bit(7)}) {
+            for (const auto f : {bof3::u64{0}, bit(2), bit(2) | bit(3), bit(2) | bit(3) | bit(7)}) {
                 if (tower_step(40, facing, x, y, f) != portable_tower_step(40, facing, x, y, f)) return false;
             }
         }
         if (tower_cell(48, 0x83, 6, facing) != portable_tower_cell(48, 0x83, 6, facing)) return false;
     }
-    for (unsigned area : {49u, 52u, 67u, 68u, 78u}) {
+    for (bof3::u32 area : {49u, 52u, 67u, 68u, 78u}) {
         for (const auto& [x, y] :
              std::array{std::pair{77.f, 35.f}, std::pair{147.f, 6.f}, std::pair{132.f, 12.f}, std::pair{29.f, 52.f},
                         std::pair{25.f, 36.f}, std::pair{40.5f, 127.f}, std::pair{31.f, 113.f}}) {
-            for (const auto f : {std::uint64_t{0}, bit(5), bit(9), bit(61), bit(61) | bit(50)}) {
+            for (const auto f : {bof3::u64{0}, bit(5), bit(9), bit(61), bit(61) | bit(50)}) {
                 if (contest_step(area, x, y, f) != portable_contest_step(area, x, y, f)) return false;
             }
         }
     }
-    for (unsigned area : {39u, 57u, 67u, 77u, 94u}) {
+    for (bof3::u32 area : {39u, 57u, 67u, 77u, 94u}) {
         for (const auto& [x, y] :
              std::array{std::pair{49.f, 40.f}, std::pair{67.f, 55.f}, std::pair{40.f, 82.f}, std::pair{29.f, 31.f},
                         std::pair{48.f, 5.f}, std::pair{28.f, 5.f}, std::pair{67.f, 50.f}, std::pair{28.f, 61.f}}) {
             for (const auto f :
-                 {std::uint64_t{0}, bit(7), bit(13), bit(16), bit(30), bit(39), bit(39) | bit(40) | bit(42)}) {
+                 {bof3::u64{0}, bit(7), bit(13), bit(16), bit(30), bit(39), bit(39) | bit(40) | bit(42)}) {
                 if (rhapala_step(area, x, y, f) != portable_rhapala_step(area, x, y, f)) return false;
             }
         }
     }
     for (const bool flame : {false, true}) {
-        for (const auto ev : {std::uint64_t{0}, bit(5) | bit(6)}) {
-            for (const auto f : {std::uint64_t{0}, bit(39), bit(0x27), bit(0x27) | bit(0x2c)}) {
+        for (const auto ev : {bof3::u64{0}, bit(5) | bit(6)}) {
+            for (const auto f : {bof3::u64{0}, bit(39), bit(0x27), bit(0x27) | bit(0x2c)}) {
                 for (const auto& [cx, cy] :
                      std::array{std::pair{0x5du, 0x34u}, std::pair{0x5du, 0x2eu}, std::pair{0x74u, 0x06u}}) {
                     if (rhapala_cell(77, cx, cy, 1, f, ev, flame) != portable_rhapala_cell(77, cx, cy, 1, f, ev, flame))

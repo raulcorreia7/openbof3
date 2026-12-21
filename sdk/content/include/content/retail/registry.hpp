@@ -1,10 +1,10 @@
 #pragma once
 
 #include <content/retail/addresses.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include <any>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <span>
 #include <stdexcept>
@@ -13,11 +13,13 @@
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 // Borrowed bytes and address profile must outlive probing and decoding.
 struct Input {
     std::span<const std::byte> bytes;
-    std::uint16_t type = 0;
-    std::uint32_t address = 0;
+    u16 type = 0;
+    u32 address = 0;
     std::reference_wrapper<const EntryAddresses> layout = usa_addresses;
 };
 
@@ -28,7 +30,7 @@ struct Format {
     std::any (*decode)(Input);
     std::vector<std::byte> (*encode)(const std::any&);
     std::string_view revision = "usa";
-    unsigned version = 1;
+    u32 version = 1;
 
     // Probes select candidates. Full validation always traverses the actual parser.
     void validate(Input input) const { (void)decode(input); }
@@ -47,7 +49,7 @@ constexpr Format codec(std::string_view id, std::string_view family, bool (*prob
 std::span<const Format> formats();
 // Whole EMI entries only. Unknown placements return nullptr. Decode validates the candidate.
 const Format* classify_entry(Input input);
-const Format& find_format(std::string_view id, std::string_view revision = "usa", unsigned version = 1,
+const Format& find_format(std::string_view id, std::string_view revision = "usa", u32 version = 1,
                           std::span<const Format> catalog = formats());
 
 } // namespace content::retail

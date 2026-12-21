@@ -132,8 +132,8 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     CHECK(last_report.first_hp == 56);
     CHECK(last_report.first_sp == 20);
     CHECK(last_report.first_combo == 10);
-    CHECK(last_report.last_hp == 56 + static_cast<int64_t>(kUnitCount - 1u));
-    CHECK(last_report.last_sp == 20 + static_cast<int64_t>(kUnitCount - 1u));
+    CHECK(last_report.last_hp == 56 + static_cast<i64>(kUnitCount - 1u));
+    CHECK(last_report.last_sp == 20 + static_cast<i64>(kUnitCount - 1u));
     CHECK(last_report.last_combo == 10);
 
     // Verify structured logs arrived from inside both dynamic modules & engine hotreload channel

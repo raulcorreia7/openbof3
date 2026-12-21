@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <cstdint>
 
 namespace bof3::video {
@@ -9,10 +11,9 @@ namespace bof3::video {
 // when reusing a context address. Zero disables reuse between binds.
 struct TextureSource {
     void* context{};
-    bool (*resolve)(void*, std::uint32_t width, std::uint32_t height, const std::uint32_t* native,
-                    std::uint32_t* output) noexcept {};
-    bool (*contains)(void*, std::uint32_t width, std::uint32_t height) noexcept {};
-    std::uint64_t generation{};
+    bool (*resolve)(void*, u32 width, u32 height, const u32* native, u32* output) noexcept {};
+    bool (*contains)(void*, u32 width, u32 height) noexcept {};
+    u64 generation{};
     bool high_resolution{};
 };
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
@@ -8,118 +8,116 @@ namespace bof3 {
 // regeneration. Every decision takes explicit battler values so a world can
 // replace a rule without sharing mutable battle state.
 struct RoundEnd {
-    static constexpr std::uint16_t kStatusUnknown0 = 1u << 0;
-    static constexpr std::uint16_t kStatusConfused = 1u << 5;
-    static constexpr std::uint16_t kStatusSleeping = 1u << 6;
-    static constexpr std::uint16_t kStatusPoisoned = 1u << 7;
+    static constexpr u16 kStatusUnknown0 = 1u << 0;
+    static constexpr u16 kStatusConfused = 1u << 5;
+    static constexpr u16 kStatusSleeping = 1u << 6;
+    static constexpr u16 kStatusPoisoned = 1u << 7;
 
-    static constexpr std::uint8_t kHitHp = 1u << 0;
-    static constexpr std::uint8_t kHitAp = 1u << 1;
-    static constexpr std::uint8_t kHitHpLanded = 1u << 4;
-    static constexpr std::uint8_t kHitApLanded = 1u << 5;
+    static constexpr u8 kHitHp = 1u << 0;
+    static constexpr u8 kHitAp = 1u << 1;
+    static constexpr u8 kHitHpLanded = 1u << 4;
+    static constexpr u8 kHitApLanded = 1u << 5;
 
-    static constexpr std::uint8_t kFollowUpMode = 6u;
-    static constexpr std::uint8_t kFollowUpStep = 5u;
-    static constexpr std::uint8_t kFormationPenalty = 5u;
-    static constexpr std::uint8_t kCharacterRyuYoung = 0u;
-    static constexpr std::uint8_t kCharacterPeco = 6u;
-    static constexpr std::uint8_t kCharacterRyuAdult = 7u;
-    static constexpr std::uint8_t kBattleDragonFormDrain = 0x12u;
-    static constexpr std::uint8_t kWeaponBeastSpear = 82u;
-    static constexpr std::uint8_t kArmorLifeArmor = 31u;
-    static constexpr std::uint8_t kAccessoryCupidsLyre = 22u;
-    static constexpr std::uint8_t kAccessoryIvoryCharm = 23u;
+    static constexpr u8 kFollowUpMode = 6u;
+    static constexpr u8 kFollowUpStep = 5u;
+    static constexpr u8 kFormationPenalty = 5u;
+    static constexpr u8 kCharacterRyuYoung = 0u;
+    static constexpr u8 kCharacterPeco = 6u;
+    static constexpr u8 kCharacterRyuAdult = 7u;
+    static constexpr u8 kBattleDragonFormDrain = 0x12u;
+    static constexpr u8 kWeaponBeastSpear = 82u;
+    static constexpr u8 kArmorLifeArmor = 31u;
+    static constexpr u8 kAccessoryCupidsLyre = 22u;
+    static constexpr u8 kAccessoryIvoryCharm = 23u;
 
     struct Recovery {
-        std::uint16_t status{};
-        std::uint8_t counter{};
+        u16 status{};
+        u8 counter{};
         bool recovered{};
     };
 
     struct Message {
-        unsigned event_id{};
+        u32 event_id{};
         bool single{};
     };
 
     struct FollowUp {
-        std::uint8_t mode{};
-        std::uint8_t step{};
-        std::uint8_t pick{};
-        std::uint8_t sub_step{};
-        std::uint8_t target_flags{};
+        u8 mode{};
+        u8 step{};
+        u8 pick{};
+        u8 sub_step{};
+        u8 target_flags{};
     };
 
     struct TurnDamage {
-        std::int64_t hp_change{};
-        std::int64_t ap_change{};
+        i64 hp_change{};
+        i64 ap_change{};
 
         friend constexpr bool operator==(const TurnDamage&, const TurnDamage&) noexcept = default;
     };
 
     struct PartyTurnInput {
-        std::uint64_t formation{};
-        std::uint64_t character_id{};
+        u64 formation{};
+        u64 character_id{};
         bool dragon_form{};
-        std::uint64_t battle_dragon_form{};
-        std::uint64_t weapon{};
-        std::uint64_t armor{};
-        std::uint64_t accessory_first{};
-        std::uint64_t accessory_second{};
-        std::uint16_t status{};
-        std::int64_t hp{};
-        std::int64_t max_hp{};
+        u64 battle_dragon_form{};
+        u64 weapon{};
+        u64 armor{};
+        u64 accessory_first{};
+        u64 accessory_second{};
+        u16 status{};
+        i64 hp{};
+        i64 max_hp{};
     };
 
     struct EnemyTurnInput {
-        std::uint16_t status{};
-        std::int64_t max_hp{};
+        u16 status{};
+        i64 max_hp{};
     };
 
-    using StatusAppliesFn = bool (*)(bool, std::uint16_t, std::uint16_t) noexcept;
-    using RecoverStatusFn = Recovery (*)(std::uint16_t, std::uint8_t, std::uint16_t, bool) noexcept;
-    using RecoveryMessageFn = Message (*)(unsigned, unsigned, unsigned) noexcept;
+    using StatusAppliesFn = bool (*)(bool, u16, u16) noexcept;
+    using RecoverStatusFn = Recovery (*)(u16, u8, u16, bool) noexcept;
+    using RecoveryMessageFn = Message (*)(u32, u32, u32) noexcept;
     using PoisonFollowUpFn = FollowUp (*)() noexcept;
     using PartyTurnFn = TurnDamage (*)(const PartyTurnInput&) noexcept;
     using EnemyTurnFn = TurnDamage (*)(const EnemyTurnInput&) noexcept;
-    using TurnActiveFn = bool (*)(std::int64_t, std::int64_t) noexcept;
-    using TurnFollowUpFn = FollowUp (*)(std::int64_t, std::int64_t) noexcept;
+    using TurnActiveFn = bool (*)(i64, i64) noexcept;
+    using TurnFollowUpFn = FollowUp (*)(i64, i64) noexcept;
 
-    [[nodiscard]] static constexpr std::int64_t party_drain(std::int64_t max_hp) noexcept {
+    [[nodiscard]] static constexpr i64 party_drain(i64 max_hp) noexcept {
         if (max_hp <= 0) return 0;
         return max_hp / 20 + (max_hp % 20 >= 10);
     }
 
-    [[nodiscard]] static constexpr bool status_applies_default(bool unlocked, std::uint16_t status,
-                                                               std::uint16_t mask) noexcept {
+    [[nodiscard]] static constexpr bool status_applies_default(bool unlocked, u16 status, u16 mask) noexcept {
         return unlocked && (status & mask) != 0u;
     }
 
-    [[nodiscard]] static constexpr Recovery recover_status_default(std::uint16_t status, std::uint8_t counter,
-                                                                   std::uint16_t mask, bool recovered) noexcept {
+    [[nodiscard]] static constexpr Recovery recover_status_default(u16 status, u8 counter, u16 mask,
+                                                                   bool recovered) noexcept {
         if (recovered) {
-            return {static_cast<std::uint16_t>(status & static_cast<std::uint16_t>(~mask)), 0u, true};
+            return {static_cast<u16>(status & static_cast<u16>(~mask)), 0u, true};
         }
-        return {status, static_cast<std::uint8_t>(counter + 1u), false};
+        return {status, static_cast<u8>(counter + 1u), false};
     }
 
-    [[nodiscard]] static constexpr Message recovery_message_default(unsigned count, unsigned multi,
-                                                                    unsigned single) noexcept {
+    [[nodiscard]] static constexpr Message recovery_message_default(u32 count, u32 multi, u32 single) noexcept {
         if (count == 1u) return {single, true};
         return {multi, false};
     }
 
     [[nodiscard]] static constexpr FollowUp poison_followup_default() noexcept {
-        return {kFollowUpMode, kFollowUpStep, 0u, 0u, static_cast<std::uint8_t>(kHitHp | kHitHpLanded)};
+        return {kFollowUpMode, kFollowUpStep, 0u, 0u, static_cast<u8>(kHitHp | kHitHpLanded)};
     }
 
     [[nodiscard]] static constexpr TurnDamage party_turn_default(const PartyTurnInput& in) noexcept {
         const auto drain = party_drain(in.max_hp);
         const bool dragon = (in.character_id == kCharacterRyuYoung || in.character_id == kCharacterRyuAdult) &&
                             in.dragon_form && in.battle_dragon_form == kBattleDragonFormDrain;
-        const auto regenerates = [](std::uint64_t accessory) noexcept {
+        const auto regenerates = [](u64 accessory) noexcept {
             return accessory == kAccessoryCupidsLyre || accessory == kAccessoryIvoryCharm;
         };
-        std::int64_t change = in.formation == kFormationPenalty ? -1 : 0;
+        i64 change = in.formation == kFormationPenalty ? -1 : 0;
         if (in.character_id == kCharacterPeco || dragon) change -= drain;
         if (in.weapon == kWeaponBeastSpear) {
             change += drain;
@@ -137,15 +135,14 @@ struct RoundEnd {
         return {};
     }
 
-    [[nodiscard]] static constexpr bool turn_active_default(std::int64_t hp_change, std::int64_t ap_change) noexcept {
+    [[nodiscard]] static constexpr bool turn_active_default(i64 hp_change, i64 ap_change) noexcept {
         return hp_change != 0 || ap_change != 0;
     }
 
-    [[nodiscard]] static constexpr FollowUp turn_followup_default(std::int64_t hp_change,
-                                                                  std::int64_t ap_change) noexcept {
-        std::uint8_t flags = 0;
-        if (hp_change != 0) flags = static_cast<std::uint8_t>(flags | (kHitHp | kHitHpLanded));
-        if (ap_change != 0) flags = static_cast<std::uint8_t>(flags | (kHitAp | kHitApLanded));
+    [[nodiscard]] static constexpr FollowUp turn_followup_default(i64 hp_change, i64 ap_change) noexcept {
+        u8 flags = 0;
+        if (hp_change != 0) flags = static_cast<u8>(flags | (kHitHp | kHitHpLanded));
+        if (ap_change != 0) flags = static_cast<u8>(flags | (kHitAp | kHitApLanded));
         return {kFollowUpMode, kFollowUpStep, 0u, 0u, flags};
     }
 
