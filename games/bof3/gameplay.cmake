@@ -15,7 +15,7 @@ if(TARGET openbof3::warnings)
 	target_link_libraries(bof3_gameplay PRIVATE $<BUILD_INTERFACE:openbof3::warnings>)
 endif()
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-	target_compile_options(bof3_gameplay PRIVATE -fno-gnu-unique)
+	target_compile_options(bof3_gameplay PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
 target_sources(bof3_gameplay PUBLIC
 	FILE_SET HEADERS

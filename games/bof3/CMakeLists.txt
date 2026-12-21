@@ -39,7 +39,7 @@ target_link_libraries(bof3_story
 		tomlplusplus::tomlplusplus
 )
 if(UNIX AND NOT APPLE)
-	target_compile_options(bof3_story PRIVATE -fno-gnu-unique)
+	target_compile_options(bof3_story PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
 
 add_library(bof3_slice STATIC
@@ -126,7 +126,7 @@ if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY OR BUILD_TESTING)
 			tomlplusplus::tomlplusplus
 	)
 	if(UNIX AND NOT APPLE)
-		target_compile_options(bof3_campaign_data PRIVATE -fno-gnu-unique)
+		target_compile_options(bof3_campaign_data PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	endif()
 endif()
 
@@ -151,8 +151,8 @@ if(TARGET bof3_session)
 	endif()
 endif()
 if(UNIX AND NOT APPLE)
-	target_compile_options(bof3_slice PRIVATE -fno-gnu-unique)
-	target_compile_options(bof3_game PRIVATE -fno-gnu-unique)
+	target_compile_options(bof3_slice PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	# Existing isolation checks and local scripts still use the original module filename.
 	add_custom_command(TARGET bof3_game POST_BUILD
 		COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE_NAME:bof3_game>"

@@ -14,6 +14,6 @@ target_link_libraries(${ENGINE_HEADLESS_TARGET}
 		engine::warnings
 )
 if(UNIX AND NOT APPLE)
-	target_compile_options(${ENGINE_HEADLESS_TARGET} PRIVATE -fno-gnu-unique)
+	target_compile_options(${ENGINE_HEADLESS_TARGET} PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	target_link_options(${ENGINE_HEADLESS_TARGET} PRIVATE -Wl,--exclude-libs,ALL)
 endif()

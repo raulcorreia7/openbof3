@@ -20,7 +20,7 @@ target_link_libraries(openbof3_sdk_pack
 		openbof3::warnings
 )
 if(UNIX AND NOT APPLE)
-	target_compile_options(openbof3_sdk_pack PRIVATE -fno-gnu-unique)
+	target_compile_options(openbof3_sdk_pack PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
 
 if(BUILD_TESTING)

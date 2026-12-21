@@ -3,7 +3,7 @@ add_library(engine_rhi_null_objects OBJECT src/rhi_null.cpp)
 target_compile_features(engine_rhi_null_objects PUBLIC cxx_std_23)
 target_include_directories(engine_rhi_null_objects PRIVATE include)
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-	target_compile_options(engine_rhi_null_objects PRIVATE -fno-gnu-unique)
+	target_compile_options(engine_rhi_null_objects PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
 target_link_libraries(engine_rhi_null_objects
 	PRIVATE
