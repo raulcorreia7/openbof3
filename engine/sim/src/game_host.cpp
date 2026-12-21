@@ -1,5 +1,7 @@
 #include <engine/sim/game_host.hpp>
 
+#include "schema_copy.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -88,8 +90,8 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* ass
     services_.read_input = &GameHost::cb_read_input;
     services_.draw_2d = &GameHost::cb_draw_2d;
 
-    // Engine-internal subscription on SimWorld::event_bus() to forward POD boundary events to active module C
-    // callbacks.
+    // Create the shared render channel in the engine before any reloadable module can subscribe.
+    world_.events().reserve<RenderExtractEvent>(0);
     world_.event_bus().connect_scoped<PodBoundaryEvent, &GameHost::on_pod_boundary_event>(host_internal_connections_,
                                                                                           *this);
 }
@@ -145,8 +147,9 @@ bool GameHost::cb_register_system(void* host_ptr, u8 phase_raw, u64 system_id_ra
     const StrId sys_id{system_id_raw};
     const auto phase = static_cast<SimPhase>(phase_raw);
 
-    self.world_.scheduler().register_system(
+    const bool registered = self.world_.scheduler().try_register_system(
         phase, sys_id, [fn, user_data](entt::registry& reg, f64 dt) { fn(&reg, dt, user_data); }, priority);
+    if (!registered) return false;
 
     self.registered_systems_.push_back(sys_id);
     return true;
@@ -401,29 +404,12 @@ void GameHost::restore_and_migrate(const std::vector<SchemaBuffer>& buffers) {
                                    new_schema.size);
             }
         } else {
-            struct CopySpan {
-                usize old_off;
-                usize new_off;
-                usize len;
-            };
-            std::vector<CopySpan> copies;
-            for (const FieldDesc& nf : new_schema.fields) {
-                for (const FieldDesc& of : old_schema.fields) {
-                    if (of.name == nf.name && of.kind == nf.kind && of.size == nf.size &&
-                        of.offset + of.size <= old_schema.size && nf.offset + nf.size <= new_schema.size) {
-                        copies.push_back(CopySpan{of.offset, nf.offset, nf.size});
-                        break;
-                    }
-                }
-            }
-
+            const SchemaCopy transfer{old_schema, new_schema};
             std::vector<byte> migrated(new_schema.size);
             for (usize i = 0; i < entity_count; ++i) {
                 std::memset(migrated.data(), 0, new_schema.size);
                 const byte* src_rec = sb.raw_bytes.data() + i * old_schema.size;
-                for (const CopySpan& cp : copies) {
-                    std::memcpy(migrated.data() + cp.new_off, src_rec + cp.old_off, cp.len);
-                }
+                transfer.copy(src_rec, migrated.data());
                 target->restore_fn(&world_.registry(), static_cast<u64>(entt::to_integral(sb.entities[i])),
                                    migrated.data(), new_schema.size);
             }
@@ -533,8 +519,9 @@ bool GameHost::open_shadow_library(StrView shadow_path, StrView resolved_source,
     return true;
 }
 
-bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, const std::vector<SchemaBuffer>* buffers,
-                                      const HandoverState* handover) {
+bool GameHost::activate_loaded_module(ResolvedModule&& mod, Activation activation,
+                                      const std::vector<SchemaBuffer>* buffers, const HandoverState* handover) {
+    const bool is_reload = activation != Activation::Load;
     dynlib_ = std::move(mod.lib);
     shadow_path_ = std::move(mod.shadow);
     source_path_ = std::move(mod.resolved_source);
@@ -580,7 +567,7 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, cons
     }
 
     module_active_ = game_module_api_ != nullptr;
-    ++reload_generation_;
+    if (activation != Activation::Rollback) ++reload_generation_;
     const Str loaded_id(active_game_id());
     ENGINE_LOG_CH_INFO(core::LogChannel::HotReload,
                        is_reload ? Str("reloaded game module: ") + loaded_id : Str("loaded game module: ") + loaded_id);
@@ -589,6 +576,7 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, bool is_reload, cons
 }
 
 bool GameHost::load_dynamic(StrView path_or_stem, cstr entry_symbol) {
+    if (world_.dispatching()) return false;
     if (is_loaded()) unload();
 
     const Str resolved = core::resolve_module_path(path_or_stem);
@@ -601,11 +589,11 @@ bool GameHost::load_dynamic(StrView path_or_stem, cstr entry_symbol) {
     if (!open_shadow_module(resolved, entry_symbol, reload_generation_ + 1u, mod)) {
         return false;
     }
-    return activate_loaded_module(std::move(mod), false, nullptr, nullptr);
+    return activate_loaded_module(std::move(mod), Activation::Load, nullptr, nullptr);
 }
 
 bool GameHost::reload_dynamic(StrView new_path_or_stem, cstr entry_symbol) {
-    if (is_static_ || !is_loaded()) return false;
+    if (is_static_ || !is_loaded() || world_.dispatching()) return false;
 
     const Str resolved = core::resolve_module_path(new_path_or_stem);
     if (resolved.empty()) {
@@ -631,7 +619,7 @@ bool GameHost::reload_dynamic(StrView new_path_or_stem, cstr entry_symbol) {
 
     ResolvedModule next_mod{};
     if (open_shadow_module(resolved, entry_symbol, reload_generation_ + 1u, next_mod) &&
-        activate_loaded_module(std::move(next_mod), true, &buffers, &handover)) {
+        activate_loaded_module(std::move(next_mod), Activation::Reload, &buffers, &handover)) {
         if (!old_shadow.empty() && old_shadow != shadow_path_) {
             core::remove_library_file(old_shadow);
         }
@@ -639,14 +627,12 @@ bool GameHost::reload_dynamic(StrView new_path_or_stem, cstr entry_symbol) {
     }
 
     // Roll back to the preserved shadow: the on-disk source may now hold the failed candidate.
-    const u64 pre_rollback_gen = reload_generation_;
     ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "game module reload failed; rolling back to previous module");
     if (!old_shadow.empty()) {
         ResolvedModule rollback_mod{};
         const cstr rollback_sym = prev_symbol.empty() ? nullptr : prev_symbol.c_str();
-        if (open_shadow_library(old_shadow, prev_source, rollback_sym, rollback_mod) &&
-            activate_loaded_module(std::move(rollback_mod), true, &buffers, &handover)) {
-            reload_generation_ = pre_rollback_gen;
+        if (open_shadow_library(old_shadow, prev_source, rollback_sym, rollback_mod)) {
+            (void)activate_loaded_module(std::move(rollback_mod), Activation::Rollback, &buffers, &handover);
         }
     }
     return false;
@@ -664,6 +650,7 @@ bool GameHost::poll_hot_reload() {
 }
 
 bool GameHost::load_static(EngineGameModuleGetApiFn get_module_fn) {
+    if (world_.dispatching()) return false;
     if (is_loaded()) unload();
     if (get_module_fn == nullptr) return false;
 
@@ -695,6 +682,7 @@ bool GameHost::load_static(EngineGameModuleGetApiFn get_module_fn) {
 }
 
 bool GameHost::load_static(EngineGameGetApiFn get_api_fn) {
+    if (world_.dispatching()) return false;
     if (is_loaded()) unload();
     if (get_api_fn == nullptr) return false;
 
@@ -725,6 +713,7 @@ bool GameHost::load_static(EngineGameGetApiFn get_api_fn) {
 }
 
 void GameHost::unload() {
+    if (world_.dispatching()) return;
     if (!is_loaded() && !dynlib_.is_loaded() && shadow_dir_.empty()) return;
 
     (void)quiesce_and_snapshot(false);

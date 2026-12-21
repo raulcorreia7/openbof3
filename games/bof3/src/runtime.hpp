@@ -34,6 +34,9 @@ class Runtime {
 public:
     explicit Runtime(engine::sim::HostBridge& host) : host_(host) {}
 
+    void bind_render(engine::sim::EventBus& bus) {
+        render_subscription_ = bus.connect<engine::sim::RenderExtractEvent, &Runtime::on_render_extract>(*this);
+    }
     void start(bool is_reload);
     void suspend();
     void tick(f64 dt);
@@ -54,6 +57,7 @@ private:
     [[nodiscard]] static u32 find_area_index(const GameContent& content, engine::core::StrView area_id) noexcept;
 
     engine::sim::HostBridge& host_;
+    engine::sim::EventSubscription render_subscription_;
     GameMode mode_ = GameMode::Title;
     TitleScreen title_{};
     StartScreen start_screen_{};

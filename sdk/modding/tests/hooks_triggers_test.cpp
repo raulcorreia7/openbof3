@@ -4,6 +4,8 @@
 
 #include <doctest/doctest.h>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -85,6 +87,61 @@ TEST_CASE("hook_registry: priority ordering, phases, cancellation, and type safe
                     .has_value());
 }
 
+TEST_CASE("hook_registry: cancellation consistency across phases") {
+    HookRegistry hooks;
+    std::vector<Str> trace;
+
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("cancel.main", {"before", "mod_a", HookPhase::Before, 0},
+                                          [&](DamageCtx&) { trace.emplace_back("before"); })
+                .has_value());
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("cancel.main", {"main_a", "mod_a", HookPhase::Main, 0},
+                                          [&](DamageCtx&) -> Expected<HookControl, Str> {
+                                              trace.emplace_back("main_a");
+                                              return HookControl::Cancel;
+                                          })
+                .has_value());
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("cancel.main", {"main_b", "mod_a", HookPhase::Main, 1},
+                                          [&](DamageCtx&) { trace.emplace_back("main_b"); })
+                .has_value());
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("cancel.main", {"after", "mod_a", HookPhase::After, 0},
+                                          [&](DamageCtx&) { trace.emplace_back("after"); })
+                .has_value());
+
+    DamageCtx ctx{};
+    auto report = hooks.dispatch("cancel.main", ctx);
+    REQUIRE(report.has_value());
+    CHECK(report->cancelled);
+    CHECK_FALSE(report->aborted);
+    CHECK(report->executed_count == 3u);
+    CHECK(trace == std::vector<Str>{"before", "main_a", "after"});
+
+    trace.clear();
+    HookRegistry aborting;
+    REQUIRE(aborting
+                .register_hook<DamageCtx>("abort.main", {"abort_main", "mod_a", HookPhase::Main, 0},
+                                          [&](DamageCtx&) -> Expected<HookControl, Str> {
+                                              trace.emplace_back("abort_main");
+                                              return HookControl::AbortAll;
+                                          })
+                .has_value());
+    REQUIRE(aborting
+                .register_hook<DamageCtx>("abort.main", {"after", "mod_a", HookPhase::After, 0},
+                                          [&](DamageCtx&) { trace.emplace_back("unexpected_after"); })
+                .has_value());
+
+    DamageCtx abort_ctx{};
+    auto abort_report = aborting.dispatch("abort.main", abort_ctx);
+    REQUIRE(abort_report.has_value());
+    CHECK(abort_report->cancelled);
+    CHECK(abort_report->aborted);
+    CHECK(abort_report->executed_count == 1u);
+    CHECK(trace == std::vector<Str>{"abort_main"});
+}
+
 TEST_CASE("hook_registry: error isolation, fault circuit breaker, and RAII guard") {
     HookRegistry hooks;
     hooks.set_fault_limit(2);
@@ -118,6 +175,12 @@ TEST_CASE("hook_registry: error isolation, fault circuit breaker, and RAII guard
     REQUIRE(rep1.has_value());
     CHECK_FALSE(rep1->ok());
     CHECK(rep1->failures.size() == 2u);
+    CHECK(rep1->failures[0].handler_id == "thrower");
+    CHECK(rep1->failures[0].mod_id == "buggy_mod");
+    CHECK(rep1->failures[0].message == "boom");
+    CHECK(rep1->failures[1].handler_id == "err_return");
+    CHECK(rep1->failures[1].mod_id == "flaky_mod");
+    CHECK(rep1->failures[1].message == "soft failure");
     CHECK(ctx1.damage == 105);
     REQUIRE(ctx1.trace.size() == 1u);
     CHECK(ctx1.trace[0] == "survivor_ran");
@@ -191,6 +254,283 @@ TEST_CASE("hook_registry: bridges native C++ and Luau control.luau RulePipeline"
     CHECK(payload.value == doctest::Approx(65.0)); // (20 + 10) * 2 + 5
 }
 
+TEST_CASE("hook_registry: dynamic API shares cancellation, ordering, and failure contracts") {
+    HookRegistry hooks;
+
+    REQUIRE(hooks
+                .register_dynamic("dyn.cancel", {"after", "mod_a", HookPhase::After, 0},
+                                  [](HookPayload& p) -> Expected<HookControl, Str> {
+                                      p.value += 10.0;
+                                      return HookControl::Continue;
+                                  })
+                .has_value());
+    REQUIRE(hooks
+                .register_dynamic("dyn.cancel", {"cancel", "mod_a", HookPhase::Main, 0},
+                                  [](HookPayload& p) -> Expected<HookControl, Str> {
+                                      p.value += 1.0;
+                                      return HookControl::Cancel;
+                                  })
+                .has_value());
+    REQUIRE(hooks
+                .register_dynamic("dyn.cancel", {"skipped", "mod_a", HookPhase::Main, 1},
+                                  [](HookPayload& p) -> Expected<HookControl, Str> {
+                                      p.value += 100.0;
+                                      return HookControl::Continue;
+                                  })
+                .has_value());
+
+    HookPayload cancelled{};
+    cancelled.value = 1.0;
+    auto cancel_report = hooks.dispatch_dynamic("dyn.cancel", cancelled);
+    CHECK(cancel_report.cancelled);
+    CHECK_FALSE(cancel_report.aborted);
+    CHECK(cancel_report.executed_count == 2u);
+    CHECK(cancelled.value == doctest::Approx(12.0));
+    CHECK(cancelled.cancelled);
+
+    REQUIRE(hooks
+                .register_dynamic(
+                    "dyn.fail", {"boom", "mod_b", HookPhase::Main, 0},
+                    [](HookPayload&) -> Expected<HookControl, Str> { return std::unexpected(Str{"bad payload"}); })
+                .has_value());
+
+    HookPayload failed{};
+    auto fail_report = hooks.dispatch_dynamic("dyn.fail", failed);
+    CHECK_FALSE(fail_report.ok());
+    REQUIRE(fail_report.failures.size() == 1u);
+    CHECK(fail_report.failures[0].hook_name == "dyn.fail");
+    CHECK(fail_report.failures[0].handler_id == "boom");
+    CHECK(fail_report.failures[0].mod_id == "mod_b");
+    CHECK(fail_report.failures[0].message == "bad payload");
+
+    // Typed and dynamic registrations share one channel/type contract.
+    CHECK_FALSE(hooks.register_hook<DamageCtx>("dyn.fail", {"typed", "mod_c", HookPhase::Main, 0}, [](DamageCtx&) {})
+                    .has_value());
+    DamageCtx typed_wrong{};
+    CHECK_FALSE(hooks.dispatch("dyn.fail", typed_wrong).has_value());
+}
+
+TEST_CASE("hook_registry: mod-scoped identities, deterministic ordering, and stale guards") {
+    HookRegistry hooks;
+    std::vector<Str> order;
+
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("ordered", {"zeta", "mod_b", HookPhase::Main, 0},
+                                          [&](DamageCtx&) { order.emplace_back("mod_b:zeta"); })
+                .has_value());
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("ordered", {"beta", "mod_a", HookPhase::Main, 0},
+                                          [&](DamageCtx&) { order.emplace_back("mod_a:beta"); })
+                .has_value());
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("ordered", {"alpha", "mod_a", HookPhase::Main, 0},
+                                          [&](DamageCtx&) { order.emplace_back("mod_a:alpha"); })
+                .has_value());
+    CHECK(hooks.handler_count("ordered") == 3u);
+
+    DamageCtx ordered{};
+    REQUIRE(hooks.dispatch("ordered", ordered).has_value());
+    REQUIRE(order.size() == 3u);
+    CHECK(order[0] == "mod_a:alpha");
+    CHECK(order[1] == "mod_a:beta");
+    CHECK(order[2] == "mod_b:zeta");
+
+    // Same handler id in different mods coexists; legacy id-only operations reject ambiguity.
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("ambiguous", {"shared", "mod_a", HookPhase::Main, 0},
+                                          [](DamageCtx& ctx) { ctx.damage += 1; })
+                .has_value());
+    REQUIRE(hooks
+                .register_hook<DamageCtx>("ambiguous", {"shared", "mod_b", HookPhase::Main, 0},
+                                          [](DamageCtx& ctx) { ctx.damage += 2; })
+                .has_value());
+    CHECK_FALSE(hooks.unregister("ambiguous", "shared"));
+    CHECK_FALSE(hooks.set_enabled("ambiguous", "shared", false));
+    CHECK(hooks.handler_count("ambiguous") == 2u);
+
+    DamageCtx ambiguous{};
+    REQUIRE(hooks.dispatch("ambiguous", ambiguous).has_value());
+    CHECK(ambiguous.damage == 3);
+
+    CHECK(hooks.set_enabled("ambiguous", "mod_a", "shared", false));
+    DamageCtx disabled_a{};
+    REQUIRE(hooks.dispatch("ambiguous", disabled_a).has_value());
+    CHECK(disabled_a.damage == 2);
+    CHECK(hooks.unregister("ambiguous", "mod_a", "shared"));
+    CHECK(hooks.handler_count("ambiguous") == 1u);
+    CHECK(hooks.unregister("ambiguous", "shared"));
+    CHECK(hooks.handler_count("ambiguous") == 0u);
+
+    // Scoped guards bind to one mod-scoped registration and one generation.
+    {
+        auto scoped_a = hooks.register_scoped<DamageCtx>("scoped", {"dup", "mod_a", HookPhase::Main, 0},
+                                                         [](DamageCtx& ctx) -> Expected<HookControl, Str> {
+                                                             ctx.damage += 10;
+                                                             return HookControl::Continue;
+                                                         });
+        REQUIRE(scoped_a.has_value());
+        auto scoped_b = hooks.register_scoped<DamageCtx>("scoped", {"dup", "mod_b", HookPhase::Main, 0},
+                                                         [](DamageCtx& ctx) -> Expected<HookControl, Str> {
+                                                             ctx.damage += 20;
+                                                             return HookControl::Continue;
+                                                         });
+        REQUIRE(scoped_b.has_value());
+        CHECK(hooks.handler_count("scoped") == 2u);
+        scoped_a->reset();
+        CHECK(hooks.handler_count("scoped") == 1u);
+        DamageCtx scoped{};
+        REQUIRE(hooks.dispatch("scoped", scoped).has_value());
+        CHECK(scoped.damage == 20);
+    }
+    CHECK(hooks.handler_count("scoped") == 0u);
+
+    // Overwriting a same-identity registration makes the old guard stale.
+    {
+        auto old_guard = hooks.register_scoped<DamageCtx>("replace", {"dup", "mod_a", HookPhase::Main, 0},
+                                                          [](DamageCtx& ctx) -> Expected<HookControl, Str> {
+                                                              ctx.damage += 100;
+                                                              return HookControl::Continue;
+                                                          });
+        REQUIRE(old_guard.has_value());
+        REQUIRE(hooks
+                    .register_hook<DamageCtx>("replace", {"dup", "mod_a", HookPhase::Main, 0},
+                                              [](DamageCtx& ctx) { ctx.damage += 7; })
+                    .has_value());
+    }
+    DamageCtx replaced{};
+    REQUIRE(hooks.dispatch("replace", replaced).has_value());
+    CHECK(replaced.damage == 7);
+    CHECK(hooks.handler_count("replace") == 1u);
+
+    // A guard whose registry has been destroyed is inert on reset and destruction.
+    HookGuard outlived;
+    {
+        HookRegistry temporary;
+        auto scoped = temporary.register_scoped<DamageCtx>(
+            "lifetime", {"life", "mod_a", HookPhase::Main, 0},
+            [](DamageCtx&) -> Expected<HookControl, Str> { return HookControl::Continue; });
+        REQUIRE(scoped.has_value());
+        outlived = std::move(*scoped);
+        CHECK(outlived.active());
+    }
+    CHECK_FALSE(outlived.active());
+    outlived.reset();
+    CHECK_FALSE(outlived.active());
+
+    // Clearing the registry does not let an older guard remove a later replacement.
+    HookGuard cleared_guard;
+    {
+        HookRegistry temporary;
+        auto scoped = temporary.register_scoped<DamageCtx>("cleared", {"dup", "mod_a", HookPhase::Main, 0},
+                                                           [](DamageCtx& ctx) -> Expected<HookControl, Str> {
+                                                               ctx.damage += 1;
+                                                               return HookControl::Continue;
+                                                           });
+        REQUIRE(scoped.has_value());
+        cleared_guard = std::move(*scoped);
+        temporary.clear();
+        REQUIRE(temporary
+                    .register_hook<DamageCtx>("cleared", {"dup", "mod_a", HookPhase::Main, 0},
+                                              [](DamageCtx& ctx) { ctx.damage += 2; })
+                    .has_value());
+        cleared_guard.reset();
+        CHECK(temporary.handler_count("cleared") == 1u);
+        DamageCtx after_clear{};
+        REQUIRE(temporary.dispatch("cleared", after_clear).has_value());
+        CHECK(after_clear.damage == 2);
+    }
+}
+
+TEST_CASE("hook_registry: dispatch mutation safety and reentrant guard") {
+    HookRegistry hooks;
+    std::vector<Str> trace;
+
+    HookGuard guard_b;
+    auto first = hooks.register_scoped<DamageCtx>("combat.safe", {"a", "mod_a", HookPhase::Main, 0},
+                                                  [&](DamageCtx&) -> Expected<HookControl, Str> {
+                                                      trace.emplace_back("a");
+                                                      guard_b.reset();
+                                                      return HookControl::Continue;
+                                                  });
+    REQUIRE(first.has_value());
+    auto second = hooks.register_scoped<DamageCtx>("combat.safe", {"b", "mod_b", HookPhase::Main, 1},
+                                                   [&](DamageCtx&) -> Expected<HookControl, Str> {
+                                                       trace.emplace_back("b");
+                                                       return HookControl::Continue;
+                                                   });
+    REQUIRE(second.has_value());
+    guard_b = std::move(*second);
+
+    DamageCtx safe{};
+    auto safe_report = hooks.dispatch("combat.safe", safe);
+    REQUIRE(safe_report.has_value());
+    CHECK(safe_report->ok());
+    CHECK(safe_report->executed_count == 1u);
+    REQUIRE(trace.size() == 1u);
+    CHECK(trace[0] == "a");
+    CHECK(hooks.handler_count("combat.safe") == 1u);
+
+    // Self-unregistration during dispatch keeps the active callable alive until unwind.
+    HookGuard* self_guard = nullptr;
+    std::vector<Str> self_trace;
+    {
+        auto scoped = hooks.register_scoped<DamageCtx>("combat.self", {"self", "mod_a", HookPhase::Main, 0},
+                                                       [&](DamageCtx&) -> Expected<HookControl, Str> {
+                                                           self_guard->reset();
+                                                           self_trace.emplace_back("self");
+                                                           return HookControl::Continue;
+                                                       });
+        REQUIRE(scoped.has_value());
+        self_guard = &*scoped;
+        DamageCtx self_ctx{};
+        auto self_report = hooks.dispatch("combat.self", self_ctx);
+        REQUIRE(self_report.has_value());
+        CHECK(self_report->ok());
+        CHECK(self_report->executed_count == 1u);
+        CHECK_FALSE(scoped->active());
+    }
+    REQUIRE(self_trace.size() == 1u);
+    CHECK(self_trace[0] == "self");
+    CHECK(hooks.handler_count("combat.self") == 0u);
+
+    // Reentrant structural edits are rejected while the dispatch frame is active.
+    bool edits_rejected = false;
+    auto editor = hooks.register_scoped<DamageCtx>(
+        "combat.edit", {"editor", "mod_a", HookPhase::Main, 0}, [&](DamageCtx&) -> Expected<HookControl, Str> {
+            const auto added =
+                hooks.register_hook<DamageCtx>("combat.edit", {"new", "mod_b", HookPhase::Main, 1}, [](DamageCtx&) {});
+            const bool removed = hooks.unregister("combat.edit", "editor");
+            const bool toggled = hooks.set_enabled("combat.edit", "editor", false);
+            const usize removed_mod = hooks.unregister_mod("mod_b");
+            edits_rejected = !added.has_value() && !removed && !toggled && removed_mod == 0u;
+            return HookControl::Continue;
+        });
+    REQUIRE(editor.has_value());
+    DamageCtx edit_ctx{};
+    auto edit_report = hooks.dispatch("combat.edit", edit_ctx);
+    REQUIRE(edit_report.has_value());
+    CHECK(edit_report->ok());
+    CHECK(edits_rejected);
+    CHECK(hooks.handler_count("combat.edit") == 1u);
+
+    // Clear issued from a callback is applied only after the dispatch frame unwinds.
+    auto clearer = hooks.register_scoped<DamageCtx>("combat.clear", {"clearer", "mod_a", HookPhase::Main, 0},
+                                                    [&](DamageCtx&) -> Expected<HookControl, Str> {
+                                                        hooks.clear();
+                                                        return HookControl::Continue;
+                                                    });
+    REQUIRE(clearer.has_value());
+    REQUIRE(hooks.register_hook<DamageCtx>("combat.clear", {"other", "mod_b", HookPhase::Main, 1}, [](DamageCtx&) {})
+                .has_value());
+    DamageCtx clear_ctx{};
+    auto clear_report = hooks.dispatch("combat.clear", clear_ctx);
+    REQUIRE(clear_report.has_value());
+    CHECK(clear_report->ok());
+    CHECK(clear_report->executed_count == 1u);
+    CHECK(hooks.handler_count("combat.clear") == 0u);
+    CHECK(hooks.hook_names().empty());
+}
+
 TEST_CASE("trigger_registry: priority ordering, declarative conditions, once, cooldown, and error isolation") {
     TriggerRegistry triggers;
     std::vector<Str> order;
@@ -231,6 +571,9 @@ TEST_CASE("trigger_registry: priority ordering, declarative conditions, once, co
     auto r1 = triggers.fire("area.entered", make_event_data("shrine", 3), 10);
     CHECK_FALSE(r1.ok());
     CHECK(r1.failures.size() == 1u);
+    CHECK(r1.failures[0].trigger_id == "broken_trigger");
+    CHECK(r1.failures[0].mod_id == "buggy_mod");
+    CHECK(r1.failures[0].message == "action threw: trigger crash");
     CHECK(r1.fired_count == 1u);
     REQUIRE(order.size() == 1u);
     CHECK(order[0] == "ambient_chime");

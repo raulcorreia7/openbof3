@@ -8,30 +8,12 @@
 #include <cstdint>
 #include <string>
 
-namespace {
+namespace sandbox_game {
 
-using namespace engine::types;
-using namespace engine::core::literals;
-using namespace engine::sim;
-using engine::core::Str;
-using engine::core::StrId;
-using engine::sim::FieldDesc;
-using engine::sim::FieldKind;
-using engine::sim::SchemaDesc;
-using engine::sim::SimPhase;
+using engine::f32;
+using engine::u32;
 
 constexpr u32 kRolePlayer = 0u;
-constexpr u32 kRoleBeacon = 1u;
-constexpr u32 kBeaconCount = 6u;
-constexpr f32 kFieldWidth = 100.0f;
-constexpr f32 kFieldDepth = 70.0f;
-constexpr f32 kDriveSpeed = 26.0f;
-constexpr f32 kSpawnX = 12.0f;
-constexpr f32 kSpawnZ = 35.0f;
-constexpr f32 kCollectRadius = 5.0f;
-
-constexpr f32 kBeaconX[kBeaconCount] = {38.0f, 80.0f, 88.0f, 60.0f, 22.0f, 48.0f};
-constexpr f32 kBeaconZ[kBeaconCount] = {14.0f, 18.0f, 50.0f, 58.0f, 56.0f, 34.0f};
 
 struct RoverMotion {
     f32 x = 0.0f;
@@ -45,6 +27,34 @@ struct RoverMotion {
 };
 
 static_assert(std::is_trivially_copyable_v<RoverMotion>);
+
+} // namespace sandbox_game
+
+namespace {
+
+using namespace engine::types;
+using namespace engine::core::literals;
+using namespace engine::sim;
+using engine::core::Str;
+using engine::core::StrId;
+using engine::sim::FieldDesc;
+using engine::sim::FieldKind;
+using engine::sim::SchemaDesc;
+using engine::sim::SimPhase;
+using sandbox_game::kRolePlayer;
+using sandbox_game::RoverMotion;
+
+constexpr u32 kRoleBeacon = 1u;
+constexpr u32 kBeaconCount = 6u;
+constexpr f32 kFieldWidth = 100.0f;
+constexpr f32 kFieldDepth = 70.0f;
+constexpr f32 kDriveSpeed = 26.0f;
+constexpr f32 kSpawnX = 12.0f;
+constexpr f32 kSpawnZ = 35.0f;
+constexpr f32 kCollectRadius = 5.0f;
+
+constexpr f32 kBeaconX[kBeaconCount] = {38.0f, 80.0f, 88.0f, 60.0f, 22.0f, 48.0f};
+constexpr f32 kBeaconZ[kBeaconCount] = {14.0f, 18.0f, 50.0f, 58.0f, 56.0f, 34.0f};
 
 RoverMotion* find_player(const auto& view) {
     for (auto entity : view) {

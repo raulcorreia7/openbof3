@@ -1,6 +1,6 @@
 #pragma once
 
-// SimWorld: single owner of the EnTT registry, meta context, dispatcher, relations,
+// SimWorld: single owner of the EnTT registry, meta context, relations,
 // reflection catalog, dynamic POD storage, prefabs, events, rules, scheduler, and mod saves.
 
 #include <engine/core/memory_context.hpp>
@@ -16,7 +16,6 @@
 
 #include <entt/entity/registry.hpp>
 #include <entt/meta/context.hpp>
-#include <entt/signal/dispatcher.hpp>
 
 namespace engine::sim {
 
@@ -33,9 +32,6 @@ public:
 
     [[nodiscard]] entt::meta_ctx& meta_ctx() noexcept { return meta_ctx_; }
     [[nodiscard]] const entt::meta_ctx& meta_ctx() const noexcept { return meta_ctx_; }
-
-    [[nodiscard]] entt::dispatcher& dispatcher() noexcept { return events_.dispatcher(); }
-    [[nodiscard]] const entt::dispatcher& dispatcher() const noexcept { return events_.dispatcher(); }
 
     [[nodiscard]] EventBus& event_bus() noexcept { return event_bus_; }
     [[nodiscard]] const EventBus& event_bus() const noexcept { return event_bus_; }
@@ -63,8 +59,8 @@ public:
     [[nodiscard]] PrefabRegistry& prefabs() noexcept { return prefabs_; }
     [[nodiscard]] const PrefabRegistry& prefabs() const noexcept { return prefabs_; }
 
-    [[nodiscard]] EventQueue& events() noexcept { return events_; }
-    [[nodiscard]] const EventQueue& events() const noexcept { return events_; }
+    [[nodiscard]] EventQueue& events() noexcept { return event_bus_.queue(); }
+    [[nodiscard]] const EventQueue& events() const noexcept { return event_bus_.queue(); }
 
     [[nodiscard]] RulePipelineRegistry& rules() noexcept { return rules_; }
     [[nodiscard]] const RulePipelineRegistry& rules() const noexcept { return rules_; }
@@ -75,6 +71,9 @@ public:
     [[nodiscard]] ModSaveStore& mod_saves() noexcept { return mod_saves_; }
     [[nodiscard]] const ModSaveStore& mod_saves() const noexcept { return mod_saves_; }
 
+    [[nodiscard]] bool dispatching() const noexcept {
+        return scheduler_.dispatching() || events().dispatching() || rules_.dispatching();
+    }
     void tick(f64 dt);
 
 private:
@@ -86,8 +85,7 @@ private:
     ReflectionCatalog reflection_;
     DynamicPodStorage dynamic_storage_{};
     PrefabRegistry prefabs_{};
-    EventQueue events_{};
-    EventBus event_bus_{events_.dispatcher()};
+    EventBus event_bus_;
     core::MemoryContext memory_{};
     RulePipelineRegistry rules_{};
     PhaseScheduler scheduler_{};

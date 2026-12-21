@@ -16,6 +16,11 @@ using namespace engine::core;
 using namespace test_contract;
 
 struct LogCapture {
+    ~LogCapture() {
+        set_structured_log_sink(nullptr, nullptr);
+        reset_log_levels();
+    }
+
     std::vector<std::pair<LogChannel, Str>> entries;
 };
 
@@ -33,7 +38,14 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     RngHub rng{0x12345678ULL};
     GameHost host{world, nullptr, nullptr, nullptr, &rng};
 
-    // Host subscribes to PodBoundaryEvent strictly on its OWN engine-side EventBus (entt::dispatcher).
+    std::vector<u64> generations;
+    auto loaded = world.event_bus().subscribe<GameModuleLoadedEvent>([&](const auto& event) {
+        generations.push_back(event.generation);
+        CHECK(host.reload_generation() == event.generation);
+        CHECK_FALSE(host.reload_dynamic(TEST_MODULE_V2_PATH));
+        host.unload();
+        CHECK(host.is_loaded());
+    });
     std::vector<PongPod> pongs;
     StatsReportPod last_report{};
     auto sub_pod = world.event_bus().subscribe<PodBoundaryEvent>([&](const PodBoundaryEvent& ev) {
@@ -82,6 +94,7 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     CHECK(host.active_game_id() == "contract.module.rev1");
     CHECK(host.reload_generation() == 1u);
 
+    CHECK(generations == std::vector<u64>{1, 1});
     // Rolled-back rev1 still handles POD events with preserved score=135 & ticks=3 (+10 -> score=145)
     REQUIRE(host.trigger_pod_event(kEventPingId, PingPod{1}));
     world.event_bus().flush();
@@ -98,6 +111,7 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     CHECK(GameHost::is_library_mapped(host.shadow_path()));
     CHECK(host.active_game_id() == "contract.module.rev2");
     CHECK(host.reload_generation() == 2u);
+    CHECK(generations == std::vector<u64>{1, 1, 2});
 
     // Tick rev2 twice: combo += 10, ticks 3 -> 5, score = 145 + 2*(10*3) = 205
     host.tick(1.0 / 60.0);
@@ -139,9 +153,6 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     host.unload();
     CHECK_FALSE(host.is_loaded());
     CHECK_FALSE(GameHost::is_library_mapped(rev2_shadow));
-
-    set_structured_log_sink(nullptr, nullptr);
-    reset_log_levels();
 }
 
 TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {

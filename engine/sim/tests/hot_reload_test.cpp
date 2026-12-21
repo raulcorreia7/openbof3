@@ -20,10 +20,23 @@ static_assert(sizeof(entt::id_type) == sizeof(std::uint64_t), "EnTT targets must
 extern "C" const GameApi* engine_game_get_api(void);
 #endif
 
+namespace hot_reload_test_types {
+
+struct ThreadOnlyTagA {
+    int v = 1;
+};
+struct ThreadOnlyTagB {
+    int v = 2;
+};
+
+} // namespace hot_reload_test_types
+
 namespace {
 
 using namespace engine::sim;
 using namespace engine::core::literals;
+using hot_reload_test_types::ThreadOnlyTagA;
+using hot_reload_test_types::ThreadOnlyTagB;
 using Clock = std::chrono::steady_clock;
 
 #if !defined(ENGINE_STATIC_GAME)
@@ -259,12 +272,6 @@ TEST_CASE("hot_reload_test: independent_worlds_and_meta_contexts") {
     CHECK_FALSE(static_cast<bool>(entt::resolve(world_a.meta_ctx(), "TestStats"_id.hash)));
 
     // Exercise concurrent SimWorld + meta_ctx creation across two threads under ENTT_USE_ATOMIC.
-    struct ThreadOnlyTagA {
-        int v = 1;
-    };
-    struct ThreadOnlyTagB {
-        int v = 2;
-    };
     entt::id_type id_a = 0;
     entt::id_type id_b = 0;
     std::thread t1([&] {

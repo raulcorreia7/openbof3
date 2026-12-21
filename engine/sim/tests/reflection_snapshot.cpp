@@ -6,10 +6,10 @@
 #include <doctest/doctest.h>
 #include <span>
 
-namespace {
+namespace reflection_test {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using engine::f32;
+using engine::i32;
 
 struct SampleHealth {
     i32 current = 0;
@@ -23,6 +23,14 @@ struct SampleHealthV2 {
     f32 regen = 0.0f;
     i32 shield = 0; // newly added field in V2
 };
+
+} // namespace reflection_test
+
+namespace {
+
+using namespace engine::sim;
+using namespace engine::core::literals;
+using namespace reflection_test;
 
 TEST_CASE("reflection_snapshot: test_reflection_and_schema_roundtrip") {
     SimWorld world;
@@ -105,6 +113,13 @@ TEST_CASE("reflection_snapshot: test_dynamic_pod_migration") {
         FieldDesc{"regen", "regen"_id, offsetof(SampleHealthV2, regen), sizeof(f32), FieldKind::F32},
         FieldDesc{"shield", "shield"_id, offsetof(SampleHealthV2, shield), sizeof(i32), FieldKind::I32},
     };
+    const auto before = save_world_binary(reg, &dyn).bytes;
+    auto malformed = v2;
+    malformed.fields.back().offset = ~usize{0};
+    CHECK_FALSE(dyn.migrate_schema(kDynId, malformed));
+    CHECK(dyn.schema(kDynId)->size == sizeof(h1));
+    CHECK(save_world_binary(reg, &dyn).bytes == before);
+
     REQUIRE_MESSAGE(dyn.migrate_schema(kDynId, v2), "migrate_schema v1->v2 failed");
 
     SampleHealthV2 out1{};

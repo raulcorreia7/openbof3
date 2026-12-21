@@ -357,14 +357,8 @@ Expected<void, ModLoadError> TwoStageModLoader::reload_control(StrView mod_id, S
         return std::unexpected(
             ModLoadError{stage_, Str(mod_id), "reload_control requires loader to be in Stage2Active stage", {}});
     }
-    if (auto syntax = engine::sim::LuauHost::validate_luau_syntax(new_control_source); !syntax) {
-        return std::unexpected(
-            ModLoadError{stage_, Str(mod_id), "syntax error in control reload: " + syntax.error().message, {}});
-    }
-
     if (auto res = luau_.reload_mod(mod_id, new_control_source); !res) {
-        return std::unexpected(
-            ModLoadError{stage_, Str(mod_id), "control reload runtime error: " + res.error().message, {}});
+        return std::unexpected(ModLoadError{stage_, Str(mod_id), "control reload failed: " + res.error().message, {}});
     }
     (void)hooks_.unregister_mod(mod_id);
     (void)triggers_.unregister_mod(mod_id);
