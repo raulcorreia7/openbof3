@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from replay import BUTTONS, recording
+from replay_runner.model import BUTTONS
+from replay_runner.recording import recording
 
 
 def compile_fixture(path: Path) -> str:

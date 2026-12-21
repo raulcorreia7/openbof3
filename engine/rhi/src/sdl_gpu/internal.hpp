@@ -1,0 +1,135 @@
+#pragma once
+
+#include <engine/core/arena.hpp>
+#include <engine/rhi/rhi.hpp>
+
+#include "../draw.hpp"
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_gpu.h>
+#include <ankerl/unordered_dense.h>
+#include <array>
+#include <cstddef>
+#include <vector>
+
+namespace engine::rhi {
+
+namespace sdl_gpu_detail {
+
+constexpr u32 kSdlMaxFragmentSamplers = 16u;
+constexpr u32 kSdlMaxUniformSlots = 4u;
+constexpr u32 kSdlMaxUniformBytes = 4096u;
+
+struct BufferRecord {
+    BufferDesc desc;
+    SDL_GPUBuffer* gpu_buf = nullptr;
+    usize live_idx = 0;
+    u64 content_hash = 0;
+    usize content_size = 0;
+    bool has_content = false;
+};
+
+struct TextureRecord {
+    TextureDesc desc;
+    ResourceState state = ResourceState::Undefined;
+    SDL_GPUTexture* gpu_tex = nullptr;
+    bool owns_gpu_tex = true;
+    usize live_idx = 0;
+    u64 content_hash = 0;
+    usize content_size = 0;
+    bool has_content = false;
+};
+
+struct PendingUpload {
+    bool is_texture = false;
+    BufferHandle buffer{};
+    TextureHandle texture{};
+    u32 staging_offset = 0;
+    u32 byte_size = 0;
+    u32 width = 0;
+    u32 height = 0;
+    bool cycle_dst = false;
+};
+
+struct PipelineRecord {
+    PipelineDesc desc;
+    u64 cache_key = 0;
+    std::vector<byte> cache_blob;
+    SDL_GPUGraphicsPipeline* gpu_pipeline = nullptr;
+    u32 vertex_stride = 0;
+    bool is_logical = true;
+    usize live_idx = 0;
+};
+
+struct SamplerRecord {
+    SamplerDesc desc;
+    SDL_GPUSampler* gpu_sampler = nullptr;
+    usize live_idx = 0;
+};
+
+struct CommandListRecord {
+    bool in_pass = false;
+    bool pass_requested_native = false;
+    bool has_gpu_pipeline_bound = false;
+    PipelineHandle bound_pipeline{};
+    BufferHandle bound_vb{};
+    u32 bound_vb_offset = 0;
+    BufferHandle bound_ib{};
+    IndexFormat bound_ib_format = IndexFormat::Uint32;
+    u32 bound_ib_offset = 0;
+    FrameStats stats{};
+    SDL_GPUCommandBuffer* cmd_buf = nullptr;
+    SDL_GPURenderPass* render_pass = nullptr;
+    std::vector<TextureHandle> transient_swapchain_handles;
+};
+
+[[nodiscard]] SDL_GPUTextureFormat to_sdl_texture_format(TextureFormat fmt) noexcept;
+void invalidate_buffer_content(BufferRecord& rec) noexcept;
+void invalidate_texture_content(TextureRecord& rec) noexcept;
+
+} // namespace sdl_gpu_detail
+
+struct Device::Impl {
+    SDL_GPUDevice* gpu = nullptr;
+    Str driver;
+    bool video_inited = false;
+    bool ray_queries_supported = false;
+
+    core::PoolArena<sdl_gpu_detail::BufferRecord> buffers;
+    core::PoolArena<sdl_gpu_detail::TextureRecord> textures;
+    core::PoolArena<sdl_gpu_detail::PipelineRecord> pipelines;
+    core::PoolArena<sdl_gpu_detail::SamplerRecord> samplers;
+    core::PoolArena<sdl_gpu_detail::CommandListRecord> cmd_lists;
+
+    std::vector<BufferHandle> live_buffers;
+    std::vector<TextureHandle> live_textures;
+    std::vector<PipelineHandle> live_pipelines;
+    std::vector<SamplerHandle> live_samplers;
+
+    std::vector<u64> bindless_table;
+    ankerl::unordered_dense::map<u64, std::vector<byte>> pso_cache;
+
+    // Persistent reusable staging buffer + coalesced batch upload queue (direct mapped, single CPU copy).
+    static constexpr u32 kMinStagingBytes = 256u * 1024u;
+    static constexpr u32 kMaxRetainedStagingBytes = 16u * 1024u * 1024u;
+
+    SDL_GPUTransferBuffer* staging_buf = nullptr;
+    u32 staging_cap = 0;
+    byte* staging_mapped = nullptr;
+    u32 staging_cursor = 0;
+    bool upload_batch_active = false;
+    std::vector<sdl_gpu_detail::PendingUpload> pending_uploads;
+    UploadStats upload_stats{};
+
+    // Persistent reusable download transfer buffer for offscreen readback/captures.
+    SDL_GPUTransferBuffer* readback_buf = nullptr;
+    u32 readback_cap = 0;
+
+    bool ensure_staging_capacity(u32 needed);
+    bool ensure_readback_capacity(u32 needed);
+    bool append_staging_bytes(ByteSpan data, u32& out_offset);
+    void invalidate_pending_upload_content() noexcept;
+    bool flush_uploads();
+};
+
+} // namespace engine::rhi

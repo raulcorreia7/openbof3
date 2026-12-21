@@ -7,7 +7,9 @@ from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from source_map import GAME, OUTPUT, PORTS, REVISION, SCENE, index
+from source_index.index import index
+from source_index.model import GAME, OUTPUT, REVISION, SCENE
+from source_index.ports import PORTS
 
 
 class SourceMapTest(unittest.TestCase):
