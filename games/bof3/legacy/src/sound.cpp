@@ -350,7 +350,7 @@ struct Sequencer {
     }
 };
 
-AudioClip render_music(const DiscCueReader& disc, StrView path, u32 index) {
+AudioClip render_music(const DiscSource& disc, StrView path, u32 index) {
     const auto archive = read_archive(disc, path);
     const auto package = parse_sep(entry(archive, 0, 10));
     const auto& song = package.sequences.at(index);
@@ -440,7 +440,7 @@ AudioClip render_cue(const Bank& bank, const Cue& cue) {
     return clip;
 }
 
-std::vector<AudioClip> sound_bank(const DiscCueReader& disc) {
+std::vector<AudioClip> sound_bank(const DiscSource& disc) {
     std::vector<AudioClip> clips;
     clips.push_back(render_music(disc, "bin/etc/demo.emi", 0));
     // BATTLE includes both the common menu bank (1) and battle effects (2).
@@ -485,7 +485,7 @@ void index_samples(const EmiArchive& archive, const EmiEntry& file, StrView path
     }
 }
 
-void index_archive(const DiscCueReader& disc, StrView path, std::vector<Track>& tracks) {
+void index_archive(const DiscSource& disc, StrView path, std::vector<Track>& tracks) {
     const auto archive = read_archive(disc, path);
     for (const auto& file : archive.entries) {
         if (file.file_type == 10) {
@@ -516,7 +516,7 @@ Str track_name(const Track& track) {
 }
 
 struct MediaCatalog {
-    DiscCueReader disc;
+    DiscSource disc;
     std::vector<Track> tracks;
 
     std::vector<Str> index() {

@@ -7,7 +7,7 @@ namespace {
 
 using foundation::base::read_le;
 
-std::vector<byte> read_boot_file(const DiscCueReader& disc, StrView name) {
+std::vector<byte> read_boot_file(const DiscSource& disc, StrView name) {
     auto entry = disc.find_file(name);
     if (!entry || entry->size > 2 * 1024 * 1024) throw std::runtime_error("invalid boot file " + Str(name));
     auto data = disc.read_file(entry->path);
@@ -40,7 +40,7 @@ ByteSpan segment(ByteSpan exe, u32 address, usize length) {
 
 } // namespace
 
-Str opening_movie(const DiscCueReader& disc) {
+Str opening_movie(const DiscSource& disc) {
     const auto config = read_boot_file(disc, "system.cnf");
     const auto line = text(config).substr(0, text(config).find_first_of("\r\n"));
     constexpr StrView prefix = "BOOT = cdrom:";

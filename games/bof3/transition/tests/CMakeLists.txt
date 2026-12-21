@@ -9,7 +9,7 @@ add_custom_command(OUTPUT mine_replay.inc
 add_executable(bof3_transition_boot_tests boot_test.cpp ../../src/sys/input.cpp mine_replay.inc)
 target_include_directories(bof3_transition_boot_tests PRIVATE .. ../../include ../../src ../../tests/fixtures "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(bof3_transition_boot_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
-target_link_libraries(bof3_transition_boot_tests PRIVATE campaign_observer bof3_game bof3_code bof3_machine
+target_link_libraries(bof3_transition_boot_tests PRIVATE campaign_observer session_media_source bof3_game bof3_code bof3_machine
 	"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 foreach(input images idle start mine look)
 	add_test(NAME boot_${input} COMMAND bof3_transition_boot_tests "${input}")

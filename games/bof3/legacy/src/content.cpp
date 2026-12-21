@@ -32,7 +32,7 @@ extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str
     if (!source || !package) return false;
     if (error) error->clear();
     try {
-        auto reader = std::make_shared<DiscCueReader>();
+        auto reader = std::make_shared<DiscSource>();
         if (const auto ok = reader->open(source); !ok) throw std::runtime_error(ok.error());
         const auto index = reader->list_files();
         auto mounted = make_disc_mount(std::move(reader));

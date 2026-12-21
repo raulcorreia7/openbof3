@@ -15,6 +15,7 @@
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fixtures/temporary_directory.hpp>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <sstream>
