@@ -7,6 +7,8 @@ Source-backed architecture contracts, runtime guides, modding references, and em
 
 ## Core Architecture Contracts
 
+Developer and modder branch, worktree and folder rules: [`AGENTS.md`](AGENTS.md).
+
 | Document                                                                                           | Scope                                                                                   |
 | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | [`architecture/engine-game-contract.md`](architecture/engine-game-contract.md)                     | Engine services, game module interfaces, registry ownership and reload.                 |

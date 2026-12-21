@@ -2,6 +2,7 @@
 #include <bof3/types.hpp>
 
 #include "base/endian.h"
+#include "battle_members_fixture.hpp"
 #include "console/cdrom/disc.h"
 #include "console/gpu/video.h"
 #include "console/kernel/psyq_ext.h"
@@ -117,8 +118,8 @@ struct ImageChange {
 
 // Check the overlay boundary before issuing the next input, including idle spans.
 bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, const bof3::NameEditor& editor,
-                 const bof3::CampaignEntry& entry, const bof3::ScriptedBattle& battle, const bof3::BattleParty& lineup,
-                 const bof3::CameraOrbit* look) {
+                 const bof3::CampaignEntry& entry, const bof3::ScriptedBattle& battle,
+                 const bof3::transition::BattleMembersFixture& lineup, const bof3::CameraOrbit* look) {
     // Running FNV-1a of the pre-transfer USA trace from tick 1,900 through the mine exit request.
     struct Checkpoint {
         bof3::u32 tick;
@@ -201,9 +202,9 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
             }
             // The world changes phase between cumulative hash checkpoints.
             using Phase = bof3::ScriptedBattle::Phase;
-            if ((time == 7272 || time == 12068) &&
-                (lineup.encounter != battle.encounter || lineup.members.size() != 1 || lineup.members[0].slot != 0)) {
-                std::cerr << "Unexpected scripted formation at " << time << ", encounter " << lineup.encounter
+            if ((time == 7272 || time == 12068) && (!lineup.formed || lineup.formation.encounter != battle.encounter ||
+                                                    lineup.members.size() != 1 || lineup.members.front().slot != 0)) {
+                std::cerr << "Unexpected scripted formation at " << time << ", encounter " << lineup.formation.encounter
                           << ", members " << lineup.members.size() << '\n';
                 return false;
             }
@@ -283,6 +284,8 @@ int main(int argc, char** argv) {
     controls.input = repeat.controls();
     bof3::transition::WalkingFixture walkers;
     controls.field.walkers = walkers.bind();
+    bof3::transition::BattleMembersFixture battle_members;
+    controls.combat.members = battle_members.bind();
     // Use the same inventory as the game without linking the test to EnTT.
     auto state =
         std::apply([]<typename... T>(T*...) { return std::tuple<std::remove_const_t<T>...>{}; }, controls.resources());
@@ -299,9 +302,9 @@ int main(int argc, char** argv) {
     } unbind{console};
     console.controls = &controls;
     if (input == "mine" || input == "look") {
-        const bool ok = verify_mine(*session, *controls.menu.choice, *controls.menu.editor, *controls.story.entry,
-                                    *controls.combat.battle, *controls.combat.lineup,
-                                    input == "look" ? controls.field.orbit : nullptr);
+        const bool ok =
+            verify_mine(*session, *controls.menu.choice, *controls.menu.editor, *controls.story.entry,
+                        *controls.combat.battle, battle_members, input == "look" ? controls.field.orbit : nullptr);
         std::cout << std::dec << input << " walk dispatches=" << walkers.dispatches
                   << " actor projections=" << walkers.projections << '\n';
         // The mine adds forced first steps at VBlanks 9,867 and 15,349. The camera chord suppresses travel.

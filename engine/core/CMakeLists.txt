@@ -1,22 +1,23 @@
 find_package(Threads REQUIRED)
 
 add_library(engine_core SHARED
-	src/clock.cpp
-	src/strings.cpp
-	src/log.cpp
+	src/time/clock.cpp
+	src/text/strings.cpp
+	src/diagnostics/log.cpp
+	src/diagnostics/crash_report.cpp
 	src/arena/arena.cpp
-	src/memory_context.cpp
-	src/tlsf_pool.cpp
-	src/rng.cpp
-	src/jobs.cpp
-	src/vfs.cpp
-	src/asset_store.cpp
+	src/memory/memory_context.cpp
+	src/memory/tlsf_pool.cpp
+	src/random/rng.cpp
+	src/jobs/jobs.cpp
+	src/vfs/vfs.cpp
+	src/assets/asset_store.cpp
 	src/format/format_adapters.cpp
 	src/format/image.cpp
 	src/format/ktx2.cpp
 	src/format/gltf.cpp
 	src/format/webm.cpp
-	src/crash_report.cpp
+	src/format/markdown.cpp
 	src/dynlib/dynlib_common.cpp
 )
 add_library(engine::core ALIAS engine_core)
@@ -80,6 +81,7 @@ target_link_libraries(engine_core
 		PkgConfig::ENGINE_DAV1D
 		PkgConfig::ENGINE_OPUS
 		cgltf::cgltf
+		md4c::md4c
 		wuffs::wuffs
 		stb::stb
 		spdlog::spdlog
@@ -90,7 +92,7 @@ target_compile_definitions(engine_core PRIVATE ENGINE_HAS_WUFFS=1)
 if(BUILD_TESTING)
 	add_executable(engine_core_tests)
 	target_link_libraries(engine_core_tests PRIVATE engine::core foundation::host foundation::paths engine::test_main engine::warnings)
-	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters logging_memory)
+	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters markdown logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_core_tests engine_core_crash_report tests/crash_report_test.cpp)

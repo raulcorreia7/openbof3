@@ -15,8 +15,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from disc_source import resolve_disc
-from replay import check_client_timeline, recording
-from verify_parity import decode_png_rgba, headless_env
+from parity.png import decode_png_rgba
+from parity.runners import headless_env
+from replay_runner.recording import check_client_timeline, recording
 
 
 def check_disc_paths() -> None:

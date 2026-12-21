@@ -32,6 +32,25 @@ std::string describe(const ModLoadError& error) {
     return message;
 }
 
+std::string describe(const CampaignCatalogIssues& issues) {
+    if (issues.empty()) return "Campaign catalog validation failed";
+    std::string message = "Campaign catalog validation failed: ";
+    for (usize i = 0u; i < issues.size(); ++i) {
+        if (i != 0u) message += "; ";
+        const auto& issue = issues[i];
+        message += issue.category;
+        message += "/";
+        message += issue.id;
+        if (!issue.field.empty()) {
+            message += ".";
+            message += issue.field;
+        }
+        message += ": ";
+        message += issue.message;
+    }
+    return message;
+}
+
 const std::string& writer(const Prototype& row) {
     return row.override_history.empty() ? row.source_mod : row.override_history.back();
 }
@@ -78,6 +97,7 @@ struct CampaignAssets {
 };
 
 void register_campaign_schemas(PrototypeRegistry& prototypes) {
+    register_campaign_catalog_schemas(prototypes);
     constexpr f64 limit = std::numeric_limits<u32>::max();
     prototypes.register_schema({"menu_label", {{"text", PrototypeFieldType::String, true, {}, {}, true, {}}}, false});
     prototypes.register_schema({"timing",
@@ -295,6 +315,9 @@ Check stage_campaign(CampaignData& settings, TwoStageModLoader& loader, Campaign
         !plan)
         return std::unexpected(describe(plan.error()));
     if (auto data = loader.run_stage1_data(); !data) return std::unexpected(describe(data.error()));
+    auto catalog = import_campaign_catalog(loader.prototypes());
+    if (!catalog) return std::unexpected(describe(catalog.error()));
+    settings.catalog = std::move(*catalog);
     std::vector<TexturePack::Layer> selected;
     selected.reserve(packs.layers.size());
     std::vector<DialoguePackLayer> dialogue_layers;
@@ -317,6 +340,7 @@ Check stage_campaign(CampaignData& settings, TwoStageModLoader& loader, Campaign
     settings.textures = std::move(*textures);
     const auto& prototypes = loader.prototypes();
     for (const auto& category : prototypes.categories()) {
+        if (category == "master" || category == "dragon_gene" || category == "party_member") continue;
         for (const auto& id : prototypes.ids(category)) {
             if (auto result = read_setting(settings, *prototypes.find(category, id)); !result) return result;
         }

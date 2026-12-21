@@ -5,7 +5,7 @@
 //               KTX2 (GPU-ready container + level index + RGBA8 decode)
 //   - Models:   glTF 2.0 (.glb / .gltf via cgltf)
 //   - Video:    IMovieSource (WebM AV1+Opus via system dav1d + libopus; alongside adapter streams)
-//   - Data:     TOML, JSON, CSV
+//   - Data:     TOML, JSON, CSV, Markdown (CommonMark/GFM via md4c)
 
 #include <engine/core/asset_store.hpp>
 #include <engine/core/strings.hpp>
@@ -32,6 +32,8 @@ inline constexpr StrId kFormatWebm = "webm"_id;
 inline constexpr StrId kFormatToml = "toml"_id;
 inline constexpr StrId kFormatJson = "json"_id;
 inline constexpr StrId kFormatCsv = "csv"_id;
+inline constexpr StrId kFormatMd = "md"_id;
+inline constexpr StrId kFormatMarkdown = "markdown"_id;
 
 struct DecodedImage {
     u32 width = 0;
@@ -90,6 +92,45 @@ struct DecodedCsv {
     std::vector<std::vector<Str>> rows;
 };
 
+enum class MarkdownFlavor : u8 {
+    CommonMark = 0,
+    GitHub,
+};
+
+struct MarkdownOptions {
+    MarkdownFlavor flavor = MarkdownFlavor::CommonMark;
+    usize max_input_bytes = usize{4} * 1024 * 1024;
+    usize max_output_bytes = usize{16} * 1024 * 1024;
+    usize max_blocks = 65536;
+    usize max_spans = 65536;
+    usize max_nesting = 64;
+};
+
+struct MarkdownHeading {
+    u8 level = 0;
+    Str text;
+};
+
+struct MarkdownLink {
+    Str text;
+    Str url;
+    Str title;
+};
+
+struct MarkdownDocument {
+    // Sanitized HTML fragment. Raw HTML is escaped, URLs are restricted to safe schemes,
+    // and every text/attribute byte is HTML-escaped.
+    Str html;
+    // Text-only rendering with block separation and decoded entities/escapes.
+    Str text;
+    std::vector<MarkdownHeading> headings;
+    std::vector<MarkdownLink> links;
+    std::vector<MarkdownLink> images;
+};
+
+// Validates UTF-8, parses CommonMark/GFM via md4c, and enforces the supplied limits.
+[[nodiscard]] Expected<MarkdownDocument, AssetError> parse_markdown(ByteSpan utf8, const MarkdownOptions& options = {});
+
 } // namespace engine::core
 
 namespace engine::media {
@@ -147,7 +188,7 @@ using engine::media::open_movie;
 using engine::media::open_webm_av1_movie;
 
 // Registers all standard modder-first FormatAdapters (PNG/JPEG/BMP/GIF/TGA/WebP/QOI/image, KTX2, glTF, WebM/AV1+Opus,
-// TOML, JSON, CSV).
+// TOML, JSON, CSV, Markdown).
 void register_standard_format_adapters(FormatAdapterRegistry& registry);
 void register_standard_format_adapters(AssetStore& store);
 
