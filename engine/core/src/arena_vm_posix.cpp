@@ -1,9 +1,19 @@
 #include "arena_vm.hpp"
 
+#include <cstdlib>
 #include <sys/mman.h>
 #include <unistd.h>
 
 namespace engine::core::detail {
+
+void* aligned_allocate(usize size, usize align) noexcept {
+    void* ptr{};
+    return ::posix_memalign(&ptr, align, size) == 0 ? ptr : nullptr;
+}
+
+void aligned_free(void* ptr) noexcept {
+    std::free(ptr);
+}
 
 usize vm_page_size() noexcept {
     const long page = ::sysconf(_SC_PAGESIZE);

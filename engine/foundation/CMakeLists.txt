@@ -6,9 +6,21 @@ endif()
 option(FOUNDATION_BUILD_HOST "Build the host filesystem adapters" OFF)
 option(FOUNDATION_ZIP "Build the archive reader over portable byte sources" OFF)
 
+include("${CMAKE_CURRENT_LIST_DIR}/scalars.cmake")
+
+add_library(foundation_paths INTERFACE)
+add_library(foundation::paths ALIAS foundation_paths)
+target_compile_features(foundation_paths INTERFACE cxx_std_23)
+target_sources(foundation_paths INTERFACE
+	FILE_SET HEADERS
+	BASE_DIRS include
+	FILES include/foundation/paths/utf8.hpp
+)
+
 add_library(foundation_base INTERFACE)
 add_library(foundation::base ALIAS foundation_base)
 target_compile_features(foundation_base INTERFACE cxx_std_23)
+target_link_libraries(foundation_base INTERFACE foundation::scalars)
 target_sources(foundation_base INTERFACE
 	FILE_SET HEADERS
 	BASE_DIRS include
@@ -60,11 +72,16 @@ if(FOUNDATION_ZIP)
 endif()
 
 if(FOUNDATION_BUILD_HOST)
+	if(WIN32)
+		set(foundation_host_platform_source src/host/windows.cpp)
+	else()
+		set(foundation_host_platform_source src/host/posix.cpp)
+	endif()
 	add_library(foundation_host STATIC
-		src/host/files.cpp
-		src/host/posix.cpp
 		src/host/directory_mount.cpp
+		src/host/files.cpp
 		src/host/writable_directory.cpp
+		${foundation_host_platform_source}
 	)
 	add_library(foundation::host ALIAS foundation_host)
 	target_compile_features(foundation_host PUBLIC cxx_std_23)
@@ -76,7 +93,7 @@ if(FOUNDATION_BUILD_HOST)
 			include/foundation/host/files.hpp
 			include/foundation/host/writable_directory.hpp
 	)
-	target_link_libraries(foundation_host PUBLIC foundation::io)
+	target_link_libraries(foundation_host PUBLIC foundation::io PRIVATE foundation::paths)
 	if(FOUNDATION_ZIP)
 		target_sources(foundation_host
 			PRIVATE
@@ -114,11 +131,11 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET foundation::host)
 		tests/host/directory_mount.cpp
 		tests/host/writable_directory.cpp
 	)
-	target_link_libraries(foundation_tests PRIVATE foundation::host engine::test_main engine::warnings)
+	find_package(Threads REQUIRED)
+	target_link_libraries(foundation_tests PRIVATE foundation::host engine::test_main engine::warnings Threads::Threads)
 	if(FOUNDATION_ZIP)
-		find_package(Threads REQUIRED)
 		target_sources(foundation_tests PRIVATE tests/host/zip_mount.cpp)
-		target_link_libraries(foundation_tests PRIVATE ZLIB::ZLIB Threads::Threads)
+		target_link_libraries(foundation_tests PRIVATE ZLIB::ZLIB)
 	endif()
 	add_test(NAME foundation_tests COMMAND foundation_tests)
 	set_tests_properties(foundation_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")

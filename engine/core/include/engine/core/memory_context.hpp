@@ -2,7 +2,7 @@
 
 // Unified 5-tier arena + TLSF memory context for frame scratch, scene/area reset, and bounded staging.
 //   Tier 1: VirtualArena (VM reserve + 64 KiB commit)
-//   Tier 2: ScratchGuard / acquire_scratch() (dual thread-local scratch with conflict avoidance)
+//   Tier 2: ScratchGuard / acquire_scratch() (thread-local leases with conflict avoidance)
 //   Tier 3: FrameArena (ping-pong A/B per-frame allocator)
 //   Tier 4: AreaArena (scene reset) + PoolArena<T> (generational handles) + TlsfPool (O(1) bounded pool)
 //   Tier 5: engine_alloc / engine_free (aligned engine heap boundary)
@@ -43,7 +43,7 @@ public:
     MemoryContext& operator=(const MemoryContext&) = delete;
 
     // Tier-2 thread-local scratch (zero aliasing with caller-supplied conflict arenas).
-    [[nodiscard]] static ScratchGuard scratch(Span<const VirtualArena*> conflicts = {}) noexcept {
+    [[nodiscard]] static ScratchGuard scratch(Span<const VirtualArena*> conflicts = {}) {
         return acquire_scratch(conflicts);
     }
 

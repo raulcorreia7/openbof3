@@ -5,10 +5,12 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     include(CTest)
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/../../../engine/foundation/scalars.cmake")
 add_library(bof3_compat INTERFACE)
 add_library(bof3::compat ALIAS bof3_compat)
 target_compile_features(bof3_compat INTERFACE cxx_std_23)
 target_include_directories(bof3_compat INTERFACE include ../include)
+target_link_libraries(bof3_compat INTERFACE foundation::scalars)
 
 set(COMPAT_DECOMP_DIR "" CACHE PATH "Local Git repository containing the pinned enhanced Decomp source")
 if(COMPAT_DECOMP_DIR)

@@ -1,4 +1,3 @@
-#include <engine/core/arena.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/clock.hpp>
 #include <engine/core/format_adapters.hpp>
@@ -14,6 +13,7 @@
 #include <engine/sim/world.hpp>
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/io/vfs.hpp>
+#include <foundation/paths/utf8.hpp>
 
 #include <array>
 #include <atomic>
@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    const auto mount = foundation::host::make_directory_mount(opts.pack_dir);
+    const auto mount = foundation::host::make_directory_mount(foundation::paths::path_from_utf8(opts.pack_dir));
     if (!mount) {
         std::cerr << "headless: failed to mount pack directory: " << foundation::io::vfs_error_name(mount.error())
                   << '\n';
@@ -289,7 +289,6 @@ int main(int argc, char** argv) {
         (void)rhi_device.submit(cmd);
 
         world.end_frame();
-        engine::core::global_frame_arena().swap(false);
     }
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
