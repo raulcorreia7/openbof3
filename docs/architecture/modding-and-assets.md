@@ -117,10 +117,27 @@ Session ABI 38 binds rules through [FieldControls](../../games/bof3/include/bof3
 An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP-based PK4 with the same root layout. The Enhanced v1 texture manifest has a separate contract.
 
 1. [CampaignData](../../games/bof3/src/sys/campaign_data.cpp) resolves dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
-2. [The session loader](../../games/bof3/legacy/src/session_media.cpp) reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/legacy/include/bof3/legacy/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Only known data and tables qualify. Code, auxiliary modules, reserved entries, unknown slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
+2. [The session loader](../../games/bof3/legacy/src/session_media.cpp) reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/legacy/include/bof3/legacy/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. [The disc adapter](../../games/bof3/transition/session_disc.cpp) publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 
 The campaign requires each replacement to have exactly the original length. That preserves offsets used by streaming reads. Staged original archives and replacement payloads each have a 256 MiB budget for the full selection. F6 accepts the same effective archive bytes. Restart to add, change or remove an archive once the game has started. A rejected reload preserves the previous settings and media.
+
+### Import Studio field edits
+
+Use an unmodified USA extraction as the source for conversion. Both directories and ZIP-based PK4 exports are accepted. Set `PACK_DIR` to a new directory for each export.
+
+```sh
+make extract DISC="/path/to/game.cue"
+make studio-pack STUDIO="/path/to/field.pk4" PACK_ID=orchard.map PACK_DIR=build/packs/orchard
+make run DISC=build/disc/usa ARGS="--mod build/packs/orchard"
+```
+
+The [converter](../../games/bof3/tools/studio_pack.py) reads `assets/entries.toml`. Each `[[entries]]` names an uppercase `archive`, a zero-based `entry`, the `sha256` of the original slot without sector padding and a replacement `file`. The optional `assets/catalog.json` must describe the same rows in order, identify `SLUS_004.22` and use version 1. Its addresses, types, sizes and original and replacement hashes must match. Conversion streams one slot at a time and publishes `pack.toml` and the `emi/` files together. The game checks what each payload can change when it opens the pack.
+
+- A [field grid](../../games/bof3/legacy/src/field_grid.hpp) has 5,000 bytes. Width and height come from the original map. Cell zero uses the high nibble. A final unused low nibble and all trailing bytes must match the original, including in an initially empty grid.
+- Actor appearance edits in a fixed campaign archive preserve IDs and script sections. Each changed row must reference a local palette, page 7, 9, 11 or 13, a vertical texture offset divisible by 8 and mode 1 through 4. Preview the result in motion. A valid texture offset can still crop a sprite.
+- [Field placement](../../games/bof3/legacy/src/field_placement.cpp) requires a unique area module and matching area number. The game reads the original disc executable once per load to locate the setup. It walks the original instructions, checks in-bounds positions, supported facing values and scene changes within the same script section, then rebuilds those operands on a copy. Changes to pointers, instructions, exits or unrelated bytes reject the whole load. The executable counts toward the original archive budget.
+- To compare every edited and untouched slot with the source, set `BOF3_DISC_DIR` to the extraction and `OPENBOF_TEST_STUDIO_PACK` to the converted pack when running `ctest --test-dir build/linux-debug -R games_bof3_studio_session -V`.
 
 ### Comparison importer
 
