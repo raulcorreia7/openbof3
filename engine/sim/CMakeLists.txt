@@ -22,6 +22,7 @@ add_library(engine_sim SHARED
 	src/game_host_reload.cpp
 	src/game_host_play.cpp
 	src/luau_host.cpp
+	src/luau_prototypes.cpp
 	src/luau_ecs_bridge.cpp
 	src/luau_fields.cpp
 	src/luau_mod_bridge.cpp

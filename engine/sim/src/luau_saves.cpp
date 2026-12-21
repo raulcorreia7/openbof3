@@ -61,6 +61,26 @@ bool decode(ByteSpan blob, Entries& output) {
 
 } // namespace
 
+LuauHost::Impl::ModRuntime& LuauHost::Impl::mod_runtime(StrView mod_id) {
+    if (const auto it = mods.find(mod_id); it != mods.end()) return it->second;
+    return mods.try_emplace(Str(mod_id), ModRuntime{}).first->second;
+}
+
+int LuauHost::Impl::get_or_create_mod_env(StrView mod_id) {
+    auto& rt = mod_runtime(mod_id);
+    if (rt.env_ref == LUA_NOREF) {
+        load_mod_save_from_world(mod_id, rt);
+        lua_newtable(L);
+        lua_newtable(L);
+        lua_pushvalue(L, LUA_GLOBALSINDEX);
+        lua_setfield(L, -2, "__index");
+        lua_setmetatable(L, -2);
+        rt.env_ref = lua_ref(L, -1);
+        lua_pop(L, 1);
+    }
+    return rt.env_ref;
+}
+
 void LuauHost::Impl::load_mod_save_from_world(StrView mod_id, ModRuntime& rt) {
     rt.save_dirty = false;
     rt.save_kv.clear();

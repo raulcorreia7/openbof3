@@ -1,3 +1,6 @@
+#include <engine/core/log.hpp>
+#include <foundation/io/vfs.hpp>
+
 #include "luau_internal.hpp"
 
 #include <algorithm>
@@ -127,6 +130,83 @@ Expected<void, LuauError> LuauHost::run_stage2_control(Span<const ModScriptSet> 
         if (!mod.control_luau.empty()) scripts.push_back({mod.mod_id, mod.control_luau});
     }
     return impl_->activate(scripts, activation);
+}
+
+void LuauHost::reset() {
+    if (impl_->callbacks_live() || impl_->pending) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "Luau reset rejected while callbacks are dispatching");
+        return;
+    }
+    SimWorld* const world = &impl_->world;
+    const LuauQuotas quotas = impl_->quotas;
+    impl_.reset();
+    impl_ = std::make_unique<Impl>(*world, quotas);
+}
+
+Expected<void, LuauError> LuauHost::eval_mod_chunk(StrView mod_id, StrView chunk_name, StrView source) {
+    return impl_->compile_and_run(mod_id, chunk_name, source);
+}
+
+Expected<void, LuauError> LuauHost::run_stage1_data(Span<const ModScriptSet> ordered_mods) {
+    if (impl_->pending || impl_->callbacks_live())
+        return std::unexpected(LuauError{"Cannot load data during dispatch"});
+    SimWorld scratch;
+    Impl data{scratch, impl_->quotas};
+    data.prototypes = impl_->prototypes;
+    struct Phase {
+        Str ModScriptSet::* source;
+        cstr file;
+    };
+    constexpr Phase phases[]{
+        {&ModScriptSet::data_luau, "/data.luau"},
+        {&ModScriptSet::data_updates_luau, "/data-updates.luau"},
+        {&ModScriptSet::data_final_fixes_luau, "/data-final-fixes.luau"},
+    };
+    for (const auto& phase : phases) {
+        for (const auto& mod : ordered_mods) {
+            const auto& source = mod.*phase.source;
+            if (source.empty()) continue;
+            if (auto result = data.compile_and_run(mod.mod_id, mod.mod_id + phase.file, source); !result) return result;
+        }
+    }
+    impl_->prototypes = std::move(data.prototypes);
+    return {};
+}
+
+Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_control_source) {
+    const Str key(mod_id);
+    if (impl_->callbacks_live() || impl_->pending) {
+        return std::unexpected(LuauError{Str("cannot reload mod '") + key + "' while callbacks are dispatching"});
+    }
+    const Impl::Script script{key, new_control_source};
+    auto result = impl_->activate({&script, 1}, {}, true);
+    const Str error = result ? Str{} : result.error().message;
+    if (result) {
+        ENGINE_LOG_CH_INFO(core::LogChannel::HotReload, Str("reloaded Luau script: ") + key);
+    } else {
+        ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, Str("Luau reload failed in ") + key + ": " + error);
+    }
+    impl_->world.event_bus().trigger<ScriptReloadedEvent>(
+        ScriptReloadedEvent{key, reload_generation(key), result.has_value(), error});
+    return result;
+}
+
+Expected<void, LuauError> LuauHost::reload_mod_from_file(StrView mod_id, const foundation::io::vfs& files,
+                                                         StrView path) {
+    if (impl_->callbacks_live() || impl_->pending) {
+        return std::unexpected(
+            LuauError{Str("cannot reload mod '") + Str(mod_id) + "' while callbacks are dispatching"});
+    }
+    auto source = foundation::io::read_text(files, path, impl_->quotas.max_script_bytes);
+    if (!source)
+        return std::unexpected(LuauError{Str(path) + ": " + Str(foundation::io::vfs_error_name(source.error()))});
+    return reload_mod(mod_id, *source);
+}
+
+u64 LuauHost::reload_generation(StrView mod_id) const noexcept {
+    const auto it = impl_->mods.find(mod_id);
+    if (it == impl_->mods.end()) return 0u;
+    return it->second.reload_generation;
 }
 
 } // namespace engine::sim

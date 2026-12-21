@@ -297,4 +297,75 @@ void register_luau_callbacks(lua_State* state, LuauHost::Impl* host) {
                    });
 }
 
+void push_lib_table(lua_State* state, LuauHost::Impl* host, cstr name, LuauLibrary functions) {
+    lua_createtable(state, 0, static_cast<int>(functions.size()));
+    for (const auto& [key, fn] : functions) {
+        lua_pushlightuserdata(state, host);
+        lua_pushcclosure(state, fn, key, 1);
+        lua_setfield(state, -2, key);
+    }
+    lua_setglobal(state, name);
+}
+
+bool LuauHost::Impl::callbacks_live() const noexcept {
+    return callback_dispatch_depth != 0 || world.dispatching();
+}
+
+int LuauHost::Impl::call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults, const LuauRuleContext* context) {
+    if (!L || fn_ref == LUA_NOREF) return LUA_ERRRUN;
+    return invoke(mod_id, nargs, nresults, true, context);
+}
+
+int LuauHost::Impl::invoke(StrView mod_id, int nargs, int nresults, bool callback, const LuauRuleContext* context) {
+    struct Frame {
+        Impl& host;
+        StrView mod{host.current_mod_id};
+        const LuauRuleContext* rule{host.active_rule};
+        u32 depth{host.callback_dispatch_depth};
+        u64 ticks{host.interrupt_ticks};
+        bool armed{host.interrupt_armed};
+        ~Frame() {
+            host.current_mod_id = mod;
+            host.active_rule = rule;
+            host.callback_dispatch_depth = depth;
+            host.interrupt_ticks = ticks;
+            host.interrupt_armed = armed;
+        }
+    };
+    const Frame frame{*this};
+    current_mod_id = mod_id;
+    active_rule = context;
+    if (callback) ++callback_dispatch_depth;
+    interrupt_ticks = 0;
+    interrupt_armed = true;
+    return lua_pcall(L, nargs, nresults, 0);
+}
+
+Expected<Str, LuauError> LuauHost::activate_option(StrView mod_id, StrView id, i32 value) {
+    const auto mod = impl_->mods.find(mod_id);
+    if (mod == impl_->mods.end()) return std::unexpected(LuauError{"Unknown mod"});
+    const auto& rt = mod->second;
+    const auto option = std::ranges::find(rt.options, id, &LuauOption::id);
+    if (option == rt.options.end() || option->page()) return std::unexpected(LuauError{"Unknown control"});
+    if (option->editable() && (value < option->minimum || value > option->maximum)) {
+        return std::unexpected(LuauError{"Control value out of range"});
+    }
+
+    const auto callback = rt.option_callbacks.find(option->id);
+    if (callback == rt.option_callbacks.end()) return Str{};
+    auto* state = impl_->L;
+    lua_getref(state, callback->second);
+    if (option->kind == LuauOptionKind::Toggle) {
+        lua_pushboolean(state, value != 0);
+    } else if (option->editable()) {
+        lua_pushinteger(state, value);
+    }
+    const int rc = impl_->call_lua_ref(mod_id, callback->second, option->editable() ? 1 : 0, 1);
+    Str message;
+    if (lua_type(state, -1) == LUA_TSTRING) message = lua_tostring(state, -1);
+    lua_pop(state, 1);
+    if (rc != 0) return std::unexpected(LuauError{message.empty() ? "Control callback failed" : message});
+    return message;
+}
+
 } // namespace engine::sim
