@@ -19,6 +19,8 @@ inline constexpr u64 kMaxImagePixels = u64{64} * 1024u * 1024u; // 64M pixels (2
 [[nodiscard]] Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw);
 [[nodiscard]] Expected<AssetPayload, AssetError> decode_gltf(ByteSpan raw);
 [[nodiscard]] Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan raw);
+[[nodiscard]] Expected<AssetPayload, AssetError> decode_markdown(StrId format, ByteSpan raw,
+                                                                 const MarkdownOptions& options = {});
 [[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> open_webm_impl(std::vector<byte> owned);
 
 } // namespace engine::core::detail

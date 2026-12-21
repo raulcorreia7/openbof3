@@ -70,6 +70,9 @@ template <class Target> void register_standard_adapters_impl(Target& target) {
     target.register_adapter(kFormatToml, [](ByteSpan raw) { return decode_text_passthrough(kFormatToml, raw); });
     target.register_adapter(kFormatJson, [](ByteSpan raw) { return decode_text_passthrough(kFormatJson, raw); });
     target.register_adapter(kFormatCsv, &decode_csv);
+    target.register_adapter(kFormatMd, [](ByteSpan raw) { return detail::decode_markdown(kFormatMd, raw); });
+    target.register_adapter(kFormatMarkdown,
+                            [](ByteSpan raw) { return detail::decode_markdown(kFormatMarkdown, raw); });
 }
 } // namespace
 

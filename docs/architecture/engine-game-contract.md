@@ -6,7 +6,7 @@ The host owns the world, devices and module lifetime. A game supplies rules and 
 
 Both entry points validate `abi_version` and `struct_size`. The shared-registry interface depends on compatible C++ builds of EnTT and the bridge types. Use the flat interface for an independent implementation. The temporary campaign provider has its own [session contract](../../games/bof3/include/bof3/session.hpp).
 
-[`GameHost`](../../engine/sim/src/game_host.cpp) implements two versioned C ABI contracts in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and auto-negotiates `engine_game_module_get_api` (`GameModuleApi`) first, falling back to `engine_game_get_api` (`GameApi`):
+[`GameHost`](../../engine/sim/src/module/game_host.cpp) implements two versioned C ABI contracts in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and auto-negotiates `engine_game_module_get_api` (`GameModuleApi`) first, falling back to `engine_game_get_api` (`GameApi`):
 
 - **Shared-registry ABI (`EngineApi` ↔ `GameApi`, `ENGINE_GAME_API_VERSION == 1`):** Re-exported by [`sdk/abi/include/openbof3/sdk/game_api.h`](../../sdk/abi/include/openbof3/sdk/game_api.h) and paired with [`engine/sim/include/engine/sim/host_bridge.hpp`](../../engine/sim/include/engine/sim/host_bridge.hpp). Currently used by `games/bof3` (both campaign [`game.cpp`](../../games/bof3/src/game.cpp) and native comparison [`native_game.cpp`](../../games/bof3/src/native_game.cpp)) and [`games/sandbox/src/sandbox_game.cpp`](../../games/sandbox/src/sandbox_game.cpp). The host owns `SimWorld` (`entt::registry` + `entt::meta_ctx`) and `HostBridge`.
 - **Flat C module ABI (`EngineServices` ↔ `GameModuleApi`, `ENGINE_CONTRACT_ABI_VERSION == 1`):** Strictly flat C ABI — never crosses the DSO boundary with `entt::registry`, `entt::dispatcher`, `entt::meta_ctx`, or C++ STL types. Each module owns its internal ECS and hands over state via versioned binary buffers (`serialize_state` / `deserialize_state`). Verified by [`engine_contract_test.cpp`](../../engine/sim/tests/engine_contract_test.cpp) and [`module_hot_reload_test.cpp`](../../engine/sim/tests/module_hot_reload_test.cpp).
@@ -34,7 +34,7 @@ Both entry points validate `abi_version` and `struct_size`. The shared-registry 
 
 ### Shared-Registry C ABI (`ENGINE_GAME_API_VERSION == 1`)
 
-Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/src/game_host.cpp):
+Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/src/module/game_host.cpp):
 
 | Struct      | Field / Callback                                                                 | Contract                                                                                   |
 | ----------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -52,7 +52,7 @@ Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/inclu
 
 ### Flat C Module ABI (`ENGINE_CONTRACT_ABI_VERSION == 1`)
 
-Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/src/game_host.cpp), preserving the `abi_version` + `struct_size` prefix without version-suffixed struct names (enforced by [`rules/ast-grep/no-version-suffix-api.yml`](../../rules/ast-grep/no-version-suffix-api.yml)):
+Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/src/module/game_host.cpp), preserving the `abi_version` + `struct_size` prefix without version-suffixed struct names (enforced by [`rules/ast-grep/no-version-suffix-api.yml`](../../rules/ast-grep/no-version-suffix-api.yml)):
 
 | Struct           | Implemented Fields / Callbacks                                                                                                                                                                         | Contract                                                                                                                               |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -62,7 +62,7 @@ Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/inclu
 
 ## Hot-Reload Lifecycle
 
-`GameHost` ([`engine/sim/include/engine/sim/game_host.hpp`](../../engine/sim/include/engine/sim/game_host.hpp), [`engine/sim/src/game_host.cpp`](../../engine/sim/src/game_host.cpp)) performs live shared-library hot reload without dangling vtables, stale signal pointers, or leaked mappings.
+`GameHost` ([`engine/sim/include/engine/sim/game_host.hpp`](../../engine/sim/include/engine/sim/game_host.hpp), [`engine/sim/src/module/game_host.cpp`](../../engine/sim/src/module/game_host.cpp)) performs live shared-library hot reload without dangling vtables, stale signal pointers, or leaked mappings.
 
 ```mermaid
 sequenceDiagram
@@ -146,7 +146,7 @@ General-purpose `malloc`/`new` is banned from steady-state simulation and render
 
 EnTT relies on type indices and `entt::meta_ctx` internals that break across shared-library boundaries unless configured explicitly. OpenBOF enforces five rules:
 
-1. **Stable 64-bit atomic type IDs across all targets:** [`cmake/entt.cmake`](../../cmake/entt.cmake) defines `ENTT_ID_TYPE=std::uint64_t` and `ENTT_USE_ATOMIC` `INTERFACE` on `EnTT::EnTT` so every target (including flat-C-ABI modules that do not link `engine_sim`) shares identical EnTT layout and thread-safe type-index counters, while [`engine/sim/CMakeLists.txt`](../../engine/sim/CMakeLists.txt) sets `ENTT_API_EXPORT` `PRIVATE` on `engine_sim` and `ENTT_API_IMPORT` `INTERFACE` on its consumers. Core engine pools (`Transform`, `PrevTransform`, `WorldTransform`, `Teleported`, `Name`, `Parent`, `Children`, `PrefabRef`) are instantiated once inside [`SimWorld::SimWorld()`](../../engine/sim/src/world.cpp) so their vtables reside permanently in `libengine_sim`.
+1. **Stable 64-bit atomic type IDs across all targets:** [`cmake/entt.cmake`](../../cmake/entt.cmake) defines `ENTT_ID_TYPE=std::uint64_t` and `ENTT_USE_ATOMIC` `INTERFACE` on `EnTT::EnTT` so every target (including flat-C-ABI modules that do not link `engine_sim`) shares identical EnTT layout and thread-safe type-index counters, while [`engine/sim/CMakeLists.txt`](../../engine/sim/CMakeLists.txt) sets `ENTT_API_EXPORT` `PRIVATE` on `engine_sim` and `ENTT_API_IMPORT` `INTERFACE` on its consumers. Core engine pools (`Transform`, `PrevTransform`, `WorldTransform`, `Teleported`, `Name`, `Parent`, `Children`, `PrefabRef`) are instantiated once inside [`SimWorld::SimWorld()`](../../engine/sim/src/world/world.cpp) so their vtables reside permanently in `libengine_sim`.
 2. **Single world instance, zero global registries:** `SimWorld` ([`engine/sim/include/engine/sim/world.hpp`](../../engine/sim/include/engine/sim/world.hpp)) owns `entt::registry`, `entt::meta_ctx`, `RelationStore`, `ReflectionCatalog`, `DynamicPodStorage`, `PrefabRegistry`, an `EventBus` with its own `EventQueue`, `core::MemoryContext`, `RulePipelineRegistry`, `PhaseScheduler`, and `ModSaveStore`. Multiple independent `SimWorld` instances can coexist in the same process (parallel tests, world cloning via `clone_world()`, headless servers).
 3. **Explicit per-world `meta_ctx`:** Every `entt::meta_factory`, `entt::meta_reset`, and `entt::resolve` call passes `world.meta_ctx()` explicitly (zero `entt::locator<entt::meta_ctx>` globals). `bind_game_meta_context(api)` is kept as a no-op compatibility helper for legacy `GameApi` modules.
 4. **Zero mutable file-scope globals in game modules:** All module runtime state lives either as trivially copyable POD components registered via `register_game_component<GameT>()` (validated by `static_assert(std::is_trivially_copyable_v<GameT>)`), or in `registry.ctx()` with explicit construction in `on_load` and erasure in `on_unload`. (Because EnTT `v4.0.0`'s `registry_context` stores type-erased `basic_any<0u>` values whose vtable lives in the emplacing DSO, every module-emplaced `ctx` entry must be erased before `dlclose()`.)

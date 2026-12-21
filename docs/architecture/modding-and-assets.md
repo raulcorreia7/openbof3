@@ -34,7 +34,7 @@ The [cooker](../../tools/cook/openbof_cook.py) writes and flushes an adjacent te
 
 ### Publishing data
 
-[TwoStageModLoader](../../sdk/modding/src/mod_loader.cpp) builds an isolated world and Luau environment for the data phase. The loader reads prototypes from TOML, merges locale layers by key and runs each of the three data phases across all packs. The VM defaults to 64 MiB and 200,000 interrupt ticks. Scripts that run during this phase cannot publish save writes or systems to the live world.
+[TwoStageModLoader](../../sdk/modding/src/loader/mod_loader.cpp) builds an isolated world and Luau environment for the data phase. The loader reads prototypes from TOML, merges locale layers by key and runs each of the three data phases across all packs. The VM defaults to 64 MiB and 200,000 interrupt ticks. Scripts that run during this phase cannot publish save writes or systems to the live world.
 
 - [PrototypeDb](../../engine/sim/include/engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
 - [PrototypeRegistry](../../sdk/modding/include/openbof3/modding/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
@@ -165,7 +165,7 @@ Registered in [`engine/core/include/engine/core/format_adapters.hpp`](../../engi
 | 3D Areas/Models | glTF 2.0 (`.glb`, `.gltf`) with `extras` collision/lighting metadata                                     | `cgltf` (clean round-trip with Blender & Godot)                                                                                                            |
 | Video           | WebM (AV1+Opus), retail STR/MDEC                                                                         | system `dav1d` + `libopus` (`IMovieSource`), built-in MDEC (100% permissive license, zero FFmpeg)                                                          |
 | Fonts           | TTF, OTF, bitmap PNG                                                                                     | FreeType + HarfBuzz (13-language shaping)                                                                                                                  |
-| Data & i18n     | UTF-8 JSON, TOML, CSV                                                                                    | `toml++`, JSON/CSV adapters + TOML deep merge                                                                                                              |
+| Data & i18n     | UTF-8 JSON, TOML, CSV, Markdown                                                                          | `toml++`, JSON/CSV adapters, Markdown CommonMark/GFM (`md4c`) + TOML deep merge                                                                            |
 | Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.750` compiler/AST + sandboxed VM                                                                                                                   |
 
 ### Replacement Texture Packs

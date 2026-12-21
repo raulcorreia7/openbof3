@@ -55,15 +55,15 @@ class ArchitectureTests(unittest.TestCase):
                 'void f(){ std::filesystem::exists("x"); }',
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/mod_loader.cpp": (
+            "sdk/modding/src/loader/mod_loader.cpp": (
                 "std::filesystem::path p;",
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/portable/package.cpp": (
+            "sdk/modding/src/portable/package/package.cpp": (
                 "#include <fstream>",
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/package_host.cpp": (
+            "sdk/modding/src/host/package_host.cpp": (
                 "void f(){ std::system(cmd); }",
                 "no-process-spawn",
             ),
@@ -75,11 +75,14 @@ class ArchitectureTests(unittest.TestCase):
                 "namespace sound = engine::client;",
                 "no-simulation-upward-references",
             ),
-            "engine/client/src/audio.cpp": (
+            "engine/client/src/audio/audio.cpp": (
                 "void AudioEngine::render_audio_frames() noexcept { auto* p=new int; }",
                 "no-rt-audio-heap-blocking",
             ),
-            "sdk/modding/src/test.c": ("void f(){ SDL_GetTicks(); }", "no-sdl-symbols"),
+            "sdk/modding/src/runtime/test.c": (
+                "void f(){ SDL_GetTicks(); }",
+                "no-sdl-symbols",
+            ),
             "games/sample/generated/raw.cpp": (
                 "std::uint32_t value;",
                 "no-raw-scalars",
@@ -108,8 +111,8 @@ class ArchitectureTests(unittest.TestCase):
             "sdk/modding/include/openbof3/modding/package_host.hpp": (
                 "void load(const std::filesystem::path& path);"
             ),
-            "engine/client/src/platform.cpp": "SDL_Window *window;",
-            "engine/rhi/src/rhi_sdl_gpu.cpp": "auto ticks = &SDL_GetTicks;",
+            "engine/client/src/platform/platform.cpp": "SDL_Window *window;",
+            "engine/rhi/src/sdl_gpu/commands.cpp": "auto ticks = &SDL_GetTicks;",
             "engine/core/src/dynlib_posix.cpp": "auto load = &dlopen;",
             "engine/foundation/src/host/adapter.cpp": "std::ifstream input;",
             "games/sample/include/simulation.hpp": 'const char *name = "SDL_GPU";',

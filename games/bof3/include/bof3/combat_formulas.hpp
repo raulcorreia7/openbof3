@@ -1,7 +1,10 @@
 #pragma once
 
 #include <bof3/battle_damage.hpp>
+#include <bof3/battle_flow.hpp>
 #include <bof3/battle_rewards.hpp>
+#include <bof3/battle_selection.hpp>
+#include <bof3/battle_turn_vitals.hpp>
 #include <bof3/bmagic_rules.hpp>
 #include <bof3/damage_numbers.hpp>
 #include <bof3/progression.hpp>
@@ -154,6 +157,9 @@ struct CombatFormulas {
     decltype(&battle_poison_damage) poison_damage{battle_poison_damage};
 
     Vitals vitals{};
+    BattleTurnVitals turn_vitals{};
+    BattleSelection selection{};
+    BattleFlow flow{};
     BattleEntry entry{};
     BattleEffects effects{};
     BattleDamage damage{};
@@ -170,9 +176,9 @@ struct CombatFormulas {
 
     [[nodiscard]] bool valid() const noexcept {
         return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid() &&
-               entry.valid() && damage.valid() && turns.valid() && fade.valid() && progression.valid() &&
-               round.valid() && queue.valid() && rewards.valid() && numbers.valid() &&
-               (!escape_bonuses || escape_bonuses->valid());
+               turn_vitals.valid() && selection.valid() && flow.valid() && entry.valid() && damage.valid() &&
+               turns.valid() && fade.valid() && progression.valid() && round.valid() && queue.valid() &&
+               rewards.valid() && numbers.valid() && (!escape_bonuses || escape_bonuses->valid());
     }
 };
 

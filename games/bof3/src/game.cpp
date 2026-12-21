@@ -8,6 +8,8 @@
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
+#include "sys/battle_members.hpp"
+#include "sys/campaign_catalog.hpp"
 #include "sys/campaign_data.hpp"
 #include "sys/campaign_mods.hpp"
 #include "sys/dialogue/dialogue_preview.hpp"
@@ -92,6 +94,7 @@ std::expected<void, std::string> apply_campaign_data(const EngineApi* api, bof3:
         auto applied = data.dialogue ? preview->choose_pack(std::move(*data.dialogue)) : preview->clear();
         if (!applied) return std::unexpected("Dialogue: " + applied.error());
     }
+    ctx.get<bof3::CampaignCatalog>() = std::move(data.catalog);
     ctx.get<bof3::TexturePack>() = std::move(data.textures);
     ctx.get<bof3::MenuLabels>() = std::move(data.labels);
     ctx.get<bof3::TitleSequence>().timing = data.title;
@@ -214,6 +217,8 @@ std::expected<void, std::string> install_session(const EngineApi* api, const bof
                                                  bof3::CampaignData&& data) {
     auto& ctx = context(api);
     if (!bof3::FieldParty::register_components(api)) return std::unexpected("Could not register field components");
+    if (!bof3::BattleMemberStore::register_components(api))
+        return std::unexpected("Could not register battle components");
     ctx.emplace<bof3::FieldParty>();
     ctx.emplace<InputDefaults>(default_input());
     ctx.emplace<bof3::InputRepeat>();
@@ -223,6 +228,7 @@ std::expected<void, std::string> install_session(const EngineApi* api, const bof
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.emplace<T>(); });
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     ctx.get<bof3::ScenarioState>().variables.resize(session.script_slots);
+    ctx.emplace<bof3::CampaignCatalog>();
     ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(), 256u, "en");
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     auto& events = static_cast<SimWorld*>(api->world)->event_bus();
@@ -277,8 +283,10 @@ void on_unload(const EngineApi* api, bool) {
         party->clear(*static_cast<entt::registry*>(api->registry));
         ctx.erase<bof3::FieldParty>();
     }
+    bof3::BattleMemberStore::reset(*static_cast<entt::registry*>(api->registry));
     ctx.erase<InputDefaults>();
     ctx.erase<PackState>();
+    ctx.erase<bof3::CampaignCatalog>();
     ctx.erase<bof3::TexturePack>();
     ctx.erase<bof3::InputRepeat>();
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.erase<T>(); });
@@ -351,7 +359,7 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
 }
 
 void report_progress(RenderFrameOutput& frame, const bof3::SessionControls& controls, const bof3::FieldParty& party) {
-    const auto& lineup = *controls.combat.lineup;
+    bof3::BattleFormation formation{};
     const auto& scene = *controls.story.scene;
     if (scene.scenario_id >= 0 && scene.step >= 0) {
         frame.counters.emplace_back("chapter", static_cast<usize>(scene.scenario_id));
@@ -367,7 +375,8 @@ void report_progress(RenderFrameOutput& frame, const bof3::SessionControls& cont
         frame.counters.emplace_back("title_ticks", title.remaining);
     }
     if (!controls.menu.editor->draft.empty()) frame.counters.emplace_back("name_column", controls.menu.editor->column);
-    if (!lineup.members.empty()) frame.counters.emplace_back("scripted_formation", lineup.encounter);
+    if (controls.combat.members.count() != 0u && controls.combat.members.formation(&formation))
+        frame.counters.emplace_back("scripted_formation", formation.encounter);
     if (party.dispatches) frame.counters.emplace_back("walk_updates", party.dispatches);
     if (party.projections) frame.counters.emplace_back("actor_projections", party.projections);
 }
@@ -381,6 +390,7 @@ void on_tick(const EngineApi* api, f64) {
     controls.input = ctx.get<bof3::InputRepeat>().controls();
     controls.visit([&]<typename T>(T*& resource) { resource = &ctx.get<std::remove_const_t<T>>(); });
     controls.field.walkers = bof3::FieldParty::bind(registry);
+    controls.combat.members = bof3::BattleMemberStore::bind(registry);
     auto& host = ctx.get<HostBridge>();
     if (host.input.pressed_mask & HostInputReload) reload_packs(api, host);
     auto* preview = ctx.find<bof3::DialoguePreview>();

@@ -44,7 +44,12 @@ if(ENGINE_RHI_BACKEND STREQUAL "null")
 	target_sources(engine_rhi PRIVATE $<TARGET_OBJECTS:engine_rhi_null_objects>)
 elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
 	target_link_libraries(engine_rhi PRIVATE PkgConfig::ENGINE_SDL3)
-	target_sources(engine_rhi PRIVATE src/rhi_${ENGINE_RHI_BACKEND}.cpp)
+	target_sources(engine_rhi PRIVATE
+		src/${ENGINE_RHI_BACKEND}/device.cpp
+		src/${ENGINE_RHI_BACKEND}/resources.cpp
+		src/${ENGINE_RHI_BACKEND}/pipelines.cpp
+		src/${ENGINE_RHI_BACKEND}/commands.cpp
+	)
 	if(ENGINE_RHI_BACKEND STREQUAL "bgfx")
 		include("${PROJECT_SOURCE_DIR}/cmake/bgfx.cmake")
 		target_link_libraries(engine_rhi PRIVATE bgfx bx)

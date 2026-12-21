@@ -1,0 +1,79 @@
+#pragma once
+
+#include <engine/client/interpolation.hpp>
+#include <engine/client/platform.hpp>
+#include <engine/core/asset_store.hpp>
+#include <engine/core/dynlib.hpp>
+#include <engine/core/jobs.hpp>
+#include <engine/core/rng.hpp>
+#include <engine/core/vfs.hpp>
+#include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
+
+#include "../media.hpp"
+#include "../mod_overlay.hpp"
+#include "../renderer.hpp"
+#include "../retro.hpp"
+#include "command.hpp"
+#include "options.hpp"
+
+#include <fstream>
+#include <memory>
+#include <vector>
+
+namespace engine::client::app {
+
+using namespace engine::types;
+using engine::core::DynLib;
+using engine::core::Str;
+using engine::core::StrView;
+using engine::sim::GameHost;
+using engine::sim::HostBridge;
+using engine::sim::InputSnapshot;
+using engine::sim::SimWorld;
+
+class Client {
+public:
+    explicit Client(const Options& opts);
+
+    void open();
+    void open_game();
+    void report(StrView reason) const;
+    void screenshot() const;
+    void step(Command cmd);
+    void tick_game(const InputSnapshot& input, f64 dt, bool fast, bool extract);
+    void print_frame() const;
+    void close();
+    void run();
+
+private:
+    void draw_mod_overlay();
+    void reset_input_bindings();
+    void load_input_bindings();
+    void save_input_bindings();
+
+    // The adapter outlives decoded content and media. The game host releases
+    // its callbacks before the world and its registry are destroyed.
+    DynLib adapter;
+    engine::core::JobSystem jobs{2u};
+    engine::vfs::AsyncVfs vfs{jobs};
+    engine::core::AssetStore assets{vfs};
+    engine::core::RngHub rng{0xB0F3'0001ULL};
+    SimWorld world;
+    Media media;
+    ModOverlay mod_overlay;
+    const Options& options;
+    HostBridge& bridge;
+    GameHost host;
+    SdlWindowPlatform window;
+    Renderer renderer;
+    Opt<Retro> retro;
+    LateLatchInput late_input;
+    std::vector<std::unique_ptr<engine::vfs::IFileWatcher>> mod_watchers;
+    std::ofstream pcm;
+    f64 tick_seconds = FrameSchedule::seconds;
+    u64 shares = 0;
+    bool paused = false;
+};
+
+} // namespace engine::client::app

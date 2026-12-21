@@ -1,3 +1,4 @@
+#include <bof3/battle_members.hpp>
 #include <bof3/camera_orbit.hpp>
 #include <bof3/campaign_entry.hpp>
 #include <bof3/cedar_scene.hpp>
@@ -18,6 +19,7 @@
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world_map_controls.hpp>
 #include <engine/core/dynlib.hpp>
+#include <engine/sim/mod_options.hpp>
 #include <foundation/io/vfs.hpp>
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/test/stored_zip.hpp>
@@ -25,6 +27,7 @@
 #include "camera/camera.hpp"
 #include "menu/config_window.hpp"
 #include "menu/name_entry.hpp"
+#include "sys/campaign_catalog.hpp"
 #include "sys/dialogue/dialogue_preview.hpp"
 #include "sys/fade.hpp"
 #include "sys/field_motion.hpp"
@@ -245,6 +248,10 @@ struct Campaign {
     std::array<u32, 32> pixels{};
     bool replaced{}, high_resolution{};
     bof3::u32 presentations{};
+    bool probe_members{}, members_ready{};
+    bof3::u32 member_count{};
+    bof3::BattleMember member{};
+    bof3::BattleFormation formation{};
 
     Campaign() {
         bridge.profile_dir = "campaign";
@@ -280,6 +287,17 @@ struct Campaign {
             (void)walker.route.advance(walker.current, *controls.field.rules, !walker.route.active, false);
             pose = walker.published = walker.current;
             walker.last_route = walker.route;
+            if (campaign.probe_members) {
+                const auto& members = controls.combat.members;
+                campaign.members_ready = members.valid() && members.begin(7, {3.5, 5.0}, 2.0);
+                if (campaign.members_ready) {
+                    bof3::EncounterLayout::Point position{};
+                    campaign.members_ready = members.place(4, 300, {1.0, -0.5}, 1, &position);
+                    campaign.member_count = members.count();
+                    campaign.members_ready = campaign.members_ready && members.find(4, &campaign.member) &&
+                                             members.formation(&campaign.formation);
+                }
+            }
             if (pad->confirm && !controls.combat.advance_battle(
                                     *controls.combat.battle, {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
                 return false;
@@ -785,26 +803,40 @@ texture_policy = "all"
     CHECK(other_ramps.find(512) == nullptr);
     CHECK(ramps.moving(0));
     CHECK_FALSE(first.bridge.frame.reload_safe);
+    first.probe_members = true;
     first.bridge.input.pressed_mask = HostInputConfirm;
     first.host.tick(1.0 / 60.0);
     second.host.tick(1.0 / 60.0);
     REQUIRE_FALSE(first.bridge.request_quit);
     REQUIRE_FALSE(second.bridge.request_quit);
     CHECK(ctx.get<ScriptedBattle>().encounter == 7);
-    auto& lineup = ctx.get<BattleParty>();
-    lineup.spacing = 2;
-    lineup.begin(7, {3.5, 5});
-    for (bof3::u32 i = 0; i < 12; ++i) {
-        const auto position = lineup.place(i, 11 - i, {1, -0.5}, 1);
-        CHECK(position.x == 2.5);
-        CHECK(position.y == 3);
+    CHECK(first.members_ready);
+    CHECK(first.member_count == 1u);
+    CHECK(first.member.slot == 300u);
+    CHECK(first.member.x == 2.5);
+    CHECK(first.member.y == 3.0);
+    CHECK(first.formation.encounter == 7u);
+    CHECK(first.formation.spacing == 2.0);
+    CHECK(first.formation.origin_x == 3.5);
+    CHECK(first.formation.origin_y == 5.0);
+    auto& registry = first.world.registry();
+    {
+        const auto members = registry.view<const bof3::BattleMember>();
+        const auto formations = registry.view<const bof3::BattleFormation>();
+        const auto links = registry.view<const bof3::BattleCharacterLink>();
+        REQUIRE(members.size() == 1u);
+        REQUIRE(formations.size() == 1u);
+        REQUIRE(links.size() == 1u);
+        const auto member_entity = *members.begin();
+        CHECK(registry.get<bof3::BattleMember>(member_entity).character == 4u);
+        CHECK(registry.get<bof3::BattleMember>(member_entity).slot == 300u);
+        CHECK(registry.get<bof3::BattleMember>(member_entity).order == 0u);
+        const auto link_entity = *links.begin();
+        CHECK(registry.get<bof3::BattleCharacterLink>(link_entity).character == 4u);
+        CHECK(registry.get<bof3::BattleFormation>(*formations.begin()).encounter == 7u);
     }
-    CHECK(lineup.members.size() == 12);
-    CHECK(lineup.members.back().slot == 0);
-    CHECK(second.world.registry().ctx().get<BattleParty>().members.empty());
-    CHECK(second.world.registry().ctx().get<BattleParty>().spacing == 1);
-    lineup.begin(8, {});
-    CHECK(lineup.members.empty());
+    CHECK(second.world.registry().view<const bof3::BattleMember>().empty());
+    CHECK(second.world.registry().view<const bof3::BattleFormation>().empty());
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     auto& other = second.world.registry().ctx();
     auto& scene = ctx.get<ScenarioState>();
@@ -816,7 +848,6 @@ texture_policy = "all"
     CHECK(ctx.get<ScenarioVariables>().matches(scene.variables, 513, -80999));
     CHECK_FALSE(other.get<ScenarioVariables>().set(other.get<ScenarioState>().variables, 513, 7));
     CHECK(other.get<ScenarioState>().scenario_id == 0);
-    auto& registry = first.world.registry();
     auto actors = registry.view<FieldMotion>();
     auto peers = second.world.registry().view<FieldMotion>();
     REQUIRE(actors.size() == 1);
@@ -920,26 +951,27 @@ texture_policy = "all"
     CHECK(forage.coins(15) == 1500);
     CHECK(other.get<FieldControls>().forage.coins(15) == 5);
     CHECK(other.get<FieldControls>().forage.quantity == 1);
-    lineup.gather.follow_distance = 2;
-    auto& second_entry = other.get<BattleParty>().gather;
+    auto& gather = ctx.get<PartyGather>();
+    gather.follow_distance = 2;
+    auto& second_gather = other.get<PartyGather>();
     const PartyGather::State follow{320, {1, 0}, false, false, false, true, true};
-    lineup.gather.begin(PartyGather::Mode::Follow, {});
-    lineup.gather.slot = 1;
-    CHECK(lineup.gather.advance(follow).action == PartyGather::Action::Wait);
-    CHECK_FALSE(second_entry.active);
-    second_entry.begin(PartyGather::Mode::Follow, {});
-    second_entry.slot = 1;
-    CHECK(second_entry.advance(follow).next == 320);
-    lineup.gather.begin(PartyGather::Mode::Ladder, {-1.5, 80000.25});
-    CHECK(lineup.gather.slot == 0);
-    lineup.gather.slot = 299;
-    lineup.gather.stop();
-    CHECK(lineup.gather.advance(follow).action == PartyGather::Action::Wait);
-    CHECK(lineup.gather.mode == PartyGather::Mode::Ladder);
-    CHECK(lineup.gather.origin.y == 80000.25);
-    CHECK(lineup.gather.slot == 299);
-    CHECK(second_entry.active);
-    CHECK(second_entry.slot == 1);
+    gather.begin(PartyGather::Mode::Follow, {});
+    gather.slot = 1;
+    CHECK(gather.advance(follow).action == PartyGather::Action::Wait);
+    CHECK_FALSE(second_gather.active);
+    second_gather.begin(PartyGather::Mode::Follow, {});
+    second_gather.slot = 1;
+    CHECK(second_gather.advance(follow).next == 320);
+    gather.begin(PartyGather::Mode::Ladder, {-1.5, 80000.25});
+    CHECK(gather.slot == 0);
+    gather.slot = 299;
+    gather.stop();
+    CHECK(gather.advance(follow).action == PartyGather::Action::Wait);
+    CHECK(gather.mode == PartyGather::Mode::Ladder);
+    CHECK(gather.origin.y == 80000.25);
+    CHECK(gather.slot == 299);
+    CHECK(second_gather.active);
+    CHECK(second_gather.slot == 1);
     contact.talk = nullptr;
     CHECK_FALSE(ctx.get<FieldControls>().valid());
     CHECK(other.get<FieldControls>().valid());
@@ -992,6 +1024,9 @@ texture_policy = "all"
     CHECK_FALSE(registry.valid(actor));
     CHECK(registry.storage(entt::type_hash<FieldMotion>::value()) == nullptr);
     CHECK(registry.storage(entt::type_hash<FieldActor>::value()) == nullptr);
+    CHECK(registry.storage(entt::type_hash<bof3::BattleMember>::value()) == nullptr);
+    CHECK(registry.storage(entt::type_hash<bof3::BattleFormation>::value()) == nullptr);
+    CHECK(registry.storage(entt::type_hash<bof3::BattleCharacterLink>::value()) == nullptr);
     CHECK(peers.get<FieldMotion>(peers.front()).remaining == 3);
     SessionControls::for_each_resource([&]<typename T>() { CHECK_FALSE(ctx.contains<T>()); });
     CHECK_FALSE(ctx.contains<InputRepeat>());
@@ -1616,6 +1651,74 @@ TEST_CASE("ConfigWindow wraps retail option ranges and confirms on Start") {
     CHECK(cfg.tick(0u, HostInputConfirm, opts) == ConfigResult::Active);
     CHECK(cfg.selected_row() == ConfigWindow::kRowCount - 1u);
     CHECK(cfg.tick(0u, HostInputConfirm, opts) == ConfigResult::Confirmed);
+}
+
+TEST_CASE("Astral pack updates the world catalog, reloads atomically, and unloads cleanly") {
+    Campaign campaign;
+    campaign.bridge.mod_path = PACKS_DIR "/astral";
+    REQUIRE_MESSAGE(campaign.start(), campaign.bridge.frame.status_banner);
+    auto& ctx = campaign.world.registry().ctx();
+    REQUIRE(ctx.contains<CampaignCatalog>());
+    const auto& catalog = ctx.get<CampaignCatalog>();
+    REQUIRE(catalog.masters.size() == 1u);
+    CHECK(catalog.find_master("astral") != nullptr);
+    CHECK(catalog.find_dragon_gene("aurora") != nullptr);
+    REQUIRE(catalog.find_party_member("star_1") != nullptr);
+    CHECK(catalog.find_party_member("star_1")->level == 500);
+    CHECK(catalog.find_party_member("star_2")->level == 12);
+
+    auto* options = ctx.find<ModOptions>();
+    REQUIRE(options != nullptr);
+    const auto option_index = [&](StrView id) {
+        const auto& rows = options->rows();
+        for (usize i = 0u; i < rows.size(); ++i) {
+            if (StrView{rows[i].option.id} == id) return i;
+        }
+        FAIL("missing astral option " << id);
+        return usize{};
+    };
+    const auto power = option_index("power");
+    REQUIRE(options->change(power, 3).has_value());
+    CHECK(ctx.get<CombatFormulas>().normal_damage_modifier.modulate(10) == 30);
+
+    const fixtures::TemporaryDirectory temporary;
+    const auto broken = temporary.path() / "broken_astral";
+    std::filesystem::create_directories(broken / "scripts");
+    std::ofstream(broken / "pack.toml")
+        << "[pack]\nid='test.broken_astral'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'\n";
+    std::ofstream(broken / "scripts/data.luau")
+        << R"(data.extend({{type="master", id="intruder", hp_mod=99, pwr_mod=4, milestone_level=1, milestone_skill=7}}))";
+    std::ofstream(broken / "scripts/control.luau") << R"luau(error("broken-astral-control"))luau";
+    campaign.bridge.mod_path = broken.string();
+    campaign.bridge.input.pressed_mask = HostInputReload;
+    campaign.host.tick(1.0 / 60.0);
+    CHECK(campaign.bridge.frame.reload_count == 0);
+    CHECK(campaign.bridge.frame.status_banner.contains("broken-astral-control"));
+    CHECK(ctx.get<CampaignCatalog>().find_master("astral") != nullptr);
+    CHECK(ctx.get<CampaignCatalog>().find_master("intruder") == nullptr);
+    CHECK(options->rows()[power].value == 3);
+    CHECK(ctx.get<CombatFormulas>().normal_damage_modifier.modulate(10) == 30);
+
+    campaign.bridge.mod_path.clear();
+    ctx.emplace<ModSources>(ModSources{{PACKS_DIR "/astral", PACKS_DIR "/astral"}});
+    campaign.bridge.input.pressed_mask = HostInputReload;
+    campaign.host.tick(1.0 / 60.0);
+    CHECK(campaign.bridge.frame.reload_count == 0);
+    CHECK(campaign.bridge.frame.status_banner.contains("duplicate"));
+    CHECK(ctx.get<CampaignCatalog>().find_master("astral") != nullptr);
+    ctx.erase<ModSources>();
+
+    campaign.bridge.mod_path = PACKS_DIR "/astral";
+    campaign.bridge.input.pressed_mask = HostInputReload;
+    campaign.host.tick(1.0 / 60.0);
+    REQUIRE_MESSAGE(campaign.bridge.frame.reload_count == 1, campaign.bridge.frame.status_banner);
+    CHECK(campaign.bridge.frame.status_banner.empty());
+    CHECK(ctx.get<CampaignCatalog>().find_master("astral") != nullptr);
+    CHECK(ctx.get<CampaignCatalog>().find_master("intruder") == nullptr);
+
+    campaign.host.unload();
+    CHECK_FALSE(ctx.contains<CampaignCatalog>());
+    CHECK(ctx.find<ModOptions>() == nullptr);
 }
 
 } // namespace

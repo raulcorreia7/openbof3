@@ -14,28 +14,28 @@ if(OPENBOF3_CONTENT_DATA)
 endif()
 
 add_library(content_retail STATIC
-	src/retail/abilities.cpp
-	src/retail/actors.cpp
-	src/retail/animation.cpp
-	src/retail/area.cpp
-	src/retail/cells.cpp
-	src/retail/emi.cpp
-	src/retail/encounters.cpp
-	src/retail/packed_sprite.cpp
-	src/retail/records.cpp
-	src/retail/vab.cpp
-	src/retail/sep.cpp
-	src/retail/cues.cpp
-	src/retail/xa.cpp
-	src/retail/str.cpp
-	src/retail/messages.cpp
-	src/retail/resources.cpp
-	src/retail/module.cpp
-	src/retail/reserve.cpp
+	src/retail/archive/emi.cpp
+	src/retail/archive/module.cpp
+	src/retail/audio/cues.cpp
+	src/retail/audio/sep.cpp
+	src/retail/audio/vab.cpp
+	src/retail/audio/xa.cpp
+	src/retail/graphics/animation.cpp
+	src/retail/graphics/packed_sprite.cpp
+	src/retail/graphics/sprite.cpp
+	src/retail/graphics/texture.cpp
+	src/retail/map/area.cpp
+	src/retail/map/cells.cpp
 	src/retail/registry.cpp
-	src/retail/script.cpp
-	src/retail/sprite.cpp
-	src/retail/texture.cpp
+	src/retail/script/script.cpp
+	src/retail/tables/abilities.cpp
+	src/retail/tables/actors.cpp
+	src/retail/tables/encounters.cpp
+	src/retail/tables/messages.cpp
+	src/retail/tables/records.cpp
+	src/retail/tables/reserve.cpp
+	src/retail/tables/resources.cpp
+	src/retail/video/str.cpp
 )
 add_library(content::retail ALIAS content_retail)
 add_library(openbof3::sdk_content_retail ALIAS content_retail)

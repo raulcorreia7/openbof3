@@ -1,6 +1,6 @@
 # OpenBOF3 Agent Guide
 
-Authoritative guide for `openbof3/` (the parent workspace guide lives at `/home/rcorreia/projects/bof3/AGENTS.md`). Read-only retail reference is latest `bof3-decomp` `origin/enhanced` — before each milestone refresh `main` and `enhanced` in an OpenBOF-owned Git cache and read via `git show origin/enhanced:...` (or `/home/rcorreia/projects/bof3/enhanced/third_party/bof3-decomp`; never modify `/home/rcorreia/projects/bof3/decomp/` working tree) plus `/home/rcorreia/projects/bof3/wiki/src/content/docs/`.
+Authoritative guide for `openbof3/` (the parent workspace guide lives at `/home/rcorreia/projects/bof3/AGENTS.md`). For branch/worktree setup and modder workspace rules, see [`docs/AGENTS.md`](docs/AGENTS.md). Read-only retail reference is latest `bof3-decomp` `origin/enhanced` — before each milestone refresh `main` and `enhanced` in an OpenBOF-owned Git cache and read via `git show origin/enhanced:...` (or `/home/rcorreia/projects/bof3/enhanced/third_party/bof3-decomp`; never modify `/home/rcorreia/projects/bof3/decomp/` working tree) plus `/home/rcorreia/projects/bof3/wiki/src/content/docs/`.
 
 ## Architecture & Layer DAG
 
@@ -103,3 +103,6 @@ Run all 9 steps with `PATH="$HOME/.local/share/mise/shims:$PATH"` (do not skip s
   composable and replaceable at named seams. Use explicit state machines/data tables, validate
   extension points, use simple domain names without unnecessary `Bof3`/`BOF3_` prefixes, and test
   observable behavior deterministically.
+- Boy Scout Rule: after fixing a game or decomp bug, audit similar occurrences in the touched
+  path and fix them together with matching parity tests; leave the code cleaner without
+  speculative rewrites.
