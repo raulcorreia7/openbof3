@@ -6,6 +6,7 @@
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstring>
 #include <entt/entity/snapshot.hpp>
 #include <iomanip>
@@ -19,6 +20,13 @@ namespace {
 inline constexpr u32 kSnapshotMagic = 0x534E4150u; // "SNAP"
 inline constexpr u32 kSnapshotVersion = 1u;
 
+// Version 1 reserves sizeof(T) per record. Keep the offsets of old saves,
+// but leave alignment padding zero when EnTT constructs a fresh component.
+template <typename T> constexpr usize payload_bytes = sizeof(T);
+
+template <> constexpr usize payload_bytes<Parent> = offsetof(Parent, depth) + sizeof(Parent::depth);
+template <> constexpr usize payload_bytes<Children> = offsetof(Children, count) + sizeof(Children::count);
+
 class BinaryOutArchive {
 public:
     std::vector<byte> buf;
@@ -28,7 +36,7 @@ public:
     void operator()(const T& value) {
         const usize old = buf.size();
         buf.resize(old + sizeof(T));
-        std::memcpy(buf.data() + old, &value, sizeof(T));
+        std::memcpy(buf.data() + old, &value, payload_bytes<T>);
     }
 
     void write_bytes(ByteSpan data) {
