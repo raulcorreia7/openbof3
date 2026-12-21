@@ -5,15 +5,25 @@
 #include <bof3/menu_labels.hpp>
 #include <bof3/title_sequence.hpp>
 #include <bof3/types.hpp>
+#include <engine/sim/mod_profile.hpp>
 #include <foundation/io/vfs.hpp>
 
 #include "input.hpp"
 #include "texture_pack.hpp"
 
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
+
+namespace engine::sim {
+class SimWorld;
+}
+
+namespace openbof3::sdk::modding {
+class ModRuntime;
+}
 
 namespace bof3 {
 
@@ -27,8 +37,17 @@ struct CampaignData {
     u32 encounter_percent{100};
     std::optional<EscapeBonuses> escape_bonuses;
     foundation::io::vfs media;
+    std::unique_ptr<openbof3::sdk::modding::ModRuntime> control;
 
-    [[nodiscard]] static std::expected<CampaignData, std::string> load(std::span<const std::string> paths);
+    CampaignData();
+    CampaignData(CampaignData&&) noexcept;
+    CampaignData& operator=(CampaignData&&) noexcept;
+    CampaignData(const CampaignData&) = delete;
+    CampaignData& operator=(const CampaignData&) = delete;
+    ~CampaignData();
+
+    [[nodiscard]] static std::expected<CampaignData, std::string>
+    prepare(std::span<const std::string> paths, engine::sim::SimWorld& world, engine::sim::ModStateSnapshot state = {});
 };
 
 } // namespace bof3

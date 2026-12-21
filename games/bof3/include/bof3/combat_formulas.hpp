@@ -125,6 +125,26 @@ struct BattleEffects {
     Cue impact{Action::Impact, 24}, hold{Action::Advance, 120}, fade{Action::Idle, 136};
 };
 
+// Optional per-world modulation of final normal-attack damage. The callback
+// receives the active damage rule's result; a null callback keeps it unchanged.
+// Context is a borrowed, non-owning handle owned by the host binding.
+struct CombatDamageModifier {
+    struct Context {
+        void* owner{};
+    };
+    struct Callbacks {
+        i32 (*final_damage)(Context context, i32 damage) noexcept = nullptr;
+    };
+    Context context{};
+    Callbacks callbacks{};
+
+    [[nodiscard]] bool active() const noexcept { return callbacks.final_damage != nullptr; }
+
+    [[nodiscard]] i32 modulate(i32 damage) const noexcept {
+        return callbacks.final_damage ? callbacks.final_damage(context, damage) : damage;
+    }
+};
+
 // Worlds can replace one rule without changing how combatants or RNG are stored.
 struct CombatFormulas {
     decltype(&is_agility_high_for_ex_turn) extra_turn{is_agility_high_for_ex_turn};
@@ -146,6 +166,7 @@ struct CombatFormulas {
     DamageNumbers numbers{};
     // A campaign data pack may freeze its escape rule here; otherwise the callback above applies.
     std::optional<EscapeBonuses> escape_bonuses{};
+    CombatDamageModifier normal_damage_modifier{};
 
     [[nodiscard]] bool valid() const noexcept {
         return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid() &&

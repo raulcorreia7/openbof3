@@ -51,7 +51,7 @@ Try the three packs below. [Quick menus plus](../../games/bof3/packs/quick_menus
 make run ARGS="--mod games/bof3/packs/quick_menus --mod games/bof3/packs/quick_menus_plus --mod games/bof3/packs/menu_labels"
 ```
 
-Press **F6** to reload the entire selection. If validation fails, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits) and replacement textures. It rejects control scripts, locale files and pack replacements. Use `--vanilla` to ignore the selection.
+Press **F6** to reload the entire selection. If validation fails, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits) and replacement textures. It also runs [control scripts](../MODDING.md#try-a-live-mod). Locale files and pack replacements are unsupported. Use `--vanilla` to ignore the selection.
 
 Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. A campaign data mod can combine these records. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
 
@@ -67,7 +67,11 @@ Use whole numbers up to 4,294,967,295. Only reward duration accepts zero. The ti
 
 Press F6 to apply an edit. A running title countdown finishes with its original duration. The next phase uses the new value. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
 
-The campaign supports the SDK's three data phases. It rejects packs with a control script. Live replacement of the campaign library and general gameplay scripts remain separate work.
+## Open the mod menu
+
+Press **F10** (`mods` in an input profile or offscreen command) to open the menu when a selected pack has controls. Simulation ticks pause while it is open. Up and Down move between rows. Start or Confirm opens a submenu, invokes an action or enters edit mode. Left and Right adjust a draft. Press Start or Confirm again to apply it. Cancel discards the draft, backs out one page or closes the menu. F6 closes the menu and reloads the selection. F5 remains bound to quick save.
+
+The [working example](../MODDING.md#try-a-live-mod) shows how the client handles settings, mod saves and invalid profiles.
 
 ## Adjust random encounters
 

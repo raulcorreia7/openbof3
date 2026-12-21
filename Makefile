@@ -165,6 +165,7 @@ test-game: game ## Check the campaign through the train with DISC or BOF3_DISC.
 	$(HEADLESS_ENV) SDL_VIDEODRIVER=offscreen python3 -B games/bof3/tests/retail_boot_and_dauna.py \
 		"$(GAME_BUILD_DIR)/bin/openbof" "$(GAME_BUILD_DIR)/captures/retail_boot" \
 		--legacy "$(GAME_BUILD_DIR)/lib/game_legacy.so"
+	$(HEADLESS_ENV) SDL_VIDEODRIVER=offscreen python3 -B games/bof3/tests/campaign_mod_menu.py 		"$(GAME_BUILD_DIR)/bin/openbof" "$(GAME_BUILD_DIR)/captures/campaign_mod_menu"
 
 asan: build/linux-asan/build.ninja ## Run ASan, leak checks and UBSan on the C and C++ test suite.
 	cmake --build --preset linux-asan -j $(JOBS)

@@ -2,24 +2,20 @@
 
 ## Try a live mod
 
-From the checkout root, build the SDL GPU preset and set `BOF3_DISC` to your own CUE file. Launch the client with the [Astral manifest](../games/bof3/packs/astral/mod.toml) and a separate profile.
+Set `BOF3_DISC` to your own USA disc image or extracted folder. Run this from the checkout root to try the [sample controls](../games/bof3/tests/fixtures/campaign_control/scripts/control.luau) in a separate profile.
 
 ```sh
-./build/linux-sdl-gpu/bin/openbof \
-  --mod games/bof3/packs/astral --profile build/astral-profile
+make run ARGS="--mod games/bof3/tests/fixtures/campaign_control --profile build/control-demo"
 ```
 
-1. Open **Mods**. Press Up or Down to browse. Left and Right leave all values intact until you press Enter to edit one.
-2. Select **Power**, change its multiplier with the arrow keys, then press X to discard the draft. Repeat and press Enter to apply the change. **Check power** reports the current multiplier.
-3. Turn **Boost** off and the **Power** slider disappears. **Tactics** opens a second page. **Focus** opens another page with an integer bonus. Press X to return.
-4. Edit the message in [control.luau](../games/bof3/packs/astral/scripts/control.luau). Press F6 to reload the control scripts. Run **Check power** again.
-5. Open **Developer Test Area**. The [data script](../games/bof3/packs/astral/scripts/data.luau) supplies six active party slots, a level 500 leader, an Astral Master and an Aurora Dragon Gene. Change the data script and restart the client to apply new prototypes.
-
-With the USA disc mounted, the Developer Test Area starts with the entire roster, all Masters and Dragon Genes, and every named ability. Choose **Cheats** → **All skills** to switch between the full book and abilities each member has learned. Turn it off to test Examine and Skill Ink. The diary keeps the setting and learned abilities separately.
+1. Press **F10** to pause the campaign and open **Mods**. Use Up and Down to select a row. Left and Right do nothing until you start editing.
+2. Select **Power**. Press Enter or Z, change the draft with Left or Right and press X to discard it. Repeat and press Enter to apply. With a fresh profile the initial value is 2.
+3. Select **Report** to see the applied value. Switch **Enabled** off to hide **Power**. The sample demonstrates the menu and persistence. It leaves combat unchanged.
+4. Close with X or F10. Press **F6** to reload all selected packs. If a pack fails, the previous selection remains active. Fix the file and press F6 again.
 
 ## Declare a menu
 
-Create a loose mod directory containing `mod.toml`, `scripts/control.luau` and an optional `scripts/data.luau`. Use the manifest format below. Pass the directory to `--mod`, or pass a parent directory to load its immediate child directories containing `mod.toml`. Each mod receives a page in the overlay. A single mod opens directly.
+Create a directory with `pack.toml` and `scripts/control.luau`. Pass one `--mod` per directory or ZIP archive. Each mod with controls gets its own page. A single page opens directly. Press X to back out of a submenu.
 
 Declare each control with a Luau table in `scripts/control.luau`. The client shows rows in declaration order. The [SDK declarations](../sdk/luau/openbof3.d.luau) describe the argument types.
 
@@ -48,29 +44,25 @@ ui.action {
 
 Every row needs an `id` unique within the mod and a `label`. To conditionally display a row, set `visible_when` to an earlier value control's ID and `equals` to the required value. Omitting `equals` means true or 1.
 
-The client applies restored values through `on_change` when loading or reloading a mod. A committed change calls the same callback before saving the values to `mod-<id hash>.toml` in the profile directory. Keep IDs stable across edits. Profile settings belong to the player. Use `saves.set` for progress that belongs to a particular Save Diary.
+When a mod loads, the client calls `on_change` with each restored or default value. It saves committed edits to `mods.bin` in the profile directory. Keep both mod and control IDs stable. Invalid values fall back to the row default. Removing a pack preserves its settings.
+
+`saves.set(key, value)` stores strings in the same profile under the current mod ID. These values survive F6 and flush to disk on normal shutdown. They are shared across that profile’s card slots. A crash can lose changes since startup. An unreadable profile disables writes so you can recover the original file.
 
 ## Pack directory layout
 
-The SDK supports loose folders and archives through its layered VFS. The interactive script loader reads loose directories so the client can reload edited scripts. A single folder may also use the existing `pack.toml` name.
+Keep the manifest at the root of the folder or archive. Only include sections you use. This example shows campaign paths.
 
 ```text
-my_mod.pk4 (or loose folder my_mod/)
+my_mod/
 ├── pack.toml
-├── assets/
-│   ├── textures/     # PNG, QOI, KTX2
-│   ├── audio/        # WAV, FLAC, OGG Vorbis
-│   ├── video/        # WebM (AV1+Opus, .webm)
-│   ├── models/       # glTF 2.0 (.glb / .gltf)
-│   ├── fonts/        # TTF / OTF / bitmap PNG
-│   └── shaders/
-├── data/             # TOML tables (key-level deep merge)
-├── locales/          # TOML UTF-8 translations (key-level deep merge)
+├── data/                       # TOML prototypes
+├── emi/                        # Verified disc entry replacements
+├── media/render/               # Replacement textures
 └── scripts/
-    ├── data.luau             # Declare prototypes
-    ├── data-updates.luau     # Amend declarations
-    ├── data-final-fixes.luau # Apply final edits
-    └── control.luau          # Register runtime rules and systems
+    ├── data.luau
+    ├── data-updates.luau
+    ├── data-final-fixes.luau
+    └── control.luau
 ```
 
 ### Manifest (`pack.toml`)
@@ -88,10 +80,7 @@ conflicts = []
 "bof3.base" = "0.1.0"
 ```
 
-- **Priority order**: loose dev folder > enabled mods (topological dependency order) > DLCs > base pack.
-- **VFS provenance**: `AsyncVfs::resolve_provenance(path)` reports which pack won any binary override.
-- **Key-level deep merge**: `data/` and `locales/` TOML tables merge recursively via `deep_merge_toml_layers`, patching overridden keys without clobbering untouched sibling keys.
-- **Compatibility**: `requires_sdk` semver mismatches and declared `conflicts` are rejected with diagnostics before boot.
+The planner checks SDK versions, dependencies and conflicts. The campaign honors [request order](architecture/modding-and-assets.md#pack-order) after dependencies. Later layers win when they supply the same asset. The SDK can merge TOML locale layers. The campaign currently rejects packs with `locales/` or `replaces`.
 
 ## Reading packages from a tool
 
@@ -114,25 +103,21 @@ The [Luau bridge](../sdk/modding/include/openbof3/modding/prototype_luau.hpp) pr
 
 ### Stage 1 (`scripts/data.luau`)
 
-With the USA disc mounted, the client populates `PrototypeDb` with seven `character`, 17 `master` and 18 `dragon_gene` records before loading data scripts. IDs use lowercase names without apostrophes. The `???` gene uses `question`. The opening Whelp has a separate `dragon_form` record with ID `whelp`. Changes to the regular party apply when it replaces Whelp or when you enter the Developer Test Area from the title screen.
+Run all `data.luau` scripts in pack order, then all `data-updates.luau` scripts, then all `data-final-fixes.luau` scripts. Only validated prototype changes carry over to play. Register event handlers, systems, rules and UI in the control script.
 
-The following script changes Ryu's starting HP, adds an extra lesson to Bunyan's apprenticeship and defines a new gene. The battle menu reads `ap_cost` from the gene. The `dragon_splice` records carry the combinations, stat multipliers and skills, including separate rows for the three Kaiser variants. You can patch a result such as `trygon` without changing the costs of its component genes.
-
-Skill numbers are indices in the disc ability table. The first lesson uses `milestone_level` and `milestone_skill`, followed by contiguous suffixes `_1`, `_2` and so on. The client also processes `party_member` records in ascending ID order when forming the regular party, adding members as needed. Each record can name a `master`, choose a target `level` and grant additional `exp`. A target below the character's current level leaves that level intact.
-
-Each `growth` record uses a character ID and target level, such as `ryu_4`. Its `exp` field is cumulative. The `hp`, `ap`, `pwr`, `def`, `agl` and `intel` fields are gains for that level before Master adjustments. Optional `skill_0`, `skill_1` and later entries teach abilities. Beyond the character's `growth_levels`, the engine continues at the last nonzero EXP interval using the default growth profile. To extend the table, add growth records and update the character's `growth_levels` and `growth_step`.
+The [Quick menus pack](../games/bof3/packs/quick_menus/scripts/data.luau) changes repeat timing and rewards. The [Fast start example](../games/bof3/packs/fast_start/README.md) shows all three phases. A minimal timing change uses the campaign’s `timing` category.
 
 ```luau
-data.patch("character", "ryu", { hp = 30 })
-data.patch("master", "bunyan", { milestone_level_4 = 12, milestone_skill_4 = 91 })
 data.extend({
-    { type = "dragon_gene", id = "astral_void", ap_cost = 6, hp_mult = 3.5, pwr_mult = 4.0, skill_0 = 131 },
+    { type = "timing", id = "campaign", repeat_delay = 6, repeat_interval = 2 },
 })
 ```
 
+The campaign also accepts `menu_label`, `combat_formula`, `encounter` and `progression` records. The SDK can validate additional schemas registered by other games.
+
 ### Stage 2 (`scripts/control.luau`)
 
-Attaches runtime `RulePipeline` hooks and persists mod-scoped save data via `saves.get` / `saves.set` (automatically isolated under `saves.mods[mod_id]`):
+Register a callback with `rules.add`. This example adds 50 to positive normal-attack damage dealt by the party and counts control starts in the mod’s profile.
 
 ```luau
 local visits = tonumber(saves.get("visits")) or 0
@@ -143,34 +128,30 @@ rules.add("bof3.luau_damage_mod", "my_damage_bonus", "after", 20, function(val, 
 end)
 ```
 
-Live Luau reload replaces control hooks and UI callbacks while retaining mod saves and live world entities. The client reruns control scripts in pack order. A syntax error leaves that script's previous callbacks in place.
+The campaign runs `bof3.luau_damage_mod` once per positive party hit after the critical-hit calculation. The tag is `damage`. Enemy attacks and misses skip this callback. The campaign also exposes `bof3.luau_encounter_mod` for scaled field distance. Its tag is `encounter` and `rules.param("running")` returns 1 or 0. Both pipelines run the before, resolve and after stages. The runtime quarantines a rule that fails.
 
-## Custom Mod-Defined Areas & `dev-gym` Sandbox
+F6 prepares new data, validates controls and media, and installs the new systems in the game’s simulation world. A rejected selection leaves the old callbacks, saves and live world intact. The SDK also supports [reloading a single control script](architecture/modding-and-assets.md#control-scripts).
 
-Mods can declare brand-new playable areas in Stage 1 (`scripts/data.luau`) using `custom_area`, `custom_area_region`, `custom_area_entity`, and `custom_area_trigger` prototypes while reusing retail disc tile atlases and sprites (zero synthetic placeholder textures):
+## Custom areas in the SDK
+
+The SDK exposes these records for games that implement custom areas. The campaign does not yet load them.
 
 - `custom_area`: Dimensions (`width`, `height`), arrival `spawn_x` / `spawn_y`, retail `atlas_source` (e.g. `"area002"`), optional `floor_tile_x` / `floor_tile_y`, `safe_zone`, `all_items_shop`, and `bgm_area`.
 - `custom_area_region`: Rectangular patches with corner heights (`height`, `h0`..`h3`, or `ramp_dir` + `height_start` / `height_end`), retail cell codes (`0x00` walkable floor, `0x10` wall, `0x70` one-way jump-down ledge, `0xB0`..`0xB8` directional climbable ladders), and automatic 3D vertical cliff walls.
 - `custom_area_entity`: NPCs, chests, retail/mod portals (`portal`), battle & boss spawners (`battle_spawner`, `boss_spawner`), RPG stations (`shop`, `inn`, `camp`, `master`, `skills`, `party_station`), side-activity portals (`activity_portal`), chapter portals (`chapter_portal`), and field action obstacles (`target`).
 - `custom_area_trigger`: Spatial step-on triggers that display banners, warp, or emit `LuauNamedEvent`s to Stage 2 `control.luau`.
 
-An opt-in Dev Sandbox pack ships in [`mods/dev-gym/mod.toml`](../mods/dev-gym/mod.toml) ([`data.luau`](../mods/dev-gym/scripts/data.luau), [`control.luau`](../mods/dev-gym/scripts/control.luau)) combining height steps, a `0x70` one-way ledge, a `0xB3` climbable ladder, spatial triggers, Party & All-18-Dragon-Genes, normal/wildcard/chapter boss spawners, Shop/Inn/Master/Skill-Ink/Camp stations, Side-Activity portals, and `SCENA00`..`SCENA19` chapter portals in one room. Launch directly with `--dev-gym` or open it from the **Mods** menu:
+## Classic limits
 
-```sh
-./build/linux-sdl-gpu/bin/openbof --disc "$BOF3_DISC" --dev-gym
-```
-
-## Classic Retail Caps (`vanilla_caps`)
-
-Engine and game C++ code contain zero hardcoded PS1 gameplay ceilings (party size, HP/AP/stats, level, equipment slots, item stacks, and Zenny are uncapped by default). Classic console caps live exclusively in the opt-in compatibility pack [`games/bof3/packs/vanilla_caps/pack.toml`](../games/bof3/packs/vanilla_caps/pack.toml) and [`games/bof3/packs/vanilla_caps/scripts/control.luau`](../games/bof3/packs/vanilla_caps/scripts/control.luau).
+The [vanilla_caps script](../games/bof3/packs/vanilla_caps/scripts/control.luau) declares optional rule pipelines. The campaign still uses fixed-width party and save records and has yet to connect all eight limits. The [wide_stats pack](../games/bof3/packs/wide_stats/pack.toml) changes [campaign progression limits](architecture/modding-and-assets.md#progression-limits) within those record widths.
 
 ## Total Conversions & Standalone Headless Boot
 
 A pack with `type = "total_conversion"` boots directly on `openbof3_headless` with zero BOF3 assets or legacy adapters (see [`games/sandbox/pack.toml`](../games/sandbox/pack.toml)):
 
 ```sh
-./build/linux-debug/engine/hosts/headless/openbof3_headless \
+./build/linux-debug/bin/openbof3_headless \
   --pack games/sandbox \
-  --game ./build/linux-debug/games/sandbox/libsandbox_game.so \
+  --game ./build/linux-debug/lib/libsandbox_game.so \
   --ticks 120 --verify-zero-alloc --verify-formats
 ```
