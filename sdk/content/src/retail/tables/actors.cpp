@@ -1,6 +1,6 @@
 #include <content/retail/actors.hpp>
 
-#include "wire/wire.hpp"
+#include "../wire/wire.hpp"
 
 #include <utility>
 
