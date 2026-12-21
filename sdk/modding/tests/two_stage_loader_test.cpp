@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <vector>
 
@@ -229,8 +230,8 @@ title = "Expanded Adventure"
 }
 
 TEST_CASE("two_stage_loader: loads loose mod directory from disk cleanly") {
-    const auto tmp = std::filesystem::temp_directory_path() / "openbof3_mod_loader_dir_test";
-    std::filesystem::remove_all(tmp);
+    const fixtures::TemporaryDirectory temporary;
+    const auto tmp = temporary.path();
     std::filesystem::create_directories(tmp / "data");
     std::filesystem::create_directories(tmp / "scripts");
 
@@ -251,7 +252,6 @@ TEST_CASE("two_stage_loader: loads loose mod directory from disk cleanly") {
     std::filesystem::create_directories(tmp / "scripts" / "data-updates.luau");
     std::ofstream(tmp / "scripts" / "data-updates.luau" / "misplaced.luau") << "return";
     auto unreadable = load_package_from_directory(tmp);
-    std::filesystem::remove_all(tmp);
     REQUIRE_FALSE(unreadable);
     CHECK(unreadable.error().mod_id == "disk.sample");
     CHECK(unreadable.error().message.contains("scripts/data-updates.luau"));
@@ -269,8 +269,8 @@ TEST_CASE("two_stage_loader: loads loose mod directory from disk cleanly") {
 }
 
 TEST_CASE("two_stage_loader: mounts and executes cooked .pk4 zip archive cleanly") {
-    const auto pk4_path = std::filesystem::temp_directory_path() / "openbof3_mod_loader_test.PK4";
-    std::filesystem::remove(pk4_path);
+    const fixtures::TemporaryDirectory temporary;
+    const auto pk4_path = temporary.path() / "pack.PK4";
 
     write_stored_zip(pk4_path,
                      {
@@ -297,10 +297,9 @@ TEST_CASE("two_stage_loader: mounts and executes cooked .pk4 zip archive cleanly
 }
 
 TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and resolves aliases") {
-    const auto good_pk4 = std::filesystem::temp_directory_path() / "openbof3_mod_loader_aliases.pk4";
-    const auto bad_pk4 = std::filesystem::temp_directory_path() / "openbof3_mod_loader_bad_cook.pk4";
-    std::filesystem::remove(good_pk4);
-    std::filesystem::remove(bad_pk4);
+    const fixtures::TemporaryDirectory temporary;
+    const auto good_pk4 = temporary.path() / "aliases.pk4";
+    const auto bad_pk4 = temporary.path() / "bad-cook.pk4";
 
     write_stored_zip(
         good_pk4,
@@ -352,7 +351,8 @@ TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and re
 }
 
 TEST_CASE("two_stage_loader: loose and archived assets override one logical name and fall back on removal") {
-    const auto root = std::filesystem::temp_directory_path() / "openbof3_mod_loader_assets";
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.path() / "assets";
     const auto loose = root / "loose";
     REQUIRE(std::filesystem::create_directory(root));
     std::filesystem::create_directories(loose / "assets");
@@ -396,7 +396,6 @@ TEST_CASE("two_stage_loader: loose and archived assets override one logical name
         REQUIRE(assets.remove(id));
         CHECK(read("assets/a") == "base");
     }
-    std::filesystem::remove_all(root);
 }
 
 ModPackage data_pack(StrView id, StrView metadata = {}, StrView items = {}) {
@@ -625,8 +624,8 @@ TEST_CASE("two_stage_loader: failure preserves published prototypes, locales and
 }
 
 TEST_CASE("two_stage_loader: load_package_from_path accepts literal punctuation and archive suffixes in directories") {
-    const auto tmp = std::filesystem::temp_directory_path() / "openbof3_mod_literal;semi.pk4";
-    std::filesystem::remove_all(tmp);
+    const fixtures::TemporaryDirectory temporary;
+    const auto tmp = temporary.path() / "literal;semi.pk4";
     std::filesystem::create_directories(tmp / "data");
     {
         std::ofstream f(tmp / "pack.toml");
@@ -637,9 +636,7 @@ TEST_CASE("two_stage_loader: load_package_from_path accepts literal punctuation 
         f << "[[item]]\nid = \"berry\"\nname = \"Berry\"\nprice = 7\n";
     }
     auto pkg = load_package_from_path(tmp);
-    std::filesystem::remove_all(tmp);
     REQUIRE_MESSAGE(pkg.has_value(), (pkg ? "" : pkg.error().message.c_str()));
     CHECK(pkg->manifest.id == "disk.literal");
 }
-
 } // namespace
