@@ -62,6 +62,12 @@ The SDK runs `control.luau` against frozen records. Reset an active loader befor
 
 A single control reload first compiles the replacement. During execution, the candidate sees its own entity, transform, schema and relation changes. The host publishes them, pending events and save data only after success. On failure it restores the prior callbacks, rule quarantine, scheduler order and generation. Reload and reset are unavailable inside callbacks. The campaign currently runs only the data phase on F6.
 
+### Script components
+
+`ecs.define_component` sorts field names before assigning offsets so a different table iteration order gives the same layout. A duplicate component leaves both catalogs unchanged. A declaration accepts `bool`, `i32`, `i64`, `u32`, `u64`, `f32`, `f64`, `strid`, `entity` and `vec3`. Script numbers use double precision, so use only exactly representable numeric IDs.
+
+`ecs.set_component` reads explicit table entries. Omitted fields keep their current values. Unknown names, wrong types, non-finite numbers and integers outside their range reject the whole edit before the storage changes. Relation endpoints must be live entities.
+
 ## Typed Hook & Trigger Registries
 
 ### Engine Runtime Extension Points (`engine/sim`)

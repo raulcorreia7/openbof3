@@ -13,6 +13,7 @@ add_library(engine_sim SHARED
 	src/game_host_play.cpp
 	src/luau_host.cpp
 	src/luau_ecs_bridge.cpp
+	src/luau_fields.cpp
 	src/luau_mod_bridge.cpp
 	src/luau_callbacks.cpp
 	src/luau_reload.cpp
@@ -90,6 +91,7 @@ if(BUILD_TESTING)
 		add_doctest_source(engine_sim_tests engine_sim_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_sim_tests engine_sim_luau_mod tests/luau_mod_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_luau_fields tests/luau_fields_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_rule_pipeline tests/rule_pipeline_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_system_layers tests/system_layers_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_luau_system_override tests/luau_system_override_test.cpp)

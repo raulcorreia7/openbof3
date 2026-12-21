@@ -1,6 +1,8 @@
+#include <engine/sim/luau_host.hpp>
 #include <engine/sim/world.hpp>
 
 #include <nanobench.h>
+#include <stdexcept>
 #include <vector>
 
 namespace ecs_bench {
@@ -105,4 +107,28 @@ void bench_dispatch(ankerl::nanobench::Bench& bench) {
     bench.run("seven phases, one native system", tick);
     scheduler.set_override("step"_id, "owner"_id, 1, [&](entt::registry&, f64) { ++sum; }, true);
     bench.run("seven phases, one replacement", tick);
+}
+
+void bench_script_fields(ankerl::nanobench::Bench& bench) {
+    using namespace engine::sim;
+    SimWorld world;
+    LuauHost luau{world};
+    const auto init = luau.eval_mod_chunk("stats", "setup", R"luau(
+        assert(ecs.define_component("Stats", { hp = "i32", speed = "f64" }))
+        local actor = ecs.create()
+        local stats = { hp = 0, speed = 0 }
+        assert(systems.register("Sim", "update", function(dt)
+            for i = 1, 512 do
+                stats.hp = i
+                stats.speed = i + dt
+                assert(ecs.set_component(actor, "Stats", stats))
+            end
+        end))
+    )luau");
+    if (!init) throw std::runtime_error(init.error().message);
+    world.tick(1.0 / 60.0);
+    const auto bytes = luau.memory_used();
+    bench.title("Script components").unit("update").batch(512).warmup(10).minEpochIterations(30);
+    bench.run("Luau update two fields", [&] { world.tick(1.0 / 60.0); });
+    if (luau.memory_used() != bytes) throw std::runtime_error("Script storage changed during steady updates");
 }

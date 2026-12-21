@@ -17,6 +17,7 @@ namespace engine::sim {
 struct LuauHost::Impl {
     SimWorld& world;
     LuauReload* pending{};
+    std::vector<byte> component_patch;
     [[nodiscard]] bool valid(entt::entity entity) const {
         return pending ? pending->valid(entity) : world.registry().valid(entity);
     }
@@ -139,6 +140,10 @@ struct LuauHost::Impl {
 [[nodiscard]] inline LuauHost::Impl* get_host(lua_State* state) noexcept {
     return static_cast<LuauHost::Impl*>(lua_touserdata(state, lua_upvalueindex(1)));
 }
+
+int ecs_define_component(lua_State* state);
+int ecs_set_component(lua_State* state);
+int ecs_get_component(lua_State* state);
 
 using LuauLibrary = std::initializer_list<std::pair<cstr, lua_CFunction>>;
 void push_lib_table(lua_State* state, LuauHost::Impl* host, cstr name, LuauLibrary functions);
