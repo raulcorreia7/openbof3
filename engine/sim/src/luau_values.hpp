@@ -31,7 +31,7 @@ template <class T> [[nodiscard]] bool read_number(lua_State* state, int index, T
     using Limits = std::numeric_limits<T>;
     if constexpr (std::is_integral_v<T>) {
         // The exclusive power of two is exact even when the largest 64-bit integer rounds up.
-        constexpr f64 upper = static_cast<f64>(Limits::max() / 2 + 1) * 2;
+        constexpr f64 upper = static_cast<f64>(u64{1} << (Limits::digits - 1)) * 2;
         if (n < static_cast<f64>(Limits::lowest()) || n >= upper || std::trunc(n) != n) return false;
     } else if (std::abs(n) > Limits::max()) {
         return false;
