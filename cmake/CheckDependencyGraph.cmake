@@ -94,7 +94,7 @@ function(openbof_check_dependency_graph)
 	# Siblings cannot rely on each other merely because one is listed first.
 	set(allowed_foundation foundation)
 	set(allowed_core foundation)
-	set(allowed_sim foundation core)
+	set(allowed_sim foundation core contract)
 	set(allowed_devices foundation core devices)
 	set(allowed_client foundation core sim devices)
 	set(allowed_pack foundation)

@@ -23,3 +23,13 @@ if(OPENBOF_GAMEPLAY_BENCHMARK)
 	add_executable(video_bench benchmarks/surface.cpp)
 	target_link_libraries(video_bench PRIVATE bof3::video)
 endif()
+
+# The fourfold texture cache can exceed the default WebAssembly heap.
+# Applications linking the library choose their own heap policy.
+if(EMSCRIPTEN)
+	foreach(program IN ITEMS bof3_video_tests video_bench)
+		if(TARGET ${program})
+			target_link_options(${program} PRIVATE -sALLOW_MEMORY_GROWTH=1)
+		endif()
+	endforeach()
+endif()
