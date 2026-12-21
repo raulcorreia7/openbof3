@@ -19,6 +19,7 @@ REPLAY_TOOLS = Path(__file__).resolve().parents[2] / "games/bof3/tools"
 if str(REPLAY_TOOLS) not in sys.path:
     sys.path.insert(0, str(REPLAY_TOOLS))
 import replay as replay_tool
+from replay_lib import trial as replay_trial
 
 
 def replay_file(
@@ -321,7 +322,7 @@ class ParityTest(unittest.TestCase):
 
         with (
             patch.object(subprocess, "run", side_effect=fake_run),
-            patch.object(replay_tool, "trial_result", return_value={"failures": []}),
+            patch.object(replay_trial, "trial_result", return_value={"failures": []}),
         ):
             replay_tool.play(
                 args, case, self.out / "trial", route, self.out / "commands.txt"
