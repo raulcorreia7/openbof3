@@ -25,6 +25,7 @@ enum class CellFlags : u16 {
     Threshold = 1u << 5u,
     Hazard = 1u << 6u,
     Special = 1u << 7u,
+    LadderFacingMask = 0xff00u,
 };
 
 inline constexpr u32 kCellLadderFacingShift = 8u;
@@ -115,8 +116,9 @@ namespace detail {
 
 [[nodiscard]] constexpr TerrainContact map_contact(u32 width, u32 height, Span<const std::array<f32, 4>> corners,
                                                    Vec2 pos) noexcept {
-    if (!(pos.x >= 0 && pos.y >= 0 && static_cast<double>(pos.x) < width && static_cast<double>(pos.y) < height))
-        return {};
+    const bool inside =
+        pos.x >= 0 && pos.y >= 0 && static_cast<double>(pos.x) < width && static_cast<double>(pos.y) < height;
+    if (!inside) return {};
     const auto x = static_cast<usize>(pos.x);
     const auto y = static_cast<usize>(pos.y);
     const bool hx = pos.x - static_cast<f32>(x) >= 0.5f;

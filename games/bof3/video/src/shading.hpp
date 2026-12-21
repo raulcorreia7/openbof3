@@ -238,7 +238,7 @@ inline const DetailPixels* detail_at(const RasterState& raster, int u, int v) no
     const auto x = ((u & raster.keep_u) | raster.set_u) - region.u;
     const auto y = ((v & raster.keep_v) | raster.set_v) - region.v;
     if (x < 0 || y < 0 || x >= region.w || y >= region.h) return nullptr;
-    const auto index = static_cast<std::size_t>(y * region.w + x);
+    const auto index = region.index(x, y);
     return raster.replacement->pixels[index] ? &raster.replacement->detail[index] : nullptr;
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <span>
 
@@ -104,7 +105,7 @@ namespace detail {
 [[nodiscard]] constexpr std::int32_t battle_scale_damage(const BattleScaleDamageInput& in) noexcept {
     std::int32_t damage = detail::shl32(in.damage, 8);
     std::int32_t value = (0x100 - detail::shl32(damage / 0x3E800, 17)) >> 8;
-    if (value < 0xCD) value = 0xCD;
+    value = std::max(value, 0xCD);
     damage = detail::mul32(damage, value) >> 8;
     damage = detail::mul32(damage, in.multiplier) >> 8;
     if ((in.elements & kBattleElementMask) != 0u) {
@@ -123,7 +124,7 @@ namespace detail {
         in.skip_reduction
             ? in.power
             : detail::wrap32(static_cast<std::uint32_t>(in.power) - static_cast<std::uint32_t>(in.defense));
-    if (damage < 0) damage = 0;
+    damage = std::max(damage, 0);
     return detail::wrap32(static_cast<std::uint32_t>(damage) + static_cast<std::uint32_t>(in.random_low));
 }
 
@@ -131,7 +132,7 @@ namespace detail {
     std::int32_t damage = in.skip_reduction
                               ? in.power
                               : detail::wrap32(static_cast<std::uint32_t>(in.power) - (in.party_defense & 0xFFFFu));
-    if (damage < 0) damage = 0;
+    damage = std::max(damage, 0);
     // The provider clamps negative damage before selecting a band. Every
     // reachable result uses the first divisor, even on a zero-damage hit.
     const std::int32_t divisor = in.band_divisors.empty() || !in.band_divisors.front() ? 10 : in.band_divisors.front();

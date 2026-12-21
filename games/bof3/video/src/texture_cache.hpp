@@ -16,7 +16,9 @@ inline Word texture_rgba(Pixel source) {
 // so draw masks, semi-transparency and subsequent framebuffer reads still agree.
 inline Pixel filtered_texel(Word source, const Word* block, int stride) {
     if (!source) return 0;
-    unsigned r{}, g{}, b{};
+    unsigned r{};
+    unsigned g{};
+    unsigned b{};
     for (int y = 0; y < 4; ++y) {
         for (int x = 0; x < 4; ++x) {
             const Word p = block[y * stride + x];
@@ -40,11 +42,18 @@ inline Pixel texture_color(Word rgba) noexcept {
 inline void unpack_detail(DetailPixels& out, const Word* block, int stride, Pixel mask) noexcept {
     for (int v = 0; v < 4; ++v)
         for (int u = 0; u < 4; ++u)
-            out[static_cast<std::size_t>(v * 4 + u)] = static_cast<Pixel>(texture_color(block[v * stride + u]) | mask);
+            out[static_cast<std::size_t>(v) * 4 + static_cast<std::size_t>(u)] =
+                static_cast<Pixel>(texture_color(block[v * stride + u]) | mask);
 }
 
 struct TextureRegion {
     int u{}, v{}, w{}, h{};
+    [[nodiscard]] std::size_t index(int x, int y) const noexcept {
+        return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+    }
+    [[nodiscard]] std::size_t size() const noexcept {
+        return static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    }
     bool operator==(const TextureRegion&) const = default;
 };
 
@@ -55,7 +64,10 @@ inline bool default_window(const RasterState& raster) {
 inline TextureRegion align_region(int min_u, int max_u, int min_v, int max_v, int depth) {
     const bool wrap_u = (max_u - min_u >= 255) || ((min_u & ~255) != (max_u & ~255));
     const bool wrap_v = (max_v - min_v >= 255) || ((min_v & ~255) != (max_v & ~255));
-    int u0 = 0, u1 = 255, v0 = 0, v1 = 255;
+    int u0 = 0;
+    int u1 = 255;
+    int v0 = 0;
+    int v1 = 255;
     if (!wrap_u) {
         u0 = min_u & 255;
         u1 = max_u & 255;
@@ -130,8 +142,10 @@ inline bool sprite_quad_flags(std::span<const Vertex> corners, int depth, bool& 
     const auto& b = corners[1];
     const auto& c = corners[2];
     const auto& d = corners[3];
-    const int dx = b.x - a.x, dy = c.y - a.y;
-    const int du = b.attributes[kU] - a.attributes[kU], dv = c.attributes[kV] - a.attributes[kV];
+    const int dx = b.x - a.x;
+    const int dy = c.y - a.y;
+    const int du = b.attributes[kU] - a.attributes[kU];
+    const int dv = c.attributes[kV] - a.attributes[kV];
     if (a.x != c.x || b.x != d.x || a.y != b.y || c.y != d.y || dx == 0 || dy <= 0 ||
         a.attributes[kU] != c.attributes[kU] || b.attributes[kU] != d.attributes[kU] ||
         a.attributes[kV] != b.attributes[kV] || c.attributes[kV] != d.attributes[kV])
@@ -188,11 +202,14 @@ struct TextureEntry {
         const int shift = kDepth16 - raster.depth;
         const int left = area.u >> shift;
         const int width = ((area.u + area.w - 1) >> shift) + 1 - left;
-        const int palette = raster.depth == kDepth4 ? 16 : raster.depth == kDepth8 ? 256 : 0;
+        int palette = 0;
+        if (raster.depth == kDepth4) palette = 16;
+        if (raster.depth == kDepth8) palette = 256;
         bool same = region == area && depth == raster.depth;
         region = area;
         depth = raster.depth;
-        source.resize(static_cast<std::size_t>(width * area.h + palette));
+        source.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(area.h) +
+                      static_cast<std::size_t>(palette));
         Pixel* out = source.data();
         const auto append = [&](const Pixel* row, int size) {
             if (same && !std::equal(row, row + size, out)) same = false;
@@ -235,8 +252,7 @@ inline Pixel sample_texel_row(const RasterState& raster, const Pixel* tex_row, i
         const auto& area = raster.replacement->region;
         const int x = u - area.u;
         const int y = static_cast<int>((tex_row - raster.vram) / kWidth) - raster.page_y - area.v;
-        if (x >= 0 && x < area.w && y >= 0 && y < area.h)
-            return raster.replacement->pixels[static_cast<std::size_t>(y * area.w + x)];
+        if (x >= 0 && x < area.w && y >= 0 && y < area.h) return raster.replacement->pixels[area.index(x, y)];
         if (raster.depth == kDepth4) return sample_texel_row<kDepth4>(raster, tex_row, u_raw);
         if (raster.depth == kDepth8) return sample_texel_row<kDepth8>(raster, tex_row, u_raw);
     }
@@ -325,7 +341,7 @@ struct TextureCache {
 
         raster.keep_u = raster.keep_v = kColorMax;
         raster.set_u = raster.set_v = 0;
-        native.resize(static_cast<std::size_t>(area.w * area.h));
+        native.resize(area.size());
         dispatch_depth(raster, [&]<int Depth>() {
             auto out = native.begin();
             for (int y = 0; y < area.h; ++y)
@@ -342,7 +358,7 @@ struct TextureCache {
         if (bindings.high_resolution) entry.detail.resize(native.size());
         for (int y = 0; y < area.h; ++y) {
             for (int x = 0; x < area.w; ++x) {
-                const auto i = static_cast<std::size_t>(y * area.w + x);
+                const auto i = area.index(x, y);
                 const auto* block = scaled.data() + y * area.w * 16 + x * 4;
                 if (!bindings.high_resolution) {
                     entry.pixels[i] = filtered_texel(native[i], block, area.w * 4);

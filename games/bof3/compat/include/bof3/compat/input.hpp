@@ -37,7 +37,7 @@ struct InputRepeatOracle {
             return held;
         }
         if ((repeat_buttons & held) != 0u) {
-            const std::uint16_t next = static_cast<std::uint16_t>(repeat_delay - 1u);
+            const auto next = static_cast<std::uint16_t>(repeat_delay - 1u);
             repeat_delay = next;
             if (next == 0u) {
                 repeat_delay = kRepeatInterval;

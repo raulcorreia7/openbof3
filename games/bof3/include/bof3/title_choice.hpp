@@ -1,15 +1,16 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 
 namespace bof3 {
 
 // START title menu, from completion of the last card read through the fade.
 struct TitleChoice {
-    enum class Card { Saved, Free, Missing, Full };
-    enum class Notice { None, NoCard, NoSpace };
-    enum class Phase { Setup, Slide, Pick, Fade };
-    enum class Destination { Wait, NewGame, Continue };
+    enum class Card : std::uint8_t { Saved, Free, Missing, Full };
+    enum class Notice : std::uint8_t { None, NoCard, NoSpace };
+    enum class Phase : std::uint8_t { Setup, Slide, Pick, Fade };
+    enum class Destination : std::uint8_t { Wait, NewGame, Continue };
 
     struct Input {
         bool enabled;

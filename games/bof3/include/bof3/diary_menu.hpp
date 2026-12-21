@@ -49,7 +49,7 @@ struct DiaryMenu {
         return {.next = Task::Done, .notice_ticks = 60};
     };
 
-    enum class Status {
+    enum class Status : std::uint8_t {
         Unknown,
         Timeout,
         Inserted,
@@ -63,7 +63,7 @@ struct DiaryMenu {
         Created,
         NoSpace
     };
-    enum class Panel { Error, Format, Empty, Saved, Full };
+    enum class Panel : std::uint8_t { Error, Format, Empty, Saved, Full };
     struct Report {
         Panel panel;
         Status notice;

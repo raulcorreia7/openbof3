@@ -89,7 +89,6 @@ enum class TriggerExtraRule : u8 {
 struct FieldTrigger {
     u32 chapter = 0;
     u32 area = 0;
-    TriggerPhase phase = TriggerPhase::Step;
     u32 priority = 0;
     AxisRange x{};
     AxisRange y{};
@@ -101,6 +100,7 @@ struct FieldTrigger {
     i32 required_script_var1 = -1;
     i32 required_leader = -1;
     i32 forbidden_leader = -1;
+    TriggerPhase phase = TriggerPhase::Step;
     u8 facing_mask = 0xffu; // Bitmask of accepted 8-way facings (0..7); 0xff matches any.
     TriggerExtraRule extra = TriggerExtraRule::None;
     TriggerEffect effect{};

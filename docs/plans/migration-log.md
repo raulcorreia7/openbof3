@@ -1,8 +1,14 @@
 # OpenBOF migration log
 
-This record preserves the evidence and design decisions through session ABI 36. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
+This record preserves the evidence and design decisions through session ABI 37. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
 
 Jump to the [first transfers](#input-and-title), [save checks](#commerce-and-memory-cards), [field components](#field-components-and-encounters), [renderer comparisons](#renderer-comparisons), [recordings](#recorded-route-results), [retired units](#unit-retirements) or [library measurements](#package-validation-and-library-selection).
+
+## Session record layout
+
+Rebuild the game, provider and content adapters together for session ABI 37. Menu, field, combat and startup choices use byte-sized discriminants. The walkmesh still reserves the high byte for ladder facings. Field triggers and placements group fields by alignment. The public C module interface and the disc and card formats retain their previous layouts. C++ consumers of the Foundation and content libraries need a rebuild.
+
+The [lint driver](../../tools/lint.py) loads the project configuration explicitly and verifies it before analysis. This catches a parser failure that implicit discovery reported without a failing exit status. C declarations retain C11 typedefs. Simultaneous test presets now use separate temporary roots for their filesystem, cache and module fixtures.
 
 ## Independent drawing surface
 

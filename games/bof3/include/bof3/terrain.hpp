@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace bof3 {
 
@@ -20,7 +21,7 @@ struct TerrainStepSample {
 // A continuous surface returns floor elevation even for a step query. At a seam,
 // standing uses the higher floor while crossing uses the facing-dependent rise.
 struct TerrainContact {
-    enum class Shape { Floor, Edge, Junction };
+    enum class Shape : std::uint8_t { Floor, Edge, Junction };
     Shape shape{};
     std::array<float, 4> corners{};
 

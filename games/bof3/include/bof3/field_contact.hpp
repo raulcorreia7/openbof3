@@ -49,7 +49,7 @@ struct FieldContact {
         return !path.separated(probe.position, end, probe.reach, target.body.reach);
     };
 
-    enum class Search { Actor, Party, Facing };
+    enum class Search : std::uint8_t { Actor, Party, Facing };
     struct Candidate {
         Motion motion;
         bool active{}, self{}, hidden{};
