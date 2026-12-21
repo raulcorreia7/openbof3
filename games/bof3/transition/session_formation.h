@@ -1,9 +1,11 @@
 #pragma once
 #ifdef __cplusplus
 namespace bof3 {
-struct BattleParty;
-}
-bof3::BattleParty& session_battle_party();
+struct BattleMembers;
+struct PartyGather;
+} // namespace bof3
+bof3::BattleMembers session_battle_members();
+bof3::PartyGather& session_party_gather();
 
 extern "C" {
 #endif

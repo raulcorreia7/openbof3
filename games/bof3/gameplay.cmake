@@ -50,6 +50,10 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/ability_rules.hpp
 		include/bof3/actor_schedule.hpp
 		include/bof3/battle_party.hpp
+		include/bof3/battle_flow.hpp
+		include/bof3/battle_members.hpp
+		include/bof3/battle_selection.hpp
+		include/bof3/battle_turn_vitals.hpp
 		include/bof3/bmagic_rules.hpp
 		include/bof3/boss_rules.hpp
 		include/bof3/encounter_layout.hpp
