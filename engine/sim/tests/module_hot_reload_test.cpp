@@ -16,6 +16,11 @@ using namespace engine::core;
 using namespace test_contract;
 
 struct LogCapture {
+    ~LogCapture() {
+        set_structured_log_sink(nullptr, nullptr);
+        reset_log_levels();
+    }
+
     std::vector<std::pair<LogChannel, Str>> entries;
 };
 
@@ -148,9 +153,6 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     host.unload();
     CHECK_FALSE(host.is_loaded());
     CHECK_FALSE(GameHost::is_library_mapped(rev2_shadow));
-
-    set_structured_log_sink(nullptr, nullptr);
-    reset_log_levels();
 }
 
 TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
