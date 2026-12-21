@@ -4,7 +4,7 @@
 #include <bof3/scenario_state.hpp>
 #include <bof3/types.hpp>
 
-#include "flags.hpp"
+#include "../flags.hpp"
 
 #include <span>
 #include <string>

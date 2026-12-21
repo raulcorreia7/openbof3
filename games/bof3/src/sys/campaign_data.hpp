@@ -8,7 +8,7 @@
 #include <engine/sim/mod_profile.hpp>
 #include <foundation/io/vfs.hpp>
 
-#include "dialogue_pack.hpp"
+#include "dialogue/dialogue_pack.hpp"
 #include "input.hpp"
 #include "texture_pack.hpp"
 

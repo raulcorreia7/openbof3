@@ -1,4 +1,4 @@
-#include "sys/dialogue_data.hpp"
+#include "sys/dialogue/dialogue_data.hpp"
 
 #include <cstddef>
 #include <doctest/doctest.h>

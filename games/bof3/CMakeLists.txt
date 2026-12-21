@@ -16,14 +16,14 @@ set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Use a separately built campaign runt
 add_subdirectory(compat)
 
 add_library(bof3_story STATIC
-	src/sys/party_save.cpp
-	src/sys/story_save.cpp
-	src/sys/dialogue_state.cpp
-	src/sys/dialogue_data.cpp
-	src/sys/dialogue_bundle.cpp
-	src/sys/dialogue_session.cpp
-	src/sys/dialogue_pack.cpp
-	src/sys/dialogue_preview.cpp
+	src/sys/save/party_save.cpp
+	src/sys/dialogue/story_save.cpp
+	src/sys/dialogue/dialogue_state.cpp
+	src/sys/dialogue/dialogue_data.cpp
+	src/sys/dialogue/dialogue_bundle.cpp
+	src/sys/dialogue/dialogue_session.cpp
+	src/sys/dialogue/dialogue_pack.cpp
+	src/sys/dialogue/dialogue_preview.cpp
 )
 add_library(bof3::story ALIAS bof3_story)
 target_compile_features(bof3_story PUBLIC cxx_std_23)

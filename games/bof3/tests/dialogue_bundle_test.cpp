@@ -4,7 +4,7 @@
 #include <foundation/base/hash.hpp>
 #include <foundation/io/vfs.hpp>
 
-#include "sys/dialogue_bundle.hpp"
+#include "sys/dialogue/dialogue_bundle.hpp"
 #include "sys/flags.hpp"
 
 #include <algorithm>

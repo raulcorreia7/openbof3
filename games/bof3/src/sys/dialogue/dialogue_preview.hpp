@@ -9,8 +9,8 @@
 #include <bof3/types.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include "../flags.hpp"
 #include "dialogue_pack.hpp"
-#include "flags.hpp"
 
 #include <expected>
 #include <memory>

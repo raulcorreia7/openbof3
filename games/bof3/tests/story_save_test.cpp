@@ -4,7 +4,7 @@
 #include <foundation/base/bytes.hpp>
 #include <foundation/base/hash.hpp>
 
-#include "sys/story_save.hpp"
+#include "sys/dialogue/story_save.hpp"
 
 #include <algorithm>
 #include <array>

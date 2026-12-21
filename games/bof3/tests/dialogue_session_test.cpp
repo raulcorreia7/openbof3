@@ -4,7 +4,7 @@
 #include <foundation/io/vfs.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
-#include "sys/dialogue_session.hpp"
+#include "sys/dialogue/dialogue_session.hpp"
 #include "sys/flags.hpp"
 
 #include <algorithm>
