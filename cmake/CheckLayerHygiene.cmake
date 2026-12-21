@@ -138,14 +138,14 @@ foreach(file IN LISTS files)
 	endif()
 
 	# 3. No POSIX file I/O bypasses inside engine/core/
-	if(path MATCHES "^engine/core/" AND NOT path MATCHES "^engine/core/src/arena_vm_")
+	if(path MATCHES "^engine/core/" AND NOT path MATCHES "^engine/core/src/(arena/)?arena_vm_")
 		if(text MATCHES "${posix_io_include}")
 			message(STATUS "layer-hygiene: forbidden POSIX I/O header '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
 	endif()
 
-	if(path MATCHES "${portable}" AND NOT path MATCHES "^engine/core/src/(arena_vm|dynlib)_(posix|win32)[.]cpp$"
+	if(path MATCHES "${portable}" AND NOT path MATCHES "^engine/core/src/((arena|dynlib)/)?(arena_vm|dynlib)_(posix|win32)[.]cpp$"
 			AND text MATCHES "${include_prefix}${platform_header}")
 		message(STATUS "layer-hygiene: platform include '${CMAKE_MATCH_0}' in portable module ${path}")
 		math(EXPR violations "${violations} + 1")

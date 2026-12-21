@@ -1,5 +1,17 @@
 # OpenBOF Modding & Pack Reference
 
+## Try a dialogue preview pack
+
+Select the [sample story pack](../games/bof3/packs/dialogue_preview/pack.toml) in a fresh profile:
+
+```sh
+make run ARGS="--mod games/bof3/packs/dialogue_preview --profile build/dialogue-demo"
+```
+
+Enter the field and press **Select** (Backspace or R). **Up/Down** moves between choices, **Confirm** advances or chooses, and **Cancel** closes the preview. The preview does not advance the provider simulation while open. F6 reloads the story and locale files; a failed reload keeps the previous story, text and world state. An active story keeps its cursor and named state when reloaded with the same story ID.
+
+A dialogue pack supplies a root `dialogue.toml` using version 1. `locales/<locale>.toml` files are deep-merged in selected-pack order for every line, speaker, choice and ending key. Select at most one story pack at a time; locale-only packs can overlay its text. The sample includes English and Japanese (`ja`) layers; the campaign preview selects English by default. Loading validates every referenced key before anything is installed.
+
 ## Try a live mod
 
 Set `BOF3_DISC` to your own USA disc image or extracted folder. Run this from the checkout root to try the [sample controls](../games/bof3/tests/fixtures/campaign_control/scripts/control.luau) in a separate profile.
@@ -57,7 +69,9 @@ my_mod/
 ├── pack.toml
 ├── data/                       # TOML prototypes
 ├── emi/                        # Verified disc entry replacements
+├── locales/                    # Optional dialogue locale layers
 ├── media/render/               # Replacement textures
+├── dialogue.toml               # Optional opt-in story preview
 └── scripts/
     ├── data.luau
     ├── data-updates.luau
@@ -80,7 +94,7 @@ conflicts = []
 "bof3.base" = "0.1.0"
 ```
 
-The planner checks SDK versions, dependencies and conflicts. The campaign honors [request order](architecture/modding-and-assets.md#pack-order) after dependencies. Later layers win when they supply the same asset. The SDK can merge TOML locale layers. The campaign currently rejects packs with `locales/` or `replaces`.
+The planner checks SDK versions, dependencies and conflicts. The campaign honors [request order](architecture/modding-and-assets.md#pack-order) after dependencies. Later layers win when they supply the same asset. The campaign merges `locales/<locale>.toml` layers for dialogue text and rejects `replaces`.
 
 ## Reading packages from a tool
 

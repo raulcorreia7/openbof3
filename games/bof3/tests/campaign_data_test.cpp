@@ -219,6 +219,47 @@ TEST_CASE("CampaignData keeps data-only and texture loads without a live control
     CHECK(saved_text(combined->control->snapshot(), "test.controls").contains("loaded"));
 }
 
+TEST_CASE("CampaignData loads opt-in dialogue story packs and locale layers") {
+    engine::sim::SimWorld world;
+    const fixtures::TemporaryDirectory temporary;
+    const auto& root = temporary.path();
+    const std::filesystem::path preview = std::filesystem::path{PACKS_DIR} / "dialogue_preview";
+
+    auto data = activate(std::vector<std::string>{preview.string()}, world);
+    REQUIRE_MESSAGE(data.has_value(), (data.has_value() ? std::string{} : data.error()));
+    REQUIRE(data->dialogue.has_value());
+    CHECK_EQ(data->dialogue->pack_id, "bof3.dialogue_preview");
+    CHECK_EQ(data->dialogue->story.id, "camp_hearth");
+    CHECK_EQ(data->dialogue->locale, "en");
+    CHECK_EQ(data->dialogue->texts.find("camp.guide"), "Mira");
+
+    const auto locale_pack = root / "test.locale";
+    write_text(locale_pack / "pack.toml", manifest("test.locale", kRequiredTextures));
+    write_text(locale_pack / "locales/en.toml", "[camp]\nguide = \"Mira Prime\"\n");
+    auto overlaid = activate(std::vector<std::string>{preview.string(), locale_pack.string()}, world);
+    REQUIRE_MESSAGE(overlaid.has_value(), (overlaid.has_value() ? std::string{} : overlaid.error()));
+    REQUIRE(overlaid->dialogue.has_value());
+    CHECK_EQ(overlaid->dialogue->texts.find("camp.guide"), "Mira Prime");
+    CHECK_EQ(overlaid->dialogue->texts.find("camp.arrival"),
+             "The campfire holds against the dark.\nStay and share the road.");
+
+    const auto duplicate = root / "test.story2";
+    write_text(duplicate / "pack.toml", manifest("test.story2", kRequiredTextures));
+    write_text(duplicate / "dialogue.toml", R"toml(
+version = 1
+id = "second_story"
+initial = "end"
+[[nodes]]
+id = "end"
+kind = "end"
+ending = "second.ending"
+)toml");
+    write_text(duplicate / "locales/en.toml", "second.ending = \"Second ending\"\n");
+    auto rejected = activate(std::vector<std::string>{preview.string(), duplicate.string()}, world);
+    REQUIRE_FALSE(rejected.has_value());
+    CHECK(rejected.error().find("multiple dialogue story packs selected") != std::string::npos);
+}
+
 TEST_CASE("CampaignMods publishes dirty state only and preserves prior blobs across controls") {
     engine::sim::SimWorld world;
     const fixtures::TemporaryDirectory temporary;
