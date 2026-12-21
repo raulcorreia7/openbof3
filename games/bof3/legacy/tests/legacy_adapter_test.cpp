@@ -128,7 +128,7 @@ Counts audit_stream(const DiscCueReader& disc, const DiscFileEntry& file) {
             ++counts["video-sector"];
         else
             ++counts["other-sector"];
-        if (file.path.starts_with("logo/")) movie.append_range(payload);
+        if (file.path.starts_with("logo/")) movie.insert(movie.end(), payload.begin(), payload.end());
     });
     if (!movie.empty()) {
         const auto decoded = parse_str(movie);
