@@ -78,6 +78,18 @@ notice = "docs/notices/cgltf.txt"
 path = "third_party/cgltf"
 override_var = "OPENBOF3_CGLTF_SOURCE_DIR"
 
+[md4c]
+version = "0.5.3"
+tag = "release-0.5.3"
+commit = "472c417005c2c71b8617de4f7b8d6b30411d78f4"
+archive_url = "https://codeload.github.com/mity/md4c/tar.gz/refs/tags/release-0.5.3"
+archive_sha256 = "353c346f376b87c954a13f3415ede2d51264cc61dc5abcd38ff1d2aa0d059b9e"
+tree_sha256 = "34a610a4d3b5ddb6e1e490a89a724222e06b7f1e20f9600e62cad96662179956"
+license = "MIT"
+notice = "docs/notices/md4c.txt"
+path = "third_party/md4c"
+override_var = "OPENBOF3_MD4C_SOURCE_DIR"
+
 [mimalloc]
 version = "v3.7.2"
 tag = "v3.7.2"
