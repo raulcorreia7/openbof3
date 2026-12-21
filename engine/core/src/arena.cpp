@@ -58,26 +58,13 @@ VirtualArena& VirtualArena::operator=(VirtualArena&& other) noexcept {
     return *this;
 }
 
-void* VirtualArena::alloc_bytes(usize size, usize alignment) noexcept {
-    byte* const ptr = aligned_block(base_, reserved_, cursor_.used, size, alignment);
-    if (!ptr) return nullptr;
-    const usize end_offset = static_cast<usize>(ptr - base_) + size;
-    if (end_offset > committed_) {
-        usize new_committed = foundation::base::checked_align_up(end_offset, commit_granularity_).value_or(0);
-        if (new_committed == 0 || new_committed > reserved_) {
-            new_committed = reserved_;
-        }
-        const usize commit_delta = new_committed - committed_;
-        if (!detail::vm_commit(base_ + committed_, commit_delta)) {
-            return nullptr;
-        }
-        asan_poison_region(base_ + committed_, commit_delta);
-        committed_ = new_committed;
-    }
-
-    asan_unpoison_region(ptr, size);
-    cursor_.advance(end_offset);
-    return ptr;
+bool VirtualArena::commit_to(usize end) noexcept {
+    const usize next = foundation::base::checked_align_up(end, commit_granularity_).value_or(reserved_);
+    const usize bytes = std::min(next, reserved_) - committed_;
+    if (!detail::vm_commit(base_ + committed_, bytes)) return false;
+    asan_poison_region(base_ + committed_, bytes);
+    committed_ += bytes;
+    return true;
 }
 
 void VirtualArena::reset(bool decommit_excess) noexcept {

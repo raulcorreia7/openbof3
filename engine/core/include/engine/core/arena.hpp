@@ -264,7 +264,16 @@ public:
     VirtualArena(VirtualArena&& other) noexcept;
     VirtualArena& operator=(VirtualArena&& other) noexcept;
 
-    [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept;
+    [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept {
+        byte* const ptr = aligned_block(base_, reserved_, cursor_.used, size, alignment);
+        if (!ptr) return nullptr;
+        const usize end = static_cast<usize>(ptr - base_) + size;
+        if (end > committed_ && !commit_to(end)) return nullptr;
+        asan_unpoison_region(ptr, size);
+        cursor_.advance(end);
+        return ptr;
+    }
+
     [[nodiscard]] ArenaMark mark() const noexcept { return cursor_.mark(); }
     [[nodiscard]] bool owns(const void* ptr) const noexcept { return contains(base_, reserved_, ptr); }
     void rewind(ArenaMark saved) noexcept { cursor_.rewind(base_, saved); }
@@ -278,6 +287,7 @@ public:
     [[nodiscard]] MemTag tag() const noexcept { return tag_; }
 
 private:
+    [[nodiscard]] bool commit_to(usize end) noexcept;
     void release() noexcept;
 
     byte* base_ = nullptr;
@@ -337,10 +347,10 @@ static_assert(IArena<VirtualArena>, "VirtualArena must model IArena");
 static_assert(IArena<ArenaRef>, "ArenaRef must model IArena");
 static_assert(!std::is_polymorphic_v<ArenaRef>, "ArenaRef must remain a zero-vtable value type");
 
-// Connects any IArena to C++23 std::pmr containers (ArenaVec, ArenaStr, pmr maps).
-class ArenaMemoryResource final : public std::pmr::memory_resource {
+// Borrow the concrete arena directly. Pass an ArenaRef for runtime selection.
+template <IArena Arena> class ArenaMemoryResource final : public std::pmr::memory_resource {
 public:
-    explicit ArenaMemoryResource(ArenaRef arena,
+    explicit ArenaMemoryResource(Arena& arena,
                                  std::pmr::memory_resource* overflow = std::pmr::null_memory_resource()) noexcept
         : arena_(arena), overflow_(overflow != nullptr ? overflow : std::pmr::null_memory_resource()) {}
 
@@ -349,8 +359,7 @@ public:
 protected:
     void* do_allocate(usize bytes, usize alignment) override {
         if (!is_power_of_two(alignment)) throw std::bad_alloc{};
-        const usize effective_align = alignment < kDefaultAlign ? kDefaultAlign : alignment;
-        if (void* ptr = arena_.alloc_bytes(bytes, effective_align); ptr != nullptr) return ptr;
+        if (void* ptr = arena_.alloc_bytes(bytes, alignment)) return ptr;
         return overflow_->allocate(bytes, alignment);
     }
 
@@ -364,7 +373,7 @@ protected:
     }
 
 private:
-    ArenaRef arena_;
+    Arena& arena_;
     std::pmr::memory_resource* overflow_;
 };
 

@@ -90,8 +90,8 @@ void bench_arena(ankerl::nanobench::Bench& bench) {
         VirtualArenaConfig{kVirtualReserveBytes, kVirtualCommitBytes, "bench_arena", MemTag::General}};
     ArenaRef linear_ref{linear};
     ArenaRef virtual_ref{virtual_arena};
-    ArenaMemoryResource linear_pmr{linear_ref};
-    ArenaMemoryResource virtual_pmr{virtual_ref};
+    ArenaMemoryResource linear_pmr{linear};
+    ArenaMemoryResource virtual_pmr{virtual_arena};
 
     if (!arena_batch_fits(linear) || !arena_batch_fits(virtual_arena)) std::abort();
     {
