@@ -103,7 +103,28 @@ class DynamicPodStorage {
 public:
     DynamicPodStorage() = default;
 
+    struct Layout {
+        SchemaDesc schema;
+        [[nodiscard]] const FieldDesc* find(StrView name) const noexcept {
+            if (!by_name.empty()) {
+                const auto it = by_name.find(StrId{name});
+                if (it == by_name.end()) return nullptr;
+                const auto& field = schema.fields[it->second];
+                if (field.name == name) return &field;
+            }
+            for (const auto& field : schema.fields)
+                if (field.name == name) return &field;
+            return nullptr;
+        }
+
+    private:
+        friend class DynamicPodStorage;
+        ankerl::unordered_dense::map<StrId, usize> by_name;
+        bool prepare();
+    };
+
     bool register_component(SchemaDesc schema);
+    [[nodiscard]] const Layout* layout(StrId type_id) const noexcept;
     [[nodiscard]] const SchemaDesc* schema(StrId type_id) const noexcept;
     [[nodiscard]] std::vector<StrId> component_ids() const;
 
@@ -125,7 +146,7 @@ public:
 
 private:
     struct Pool {
-        SchemaDesc schema;
+        Layout layout;
         std::vector<entt::entity> dense_entities;
         std::vector<byte> dense_bytes;
         ankerl::unordered_dense::map<entt::entity, usize> sparse_index;
