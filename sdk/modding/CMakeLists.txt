@@ -54,6 +54,7 @@ add_library(openbof3_sdk_modding STATIC
 	src/hook_registry.cpp
 	src/trigger_registry.cpp
 	src/mod_loader.cpp
+	src/mod_runtime.cpp
 	src/custom_area.cpp
 )
 add_library(openbof3::sdk_modding ALIAS openbof3_sdk_modding)
@@ -65,6 +66,7 @@ target_sources(openbof3_sdk_modding PUBLIC
 		include/openbof3/modding/hook_registry.hpp
 		include/openbof3/modding/trigger_registry.hpp
 		include/openbof3/modding/mod_loader.hpp
+		include/openbof3/modding/mod_runtime.hpp
 		include/openbof3/modding/custom_area.hpp
 )
 target_link_libraries(openbof3_sdk_modding
@@ -117,6 +119,8 @@ if(BUILD_TESTING)
 	add_doctest_source(sdk_modding_tests sdk_modding_hooks_triggers tests/hooks_triggers_test.cpp)
 	add_doctest_source(sdk_modding_tests sdk_modding_trigger_lifetime tests/trigger_lifetime_test.cpp)
 	add_doctest_source(sdk_modding_tests sdk_modding_two_stage_loader tests/two_stage_loader_test.cpp)
+	add_doctest_source(sdk_modding_tests sdk_modding_transaction tests/transaction_test.cpp)
+	add_doctest_source(sdk_modding_tests sdk_modding_mod_runtime tests/mod_runtime_test.cpp)
 	add_doctest_source(sdk_modding_tests sdk_modding_custom_area tests/custom_area_test.cpp)
 
 	find_package(Python3 COMPONENTS Interpreter)

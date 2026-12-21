@@ -38,6 +38,7 @@ public:
     PhaseScheduler& operator=(const PhaseScheduler&) = delete;
 
     void register_system(SimPhase phase, StrId id, SystemFn fn, i32 priority = 0);
+    [[nodiscard]] bool has_system(StrId id) const noexcept;
     // Registers a new system and fails if the id already exists in any phase.
     bool try_register_system(SimPhase phase, StrId id, SystemFn fn, i32 priority = 0);
     // Detaches the active system; its override layers stay dormant keyed by id and

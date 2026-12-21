@@ -9,6 +9,8 @@ add_library(engine_sim SHARED
 	src/events.cpp
 	src/scheduler.cpp
 	src/snapshot.cpp
+	src/mod_options.cpp
+	src/mod_profile.cpp
 	src/game_host.cpp
 	src/game_host_play.cpp
 	src/luau_host.cpp
@@ -16,6 +18,8 @@ add_library(engine_sim SHARED
 	src/luau_fields.cpp
 	src/luau_mod_bridge.cpp
 	src/luau_callbacks.cpp
+	src/luau_activation.cpp
+	src/luau_saves.cpp
 	src/luau_reload.cpp
 	src/luau_dts_emitter.cpp
 	src/physics.cpp
@@ -42,6 +46,9 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/event_bus.hpp
 		include/engine/sim/scheduler.hpp
 		include/engine/sim/snapshot.hpp
+		include/engine/sim/mod_data.hpp
+		include/engine/sim/mod_options.hpp
+		include/engine/sim/mod_profile.hpp
 		include/engine/sim/game_host.hpp
 		include/engine/sim/host_bridge.hpp
 		include/engine/sim/luau_host.hpp
@@ -91,6 +98,8 @@ if(BUILD_TESTING)
 		add_doctest_source(engine_sim_tests engine_sim_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_sim_tests engine_sim_luau_mod tests/luau_mod_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_mod_options tests/mod_options_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_mod_profile tests/mod_profile_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_luau_fields tests/luau_fields_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_rule_pipeline tests/rule_pipeline_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_system_layers tests/system_layers_test.cpp)

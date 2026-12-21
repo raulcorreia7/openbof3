@@ -58,7 +58,8 @@ public:
     [[nodiscard]] Expected<Stage1Report, ModLoadError> run_stage1_data();
 
     // Stage 2: Run control.luau per mod in topological order against frozen prototypes.
-    [[nodiscard]] Expected<Stage2Report, ModLoadError> run_stage2_control();
+    [[nodiscard]] Expected<Stage2Report, ModLoadError>
+    run_stage2_control(const engine::sim::ControlActivation& activation = {});
 
     // Full convenience pipeline: Stage 0 -> Stage 1 -> Stage 2.
     [[nodiscard]] Expected<ModLoadReport, ModLoadError>
@@ -83,7 +84,6 @@ public:
     [[nodiscard]] Opt<StrView> merged_locale(StrView locale_key) const noexcept;
 
 private:
-    engine::sim::SimWorld& world_;
     engine::sim::LuauQuotas quotas_;
     engine::sim::LuauHost luau_;
     PrototypeRegistry prototypes_;

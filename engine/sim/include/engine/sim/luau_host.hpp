@@ -5,9 +5,11 @@
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
+#include <engine/sim/mod_data.hpp>
 #include <engine/sim/world.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -26,32 +28,6 @@ struct LuauQuotas {
     usize max_memory_bytes = usize{64} * 1024 * 1024;
     u64 max_interrupt_ticks = 200'000;
     usize max_script_bytes = usize{4} * 1024 * 1024;
-};
-
-struct LuauError {
-    Str message;
-};
-
-enum class LuauOptionKind : u8 { Toggle, Integer, Slider, Choice, Action, Submenu, Section };
-
-struct LuauOption {
-    LuauOptionKind kind{};
-    Str id;
-    Str label;
-    Str parent;
-    Str visible_when;
-    i32 equals = 1;
-    i32 minimum = 0;
-    i32 maximum = 1;
-    i32 step = 1;
-    i32 initial = 0;
-    std::vector<Str> choices;
-
-    [[nodiscard]] bool page() const noexcept {
-        return kind == LuauOptionKind::Submenu || kind == LuauOptionKind::Section;
-    }
-
-    [[nodiscard]] bool editable() const noexcept { return !page() && kind != LuauOptionKind::Action; }
 };
 
 struct ModScriptSet {
@@ -109,6 +85,15 @@ struct LuauNamedEvent {
     f64 payload = 0.0;
 };
 
+class LuauHost;
+
+struct ControlActivation {
+    LuauHost* previous{};
+    const ModSaveStore* restored{};
+    // Called after all scripts succeed, before any changes reach the world.
+    std::function<Expected<void, LuauError>()> validate;
+};
+
 class LuauHost {
 public:
     explicit LuauHost(SimWorld& world, LuauQuotas quotas = {});
@@ -127,7 +112,8 @@ public:
     [[nodiscard]] Expected<void, LuauError> run_stage1_data(Span<const ModScriptSet> ordered_mods);
 
     // Factorio Stage 2 (Runtime): runs control.luau per pack with isolated saves.mods[mod_id].
-    [[nodiscard]] Expected<void, LuauError> run_stage2_control(Span<const ModScriptSet> ordered_mods);
+    [[nodiscard]] Expected<void, LuauError> run_stage2_control(Span<const ModScriptSet> ordered_mods,
+                                                               const ControlActivation& activation = {});
 
     // Live hot-reload (< 5 ms) of a single mod's control script preserving saves.mods[mod_id] and world state.
     // Transactional: safely rolls back to the previous live environment, hooks, rules, and saves on syntax or runtime
@@ -151,6 +137,8 @@ public:
     void persist_mod_saves();
     // Refresh live saves.get() after restoring a world snapshot.
     void restore_mod_saves();
+    // Monotonic count of committed live save changes since construction.
+    [[nodiscard]] u64 save_revision() const noexcept;
 
     [[nodiscard]] PrototypeDb& prototypes() noexcept;
     [[nodiscard]] const PrototypeDb& prototypes() const noexcept;
