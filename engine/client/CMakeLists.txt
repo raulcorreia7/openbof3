@@ -2,13 +2,22 @@ add_library(engine_client STATIC
 	src/frame_graph.cpp
 	src/interpolation.cpp
 	src/platform.cpp
+	src/platform/file_watcher.cpp
+	src/platform/input_map.cpp
 	src/audio.cpp
+	src/audio/decode.cpp
+	src/audio/sdl_stream.cpp
 	src/audio_simd.cpp
 	src/ui.cpp
+	src/ui/text_shaper.cpp
 	src/crash_share.cpp
 	src/mod_menu.cpp
+	src/mod_menu/model.cpp
 	src/mod_menu_input.cpp
 	src/mod_menu_view.cpp
+	src/mod_menu_view/draw.cpp
+	src/mod_menu_view/metrics.cpp
+	src/mod_menu_view/text.cpp
 	src/mod_storage.cpp
 	src/mod_preferences.cpp
 )

@@ -1,7 +1,22 @@
 if(NOT TARGET engine::slang)
 	message(FATAL_ERROR "The client requires shader compilation")
 endif()
-add_executable(${ENGINE_CLIENT_TARGET} main.cpp renderer.cpp media.cpp retro.cpp mod_overlay.cpp)
+add_executable(${ENGINE_CLIENT_TARGET}
+	main.cpp
+	app/client.cpp
+	app/command.cpp
+	app/options.cpp
+	renderer.cpp
+	renderer/glyph_atlas.cpp
+	renderer/scene.cpp
+	renderer/shaders.cpp
+	renderer/texture.cpp
+	media.cpp
+	media/movie.cpp
+	media/playlist.cpp
+	retro.cpp
+	mod_overlay.cpp
+)
 target_link_libraries(${ENGINE_CLIENT_TARGET} PRIVATE foundation::host foundation::paths engine::client engine::warnings)
 set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
