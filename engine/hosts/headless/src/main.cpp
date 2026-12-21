@@ -234,15 +234,9 @@ int main(int argc, char** argv) {
         std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
         return 4;
     }
-    if (!mod_scripts.control_luau.empty()) {
-        auto s2 = luau.run_stage2_control(ordered_mods);
-        if (!s2) {
-            std::cerr << "headless: control.luau failed: " << s2.error().message << '\n';
-            return 4;
-        }
-    }
+    luau.prototypes().freeze();
 
-    // Dynamic game module via GameApi
+    // Register the game's base systems before any control script installs overrides.
     engine::sim::GameHost game_host(world, &jobs, &assets, &engine::core::global_interner(), &rng);
     if (!opts.game_lib.empty()) {
         auto& bridge = world.registry().ctx().emplace<engine::sim::HostBridge>();
@@ -250,6 +244,14 @@ int main(int argc, char** argv) {
         if (!game_host.load_dynamic(opts.game_lib)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
             return 5;
+        }
+    }
+
+    if (!mod_scripts.control_luau.empty()) {
+        auto s2 = luau.run_stage2_control(ordered_mods);
+        if (!s2) {
+            std::cerr << "headless: control.luau failed: " << s2.error().message << '\n';
+            return 4;
         }
     }
 
@@ -270,11 +272,7 @@ int main(int argc, char** argv) {
         }
 #endif
         world.begin_frame(kDt);
-        if (game_host.is_loaded()) {
-            game_host.tick(kDt);
-        } else {
-            world.scheduler().tick(world.registry(), kDt);
-        }
+        game_host.tick(kDt);
         if (auto* physics = physics_probe()) {
             physics->step(static_cast<f32>(kDt));
         }
