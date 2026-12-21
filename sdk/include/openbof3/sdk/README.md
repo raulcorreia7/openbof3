@@ -81,7 +81,7 @@ Add `--physics` for the optional simulation demo. The [pack](../../../../games/s
 
 Use the C module ABI for a reloadable game. Define `OPENBOF3_IMPLEMENT_GAME_MODULE` before including the C header in the file that implements the module. Mark the definition of `engine_game_module_get_api` with `OPENBOF3_GAME_MODULE_EXPORT`. Windows needs the export attribute on the first declaration.
 
-To embed rules in a C++23 application with its own world, install them directly. This build requires CMake 3.24 or newer and a C++23 toolchain. It runs without a host, registry, disc, or third-party game libraries.
+To embed rules in a C++23 application with its own world, install them directly. This build requires CMake 3.25 or newer and a C++23 toolchain. It runs without a host, registry, disc, or third-party game libraries.
 
 ```sh
 cmake -S games/bof3 -B build/rules -DCMAKE_BUILD_TYPE=Release

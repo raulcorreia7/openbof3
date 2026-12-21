@@ -1,5 +1,5 @@
 if(NOT TARGET engine::slang)
-	message(FATAL_ERROR "The client requires shader compilation")
+	message(FATAL_ERROR "The client requires engine::slang; set ENABLE_SLANG=ON.")
 endif()
 add_executable(${ENGINE_CLIENT_TARGET}
 	main.cpp

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 set(work "${CMAKE_CURRENT_BINARY_DIR}/external-game")
 if("${CONFIG}" STREQUAL "")
 	set(build_config Debug)

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 project(OpenBOFEmbeddedGame LANGUAGES C CXX)
 
 if(NOT DEFINED OPENBOF_SOURCE_DIR OR OPENBOF_SOURCE_DIR STREQUAL "")

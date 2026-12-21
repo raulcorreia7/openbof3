@@ -6,15 +6,18 @@ SHELL := bash
 
 GAME_PRESET ?= linux-game
 SANDBOX_PRESET ?= linux-sandbox
-BUILD_PRESET := $(or $(PRESET),$(GAME_PRESET))
 PRESET ?= linux-debug
+# An explicit PRESET selects configure/build/test; explicit GAME_PRESET selects the game build.
+BUILD_PRESET := $(if $(filter command line environment,$(origin PRESET)),$(PRESET),$(if $(filter command line environment,$(origin GAME_PRESET)),$(GAME_PRESET),$(PRESET)))
 RELEASE_PRESET ?= linux-release
 BUILD_DIR := build/$(PRESET)
 GAME_BUILD_DIR = build/$(GAME_PRESET)
 SANDBOX_BUILD_DIR = build/$(SANDBOX_PRESET)
 BUNDLE_DIR ?= build/openbof-linux
 CMAKE_ARGS ?=
-JOBS ?= 4
+ifeq ($(origin JOBS),undefined)
+JOBS := $(shell nproc 2>/dev/null || echo 4)
+endif
 # Nested CMake builds inherit the requested parallelism as well.
 export CMAKE_BUILD_PARALLEL_LEVEL ?= $(JOBS)
 CHECK ?= 0
@@ -62,7 +65,7 @@ help: ## Show available targets and variables.
 presets: ## List all CMake presets.
 	@cmake --list-presets
 	@echo
-	@echo "Build and run with $(GAME_PRESET). Test with $(PRESET)."
+	@echo "Build and test with $(PRESET). Run the campaign with $(GAME_PRESET)."
 
 .PHONY: doctor setup vendors version versions
 doctor: ## Check the selected build in a temporary directory, without installing packages.
@@ -82,7 +85,7 @@ FORCE:
 configure: ## Configure the release clients, or a specific PRESET.
 	cmake --preset $(BUILD_PRESET) $(CMAKE_ARGS)
 
-build: build/$(BUILD_PRESET)/build.ninja ## Build both campaign and legacy, or a specific PRESET.
+build: build/$(BUILD_PRESET)/build.ninja ## Build PRESET, or an explicit GAME_PRESET.
 	cmake --build --preset $(BUILD_PRESET) -j $(JOBS)
 
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
@@ -110,11 +113,11 @@ sdk: build/linux-sdk/build.ninja ## Install the headless runtime and C module SD
 gameplay: ## Check, install, consume and benchmark the standalone rules and video libraries.
 	cmake -S games/bof3 -B build/gameplay -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBOF_GAMEPLAY_BENCHMARK=ON -DBUILD_TESTING=ON
 	cmake --build build/gameplay --target gameplay_check gameplay_bench video_bench bof3_video_tests -j $(JOBS)
-	ctest --test-dir build/gameplay --output-on-failure
+	ctest --test-dir build/gameplay --output-on-failure -j $(JOBS)
 	cmake --install build/gameplay --component Gameplay --prefix "$(CURDIR)/build/gameplay/sdk"
 	cmake -S games/bof3/tests/gameplay_consumer -B build/gameplay/consumer -G Ninja -DUSE_INSTALLED_GAMEPLAY=ON -DCMAKE_PREFIX_PATH="$(CURDIR)/build/gameplay/sdk"
 	cmake --build build/gameplay/consumer -j $(JOBS)
-	ctest --test-dir build/gameplay/consumer --output-on-failure
+	ctest --test-dir build/gameplay/consumer --output-on-failure -j $(JOBS)
 	build/gameplay/gameplay_bench
 	build/gameplay/video/video_bench
 
@@ -156,7 +159,7 @@ run run-legacy:
 
 test: $(BUILD_DIR)/build.ninja ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
 	cmake --build --preset $(PRESET) -j $(JOBS)
-	$(HEADLESS_ENV) ctest --preset $(PRESET)
+	$(HEADLESS_ENV) ctest --preset $(PRESET) -j $(JOBS)
 
 test-game: game ## Check the campaign through the train with DISC or BOF3_DISC.
 	cmake --build "$(GAME_BUILD_DIR)/campaign" --target bof3_transition_boot_tests -j $(JOBS)
@@ -169,7 +172,7 @@ test-game: game ## Check the campaign through the train with DISC or BOF3_DISC.
 
 asan: build/linux-asan/build.ninja ## Run ASan, leak checks and UBSan on the C and C++ test suite.
 	cmake --build --preset linux-asan -j $(JOBS)
-	$(HEADLESS_ENV) ctest --preset linux-asan
+	$(HEADLESS_ENV) ctest --preset linux-asan -j $(JOBS)
 
 asan-game: ## Check the isolated campaign with ASan, leak checks and UBSan.
 	cmake -S games/bof3/transition -B build/campaign-asan -G Ninja \
@@ -190,7 +193,7 @@ bench: ## Measure release hot paths and optionally read ARCHIVE with READERS thr
 
 tsan: build/linux-tsan/build.ninja ## Configure, build, and test concurrency suite with TSan (headless isolated).
 	cmake --build --preset linux-tsan -j $(JOBS) --target foundation_tests engine_core_tests engine_sim_tests engine_client_audio_tests
-	$(HEADLESS_ENV) ctest --preset linux-tsan
+	$(HEADLESS_ENV) ctest --preset linux-tsan -j $(JOBS)
 
 ##@ Check
 version versions: ## Show declared version, session ABI and checkout.
@@ -207,8 +210,7 @@ hygiene: ## Run static layer-hygiene verification (fast, no build).
 format: ## Format C/C++, Markdown/TOML/JSON, and Python; CHECK=1 only verifies.
 	python3 $(CURDIR)/tools/format.py $(if $(filter 1 true yes,$(CHECK)),--check,)
 
-lint: hygiene ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
-	cmake --preset $(PRESET) $(CMAKE_ARGS)
+lint: hygiene $(BUILD_DIR)/build.ninja ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
 	python3 $(CURDIR)/tools/lint.py --build-dir $(BUILD_DIR) -j $(JOBS)
 
 check: ## Run format check, lint, and full test suite for PRESET.

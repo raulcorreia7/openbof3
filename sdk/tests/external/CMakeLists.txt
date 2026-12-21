@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 project(ExternalGame LANGUAGES C CXX)
 find_package(OpenBOF CONFIG REQUIRED)
 add_library(external_game MODULE game.c)
