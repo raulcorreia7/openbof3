@@ -28,7 +28,7 @@ Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls.
 
 | Command           | Result                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `make build`      | Build both modes in `build/linux-game/`, with `bin/openbof` and the modules in `lib/`.                              |
+| `make build`      | Build `PRESET` (default `linux-debug`), or set `PRESET=linux-game` for `build/linux-game/`.                         |
 | `make game`       | Build the campaign client with `game.so` and `game_session.so`.                                                     |
 | `make test-game`  | Rebuild the campaign and check the opening, Dauna Mine, train and rasterizer with `DISC` or `BOF3_DISC`.            |
 | `make run`        | Start the campaign. Add `ARGS="--profile /path/to/profile"` for separate saves.                                     |

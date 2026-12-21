@@ -56,7 +56,7 @@ constexpr std::string_view kLeaveEn = "Leave";
 constexpr std::string_view kShareJa = "りんごを分ける";
 
 std::string read_fixture() {
-    const auto path = std::filesystem::path{__FILE__}.parent_path() / "fixtures" / "dialogue.toml";
+    const auto path = std::filesystem::path{TESTS_DIR} / "fixtures" / "dialogue.toml";
     std::ifstream file(path, std::ios::binary);
     REQUIRE(file.good());
     std::ostringstream text;

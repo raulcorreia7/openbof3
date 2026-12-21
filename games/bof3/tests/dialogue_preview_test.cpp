@@ -148,7 +148,7 @@ memory_mount(std::initializer_list<std::pair<std::string_view, std::string_view>
 }
 
 std::filesystem::path preview_pack_path() {
-    return std::filesystem::path{__FILE__}.parent_path().parent_path() / "packs" / "dialogue_preview";
+    return std::filesystem::path{PACKS_DIR} / "dialogue_preview";
 }
 
 std::shared_ptr<const foundation::io::mount> preview_pack_mount() {
