@@ -49,8 +49,8 @@ read_record(std::span<const scalars::byte> bytes, record_contract contract) noex
     if (load_le<scalars::u32>(bytes.data() + 4u) != contract.version) {
         return std::unexpected(record_error::unsupported_version);
     }
-    const scalars::u64 payload_size = load_le<scalars::u64>(bytes.data() + 8u);
-    const scalars::u32 checksum = load_le<scalars::u32>(bytes.data() + 16u);
+    const auto payload_size = load_le<scalars::u64>(bytes.data() + 8u);
+    const auto checksum = load_le<scalars::u32>(bytes.data() + 16u);
     const auto payload = bytes.subspan(record_header_size);
     if (payload_size != static_cast<scalars::u64>(payload.size())) {
         return std::unexpected(record_error::size_mismatch);
