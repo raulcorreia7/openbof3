@@ -4,9 +4,18 @@
   #ifndef WIN32_LEAN_AND_MEAN
     #define WIN32_LEAN_AND_MEAN
   #endif
+  #include <malloc.h>
   #include <windows.h>
 
 namespace engine::core::detail {
+
+void* aligned_allocate(usize size, usize align) noexcept {
+    return ::_aligned_malloc(size, align);
+}
+
+void aligned_free(void* ptr) noexcept {
+    ::_aligned_free(ptr);
+}
 
 usize vm_page_size() noexcept {
     SYSTEM_INFO info{};
