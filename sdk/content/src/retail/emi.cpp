@@ -3,20 +3,18 @@
 #include "wire/wire.hpp"
 
 #include <algorithm>
+#include <bitset>
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <bitset>
 #include <string_view>
 #include <utility>
 
 namespace content::retail {
 namespace {
 
-constexpr std::array<std::byte, 8> emi_magic = {
-    std::byte{'M'}, std::byte{'A'}, std::byte{'T'}, std::byte{'H'},
-    std::byte{'_'}, std::byte{'T'}, std::byte{'B'}, std::byte{'L'}
-};
+constexpr std::array<std::byte, 8> emi_magic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'}, std::byte{'H'},
+                                                std::byte{'_'}, std::byte{'T'}, std::byte{'B'}, std::byte{'L'}};
 constexpr std::byte canonical_header_fill{0x2e};
 constexpr std::byte canonical_payload_fill{0x5f};
 constexpr std::size_t max_emi_entries = (emi_sector_size - emi_header_size) / emi_toc_entry_size;
@@ -58,8 +56,8 @@ std::uint32_t first_word(std::span<const std::byte> payload) {
     return word;
 }
 
-std::vector<std::byte> resized_padding(const std::vector<std::byte>& original,
-                                       std::size_t wanted, std::byte default_fill) {
+std::vector<std::byte> resized_padding(const std::vector<std::byte>& original, std::size_t wanted,
+                                       std::byte default_fill) {
     if (original.size() == wanted) return original;
     std::vector<std::byte> result(wanted, original.empty() ? default_fill : original.front());
     std::copy_n(original.begin(), std::min(original.size(), wanted), result.begin());
@@ -79,8 +77,8 @@ EmiArchive parse_emi(std::span<const std::byte> bytes) {
     if (bytes.size() % emi_sector_size != 0) invalid("container size is not sector aligned");
 
     const auto count = wire::u32(bytes, 0);
-    const auto table_end = static_cast<std::uint64_t>(emi_header_size) +
-                           static_cast<std::uint64_t>(count) * emi_toc_entry_size;
+    const auto table_end =
+        static_cast<std::uint64_t>(emi_header_size) + static_cast<std::uint64_t>(count) * emi_toc_entry_size;
     if (count == 0 || count > max_emi_entries || table_end > emi_sector_size) {
         invalid("entry table does not fit before data");
     }
@@ -121,8 +119,7 @@ EmiArchive parse_emi(std::span<const std::byte> bytes) {
         archive.entries.push_back(std::move(entry));
         offset = aligned_end;
     }
-    archive.trailing_padding.assign(bytes.begin() + static_cast<std::ptrdiff_t>(checked_size(offset)),
-                                    bytes.end());
+    archive.trailing_padding.assign(bytes.begin() + static_cast<std::ptrdiff_t>(checked_size(offset)), bytes.end());
     return archive;
 }
 
@@ -137,10 +134,8 @@ std::vector<std::byte> encode_emi(const EmiArchive& archive) {
     write_u32(bytes, 4, archive.version);
     std::ranges::copy(archive.magic, bytes.begin() + 8);
 
-    const auto header_pad = resized_padding(archive.header_padding, emi_sector_size - table_end,
-                                            canonical_header_fill);
-    std::ranges::copy(header_pad,
-                      bytes.begin() + static_cast<std::ptrdiff_t>(table_end));
+    const auto header_pad = resized_padding(archive.header_padding, emi_sector_size - table_end, canonical_header_fill);
+    std::ranges::copy(header_pad, bytes.begin() + static_cast<std::ptrdiff_t>(table_end));
 
     std::uint64_t offset = emi_sector_size;
     for (std::size_t index = 0; index < count; ++index) {
@@ -158,8 +153,7 @@ std::vector<std::byte> encode_emi(const EmiArchive& archive) {
         const auto payload_start = checked_size(offset);
         if (payload_start > bytes.max_size() - entry.payload.size()) invalid("archive size overflows");
         bytes.resize(payload_start + entry.payload.size());
-        std::ranges::copy(entry.payload,
-                          bytes.begin() + static_cast<std::ptrdiff_t>(payload_start));
+        std::ranges::copy(entry.payload, bytes.begin() + static_cast<std::ptrdiff_t>(payload_start));
         const auto end = offset + entry.payload.size();
         if (end < offset) invalid("entry range overflows");
         const auto aligned_end = align_sector(end);
@@ -178,8 +172,7 @@ std::vector<std::byte> encode_emi(const EmiArchive& archive) {
     return bytes;
 }
 
-void replace_emi_payload(EmiArchive& archive, std::size_t index,
-                         std::span<const std::byte> payload) {
+void replace_emi_payload(EmiArchive& archive, std::size_t index, std::span<const std::byte> payload) {
     validate_index(archive, index);
     if (payload.size() > std::numeric_limits<std::uint32_t>::max()) invalid("entry exceeds 4 GiB");
     auto& entry = archive.entries[index];
@@ -193,8 +186,7 @@ void relocate_emi_entry(EmiArchive& archive, std::size_t index, std::uint32_t ra
     archive.entries[index].ram_ptr = ram_ptr;
 }
 
-std::vector<std::byte> rebuild_emi(std::span<const std::byte> original,
-                                   std::span<const EmiReplacement> replacements,
+std::vector<std::byte> rebuild_emi(std::span<const std::byte> original, std::span<const EmiReplacement> replacements,
                                    std::span<const EmiRelocation> relocations) {
     auto archive = parse_emi(original);
     std::bitset<max_emi_entries> changed;

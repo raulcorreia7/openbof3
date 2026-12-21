@@ -1,9 +1,9 @@
-#include <doctest/doctest.h>
-
 #include <content/retail/mounted.hpp>
 #include <content/retail/texture.hpp>
 
 #include "../corpus.hpp"
+
+#include <doctest/doctest.h>
 
 using namespace content::retail;
 using namespace foundation::io;

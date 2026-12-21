@@ -1,10 +1,9 @@
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/host/files.hpp>
 
-#include <doctest/doctest.h>
-
 #include <array>
 #include <cstdint>
+#include <doctest/doctest.h>
 #include <fstream>
 #include <span>
 #include <string>
@@ -37,7 +36,8 @@ std::string read_range(const io::byte_source& source, std::uint64_t offset, std:
     return out;
 }
 
-bool lists(const std::expected<std::vector<io::dir_entry>, vfs_error>& actual, const std::vector<io::dir_entry>& wanted) {
+bool lists(const std::expected<std::vector<io::dir_entry>, vfs_error>& actual,
+           const std::vector<io::dir_entry>& wanted) {
     return actual.has_value() && *actual == wanted;
 }
 
@@ -174,7 +174,7 @@ void test_truncated_file(const fs::path& root) {
     CHECK((*source)->read_at(0, out) == std::unexpected(io::read_error::source_failed));
     CHECK((*source)->read_at(0, std::span(out).first(4)) == 4u);
 }
-}
+} // namespace
 
 TEST_CASE("foundation_host_directory_mount") {
 

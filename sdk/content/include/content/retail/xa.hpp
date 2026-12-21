@@ -10,8 +10,8 @@ namespace content::retail {
 
 // Extracted Mode 2 sector, starting after the sync and address fields.
 struct XaSector {
-	const std::uint8_t file, channel, submode, coding;
-	const std::array<std::byte, 2328> data;
+    const std::uint8_t file, channel, submode, coding;
+    const std::array<std::byte, 2328> data;
 };
 
 XaSector parse_xa(std::span<const std::byte> bytes);

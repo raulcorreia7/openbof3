@@ -1,7 +1,6 @@
-#include <doctest/doctest.h>
-
 #include "content/data/campaign.hpp"
 
+#include <doctest/doctest.h>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -44,7 +43,8 @@ void rejects(std::string_view json, std::string_view expected) {
 TEST_CASE("sdk_content_campaign") {
     const auto campaign = content::data::parse_campaign(valid_campaign);
     REQUIRE_MESSAGE((campaign.id == "test-campaign"), "campaign id was not parsed");
-    REQUIRE_MESSAGE((campaign.palette[0] == 0x001122 && campaign.palette[3] == 0xddeeff), "palette colors were not decoded");
+    REQUIRE_MESSAGE((campaign.palette[0] == 0x001122 && campaign.palette[3] == 0xddeeff),
+                    "palette colors were not decoded");
     REQUIRE_MESSAGE((campaign.chapters.size() == 3 && campaign.chapters[2].hp == 60), "chapters were not parsed");
 
     auto invalid = std::string(valid_campaign);

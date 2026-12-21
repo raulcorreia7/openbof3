@@ -1,17 +1,17 @@
-#include <doctest/doctest.h>
-
 #include <content/retail/animation.hpp>
 #include <content/retail/registry.hpp>
 
 #include "../corpus.hpp"
+
+#include <doctest/doctest.h>
 
 using namespace corpus;
 using namespace content::retail;
 using std::byte;
 
 TEST_CASE("sdk_content_retail_animation") {
-    std::vector bytes{byte{1}, byte{2}, byte{}, byte{}, byte{128}, byte{1},
-                      byte{2}, byte{}, byte{1}, byte{0x81}, byte{0xfd}, byte{4}, byte{7}, byte{9}, byte{0xaa}};
+    std::vector bytes{byte{1}, byte{2},    byte{},     byte{},  byte{128}, byte{1}, byte{2},   byte{},
+                      byte{1}, byte{0x81}, byte{0xfd}, byte{4}, byte{7},   byte{9}, byte{0xaa}};
     const auto& format = find_format("animation");
     auto stream = format.decode({bytes});
     const auto& clip = std::any_cast<const AnimationStream&>(stream).clip;

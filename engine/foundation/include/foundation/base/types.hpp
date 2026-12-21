@@ -46,25 +46,20 @@ using c32 = char32_t;
 using cstr = const char*;
 
 // Non-owning contiguous spans (read-only by default)
-template <class T>
-using Span = std::span<const T>;
+template <class T> using Span = std::span<const T>;
 
-template <class T>
-using MutSpan = std::span<T>;
+template <class T> using MutSpan = std::span<T>;
 
 using ByteSpan = Span<byte>;
 using MutByteSpan = MutSpan<byte>;
 
 // Value vocabulary aliases
-template <class T>
-using Opt = std::optional<T>;
+template <class T> using Opt = std::optional<T>;
 
-template <class T, class E>
-using Expected = std::expected<T, E>;
+template <class T, class E> using Expected = std::expected<T, E>;
 
 // Type-safe 64-bit generational handle (index + generation, zero raw pointer lifetime bugs)
-template <class Tag>
-struct Handle {
+template <class Tag> struct Handle {
     u32 index = 0;
     u32 generation = 0;
 

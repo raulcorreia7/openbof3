@@ -44,12 +44,10 @@ struct EmiRelocation {
 EmiArchive parse_emi(std::span<const std::byte> bytes);
 std::vector<std::byte> encode_emi(const EmiArchive& archive);
 
-void replace_emi_payload(EmiArchive& archive, std::size_t index,
-                         std::span<const std::byte> payload);
+void replace_emi_payload(EmiArchive& archive, std::size_t index, std::span<const std::byte> payload);
 void relocate_emi_entry(EmiArchive& archive, std::size_t index, std::uint32_t ram_ptr);
 
-std::vector<std::byte> rebuild_emi(std::span<const std::byte> original,
-                                   std::span<const EmiReplacement> replacements,
+std::vector<std::byte> rebuild_emi(std::span<const std::byte> original, std::span<const EmiReplacement> replacements,
                                    std::span<const EmiRelocation> relocations = {});
 
 } // namespace content::retail

@@ -42,7 +42,7 @@ std::expected<void, vfs_error> write_all(int fd, std::span<const std::byte> byte
     return {};
 }
 
-}
+} // namespace
 
 std::expected<std::shared_ptr<writable_directory>, vfs_error>
 writable_directory::open_root(const std::filesystem::path& root, writable_limits limits) {
@@ -56,13 +56,15 @@ writable_directory::open_root(const std::filesystem::path& root, writable_limits
 
 writable_directory::writable_directory(int root, writable_limits limits, key) noexcept : root_(root), limits_(limits) {}
 
-writable_directory::~writable_directory() { ::close(root_); }
+writable_directory::~writable_directory() {
+    ::close(root_);
+}
 
 std::expected<io::entry_info, vfs_error> writable_directory::stat(std::string_view path) const {
     const auto [parent_path, name] = split(path);
     const auto parent = posix::open_directory(root_, parent_path);
     if (!parent) return std::unexpected(parent.error());
-    struct stat status {};
+    struct stat status{};
     if (::fstatat(parent->get(), std::string(name).c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0)
         return std::unexpected(error_of(errno));
     if (S_ISDIR(status.st_mode)) return io::entry_info{0, true};
@@ -94,7 +96,8 @@ std::expected<std::vector<io::dir_entry>, vfs_error> writable_directory::list(st
     return entries;
 }
 
-std::expected<void, vfs_error> writable_directory::replace(std::string_view path, std::span<const std::byte> bytes) const {
+std::expected<void, vfs_error> writable_directory::replace(std::string_view path,
+                                                           std::span<const std::byte> bytes) const {
     const auto canonical = io::normalize_path(path);
     if (!canonical) return std::unexpected(vfs_error::invalid_path);
     if (bytes.size() > limits_.max_file_size) return std::unexpected(vfs_error::too_large);
@@ -103,7 +106,8 @@ std::expected<void, vfs_error> writable_directory::replace(std::string_view path
     if (!parent) return std::unexpected(parent.error());
 
     const auto temporary = temporary_name(name);
-    descriptor file(::openat(parent->get(), temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
+    descriptor file(
+        ::openat(parent->get(), temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
     if (file.get() < 0) return std::unexpected(error_of(errno));
     auto result = write_all(file.get(), bytes);
     if (result && ::fsync(file.get()) != 0) result = std::unexpected(error_of(errno));
@@ -129,4 +133,4 @@ std::expected<void, vfs_error> writable_directory::remove(std::string_view path)
     return {};
 }
 
-}
+} // namespace foundation::host

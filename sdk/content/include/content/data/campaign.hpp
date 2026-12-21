@@ -19,4 +19,4 @@ struct Campaign {
 };
 
 Campaign parse_campaign(std::string_view json);
-}
+} // namespace content::data

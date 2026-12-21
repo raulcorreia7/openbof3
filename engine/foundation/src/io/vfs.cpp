@@ -90,8 +90,7 @@ public:
         const auto [first, last] = std::ranges::unique(merged);
         merged.erase(first, last);
         const auto same_name = [](const dir_entry& a, const dir_entry& b) { return a.name == b.name; };
-        if (std::ranges::adjacent_find(merged, same_name) != merged.end())
-            return std::unexpected(vfs_error::ambiguous);
+        if (std::ranges::adjacent_find(merged, same_name) != merged.end()) return std::unexpected(vfs_error::ambiguous);
         return merged;
     }
 
@@ -102,7 +101,8 @@ private:
 };
 
 // Adds every file path below directory in one mount.
-std::expected<void, vfs_error> collect_files(const mount& provider, const std::string& directory, std::set<std::string>& files) {
+std::expected<void, vfs_error> collect_files(const mount& provider, const std::string& directory,
+                                             std::set<std::string>& files) {
     const auto entries = provider.list(directory);
     if (!entries) return std::unexpected(entries.error());
     for (const auto& entry : *entries) {
@@ -175,8 +175,8 @@ std::expected<name_table, vfs_error> name_table::build_aliases(std::vector<path_
     return alias_names;
 }
 
-std::expected<std::shared_ptr<const mount>, vfs_error>
-make_aliased_mount(std::shared_ptr<const mount> provider, std::vector<path_alias> aliases) {
+std::expected<std::shared_ptr<const mount>, vfs_error> make_aliased_mount(std::shared_ptr<const mount> provider,
+                                                                          std::vector<path_alias> aliases) {
     if (!provider) return std::unexpected(vfs_error::corrupt);
     if (aliases.empty()) return provider;
 
@@ -244,7 +244,8 @@ vfs::mount_id vfs::add(std::shared_ptr<const mount> provider, std::int32_t prior
 vfs::mount_id vfs::add(std::shared_ptr<const mount> provider) {
     if (slots_.empty()) return insert(std::move(provider), 0);
     const auto top = slots_.front().priority;
-    if (top == std::numeric_limits<std::int64_t>::max()) throw std::overflow_error("no priority level is left above the top mount");
+    if (top == std::numeric_limits<std::int64_t>::max())
+        throw std::overflow_error("no priority level is left above the top mount");
     return insert(std::move(provider), top + 1);
 }
 
@@ -256,8 +257,8 @@ bool vfs::remove(mount_id id) {
 template <class Visit>
 std::expected<void, vfs_error> vfs::for_each_level(const std::string& path, Visit&& visit) const {
     for (auto level = slots_.begin(); level != slots_.end();) {
-        const auto level_end = std::ranges::find_if(level, slots_.end(),
-                                                    [&](const slot& s) { return s.priority != level->priority; });
+        const auto level_end =
+            std::ranges::find_if(level, slots_.end(), [&](const slot& s) { return s.priority != level->priority; });
         claim result;
         for (auto it = level; it != level_end; ++it) {
             auto what = claim::kind::directory; // every mount holds the root
@@ -336,8 +337,8 @@ std::expected<std::unique_ptr<byte_source>, vfs_error> vfs::open(std::string_vie
     return file->open();
 }
 
-std::expected<std::size_t, vfs_error>
-vfs::read_range(std::string_view path, std::uint64_t offset, std::span<std::byte> out) const {
+std::expected<std::size_t, vfs_error> vfs::read_range(std::string_view path, std::uint64_t offset,
+                                                      std::span<std::byte> out) const {
     const auto source = open(path);
     if (!source) return std::unexpected(source.error());
     return (*source)->read_at(offset, out).transform_error([](read_error error) {
@@ -356,7 +357,8 @@ std::expected<std::vector<dir_entry>, vfs_error> vfs::list(std::string_view dire
         if (level.what != claim::kind::directory) {
             // Above the deciding level this is the answer; below it a file or conflict hides the rest.
             if (!decided)
-                failure = std::unexpected(level.what == claim::kind::ambiguous ? vfs_error::ambiguous : vfs_error::not_found);
+                failure =
+                    std::unexpected(level.what == claim::kind::ambiguous ? vfs_error::ambiguous : vfs_error::not_found);
             return false;
         }
         decided = true;
@@ -399,7 +401,8 @@ std::expected<std::vector<dir_entry>, vfs_error> vfs::list(std::string_view dire
 std::expected<std::vector<vfs::overlap>, vfs_error> vfs::overlaps() const {
     std::set<std::string> files;
     for (const auto& s : slots_)
-        if (auto collected = collect_files(*s.provider, "", files); !collected) return std::unexpected(collected.error());
+        if (auto collected = collect_files(*s.provider, "", files); !collected)
+            return std::unexpected(collected.error());
 
     std::vector<overlap> report;
     for (const auto& path : files) {
@@ -410,13 +413,16 @@ std::expected<std::vector<vfs::overlap>, vfs_error> vfs::overlaps() const {
             if (!info && info.error() != vfs_error::not_found) return std::unexpected(info.error());
         }
         const auto resolved = resolve(path);
-        if (resolved) entry.winner = resolved->mount;
-        else if (resolved.error() == vfs_error::ambiguous || resolved.error() == vfs_error::not_found) entry.winner = std::unexpected(resolved.error());
-        else return std::unexpected(resolved.error());
+        if (resolved)
+            entry.winner = resolved->mount;
+        else if (resolved.error() == vfs_error::ambiguous || resolved.error() == vfs_error::not_found)
+            entry.winner = std::unexpected(resolved.error());
+        else
+            return std::unexpected(resolved.error());
         if (!entry.holders.empty() && (entry.holders.size() > 1 || entry.winner != entry.holders.front()))
             report.push_back(std::move(entry));
     }
     return report;
 }
 
-}
+} // namespace foundation::io

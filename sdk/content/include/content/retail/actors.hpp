@@ -8,13 +8,13 @@
 namespace content::retail {
 
 struct ActorDefinition {
-	std::uint16_t id, clut_select;
-	std::uint8_t texture_page, texture_v, texture_mode, script_section;
+    std::uint16_t id, clut_select;
+    std::uint8_t texture_page, texture_v, texture_mode, script_section;
 };
 
 struct ActorTable {
-	const std::vector<ActorDefinition> actors;
-	void validate_sections(std::size_t section_count) const;
+    const std::vector<ActorDefinition> actors;
+    void validate_sections(std::size_t section_count) const;
 };
 
 ActorTable parse_actors(std::span<const std::byte> bytes);

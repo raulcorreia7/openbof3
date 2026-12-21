@@ -23,8 +23,7 @@ template <byte_like B, std::size_t E>
     return hash;
 }
 
-template <byte_like B, std::size_t E>
-[[nodiscard]] constexpr std::uint64_t fnv1a64(std::span<B, E> bytes) noexcept {
+template <byte_like B, std::size_t E> [[nodiscard]] constexpr std::uint64_t fnv1a64(std::span<B, E> bytes) noexcept {
     return fnv1a64_update(fnv1a64_offset_basis, bytes);
 }
 
@@ -88,8 +87,7 @@ template <byte_like B, std::size_t E>
     return ~crc;
 }
 
-template <byte_like B, std::size_t E>
-[[nodiscard]] constexpr std::uint32_t crc32(std::span<B, E> bytes) noexcept {
+template <byte_like B, std::size_t E> [[nodiscard]] constexpr std::uint32_t crc32(std::span<B, E> bytes) noexcept {
     return crc32_update(0u, bytes);
 }
 
@@ -97,4 +95,4 @@ template <byte_like B, std::size_t E>
     return crc32(std::span<const char>{text.data(), text.size()});
 }
 
-}
+} // namespace foundation::base

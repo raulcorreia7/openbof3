@@ -7,8 +7,8 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <stdexcept>
-#include <system_error>
 #include <sys/stat.h>
+#include <system_error>
 #include <unistd.h>
 #include <utility>
 
@@ -18,12 +18,12 @@ namespace {
 [[noreturn]] void fail(const fs::path& path) {
     throw std::system_error(errno, std::generic_category(), path.string());
 }
-}
+} // namespace
 
 std::string read_file(const fs::path& path, std::size_t limit) {
     const posix::descriptor file(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (file.get() < 0) fail(path);
-    struct stat status {};
+    struct stat status{};
     if (::fstat(file.get(), &status) != 0) fail(path);
     if (!S_ISREG(status.st_mode) || status.st_size < 0 || std::cmp_greater(status.st_size, limit))
         throw std::runtime_error("Expected a bounded regular file");
@@ -47,7 +47,9 @@ void replace_file(const fs::path& path, std::string_view bytes) {
     struct Cleanup {
         const std::string& path;
         bool active = true;
-        ~Cleanup() { if (active) ::unlink(path.c_str()); }
+        ~Cleanup() {
+            if (active) ::unlink(path.c_str());
+        }
     } cleanup{temp};
     while (!bytes.empty()) {
         auto n = ::write(file.get(), bytes.data(), bytes.size());
@@ -61,4 +63,4 @@ void replace_file(const fs::path& path, std::string_view bytes) {
     if (result != 0 || ::rename(temp.c_str(), path.c_str()) != 0) fail(path);
     cleanup.active = false;
 }
-}
+} // namespace foundation::host

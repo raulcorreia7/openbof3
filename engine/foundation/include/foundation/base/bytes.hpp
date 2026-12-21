@@ -13,13 +13,11 @@ namespace foundation::base {
 
 // Byte types that may alias any object storage.
 template <class B>
-concept byte_like = std::same_as<std::remove_cv_t<B>, std::byte> ||
-                    std::same_as<std::remove_cv_t<B>, unsigned char> ||
+concept byte_like = std::same_as<std::remove_cv_t<B>, std::byte> || std::same_as<std::remove_cv_t<B>, unsigned char> ||
                     std::same_as<std::remove_cv_t<B>, char>;
 
 namespace detail {
-template <byte_like B>
-[[nodiscard]] constexpr std::uint8_t octet(B byte) noexcept {
+template <byte_like B> [[nodiscard]] constexpr std::uint8_t octet(B byte) noexcept {
     return static_cast<std::uint8_t>(static_cast<unsigned char>(byte));
 }
 
@@ -36,8 +34,7 @@ template <std::unsigned_integral T, bool big_endian, byte_like B>
     return value;
 }
 
-template <std::unsigned_integral T, bool big_endian, byte_like B>
-constexpr void store(B* bytes, T value) noexcept {
+template <std::unsigned_integral T, bool big_endian, byte_like B> constexpr void store(B* bytes, T value) noexcept {
     for (std::size_t i = 0; i < sizeof(T); ++i)
         bytes[i] = static_cast<B>(static_cast<std::uint8_t>(value >> shift_of<T, big_endian>(i)));
 }
@@ -45,17 +42,20 @@ constexpr void store(B* bytes, T value) noexcept {
 [[nodiscard]] constexpr bool fits(std::size_t size, std::size_t offset, std::size_t count) noexcept {
     return offset <= size && count <= size - offset;
 }
-}
+} // namespace detail
 
 // Unchecked forms: the caller has already proven that sizeof(T) bytes are readable.
-template <std::unsigned_integral T, byte_like B>
-[[nodiscard]] constexpr T load_le(const B* bytes) noexcept { return detail::load<T, false>(bytes); }
+template <std::unsigned_integral T, byte_like B> [[nodiscard]] constexpr T load_le(const B* bytes) noexcept {
+    return detail::load<T, false>(bytes);
+}
 
-template <std::unsigned_integral T, byte_like B>
-[[nodiscard]] constexpr T load_be(const B* bytes) noexcept { return detail::load<T, true>(bytes); }
+template <std::unsigned_integral T, byte_like B> [[nodiscard]] constexpr T load_be(const B* bytes) noexcept {
+    return detail::load<T, true>(bytes);
+}
 
-template <std::unsigned_integral T, byte_like B>
-constexpr void store_le(B* bytes, T value) noexcept { detail::store<T, false>(bytes, value); }
+template <std::unsigned_integral T, byte_like B> constexpr void store_le(B* bytes, T value) noexcept {
+    detail::store<T, false>(bytes, value);
+}
 
 // Checked forms: no read or write happens unless offset..offset+sizeof(T) is inside the span.
 template <std::unsigned_integral T, byte_like B, std::size_t E>
@@ -78,8 +78,7 @@ template <std::unsigned_integral T, byte_like B, std::size_t E>
     return true;
 }
 
-template <std::unsigned_integral T, byte_like B>
-void append_le(std::vector<B>& out, T value) {
+template <std::unsigned_integral T, byte_like B> void append_le(std::vector<B>& out, T value) {
     std::array<B, sizeof(T)> bytes{};
     store_le(bytes.data(), value);
     out.insert(out.end(), bytes.begin(), bytes.end());
@@ -94,11 +93,13 @@ public:
     [[nodiscard]] std::size_t position() const noexcept { return position_; }
     [[nodiscard]] std::size_t remaining() const noexcept { return bytes_.size() - position_; }
 
-    template <std::unsigned_integral T>
-    [[nodiscard]] std::optional<T> le() noexcept { return advance(read_le<T>(bytes_, position_)); }
+    template <std::unsigned_integral T> [[nodiscard]] std::optional<T> le() noexcept {
+        return advance(read_le<T>(bytes_, position_));
+    }
 
-    template <std::unsigned_integral T>
-    [[nodiscard]] std::optional<T> be() noexcept { return advance(read_be<T>(bytes_, position_)); }
+    template <std::unsigned_integral T> [[nodiscard]] std::optional<T> be() noexcept {
+        return advance(read_be<T>(bytes_, position_));
+    }
 
     [[nodiscard]] std::optional<std::span<const std::byte>> take(std::size_t count) noexcept {
         if (count > remaining()) return std::nullopt;
@@ -108,8 +109,7 @@ public:
     }
 
 private:
-    template <class T>
-    std::optional<T> advance(std::optional<T> value) noexcept {
+    template <class T> std::optional<T> advance(std::optional<T> value) noexcept {
         if (value) position_ += sizeof(T);
         return value;
     }
@@ -118,4 +118,4 @@ private:
     std::size_t position_ = 0;
 };
 
-}
+} // namespace foundation::base

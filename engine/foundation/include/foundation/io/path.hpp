@@ -27,4 +27,4 @@ inline constexpr std::size_t max_component_size = 255;
 // The same rules for a directory; "" and "." name the root and a trailing separator is allowed.
 [[nodiscard]] std::expected<std::string, path_error> normalize_directory(std::string_view path);
 
-}
+} // namespace foundation::io

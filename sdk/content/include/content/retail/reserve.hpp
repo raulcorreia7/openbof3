@@ -7,7 +7,7 @@
 namespace content::retail {
 
 struct Reserve {
-	const std::size_t size;
+    const std::size_t size;
 };
 
 bool is_reserve(std::span<const std::byte> bytes);
