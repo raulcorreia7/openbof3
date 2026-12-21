@@ -1,22 +1,22 @@
 find_package(Threads REQUIRED)
 
 add_library(engine_core SHARED
-	src/clock.cpp
-	src/strings.cpp
-	src/log.cpp
+	src/time/clock.cpp
+	src/text/strings.cpp
+	src/diagnostics/log.cpp
+	src/diagnostics/crash_report.cpp
 	src/arena/arena.cpp
-	src/memory_context.cpp
-	src/tlsf_pool.cpp
-	src/rng.cpp
-	src/jobs.cpp
-	src/vfs.cpp
-	src/asset_store.cpp
+	src/memory/memory_context.cpp
+	src/memory/tlsf_pool.cpp
+	src/random/rng.cpp
+	src/jobs/jobs.cpp
+	src/vfs/vfs.cpp
+	src/assets/asset_store.cpp
 	src/format/format_adapters.cpp
 	src/format/image.cpp
 	src/format/ktx2.cpp
 	src/format/gltf.cpp
 	src/format/webm.cpp
-	src/crash_report.cpp
 	src/dynlib/dynlib_common.cpp
 )
 add_library(engine::core ALIAS engine_core)
