@@ -8,7 +8,7 @@
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
-#include "sys/battle_members.hpp"
+#include "battle/battle_members.hpp"
 #include "sys/campaign_catalog.hpp"
 #include "sys/campaign_data.hpp"
 #include "sys/campaign_mods.hpp"

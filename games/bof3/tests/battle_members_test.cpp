@@ -3,8 +3,8 @@
 #include <bof3/types.hpp>
 #include <engine/core/rng.hpp>
 
+#include "battle/battle_members.hpp"
 #include "fixtures/battle_members_fixture.hpp"
-#include "sys/battle_members.hpp"
 
 #include <algorithm>
 #include <array>
