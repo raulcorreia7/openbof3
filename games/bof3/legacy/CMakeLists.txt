@@ -39,7 +39,7 @@ add_library(bof3_legacy SHARED
 add_library(bof3::legacy ALIAS bof3_legacy)
 set_target_properties(bof3_legacy PROPERTIES PREFIX "" OUTPUT_NAME game_legacy)
 if(UNIX AND NOT APPLE)
-	target_compile_options(bof3_legacy PRIVATE -fno-gnu-unique)
+	target_compile_options(bof3_legacy PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	target_link_options(bof3_legacy PRIVATE -Wl,--exclude-libs,ALL)
 endif()
 target_compile_features(bof3_legacy PUBLIC cxx_std_23)

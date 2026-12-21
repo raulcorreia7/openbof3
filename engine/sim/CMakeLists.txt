@@ -73,7 +73,7 @@ target_compile_definitions(engine_sim
 		ENTT_API_IMPORT
 )
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-	target_compile_options(engine_sim PRIVATE -fno-gnu-unique)
+	target_compile_options(engine_sim PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
 target_link_libraries(engine_sim
 	PUBLIC
@@ -130,8 +130,8 @@ if(BUILD_TESTING)
 		add_library(test_game_v2 SHARED tests/test_game_v2.cpp)
 		target_link_libraries(test_game_v2 PRIVATE engine::sim engine::warnings)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-			target_compile_options(test_game_v1 PRIVATE -fno-gnu-unique)
-			target_compile_options(test_game_v2 PRIVATE -fno-gnu-unique)
+			target_compile_options(test_game_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+			target_compile_options(test_game_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 		endif()
 
 		# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
@@ -142,9 +142,9 @@ if(BUILD_TESTING)
 		add_library(test_module_bad_abi SHARED tests/test_module_bad_abi.cpp)
 		target_link_libraries(test_module_bad_abi PRIVATE engine::game_abi foundation::scalars engine::warnings)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-			target_compile_options(test_module_v1 PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
-			target_compile_options(test_module_v2 PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
-			target_compile_options(test_module_bad_abi PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
+			target_compile_options(test_module_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
+			target_compile_options(test_module_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
+			target_compile_options(test_module_bad_abi PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
 		endif()
 
 		add_doctest_source(engine_sim_tests engine_sim_hot_reload tests/hot_reload_test.cpp)

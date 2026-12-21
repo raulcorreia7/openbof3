@@ -84,7 +84,7 @@ target_link_libraries(openbof3_sdk_modding
 foreach(target IN ITEMS openbof3_sdk_modding_data openbof3_sdk_modding_package openbof3_sdk_modding_host openbof3_sdk_modding)
 	target_compile_features(${target} PUBLIC cxx_std_23)
 	if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-		target_compile_options(${target} PRIVATE -fno-gnu-unique)
+		target_compile_options(${target} PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	endif()
 endforeach()
 
