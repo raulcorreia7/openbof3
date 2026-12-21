@@ -1,5 +1,6 @@
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
+#include <foundation/paths/utf8.hpp>
 
 #include <chrono>
 #include <doctest/doctest.h>
@@ -408,6 +409,94 @@ TEST_CASE("platform: poll file watcher tracks multiple roots with full paths and
 
     relative->stop();
     fs::remove_all(base);
+}
+
+TEST_CASE("platform: package module defaults preserve UTF-8 paths and reject NUL") {
+    namespace fs = std::filesystem;
+    using foundation::paths::path_from_utf8;
+    using foundation::paths::path_to_utf8;
+    constexpr StrView kName = "\xE6\xB8\xAC\xE8\xA9\xA6"; // 測試
+
+    const fs::path program = fs::temp_directory_path() / "package" / "bin" / "player";
+    const Str relative = Str{"sub/game_"} + Str{kName};
+    const Str resolved = resolve_default_module_path(relative, path_to_utf8(program));
+    REQUIRE_FALSE(resolved.empty());
+    CHECK(StrView{resolved}.find(kName) != StrView::npos);
+
+    fs::path base = program.parent_path();
+#if defined(ENGINE_HAS_SDL3)
+    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = path_from_utf8(dir);
+#endif
+    CHECK(path_from_utf8(resolved) == (base / ".." / "lib" / path_from_utf8(relative)).lexically_normal());
+
+    const Str absolute = path_to_utf8(fs::temp_directory_path() / path_from_utf8(relative));
+    CHECK(resolve_default_module_path(absolute, path_to_utf8(program)) == absolute);
+
+    Str embedded_nul = relative;
+    embedded_nul.push_back('\0');
+    CHECK(
+        resolve_default_module_path(StrView{embedded_nul.data(), embedded_nul.size()}, path_to_utf8(program)).empty());
+}
+
+TEST_CASE("platform: polling watcher preserves UTF-8 paths and rejects NUL roots") {
+    namespace fs = std::filesystem;
+    using foundation::paths::path_from_utf8;
+    using foundation::paths::path_to_utf8;
+    constexpr StrView kName = "\xE6\xB8\xAC\xE8\xA9\xA6"; // 測試
+
+    const Str tag = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const fs::path root = fs::temp_directory_path() / path_from_utf8("openbof_watch_utf8_" + tag + "_" + Str{kName});
+    const fs::path script = root / path_from_utf8("scripts/control_" + Str{kName} + ".luau");
+    const fs::path note = root / path_from_utf8("note_" + Str{kName} + ".toml");
+    fs::create_directories(script.parent_path());
+    {
+        std::ofstream(script) << "return 1\n";
+    }
+
+    auto watcher = make_polling_file_watcher(0u);
+    constexpr char kBadRoot[] = "bad\0root";
+    CHECK_FALSE(watcher->watch_directory(StrView{kBadRoot, sizeof(kBadRoot) - 1}));
+    REQUIRE(watcher->watch_directory(path_to_utf8(root)));
+    CHECK(watcher->poll_changes().empty());
+
+    {
+        std::ofstream(script) << "return 22\n";
+        std::ofstream(note) << "value = 1\n";
+    }
+    const auto changes = watcher->poll_changes();
+    REQUIRE(changes.size() == 2u);
+    const Str script_relative = "scripts/control_" + Str{kName} + ".luau";
+    const Str note_relative = "note_" + Str{kName} + ".toml";
+    bool saw_script = false;
+    bool saw_note = false;
+    for (const auto& ev : changes) {
+        if (ev.path == script_relative) {
+            CHECK(ev.kind == engine::core::WatchAssetKind::Script);
+            CHECK_FALSE(ev.removed);
+            saw_script = true;
+        }
+        if (ev.path == note_relative) {
+            CHECK(ev.kind == engine::core::WatchAssetKind::Data);
+            CHECK_FALSE(ev.removed);
+            saw_note = true;
+        }
+    }
+    CHECK(saw_script);
+    CHECK(saw_note);
+    watcher->stop();
+
+    PollFileWatcher full;
+    REQUIRE(full.watch_directory(path_to_utf8(root)));
+    {
+        std::ofstream(script) << "return 333\n";
+    }
+    const auto touched = full.poll_changes();
+    REQUIRE(touched.size() == 1u);
+    CHECK(touched[0].path == path_to_utf8(root / path_from_utf8(script_relative)));
+    CHECK(StrView{touched[0].path}.find(kName) != StrView::npos);
+    CHECK_FALSE(touched[0].removed);
+    full.stop();
+    fs::remove_all(root);
 }
 
 } // namespace

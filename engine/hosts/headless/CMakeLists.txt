@@ -9,6 +9,7 @@ target_link_libraries(${ENGINE_HEADLESS_TARGET}
 		engine::sim
 		engine::core
 		foundation::host
+		foundation::paths
 		tomlplusplus::tomlplusplus
 		engine::warnings
 )

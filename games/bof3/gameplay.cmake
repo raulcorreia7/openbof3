@@ -1,4 +1,5 @@
 # Pure rules can run in a conversion's own world without the campaign or host.
+include("${CMAKE_CURRENT_LIST_DIR}/../../engine/foundation/scalars.cmake")
 add_library(bof3_gameplay STATIC
 	src/battle/bmagic_rules.cpp
 	src/battle/boss_rules.cpp
@@ -8,6 +9,7 @@ add_library(bof3::gameplay ALIAS bof3_gameplay)
 target_compile_features(bof3_gameplay PUBLIC cxx_std_23)
 set_target_properties(bof3_gameplay PROPERTIES EXPORT_NAME Gameplay POSITION_INDEPENDENT_CODE ON)
 add_library(OpenBOF::Gameplay ALIAS bof3_gameplay)
+target_link_libraries(bof3_gameplay PUBLIC $<BUILD_INTERFACE:foundation::scalars>)
 if(TARGET openbof3::warnings)
 	target_link_libraries(bof3_gameplay PRIVATE $<BUILD_INTERFACE:openbof3::warnings>)
 endif()
@@ -18,6 +20,7 @@ target_sources(bof3_gameplay PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/bof3/types.hpp
 		include/bof3/field_requests.hpp
 		include/bof3/placement.hpp
 		include/bof3/play_clock.hpp
@@ -92,6 +95,8 @@ install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets
 	ARCHIVE DESTINATION lib COMPONENT Gameplay
 	FILE_SET HEADERS DESTINATION include COMPONENT Gameplay
 )
+install(FILES ../../engine/foundation/include/foundation/base/scalars.hpp
+	DESTINATION include/foundation/base COMPONENT Gameplay)
 install(FILES ../../docs/notices/bof3-player.txt DESTINATION share/licenses/OpenBOFGameplay COMPONENT Gameplay)
 install(EXPORT OpenBOFGameplayTargets FILE OpenBOFGameplayConfig.cmake
 	NAMESPACE OpenBOF:: DESTINATION share/cmake/OpenBOFGameplay COMPONENT Gameplay
@@ -117,6 +122,8 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt" CONTENT "$
 add_custom_target(gameplay_check
 	COMMAND cppcheck --std=c++23 --enable=warning,performance,portability --inconclusive
 		--check-level=exhaustive --quiet --error-exitcode=1
-		"--file-list=${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt" "-I${CMAKE_CURRENT_SOURCE_DIR}/include"
+		"--file-list=${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt"
+		"-I${CMAKE_CURRENT_SOURCE_DIR}/include"
+		"-I${CMAKE_CURRENT_SOURCE_DIR}/../../engine/foundation/include"
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
 	VERBATIM)

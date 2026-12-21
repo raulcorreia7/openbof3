@@ -25,6 +25,7 @@ flowchart LR
     engine_client --> engine_sim
     engine_client --> engine_slang
     engine_core --> foundation_io
+    engine_core --> foundation_paths
     engine_rhi --> engine_core
     engine_rhi_null --> engine_rhi_null_objects
     engine_rhi_null_objects --> engine_core
@@ -32,9 +33,12 @@ flowchart LR
     engine_sim --> openbof_game_sdk
     engine_slang --> engine_core
     foundation_archive --> foundation_io
-    foundation_base
+    foundation_base --> foundation_scalars
     foundation_host --> foundation_archive
+    foundation_host --> foundation_paths
     foundation_io --> foundation_base
+    foundation_paths
+    foundation_scalars
     openbof3_client --> engine_client
     openbof3_client --> foundation_host
     openbof3_headless --> engine_rhi_null
@@ -75,15 +79,16 @@ flowchart LR
     bof3_game --> foundation_host
     bof3_game --> openbof3_sdk_api
     bof3_game --> openbof3_sdk_modding
-    bof3_gameplay
+    bof3_gameplay --> foundation_scalars
     bof3_slice --> bof3_gameplay
     bof3_slice --> bof3_video
     bof3_slice --> foundation_host
     bof3_slice --> openbof3_sdk_api
-    bof3_video
+    bof3_video --> foundation_scalars
     sandbox_game --> openbof3_sdk_api
     sandbox_game --> openbof_game_sdk
     foundation_host(["foundation_host"])
+    foundation_scalars(["foundation_scalars"])
     openbof3_sdk_api(["openbof3_sdk_api"])
     openbof3_sdk_modding(["openbof3_sdk_modding"])
     openbof_game_sdk(["openbof_game_sdk"])
@@ -93,7 +98,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    bof3_compat
+    bof3_compat --> foundation_scalars
     bof3_emi --> content_retail
     bof3_emi --> foundation_io
     bof3_legacy --> bof3_compat
@@ -116,6 +121,7 @@ flowchart LR
     engine_core(["engine_core"])
     foundation_host(["foundation_host"])
     foundation_io(["foundation_io"])
+    foundation_scalars(["foundation_scalars"])
     openbof3_sdk_api(["openbof3_sdk_api"])
 ```
 

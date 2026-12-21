@@ -14,6 +14,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(UNIX AND NOT APPLE)
 	add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../../../engine/foundation/scalars.cmake")
 
 find_package(Git REQUIRED)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
@@ -137,7 +138,8 @@ set(session_adapters
 	ability.cpp collision.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp schedule.cpp shop.cpp walk.cpp)
 target_sources(bof3_machine PRIVATE ${session_adapters})
 set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine
-	PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+	PROPERTIES INCLUDE_DIRECTORIES
+		"${CMAKE_CURRENT_SOURCE_DIR}/../include;${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/foundation/include")
 
 set_property(SOURCE schedule.cpp TARGET_DIRECTORY bof3_machine APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
@@ -166,7 +168,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		target_compile_options(bof3_video PRIVATE "$<$<CXX_COMPILER_ID:GNU,Clang>:-O2>")
 	endif()
 	target_include_directories(bof3_transition PRIVATE ../include "${CMAKE_CURRENT_BINARY_DIR}")
-	target_link_libraries(bof3_transition PRIVATE bof3::video bof3_game bof3_code bof3_machine
+	target_link_libraries(bof3_transition PRIVATE bof3::video bof3_game bof3_code bof3_machine foundation::scalars
 		"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 	# Enhanced's Linux diagnostic stack walk needs the module's actual text bounds.
 	target_link_options(bof3_transition PRIVATE

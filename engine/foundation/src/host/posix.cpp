@@ -1,5 +1,3 @@
-#include "posix.hpp"
-
 #include <foundation/host/files.hpp>
 
 #include "backend.hpp"
@@ -7,31 +5,45 @@
 #include <algorithm>
 #include <cerrno>
 #include <dirent.h>
+#include <fcntl.h>
 #include <filesystem>
 #include <string>
 #include <sys/stat.h>
-#include <vector>
+#include <system_error>
 
-namespace foundation::host::posix {
+using namespace foundation::types;
+
+namespace foundation::host::backend {
 namespace {
+constexpr int open_flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW;
+
+struct opened_file {
+    descriptor fd;
+    u64 size;
+};
+
+entry_status describe(const struct stat& status) {
+    return {status.st_size < 0 ? 0 : static_cast<u64>(status.st_size), S_ISDIR(status.st_mode), S_ISREG(status.st_mode),
+            S_ISLNK(status.st_mode)};
+}
 
 class file_source final : public io::byte_source {
 public:
     explicit file_source(opened_file file) : file_(std::move(file)) {}
 
-    std::uint64_t size() const noexcept override { return file_.size; }
+    u64 size() const noexcept override { return file_.size; }
 
-    std::expected<std::size_t, io::read_error> read_at(std::uint64_t offset, std::span<std::byte> out) const override {
+    std::expected<usize, io::read_error> read_at(u64 offset, std::span<byte> out) const override {
         if (offset > file_.size) return std::unexpected(io::read_error::out_of_range);
-        const auto wanted = static_cast<std::size_t>(std::min<std::uint64_t>(out.size(), file_.size - offset));
-        std::size_t count = 0;
+        const auto wanted = static_cast<usize>(std::min<u64>(out.size(), file_.size - offset));
+        usize count = 0;
         while (count < wanted) {
             const auto n =
                 ::pread(file_.fd.get(), out.data() + count, wanted - count, static_cast<off_t>(offset + count));
             if (n < 0 && errno == EINTR) continue;
             // A file that shrank after it was opened cannot keep the size it promised.
             if (n <= 0) return std::unexpected(io::read_error::source_failed);
-            count += static_cast<std::size_t>(n);
+            count += static_cast<usize>(n);
         }
         return count;
     }
@@ -68,13 +80,27 @@ io::vfs_error not_a_directory(int directory, const char* name, int error) {
 }
 } // namespace
 
-std::expected<descriptor, io::vfs_error> open_directory(int root, std::string_view directory, bool create) {
-    descriptor current(::dup(root));
+std::expected<directory_handle, io::vfs_error> open_root(const std::filesystem::path& path, root_access access) {
+    int flags = O_RDONLY | O_CLOEXEC | O_DIRECTORY;
+    if (access == root_access::write) {
+        std::error_code error;
+        std::filesystem::create_directories(path, error);
+        if (error) return std::unexpected(error_of(error.value()));
+        flags |= O_NOFOLLOW;
+    }
+    directory_handle root(::open(path.c_str(), flags));
+    if (root.get() < 0) return std::unexpected(error_of(errno));
+    return root;
+}
+
+std::expected<directory_handle, io::vfs_error> open_directory(const directory_handle& root, std::string_view relative,
+                                                              bool create) {
+    descriptor current(::fcntl(root.get(), F_DUPFD_CLOEXEC, 0));
     if (current.get() < 0) return std::unexpected(error_of(errno));
-    while (!directory.empty()) {
-        const auto slash = directory.find('/');
-        const std::string name(directory.substr(0, slash));
-        directory.remove_prefix(slash == std::string_view::npos ? directory.size() : slash + 1);
+    while (!relative.empty()) {
+        const auto slash = relative.find('/');
+        const std::string name(relative.substr(0, slash));
+        relative.remove_prefix(slash == std::string_view::npos ? relative.size() : slash + 1);
 
         descriptor next(::openat(current.get(), name.c_str(), open_flags | O_DIRECTORY));
         if (next.get() < 0 && errno == ENOENT && create) {
@@ -90,7 +116,8 @@ std::expected<descriptor, io::vfs_error> open_directory(int root, std::string_vi
     return current;
 }
 
-std::expected<void, io::vfs_error> for_each_entry(int directory, const entry_visitor& visit) {
+std::expected<void, io::vfs_error> for_each_entry(const directory_handle& parent, const entry_visitor& visit) {
+    const int directory = parent.get();
     // A dup would share the directory's read position; opening "." gives an independent one.
     const int listing_fd = ::openat(directory, ".", O_RDONLY | O_CLOEXEC | O_DIRECTORY);
     if (listing_fd < 0) return std::unexpected(error_of(errno));
@@ -114,90 +141,148 @@ std::expected<void, io::vfs_error> for_each_entry(int directory, const entry_vis
             if (errno == ENOENT) continue;
             return std::unexpected(error_of(errno));
         }
-        if (auto result = visit(name, status); !result) return result;
+        if (auto result = visit(name, describe(status)); !result) return result;
     }
 }
 
-std::expected<opened_file, io::vfs_error> open_file(int directory, std::string_view name) {
+namespace {
+std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open_at(int directory, std::string_view name) {
     descriptor file(::openat(directory, std::string(name).c_str(), open_flags | O_NONBLOCK));
     if (file.get() < 0) return std::unexpected(error_of(errno));
     struct stat status{};
     if (::fstat(file.get(), &status) != 0) return std::unexpected(error_of(errno));
     if (!S_ISREG(status.st_mode) || status.st_size < 0) return std::unexpected(io::vfs_error::denied);
-    return opened_file{std::move(file), static_cast<std::uint64_t>(status.st_size)};
-}
-
-std::unique_ptr<io::byte_source> make_file_source(opened_file file) {
-    return std::make_unique<file_source>(std::move(file));
-}
-
-} // namespace foundation::host::posix
-
-namespace foundation::host::backend {
-namespace {
-using io::vfs_error;
-
-std::expected<void, vfs_error> scan_into(int directory, const std::string& prefix, std::size_t depth,
-                                         const directory_limits& limits, std::vector<std::string>& files) {
-    if (depth > limits.max_depth) return std::unexpected(vfs_error::too_large);
-    return posix::for_each_entry(
-        directory, [&](std::string_view name, const struct stat& status) -> std::expected<void, vfs_error> {
-            if (S_ISREG(status.st_mode)) {
-                if (files.size() == limits.max_files) return std::unexpected(vfs_error::too_large);
-                files.push_back(prefix + std::string(name));
-            } else if (S_ISDIR(status.st_mode)) {
-                const posix::descriptor child(
-                    ::openat(directory, std::string(name).c_str(), posix::open_flags | O_DIRECTORY));
-                if (child.get() < 0) return std::unexpected(posix::error_of(errno));
-                return scan_into(child.get(), prefix + std::string(name) + '/', depth + 1, limits, files);
-            }
-            return {};
-        });
+    return std::make_unique<file_source>(opened_file{std::move(file), static_cast<u64>(status.st_size)});
 }
 } // namespace
 
-class root {
-public:
-    explicit root(posix::descriptor fd) : fd(std::move(fd)) {}
-    posix::descriptor fd;
-};
-
-void root_deleter::operator()(root* opened) const noexcept {
-    delete opened;
+std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open_file(const directory_handle& parent,
+                                                                         std::string_view name) {
+    return open_at(parent.get(), name);
 }
 
-std::expected<root_ptr, vfs_error> open_root(const std::filesystem::path& path) {
-    posix::descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY));
-    if (fd.get() < 0) return std::unexpected(posix::error_of(errno));
-    return root_ptr(new root(std::move(fd)));
+namespace {
+std::expected<descriptor, i32> create_entry(int directory, const std::string& name) {
+    descriptor fd(::openat(directory, name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
+    if (fd.get() < 0) return std::unexpected(static_cast<i32>(errno));
+    return fd;
 }
 
-std::expected<std::vector<std::string>, vfs_error> scan(const root& opened, const directory_limits& limits) {
-    std::vector<std::string> files;
-    if (auto walked = scan_into(opened.fd.get(), "", 0, limits, files); !walked) return std::unexpected(walked.error());
-    return files;
+std::expected<void, i32> write_fd(int fd, std::span<const byte> bytes) {
+    while (!bytes.empty()) {
+        const auto n = ::write(fd, bytes.data(), bytes.size());
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) return std::unexpected(static_cast<i32>(errno));
+        if (n == 0) return std::unexpected(static_cast<i32>(EIO));
+        bytes = bytes.subspan(static_cast<usize>(n));
+    }
+    return {};
 }
 
-// Walks the on-disk spelling one component at a time so no link in the path is followed.
-std::expected<std::unique_ptr<io::byte_source>, vfs_error> open_file(const root& opened, std::string_view spelling) {
-    const auto slash = spelling.rfind('/');
-    const auto parent =
-        posix::open_directory(opened.fd.get(), slash == std::string_view::npos ? "" : spelling.substr(0, slash));
-    if (!parent) return std::unexpected(parent.error());
-    auto file =
-        posix::open_file(parent->get(), slash == std::string_view::npos ? spelling : spelling.substr(slash + 1));
+std::expected<void, i32> flush_fd(int fd) {
+    if (::fsync(fd) != 0) return std::unexpected(static_cast<i32>(errno));
+    return {};
+}
+
+std::expected<void, i32> close_fd(int fd) {
+    if (::close(fd) != 0) return std::unexpected(static_cast<i32>(errno));
+    return {};
+}
+
+std::expected<void, i32> rename_entry(int directory, std::string_view from, std::string_view to) {
+    if (::renameat(directory, std::string(from).c_str(), directory, std::string(to).c_str()) != 0)
+        return std::unexpected(static_cast<i32>(errno));
+    return {};
+}
+} // namespace
+
+std::expected<entry_status, io::vfs_error> stat_entry(const directory_handle& parent, std::string_view name) {
+    struct stat status{};
+    if (::fstatat(parent.get(), std::string(name).c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0)
+        return std::unexpected(error_of(errno));
+    return describe(status);
+}
+
+namespace {
+std::expected<void, i32> replace_at(int directory, std::string_view name, std::string_view temporary,
+                                    std::span<const byte> bytes) {
+    struct cleanup {
+        int directory;
+        const std::string& name;
+        bool active = true;
+        ~cleanup() {
+            if (active) static_cast<void>(::unlinkat(directory, name.c_str(), 0));
+        }
+    };
+    const std::string temp(temporary);
+    auto file = create_entry(directory, temp);
     if (!file) return std::unexpected(file.error());
-    return posix::make_file_source(std::move(*file));
+    cleanup guard{directory, temp};
+    if (auto written = write_fd(file->get(), bytes); !written) return std::unexpected(written.error());
+    if (auto flushed = flush_fd(file->get()); !flushed) return std::unexpected(flushed.error());
+    const int fd = file->release();
+    if (auto closed = close_fd(fd); !closed) return std::unexpected(closed.error());
+    if (auto renamed = rename_entry(directory, temporary, name); !renamed) return std::unexpected(renamed.error());
+    guard.active = false;
+    return {};
+}
+
+} // namespace
+
+std::expected<void, io::vfs_error> replace_file_contents(const directory_handle& directory, std::string_view name,
+                                                         std::string_view temporary, std::span<const byte> bytes) {
+    return replace_at(directory.get(), name, temporary, bytes).transform_error(error_of);
+}
+
+std::expected<void, io::vfs_error> flush_directory(const directory_handle& directory) {
+    return flush_fd(directory.get()).transform_error(error_of);
+}
+
+std::expected<void, io::vfs_error> remove_entry(const directory_handle& directory, std::string_view name) {
+    if (::unlinkat(directory.get(), std::string(name).c_str(), 0) != 0) return std::unexpected(error_of(errno));
+    return {};
+}
+
+std::string temporary_name(std::string_view name, types::u64 instance, types::u64 sequence) {
+    // The ':' keeps temporary names out of the virtual namespace: normalize_path rejects them.
+    return std::string(name) + ":tmp:" + std::to_string(static_cast<types::u64>(::getpid())) + ":" +
+           std::to_string(instance) + ":" + std::to_string(sequence);
 }
 
 } // namespace foundation::host::backend
 
 namespace foundation::host {
-
 std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open_file_source(const std::filesystem::path& path) {
-    auto file = posix::open_file(AT_FDCWD, path.native());
-    if (!file) return std::unexpected(file.error());
-    return posix::make_file_source(std::move(*file));
+    return backend::open_at(AT_FDCWD, path.native());
+}
+
+namespace fs = std::filesystem;
+namespace {
+[[noreturn]] void fail(const fs::path& path, types::i32 error) {
+    throw std::system_error(error, std::generic_category(), path.string());
+}
+} // namespace
+
+void replace_file(const fs::path& path, std::string_view bytes) {
+    const fs::path parent = path.parent_path();
+    if (!parent.empty()) fs::create_directories(parent);
+    const fs::path parent_or_dot = parent.empty() ? fs::path(".") : parent;
+    backend::descriptor directory(::open(parent_or_dot.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY));
+    if (directory.get() < 0) fail(path, errno);
+
+    const std::string name = path.filename().string();
+    const auto instance = static_cast<types::u64>(reinterpret_cast<types::uptr>(&path));
+    const auto payload = std::as_bytes(std::span(bytes));
+    for (types::u32 attempt = 0; attempt < 64; ++attempt) {
+        const auto temporary = backend::temporary_name(name, instance, attempt);
+        auto replaced = backend::replace_at(directory.get(), name, temporary, payload);
+        if (replaced) {
+            if (auto flushed = backend::flush_fd(directory.get()); !flushed) fail(path, flushed.error());
+            return;
+        }
+        if (replaced.error() != EEXIST) fail(path, replaced.error());
+    }
+    fail(path, EEXIST);
 }
 
 } // namespace foundation::host
