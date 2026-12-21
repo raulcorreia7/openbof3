@@ -128,8 +128,8 @@ bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build
 legacy: $(GAME_BUILD_DIR)/build.ninja ## Build the comparison module and host only.
 	cmake --build --preset $(GAME_PRESET) --target openbof3_comparison -j $(JOBS)
 
-extract: $(GAME_BUILD_DIR)/build.ninja ## Extract the verified USA disc into build/disc/usa.
-	@test -n "$$OPENBOF_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, folder or Track 1 BIN.' >&2; exit 1; }
+extract: $(GAME_BUILD_DIR)/build.ninja ## Extract the verified USA CUE, CHD, or data track into build/disc/usa.
+	@test -n "$$OPENBOF_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
 	cmake --build --preset $(GAME_PRESET) --target campaign_runtime-configure -j $(JOBS)
 	python3 -B games/bof3/tools/disc_source.py "$(GAME_BUILD_DIR)/campaign" $(DISC_PATH) build/disc/usa
 
