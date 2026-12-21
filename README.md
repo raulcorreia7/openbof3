@@ -172,6 +172,9 @@ Start with the [documentation index](docs/README.md) for engine contracts, the S
   composable and replaceable at named seams. Model lifecycle with explicit state machines/data
   tables, validate extension points, use simple domain names without unnecessary
   `Bof3`/`BOF3_` prefixes, and test observable behavior deterministically.
+- Prefer batched releases: accumulate user-visible changes and cut substantial releases when a
+  meaningful batch is ready; avoid one-change minor or patch releases unless urgent (security, data
+  loss, or a critical regression). Keep versions and changelogs coherent per repository.
 
 ## License
 
