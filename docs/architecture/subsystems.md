@@ -211,6 +211,18 @@ The [archive benchmark](../../benchmarks/archive.cpp) mounts a new archive per t
 
 Extra workers helped the compressed case and cost time on the stored case beyond four readers. Keep worker counts configurable. Compare the same input, compiler settings and checksum before changing a default. See the [migration log](../plans/migration-log.md) for whole-route measurements.
 
+The [surface benchmark](../../games/bof3/video/benchmarks/surface.cpp) runs with `make gameplay`. It reports two checksums for each of 15 workloads. The field and battle workloads use synthetic draw packets and include display conversion. Use campaign replay for whole-game comparisons.
+
+| 320 × 240 workload      |  Previous | Packed scanout |
+| ----------------------- | --------: | -------------: |
+| Native RGB555           | 0.0943 ms |      0.0588 ms |
+| RGB24                   | 0.1014 ms |      0.0365 ms |
+| Fourfold texture detail | 2.3336 ms |      0.4102 ms |
+| Synthetic field frame   | 0.3702 ms |      0.2699 ms |
+| Synthetic battle frame  | 0.4785 ms |      0.3786 ms |
+
+These are medians from 41 alternating runs of both versions on one Linux CPU with GCC 16.2 and `-O3`. The before and after runs used identical inputs and produced identical checksums. The renderer uses about 12 KiB of read-only color tables. Windows under Wine and WebAssembly under Node reproduced both checksums for every workload.
+
 ## Scalar types
 
 `foundation::scalars` is a header-only CMake target. Include
