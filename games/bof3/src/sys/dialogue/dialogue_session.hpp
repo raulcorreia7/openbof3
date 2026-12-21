@@ -5,8 +5,8 @@
 #include <bof3/types.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
+#include "../flags.hpp"
 #include "dialogue_bundle.hpp"
-#include "flags.hpp"
 
 #include <expected>
 #include <span>

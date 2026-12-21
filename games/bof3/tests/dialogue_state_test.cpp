@@ -2,7 +2,7 @@
 #include <bof3/scenario_state.hpp>
 #include <bof3/types.hpp>
 
-#include "sys/dialogue_state.hpp"
+#include "sys/dialogue/dialogue_state.hpp"
 
 #include <doctest/doctest.h>
 #include <string>

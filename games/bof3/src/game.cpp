@@ -10,7 +10,7 @@
 
 #include "sys/campaign_data.hpp"
 #include "sys/campaign_mods.hpp"
-#include "sys/dialogue_preview.hpp"
+#include "sys/dialogue/dialogue_preview.hpp"
 #include "sys/field_motion.hpp"
 #include "sys/flags.hpp"
 #include "sys/input.hpp"

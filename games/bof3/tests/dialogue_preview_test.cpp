@@ -6,8 +6,8 @@
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/io/vfs.hpp>
 
-#include "sys/dialogue_pack.hpp"
-#include "sys/dialogue_preview.hpp"
+#include "sys/dialogue/dialogue_pack.hpp"
+#include "sys/dialogue/dialogue_preview.hpp"
 #include "sys/flags.hpp"
 #include "ui/canvas.hpp"
 

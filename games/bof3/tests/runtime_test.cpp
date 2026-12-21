@@ -25,7 +25,7 @@
 #include "camera/camera.hpp"
 #include "menu/config_window.hpp"
 #include "menu/name_entry.hpp"
-#include "sys/dialogue_preview.hpp"
+#include "sys/dialogue/dialogue_preview.hpp"
 #include "sys/fade.hpp"
 #include "sys/field_motion.hpp"
 #include "sys/flags.hpp"
