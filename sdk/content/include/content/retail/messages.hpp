@@ -8,8 +8,8 @@
 namespace content::retail {
 
 struct MessageTable {
-	const std::vector<std::optional<std::size_t>> slots;
-	const std::vector<std::vector<std::byte>> messages;
+    const std::vector<std::optional<std::size_t>> slots;
+    const std::vector<std::vector<std::byte>> messages;
 };
 
 MessageTable parse_messages(std::span<const std::byte> bytes);

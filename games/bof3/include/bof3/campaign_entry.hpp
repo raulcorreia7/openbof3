@@ -1,12 +1,14 @@
 #pragma once
 
+#include <cstdint>
+
 namespace bof3 {
 
 // Config closes into either the Camp menu or a fresh campaign. The countdown
 // advances on menu dispatches, independently of the window effect's duration.
 struct CampaignEntry {
-    enum class Phase { Idle, Sliding, Countdown, Loading, Requested };
-    enum class Event { CloseCamp, CloseNewGame, Tick, FirstArea };
+    enum class Phase : std::uint8_t { Idle, Sliding, Countdown, Loading, Requested };
+    enum class Event : std::uint8_t { CloseCamp, CloseNewGame, Tick, FirstArea };
 
     struct Rules {
         unsigned slide_ticks{5}, fade_ticks{30};

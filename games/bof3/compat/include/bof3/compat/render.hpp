@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 namespace bof3::compat {
 
@@ -66,7 +67,7 @@ inline bool area_palette_cycle(std::span<const std::uint32_t> records, std::uint
                 do {
                     if (cursor >= pos + step_words) break;
                     entry = records[cursor++];
-                } while (static_cast<std::int32_t>(entry >> 24u) < select);
+                } while (std::cmp_less(entry >> 24u, select));
                 const std::size_t dst_idx = (((entry >> 4u) & 0xFFu) << 8u) + ((entry & 0xFu) << 4u);
                 const std::size_t src_idx = (((entry >> 16u) & 0xFFu) << 8u) + (((entry >> 12u) & 0xFu) << 4u);
                 if (dst_idx + 16u <= palette_dest.size() && src_idx + 16u <= palette_dest.size()) {

@@ -6,7 +6,9 @@
 namespace foundation::io {
 namespace {
 
-bool is_separator(char c) { return c == '/' || c == '\\'; }
+bool is_separator(char c) {
+    return c == '/' || c == '\\';
+}
 
 bool is_drive(std::string_view path) {
     const auto letter = static_cast<unsigned char>(path.size() >= 2 ? path[0] : 0) | 0x20;
@@ -28,7 +30,9 @@ bool only_dots(std::string_view rest) {
     return true;
 }
 
-char fold_case(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+char fold_case(char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
 
 // Removes ";<digits>" and, when it was present, the '.' that ISO 9660 leaves on names without an extension.
 std::string_view strip_version(std::string_view name) {
@@ -70,7 +74,7 @@ std::expected<std::string, path_error> normalize(std::string_view path, bool dir
     return result;
 }
 
-}
+} // namespace
 
 std::expected<std::string, path_error> normalize_path(std::string_view path) {
     if (!path.empty() && is_separator(path.back())) return std::unexpected(path_error::empty);
@@ -81,4 +85,4 @@ std::expected<std::string, path_error> normalize_directory(std::string_view path
     return normalize(path, true);
 }
 
-}
+} // namespace foundation::io

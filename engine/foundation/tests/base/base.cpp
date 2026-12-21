@@ -3,10 +3,9 @@
 #include <foundation/base/hash.hpp>
 #include <foundation/base/types.hpp>
 
-#include <doctest/doctest.h>
-
 #include <array>
 #include <cstdint>
+#include <doctest/doctest.h>
 #include <limits>
 #include <string_view>
 #include <vector>
@@ -214,7 +213,7 @@ void test_types() {
     CHECK((exp_ok.has_value() && *exp_ok == 123u));
     CHECK((!exp_err.has_value() && exp_err.error() == -5));
 }
-}
+} // namespace
 
 TEST_CASE("foundation_base_base") {
 

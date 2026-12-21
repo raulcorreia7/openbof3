@@ -29,11 +29,11 @@ consteval auto build_chapter_triggers() {
     for (const auto& rule : MineTriggers::defaults) {
         add({.chapter = 0,
              .area = rule.area,
-             .phase = TriggerPhase::Step,
              .x = AxisRange::cell(rule.column),
              .required_flags = rule.required ? flag_bit(rule.flag) : 0u,
              .forbidden_flags = rule.required ? 0u : flag_bit(rule.flag),
              .required_room = rule.room,
+             .phase = TriggerPhase::Step,
              .effect = {.scene = rule.effect.scene,
                         .blocks_step = rule.effect.blocks_step,
                         .script_active = rule.effect.script_active}});
@@ -44,11 +44,11 @@ consteval auto build_chapter_triggers() {
         const auto& hit = rule.effect;
         add({.chapter = 1,
              .area = rule.area,
-             .phase = rule.facing < 0 ? TriggerPhase::Step : TriggerPhase::CellInteract,
              .x = rule.x,
              .y = rule.y,
              .required_flags = rule.required,
              .forbidden_flags = rule.forbidden,
+             .phase = rule.facing < 0 ? TriggerPhase::Step : TriggerPhase::CellInteract,
              .facing_mask = rule.facing < 0 ? kFacingAny : facing_bit(static_cast<u32>(rule.facing)),
              .effect = {.scene = hit.scene,
                         .sub_step = hit.sub_step,

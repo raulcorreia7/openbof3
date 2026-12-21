@@ -94,6 +94,9 @@ The [Enhanced source map](docs/architecture/source-map.md) indexes C functions, 
 Run these commands from the checkout root.
 
 ```sh
+# Include the codec corpus when you have extracted the USA disc.
+BOF3_DISC_DIR="$PWD/build/disc/usa" make test PRESET=linux-debug
+
 # Configure, build, and run all tests (headless audio/display isolated)
 make test PRESET=linux-debug
 

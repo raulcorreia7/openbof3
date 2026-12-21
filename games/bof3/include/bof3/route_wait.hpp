@@ -12,8 +12,8 @@ namespace bof3 {
 // probes may change the active actor, so decisions consume the latest observations.
 struct RouteWait {
     using Facing = WalkStep::Facing;
-    enum class Step { Blocked, Restore, Move, Resume };
-    enum class Motion { Keep, Slope, Stop, Update };
+    enum class Step : std::uint8_t { Blocked, Restore, Move, Resume };
+    enum class Motion : std::uint8_t { Keep, Slope, Stop, Update };
 
     struct Timer {
         unsigned remaining{};
@@ -43,7 +43,7 @@ struct RouteWait {
         };
 
     Facing (*rotate)(Facing) noexcept = [](Facing facing) noexcept {
-        constexpr unsigned count = static_cast<unsigned>(Facing::None);
+        constexpr auto count = static_cast<unsigned>(Facing::None);
         if (facing >= Facing::None) return Facing::None;
         return static_cast<Facing>((static_cast<unsigned>(facing) + count / 4) % count);
     };

@@ -44,7 +44,7 @@ struct CageEscape {
         Cue cue{};
         switch (state.phase) {
         case Enter:
-            if (!state.timer || --state.timer == 0) {
+            if (expired()) {
                 state.signal = 16;
                 cue = {Cue::Start, state};
                 state.timer = rules.settle;
@@ -88,12 +88,17 @@ struct CageEscape {
     }
 
 private:
+    bool expired() noexcept {
+        if (state.timer) --state.timer;
+        return state.timer == 0;
+    }
+
     Cue press(const Input& input) noexcept {
         const bool pressed = input.up || input.right || input.down || input.left;
         const int x = static_cast<int>(input.right) - static_cast<int>(input.left);
         const int y = static_cast<int>(input.down) - static_cast<int>(input.up);
         if (state.phase == Prompt) {
-            if (state.timer && --state.timer && !pressed) return {};
+            if (!expired() && !pressed) return {};
             state.taps = state.idle = 0;
             state.signal = 18;
             const Cue start{Cue::Tilt, state, x, y};
@@ -113,7 +118,7 @@ private:
             if (state.idle >= rules.reset_after) state.taps = state.idle = 0;
         }
         cue.won = state.taps >= rules.presses;
-        if (cue.won || !state.timer || --state.timer == 0) {
+        if (cue.won || expired()) {
             state.timer = 0;
             state.signal = 19;
             state.phase = Shake;

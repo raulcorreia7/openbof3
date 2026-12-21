@@ -226,7 +226,7 @@ void bench_simd() {
 }
 
 void bench_audio_simd() {
-    std::cout << "\n=== 4. Audio Mixing SIMD Benchmarks (Google Highway vs Scalar stereo mix) ===\n";
+    std::cout << "\n=== 4. Interleaved stereo mixing ===\n";
     constexpr usize kFrames = 16384; // 341ms @ 48kHz stereo
     std::vector<f32> src(kFrames * 2u, 0.25f);
     std::vector<f32> dst(kFrames * 2u, 0.10f);
@@ -234,7 +234,7 @@ void bench_audio_simd() {
     nb::Bench bench;
     bench.title("16k Stereo Frames Mix-Add").unit("batch").warmup(50).minEpochIterations(200);
 
-    bench.run("scalar stereo mix-add (16k frames)", [&] {
+    bench.run("inline stereo mix-add (16k frames)", [&] {
         for (usize i = 0; i < kFrames * 2u; i += 2) {
             dst[i] += src[i] * 0.65f;
             dst[i + 1] += src[i + 1] * 0.35f;
@@ -242,10 +242,9 @@ void bench_audio_simd() {
         nb::doNotOptimizeAway(dst.data());
     });
 
-    std::cout << "\n[audio_simd] active Highway dynamic dispatch target = " << engine::client::audio_simd_target_name()
-              << "\n";
+    std::cout << "\n[audio_simd] mixer = " << engine::client::audio_simd_target_name() << "\n";
 
-    bench.run("Highway HWY_DYNAMIC_DISPATCH stereo mix-add (16k frames)", [&] {
+    bench.run("client stereo mix-add (16k frames)", [&] {
         engine::client::mix_add_stereo_simd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);
         nb::doNotOptimizeAway(dst.data());
     });

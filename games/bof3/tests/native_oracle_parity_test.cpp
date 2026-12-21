@@ -567,14 +567,14 @@ TEST_CASE("FieldTrigger movement visits the first matching crossing, then the de
     }
 
     SUBCASE("A non-lattice destination survives long and stationary moves") {
-        add({.phase = TriggerPhase::Arrive, .x = AxisRange::exact(75.25f), .effect = {.scene = 1}});
+        add({.x = AxisRange::exact(75.25f), .phase = TriggerPhase::Arrive, .effect = {.scene = 1}});
         CHECK(probe({0, 0}, {75.25f, 0}));
         CHECK(probe({75.25f, 0}, {75.25f, 0}));
         CHECK_FALSE(probe({75.25f, 0}, {75.75f, 0}));
     }
 
     SUBCASE("Step precedes arrival and the X crossing is sampled first on ties") {
-        add({.phase = TriggerPhase::Arrive, .x = AxisRange::exact(0.5f), .effect = {.scene = 1}});
+        add({.x = AxisRange::exact(0.5f), .phase = TriggerPhase::Arrive, .effect = {.scene = 1}});
         add({.x = AxisRange::exact(0.5f), .effect = {.scene = 2}});
         add({.priority = 1, .y = AxisRange::exact(0.5f), .effect = {.scene = 3}});
         const auto hit = probe({0.05f, 0.05f}, {1.1f, 1.1f});

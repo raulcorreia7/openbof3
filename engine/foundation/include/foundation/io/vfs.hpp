@@ -15,7 +15,7 @@
 
 namespace foundation::io {
 
-enum class vfs_error {
+enum class vfs_error : std::uint8_t {
     invalid_path, // the path failed normalize_path or normalize_directory
     not_found,
     ambiguous,    // two mounts of the same priority, or two names in one mount, claim the same path
@@ -97,8 +97,8 @@ struct named_range {
 
 // Files that are ranges of one borrowed source, such as entries of an archive already in memory.
 // The same name rules as make_memory_mount; a range outside the source fails with corrupt.
-[[nodiscard]] std::expected<std::shared_ptr<const mount>, vfs_error>
-make_slice_mount(const byte_source& backing, std::vector<named_range> files);
+[[nodiscard]] std::expected<std::shared_ptr<const mount>, vfs_error> make_slice_mount(const byte_source& backing,
+                                                                                      std::vector<named_range> files);
 
 struct path_alias {
     std::string logical;
@@ -131,8 +131,8 @@ public:
     // A file path that more than one mount holds, or whose only file is overridden from above.
     struct overlap {
         std::string path;
-        std::vector<mount_id> holders;               // mounts holding a file here, highest priority first
-        std::expected<mount_id, vfs_error> winner;   // what resolve() picks: a mount, ambiguous, or not_found when hidden
+        std::vector<mount_id> holders;             // mounts holding a file here, highest priority first
+        std::expected<mount_id, vfs_error> winner; // what resolve() picks: a mount, ambiguous, or not_found when hidden
         bool operator==(const overlap&) const = default;
     };
 
@@ -169,8 +169,8 @@ public:
     // after remove() or after the vfs is destroyed.
     [[nodiscard]] std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const;
     // Copies up to out.size() bytes from offset; short only at the end of the file.
-    [[nodiscard]] std::expected<std::size_t, vfs_error>
-    read_range(std::string_view path, std::uint64_t offset, std::span<std::byte> out) const;
+    [[nodiscard]] std::expected<std::size_t, vfs_error> read_range(std::string_view path, std::uint64_t offset,
+                                                                   std::span<std::byte> out) const;
     // The directory's children across the levels that are not hidden, with the same rules as resolve.
     // A child claimed as both a file and a directory in one level makes the listing ambiguous.
     [[nodiscard]] std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const;
@@ -187,8 +187,7 @@ private:
     std::expected<resolution, vfs_error> resolve_canonical(const std::string& path) const;
 
     mount_id insert(std::shared_ptr<const mount> provider, std::int64_t priority);
-    template <class Visit>
-    std::expected<void, vfs_error> for_each_level(const std::string& path, Visit&& visit) const;
+    template <class Visit> std::expected<void, vfs_error> for_each_level(const std::string& path, Visit&& visit) const;
 
     std::vector<slot> slots_; // highest priority first
     mount_id next_id_ = 1;
@@ -196,9 +195,9 @@ private:
 
 // Reads unmodified bytes into one string. Reject a directory, a file larger
 // than the caller's budget, or a size change between lookup and open.
-[[nodiscard]] std::expected<std::string, vfs_error>
-read_text(const mount& files, std::string_view path, std::size_t max_bytes);
-[[nodiscard]] std::expected<std::string, vfs_error>
-read_text(const vfs& files, std::string_view path, std::size_t max_bytes);
+[[nodiscard]] std::expected<std::string, vfs_error> read_text(const mount& files, std::string_view path,
+                                                              std::size_t max_bytes);
+[[nodiscard]] std::expected<std::string, vfs_error> read_text(const vfs& files, std::string_view path,
+                                                              std::size_t max_bytes);
 
-}
+} // namespace foundation::io

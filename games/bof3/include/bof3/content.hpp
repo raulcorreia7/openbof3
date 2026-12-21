@@ -79,27 +79,27 @@ enum class PlacementKind : u8 {
 };
 
 struct Placement {
-    PlacementKind kind{};
-    Vec2 position{};
-    u32 id = 0, sprite = 0, value = 0;
-    bool facing_left = true;
-    RenderImage image{};
     u64 item_proto_id = 0;
-    Vec2 destination{};
     Opt<usize> message_index{};
-    u16 talk_ref = 0xffffu;
-    Vec2 half_extent{};
-    RenderImage opened{};
     std::vector<Vec2> waypoints{};
-    f32 speed = 0;
-    bool route_loops = false;
-    BattleClip motion{};
-    bool return_to_previous = false;
     FieldGuard guard{};
+    BattleClip motion{};
+    RenderImage image{};
+    RenderImage opened{};
+    u32 id = 0, sprite = 0, value = 0;
+    f32 speed = 0;
+    f32 pause_seconds = 0.0f;
+    Vec2 position{};
+    Vec2 destination{};
+    Vec2 half_extent{};
+    Opt<u32> model_index{};
+    u16 talk_ref = 0xffffu;
+    PlacementKind kind{};
+    bool facing_left = true;
+    bool route_loops = false;
+    bool return_to_previous = false;
     bool blocks_walk = false;
     bool paces = false;
-    f32 pause_seconds = 0.0f;
-    Opt<u32> model_index{};
     u8 direction = 0u;
 
     [[nodiscard]] bool active(const FieldStory& story, const FieldMap& data) const;

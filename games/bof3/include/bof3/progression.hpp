@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <utility>
 
 namespace bof3 {
 
@@ -49,7 +50,7 @@ struct Progression {
         }
 
         const std::int64_t sum = static_cast<std::int64_t>(current) + delta;
-        if (sum > cap) {
+        if (std::cmp_greater(sum, cap)) {
             value = cap;
         } else if (sum < 0) {
             value = 0;
@@ -69,7 +70,7 @@ struct Progression {
         if (delta > 0) {
             if (current == cap) return 0;
             const std::int64_t sum = static_cast<std::int64_t>(current) + delta;
-            if (sum > cap) {
+            if (std::cmp_greater(sum, cap)) {
                 value = cap;
                 return narrow_delta(static_cast<std::int32_t>(cap) - static_cast<std::int32_t>(current));
             }
@@ -110,7 +111,7 @@ struct Progression {
         const auto cap = stat_cap(provider_cap);
         const std::int64_t scaled = (static_cast<std::int64_t>(stat) * percent) / 100;
         if (scaled <= 0) return 0;
-        if (scaled > cap) return cap;
+        if (std::cmp_greater(scaled, cap)) return cap;
         return static_cast<std::uint16_t>(scaled);
     }
 
@@ -135,10 +136,10 @@ private:
 
     [[nodiscard]] static constexpr std::uint16_t apply_gain(std::uint16_t current, std::int32_t gain,
                                                             std::uint16_t cap) noexcept {
-        if (gain < 0) gain = 0;
+        gain = std::max(gain, 0);
         const std::int64_t sum = static_cast<std::int64_t>(current) + gain;
         if (sum <= 0) return 0;
-        if (sum > cap) return cap;
+        if (std::cmp_greater(sum, cap)) return cap;
         return static_cast<std::uint16_t>(sum);
     }
 

@@ -5,7 +5,7 @@
 namespace content::retail {
 
 struct ResourceTable {
-	const MessageTable first, second;
+    const MessageTable first, second;
 };
 
 ResourceTable parse_resources(std::span<const std::byte> bytes);

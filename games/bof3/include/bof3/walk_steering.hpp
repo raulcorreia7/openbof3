@@ -17,7 +17,7 @@ struct WalkSteering {
     struct Segment {
         Point from, to;
     };
-    enum class Axis { Horizontal, Vertical };
+    enum class Axis : std::uint8_t { Horizontal, Vertical };
     struct Edge {
         Segment span;
         Axis axis;
@@ -28,7 +28,7 @@ struct WalkSteering {
     };
 
     [[nodiscard]] static constexpr Facing opposite(Facing facing) noexcept {
-        constexpr unsigned headings = static_cast<unsigned>(Facing::None);
+        constexpr auto headings = static_cast<unsigned>(Facing::None);
         if (facing >= Facing::None) return Facing::None;
         return static_cast<Facing>((static_cast<unsigned>(facing) + headings / 2) % headings);
     }

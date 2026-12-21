@@ -90,7 +90,7 @@ struct TurnOrder {
             std::uint16_t maximum = 0;
             for (const std::uint16_t value : agilities) {
                 total = static_cast<std::uint16_t>(total + value);
-                if (maximum < value) maximum = value;
+                maximum = std::max(maximum, value);
             }
             if (total != 0) total = static_cast<std::uint16_t>(total / agilities.size());
             return Thresholds{total, maximum};
@@ -99,7 +99,7 @@ struct TurnOrder {
     // Large encounters can opt into O(n log n) initiative with an explicit
     // slot tie-break. The campaign uses the original swap sequence below.
     static void initiative_order(std::span<Rank> ranks) noexcept {
-        std::sort(ranks.begin(), ranks.end(), [](const Rank& a, const Rank& b) {
+        std::ranges::sort(ranks, [](const Rank& a, const Rank& b) {
             return a.value == b.value ? a.index < b.index : a.value > b.value;
         });
     }

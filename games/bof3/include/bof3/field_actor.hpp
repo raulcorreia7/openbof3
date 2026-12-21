@@ -16,8 +16,19 @@ struct FieldActor {
 };
 
 struct FieldRoutine {
-    enum class Entry { Travel, Hidden, Desert };
-    enum Request : unsigned { HeavyFloor, MediumFloor, IdleAction, Map, Interact, Switch, Menu, Personal, Look, Scene };
+    enum class Entry : std::uint8_t { Travel, Hidden, Desert };
+    enum Request : std::uint8_t {
+        HeavyFloor,
+        MediumFloor,
+        IdleAction,
+        Map,
+        Interact,
+        Switch,
+        Menu,
+        Personal,
+        Look,
+        Scene
+    };
     struct Idle {
         bool script, pending, leaving;
     };

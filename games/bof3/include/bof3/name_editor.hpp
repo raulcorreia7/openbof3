@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -59,9 +60,9 @@ struct NameEditor {
             effects.changed = true;
             effects.edit = Cue::Delete;
         } else if (input.start || effects.press_start) {
-            const auto used = std::find_if(draft.rbegin(), draft.rend(), [](Glyph g) { return g != blank; });
+            const auto used = std::ranges::find_if(std::views::reverse(draft), [](Glyph g) { return g != blank; });
             if (used == draft.rend()) {
-                std::copy(fallback.begin(), fallback.end(), draft.begin());
+                std::ranges::copy(fallback, draft.begin());
             } else {
                 std::fill(used.base(), draft.end(), Glyph{});
             }

@@ -8,14 +8,14 @@
 namespace content::retail {
 
 struct Sequence {
-	std::uint16_t id, ticks_per_quarter;
-	std::uint32_t microseconds_per_quarter;
-	std::uint8_t beats, denominator_power;
-	std::vector<std::byte> score;
+    std::uint16_t id, ticks_per_quarter;
+    std::uint32_t microseconds_per_quarter;
+    std::uint8_t beats, denominator_power;
+    std::vector<std::byte> score;
 };
 
 struct SequencePackage {
-	const std::vector<Sequence> sequences;
+    const std::vector<Sequence> sequences;
 };
 
 SequencePackage parse_sep(std::span<const std::byte> bytes);

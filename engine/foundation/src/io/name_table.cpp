@@ -1,5 +1,4 @@
 #include <foundation/io/name_table.hpp>
-
 #include <foundation/io/path.hpp>
 
 #include <algorithm>
@@ -42,7 +41,9 @@ std::optional<std::size_t> name_table::find(std::string_view path) const {
     return it->index;
 }
 
-bool name_table::is_directory(std::string_view path) const { return std::ranges::binary_search(dirs_, path); }
+bool name_table::is_directory(std::string_view path) const {
+    return std::ranges::binary_search(dirs_, path);
+}
 
 std::expected<std::vector<dir_entry>, vfs_error> name_table::list(std::string_view directory) const {
     if (!directory.empty() && !std::ranges::binary_search(dirs_, directory))
@@ -64,4 +65,4 @@ std::expected<std::vector<dir_entry>, vfs_error> name_table::list(std::string_vi
     return entries;
 }
 
-}
+} // namespace foundation::io

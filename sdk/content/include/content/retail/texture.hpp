@@ -12,29 +12,29 @@ namespace content::retail {
 
 // Coordinates and width are in VRAM words. Pixels retain their original bit packing.
 struct WordGrid {
-	std::uint16_t x, y, width, height;
-	std::vector<std::uint16_t> words;
+    std::uint16_t x, y, width, height;
+    std::vector<std::uint16_t> words;
 };
 
-enum class TimMode : std::uint32_t { indexed4, indexed8, direct15, direct24 };
+enum class TimMode : std::uint8_t { indexed4, indexed8, direct15, direct24 };
 
 struct TimImage {
-	const TimMode mode;
-	const std::optional<WordGrid> clut;
-	const WordGrid image;
-	const std::vector<std::byte> trailing{};
-	const std::uint32_t reserved_flags = 0;
+    const TimMode mode;
+    const std::optional<WordGrid> clut;
+    const WordGrid image;
+    const std::vector<std::byte> trailing{};
+    const std::uint32_t reserved_flags = 0;
 };
 
 struct TextureData {
-	const std::uint32_t load_argument;
-	const WordGrid image;
+    const std::uint32_t load_argument;
+    const WordGrid image;
 };
 
 struct PaletteData {
-	const std::uint32_t address;
-	const std::vector<std::uint16_t> colors;
-	const PaletteArena arena = usa_addresses.palettes;
+    const std::uint32_t address;
+    const std::vector<std::uint16_t> colors;
+    const PaletteArena arena = usa_addresses.palettes;
 };
 
 TimImage decode_tim(std::span<const std::byte> bytes);
