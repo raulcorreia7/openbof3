@@ -9,9 +9,9 @@ namespace bof3 {
 
 // Shared by New Game and Camp. The current row is drawn before the menu consumes input.
 struct ConfigMenu {
-    enum class Phase { Header, Options, Bindings, Close };
-    enum class Row : unsigned { Accept, Defaults, Speed, Style, Color, Sound, AutoRun, Bindings, FirstButton };
-    enum class Cue { None, Move, Change, Slide, Assign, Reset, Back };
+    enum class Phase : std::uint8_t { Header, Options, Bindings, Close };
+    enum class Row : std::uint8_t { Accept, Defaults, Speed, Style, Color, Sound, AutoRun, Bindings, FirstButton };
+    enum class Cue : std::uint8_t { None, Move, Change, Slide, Assign, Reset, Back };
 
     struct Settings {
         unsigned speed{}, style{}, color{};
@@ -91,7 +91,8 @@ private:
 
     Step edit(const Input& input) noexcept {
         const auto option = static_cast<Row>(row);
-        if (!input.left && !input.right && !(option == Row::Bindings && input.accept)) return {};
+        const bool open_bindings = option == Row::Bindings && input.accept;
+        if (!input.left && !input.right && !open_bindings) return {};
         switch (option) {
         case Row::Speed:
             settings.speed = cycle(settings.speed, speeds, input.right);

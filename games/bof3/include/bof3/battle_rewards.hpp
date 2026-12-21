@@ -2,6 +2,7 @@
 
 #include <bof3/character_stats.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -80,7 +81,7 @@ struct BattleRewards {
         std::int64_t maximum = 0;
         for (const EnemyCandidate& enemy : enemies) {
             if (enemy.blocked) continue;
-            if (maximum < enemy.level) maximum = enemy.level;
+            maximum = std::max(maximum, enemy.level);
         }
 
         std::int64_t minimum_hp = std::numeric_limits<std::int64_t>::max();

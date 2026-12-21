@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace bof3 {
@@ -50,7 +51,7 @@ struct FieldStory {
             if (has(key)) return true;
             const bool any_static =
                 std::ranges::any_of(conditions, [&](u16 flag) { return (u32{flag} >> 8u) == group; });
-            return !any_static && script_vars[group - 3u] == static_cast<i32>(value);
+            return !any_static && std::cmp_equal(script_vars[group - 3u], value);
         }
         case 7:
             return scene == value;

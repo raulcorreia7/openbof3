@@ -10,8 +10,8 @@ namespace bof3 {
 // Rules for an imported record. The adapter owns the file layout and supplies
 // the payload with its stored checksum field cleared.
 struct SaveRecord {
-    enum class Sound { Corrupt, Stereo, Mono };
-    enum class Restore { Wait, SavedControls, DefaultControls };
+    enum class Sound : std::uint8_t { Corrupt, Stereo, Mono };
+    enum class Restore : std::uint8_t { Wait, SavedControls, DefaultControls };
 
     [[nodiscard]] static constexpr std::uint16_t checksum(std::span<const std::uint8_t> payload) noexcept {
         return static_cast<std::uint16_t>(std::accumulate(payload.begin(), payload.end(), std::uint32_t{}));

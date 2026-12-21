@@ -37,10 +37,10 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 36;
+    static constexpr std::uint32_t version = 37;
     // The target loans width * height RGBA pixels for this call only. A null result declines the frame.
     using AcquireDisplay = std::uint8_t* (*)(void*, std::uint32_t width, std::uint32_t height, float aspect) noexcept;
-    enum class OpenError : std::uint32_t { Incompatible, Media, Verification, Startup, None };
+    enum class OpenError : std::uint8_t { Incompatible, Media, Verification, Startup, None };
     std::uint32_t abi_version{version};
     std::uint32_t struct_size{sizeof(Session)};
     std::uint32_t sample_rate{};

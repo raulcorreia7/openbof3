@@ -36,7 +36,7 @@ public:
     [[nodiscard]] u32 advance(Clock::time_point now) noexcept {
         if (now < next_) return 0;
         const auto behind = (now - next_) / period_;
-        if (behind >= catch_up_limit) {
+        if (std::cmp_greater_equal(behind, catch_up_limit)) {
             next_ = now + period_;
             return catch_up_limit;
         }

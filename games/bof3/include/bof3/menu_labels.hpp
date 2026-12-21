@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -12,7 +14,7 @@ namespace bof3 {
 // have independent identities even where their initial wording is identical.
 class MenuLabels {
 public:
-    enum class Group : unsigned { Command, Inventory, Ability, Equipment };
+    enum class Group : std::uint8_t { Command, Inventory, Ability, Equipment };
 
 private:
     struct Label {
@@ -59,11 +61,9 @@ private:
     // Compatibility policy for centered text in the classic menus.
     static constexpr bool encodable(std::string_view text) noexcept {
         if (text.find_first_not_of(' ') == std::string_view::npos) return false;
-        for (char c : text) {
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ') continue;
-            return false;
-        }
-        return true;
+        return std::ranges::all_of(text, [](char c) {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ';
+        });
     }
 
 public:

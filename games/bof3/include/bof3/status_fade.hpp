@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 
 namespace bof3 {
 
@@ -88,7 +89,7 @@ struct StatusFade {
                                                                 const StatusFade& rules) noexcept {
         if (counter == 0u) return false;
         if (counter < rules.recovery_chance_count && counter < rules.recovery_chances.size())
-            return static_cast<int>(rules.recovery_chances[counter]) >= roll;
+            return std::cmp_greater_equal(rules.recovery_chances[counter], roll);
         return roll < rules.recovery_fallback_roll;
     }
 

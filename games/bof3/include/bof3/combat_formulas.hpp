@@ -113,7 +113,7 @@ struct BattleEntry {
 // streams share a continuous timeline across impact, hold and fade.
 struct BattleEffects {
     WhelpBreath whelp{};
-    enum class Action { Wait, Play, Strike, FinishTarget, Release, Impact, Advance, Idle };
+    enum class Action : std::uint8_t { Wait, Play, Strike, FinishTarget, Release, Impact, Advance, Idle };
     struct Cue {
         Action action{};
         int tick{};

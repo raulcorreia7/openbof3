@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 namespace bof3::compat {
 
@@ -44,8 +46,8 @@ namespace detail {
                                                         std::int32_t y, bool offset_enabled = false) noexcept {
     const std::int32_t whole_x = x >> 16;
     const std::int32_t whole_y = y >> 16;
-    if (whole_x < 0 || whole_y < 0 || static_cast<std::uint32_t>(whole_x) >= width ||
-        static_cast<std::uint32_t>(whole_y) >= height) {
+    if (whole_x < 0 || whole_y < 0 || std::cmp_greater_equal(whole_x, width) ||
+        std::cmp_greater_equal(whole_y, height)) {
         return 0;
     }
     const auto col = static_cast<std::size_t>(whole_x);
@@ -55,8 +57,8 @@ namespace detail {
     const bool hx = (static_cast<std::uint32_t>(x) & 0x8000u) != 0u;
     const bool hy = (static_cast<std::uint32_t>(y) & 0x8000u) != 0u;
     if (!hx && !hy) {
-        const std::int32_t c1 = detail::cell_corner(corners, heights, idx, 1, offset_enabled);
-        const std::int32_t c2 = detail::cell_corner(corners, heights, idx, 2, offset_enabled);
+        const auto c1 = detail::cell_corner(corners, heights, idx, 1, offset_enabled);
+        const auto c2 = detail::cell_corner(corners, heights, idx, 2, offset_enabled);
         return static_cast<std::int16_t>((c1 + c2) * 16);
     }
     if (hx != hy) {
@@ -83,10 +85,7 @@ namespace detail {
     const std::int8_t c1 = detail::cell_corner(corners, heights, idx + 1, 2, offset_enabled);
     const std::int8_t c2 = detail::cell_corner(corners, heights, idx + w + 1, 0, offset_enabled);
     const std::int8_t c3 = detail::cell_corner(corners, heights, idx + w, 1, offset_enabled);
-    std::int8_t best = c0;
-    if (c1 > best) best = c1;
-    if (c2 > best) best = c2;
-    if (c3 > best) best = c3;
+    const auto best = std::max({c0, c1, c2, c3});
     return static_cast<std::int16_t>(static_cast<std::int32_t>(best) << 5);
 }
 
@@ -99,8 +98,8 @@ namespace detail {
                                                                  bool offset_enabled = false) noexcept {
     const std::int32_t whole_x = x >> 16;
     const std::int32_t whole_y = y >> 16;
-    if (whole_x < 0 || whole_y < 0 || static_cast<std::uint32_t>(whole_x) >= width ||
-        static_cast<std::uint32_t>(whole_y) >= height) {
+    if (whole_x < 0 || whole_y < 0 || std::cmp_greater_equal(whole_x, width) ||
+        std::cmp_greater_equal(whole_y, height)) {
         return {0, false};
     }
     const auto col = static_cast<std::size_t>(whole_x);
@@ -110,8 +109,8 @@ namespace detail {
     const bool hx = (static_cast<std::uint32_t>(x) & 0x8000u) != 0u;
     const bool hy = (static_cast<std::uint32_t>(y) & 0x8000u) != 0u;
     if (!hx && !hy) {
-        const std::int32_t c1 = detail::cell_corner(corners, heights, idx, 1, offset_enabled);
-        const std::int32_t c2 = detail::cell_corner(corners, heights, idx, 2, offset_enabled);
+        const auto c1 = detail::cell_corner(corners, heights, idx, 1, offset_enabled);
+        const auto c2 = detail::cell_corner(corners, heights, idx, 2, offset_enabled);
         return {static_cast<std::int16_t>((c1 + c2) * 16), false};
     }
     if (hx != hy) {

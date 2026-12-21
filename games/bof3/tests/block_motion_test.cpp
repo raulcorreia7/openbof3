@@ -150,6 +150,14 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
     custom.solid = [](unsigned) noexcept { return true; };
     CHECK(custom.solid(0u));
     CHECK(blocks.solid(0u) == reference_solid(0u));
+    custom.blocked = [](BlockMotion::PathProbe) noexcept { return false; };
+    custom.claim = [](int, int, BlockMotion::CellEffects) noexcept { return 73u; };
+    custom.release = nullptr;
+    CHECK_FALSE(custom.blocked(masked));
+    CHECK(custom.claim(0, 0, {}) == 73u);
+    CHECK_FALSE(custom.valid());
+    custom.release = blocks.release;
+    CHECK(custom.valid());
     custom.solid = nullptr;
     CHECK_FALSE(custom.valid());
     CHECK(blocks.valid());
