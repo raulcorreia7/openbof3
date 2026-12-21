@@ -22,6 +22,10 @@ void synthetic() {
     require(grid.x == 96 && grid.y == 32 && grid.width == 64 && grid.height == 64, "placement");
     require(grid.words[64] == 1 && grid.words[32] == 0x8000 && grid.words[2048] == 3, "tile order");
     require(encode_texture(texture) == tiles, "upload bytes");
+    auto unaligned = tiles;
+    unaligned.insert(unaligned.begin(), byte{0xa5});
+    const auto offset = parse_texture(0xc3e182ab, std::span(unaligned).subspan(1));
+    require(offset.image.words == grid.words && encode_texture(offset) == tiles, "unaligned upload");
     reject([&] { parse_texture(0, tiles); });
     reject([&] { parse_texture(0x300, tiles); });
     reject([&] { parse_texture(0x100, std::span(tiles).first(2047)); });

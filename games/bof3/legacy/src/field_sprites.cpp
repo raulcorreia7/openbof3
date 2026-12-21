@@ -30,17 +30,6 @@ i32 cell_height(SpriteCell cell) {
     return 8 * (1 + static_cast<i32>((u32{cell.size_flags} >> 2u) & 3u));
 }
 
-// Storage type 1 packs three 5-bit palette indices in each little-endian word.
-u32 color_index(const SpriteSheet& sheet, usize x, usize y) {
-    const usize width = usize{sheet.width_words} * 2;
-    if (sheet.storage != 1 || x >= width || y >= sheet.height) throw std::runtime_error("invalid party image cell");
-    const usize pixel = y * width + x;
-    const usize offset = pixel / 3 * 2;
-    const u32 word =
-        std::to_integer<u32>(sheet.body.at(offset)) | (std::to_integer<u32>(sheet.body.at(offset + 1)) << 8u);
-    return (word >> ((pixel % 3) * 5)) & 31u;
-}
-
 void paint_cell(RenderImage& image, const auto& sample, const FrameBounds& bounds, SpriteCell cell, bool mirror) {
     const auto width = static_cast<u32>(cell_width(cell));
     const auto height = static_cast<u32>(cell_height(cell));
@@ -112,32 +101,10 @@ BattleClip animate(const SpriteAnimation& clip, bool mirror, const auto& sample)
     return result;
 }
 
-// Storage type 2 contains LZSS tokens. The SDK's parse_sprite validates the stream
-// and declared length, including back-references crossing the 512-byte window.
-std::vector<u8> unpack_sheet(const SpriteSheet& sheet) {
-    const usize count = usize{sheet.width_words} * 2 * sheet.height;
-    std::vector<u8> pixels;
-    std::array<u8, 512> window{};
-    usize pos = 4;
-    const auto read = [&] { return std::to_integer<u32>(sheet.body.at(pos++)); };
-    const auto put = [&](u8 value) {
-        window[(494 + pixels.size()) % window.size()] = value;
-        pixels.push_back(value);
-    };
-    u32 flags = 0;
-    while (pixels.size() < count) {
-        if (flags <= 1) flags = 256u | read();
-        if ((flags & 1u) != 0) {
-            put(static_cast<u8>(read()));
-        } else {
-            const u32 lo = read();
-            const u32 hi = read();
-            const u32 start = lo | ((hi & 16u) << 4u);
-            for (u32 j = 0; j < 3 + (hi & 15u); ++j) put(window[(start + j) % window.size()]);
-        }
-        flags >>= 1u;
-    }
-    return pixels;
+u8 sheet_index(const SpriteSheet& sheet, const std::vector<u8>& pixels, u32 x, u32 y) {
+    const usize width = usize{sheet.width_words} * 2;
+    if (pixels.empty() || x >= width || y >= sheet.height) throw std::runtime_error("invalid party image cell");
+    return pixels[usize{y} * width + x];
 }
 
 auto from_sheet(const SpriteSection& section, usize record, bool reverse, const auto& draw,
@@ -147,11 +114,16 @@ auto from_sheet(const SpriteSection& section, usize record, bool reverse, const 
     const auto& clip = section.animations.at(section.animation_slots.at(action.animation));
     const usize resolved_palette = palette_index < section.palettes.size() ? palette_index : 0u;
     const auto& palette = section.palettes.at(resolved_palette);
-    const auto pixels = sheet.storage == 2 ? unpack_sheet(sheet) : std::vector<u8>{};
+    const bool decodable = sheet.storage == 1 || sheet.storage == 2;
+    const auto pixels = decodable ? decode_sprite_sheet(sheet) : std::vector<u8>{};
+    const auto resident_pixels =
+        resident && resident->storage == 1 ? decode_sprite_sheet(*resident) : std::vector<u8>{};
     return draw(clip, (action.mirror != 0) != reverse, [&](u32 x, u32 y) {
-        if (resident && y >= sheet.height) return palette.at(color_index(*resident, x, y));
-        const auto index = pixels.empty() ? color_index(sheet, x, y) : pixels.at(usize{y} * sheet.width_words * 2 + x);
-        return palette.at(index);
+        if (resident && y >= sheet.height) {
+            if (resident->storage != 1) throw std::runtime_error("invalid party image cell");
+            return palette.at(sheet_index(*resident, resident_pixels, x, y));
+        }
+        return palette.at(sheet_index(sheet, pixels, x, y));
     });
 }
 
