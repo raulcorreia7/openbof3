@@ -4,6 +4,8 @@
 #include "wire/wire.hpp"
 
 #include <algorithm>
+#include <array>
+#include <limits>
 #include <utility>
 
 namespace content::retail {
@@ -30,8 +32,8 @@ std::vector<Bytes> split(Bytes bytes, u32 width) {
     return parts;
 }
 
-// Check token bounds and defined ring positions without expanding the packed sheet.
-void check_lzss(Bytes body, u64 count) {
+// Token layout and ring bounds for both validation and expansion.
+template <class Literal, class Copy> void scan_lzss(Bytes body, u64 count, Literal literal, Copy copy) {
     check(read32(body, 0) == count);
     usize at = 4;
     u64 written = 0;
@@ -39,18 +41,46 @@ void check_lzss(Bytes body, u64 count) {
     while (written < count) {
         if (flags <= 1) flags = 0x100 | octet(body, at++);
         if (flags & 1) {
-            check(at++ < body.size());
+            check(at < body.size());
+            literal(std::to_integer<u8>(body[at++]), written);
             ++written;
         } else {
             auto ref = read16(body, at);
             at += 2;
-            u32 start = (ref & 255) | ((ref >> 4) & 0x100);
-            u32 length = 3 + ((ref >> 8) & 15);
-            for (u32 j = 0; j < length; ++j) check((start + j) % 512 < 494 + written + j);
+            const u32 start = (ref & 255) | ((ref >> 4) & 0x100);
+            const u32 length = 3 + ((ref >> 8) & 15);
+            // A wrapped ring index only lowers the position, so the first copied byte bounds every byte of the run.
+            check(start < 494 + written && length <= count - written);
+            copy(start, length, written);
             written += length;
         }
         flags >>= 1;
     }
+}
+
+void check_lzss(Bytes body, u64 count) {
+    scan_lzss(body, count, [](u8, u64) {}, [](u32, u32, u64) {});
+}
+
+std::vector<u8> lzss_pixels(Bytes body, u64 count) {
+    // Each compressed byte after the header yields at most nine output bytes.
+    check(body.size() >= 4 + (count + 8) / 9 && read32(body, 0) == count);
+    std::vector<u8> pixels(static_cast<usize>(count));
+    std::array<u8, 512> window{};
+    scan_lzss(
+        body, count,
+        [&](u8 value, u64 at) {
+            window[(494 + at) & 511u] = value;
+            pixels[static_cast<usize>(at)] = value;
+        },
+        [&](u32 start, u32 length, u64 at) {
+            for (u32 i = 0; i < length; ++i) {
+                const u8 value = window[(start + i) & 511u];
+                window[(494 + at + i) & 511u] = value;
+                pixels[static_cast<usize>(at + i)] = value;
+            }
+        });
+    return pixels;
 }
 
 SpriteSheet sheet(Bytes bytes) {
@@ -151,6 +181,25 @@ void write_section(Buffer& out, const SpriteSection& section) {
 }
 
 } // namespace
+
+std::vector<u8> decode_sprite_sheet(const SpriteSheet& sheet) {
+    const u64 total = u64{sheet.width_words} * 2 * sheet.height;
+    check(total != 0 && total <= std::numeric_limits<usize>::max());
+    const auto count = static_cast<usize>(total);
+    if (sheet.storage == 1) {
+        check(sheet.body.size() >= (total + 5) / 6 * 4);
+        std::vector<u8> pixels(count);
+        for (usize i = 0, at = 0; i < count; i += 3, at += 2) {
+            const u16 word = std::to_integer<u16>(sheet.body[at]) | (u16{std::to_integer<u8>(sheet.body[at + 1])} << 8);
+            pixels[i] = static_cast<u8>(word & 31u);
+            if (i + 1 < count) pixels[i + 1] = static_cast<u8>((word >> 5) & 31u);
+            if (i + 2 < count) pixels[i + 2] = static_cast<u8>((word >> 10) & 31u);
+        }
+        return pixels;
+    }
+    check(sheet.storage == 2);
+    return lzss_pixels(sheet.body, total);
+}
 
 SpriteData parse_sprite(wire::Bytes payload) {
     SpriteData data;

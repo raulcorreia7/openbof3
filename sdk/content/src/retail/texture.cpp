@@ -3,6 +3,8 @@
 
 #include "wire/wire.hpp"
 
+#include <bit>
+#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -61,11 +63,17 @@ Placement placement(u32 arg, usize count) {
             static_cast<u16>(width), static_cast<u16>(count / width)};
 }
 
-// Each rectangle is contiguous on disc. TIM and the decoded grid use scanline order.
-usize grid_index(usize i, u32 width) {
-    auto row = i / (width * side);
-    auto tile = (i / (side * side)) % (width / side);
-    return (row * side + i / side % side) * width + tile * side + i % side;
+// Uploads group words by 32×32 rectangle. A TIM grid stores them in scanline order.
+void transfer_rows(u16 width, u16 height, const auto& transfer) {
+    usize offset = 0;
+    for (u32 top = 0; top < height; top += side) {
+        for (u32 left = 0; left < width; left += side) {
+            for (u32 y = 0; y < side; ++y) {
+                transfer(offset, usize{top + y} * width + left);
+                offset += side * sizeof(u16);
+            }
+        }
+    }
 }
 
 void check_palette(u32 address, usize count, PaletteArena arena) {
@@ -103,7 +111,13 @@ TextureData parse_texture(u32 load_argument, wire::Bytes payload) {
     if (payload.size() % 2) throw std::runtime_error("partial texture word");
     auto p = placement(load_argument, payload.size() / 2);
     std::vector<u16> grid(payload.size() / 2);
-    for (usize i = 0; i < grid.size(); ++i) grid[grid_index(i, p.width)] = wire::read16(payload, i * 2);
+    transfer_rows(p.width, p.height, [&](usize src, usize dst) {
+        if constexpr (std::endian::native == std::endian::little) {
+            std::memcpy(grid.data() + dst, payload.data() + src, side * sizeof(u16));
+        } else {
+            for (usize i = 0; i < side; ++i) grid[dst + i] = wire::read16(payload, src + i * 2);
+        }
+    });
     return {load_argument, {p.x, p.y, p.width, p.height, std::move(grid)}};
 }
 
@@ -112,9 +126,18 @@ wire::Buffer encode_texture(const TextureData& texture) {
     auto p = placement(texture.load_argument, grid.words.size());
     if (p.x != grid.x || p.y != grid.y || p.width != grid.width || p.height != grid.height)
         throw std::runtime_error("texture grid disagrees with placement");
-    wire::Buffer out;
-    out.reserve(grid.words.size() * 2);
-    for (usize i = 0; i < grid.words.size(); ++i) wire::put16(out, grid.words[grid_index(i, grid.width)]);
+    wire::Buffer out(grid.words.size() * sizeof(u16));
+    transfer_rows(p.width, p.height, [&](usize dst, usize src) {
+        if constexpr (std::endian::native == std::endian::little) {
+            std::memcpy(out.data() + dst, grid.words.data() + src, side * sizeof(u16));
+        } else {
+            for (usize i = 0; i < side; ++i) {
+                const auto word = grid.words[src + i];
+                out[dst + 2 * i] = static_cast<std::byte>(word);
+                out[dst + 2 * i + 1] = static_cast<std::byte>(word >> 8);
+            }
+        }
+    });
     return out;
 }
 

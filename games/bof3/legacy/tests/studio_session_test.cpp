@@ -657,4 +657,209 @@ TEST_CASE("session_media: Studio field setup edit reconstructs permitted actor o
     CHECK(fits.ok);
 }
 
+TEST_CASE("session_media: Studio selection applies placement and exit edits atomically") {
+    auto fixture = make_area_fixture();
+    attach_field_exits(fixture);
+    const auto row0 = kExitTableStart;
+    const auto donor = kExitTableStart + kExitRowBytes;
+
+    auto candidate = fixture.module;
+    candidate[kActorOffset] = std::byte{0x05};
+    put_be16(candidate, kActorOffset + 1, 2);
+    put_bytes(candidate, kActorOffset + 6, {0x01, 0x02, 0x00, 0x03});
+    put_bytes(candidate, kPropOffset + 2, {0x01, 0x04, 0x00, 0x04});
+    candidate[kNpcOffset] = std::byte{0x67};
+    for (usize i = 2; i < 8; ++i) candidate[row0 + i] = fixture.module[donor + i];
+    candidate[row0 + 10] = fixture.module[donor + 10];
+
+    auto disc = make_area_disc(fixture);
+    const auto ok = load(disc, make_vfs({{overlay_path(kAreaArchive, kAreaModuleSlot), candidate}}));
+    REQUIRE(ok.ok);
+    CHECK(ok.error.empty());
+    CHECK(disc.archive_reads == 2);
+    REQUIRE(disc.replace_calls == 1);
+    REQUIRE(disc.published.size() == 1);
+    const EmiReplacement replacement{kAreaModuleSlot, candidate};
+    CHECK(disc.published[0].second == rebuild_emi(fixture.archive, std::span<const EmiReplacement>(&replacement, 1)));
+
+    const auto rejects = [&](const std::vector<std::byte>& changed) {
+        auto fresh = make_area_disc(fixture);
+        const auto failed = load(fresh, make_vfs({{overlay_path(kAreaArchive, kAreaModuleSlot), changed}}));
+        CHECK_FALSE(failed.ok);
+        CHECK_FALSE(failed.error.empty());
+        CHECK(fresh.replace_calls == 0);
+        CHECK(fresh.published.empty());
+    };
+    auto bad_actor = candidate;
+    bad_actor[kActorOffset] = std::byte{0x08};
+    rejects(bad_actor);
+    auto bad_position = candidate;
+    put_bytes(bad_position, kActorOffset + 6, {0x00, 0x08, 0x00, 0x00});
+    rejects(bad_position);
+    auto bad_exit = candidate;
+    bad_exit[row0 + 2] = std::byte{99};
+    rejects(bad_exit);
+    auto bad_exit_operand = candidate;
+    bad_exit_operand[row0 + 4] ^= std::byte{1};
+    rejects(bad_exit_operand);
+    auto bad_prefix = candidate;
+    bad_prefix[60] ^= std::byte{1};
+    rejects(bad_prefix);
+}
+
+TEST_CASE("session_media: Studio map policy matches Studio and rebuild keeps opaque map edits") {
+    const auto fixture = make_area_fixture();
+    constexpr usize kMapCorners = 48;
+    constexpr usize kMapCodes = kMapCorners + 4 * 8 * 6;
+
+    auto studio_map = fixture.map;
+    studio_map[kMapCorners] = std::byte{0x7f};
+    studio_map[kMapCodes] = std::byte{0x10};
+
+    auto disc = make_area_disc(fixture);
+    const auto ok = load(disc, make_vfs({{overlay_path(kAreaArchive, 0), studio_map}}));
+    REQUIRE(ok.ok);
+    CHECK(ok.error.empty());
+    REQUIRE(disc.replace_calls == 1);
+    REQUIRE(disc.published.size() == 1);
+    const EmiReplacement replacement{0, studio_map};
+    CHECK(disc.published[0].second == rebuild_emi(fixture.archive, std::span<const EmiReplacement>(&replacement, 1)));
+
+    auto unknown_code = fixture.map;
+    unknown_code[kMapCodes] = std::byte{0x01};
+    auto rejected_disc = make_area_disc(fixture);
+    const auto rejected = load(rejected_disc, make_vfs({{overlay_path(kAreaArchive, 0), unknown_code}}));
+    CHECK_FALSE(rejected.ok);
+    CHECK(rejected_disc.replace_calls == 0);
+    CHECK(rejected_disc.published.empty());
+
+    VirtualEmiOptions rebuilt;
+    const auto generic_overlay = make_vfs({{overlay_path(kAreaArchive, 0), unknown_code}});
+    const auto generic = resolve_policy_virtual_emi(parse_emi(fixture.archive), generic_overlay, kAreaArchive, rebuilt);
+    REQUIRE(generic.has_value());
+    CHECK(generic->archive.entries[0].payload == unknown_code);
+
+    const auto resized_map = make_field_map(9, 6);
+    const auto resized_overlay = make_vfs({{overlay_path(kAreaArchive, 0), resized_map}});
+    const auto resized = resolve_policy_virtual_emi(parse_emi(fixture.archive), resized_overlay, kAreaArchive, rebuilt);
+    CHECK_FALSE(resized.has_value());
+}
+
+TEST_CASE("session_media: Studio animation overlays preserve frame, jump and padding bytes") {
+    auto fixture = make_area_fixture();
+    attach_field_animation(fixture);
+    const auto original_archive = parse_emi(fixture.archive);
+    REQUIRE(original_archive.entries.size() > kAreaAnimationSlot);
+    const auto original = original_archive.entries[kAreaAnimationSlot].payload;
+    REQUIRE(original == make_field_animation_script());
+
+    constexpr usize step0_delay = 8;
+    constexpr usize step0_target = 9;
+    constexpr usize step1_delay = 10;
+    constexpr usize jump_delay = 12;
+    constexpr usize cell_byte = 20;
+    constexpr usize padding = 30;
+
+    auto candidate = original;
+    candidate[step0_delay] = std::byte{0};
+    candidate[step0_target] = std::byte{1};
+    candidate[step1_delay] = std::byte{127};
+
+    auto disc = make_area_disc(fixture);
+    const auto ok = load(disc, make_vfs({{overlay_path(kAreaArchive, kAreaAnimationSlot), candidate}}));
+    REQUIRE(ok.ok);
+    CHECK(ok.error.empty());
+    CHECK(disc.archive_reads == 1);
+    REQUIRE(disc.replace_calls == 1);
+    REQUIRE(disc.published.size() == 1);
+    const EmiReplacement replacement{kAreaAnimationSlot, candidate};
+    CHECK(disc.published[0].second == rebuild_emi(fixture.archive, std::span<const EmiReplacement>(&replacement, 1)));
+
+    auto unchanged = make_area_disc(fixture);
+    CHECK(load(unchanged, make_vfs({{overlay_path(kAreaArchive, kAreaAnimationSlot), original}})).ok);
+
+    for (const std::string_view archive : {kArchive, std::string_view{"bin/world03/area001.emi"}}) {
+        CAPTURE(archive);
+        DiscFixture misplaced;
+        misplaced.archives.emplace(std::string(archive), fixture.archive);
+        const auto result = load(misplaced, make_vfs({{overlay_path(archive, kAreaAnimationSlot), candidate}}));
+        CHECK_FALSE(result.ok);
+        CHECK(misplaced.replace_calls == 0);
+    }
+
+    const auto rejects = [&](const std::vector<std::byte>& bad, std::string_view expected) {
+        auto fresh = make_area_disc(fixture);
+        const auto failed = load(fresh, make_vfs({{overlay_path(kAreaArchive, kAreaAnimationSlot), bad}}));
+        CHECK_FALSE(failed.ok);
+        CHECK_MESSAGE(failed.error.find(expected) != std::string::npos, failed.error);
+        CHECK(fresh.replace_calls == 0);
+        CHECK(fresh.published.empty());
+    };
+    auto padding_changed = candidate;
+    padding_changed[padding] ^= std::byte{1};
+    rejects(padding_changed, "show-step mutation limits");
+    auto jump_changed = candidate;
+    jump_changed[jump_delay] ^= std::byte{1};
+    rejects(jump_changed, "show-step mutation limits");
+    auto cell_changed = original;
+    cell_changed[cell_byte] ^= std::byte{1};
+    rejects(cell_changed, "show-step mutation limits");
+    auto external_target = original;
+    external_target[step0_target] = std::byte{2};
+    rejects(external_target, "show-step mutation limits");
+    auto delay_jump = original;
+    delay_jump[step0_delay] = std::byte{128};
+    rejects(delay_jump, "show-step mutation limits");
+
+    VirtualEmiOptions rebuilt;
+    auto shorter = candidate;
+    shorter.pop_back();
+    const auto resized_overlay = make_vfs({{overlay_path(kAreaArchive, kAreaAnimationSlot), shorter}});
+    const auto resized = resolve_policy_virtual_emi(parse_emi(fixture.archive), resized_overlay, kAreaArchive, rebuilt);
+    CHECK_FALSE(resized.has_value());
+    CHECK(resized.error().code == VirtualEmiErrorCode::invalid_overlay);
+    CHECK(resized.error().message.find("changes payload length") != std::string::npos);
+
+    auto duplicated = original_archive;
+    duplicated.entries.push_back(duplicated.entries[kAreaAnimationSlot]);
+    auto duplicate_fixture = fixture;
+    duplicate_fixture.archive = encode_emi(duplicated);
+    auto duplicate_disc = make_area_disc(duplicate_fixture);
+    const auto duplicate_result =
+        load(duplicate_disc, make_vfs({{overlay_path(kAreaArchive, kAreaAnimationSlot), candidate}}));
+    CHECK_FALSE(duplicate_result.ok);
+    CHECK_MESSAGE(duplicate_result.error.find("duplicate") != std::string::npos, duplicate_result.error);
+    CHECK(duplicate_disc.replace_calls == 0);
+    CHECK(duplicate_disc.published.empty());
+
+    auto duplicate_names_disc = make_area_disc(fixture);
+    const auto duplicate_names =
+        load(duplicate_names_disc, make_vfs({{overlay_path(kAreaArchive, kAreaAnimationSlot), candidate},
+                                             {"emi/" + std::string(kAreaArchive) + "/04.bin", candidate}}));
+    CHECK_FALSE(duplicate_names.ok);
+    CHECK(duplicate_names.error.find("multiple EMI overlay files") != std::string::npos);
+    CHECK(duplicate_names_disc.replace_calls == 0);
+    CHECK(duplicate_names_disc.published.empty());
+
+    auto unknown_disc = make_area_disc(fixture);
+    const auto unknown =
+        load(unknown_disc, make_vfs({{overlay_path(kAreaArchive, kAreaAnimationSlot + 1), candidate}}));
+    CHECK_FALSE(unknown.ok);
+    CHECK(unknown.error.find("out of range") != std::string::npos);
+    CHECK(unknown_disc.replace_calls == 0);
+    CHECK(unknown_disc.published.empty());
+
+    auto oversized_archive = original_archive;
+    oversized_archive.entries[kAreaAnimationSlot].payload.resize(65537, std::byte{0});
+    auto oversized_fixture = fixture;
+    oversized_fixture.archive = encode_emi(oversized_archive);
+    auto oversized_disc = make_area_disc(oversized_fixture);
+    const auto oversized = load(oversized_disc, make_vfs({{overlay_path(kAreaArchive, kAreaAnimationSlot),
+                                                           oversized_archive.entries[kAreaAnimationSlot].payload}}));
+    CHECK_FALSE(oversized.ok);
+    CHECK(oversized.error.find("show-step mutation limits") != std::string::npos);
+    CHECK(oversized_disc.replace_calls == 0);
+    CHECK(oversized_disc.published.empty());
+}
+
 } // namespace

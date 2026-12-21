@@ -42,8 +42,8 @@ struct FieldArchiveEntries {
 [[nodiscard]] bool canonical_field_entries(const content::retail::EmiArchive& archive, u32 area,
                                            FieldArchiveEntries& entries) noexcept;
 
-// Validates Studio actor placement edits against the original field module and applies only
-// position, facing and scene operands. The original module is left untouched on failure.
+// Rebuild only actor operands and direct exit destinations from validated edits.
+// A rejected change leaves the original field module untouched.
 [[nodiscard]] bool apply_field_placement(const FieldPlacement& field, std::span<byte> original,
                                          std::span<const byte> candidate) noexcept;
 
