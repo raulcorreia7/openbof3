@@ -1,8 +1,7 @@
-#include <doctest/doctest.h>
-
 #include "content/retail/emi.hpp"
 
 #include <cstdlib>
+#include <doctest/doctest.h>
 #include <iostream>
 #include <span>
 #include <stdexcept>
@@ -32,8 +31,7 @@ EmiArchive synthetic_archive() {
     archive.version = 0x76543210;
     archive.magic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'}, std::byte{'H'},
                      std::byte{'_'}, std::byte{'T'}, std::byte{'B'}, std::byte{'L'}};
-    archive.header_padding.assign(emi_sector_size - emi_header_size - 2 * emi_toc_entry_size,
-                                  std::byte{0xd7});
+    archive.header_padding.assign(emi_sector_size - emi_header_size - 2 * emi_toc_entry_size, std::byte{0xd7});
     archive.trailing_padding.assign(emi_sector_size, std::byte{0xa5});
 
     EmiEntry first;
@@ -56,8 +54,7 @@ EmiArchive synthetic_archive() {
     return archive;
 }
 
-template <typename Callback>
-void rejects(Callback&& callback, std::string_view expected) {
+template <typename Callback> void rejects(Callback&& callback, std::string_view expected) {
     try {
         callback();
     } catch (const std::exception& error) {
@@ -77,8 +74,7 @@ void synthetic_tests() {
     require(parsed.entries.size() == 2 && parsed.entries[0].offset == emi_sector_size &&
                 parsed.entries[1].offset == 2 * emi_sector_size,
             "entry offsets were not parsed");
-    require(parsed.entries[0].table_unknown == 0xa100 &&
-                parsed.header_padding.front() == std::byte{0xd7} &&
+    require(parsed.entries[0].table_unknown == 0xa100 && parsed.header_padding.front() == std::byte{0xd7} &&
                 parsed.entries[0].padding.front() == std::byte{0x31} &&
                 parsed.trailing_padding.front() == std::byte{0xa5},
             "unknown table words or padding were not retained");
@@ -106,8 +102,7 @@ void synthetic_tests() {
                 resized_archive.entries[1].offset == 3 * emi_sector_size &&
                 resized_archive.entries[1].ram_ptr == relocation.ram_ptr,
             "resized entry did not regenerate layout or apply relocation");
-    require(resized_archive.entries[0].first_word == 0x44444444,
-            "resized payload did not update its first-word field");
+    require(resized_archive.entries[0].first_word == 0x44444444, "resized payload did not update its first-word field");
 
     auto bad = original;
     bad[8] = std::byte{0};

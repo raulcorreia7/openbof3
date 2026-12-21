@@ -28,13 +28,13 @@ public:
     // Copies min(out.size(), size() - offset) bytes to the front of out and returns that count,
     // so a read is short only at the end of the source. offset == size() returns 0.
     // On error the contents of out are unspecified.
-    [[nodiscard]] virtual std::expected<std::size_t, read_error>
-    read_at(std::uint64_t offset, std::span<std::byte> out) const = 0;
+    [[nodiscard]] virtual std::expected<std::size_t, read_error> read_at(std::uint64_t offset,
+                                                                         std::span<std::byte> out) const = 0;
 };
 
 // Fills all of out or fails. A range outside the source fails before out is touched.
-[[nodiscard]] std::expected<void, read_error>
-read_exact(const byte_source& source, std::uint64_t offset, std::span<std::byte> out);
+[[nodiscard]] std::expected<void, read_error> read_exact(const byte_source& source, std::uint64_t offset,
+                                                         std::span<std::byte> out);
 
 class memory_source final : public byte_source {
 public:
@@ -44,8 +44,8 @@ public:
     explicit memory_source(std::vector<std::byte> bytes) noexcept;
 
     [[nodiscard]] std::uint64_t size() const noexcept override;
-    [[nodiscard]] std::expected<std::size_t, read_error>
-    read_at(std::uint64_t offset, std::span<std::byte> out) const override;
+    [[nodiscard]] std::expected<std::size_t, read_error> read_at(std::uint64_t offset,
+                                                                 std::span<std::byte> out) const override;
 
 private:
     std::vector<std::byte> owned_;
@@ -59,8 +59,8 @@ public:
     slice_source(const byte_source& parent, std::uint64_t offset, std::uint64_t size);
 
     [[nodiscard]] std::uint64_t size() const noexcept override;
-    [[nodiscard]] std::expected<std::size_t, read_error>
-    read_at(std::uint64_t offset, std::span<std::byte> out) const override;
+    [[nodiscard]] std::expected<std::size_t, read_error> read_at(std::uint64_t offset,
+                                                                 std::span<std::byte> out) const override;
 
 private:
     const byte_source& parent_;
@@ -74,12 +74,12 @@ public:
     explicit composite_source(std::vector<std::reference_wrapper<const byte_source>> parts);
 
     [[nodiscard]] std::uint64_t size() const noexcept override;
-    [[nodiscard]] std::expected<std::size_t, read_error>
-    read_at(std::uint64_t offset, std::span<std::byte> out) const override;
+    [[nodiscard]] std::expected<std::size_t, read_error> read_at(std::uint64_t offset,
+                                                                 std::span<std::byte> out) const override;
 
 private:
     std::vector<std::reference_wrapper<const byte_source>> parts_;
     std::vector<std::uint64_t> ends_; // ends_[i] is the offset one past part i
 };
 
-}
+} // namespace foundation::io

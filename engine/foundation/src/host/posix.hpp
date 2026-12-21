@@ -6,8 +6,8 @@
 #include <expected>
 #include <fcntl.h>
 #include <functional>
-#include <sys/stat.h>
 #include <string_view>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
 
@@ -25,7 +25,9 @@ public:
         std::swap(fd_, other.fd_);
         return *this;
     }
-    ~descriptor() { if (fd_ >= 0) ::close(fd_); }
+    ~descriptor() {
+        if (fd_ >= 0) ::close(fd_);
+    }
     [[nodiscard]] int get() const noexcept { return fd_; }
     [[nodiscard]] int release() noexcept { return std::exchange(fd_, -1); }
 
@@ -42,7 +44,8 @@ std::expected<descriptor, io::vfs_error> open_directory(int root, std::string_vi
 // Calls visit(name, status) for each entry of directory except "." and "..", with status read
 // without following links. The walk uses its own cursor, so walks never disturb each other. An
 // entry removed during the walk is skipped; any other error, or an error from visit, stops it.
-using entry_visitor = std::function<std::expected<void, io::vfs_error>(std::string_view name, const struct stat& status)>;
+using entry_visitor =
+    std::function<std::expected<void, io::vfs_error>(std::string_view name, const struct stat& status)>;
 std::expected<void, io::vfs_error> for_each_entry(int directory, const entry_visitor& visit);
 
 // Opens a regular file read-only without following a link at its name.
@@ -55,4 +58,4 @@ std::expected<opened_file, io::vfs_error> open_file(int directory, std::string_v
 // A source over an open file; a file that shrank after it was opened reports source_failed.
 std::unique_ptr<io::byte_source> make_file_source(opened_file file);
 
-}
+} // namespace foundation::host::posix

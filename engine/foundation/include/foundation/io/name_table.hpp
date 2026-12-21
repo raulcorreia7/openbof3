@@ -31,8 +31,8 @@ private:
         std::size_t index;
     };
 
-    std::vector<name> files_;        // sorted by path
-    std::vector<std::string> dirs_;  // sorted, without the root
+    std::vector<name> files_;       // sorted by path
+    std::vector<std::string> dirs_; // sorted, without the root
 };
 
-}
+} // namespace foundation::io

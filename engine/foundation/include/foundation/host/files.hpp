@@ -19,4 +19,4 @@ void replace_file(const std::filesystem::path& path, std::string_view bytes);
 // special files, or io for other host errors.
 [[nodiscard]] std::expected<std::unique_ptr<io::byte_source>, io::vfs_error>
 open_file_source(const std::filesystem::path& path);
-}
+} // namespace foundation::host

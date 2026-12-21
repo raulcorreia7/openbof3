@@ -1,6 +1,5 @@
-#include <foundation/io/name_table.hpp>
-
 #include <foundation/base/checked.hpp>
+#include <foundation/io/name_table.hpp>
 
 #include <utility>
 
@@ -63,15 +62,14 @@ private:
     std::vector<named_range> files_;
 };
 
-template <class File>
-std::expected<name_table, vfs_error> names_of(const std::vector<File>& files) {
+template <class File> std::expected<name_table, vfs_error> names_of(const std::vector<File>& files) {
     std::vector<std::string_view> raw;
     raw.reserve(files.size());
     for (const auto& file : files) raw.push_back(file.path);
     return name_table::build(raw);
 }
 
-}
+} // namespace
 
 std::expected<std::shared_ptr<const mount>, vfs_error> make_memory_mount(std::vector<named_bytes> files) {
     auto names = names_of(files);
@@ -79,8 +77,8 @@ std::expected<std::shared_ptr<const mount>, vfs_error> make_memory_mount(std::ve
     return std::make_shared<const memory_mount>(std::move(*names), std::move(files));
 }
 
-std::expected<std::shared_ptr<const mount>, vfs_error>
-make_slice_mount(const byte_source& backing, std::vector<named_range> files) {
+std::expected<std::shared_ptr<const mount>, vfs_error> make_slice_mount(const byte_source& backing,
+                                                                        std::vector<named_range> files) {
     auto names = names_of(files);
     if (!names) return std::unexpected(names.error());
     for (const auto& file : files) {
@@ -90,4 +88,4 @@ make_slice_mount(const byte_source& backing, std::vector<named_range> files) {
     return std::make_shared<const slice_mount>(backing, std::move(*names), std::move(files));
 }
 
-}
+} // namespace foundation::io

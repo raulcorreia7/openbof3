@@ -1,10 +1,9 @@
 #include <foundation/io/source.hpp>
 
-#include <doctest/doctest.h>
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <doctest/doctest.h>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -47,14 +46,16 @@ void test_memory() {
     const auto bytes = sequence(10, 0);
     const memory_source borrowed{std::span<const std::byte>(bytes)};
     const memory_source owned{sequence(10, 0)};
-    for (const byte_source* source : {static_cast<const byte_source*>(&borrowed), static_cast<const byte_source*>(&owned)}) {
+    for (const byte_source* source :
+         {static_cast<const byte_source*>(&borrowed), static_cast<const byte_source*>(&owned)}) {
         std::array<std::byte, 4> out{};
         CHECK(source->size() == 10);
         CHECK((source->read_at(3, out) == 4u && starts_with(out, 3, 4)));
         CHECK((source->read_at(8, out) == 2u && starts_with(out, 8, 2) && out[2] == std::byte{5}));
         CHECK(source->read_at(10, out) == 0u);
         CHECK(source->read_at(11, out) == std::unexpected(read_error::out_of_range));
-        CHECK(source->read_at(std::numeric_limits<std::uint64_t>::max(), out) == std::unexpected(read_error::out_of_range));
+        CHECK(source->read_at(std::numeric_limits<std::uint64_t>::max(), out) ==
+              std::unexpected(read_error::out_of_range));
         CHECK(source->read_at(0, std::span<std::byte>()) == 0u);
     }
     const memory_source empty{std::vector<std::byte>()};
@@ -97,10 +98,18 @@ void test_slice() {
     CHECK((whole.size() == 16 && at_end.read_at(0, out) == 0u));
 
     bool threw = false;
-    try { slice_source{parent, 9, 8}; } catch (const std::out_of_range&) { threw = true; }
+    try {
+        slice_source{parent, 9, 8};
+    } catch (const std::out_of_range&) {
+        threw = true;
+    }
     CHECK(threw);
     threw = false;
-    try { slice_source{parent, std::numeric_limits<std::uint64_t>::max(), 2}; } catch (const std::out_of_range&) { threw = true; }
+    try {
+        slice_source{parent, std::numeric_limits<std::uint64_t>::max(), 2};
+    } catch (const std::out_of_range&) {
+        threw = true;
+    }
     CHECK(threw);
 
     const short_source truncated{8, 2};
@@ -141,10 +150,14 @@ void test_composite() {
 
     const short_source huge{std::numeric_limits<std::uint64_t>::max(), 0};
     bool threw = false;
-    try { composite_source{{a, huge}}; } catch (const std::overflow_error&) { threw = true; }
+    try {
+        composite_source{{a, huge}};
+    } catch (const std::overflow_error&) {
+        threw = true;
+    }
     CHECK(threw);
 }
-}
+} // namespace
 
 TEST_CASE("foundation_io_source") {
 

@@ -1,7 +1,6 @@
 #include <foundation/io/read_queue.hpp>
 
 #include <doctest/doctest.h>
-
 #include <stdexcept>
 #include <string>
 
@@ -40,28 +39,31 @@ public:
     std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view) const override {
         return std::make_unique<failing_source>();
     }
-    std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view) const override { return std::vector<dir_entry>{}; }
+    std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view) const override {
+        return std::vector<dir_entry>{};
+    }
 };
 
 void test_tick_order() {
     vfs files;
     const auto mount_id = files.add(*make_memory_mount({{"long", text("0123456789")}, {"short", text("abc")}}));
     read_queue queue(4);
-    const auto a = queue.submit(files, "long", 0, 100);   // clipped to 10 bytes: three ticks
+    const auto a = queue.submit(files, "long", 0, 100); // clipped to 10 bytes: three ticks
     const auto b = queue.submit(files, "missing", 0, 1);
     const auto c = queue.submit(files, "short", 0, 3);
     const auto d = queue.submit(files, "short", 4, 1);
-    const auto e = queue.submit(files, "short", 3, 5);    // empty: at the end
-    files.remove(mount_id);                               // requests already hold their sources
+    const auto e = queue.submit(files, "short", 3, 5); // empty: at the end
+    files.remove(mount_id);                            // requests already hold their sources
 
     CHECK(queue.tick().empty());
     CHECK(queue.tick().empty());
-    const auto third = queue.tick();                      // a's last 2 bytes, b's error, then 2 bytes of c
+    const auto third = queue.tick(); // a's last 2 bytes, b's error, then 2 bytes of c
     CHECK((ids(third) == std::vector{a, b}));
     CHECK((str(third[0]) == "0123456789" && third[1].bytes == std::unexpected(vfs_error::not_found)));
     const auto fourth = queue.tick();
     CHECK((ids(fourth) == std::vector{c, d, e}));
-    CHECK((str(fourth[0]) == "abc" && fourth[1].bytes == std::unexpected(vfs_error::out_of_range) && str(fourth[2]).empty()));
+    CHECK((str(fourth[0]) == "abc" && fourth[1].bytes == std::unexpected(vfs_error::out_of_range) &&
+           str(fourth[2]).empty()));
     CHECK((queue.pending() == 0 && queue.tick().empty()));
 }
 
@@ -90,7 +92,7 @@ void test_cancel_and_budget() {
     }
     CHECK(threw);
 }
-}
+} // namespace
 
 TEST_CASE("foundation_io_read_queue") {
 

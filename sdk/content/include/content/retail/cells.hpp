@@ -9,8 +9,8 @@
 namespace content::retail {
 
 struct CellGrid {
-	using Values = std::array<std::uint8_t, 10000>;
-	const Values values;
+    using Values = std::array<std::uint8_t, 10000>;
+    const Values values;
 };
 
 CellGrid parse_cells(std::span<const std::byte> bytes);

@@ -14,17 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CPP_DIRS = ("engine", "sdk", "games", "benchmarks", "tests/properties")
 CPP_EXTS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inl"}
-SKIP_SUBSTRINGS = (
-    "third_party",
-    "tests/base/poison",
-    "sdk/content/",
-    "engine/foundation/include/foundation/base/",
-    "engine/foundation/include/foundation/io/",
-    "engine/foundation/include/foundation/host/",
-    "engine/foundation/src/io/",
-    "engine/foundation/src/host/",
-    "engine/foundation/tests/",
-)
+SKIP_SUBSTRINGS = ("third_party/", "tests/base/poison/")
 
 
 def collect_cpp_files() -> list[Path]:
