@@ -18,8 +18,8 @@ struct InventoryRules {
     // A transfer can saturate an existing stack while declining the full
     // request. Publish its quantity but emit a gain event only on acceptance.
     struct Change {
-        Quantity quantity;
-        bool accepted;
+        Quantity quantity{};
+        bool accepted{};
     };
     enum class Result : u8 { Rejected, Applied, Inserted };
 

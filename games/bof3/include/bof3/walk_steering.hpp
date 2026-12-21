@@ -19,8 +19,8 @@ struct WalkSteering {
     };
     enum class Axis : u8 { Horizontal, Vertical };
     struct Edge {
-        Segment span;
-        Axis axis;
+        Segment span{};
+        Axis axis{};
     };
     struct Choice {
         Facing facing;
@@ -71,8 +71,8 @@ struct WalkSteering {
                                                                u32 index) noexcept {
         if (!index) return path;
         struct Side {
-            Axis axis;
-            i32 offset;
+            Axis axis{};
+            i32 offset{};
         };
         // Each read may shift the origin of the next one.
         using enum Axis;

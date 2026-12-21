@@ -22,9 +22,9 @@ struct ActorSchedule {
         u32 count;
     };
     struct Branch {
-        Condition test;
-        i32 value, reference;
-        u32 yes, no;
+        Condition test{};
+        i32 value{}, reference{};
+        u32 yes{}, no{};
     };
     struct Effect {};
     struct Variable {};
@@ -49,14 +49,14 @@ struct ActorSchedule {
         u32 id, range, trigger, current, previous;
     };
     struct Face {
-        u32 base;
-        bool align_axis;
+        u32 base{};
+        bool align_axis{};
     };
     struct Spawn {
         enum class Origin : u8 { Screen, Actor };
-        Origin origin;
-        u32 kind;
-        i32 velocity, selection;
+        Origin origin{};
+        u32 kind{};
+        i32 velocity{}, selection{};
     };
     using Action = std::variant<Hold, Delay, Wait, Walk, Turn, Cue, Face, Spawn, Effect>;
 

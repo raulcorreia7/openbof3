@@ -83,9 +83,9 @@ struct BattleEntry {
     enum class Sprites : u8 { Skip, Down, Up };
     enum class Archive : u8 { Child, Adult, Boss };
     struct View {
-        i64 rise;
-        u32 speed, refresh;
-        Sprites sprites;
+        i64 rise{};
+        u32 speed{}, refresh{};
+        Sprites sprites{};
     };
 
     View (*prepare)(i64, u32, bool) noexcept = [](i64 height, u32 direction, bool stream) noexcept -> View {

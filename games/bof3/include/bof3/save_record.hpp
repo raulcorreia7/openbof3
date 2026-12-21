@@ -45,8 +45,8 @@ struct SaveRecord {
     }
 
     struct Slot {
-        u16 checksum;
-        bool append;
+        u16 checksum{};
+        bool append{};
     };
 
     [[nodiscard]] static constexpr Slot build(std::span<const u8> payload, u32 row, u32 count) noexcept {

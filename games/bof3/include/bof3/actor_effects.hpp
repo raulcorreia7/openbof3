@@ -134,13 +134,13 @@ struct ActorEffects {
     };
 
     struct TossLaunchState {
-        i32 x, y, z;
-        i32 vx, vy, vz;
-        i32 gravity;
-        i16 floor;
-        u8 mode;
-        u8 step;
-        bool offscreen;
+        i32 x{}, y{}, z{};
+        i32 vx{}, vy{}, vz{};
+        i32 gravity{};
+        i16 floor{};
+        u8 mode{};
+        u8 step{};
+        bool offscreen{};
     };
 
     struct TossLaunchEffects {
@@ -152,10 +152,10 @@ struct ActorEffects {
     };
 
     struct TossFallState {
-        i16 counter;
-        i16 floor;
-        u8 mode;
-        bool offscreen;
+        i16 counter{};
+        i16 floor{};
+        u8 mode{};
+        bool offscreen{};
     };
 
     struct Motion {

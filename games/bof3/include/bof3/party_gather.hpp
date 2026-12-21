@@ -14,9 +14,9 @@ struct PartyGather {
     enum class Mode : u8 { Follow, Ladder, Walk, Drop };
     enum class Action : u8 { Wait, Leader, Followers, LadderForward, LadderBack, Walk, Skip, Drop, Land };
     struct State {
-        u32 count;
-        Point leader;
-        bool forward, skipped, previous_skipped, previous_ready, leader_ready;
+        u32 count{};
+        Point leader{};
+        bool forward{}, skipped{}, previous_skipped{}, previous_ready{}, leader_ready{};
     };
     struct Plan {
         Action action{};

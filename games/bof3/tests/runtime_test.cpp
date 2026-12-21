@@ -790,6 +790,7 @@ texture_policy = "all"
     CHECK_FALSE(other.get<FieldControls>().map.landmark({}, 14, 65).has_value());
     map.banners = 320;
     auto& contact = ctx.get<FieldControls>().contact;
+    CHECK_FALSE(contact.interact(false, true, {}));
     contact.push_ticks = 400;
     CHECK(contact.push(FieldContact::Role::Garr, true, 400, contact.push_ticks) == FieldContact::Push::Start);
     CHECK(other.get<FieldControls>().contact.push_ticks == 16);

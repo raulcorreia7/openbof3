@@ -12,13 +12,13 @@ struct Vitals {
     enum class Gauge : u8 { Health, Ability, Willpower };
     enum class Action : u8 { Gain, Restore, Spend };
     struct Change {
-        Gauge gauge;
-        Action action;
-        i64 current, maximum, amount;
+        Gauge gauge{};
+        Action action{};
+        i64 current{}, maximum{}, amount{};
     };
     struct Result {
-        i64 value;
-        bool applied;
+        i64 value{};
+        bool applied{};
     };
 
     [[nodiscard]] static constexpr Result adjust(const Change& change) noexcept {
@@ -41,13 +41,13 @@ struct Vitals {
 
     enum class Ailment : u8 { Poison, Confusion };
     struct FieldTick {
-        u64 remaining, damage;
-        bool expired;
+        u64 remaining{}, damage{};
+        bool expired{};
     };
     struct Equipment {
         enum class Group : u8 { Armor, Accessory };
-        Group group;
-        u64 item, copies;
+        Group group{};
+        u64 item{}, copies{};
     };
 
     // A new condition starts its own timer. Poison repeats, confusion expires once.

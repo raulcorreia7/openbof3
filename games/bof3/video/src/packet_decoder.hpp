@@ -18,15 +18,15 @@ enum class Shape : u8 {
 };
 
 struct Command {
-    Shape shape;
-    bool shaded;
-    bool textured;
-    u32 line_count;
-    u32 vertices;
+    Shape shape{Shape::Polygon};
+    bool shaded{};
+    bool textured{};
+    u32 line_count{};
+    u32 vertices{};
 };
 
 inline Command decode_command(Word code) {
-    Command cmd{.shape = Shape::Polygon, .shaded = false, .textured = false, .line_count = 0U, .vertices = 0U};
+    Command cmd{};
     if ((code & kShapeMask) == kShapeLine) {
         cmd.shape = Shape::Line;
     } else if ((code & kShapeMask) == kShapeRectangle) {
@@ -50,7 +50,7 @@ inline u32 vertex_word_count(const Command& cmd) {
 }
 
 struct Primitive {
-    Shape shape{};
+    Shape shape{Shape::Polygon};
     Paint paint{};
     std::array<Vertex, kQuadVertices> vertices{};
     usize vertex_count{};

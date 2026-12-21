@@ -11,8 +11,8 @@ struct FieldForage {
     enum class Phase : u8 { Swing, Recover };
     enum class Action : u8 { WindUp, Probe, Finish, Select, AwaitMessage };
     struct State {
-        Phase phase;
-        u32 remaining, result;
+        Phase phase{};
+        u32 remaining{}, result{};
     };
 
     Action (*advance)(State) noexcept = [](State state) noexcept {

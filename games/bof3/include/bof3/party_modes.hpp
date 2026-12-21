@@ -93,14 +93,14 @@ struct PartyModes {
     };
 
     struct PersonalState {
-        bool follower;
-        bool cancel_input;
-        bool leader_busy;
-        bool request_active;
-        bool walk_locked;
-        f64 x, y;
-        f64 target_x, target_y;
-        bool target_wide;
+        bool follower{};
+        bool cancel_input{};
+        bool leader_busy{};
+        bool request_active{};
+        bool walk_locked{};
+        f64 x{}, y{};
+        f64 target_x{}, target_y{};
+        bool target_wide{};
     };
 
     struct PersonalEffects {
