@@ -2,7 +2,7 @@
 #include <engine/core/vfs.hpp>
 #include <foundation/base/bytes.hpp>
 
-#include "format_internal.hpp"
+#include "codecs.hpp"
 
 #include <algorithm>
 #include <bit>
