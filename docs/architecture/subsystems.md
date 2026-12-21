@@ -271,19 +271,28 @@ Foundational types, virtual filesystems, memory arenas, threading, and format de
 
 ### `events` & Scheduling (`engine/sim`)
 
-Three-tier event model in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/include/engine/sim/events.hpp) driven by [`PhaseScheduler`](../../engine/sim/include/engine/sim/scheduler.hpp):
+A world owns one [event bus](../../engine/sim/include/engine/sim/event_bus.hpp). Both `world.events()` and `world.event_bus()` use its [queue](../../engine/sim/include/engine/sim/event_queue.hpp). Publish on the simulation thread. A job returns data to its owner, who can publish it at a phase boundary. The audio callback never enters the bus.
 
-1. **Tier 1 — Deferred `EventQueue` + `EventBus` (`entt::dispatcher`):** Double-buffered typed channels (`write_buf` / `read_buf`) paired with [`EventBus`](../../engine/sim/include/engine/sim/event_bus.hpp) wrapping `EventQueue::dispatcher()`. `EventQueue::flush()` swaps buffers first, so re-entrant enqueues always defer to the next phase barrier; `EventBus` also delivers immediate lifecycle notifications (`FrameBeginEvent`, `FrameEndEvent`, `RenderExtractEvent`, `SceneResetEvent`, `GameModuleLoadedEvent`, `GameModuleUnloadingEvent`, `ScriptReloadedEvent`, `PodBoundaryEvent`).
-2. **Tier 2 — `RulePipeline<Ctx>` + `RulePipelineRegistry`:** Synchronous priority-ordered pipelines (`RuleStage::Before` → `Resolve` → `After`), sorted deterministically by `(stage, priority, StrId)`. Any `Before`/`Resolve` rule can mutate `Ctx` or set `cancelled = true` (skipping remaining `Before`/`Resolve` rules while still running `After` observers).
-3. **Tier 3 — `ConnectionGroup`:** Owns `entt::scoped_connection` handles so subsystem or game-DSO unload disconnects every observer in one call.
+| Call                                              | Delivery                         | Lifetime                                                            |
+| ------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------- |
+| `emit<E>` or `enqueue`                            | FIFO per type at the next flush  | The queue owns the value.                                           |
+| `trigger<E>`                                      | Immediate, in subscription order | The event is borrowed for this call.                                |
+| `connect<E, Method>` or `subscribe<E>` on the bus | Both paths                       | Keep the returned `EventSubscription` until the subscriber is done. |
+| `subscribe<E>` on the queue                       | Both paths                       | Retain its ID for explicit `unsubscribe`.                           |
 
-**Fixed simulation phase order (`SimWorld::tick(dt)`):**
+A flush swaps all channels before calling any handlers. An event emitted by a handler waits for the next barrier, including the first event of a newly seen type. A handler can unsubscribe itself or another listener. A new subscription starts with the next delivery. A throwing handler consumes its event and leaves later events queued. Nested flush, clear and reserve calls fail during dispatch. Reserve channel capacity before the first tick for allocation-free steady delivery of fixed-size values.
+
+[ConnectionGroup](../../engine/sim/include/engine/sim/connection_group.hpp) owns bus subscriptions and EnTT registry signal connections. Keep registry signal lifetimes within the registry owner. Disconnect a module’s callbacks before unloading its code. C++ consumers of the former raw dispatcher use `world.event_bus()` and retain their subscriptions. The flat C ABI continues to use POD events.
+
+[PhaseScheduler](../../engine/sim/include/engine/sim/scheduler.hpp) flushes after every phase in this order.
 
 ```text
-PreSim -> [flush] -> Input -> [flush] -> Sim -> [flush] -> Rules -> [flush] -> Physics -> [flush] -> PostSim -> [flush] -> RenderPrep -> [flush]
+PreSim → Input → Sim → Rules → Physics → PostSim → RenderPrep
 ```
 
-Systems can be disabled, enabled, replaced, or wrapped by `StrId` (`PhaseScheduler::disable_system`, `replace_system`, `wrap_system`). Within parallelizable stages, `PhaseScheduler::execute_organizer_waves()` partitions an `entt::organizer` graph into topological waves on `JobSystem`.
+A system has one base callback. Named override layers can independently change the callback and the enabled flag. The last applicable layer in ascending `(order, owner)` order wins for each field. Removing a layer restores the previous behavior. Removing a base leaves overrides dormant until it returns. Each change resolves the effective function once. Tick invokes that function without scanning overrides. The scheduler rejects structural changes during dispatch and defers destruction of retiring callbacks. Within a phase, `execute_organizer_waves()` partitions an EnTT organizer graph into dependency waves on `JobSystem`.
+
+A [rule pipeline](../../engine/sim/include/engine/sim/rule_pipeline.hpp) is a synchronous decision. Its context type is fixed on first registration. Rules run in ascending `(stage, priority, owner, id)` order. Cancellation skips subsequent Before and Resolve rules. All After rules observe cancellation and cannot undo it.
 
 ### `scripting` (`engine/sim/include/engine/sim/luau_host.hpp`)
 
