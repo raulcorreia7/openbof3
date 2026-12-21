@@ -468,7 +468,7 @@ Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle) {
     unit.money = enemy.zenny;
     unit.drop = enemy_loot(enemy.drop);
     unit.steal = enemy_loot(enemy.steal);
-    unit.resistances.assign_range(enemy.resistances);
+    unit.resistances.assign(enemy.resistances.begin(), enemy.resistances.end());
 
     // Every USA scripted opponent has a nonzero index at +0x84 and 0xffff at +0x16.
     // Invulnerable event actors also use this layout but have no fight to resolve.
@@ -478,7 +478,7 @@ Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle) {
 
     unit.action_flags = enemy.target;
     unit.tactics.pattern = pattern(enemy.choice_ai);
-    unit.tactics.skills.assign_range(enemy.initial_skills);
+    unit.tactics.skills.assign(enemy.initial_skills.begin(), enemy.initial_skills.end());
     // Keep repeated move slots as weights for combat and unique first-use order for the catalog.
     const auto add_skills = [&](const auto& ids) {
         for (u8 id : ids) {
@@ -495,7 +495,7 @@ Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle) {
         rule.mask = action.parameters[1];
         rule.value = action.parameters[2];
         rule.pattern = pattern(action.parameters[3]);
-        rule.skills.assign_range(action.skills);
+        rule.skills.assign(action.skills.begin(), action.skills.end());
         add_skills(action.skills);
     }
     return unit;

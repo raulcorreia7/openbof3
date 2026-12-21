@@ -61,7 +61,19 @@ Set `BOF3_DISC` to the USA CUE file. Run `make psx` to check 428 original images
 
 ### Build requirements
 
-Use C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, spdlog, GLM, zlib, Zstd, LZ4, simdjson, miniaudio, vorbisfile, opus, opusfile, dav1d, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. See the [vendor pins](third_party/vendor.toml) for bundled libraries.
+On Arch, CachyOS or Debian 13, run these commands from this checkout. `make doctor` runs a fresh configuration in a temporary directory and prints any missing packages. `make setup` asks the package manager to install missing build dependencies and configures the selected preset. Use a current package index.
+
+```sh
+make doctor
+make setup
+make build JOBS=4
+```
+
+For the headless SDK alone, use `make setup PRESET=linux-sdk` and `make build PRESET=linux-sdk`. For the standalone graphical example, select `PRESET=linux-sandbox`. Neither requires the campaign sources or a disc.
+
+The [vendored source libraries](third_party/vendor.toml) are pinned in Git. CMake and pkg-config [discover installed libraries](cmake/SystemPackages.cmake) without fetching packages during a normal build. To use an existing local prefix, set `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH`, then run `make doctor` and `make build` directly.
+
+Other Linux distributions need C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, spdlog, GLM, zlib, Zstd, LZ4, simdjson, opus and dav1d. The graphical client adds miniaudio, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. Install Recast Navigation for mesh pathfinding and vorbisfile and opusfile for the corresponding miniaudio decoders. The [setup script](tools/setup.sh) includes these optional libraries where applicable.
 
 The campaign needs `../enhanced` with its PsyZ submodule initialized and a local decomp repository containing the [pinned enhanced commit](games/bof3/compat/revision.txt). On first configuration CMake checks `.cache/port/decomp.git`, `build/port/decomp.git` and `../decomp` in that order. To use different locations, run the following once before `make run`.
 

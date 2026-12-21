@@ -16,7 +16,6 @@
   #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #endif
 
-// Linked against system libminiaudio (pkg-config miniaudio); no inline implementation bloat.
 #include <miniaudio.h>
 
 #if defined(ENGINE_HAS_LIBVORBIS) || defined(ENGINE_HAS_LIBOPUS)
@@ -28,10 +27,10 @@
   #endif
   #define MINIAUDIO_IMPLEMENTATION
   #if defined(ENGINE_HAS_LIBVORBIS)
-    #include <extras/miniaudio_libvorbis.h>
+    #include <miniaudio_libvorbis.h>
   #endif
   #if defined(ENGINE_HAS_LIBOPUS)
-    #include <extras/miniaudio_libopus.h>
+    #include <miniaudio_libopus.h>
   #endif
   #undef MINIAUDIO_IMPLEMENTATION
 #endif
