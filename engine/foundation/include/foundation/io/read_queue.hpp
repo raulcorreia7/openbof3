@@ -49,4 +49,4 @@ private:
     ticket next_ = 1;
 };
 
-}
+} // namespace foundation::io

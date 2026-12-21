@@ -234,8 +234,8 @@ typedef struct GameApi {
 typedef const GameApi* (*EngineGameGetApiFn)(void);
 
 static inline bool engine_validate_services_abi(const EngineServices* services) {
-    return services != NULL && services->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
-           services->struct_size >= (uint32_t)offsetof(EngineServices, instance_storage) && services->host != NULL;
+    return services && services->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           services->struct_size >= (uint32_t)offsetof(EngineServices, instance_storage) && services->host;
 }
 
 /* Probe before accessing the optional services on an older host. */
@@ -244,19 +244,19 @@ static inline bool engine_supports_play(const EngineServices* services) {
         ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT | ENGINE_SERVICE_CAP_DRAW_2D;
     return engine_validate_services_abi(services) &&
            services->struct_size >= offsetof(EngineServices, draw_2d) + sizeof(services->draw_2d) &&
-           (services->capability_flags & required) == required && services->instance_storage != NULL &&
-           services->read_input != NULL && services->draw_2d != NULL;
+           (services->capability_flags & required) == required && services->instance_storage && services->read_input &&
+           services->draw_2d;
 }
 
 static inline bool engine_validate_game_module_abi(const GameModuleApi* module_api) {
-    return module_api != NULL && module_api->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
-           module_api->struct_size >= (uint32_t)sizeof(GameModuleApi) && module_api->game_id != NULL &&
+    return module_api && module_api->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           module_api->struct_size >= (uint32_t)sizeof(GameModuleApi) && module_api->game_id &&
            module_api->game_id[0] != '\0';
 }
 
 static inline bool engine_validate_legacy_game_abi(const GameApi* api) {
-    return api != NULL && api->abi_version == ENGINE_GAME_API_VERSION &&
-           api->struct_size >= (uint32_t)sizeof(GameApi) && api->game_id != NULL && api->game_id[0] != '\0';
+    return api && api->abi_version == ENGINE_GAME_API_VERSION && api->struct_size >= (uint32_t)sizeof(GameApi) &&
+           api->game_id && api->game_id[0] != '\0';
 }
 
 #ifdef __cplusplus

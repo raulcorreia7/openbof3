@@ -49,10 +49,7 @@ struct DragonFormPick {
 };
 
 [[nodiscard]] constexpr bool has_gene(std::span<const std::uint8_t> genes, std::uint8_t gene_id) noexcept {
-    for (const std::uint8_t g : genes) {
-        if (g == gene_id) return true;
-    }
-    return false;
+    return std::ranges::contains(genes, gene_id);
 }
 
 [[nodiscard]] constexpr DragonFormPick pick_fusion_formation(std::span<const std::uint8_t> genes,
@@ -189,8 +186,8 @@ struct DragonFormPick {
                                                std::uint8_t holy_rank) noexcept {
     constexpr std::array<std::int16_t, 8> kHealRates{-300, -200, -100, 0, 50, 100, 200, 400};
     const std::uint32_t rate = static_cast<std::uint32_t>(caster_intl) + 100u;
-    const std::int32_t scale = static_cast<std::int32_t>(rate * 100u);
-    std::int32_t amount =
+    const auto scale = static_cast<std::int32_t>(rate * 100u);
+    auto amount =
         static_cast<std::int32_t>((static_cast<std::uint32_t>(power) * static_cast<std::uint32_t>(scale)) / 100u);
     const std::uint8_t idx = holy_rank < 8u ? holy_rank : 5u;
     amount = (amount * kHealRates[idx]) / 10000;

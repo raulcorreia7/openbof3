@@ -1,11 +1,10 @@
 #include <foundation/io/vfs.hpp>
 
-#include <doctest/doctest.h>
-
 #include <algorithm>
 #include <array>
-#include <stdexcept>
+#include <doctest/doctest.h>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -39,7 +38,9 @@ bool lists(const std::expected<std::vector<dir_entry>, vfs_error>& actual, const
 // A mount whose backing data is broken, to prove errors are not mistaken for absent files.
 class broken_mount final : public mount {
 public:
-    std::expected<entry_info, vfs_error> stat(std::string_view) const override { return std::unexpected(vfs_error::corrupt); }
+    std::expected<entry_info, vfs_error> stat(std::string_view) const override {
+        return std::unexpected(vfs_error::corrupt);
+    }
     std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view) const override {
         return std::unexpected(vfs_error::corrupt);
     }
@@ -82,7 +83,8 @@ TEST_CASE("foundation_io_vfs: bounded text reads retain the selected provider") 
 }
 
 void test_memory_mount_names() {
-    CHECK(make_memory_mount({{"BIN/A.DAT;1", text("a")}, {"bin/a.dat", text("b")}}) == std::unexpected(vfs_error::ambiguous));
+    CHECK(make_memory_mount({{"BIN/A.DAT;1", text("a")}, {"bin/a.dat", text("b")}}) ==
+          std::unexpected(vfs_error::ambiguous));
     CHECK(make_memory_mount({{"bin", text("a")}, {"bin/a.dat", text("b")}}) == std::unexpected(vfs_error::ambiguous));
     CHECK(make_memory_mount({{"../a", text("a")}}) == std::unexpected(vfs_error::invalid_path));
     CHECK(make_memory_mount({}).has_value());
@@ -178,7 +180,7 @@ void test_slice_mount() {
     std::array<std::byte, 8> out{};
     CHECK((table.read_range("entry/beta", 1, out) == 3u && out[0] == std::byte{'e'}));
 }
-}
+} // namespace
 
 void test_open_outlives_mount() {
     std::weak_ptr<const mount> watch;
@@ -273,17 +275,18 @@ void test_kind_conflicts() {
 
 void test_overlaps() {
     vfs table;
-    const auto base = table.add(memory({{"a", text("1")}, {"b/x", text("2")}, {"c", text("3")}, {"only", text("4")}}), 0);
+    const auto base =
+        table.add(memory({{"a", text("1")}, {"b/x", text("2")}, {"c", text("3")}, {"only", text("4")}}), 0);
     const auto mod = table.add(memory({{"a", text("5")}, {"c/y", text("6")}}), 1);
     table.add(memory({{"b", text("7")}}), 2); // its own "b" has one holder that wins: not listed, like "only"
     const auto left = table.add(memory({{"t", text("8")}}), 3);
     const auto right = table.add(memory({{"t", text("9")}}), 3);
     using overlap = vfs::overlap;
     const std::vector<overlap> wanted{
-        {"a", {mod, base}, mod},                                          // plain override
-        {"b/x", {base}, std::unexpected(vfs_error::not_found)},          // hidden under a higher file
-        {"c", {base}, mod},                                               // replaced by a higher directory
-        {"t", {left, right}, std::unexpected(vfs_error::ambiguous)},     // one level, two files
+        {"a", {mod, base}, mod},                                     // plain override
+        {"b/x", {base}, std::unexpected(vfs_error::not_found)},      // hidden under a higher file
+        {"c", {base}, mod},                                          // replaced by a higher directory
+        {"t", {left, right}, std::unexpected(vfs_error::ambiguous)}, // one level, two files
     };
     const auto report = table.overlaps();
     CHECK((report && *report == wanted));
@@ -340,11 +343,13 @@ TEST_CASE("foundation_io_vfs: aliases_override_isolation_priorities_leases_and_v
     // 1. Exact logical override replaces only one asset without affecting siblings sharing canonical bytes.
     {
         vfs table;
-        auto pack = memory({{"assets/sprites/bank_a/s0.png", text("CANON_BYTES")}, {"assets/other.txt", text("OTHER")}});
-        auto aliased = make_aliased_mount(pack, {
-                                                    {"Assets\\Sprites\\Bank_B\\S0.PNG;1", "assets/sprites/bank_a/s0.png"},
-                                                    {"assets/sprites/bank_c/s0.png", "assets/sprites/bank_a/s0.png"},
-                                                });
+        auto pack =
+            memory({{"assets/sprites/bank_a/s0.png", text("CANON_BYTES")}, {"assets/other.txt", text("OTHER")}});
+        auto aliased =
+            make_aliased_mount(pack, {
+                                         {R"(Assets\Sprites\Bank_B\S0.PNG;1)", "assets/sprites/bank_a/s0.png"},
+                                         {"assets/sprites/bank_c/s0.png", "assets/sprites/bank_a/s0.png"},
+                                     });
         REQUIRE(aliased.has_value());
         const auto pack_id = table.add(std::move(*aliased), 10);
 

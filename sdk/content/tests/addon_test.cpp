@@ -1,7 +1,6 @@
-#include <doctest/doctest.h>
-
 #include "content/data/addon.hpp"
 
+#include <doctest/doctest.h>
 #include <stdexcept>
 #include <string_view>
 
@@ -14,14 +13,15 @@ void rejects(std::string_view json) {
 } // namespace
 
 TEST_CASE("sdk_content_addon") {
-    const auto forecast = content::data::parse_addon(
-        " { \"feature\" : \"forecast\", \"id\" : \"second-sight\", \"version\" : 1 } ");
+    const auto forecast =
+        content::data::parse_addon(R"json( { "feature" : "forecast", "id" : "second-sight", "version" : 1 } )json");
     REQUIRE_MESSAGE((forecast.id == "second-sight" && forecast.feature == content::data::Feature::Forecast),
                     "forecast addon was not parsed");
 
-    const auto lighting = content::data::parse_addon(
-        R"json({"version":1,"id":"alternate-addon-2","feature":"lighting"})json");
-    REQUIRE_MESSAGE((lighting.id == "alternate-addon-2" && lighting.feature == content::data::Feature::Lighting), "lighting addon or custom id was not parsed");
+    const auto lighting =
+        content::data::parse_addon(R"json({"version":1,"id":"alternate-addon-2","feature":"lighting"})json");
+    REQUIRE_MESSAGE((lighting.id == "alternate-addon-2" && lighting.feature == content::data::Feature::Lighting),
+                    "lighting addon or custom id was not parsed");
 
     rejects(R"json({"version":1,"id":"prism","feature":"lighting","extra":0})json");
     rejects(R"json({"version":1,"id":"prism","feature":true})json");

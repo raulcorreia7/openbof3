@@ -9,4 +9,4 @@ namespace foundation::types {
 using Str = std::string;
 using StrView = std::string_view;
 
-}
+} // namespace foundation::types

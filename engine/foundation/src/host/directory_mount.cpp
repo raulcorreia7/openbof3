@@ -18,7 +18,8 @@ public:
 
     std::expected<io::entry_info, vfs_error> stat(std::string_view path) const override {
         if (names_.is_directory(path)) return io::entry_info{0, true};
-        return open(path).transform([](const std::unique_ptr<io::byte_source>& file) { return io::entry_info{file->size()}; });
+        return open(path).transform(
+            [](const std::unique_ptr<io::byte_source>& file) { return io::entry_info{file->size()}; });
     }
 
     std::expected<std::unique_ptr<io::byte_source>, vfs_error> open(std::string_view path) const override {
@@ -37,10 +38,10 @@ private:
     std::vector<std::string> files_; // on-disk relative spelling, by name_table index
 };
 
-}
+} // namespace
 
-std::expected<std::shared_ptr<const io::mount>, vfs_error>
-make_directory_mount(const std::filesystem::path& root, directory_limits limits) {
+std::expected<std::shared_ptr<const io::mount>, vfs_error> make_directory_mount(const std::filesystem::path& root,
+                                                                                directory_limits limits) {
     auto opened = backend::open_root(root);
     if (!opened) return std::unexpected(opened.error());
     auto files = backend::scan(**opened, limits);
@@ -51,4 +52,4 @@ make_directory_mount(const std::filesystem::path& root, directory_limits limits)
     return std::make_shared<const directory_mount>(std::move(*opened), std::move(*names), std::move(*files));
 }
 
-}
+} // namespace foundation::host

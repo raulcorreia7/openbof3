@@ -1,13 +1,14 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
 
 namespace foundation::io {
 
-enum class path_error {
+enum class path_error : std::uint8_t {
     empty,             // no file name
     absolute,          // starts at a root or drive
     traversal,         // contains a ".." component
@@ -26,4 +27,4 @@ inline constexpr std::size_t max_component_size = 255;
 // The same rules for a directory; "" and "." name the root and a trailing separator is allowed.
 [[nodiscard]] std::expected<std::string, path_error> normalize_directory(std::string_view path);
 
-}
+} // namespace foundation::io

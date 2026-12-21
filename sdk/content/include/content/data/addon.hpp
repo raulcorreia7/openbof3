@@ -1,11 +1,12 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
 namespace content::data {
 
-enum class Feature { Forecast, Lighting };
+enum class Feature : std::uint8_t { Forecast, Lighting };
 
 struct Addon {
     std::string id;

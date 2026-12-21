@@ -1,0 +1,83 @@
+id: no-sdl-symbols
+valid:
+  - 'const char *name = "SDL_GPU";'
+  - 'struct Device { void *window; };'
+invalid:
+  - 'struct SDL_Window;'
+  - 'SDL_AudioStream *stream;'
+  - 'auto tick = &SDL_GetTicks;'
+  - 'void f() { ::SDL_GetTicks(); }'
+  - '#define PLATFORM_NOW SDL_GetTicks'
+---
+id: no-simulation-upward-references
+valid:
+  - 'engine::core::Str name;'
+  - 'namespace files = foundation::io;'
+invalid:
+  - 'engine::client::Device *device;'
+  - 'namespace platform = foundation::host;'
+  - 'namespace engine::rhi { struct Device; }'
+  - 'using engine::slang::ShaderCache;'
+---
+id: no-direct-file-process-calls
+valid:
+  - 'auto bytes = files.read(path);'
+  - 'simulation.system(step);'
+invalid:
+  - '#include <fstream>'
+  - 'void f() { std::filesystem::exists("x"); }'
+  - 'namespace fs = std::filesystem;'
+  - 'void f() { std::system(command); }'
+---
+id: no-nondeterministic-time-random
+valid:
+  - 'std::chrono::nanoseconds elapsed;'
+  - 'auto hit = stream.next();'
+  - 'auto t = time();'
+invalid:
+  - 'auto t = std::chrono::steady_clock::now();'
+  - 'auto t = time(nullptr);'
+  - 'auto hit = ::rand();'
+  - 'std::random_device device;'
+---
+id: no-rt-audio-heap-blocking
+valid:
+  - 'void render() noexcept { float scratch[64]; }'
+  - 'void AudioEngine::open_sdl_stream() { buffers.resize(256); }'
+invalid:
+  - 'void render() noexcept { auto* sample = new float; }'
+  - 'void f() { mixer.mutex.lock(); }'
+  - 'void f() { samples.push_back(1); }'
+  - 'void f() { jobs.wait(); }'
+---
+id: no-platform-calls
+valid:
+  - 'auto result = library.open(path);'
+invalid:
+  - 'void f() { dlopen(path, mode); }'
+  - 'auto load = &::LoadLibraryW;'
+---
+id: no-std-any
+valid:
+  - 'std::variant<int, float> value;'
+invalid:
+  - 'std::any value;'
+---
+id: no-version-suffix-api
+valid:
+  - 'struct EngineApi { unsigned abi_version; };'
+invalid:
+  - 'struct EngineApiV1 { int field; };'
+---
+id: hot-path-dense-maps
+valid:
+  - 'ankerl::unordered_dense::map<int, int> values;'
+invalid:
+  - 'std::unordered_map<int, int> values;'
+---
+id: no-retail-caps-in-game-cpp
+valid:
+  - 'std::span<int> party;'
+invalid:
+  - 'std::array<int, 3> party;'
+  - 'int cap = 999;'

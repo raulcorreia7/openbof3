@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -68,8 +69,8 @@ TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
     REQUIRE_MESSAGE(emis.size() >= 800, "expected >= 800 .EMI archives on retail BOF3 disc");
 
     engine::core::JobSystem jobs(2);
-    const auto cache_dir = std::filesystem::temp_directory_path() / "openbof3_legacy_area_cache";
-    std::filesystem::remove_all(cache_dir);
+    const fixtures::TemporaryDirectory temporary;
+    const auto cache_dir = temporary.path() / "cache";
 
     // Find and stream real area .EMI archives (e.g., McNeil / Cedar Woods area001..area010)
     usize cooked_areas = 0;
@@ -92,8 +93,6 @@ TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
     auto cached = stream_and_cook_area_async(disc, first_area_path, jobs, cache_dir.string());
     REQUIRE_MESSAGE((cached.has_value() && cached->from_disk_cache && cached->has_area_map),
                     "expected disk cache hit on repeated area stream");
-
-    std::filesystem::remove_all(cache_dir);
 }
 
 using Counts = std::map<StrView, usize>;
@@ -211,7 +210,8 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
         CHECK_FALSE(bad_open.has_value());
 
         // Corrupt CUE pointing to missing BIN
-        const auto tmp_dir = std::filesystem::temp_directory_path() / "openbof3_p06_negative";
+        const fixtures::TemporaryDirectory temporary;
+        const auto tmp_dir = temporary.path();
         std::filesystem::create_directories(tmp_dir);
         const auto bad_cue = tmp_dir / "broken.cue";
         foundation::host::replace_file(
@@ -340,8 +340,6 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
             CHECK(via_bin.find_file("slus_004.22").has_value());
             CHECK(via_bin.find_file("bin/etc/test.emi").has_value());
         }
-
-        std::filesystem::remove_all(tmp_dir);
     }
     {
         // Truncated / malformed EMI archives and corrupt LZ77 payloads must throw without fabricating data.
@@ -368,11 +366,10 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
 
     // Requesting a non-existent archive inside a valid disc must return an error without fabricating an area.
     engine::core::JobSystem jobs(2);
-    const auto cache_dir = std::filesystem::temp_directory_path() / "openbof3_p06_missing_entry";
-    std::filesystem::remove_all(cache_dir);
+    const fixtures::TemporaryDirectory temporary;
+    const auto cache_dir = temporary.path() / "cache";
     const auto missing_area = stream_and_cook_area_async(disc, "bin/world00/area999.emi", jobs, cache_dir.string());
     CHECK_FALSE(missing_area.has_value());
-    std::filesystem::remove_all(cache_dir);
 
     // Every one of the 887 files on disc maps to a known retail consumer family.
     const auto files = disc.list_files();
@@ -501,5 +498,4 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
 
     engine_close_media(catalog);
 }
-
 } // namespace

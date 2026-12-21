@@ -1,16 +1,12 @@
 id: no-std-any
 language: Cpp
 severity: error
-message: "Do not use std::any in OpenBOF3 engine/sdk/games; use typed structs, std::variant, or shared_ptr<const void>."
+message: "Use a typed component or a variant for runtime state."
 files:
-  - "engine/**/*.hpp"
-  - "engine/**/*.cpp"
-  - "sdk/include/**/*.hpp"
-  - "sdk/pack/**/*.cpp"
-  - "games/**/*.hpp"
-  - "games/**/*.cpp"
+  - "engine/**"
+  - "sdk/**"
+  - "games/**"
 ignores:
-  - "engine/foundation/**"
   - "sdk/content/**"
 rule:
   pattern: std::any

@@ -5,6 +5,7 @@
 
 #include <limits>
 #include <optional>
+#include <utility>
 
 namespace engine::rhi::detail {
 
@@ -14,9 +15,8 @@ constexpr void fnv_mix_u64(u64& h, u64 value) noexcept {
 
 [[nodiscard]] constexpr bool valid_scissor_rect(const ScissorRect& rect) noexcept {
     // All backends accept the same viewport coordinates, including an empty clip.
-    constexpr auto limit = std::numeric_limits<u16>::max();
-    return rect.x >= 0 && rect.y >= 0 && rect.x <= limit && rect.y <= limit && rect.width <= limit &&
-           rect.height <= limit;
+    return std::in_range<u16>(rect.x) && std::in_range<u16>(rect.y) && std::in_range<u16>(rect.width) &&
+           std::in_range<u16>(rect.height);
 }
 
 [[nodiscard]] constexpr bool valid_index_binding(const BufferDesc& buffer, IndexFormat format, u32 offset) noexcept {

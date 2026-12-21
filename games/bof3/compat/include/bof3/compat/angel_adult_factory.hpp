@@ -140,8 +140,7 @@ constexpr TimeskipTrigger portable_factory_step_fixed(unsigned area, unsigned ce
         return {0xfu, 0x1eu, 0u, 0xffffu, true, true};
     }
     if (area == 41u && flag_set(flags, 0x38u) && !flag_set(flags, 0x23u)) {
-        if ((x == to_coord(64u) || x <= to_coord_half(64u)) &&
-            udiff(y, to_coord(39u)) <= static_cast<std::uint32_t>(to_coord_half(1u))) {
+        if (x <= to_coord_half(64u) && udiff(y, to_coord(39u)) <= static_cast<std::uint32_t>(to_coord_half(1u))) {
             return {0xfu, 0x64u, 0u, 0xffffu, true, true};
         }
         if (udiff(x, to_coord(72u)) <= static_cast<std::uint32_t>(to_coord_half(3u)) &&

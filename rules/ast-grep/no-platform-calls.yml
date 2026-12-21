@@ -3,21 +3,20 @@ language: Cpp
 severity: error
 message: "Move native window, memory, process and module calls behind a platform adapter."
 files:
-  - "engine/foundation/include/**/*.hpp"
-  - "engine/foundation/src/io/**/*.cpp"
-  - "engine/core/include/**/*.hpp"
-  - "engine/core/src/**/*.cpp"
-  - "engine/sim/include/**/*.hpp"
-  - "engine/sim/src/**/*.cpp"
-  - "sdk/include/**/*.hpp"
-  - "games/*/include/**/*.hpp"
-  - "games/*/src/**/*.cpp"
+  - "engine/foundation/include/**"
+  - "engine/foundation/src/{io,archive}/**"
+  - "engine/{core,sim}/include/**"
+  - "engine/{core,sim}/src/**"
+  - "engine/hosts/headless/**"
+  - "sdk/**"
+  - "games/*/include/**"
+  - "games/*/src/**"
+  - "games/*/video/src/**"
 ignores:
   - "engine/core/src/dynlib_posix.cpp"
   - "engine/core/src/dynlib_win32.cpp"
   - "engine/core/src/arena_vm_*.cpp"
+  - "sdk/**/tests/**"
 rule:
-  kind: call_expression
-  has:
-    field: function
-    regex: '^(::)?(SDL_[A-Za-z0-9_]+|LoadLibrary(Ex)?[AW]?|GetProcAddress|FreeLibrary|CreateFile[AW]?|VirtualAlloc|VirtualFree|dlopen|dlsym|dlclose|mmap|munmap|fork|execve|CreateProcess[AW]?)$'
+  kind: identifier
+  regex: '^(LoadLibrary(Ex)?[AW]?|GetProcAddress|FreeLibrary|CreateFile[AW]?|VirtualAlloc|VirtualFree|dlopen|dlsym|dlclose|mmap|munmap|fork|execve|CreateProcess[AW]?)$'

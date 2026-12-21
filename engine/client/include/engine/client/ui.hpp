@@ -195,7 +195,7 @@ public:
         if (count_ == capacity_) {
             const usize next_cap =
                 capacity_ == 0u ? std::min<usize>(256u, max_quads_) : std::min<usize>(capacity_ * 2u, max_quads_);
-            UiDrawQuad* next_buf = arena_->alloc<UiDrawQuad>(next_cap);
+            auto* next_buf = arena_->alloc<UiDrawQuad>(next_cap);
             if (next_buf == nullptr) return false;
             if (count_ > 0u) std::memcpy(next_buf, data_, count_ * sizeof(UiDrawQuad));
             data_ = next_buf;

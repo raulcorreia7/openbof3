@@ -34,20 +34,23 @@ public:
     ~writable_directory() override;
 
     [[nodiscard]] std::expected<io::entry_info, io::vfs_error> stat(std::string_view path) const override;
-    [[nodiscard]] std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open(std::string_view path) const override;
-    [[nodiscard]] std::expected<std::vector<io::dir_entry>, io::vfs_error> list(std::string_view directory) const override;
+    [[nodiscard]] std::expected<std::unique_ptr<io::byte_source>, io::vfs_error>
+    open(std::string_view path) const override;
+    [[nodiscard]] std::expected<std::vector<io::dir_entry>, io::vfs_error>
+    list(std::string_view directory) const override;
 
     // Writes a private temporary file beside the target, flushes it, renames it over the target and
     // flushes the directory. Readers see the old file or the new one, never a partial write. Missing
     // parent directories are created. path is any valid path. unsynced means the new file is in
     // place but the directory flush failed; any other error means the old file is unchanged.
-    [[nodiscard]] std::expected<void, io::vfs_error> replace(std::string_view path, std::span<const std::byte> bytes);
+    [[nodiscard]] std::expected<void, io::vfs_error> replace(std::string_view path,
+                                                             std::span<const std::byte> bytes) const;
     // unsynced means the file is gone but the directory flush failed; any other error means it stays.
-    [[nodiscard]] std::expected<void, io::vfs_error> remove(std::string_view path);
+    [[nodiscard]] std::expected<void, io::vfs_error> remove(std::string_view path) const;
 
 private:
     int root_;
     writable_limits limits_;
 };
 
-}
+} // namespace foundation::host

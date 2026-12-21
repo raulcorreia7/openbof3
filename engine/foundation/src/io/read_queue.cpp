@@ -10,12 +10,15 @@ read_queue::read_queue(std::size_t bytes_per_tick) : budget_(bytes_per_tick) {
     if (bytes_per_tick == 0) throw std::invalid_argument("read_queue needs a nonzero byte budget");
 }
 
-read_queue::ticket read_queue::submit(const vfs& files, std::string_view path, std::uint64_t offset, std::uint64_t size) {
+read_queue::ticket read_queue::submit(const vfs& files, std::string_view path, std::uint64_t offset,
+                                      std::uint64_t size) {
     request next{next_++, files.open(path), offset, 0, {}};
     if (next.source) {
         const auto length = (*next.source)->size();
-        if (offset > length) next.source = std::unexpected(vfs_error::out_of_range);
-        else next.remaining = std::min(size, length - offset);
+        if (offset > length)
+            next.source = std::unexpected(vfs_error::out_of_range);
+        else
+            next.remaining = std::min(size, length - offset);
     }
     requests_.push_back(std::move(next));
     return requests_.back().id;
@@ -43,11 +46,13 @@ std::vector<read_queue::completion> read_queue::tick() {
             continue; // a request left unfinished has used up the budget, so the next pass stops
         }
         // Finished reads, failed opens and empty reads complete here, in submission order.
-        if (head.source) done.push_back({head.id, std::move(head.bytes)});
-        else done.push_back({head.id, std::unexpected(head.source.error())});
+        if (head.source)
+            done.push_back({head.id, std::move(head.bytes)});
+        else
+            done.push_back({head.id, std::unexpected(head.source.error())});
         requests_.pop_front();
     }
     return done;
 }
 
-}
+} // namespace foundation::io

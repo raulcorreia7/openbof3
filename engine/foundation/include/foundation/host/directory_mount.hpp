@@ -24,4 +24,4 @@ struct directory_limits {
 [[nodiscard]] std::expected<std::shared_ptr<const io::mount>, io::vfs_error>
 make_directory_mount(const std::filesystem::path& root, directory_limits limits = {});
 
-}
+} // namespace foundation::host

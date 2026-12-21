@@ -1,0 +1,29 @@
+id: no-direct-file-process-calls
+language: Cpp
+severity: error
+message: "Use a mounted byte source in portable code. Host adapters own file and process operations."
+files:
+  - "engine/{core,sim}/{include,src}/**"
+  - "engine/foundation/include/foundation/{base,io,archive}/**"
+  - "engine/foundation/src/{io,archive}/**"
+  - "sdk/{include,abi/include,pack/src,modding/src,modding/include}/**"
+  - "games/*/{include,src,video/src}/**"
+ignores:
+  - "games/*/legacy/**"
+  - "engine/core/src/crash_report.cpp"
+  - "engine/core/src/dynlib_*.cpp"
+  - "sdk/modding/src/mod_loader.cpp"
+  - "sdk/modding/include/openbof3/modding/mod_loader.hpp"
+  - "games/bof3/src/sys/campaign_data.cpp"
+rule:
+  any:
+    - kind: preproc_include
+      regex: '#\s*include\s*[<"](filesystem|fstream)[>"]'
+    - kind: qualified_identifier
+      regex: '^(::)?std::(filesystem|fstream|ifstream|ofstream|basic_ifstream|basic_ofstream|basic_fstream|filebuf|basic_filebuf)(::|$)'
+    - kind: nested_namespace_specifier
+      regex: '^(::)?std::(filesystem|fstream)(::|$)'
+    - kind: call_expression
+      has:
+        field: function
+        regex: '^(::)?(std::)?(fopen|freopen|tmpfile|popen|_popen|system|_wsystem|fork|vfork|execve|execv|execvp|execvpe|execl|execlp|execle|fexecve|posix_spawn|posix_spawnp|CreateProcess[AW]?|ShellExecute[AW]?)$'

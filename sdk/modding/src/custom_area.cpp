@@ -316,7 +316,7 @@ extract_custom_areas(const engine::sim::PrototypeDb& db) {
             region.ramp_end = static_cast<f32>(get_num(*rec, "height_end").value_or(0.0));
         }
         region.tile = read_tile_source(*rec, "tile");
-        if (const auto color = get_u32(*rec, "color")) region.color = *color;
+        region.color = get_u32(*rec, "color");
         region.wall_sides = get_bool(*rec, "wall_sides").value_or(true);
 
         const auto order = static_cast<i64>(get_num(*rec, "order").value_or(0.0));

@@ -5,6 +5,7 @@
 #include <array>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -13,6 +14,7 @@
 #include <vector>
 
 namespace {
+namespace fs = std::filesystem;
 
 using namespace engine::core;
 
@@ -39,10 +41,8 @@ void assert_no_leaks(StrView text, const char* where) {
 }
 
 TEST_CASE("crash_report_test: test_sanitized_bundle_and_forbidden_attachments") {
-    namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "engine_crash_report_test_bundle";
-    std::error_code ec;
-    fs::remove_all(tmp, ec);
+    const fixtures::TemporaryDirectory temporary;
+    const auto tmp = temporary.path();
 
     CrashReportInput input;
     input.bundle_id = "20261214-234000-test";
@@ -94,16 +94,12 @@ TEST_CASE("crash_report_test: test_sanitized_bundle_and_forbidden_attachments") 
     assert_no_leaks(meta_toml, "zip:crash_meta.toml");
     assert_no_leaks(log_txt, "zip:sanitized.log");
     assert_no_leaks(cfg_toml, "zip:config_summary.toml");
-
-    fs::remove_all(tmp, ec);
 }
 
 TEST_CASE("crash_report_test: test_last_5_retention_and_unrelated_file") {
-    namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "engine_crash_report_test_retention";
-    std::error_code ec;
-    fs::remove_all(tmp, ec);
-    fs::create_directories(tmp, ec);
+
+    const fixtures::TemporaryDirectory temporary;
+    const auto tmp = temporary.path();
 
     {
         std::ofstream keep(tmp / "keep_me.txt", std::ios::binary);
@@ -132,15 +128,11 @@ TEST_CASE("crash_report_test: test_last_5_retention_and_unrelated_file") {
         REQUIRE_MESSAGE(fs::exists(tmp / (id + ".ISSUE.md")), "recent .ISSUE.md missing");
     }
     REQUIRE_MESSAGE(fs::exists(tmp / "keep_me.txt"), "unrelated file was removed by retention");
-
-    fs::remove_all(tmp, ec);
 }
 
 TEST_CASE("crash_report: rejects_traversal_bundle_id_and_scrubs_space_usernames") {
-    namespace fs = std::filesystem;
-    const fs::path tmp = fs::temp_directory_path() / "engine_crash_report_test_sec6";
-    std::error_code ec;
-    fs::remove_all(tmp, ec);
+    const fixtures::TemporaryDirectory temporary;
+    const auto tmp = temporary.path();
 
     // Path-traversal and slash bundle_ids MUST be rejected
     CrashReportInput bad1;
@@ -176,8 +168,5 @@ TEST_CASE("crash_report: rejects_traversal_bundle_id_and_scrubs_space_usernames"
     CHECK(!log_txt.contains("John Doe"));
     CHECK(!log_txt.contains("Jane Smith"));
     CHECK(log_txt.contains("<HOME>/work/log.txt"));
-
-    fs::remove_all(tmp, ec);
 }
-
 } // namespace

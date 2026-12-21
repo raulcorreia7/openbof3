@@ -1,15 +1,20 @@
 #include <foundation/io/path.hpp>
 
 #include <doctest/doctest.h>
-
 #include <string>
 
 namespace {
 using namespace foundation::io;
 
-bool file_is(std::string_view path, std::string_view expected) { return normalize_path(path) == std::string(expected); }
-bool file_fails(std::string_view path, path_error error) { return normalize_path(path) == std::unexpected(error); }
-bool dir_is(std::string_view path, std::string_view expected) { return normalize_directory(path) == std::string(expected); }
+bool file_is(std::string_view path, std::string_view expected) {
+    return normalize_path(path) == std::string(expected);
+}
+bool file_fails(std::string_view path, path_error error) {
+    return normalize_path(path) == std::unexpected(error);
+}
+bool dir_is(std::string_view path, std::string_view expected) {
+    return normalize_directory(path) == std::string(expected);
+}
 
 void test_canonical() {
     CHECK(file_is("data/bin/field.dat", "data/bin/field.dat"));
@@ -57,7 +62,7 @@ void test_directory() {
     CHECK(normalize_directory("bin/..") == std::unexpected(path_error::traversal));
     CHECK(normalize_directory("bin;1") == std::unexpected(path_error::invalid_character));
 }
-}
+} // namespace
 
 TEST_CASE("foundation_io_path") {
 
