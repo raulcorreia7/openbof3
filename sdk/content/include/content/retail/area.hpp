@@ -19,30 +19,42 @@ struct MapTile {
 
 struct MapUv {
     u8 u, v;
+
+    bool operator==(const MapUv&) const = default;
 };
 struct MapRect {
     u8 u, v, du, dv;
+
+    bool operator==(const MapRect&) const = default;
 };
 
 struct MapBank {
     std::vector<MapRect> rectangles;
     std::vector<std::array<MapUv, 4>> quads;
+
+    bool operator==(const MapBank&) const = default;
 };
 
 struct MapCommand {
     u16 head;
     u8 opcode;
     std::vector<u32> operands;
+
+    bool operator==(const MapCommand&) const = default;
 };
 
 struct MapObject {
     u16 tag;
     std::vector<u32> words;
+
+    bool operator==(const MapObject&) const = default;
 };
 
 struct MapCell {
     u8 x, y;
     std::vector<MapCommand> commands;
+
+    bool operator==(const MapCell&) const = default;
 };
 
 struct MapLayout {

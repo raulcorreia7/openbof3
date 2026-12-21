@@ -21,7 +21,7 @@ make run
 
 `make run` builds the campaign automatically. To choose a different disc for one launch, use `make run DISC="/path/to/game.cue"`. Press Enter to skip the opening. Use the arrow keys to move, Z to confirm and X to cancel. See the [control map](docs/architecture/client.md) for the other buttons.
 
-Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls. F10 opens the menu. F6 reloads all selected packs and keeps the previous selection if validation fails.
+Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls. F10 opens the menu. F6 reloads settings and scripts together. A failed reload keeps the previous selection. Restart after changing [campaign archives](docs/architecture/modding-and-assets.md#replace-emi-data-in-a-campaign).
 
 | Command           | Result                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
