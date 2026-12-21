@@ -150,6 +150,8 @@ export type EventsApi = {
 }
 
 export type RulesApi = {
+    param: (name: string) -> number?,
+    tag: () -> string?,
     add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: RuleCallback) -> (),
 }
 
@@ -157,7 +159,7 @@ export type SystemsApi = {
     disable: (name: string) -> boolean,
     enable: (name: string) -> boolean,
     replace: (name: string, fn: SystemCallback) -> boolean,
-    register: (phase: SimPhase, name: string, fn: SystemCallback, priority: number?) -> (),
+    register: (phase: SimPhase, name: string, fn: SystemCallback, priority: number?) -> boolean,
 }
 
 export type SavesApi = {

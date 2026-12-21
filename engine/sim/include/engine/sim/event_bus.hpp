@@ -1,17 +1,12 @@
 #pragma once
 
-// Typed entt::dispatcher event bus exposed across engine subsystems and game modules.
-// Supports both zero-allocation member/free-function connections (entt::scoped_connection / ConnectionGroup)
-// and RAII callable subscriptions (EventSubscription), plus immediate trigger() and deferred emit()/flush().
-
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
-#include <engine/sim/events.hpp>
+#include <engine/sim/connection_group.hpp>
 
-#include <entt/signal/dispatcher.hpp>
 #include <functional>
-#include <memory>
 #include <utility>
+#include <vector>
 
 namespace engine::sim {
 
@@ -66,137 +61,59 @@ struct PodBoundaryEvent {
     std::vector<byte> payload;
 };
 
-namespace detail {
-
-struct IEventSubscriptionNode {
-    virtual ~IEventSubscriptionNode() = default;
-    virtual void disconnect() noexcept = 0;
-};
-
-} // namespace detail
-
-// RAII handle for lambda/functor EventBus subscriptions. Disconnects cleanly on destruction
-// and safely no-ops if the owning EventBus has already been destroyed.
-class EventSubscription {
-public:
-    EventSubscription() noexcept = default;
-    EventSubscription(std::shared_ptr<detail::IEventSubscriptionNode> node, std::weak_ptr<bool> bus_alive) noexcept
-        : node_(std::move(node)), bus_alive_(std::move(bus_alive)) {}
-
-    ~EventSubscription() noexcept { reset(); }
-
-    EventSubscription(const EventSubscription&) = delete;
-    EventSubscription& operator=(const EventSubscription&) = delete;
-
-    EventSubscription(EventSubscription&& other) noexcept
-        : node_(std::exchange(other.node_, nullptr)), bus_alive_(std::move(other.bus_alive_)) {}
-
-    EventSubscription& operator=(EventSubscription&& other) noexcept {
-        if (this != &other) {
-            reset();
-            node_ = std::exchange(other.node_, nullptr);
-            bus_alive_ = std::move(other.bus_alive_);
-        }
-        return *this;
-    }
-
-    void reset() noexcept {
-        if (node_ != nullptr) {
-            if (!bus_alive_.expired()) {
-                node_->disconnect();
-            }
-            node_.reset();
-        }
-        bus_alive_.reset();
-    }
-
-    [[nodiscard]] bool active() const noexcept { return node_ != nullptr && !bus_alive_.expired(); }
-
-private:
-    std::shared_ptr<detail::IEventSubscriptionNode> node_;
-    std::weak_ptr<bool> bus_alive_;
-};
-
 class EventBus {
 public:
-    EventBus() : owned_dispatcher_(std::in_place), dispatcher_(&(*owned_dispatcher_)) {}
-
-    explicit EventBus(entt::dispatcher& external) noexcept : dispatcher_(&external) {}
-
-    ~EventBus() noexcept { alive_.reset(); }
-
+    EventBus() : owned_(std::in_place), queue_(*owned_) {}
+    explicit EventBus(EventQueue& queue) noexcept : queue_(queue) {}
     EventBus(const EventBus&) = delete;
     EventBus& operator=(const EventBus&) = delete;
 
-    // Zero-allocation member-function listener directly on entt::dispatcher.
-    template <class Event, auto Candidate, class Type> entt::connection connect(Type& instance) {
-        return dispatcher_->sink<Event>().template connect<Candidate>(instance);
+    [[nodiscard]] EventQueue& queue() noexcept { return queue_; }
+    [[nodiscard]] const EventQueue& queue() const noexcept { return queue_; }
+
+    template <class Event, auto Candidate, class Type> [[nodiscard]] EventSubscription connect(Type& instance) {
+        const auto id = queue_.attach<Event>([&instance](const Event& ev) { std::invoke(Candidate, instance, ev); },
+                                             {&tag<Candidate>, &instance});
+        return {queue_, id};
     }
 
-    // Zero-allocation free-function listener directly on entt::dispatcher.
-    template <class Event, auto Candidate> entt::connection connect() {
-        return dispatcher_->sink<Event>().template connect<Candidate>();
+    template <class Event, auto Candidate> [[nodiscard]] EventSubscription connect() {
+        const auto id =
+            queue_.attach<Event>([](const Event& ev) { std::invoke(Candidate, ev); }, {&tag<Candidate>, nullptr});
+        return {queue_, id};
     }
 
     template <class Event, auto Candidate, class Type> void disconnect(Type& instance) {
-        dispatcher_->sink<Event>().template disconnect<Candidate>(instance);
+        queue_.disconnect<Event>({&tag<Candidate>, &instance});
     }
 
-    // Tracks the connection inside a ConnectionGroup for clean subsystem or DLL unload.
+    template <class Event, auto Candidate> void disconnect() { queue_.disconnect<Event>({&tag<Candidate>, nullptr}); }
+
     template <class Event, auto Candidate, class Type> void connect_scoped(ConnectionGroup& group, Type& instance) {
-        group.add(entt::scoped_connection{dispatcher_->sink<Event>().template connect<Candidate>(instance)});
+        group.add(connect<Event, Candidate>(instance));
     }
 
-    // RAII callable subscription (ideal for lambdas across subsystems).
-    template <class Event> [[nodiscard]] EventSubscription subscribe(std::function<void(const Event&)> handler) {
-        struct Node final : detail::IEventSubscriptionNode {
-            entt::dispatcher* disp = nullptr;
-            std::function<void(const Event&)> fn;
-            bool connected = false;
-
-            void on_event(const Event& ev) {
-                if (fn) fn(ev);
-            }
-
-            void disconnect() noexcept override {
-                if (connected && disp != nullptr) {
-                    disp->sink<Event>().template disconnect<&Node::on_event>(*this);
-                    connected = false;
-                }
-            }
-        };
-
-        auto node = std::make_shared<Node>();
-        node->disp = dispatcher_;
-        node->fn = std::move(handler);
-        dispatcher_->sink<Event>().template connect<&Node::on_event>(*node);
-        node->connected = true;
-        return EventSubscription{std::move(node), alive_};
+    template <class Event> [[nodiscard]] EventSubscription subscribe(std::function<void(const Event&)> fn) {
+        return {queue_, queue_.subscribe<Event>(std::move(fn))};
     }
 
-    // Deferred enqueue: delivered on the next flush() or SimPhase barrier.
     template <class Event, class... Args> void emit(Args&&... args) {
-        dispatcher_->enqueue<Event>(std::forward<Args>(args)...);
+        queue_.emplace<Event>(std::forward<Args>(args)...);
     }
 
-    // Synchronous immediate dispatch to all listeners of Event.
+    template <class Event> void reserve(usize capacity) { queue_.reserve<Event>(capacity); }
     template <class Event, class... Args> void trigger(Args&&... args) {
-        dispatcher_->trigger<Event>(std::forward<Args>(args)...);
+        queue_.trigger<Event>(std::forward<Args>(args)...);
     }
 
-    template <class Event> void flush_type() { dispatcher_->update<Event>(); }
-
-    void flush() { dispatcher_->update(); }
-
-    void clear() { dispatcher_->clear(); }
-
-    [[nodiscard]] entt::dispatcher& raw() noexcept { return *dispatcher_; }
-    [[nodiscard]] const entt::dispatcher& raw() const noexcept { return *dispatcher_; }
+    template <class Event> void flush_type() { queue_.flush_type<Event>(); }
+    void flush() { queue_.flush(); }
+    void clear() { queue_.clear(); }
 
 private:
-    Opt<entt::dispatcher> owned_dispatcher_;
-    entt::dispatcher* dispatcher_ = nullptr;
-    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+    template <auto Candidate> static constexpr char tag{};
+    Opt<EventQueue> owned_;
+    EventQueue& queue_;
 };
 
 } // namespace engine::sim

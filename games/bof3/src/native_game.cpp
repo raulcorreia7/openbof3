@@ -25,10 +25,7 @@ bool on_load(const EngineApi* api, bool reload) {
     }
     auto& runtime = ctx.emplace<bof3::Runtime>(*bridge);
     runtime.start(reload);
-    if (auto* world = static_cast<SimWorld*>(api->world)) {
-        auto conn = world->event_bus().connect<RenderExtractEvent, &bof3::Runtime::on_render_extract>(runtime);
-        track_game_connection(api, entt::scoped_connection{conn});
-    }
+    if (auto* world = static_cast<SimWorld*>(api->world)) runtime.bind_render(world->event_bus());
     return true;
 }
 
@@ -36,9 +33,6 @@ void on_unload(const EngineApi* api, bool reload) {
     if (api == nullptr || api->registry == nullptr) return;
     auto& ctx = context(api);
     if (auto* runtime = ctx.find<bof3::Runtime>()) {
-        if (auto* world = static_cast<SimWorld*>(api->world)) {
-            world->event_bus().disconnect<RenderExtractEvent, &bof3::Runtime::on_render_extract>(*runtime);
-        }
         if (reload) runtime->suspend();
         ctx.erase<bof3::Runtime>();
     }

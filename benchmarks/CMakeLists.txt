@@ -3,7 +3,7 @@ if(PkgConfig_FOUND)
 	pkg_check_modules(HWY QUIET IMPORTED_TARGET libhwy)
 endif()
 
-add_executable(openbof3_benchmarks openbof3_benchmarks.cpp arena.cpp)
+add_executable(openbof3_benchmarks openbof3_benchmarks.cpp arena.cpp ecs.cpp)
 if(FOUNDATION_ZIP)
 	add_executable(archive_bench archive.cpp)
 	target_link_libraries(archive_bench PRIVATE foundation::host engine::core openbof3::warnings)

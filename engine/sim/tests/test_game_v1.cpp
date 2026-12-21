@@ -2,10 +2,10 @@
 
 #include <cstddef>
 
-namespace {
+namespace test_game {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using engine::i64;
+using engine::u64;
 
 struct TestStats {
     i64 hp = 0;
@@ -16,6 +16,15 @@ struct Observer {
     u64 seen = 0;
     void on_add(entt::registry&, entt::entity) { ++seen; }
 };
+
+} // namespace test_game
+
+namespace {
+
+using namespace engine::sim;
+using namespace engine::core::literals;
+using test_game::Observer;
+using test_game::TestStats;
 
 Observer g_observer{};
 

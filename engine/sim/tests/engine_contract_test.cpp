@@ -462,6 +462,98 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     CHECK(too_large.error().message.contains("too large"));
 }
 
+TEST_CASE("engine_contract: luau_max_script_bytes_covers_eval_reload_data_and_control") {
+    constexpr usize kLimit = 96;
+    const LuauQuotas quotas{usize{16} * 1024 * 1024, 50'000, kLimit};
+    const auto pad_to_limit = [kLimit](StrView base) {
+        Str out(base);
+        if (out.size() < kLimit) out.append(kLimit - out.size(), ' ');
+        return out;
+    };
+
+    SimWorld world;
+    LuauHost luau{world, quotas};
+
+    // Evaluation accepts the exact limit and rejects one byte over before compile or execution.
+    CHECK(luau.eval_mod_chunk("eval_mod", "eval_ok", pad_to_limit("local a = 1")).has_value());
+    auto eval_too_large = luau.eval_mod_chunk("eval_mod", "eval_big", pad_to_limit("local a = 1") + " ");
+    REQUIRE_FALSE(eval_too_large.has_value());
+    CHECK(eval_too_large.error().message.contains("too large"));
+
+    // Stage 1 data phases accept exact-limit scripts and reject each phase one byte over.
+    ModScriptSet data_mod{};
+    data_mod.mod_id = "data_mod";
+    data_mod.data_luau = pad_to_limit(R"luau(data.extend({{type = "item", id = "quota_item"}}))luau");
+    data_mod.data_updates_luau = pad_to_limit(R"luau(data.patch("item", "quota_item", {power = 2}))luau");
+    data_mod.data_final_fixes_luau = pad_to_limit(R"luau(data.patch("item", "quota_item", {finalized = true}))luau");
+    const std::array<ModScriptSet, 1> data_mods{data_mod};
+    auto data_ok = luau.run_stage1_data(data_mods);
+    REQUIRE_MESSAGE(data_ok.has_value(), (data_ok ? "" : data_ok.error().message.c_str()));
+    const PrototypeRecord* quota_item = luau.prototypes().find("item", "quota_item");
+    REQUIRE(quota_item != nullptr);
+    CHECK(quota_item->numbers.at("power") == doctest::Approx(2.0));
+    CHECK(quota_item->flags.at("finalized"));
+
+    const Str too_big_data = pad_to_limit(R"luau(data.extend({{type = "item", id = "over"}}))luau") + " ";
+    for (i32 phase = 0; phase < 3; ++phase) {
+        ModScriptSet over{};
+        over.mod_id = "data_over";
+        if (phase == 0)
+            over.data_luau = too_big_data;
+        else if (phase == 1)
+            over.data_updates_luau = too_big_data;
+        else
+            over.data_final_fixes_luau = too_big_data;
+        const std::array<ModScriptSet, 1> over_mods{over};
+        auto rejected = luau.run_stage1_data(over_mods);
+        REQUIRE_FALSE(rejected.has_value());
+        CHECK(rejected.error().message.contains("too large"));
+    }
+
+    // Stage 2 control accepts the exact limit and rejects one byte over.
+    auto& pipe = world.rules().get_or_create<LuauRuleContext>("quota_pipe"_id);
+    ModScriptSet live{};
+    live.mod_id = "live_mod";
+    live.control_luau =
+        pad_to_limit(R"luau(rules.add("quota_pipe", "r", "before", 1, function(v) return v + 7 end))luau");
+    const std::array<ModScriptSet, 1> live_mods{live};
+    auto control_ok = luau.run_stage2_control(live_mods);
+    REQUIRE_MESSAGE(control_ok.has_value(), (control_ok ? "" : control_ok.error().message.c_str()));
+    LuauRuleContext c1{100.0, "hit", {}};
+    REQUIRE(pipe.execute(c1));
+    CHECK(c1.value == doctest::Approx(107.0));
+
+    ModScriptSet over_control{};
+    over_control.mod_id = "over_control";
+    over_control.control_luau = pad_to_limit(R"luau(saves.set("control", "over"))luau") + " ";
+    const std::array<ModScriptSet, 1> over_control_mods{over_control};
+    auto control_rejected = luau.run_stage2_control(over_control_mods);
+    REQUIRE_FALSE(control_rejected.has_value());
+    CHECK(control_rejected.error().message.contains("too large"));
+
+    // Direct reload accepts the exact limit and updates the live rule.
+    const Str reload_ok =
+        pad_to_limit(R"luau(rules.add("quota_pipe", "r", "before", 1, function(v) return v + 9 end))luau");
+    auto reload_accepted = luau.reload_mod("live_mod", reload_ok);
+    REQUIRE_MESSAGE(reload_accepted.has_value(), (reload_accepted ? "" : reload_accepted.error().message.c_str()));
+    CHECK(luau.reload_generation("live_mod") == 1u);
+    LuauRuleContext c2{100.0, "hit", {}};
+    REQUIRE(pipe.execute(c2));
+    CHECK(c2.value == doctest::Approx(109.0));
+
+    // An oversized, syntactically invalid reload fails on size before parsing and preserves the live rule.
+    const Str reload_too_big =
+        pad_to_limit(R"luau(rules.add("quota_pipe", "r", "before", 1, function(v) return v + 9999 end) error()luau") +
+        " ";
+    auto reload_rejected = luau.reload_mod("live_mod", reload_too_big);
+    REQUIRE_FALSE(reload_rejected.has_value());
+    CHECK(reload_rejected.error().message.contains("too large"));
+    CHECK(luau.reload_generation("live_mod") == 1u);
+    LuauRuleContext c3{100.0, "hit", {}};
+    REQUIRE(pipe.execute(c3));
+    CHECK(c3.value == doctest::Approx(109.0));
+}
+
 TEST_CASE("engine_contract: rewind_buffer_exact_memory_accounting") {
     constexpr usize kMaxBytes = 4096u;
     constexpr usize kFrameRawBytes = 16u * 1024u;

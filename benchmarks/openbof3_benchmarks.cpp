@@ -43,6 +43,9 @@
 #include <vector>
 
 void bench_arena(ankerl::nanobench::Bench& bench);
+void bench_ecs(ankerl::nanobench::Bench& bench);
+void bench_dispatch(ankerl::nanobench::Bench& bench);
+void bench_script_fields(ankerl::nanobench::Bench& bench);
 
 namespace {
 
@@ -388,6 +391,18 @@ int main() {
         {
             ankerl::nanobench::Bench arena_bench;
             bench_arena(arena_bench);
+        }
+        {
+            ankerl::nanobench::Bench ecs;
+            bench_ecs(ecs);
+        }
+        {
+            ankerl::nanobench::Bench dispatch;
+            bench_dispatch(dispatch);
+        }
+        {
+            ankerl::nanobench::Bench fields;
+            bench_script_fields(fields);
         }
         bench_hash_maps();
         bench_simd();
