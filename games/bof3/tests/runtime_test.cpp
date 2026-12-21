@@ -37,6 +37,7 @@
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -232,79 +233,141 @@ TEST_CASE("Two campaigns take different inputs and one survives the other unload
 }
 #endif
 
-TEST_CASE("Campaign resources follow their world across ticks, unload and restart") {
-    struct Campaign {
-        SimWorld world;
-        GameHost host{world};
-        HostBridge& bridge = world.registry().ctx().emplace<HostBridge>();
-        std::shared_ptr<Session> session = std::make_shared<Session>();
+struct Campaign {
+    SimWorld world;
+    GameHost host{world};
+    HostBridge& bridge = world.registry().ctx().emplace<HostBridge>();
+    std::shared_ptr<Session> session = std::make_shared<Session>();
 
-        FieldActor projected{7, 1, 0, false};
-        std::array<u32, 2> native{0, 0x80112233};
-        std::array<u32, 32> pixels{};
-        bool replaced{}, high_resolution{};
-        bof3::u32 presentations{};
+    FieldActor projected{7, 1, 0, false};
+    std::array<u32, 2> native{0, 0x80112233};
+    std::array<u32, 32> pixels{};
+    bool replaced{}, high_resolution{};
+    bof3::u32 presentations{};
 
-        Campaign() {
-            bridge.profile_dir = "campaign";
-            bridge.content = {Session::schema, session};
-            session->sample_rate = 44100;
-            session->tick_rate = 60;
-            session->instance = this;
-            session->bind_profile = [](void* owner, const char* dir) noexcept {
-                return static_cast<Campaign*>(owner)->bridge.profile_dir == dir;
-            };
-            session->tick = [](void* owner, const SessionPad* pad, SessionFrame* frame) noexcept {
-                auto& ctx = static_cast<Campaign*>(owner)->world.registry().ctx();
-                if (!pad || !pad->controls || !pad->controls->valid()) return false;
-                auto& campaign = *static_cast<Campaign*>(owner);
-                const auto& textures = pad->textures;
-                campaign.high_resolution = textures.high_resolution;
-                campaign.replaced = textures.resolve && textures.resolve(textures.context, 2, 1, campaign.native.data(),
-                                                                         campaign.pixels.data());
-                const auto& controls = *pad->controls;
-                bool same_world = true;
-                controls.visit(
-                    [&]<typename T>(T* resource) { same_world &= resource == ctx.find<std::remove_const_t<T>>(); });
-                if (!same_world) return false;
-                const auto task = controls.field.walkers.task(0);
-                auto& pose = static_cast<Campaign*>(owner)->projected;
-                const auto actor = task.resume(pose);
-                if (actor.character != 7 || actor.follower) return false;
-                const auto walker = controls.field.walkers.motion(0);
-                if (!walker.route.active) {
-                    walker.route.dx = 0.25;
-                    walker.route.remaining = 4;
-                }
-                (void)walker.route.advance(walker.current, *controls.field.rules, !walker.route.active, false);
-                pose = walker.published = walker.current;
-                walker.last_route = walker.route;
-                if (pad->confirm &&
-                    !controls.combat.advance_battle(*controls.combat.battle,
-                                                    {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
-                    return false;
-                frame->ticks = 1;
-                return true;
-            };
-            session->present = [](void* owner, void* target, Session::AcquireDisplay acquire) noexcept {
-                auto& campaign = *static_cast<Campaign*>(owner);
-                if (++campaign.presentations > 1) return true;
-                auto* rgba = acquire(target, 2u, 1u, 2.f);
-                if (!rgba) return false;
-                rgba[0] = 123;
-                return true;
-            };
-            session->destroy = [](void*) noexcept {};
-        }
+    Campaign() {
+        bridge.profile_dir = "campaign";
+        bridge.content = {Session::schema, session};
+        session->sample_rate = 44100;
+        session->tick_rate = 60;
+        session->instance = this;
+        session->bind_profile = [](void* owner, const char* dir) noexcept {
+            return static_cast<Campaign*>(owner)->bridge.profile_dir == dir;
+        };
+        session->tick = [](void* owner, const SessionPad* pad, SessionFrame* frame) noexcept {
+            auto& ctx = static_cast<Campaign*>(owner)->world.registry().ctx();
+            if (!pad || !pad->controls || !pad->controls->valid()) return false;
+            auto& campaign = *static_cast<Campaign*>(owner);
+            const auto& textures = pad->textures;
+            campaign.high_resolution = textures.high_resolution;
+            campaign.replaced = textures.resolve && textures.resolve(textures.context, 2, 1, campaign.native.data(),
+                                                                     campaign.pixels.data());
+            const auto& controls = *pad->controls;
+            bool same_world = true;
+            controls.visit(
+                [&]<typename T>(T* resource) { same_world &= resource == ctx.find<std::remove_const_t<T>>(); });
+            if (!same_world) return false;
+            const auto task = controls.field.walkers.task(0);
+            auto& pose = static_cast<Campaign*>(owner)->projected;
+            const auto actor = task.resume(pose);
+            if (actor.character != 7 || actor.follower) return false;
+            const auto walker = controls.field.walkers.motion(0);
+            if (!walker.route.active) {
+                walker.route.dx = 0.25;
+                walker.route.remaining = 4;
+            }
+            (void)walker.route.advance(walker.current, *controls.field.rules, !walker.route.active, false);
+            pose = walker.published = walker.current;
+            walker.last_route = walker.route;
+            if (pad->confirm && !controls.combat.advance_battle(
+                                    *controls.combat.battle, {.moment = ScriptedBattle::Moment::Begin, .encounter = 7}))
+                return false;
+            frame->ticks = 1;
+            return true;
+        };
+        session->present = [](void* owner, void* target, Session::AcquireDisplay acquire) noexcept {
+            auto& campaign = *static_cast<Campaign*>(owner);
+            if (++campaign.presentations > 1) return true;
+            auto* rgba = acquire(target, 2u, 1u, 2.f);
+            if (!rgba) return false;
+            rgba[0] = 123;
+            return true;
+        };
+        session->destroy = [](void*) noexcept {};
+    }
 
-        bool start() {
+    bool start() {
 #if defined(CAMPAIGN_LIB_PATH)
-            return host.load_dynamic(CAMPAIGN_LIB_PATH);
+        return host.load_dynamic(CAMPAIGN_LIB_PATH);
 #else
-            return host.load_static(openbof3_game_get_api);
+        return host.load_static(openbof3_game_get_api);
 #endif
-        }
+    }
+};
+
+TEST_CASE("Campaign controls share the host registry and publish replacements only after media validation") {
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.path();
+    std::filesystem::create_directories(root / "scripts");
+    std::ofstream(root / "pack.toml") << "[pack]\nid='test.clock'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'\n";
+    Campaign campaign;
+    auto& registry = campaign.world.registry();
+    const auto actor = registry.create();
+    registry.emplace<Transform>(actor);
+    auto write = [&](i32 distance) {
+        std::ofstream script(root / "scripts/control.luau");
+        script << "local actor = " << entt::to_integral(actor) << "\nlocal distance = " << distance << '\n';
+        script << R"luau(
+            assert(ecs.valid(actor))
+            assert(systems.register("Sim", "test.clock.move", function()
+                events.emit("clock.step", distance)
+            end))
+            events.subscribe("clock.step", function(delta)
+                local pos = ecs.get_transform(actor)
+                ecs.set_transform(actor, vector.create(pos.x + delta, 0, 0))
+            end)
+            events.emit("clock.step", 100)
+            rules.add("bof3.luau_damage_mod", "step", "after", 0, function(n, cancelled)
+                return n + distance, cancelled
+            end)
+        )luau";
     };
+    write(1);
+    campaign.bridge.mod_path = root.string();
+    REQUIRE_MESSAGE(campaign.start(), campaign.bridge.frame.status_banner);
+    const auto tick = [&](bool reload = false) {
+        campaign.bridge.input.pressed_mask = reload ? HostInputReload : HostInputNone;
+        campaign.host.tick(1.0 / 60.0);
+        return registry.get<Transform>(actor).position.x;
+    };
+    const auto damage = [&] { return registry.ctx().get<CombatFormulas>().normal_damage_modifier.modulate(10); };
+    CHECK(tick() == 101);
+    CHECK(damage() == 11);
+    SessionDisc disc;
+    campaign.session->disc = &disc;
+    campaign.session->load_media = [](const SessionDisc&, const foundation::io::vfs&, std::string& error) noexcept {
+        error = "rejected media";
+        return false;
+    };
+    write(7);
+    CHECK(tick(true) == 102);
+    CHECK(campaign.bridge.frame.status_banner.contains("rejected media"));
+    CHECK(campaign.bridge.frame.reload_count == 0);
+    CHECK(tick() == 103);
+    CHECK(damage() == 11);
+    campaign.session->load_media = nullptr;
+    campaign.session->disc = nullptr;
+    CHECK(tick(true) == 104);
+    CHECK(campaign.bridge.frame.reload_count == 1);
+    CHECK(tick() == 211);
+    CHECK(tick() == 218);
+    CHECK(damage() == 17);
+    campaign.host.unload();
+    campaign.world.tick(1.0 / 60.0);
+    CHECK(registry.get<Transform>(actor).position.x == 218);
+}
+
+TEST_CASE("Campaign resources follow their world across ticks, unload and restart") {
     constexpr auto quick = PACKS_DIR "/quick_menus";
     constexpr auto label_pack = PACKS_DIR "/menu_labels";
     constexpr auto plus = PACKS_DIR "/quick_menus_plus";
@@ -607,7 +670,6 @@ texture_policy = "all"
         rejected({quick, PACKS_DIR "/missing"}, "missing");
         rejected({label_pack, label_pack}, "duplicate");
         rejected({plus}, "missing dependency");
-        rejected({quick, PACKS_DIR "/vanilla_caps"}, "bof3.vanilla_caps");
         rejected({quick, ""}, "Empty");
 
         // A bad final pack must not publish the valid prefix or leave a stale binding.
@@ -642,6 +704,15 @@ texture_policy = "all"
         CHECK(repeat.cadence.delay == 6);
         CHECK(title.timing.banner == 360);
         CHECK(title.remaining == 71);
+
+        // Control-only packs are valid campaign mods; their scripts start in an isolated world.
+        selection.paths = {quick, PACKS_DIR "/vanilla_caps"};
+        modded.host.tick(1.0 / 60.0);
+        CHECK(modded.bridge.frame.reload_count == 3);
+        CHECK(modded.bridge.frame.status_banner.empty());
+        CHECK(labels.get("inventory.item") == "ITEM");
+        CHECK(repeat.cadence.delay == 6);
+        CHECK(title.timing.banner == 360);
     }
     Campaign first;
     Campaign second;

@@ -8,6 +8,27 @@
 
 namespace bof3 {
 
+// Optional per-world modulation of the final field encounter distance. The
+// callback sees the distance after the pacing rule and campaign percentage and
+// is skipped when the percentage suppresses encounters. Context is a borrowed,
+// non-owning handle owned by the host binding.
+struct EncounterDistanceModifier {
+    struct Context {
+        void* owner{};
+    };
+    struct Callbacks {
+        u32 (*field_distance)(Context context, u32 distance, bool running) noexcept = nullptr;
+    };
+    Context context{};
+    Callbacks callbacks{};
+
+    [[nodiscard]] bool active() const noexcept { return callbacks.field_distance != nullptr; }
+
+    [[nodiscard]] u32 modulate(u32 distance, bool running) const noexcept {
+        return callbacks.field_distance ? callbacks.field_distance(context, distance, running) : distance;
+    }
+};
+
 // An encounter can be armed before the party changes zones. Keeping a roll
 // only lowers the outstanding threshold and consumes no random value.
 struct EncounterPacing {
@@ -87,6 +108,7 @@ struct EncounterPacing {
     };
     u32 percent{100};
     i32 last_draw_time{240};
+    EncounterDistanceModifier distance_modifier{};
     Route (*route)(Approach, i32) noexcept = [](Approach a, i32 last_draw) noexcept {
         if (a.distance < a.threshold || a.blocked || a.hidden || (!a.on_map && a.draw_time > last_draw))
             return Route::Wait;
@@ -98,6 +120,12 @@ struct EncounterPacing {
         if (percent == 0u) return 0u;
         const auto scaled = static_cast<u64>(value) * percent / 100u;
         return static_cast<u32>(std::min<u64>(scaled, std::numeric_limits<u32>::max()));
+    }
+
+    [[nodiscard]] u32 final_distance(u32 steps, bool running) const noexcept {
+        const u32 scaled = scaled_distance(distance(steps, running));
+        if (percent == 0u) return 0u;
+        return distance_modifier.modulate(scaled, running);
     }
 
     [[nodiscard]] Route decide_route(Approach a, i32 last_draw) const noexcept {

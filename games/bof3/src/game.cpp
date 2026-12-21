@@ -2,10 +2,13 @@
 #include <bof3/session.hpp>
 #include <bof3/session_controls.hpp>
 #include <bof3/types.hpp>
+#include <engine/sim/mod_profile.hpp>
+#include <openbof3/modding/mod_runtime.hpp>
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
 #include "sys/campaign_data.hpp"
+#include "sys/campaign_mods.hpp"
 #include "sys/field_motion.hpp"
 #include "sys/input.hpp"
 
@@ -14,6 +17,7 @@
 #include <entt/entity/registry.hpp>
 #include <expected>
 #include <new>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -29,6 +33,7 @@ entt::registry::context& context(const EngineApi* api) {
 
 struct PackState {
     bool loaded{};
+    bof3::CampaignMods mods;
 };
 
 // Older hosts pass a single path in the bridge. A world selection takes precedence.
@@ -39,32 +44,60 @@ std::span<const Str> selected_packs(const EngineApi* api, const HostBridge& brid
     return {&bridge.mod_path, 1};
 }
 
-std::expected<bof3::CampaignData, std::string> prepare_campaign(const EngineApi* api, const HostBridge& host) {
-    auto data = bof3::CampaignData::load(selected_packs(api, host));
-    if (!data) return data;
-    const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
+std::expected<void, std::string> validate_campaign(const bof3::Session& session, const bof3::CampaignData& data) {
     if (!session.disc || !session.load_media) {
-        if (!data->media.empty()) return std::unexpected("Session does not support media replacements");
-        return data;
+        if (!data.media.empty()) return std::unexpected("Session does not support media replacements");
+        return {};
     }
-    // An empty selection must also be checked. Removing active media requires a fresh session.
+    // Removing active media also requires a session check.
     std::string error;
-    if (!session.load_media(*session.disc, data->media, error)) return std::unexpected(std::move(error));
-    return data;
+    if (!session.load_media(*session.disc, data.media, error)) return std::unexpected(std::move(error));
+    return {};
 }
 
-void apply_campaign_data(const EngineApi* api, bof3::CampaignData&& data) {
+std::expected<bof3::CampaignData, std::string> prepare_campaign(const EngineApi* api, const HostBridge& host) {
     auto& ctx = context(api);
-    ctx.get<PackState>().loaded = !selected_packs(api, ctx.get<HostBridge>()).empty();
+    auto& world = *static_cast<SimWorld*>(api->world);
+    const auto* snapshot = ctx.find<ModStateSnapshot>();
+    if (auto* pack = ctx.find<PackState>()) {
+        return bof3::CampaignData::prepare(selected_packs(api, host), world, pack->mods.candidate_state(snapshot));
+    }
+    return bof3::CampaignData::prepare(selected_packs(api, host), world, snapshot ? *snapshot : ModStateSnapshot{});
+}
+
+std::expected<void, std::string> apply_campaign_data(const EngineApi* api, bof3::CampaignData&& data) {
+    auto& ctx = context(api);
+    auto& pack = ctx.get<PackState>();
+    auto& combat = ctx.get<bof3::CombatFormulas>();
+    auto& encounters = ctx.get<bof3::FieldControls>().encounters;
+
+    std::optional<engine::sim::ModStateSnapshot> preserved;
+    if (const auto* host_state = ctx.find<engine::sim::ModStateSnapshot>();
+        host_state && pack.mods.active() && !data.control)
+        preserved = pack.mods.candidate_state(host_state);
+
+    const auto& session = *static_cast<const bof3::Session*>(ctx.get<HostBridge>().content.data.get());
+    auto validate = [&] { return validate_campaign(session, data); };
+    if (auto applied = pack.mods.commit(std::move(data.control), combat, encounters, ctx, validate); !applied)
+        return applied;
+
+    pack.loaded = !selected_packs(api, ctx.get<HostBridge>()).empty();
     ctx.get<bof3::TexturePack>() = std::move(data.textures);
     ctx.get<bof3::MenuLabels>() = std::move(data.labels);
     ctx.get<bof3::TitleSequence>().timing = data.title;
     ctx.get<bof3::InputRepeat>().cadence = data.repeat;
     ctx.get<bof3::InventoryRules>().rewards = data.rewards;
-    ctx.get<bof3::FieldControls>().encounters.percent = data.encounter_percent;
-    auto& combat = ctx.get<bof3::CombatFormulas>();
+    encounters.percent = data.encounter_percent;
     combat.escape_bonuses = data.escape_bonuses;
     combat.progression = data.progression;
+    if (auto* host_state = ctx.find<engine::sim::ModStateSnapshot>()) {
+        if (pack.mods.active()) {
+            pack.mods.publish_snapshot(*host_state);
+        } else if (preserved) {
+            *host_state = std::move(*preserved);
+        }
+    }
+    return {};
 }
 
 void reload_packs(const EngineApi* api, HostBridge& host) {
@@ -76,7 +109,10 @@ void reload_packs(const EngineApi* api, HostBridge& host) {
         host.frame.status_banner = "Campaign mod: " + data.error();
         return;
     }
-    apply_campaign_data(api, std::move(*data));
+    if (auto result = apply_campaign_data(api, std::move(*data)); !result) {
+        host.frame.status_banner = "Campaign mod: " + result.error();
+        return;
+    }
     host.frame.status_banner.clear();
     ++host.frame.reload_count;
 }
@@ -151,9 +187,10 @@ right_stick = ["4"]
 )"};
 }
 
-bool install_session(const EngineApi* api, const bof3::Session& session, bof3::CampaignData&& data) {
+std::expected<void, std::string> install_session(const EngineApi* api, const bof3::Session& session,
+                                                 bof3::CampaignData&& data) {
     auto& ctx = context(api);
-    if (!bof3::FieldParty::register_components(api)) return false;
+    if (!bof3::FieldParty::register_components(api)) return std::unexpected("Could not register field components");
     ctx.emplace<bof3::FieldParty>();
     ctx.emplace<InputDefaults>(default_input());
     ctx.emplace<bof3::InputRepeat>();
@@ -162,12 +199,13 @@ bool install_session(const EngineApi* api, const bof3::Session& session, bof3::C
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.emplace<T>(); });
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     ctx.get<bof3::ScenarioState>().variables.resize(session.script_slots);
-    apply_campaign_data(api, std::move(data));
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     auto& events = static_cast<SimWorld*>(api->world)->event_bus();
     ctx.emplace<CampaignDisplay>(ctx.get<HostBridge>(), events);
-    return true;
+    return apply_campaign_data(api, std::move(data));
 }
+
+void on_unload(const EngineApi* api, bool);
 
 bool on_load(const EngineApi* api, bool) {
     if (!api || !api->registry || !api->world) return false;
@@ -180,17 +218,21 @@ bool on_load(const EngineApi* api, bool) {
         bridge->frame.status_banner = "Incompatible game session";
         return false;
     }
-    auto data = prepare_campaign(api, *bridge);
-    if (!data) {
-        bridge->frame.status_banner = "Campaign mod: " + data.error();
-        return false;
-    }
     const auto& session = *static_cast<const bof3::Session*>(bridge->content.data.get());
     if (!session.bind_profile(session.instance, bridge->profile_dir.c_str())) {
         bridge->frame.status_banner = "Could not open save cards. Check profile permissions and card data.";
         return false;
     }
-    if (!install_session(api, session, std::move(*data))) return false;
+    auto data = prepare_campaign(api, *bridge);
+    if (!data) {
+        bridge->frame.status_banner = "Campaign mod: " + data.error();
+        return false;
+    }
+    if (auto result = install_session(api, session, std::move(*data)); !result) {
+        on_unload(api, false);
+        bridge->frame.status_banner = "Campaign mod: " + result.error();
+        return false;
+    }
     bridge->frame = {};
     bridge->frame.active_mode = "Session";
     bridge->frame.background_music = 0u;
@@ -202,6 +244,9 @@ void on_unload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
     ctx.erase<CampaignDisplay>();
+    if (auto* pack = ctx.find<PackState>()) {
+        pack->mods.release(ctx, ctx.find<engine::sim::ModStateSnapshot>());
+    }
     if (auto* party = ctx.find<bof3::FieldParty>()) {
         party->clear(*static_cast<entt::registry*>(api->registry));
         ctx.erase<bof3::FieldParty>();
@@ -312,6 +357,9 @@ void on_tick(const EngineApi* api, f64) {
     auto& host = ctx.get<HostBridge>();
     if (host.input.pressed_mask & HostInputReload) reload_packs(api, host);
     tick_session(host, ctx.get<PlaybackStream>(), controls, ctx.get<bof3::TexturePack>());
+    if (auto* host_state = ctx.find<engine::sim::ModStateSnapshot>()) {
+        if (auto* pack = ctx.find<PackState>(); pack && pack->mods.active()) pack->mods.publish_snapshot(*host_state);
+    }
     if (host.request_quit) return;
     report_progress(host.frame, controls, ctx.get<bof3::FieldParty>());
 }

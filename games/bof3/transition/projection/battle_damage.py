@@ -155,6 +155,14 @@ def install(out: Projection) -> None:
         "immunity",
     )
 
+    text = replace_once(
+        text,
+        "    damage = HOOK_VALUE(HOOK_DAMAGE, damage, attacker_slot, target_slot, element_id);",
+        "    damage = (s16)session_battle_final_damage(damage, BATTLER_IS_PLAYER(attacker_slot));\n"
+        "    damage = HOOK_VALUE(HOOK_DAMAGE, damage, attacker_slot, target_slot, element_id);",
+        "final damage modifier",
+    )
+
     out.files[path] = (
         '#include "session_battle_damage.h"\n'
         + text
