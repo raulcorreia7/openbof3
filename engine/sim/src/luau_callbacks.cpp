@@ -1,6 +1,6 @@
 #include <engine/core/log.hpp>
 
-#include "luau_internal.hpp"
+#include "luau_values.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,24 +20,10 @@ Host& registration_host(lua_State* state, cstr api) {
     return host;
 }
 
-// Luau argument errors can skip destructors. Validate before taking ownership.
-StrView checked_name(lua_State* state, int index) {
-    luaL_checktype(state, index, LUA_TSTRING);
-    usize size{};
-    const auto* data = lua_tolstring(state, index, &size);
-    const StrView name{data, size};
-    if (name.empty() || name.contains('\0')) luaL_error(state, "Expected a non-empty name without null characters");
-    return name;
-}
-
 i32 checked_priority(lua_State* state, int index) {
-    luaL_checktype(state, index, LUA_TNUMBER);
-    const f64 n = lua_tonumber(state, index);
-    if (!std::isfinite(n) || std::trunc(n) != n || n < std::numeric_limits<i32>::min() ||
-        n > std::numeric_limits<i32>::max()) {
-        luaL_error(state, "Priority must be a finite 32-bit integer");
-    }
-    return static_cast<i32>(n);
+    i32 priority{};
+    if (!read_number(state, index, priority)) luaL_error(state, "Priority must be a finite 32-bit integer");
+    return priority;
 }
 
 SimPhase checked_phase(lua_State* state) {
