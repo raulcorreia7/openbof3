@@ -88,3 +88,18 @@ Run all 9 steps with `PATH="$HOME/.local/share/mise/shims:$PATH"` (do not skip s
      | grep -E '^[0-9a-fA-F]+ u '
    ```
 9. When authorized, publish the verified release to `origin/main` only. Leave the retired migration branch deleted.
+
+## Workspace, branches, and engineering rules
+
+- Work in your own topic branch and Git worktree; never edit a shared `main` or `enhanced` checkout
+  as a workspace. Coordinate OpenBOF changes with its active owner (`t3tg`).
+- Mods target Enhanced (and OpenBOF where applicable); base hook/mod work on the `enhanced`
+  branch or an Enhanced worktree. Pack sources live in `bof3-modpacks`, public releases in
+  `bof3-mods`.
+- Retail game fixes go to `bof3-decomp` `main` as a pull request first; after matching lands,
+  forward-merge into `bof3-decomp` `enhanced`, then propagate/sync into Enhanced, Classic, and
+  OpenBOF. Never keep a retail-only fix downstream.
+- Keep boundaries explicit, interfaces shallow, modules small and cohesive, and subsystems
+  composable and replaceable at named seams. Use explicit state machines/data tables, validate
+  extension points, use simple domain names without unnecessary `Bof3`/`BOF3_` prefixes, and test
+  observable behavior deterministically.
