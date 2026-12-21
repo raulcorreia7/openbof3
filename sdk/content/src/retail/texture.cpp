@@ -27,7 +27,8 @@ std::uint32_t block_size(std::uint16_t width, std::uint16_t height) {
 
 WordGrid read_block(Bytes& bytes) {
 	auto size = u32(bytes, 0);
-	auto width = u16(bytes, 8), height = u16(bytes, 10);
+	auto width = u16(bytes, 8);
+	auto height = u16(bytes, 10);
 	if (size != block_size(width, height) || size > bytes.size())
 		throw std::runtime_error("invalid TIM block size");
 	WordGrid grid{u16(bytes, 4), u16(bytes, 6), width, height, words(bytes.subspan(12, size - 12))};
@@ -100,13 +101,13 @@ wire::Buffer encode_tim(const TimImage& tim) {
 	return out;
 }
 
-TextureData parse_texture(std::uint32_t arg, wire::Bytes payload) {
+TextureData parse_texture(std::uint32_t load_argument, wire::Bytes payload) {
 	if (payload.size() % 2) throw std::runtime_error("partial texture word");
-	auto p = placement(arg, payload.size() / 2);
+	auto p = placement(load_argument, payload.size() / 2);
 	std::vector<std::uint16_t> grid(payload.size() / 2);
 	for (std::size_t i = 0; i < grid.size(); ++i)
 		grid[grid_index(i, p.width)] = wire::u16(payload, i * 2);
-	return {arg, {p.x, p.y, p.width, p.height, std::move(grid)}};
+	return {load_argument, {p.x, p.y, p.width, p.height, std::move(grid)}};
 }
 
 wire::Buffer encode_texture(const TextureData& texture) {

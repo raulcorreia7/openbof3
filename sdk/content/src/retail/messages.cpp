@@ -32,7 +32,7 @@ MessageTable parse_messages(Bytes bytes) {
 		messages.emplace_back(bytes.begin() + starts[i - 1], bytes.begin() + starts[i]);
 	std::vector<std::optional<std::size_t>> slots;
 	for (auto offset : offsets) {
-		if (offset == bytes.size()) slots.push_back(std::nullopt);
+		if (offset == bytes.size()) slots.emplace_back(std::nullopt);
 		else slots.emplace_back(std::ranges::lower_bound(starts, offset) - starts.begin());
 	}
 	return {std::move(slots), std::move(messages)};
@@ -43,7 +43,7 @@ Buffer encode_messages(const MessageTable& table) {
 	check(table.messages.size() <= table.slots.size());
 	std::size_t size = table.slots.size() * 2;
 	std::vector<std::uint16_t> starts;
-	for (auto& message : table.messages) {
+	for (const auto& message : table.messages) {
 		check(!message.empty() && message.size() <= max_offset - size);
 		starts.push_back(static_cast<std::uint16_t>(size));
 		size += message.size();
@@ -59,7 +59,7 @@ Buffer encode_messages(const MessageTable& table) {
 		} else put16(out, static_cast<std::uint16_t>(size));
 	}
 	check(u16(out, 0) == table.slots.size() * 2 && std::ranges::find(used, false) == used.end());
-	for (auto& message : table.messages) append(out, message);
+	for (const auto& message : table.messages) append(out, message);
 	return out;
 }
 

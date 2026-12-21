@@ -18,7 +18,8 @@ CellGrid parse_cells(std::span<const std::byte> bytes) {
 std::vector<std::byte> encode_cells(const CellGrid& grid) {
 	std::vector<std::byte> bytes(grid.values.size() / 2);
 	for (std::size_t i = 0; i < bytes.size(); ++i) {
-		auto low = grid.values[2 * i], high = grid.values[2 * i + 1];
+		auto low = grid.values[2 * i];
+		auto high = grid.values[2 * i + 1];
 		if (low > 15 || high > 15) throw std::runtime_error("cell value exceeds four bits");
 		bytes[i] = static_cast<std::byte>(low | (high << 4));
 	}

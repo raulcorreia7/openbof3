@@ -54,7 +54,8 @@ void check_lzss(Bytes body, std::uint64_t count) {
 }
 
 SpriteSheet sheet(Bytes bytes) {
-	auto w = u16(bytes, 0), h = u16(bytes, 2);
+	auto w = u16(bytes, 0);
+	auto h = u16(bytes, 2);
 	auto type = u32(bytes, 4);
 	auto body = bytes.subspan(8);
 	auto count = std::uint64_t{w} * h * 2;
@@ -101,7 +102,9 @@ SpriteSection section(Bytes bytes) {
 	while (used && records[used - 1] == std::byte{}) --used;
 	std::size_t pos = 0;
 	for (; pos < used && records.size() - pos >= 3; pos += 3) {
-		auto image = octet(records, pos), clip = octet(records, pos + 1), mirror = octet(records, pos + 2);
+		auto image = octet(records, pos);
+		auto clip = octet(records, pos + 1);
+		auto mirror = octet(records, pos + 2);
 		if (image >= result.sheets.size() || clip >= result.animation_slots.size() || mirror > 1) break;
 		result.records.push_back({image, clip, mirror});
 	}

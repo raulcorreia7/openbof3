@@ -49,7 +49,7 @@ Buffer encode_sep(const SequencePackage& package) {
 	Buffer out;
 	put32(out, magic);
 	put16(out, 0);
-	for (auto& seq : package.sequences) {
+	for (const auto& seq : package.sequences) {
 		validate(seq);
 		put16(out, std::byteswap(seq.id));
 		put16(out, std::byteswap(seq.ticks_per_quarter));

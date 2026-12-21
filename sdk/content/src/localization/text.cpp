@@ -71,9 +71,9 @@ GameText decode_text(TextEncoding encoding, std::span<const std::byte> bytes) {
 std::vector<std::byte> encode_text(const GameText& text) {
 	std::vector<std::byte> bytes;
 	for (const auto& token : text.tokens) {
-		if (auto c = std::get_if<char32_t>(&token)) {
+		if (const auto* c = std::get_if<char32_t>(&token)) {
 			bytes.push_back(encode_glyph(*c));
-		} else if (auto raw = std::get_if<std::byte>(&token)) {
+		} else if (const auto* raw = std::get_if<std::byte>(&token)) {
 			if (control(text.encoding, static_cast<TextCode>(*raw)) || glyph(*raw))
 				throw std::runtime_error("raw byte would change text token type");
 			bytes.push_back(*raw);

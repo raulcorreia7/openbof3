@@ -135,12 +135,12 @@ std::vector<std::byte> encode_emi(const EmiArchive& archive) {
     std::vector<std::byte> bytes(emi_sector_size, std::byte{0});
     write_u32(bytes, 0, static_cast<std::uint32_t>(count));
     write_u32(bytes, 4, archive.version);
-    std::copy(archive.magic.begin(), archive.magic.end(), bytes.begin() + 8);
+    std::ranges::copy(archive.magic, bytes.begin() + 8);
 
     const auto header_pad = resized_padding(archive.header_padding, emi_sector_size - table_end,
                                             canonical_header_fill);
-    std::copy(header_pad.begin(), header_pad.end(),
-              bytes.begin() + static_cast<std::ptrdiff_t>(table_end));
+    std::ranges::copy(header_pad,
+                      bytes.begin() + static_cast<std::ptrdiff_t>(table_end));
 
     std::uint64_t offset = emi_sector_size;
     for (std::size_t index = 0; index < count; ++index) {
@@ -158,8 +158,8 @@ std::vector<std::byte> encode_emi(const EmiArchive& archive) {
         const auto payload_start = checked_size(offset);
         if (payload_start > bytes.max_size() - entry.payload.size()) invalid("archive size overflows");
         bytes.resize(payload_start + entry.payload.size());
-        std::copy(entry.payload.begin(), entry.payload.end(),
-                  bytes.begin() + static_cast<std::ptrdiff_t>(payload_start));
+        std::ranges::copy(entry.payload,
+                          bytes.begin() + static_cast<std::ptrdiff_t>(payload_start));
         const auto end = offset + entry.payload.size();
         if (end < offset) invalid("entry range overflows");
         const auto aligned_end = align_sector(end);

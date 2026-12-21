@@ -52,9 +52,12 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-	auto& vh = find_format("vab-header");
-	auto& vb = find_format("vab-body");
-	unsigned pairs = 0, bodies = 0, tones = 0, samples = 0;
+	const auto& vh = find_format("vab-header");
+	const auto& vb = find_format("vab-body");
+	unsigned pairs = 0;
+	unsigned bodies = 0;
+	unsigned tones = 0;
+	unsigned samples = 0;
 	archives(bin, [&](EmiArchive& archive) {
 		auto before = pairs;
 		std::set<std::uint32_t> paired;
@@ -69,7 +72,7 @@ void retail(const Disc& bin) {
 			require(match != archive.entries.end(), "missing bank body");
 			auto h = vh.decode(input);
 			auto b = vb.decode({match->payload, match->file_type, match->ram_ptr});
-			auto& header = std::any_cast<const VabHeader&>(h);
+			const auto& header = std::any_cast<const VabHeader&>(h);
 			validate_bank(header, std::any_cast<const VabBody&>(b));
 			tones += header.tone_count;
 			samples += header.sample_count;

@@ -14,7 +14,10 @@ void check(bool valid) {
 }
 
 void check_step(SpriteStep step, std::size_t steps, std::size_t frames, ClipSource source) {
-	if (step.delay >= 128) return check(step.target < steps);
+	if (step.delay >= 128) {
+		check(step.target < steps);
+		return;
+	}
 	// Some US scripts select the word immediately after the frame directory.
 	check(step.target < frames || (source == ClipSource::script && step.target == frames));
 }
@@ -23,10 +26,12 @@ void check_step(SpriteStep step, std::size_t steps, std::size_t frames, ClipSour
 
 SpriteAnimation wire::read_clip(Bytes bytes, ClipSource source) {
 	SpriteAnimation result;
-	auto frames = octet(bytes, 0), steps = octet(bytes, 1);
+	auto frames = octet(bytes, 0);
+	auto steps = octet(bytes, 1);
 	std::size_t pos = 2;
 	for (unsigned i = 0; i < steps; ++i) {
-		auto delay = octet(bytes, pos++), target = octet(bytes, pos++);
+		auto delay = octet(bytes, pos++);
+		auto target = octet(bytes, pos++);
 		check_step({delay, target}, steps, frames, source);
 		result.steps.push_back({delay, target});
 	}

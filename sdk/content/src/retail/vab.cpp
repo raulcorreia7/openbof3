@@ -21,7 +21,8 @@ void check(bool valid) {
 }
 
 std::size_t validate(const VabHeader& header) {
-	std::size_t block = 0, tones = 0;
+	std::size_t block = 0;
+	std::size_t tones = 0;
 	for (std::size_t i = 0; i < header.programs.size(); ++i) {
 		auto count = header.programs[i].tones;
 		if (!count) continue;
@@ -42,7 +43,7 @@ std::size_t validate(const VabHeader& header) {
 }
 
 void validate(const VabBody& body) {
-	for (auto& frame : body.frames)
+	for (const auto& frame : body.frames)
 		check((frame.filter_shift >> 4) <= 4 && (frame.filter_shift & 15) <= 12 && frame.flags <= 7);
 }
 
@@ -100,12 +101,12 @@ Buffer encode_vab_header(const VabHeader& header) {
 	out.push_back(std::byte{header.volume});
 	out.push_back(std::byte{header.pan});
 	append(out, header.attributes);
-	for (auto& p : header.programs) {
+	for (const auto& p : header.programs) {
 		for (auto b : {p.tones, p.volume, p.priority, p.mode, p.pan}) out.push_back(std::byte{b});
 		append(out, p.attributes);
 	}
-	for (auto& block : header.blocks) {
-		for (auto& t : block) {
+	for (const auto& block : header.blocks) {
+		for (const auto& t : block) {
 			for (auto b : {t.priority, t.mode, t.volume, t.pan, t.center, t.shift, t.low, t.high})
 				out.push_back(std::byte{b});
 			append(out, t.modulation);

@@ -12,8 +12,8 @@ namespace {
 void synthetic() {
 	std::vector<std::byte> bytes(5000);
 	Input input{bytes, 0, 0x80032000};
-	auto& reserve = find_format("reserve");
-	auto& cells = find_format("area-cells");
+	const auto& reserve = find_format("reserve");
+	const auto& cells = find_format("area-cells");
 	require(reserve.probe(input) && !cells.probe(input), "zero reserve classified as grid");
 	bytes.back() = std::byte{1};
 	require(!reserve.probe(input) && cells.probe(input), "grid classified as reserve");

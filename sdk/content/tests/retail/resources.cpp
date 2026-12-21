@@ -23,7 +23,8 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-	std::size_t first = 0, second = 0;
+	std::size_t first = 0;
+	std::size_t second = 0;
 	entries<ResourceTable>(bin, "resources", 44, [&](const ResourceTable& table) {
 		first += table.first.messages.size();
 		second += table.second.messages.size();

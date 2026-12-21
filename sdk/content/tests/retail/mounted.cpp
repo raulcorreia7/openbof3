@@ -28,5 +28,8 @@ TEST_CASE("sdk_content_retail_mounted") {
     REQUIRE_MESSAGE(format.encode(*image) == edit, "borrowed a removed overlay");
     REQUIRE_MESSAGE(format.encode(decode_asset(files, "image.tim", 100, format).value()) == base, "restore");
     files.add(make_memory_mount({{"image.tim", {std::byte{1}}}}).value());
-    reject([&] { (void)decode_asset(files, "image.tim", 100, format); });
+    reject([&] {
+        const auto decoded = decode_asset(files, "image.tim", 100, format);
+        (void)decoded;
+    });
 }

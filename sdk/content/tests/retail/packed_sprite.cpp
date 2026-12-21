@@ -33,7 +33,8 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-	std::size_t slots = 0, clips = 0;
+	std::size_t slots = 0;
+	std::size_t clips = 0;
 	entries<PackedSprite>(bin, "packed-sprite", 65, [&](const PackedSprite& packed) {
 		require(packed.sprite().sections().size() == 3, "missing sprite sections");
 		for (const auto& section : packed.sprite().sections()) {

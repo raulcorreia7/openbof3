@@ -20,6 +20,7 @@ std::string str(const read_queue::completion& done) {
 
 std::vector<read_queue::ticket> ids(const std::vector<read_queue::completion>& done) {
     std::vector<read_queue::ticket> out;
+    out.reserve(done.size());
     for (const auto& d : done) out.push_back(d.id);
     return out;
 }

@@ -24,7 +24,7 @@ private:
 	friend std::vector<std::byte> encode_packed_sprite(const PackedSprite&);
 };
 
-PackedSprite parse_packed_sprite(std::span<const std::byte> payload);
+PackedSprite parse_packed_sprite(std::span<const std::byte> input);
 std::vector<std::byte> encode_packed_sprite(const PackedSprite& sprite);
 
 } // namespace content::retail

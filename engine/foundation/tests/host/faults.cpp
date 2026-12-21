@@ -18,29 +18,33 @@ bool fail_directory_fsync = false;
 }
 
 extern "C" {
-dirent* __real_readdir(DIR* directory);
-int __real_fstatat(int directory, const char* name, struct stat* status, int flags);
-int __real_fsync(int fd);
+dirent* real_readdir(DIR* directory) asm("__real_readdir");
+int real_fstatat(int directory, const char* name, struct stat* status, int flags) asm("__real_fstatat");
+int real_fsync(int fd) asm("__real_fsync");
 
-dirent* __wrap_readdir(DIR* directory) {
-    if (!fail_readdir) return __real_readdir(directory);
+dirent* wrap_readdir(DIR* directory) asm("__wrap_readdir");
+int wrap_fstatat(int directory, const char* name, struct stat* status, int flags) asm("__wrap_fstatat");
+int wrap_fsync(int fd) asm("__wrap_fsync");
+
+dirent* wrap_readdir(DIR* directory) {
+    if (!fail_readdir) return real_readdir(directory);
     errno = EIO;
     return nullptr;
 }
 
-int __wrap_fstatat(int directory, const char* name, struct stat* status, int flags) {
-    if (!fail_fstatat) return __real_fstatat(directory, name, status, flags);
+int wrap_fstatat(int directory, const char* name, struct stat* status, int flags) {
+    if (!fail_fstatat) return real_fstatat(directory, name, status, flags);
     errno = EIO;
     return -1;
 }
 
-int __wrap_fsync(int fd) {
+int wrap_fsync(int fd) {
     struct stat status {};
     if (fail_directory_fsync && ::fstat(fd, &status) == 0 && S_ISDIR(status.st_mode)) {
         errno = EIO;
         return -1;
     }
-    return __real_fsync(fd);
+    return real_fsync(fd);
 }
 }
 

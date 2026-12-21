@@ -31,7 +31,7 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-	auto& format = find_format("area-actors");
+	const auto& format = find_format("area-actors");
 	std::size_t count = 0;
 	archives(bin, [&](EmiArchive& archive) {
 		auto before = count;
@@ -39,7 +39,7 @@ void retail(const Disc& bin) {
 			Input input{entry.payload, entry.file_type, entry.ram_ptr};
 			if (!format.probe(input)) continue;
 			auto decoded = format.decode(input);
-			auto& table = std::any_cast<const ActorTable&>(decoded);
+			const auto& table = std::any_cast<const ActorTable&>(decoded);
 			auto script = std::ranges::find(archive.entries, 0x800d3800u, &EmiEntry::ram_ptr);
 			require(script != archive.entries.end(), "missing area script");
 			auto scripts = parse_script(script->payload);

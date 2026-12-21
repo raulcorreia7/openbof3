@@ -10,6 +10,7 @@
 #include <system_error>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace foundation::host {
 namespace fs = std::filesystem;
@@ -24,7 +25,7 @@ std::string read_file(const fs::path& path, std::size_t limit) {
     if (file.get() < 0) fail(path);
     struct stat status {};
     if (::fstat(file.get(), &status) != 0) fail(path);
-    if (!S_ISREG(status.st_mode) || status.st_size < 0 || static_cast<std::uintmax_t>(status.st_size) > limit)
+    if (!S_ISREG(status.st_mode) || status.st_size < 0 || std::cmp_greater(status.st_size, limit))
         throw std::runtime_error("Expected a bounded regular file");
     std::string bytes(static_cast<std::size_t>(status.st_size), '\0');
     std::size_t offset = 0;
