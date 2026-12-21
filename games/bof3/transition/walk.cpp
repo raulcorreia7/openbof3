@@ -1,4 +1,5 @@
 #include <bof3/field_controls.hpp>
+#include <bof3/types.hpp>
 
 #include "session_field.h"
 #include "session_walk.h"
@@ -7,23 +8,24 @@
 
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <limits>
+
+using bof3::u8;
 
 using Step = bof3::WalkStep;
 
-int session_walk_hook(int x, int y, WalkHook scenario, WalkHook fallback) {
+bof3::i32 session_walk_hook(bof3::i32 x, bof3::i32 y, WalkHook scenario, WalkHook fallback) {
     return session_field_controls().walk.test(x, y, scenario, fallback);
 }
 
-WalkDecision session_walk(unsigned terrain, unsigned facing, unsigned rate, int wide, int camera) {
+WalkDecision session_walk(bof3::u32 terrain, bof3::u32 facing, bof3::u32 rate, bof3::i32 wide, bof3::i32 camera) {
     // The original hooks may suspend. Never borrow the world's controls across a dispatch.
     const auto walk = session_field_controls().walk;
     const Step::Attempt attempt{static_cast<Step::Terrain>(terrain), static_cast<Step::Facing>(facing), rate, wide != 0,
                                 camera != 0};
-    constexpr Step::Effects effects{[](unsigned ticks, unsigned distance, bool skip) {
-                                        if (ticks > std::numeric_limits<unsigned char>::max() ||
-                                            distance > static_cast<unsigned>(std::numeric_limits<int>::max()))
+    constexpr Step::Effects effects{[](bof3::u32 ticks, bof3::u32 distance, bool skip) {
+                                        if (ticks > std::numeric_limits<bof3::u8>::max() ||
+                                            distance > static_cast<bof3::u32>(std::numeric_limits<bof3::i32>::max()))
                                             return Step::Hit::Blocked;
                                         return static_cast<Step::Hit>(walk_project(ticks, distance, skip));
                                     },
@@ -39,7 +41,7 @@ WalkDecision session_walk(unsigned terrain, unsigned facing, unsigned rate, int 
                                     [] { return walk_set_palette() != 0; },
                                     [](bool sound) { walk_play_exit(sound); }};
     const auto result = walk.advance(walk.rules, attempt, effects);
-    const auto action = result.action == Step::Action::Interrupted ? 255u : static_cast<unsigned>(result.action);
+    const auto action = result.action == Step::Action::Interrupted ? 255u : static_cast<bof3::u32>(result.action);
     using enum Step::Entry;
     return {action,
             result.entry == Immediate || result.entry == Walking,
@@ -51,34 +53,35 @@ WalkDecision session_walk(unsigned terrain, unsigned facing, unsigned rate, int 
 }
 
 namespace {
-bool representable(double value) {
-    return std::isfinite(value) && value >= std::numeric_limits<int>::min() && value <= std::numeric_limits<int>::max();
+bool representable(bof3::f64 value) {
+    return std::isfinite(value) && value >= std::numeric_limits<bof3::i32>::min() &&
+           value <= std::numeric_limits<bof3::i32>::max();
 }
 } // namespace
 
-WalkSpeed session_walk_velocity(unsigned facing, unsigned rate, int wide, int dx, int dy) {
-    constexpr double scale = 65536.;
+WalkSpeed session_walk_velocity(bof3::u32 facing, bof3::u32 rate, bof3::i32 wide, bof3::i32 dx, bof3::i32 dy) {
+    constexpr bof3::f64 scale = 65536.;
     const auto& field = session_field_controls();
     const auto plan = field.velocity.plan(field.walk.rules, static_cast<Step::Facing>(facing), rate, wide != 0,
                                           dx / scale, dy / scale);
     const auto x = plan.dx * scale;
     const auto y = plan.dy * scale;
-    if (!plan.ticks || plan.ticks > std::numeric_limits<unsigned char>::max() || !representable(x) || !representable(y))
+    if (!plan.ticks || plan.ticks > std::numeric_limits<bof3::u8>::max() || !representable(x) || !representable(y))
         return {};
-    return {static_cast<int>(x), static_cast<int>(y), plan.ticks};
+    return {static_cast<bof3::i32>(x), static_cast<bof3::i32>(y), plan.ticks};
 }
 
-int session_walk_scroll(int leader, int locked) {
+bof3::i32 session_walk_scroll(bof3::i32 leader, bof3::i32 locked) {
     return session_field_controls().velocity.scroll(leader != 0, locked != 0);
 }
 
-int session_walk_rise(int delta, unsigned ticks) {
+bof3::i32 session_walk_rise(bof3::i32 delta, bof3::u32 ticks) {
     // The actor record stores a whole vertical displacement, truncated toward zero.
     const auto rise = session_field_controls().velocity.rise(delta, ticks);
-    return representable(rise) ? static_cast<int>(rise) : 0;
+    return representable(rise) ? static_cast<bof3::i32>(rise) : 0;
 }
 
-int session_walk_retry(int delta) {
+bof3::i32 session_walk_retry(bof3::i32 delta) {
     const auto& velocity = session_field_controls().velocity;
     return velocity.retry(delta, velocity.retry_rise);
 }
@@ -89,11 +92,11 @@ using Kind = Cells::Kind;
 
 // A classified sample has stricter meanings than an authored map tile.
 // Ledge and ladder samples are exact codes. Only layers and exits retain variants.
-enum : std::uint8_t { Blocked = 0x10, Layer = 0x20, Ledge = 0x70, Exit = 0xa0, Ladder = 0xb0, Missing = 0xff };
-constexpr unsigned family = 0xf0;
-constexpr unsigned variant = 0x0f;
+enum : u8 { Blocked = 0x10, Layer = 0x20, Ledge = 0x70, Exit = 0xa0, Ladder = 0xb0, Missing = 0xff };
+constexpr bof3::u32 family = 0xf0;
+constexpr bof3::u32 variant = 0x0f;
 
-constexpr Cells::Cell decode_walk_cell(unsigned code) noexcept {
+constexpr Cells::Cell decode_walk_cell(bof3::u32 code) noexcept {
     if (code == Missing) return {Kind::Blocked};
     if (code == Ledge) return {Kind::Ledge};
     if (code == Ladder) return {Kind::Ladder};
@@ -102,7 +105,7 @@ constexpr Cells::Cell decode_walk_cell(unsigned code) noexcept {
     return {Kind::Floor};
 }
 
-constexpr unsigned encode_walk_cell(Cells::Cell result) noexcept {
+constexpr bof3::u32 encode_walk_cell(Cells::Cell result) noexcept {
     switch (result.kind) {
     case Kind::Floor:
         return 0;
@@ -121,11 +124,11 @@ constexpr unsigned encode_walk_cell(Cells::Cell result) noexcept {
 }
 } // namespace
 
-unsigned walk_cells(const unsigned char* scratch, unsigned size, const unsigned char* slots, unsigned count, int wide,
-                    int straight) {
+bof3::u32 walk_cells(const bof3::u8* scratch, bof3::u32 size, const bof3::u8* slots, bof3::u32 count, bof3::i32 wide,
+                     bof3::i32 straight) {
     std::array<Cells::Cell, 5> samples;
     if (count > samples.size()) return Blocked;
-    unsigned n = 0;
+    bof3::u32 n = 0;
     while (n < count && slots[n]) {
         if (slots[n] >= size) return Blocked;
         samples[n] = decode_walk_cell(scratch[slots[n]]);
@@ -135,18 +138,18 @@ unsigned walk_cells(const unsigned char* scratch, unsigned size, const unsigned 
     return encode_walk_cell(session_field_controls().cells.evaluate(std::span{samples}.first(n), width, straight != 0));
 }
 
-unsigned walk_cell_action(unsigned cell) {
-    return static_cast<unsigned>(session_field_controls().cells.action(cell & variant));
+bof3::u32 walk_cell_action(bof3::u32 cell) {
+    return static_cast<bof3::u32>(session_field_controls().cells.action(cell & variant));
 }
 
-unsigned walk_blocked_facing(unsigned center, unsigned horizontal, unsigned vertical) {
+bof3::u32 walk_blocked_facing(bof3::u32 center, bof3::u32 horizontal, bof3::u32 vertical) {
     using Turn = Cells::Turn;
-    static_assert(static_cast<unsigned>(Turn::Keep) == WALK_KEEP && static_cast<unsigned>(Turn::Stop) == WALK_STOP &&
-                  static_cast<unsigned>(Turn::SnapHorizontal) == WALK_HORIZONTAL &&
-                  static_cast<unsigned>(Turn::SnapVertical) == WALK_VERTICAL &&
-                  static_cast<unsigned>(Turn::Clockwise) == WALK_CLOCKWISE);
-    const auto blocked = [](unsigned code) { return code == Blocked || code == Layer; };
-    return static_cast<unsigned>(
+    static_assert(static_cast<bof3::u32>(Turn::Keep) == WALK_KEEP && static_cast<bof3::u32>(Turn::Stop) == WALK_STOP &&
+                  static_cast<bof3::u32>(Turn::SnapHorizontal) == WALK_HORIZONTAL &&
+                  static_cast<bof3::u32>(Turn::SnapVertical) == WALK_VERTICAL &&
+                  static_cast<bof3::u32>(Turn::Clockwise) == WALK_CLOCKWISE);
+    const auto blocked = [](bof3::u32 code) { return code == Blocked || code == Layer; };
+    return static_cast<bof3::u32>(
         session_field_controls().cells.resolve(blocked(center), blocked(horizontal), blocked(vertical)));
 }
 
@@ -155,37 +158,38 @@ using Steering = bof3::WalkSteering;
 using Facing = Steering::Facing;
 
 WalkSpan project_span(Steering::Segment path) {
-    return {static_cast<short>(path.from.x), static_cast<short>(path.from.y), static_cast<short>(path.to.x),
-            static_cast<short>(path.to.y)};
+    return {static_cast<bof3::i16>(path.from.x), static_cast<bof3::i16>(path.from.y), static_cast<bof3::i16>(path.to.x),
+            static_cast<bof3::i16>(path.to.y)};
 }
 } // namespace
 
-unsigned session_walk_turn(unsigned current, unsigned first, unsigned second, unsigned target) {
+bof3::u32 session_walk_turn(bof3::u32 current, bof3::u32 first, bof3::u32 second, bof3::u32 target) {
     const auto turn = session_field_controls().steering.turn;
-    return static_cast<unsigned>(turn(static_cast<Facing>(current), static_cast<Facing>(first),
-                                      static_cast<Facing>(second), static_cast<Facing>(target)));
+    return static_cast<bof3::u32>(turn(static_cast<Facing>(current), static_cast<Facing>(first),
+                                       static_cast<Facing>(second), static_cast<Facing>(target)));
 }
 
-WalkHeading session_walk_avoid(unsigned current, unsigned target, int first, int second) {
+WalkHeading session_walk_avoid(bof3::u32 current, bof3::u32 target, bof3::i32 first, bof3::i32 second) {
     const auto avoid = session_field_controls().steering.avoid;
     const auto choice = avoid(static_cast<Facing>(current), static_cast<Facing>(target), first != 0, second != 0);
-    return {static_cast<unsigned>(choice.facing), choice.blocked};
+    return {static_cast<bof3::u32>(choice.facing), choice.blocked};
 }
 
-WalkProbe session_walk_edge(int x, int y, int ahead_x, int ahead_y, unsigned facing, unsigned index) {
+WalkProbe session_walk_edge(bof3::i32 x, bof3::i32 y, bof3::i32 ahead_x, bof3::i32 ahead_y, bof3::u32 facing,
+                            bof3::u32 index) {
     const auto edge =
         session_field_controls().steering.edge({x, y}, {ahead_x, ahead_y}, static_cast<Facing>(facing), index);
     return {project_span(edge.span), edge.axis == Steering::Axis::Horizontal};
 }
 
-WalkSpan session_walk_sample(int x, int y, WalkSpan path, int wide, unsigned index) {
+WalkSpan session_walk_sample(bof3::i32 x, bof3::i32 y, WalkSpan path, bof3::i32 wide, bof3::u32 index) {
     return project_span(
         session_field_controls().steering.sample({x, y}, {{path.x0, path.y0}, {path.x1, path.y1}}, wide != 0, index));
 }
 
 namespace {
 using Surface = Cells::Surface;
-enum : std::uint8_t {
+enum : u8 {
     Gate = 0x11,
     Counter = 0x30,
     Wall = 0x40,
@@ -196,7 +200,7 @@ enum : std::uint8_t {
     Prop = 0xf0
 };
 
-constexpr Surface walk_surface(unsigned code) noexcept {
+constexpr Surface walk_surface(bof3::u32 code) noexcept {
     switch (code & family) {
     case Blocked:
         return code == Gate ? Surface::Gate : Surface::Obstacle;
@@ -219,13 +223,13 @@ constexpr Surface walk_surface(unsigned code) noexcept {
     }
 }
 
-constexpr Cells::Cell walk_approach(unsigned code) noexcept {
+constexpr Cells::Cell walk_approach(bof3::u32 code) noexcept {
     if ((code & family) == Ladder) return {Kind::Ladder, code & variant};
     if (code == Threshold) return {Kind::Threshold};
     return decode_walk_cell(code);
 }
 
-constexpr unsigned walk_sample_code(Cells::Result result, unsigned cell) noexcept {
+constexpr bof3::u32 walk_sample_code(Cells::Result result, bof3::u32 cell) noexcept {
     using Result = Cells::Result;
     switch (result) {
     case Result::Open:
@@ -237,25 +241,26 @@ constexpr unsigned walk_sample_code(Cells::Result result, unsigned cell) noexcep
     case Result::Ladder:
         return Ladder;
     case Result::Door:
-        return Exit | static_cast<unsigned>(Cells::Door);
+        return Exit | static_cast<bof3::u32>(Cells::Door);
     default:
         return Missing;
     }
 }
 } // namespace
 
-WalkSample walk_sample(unsigned cell, unsigned approach, unsigned facing, int follower, int world_map, int gate_open) {
+WalkSample walk_sample(bof3::u32 cell, bof3::u32 approach, bof3::u32 facing, bof3::i32 follower, bof3::i32 world_map,
+                       bof3::i32 gate_open) {
     const auto plan = session_field_controls().cells.sample({walk_surface(cell), cell & variant,
                                                              walk_approach(approach), static_cast<Step::Facing>(facing),
                                                              follower != 0, world_map != 0, gate_open != 0});
     return {walk_sample_code(plan.result, cell), plan.check != Cells::Check::None, plan.check == Cells::Check::Drop};
 }
 
-int walk_step_high(int step, int height) {
+bof3::i32 walk_step_high(bof3::i32 step, bof3::i32 height) {
     return step && height > session_field_controls().walk.rules.max_step;
 }
 
-unsigned session_walk_terrain(void) {
+bof3::u32 session_walk_terrain(void) {
     using Policy = bof3::WalkDispatch;
     using Axis = Policy::Axis;
     using Row = Policy::Row;
@@ -279,41 +284,41 @@ unsigned session_walk_terrain(void) {
             walk_stage(wide, row == Row::Corner, row == Row::Leading, row == Row::Spread, axis == Axis::Horizontal);
         },
         [](Slot slot) {
-            constexpr unsigned slots[] = {8, 9, 10, 11, 2, 4};
-            const auto code = walk_cell(slots[static_cast<unsigned>(slot)]);
+            constexpr bof3::u32 slots[] = {8, 9, 10, 11, 2, 4};
+            const auto code = walk_cell(slots[static_cast<bof3::u32>(slot)]);
             if (code == Blocked) return Cells::Cell{Kind::Blocked};
             return decode_walk_cell(code);
         },
-        [](Slot slot) { return static_cast<Step::Terrain>(walk_exit(8 + static_cast<unsigned>(slot))); },
-        [](Step::Facing facing) { walk_face(static_cast<unsigned>(facing)); },
+        [](Slot slot) { return static_cast<Step::Terrain>(walk_exit(8 + static_cast<bof3::u32>(slot))); },
+        [](Step::Facing facing) { walk_face(static_cast<bof3::u32>(facing)); },
         [](Axis axis) { walk_snap(axis == Axis::Horizontal); },
         [](bool wide) { return walk_resolve(wide) != 0; },
         [](Axis axis, bool wide, Step::Facing facing, Cells::Cell match) {
             const auto code =
-                !wide && match.kind == Kind::Blocked ? static_cast<unsigned>(Missing) : encode_walk_cell(match);
-            return walk_avoid(axis == Axis::Horizontal, wide, static_cast<unsigned>(facing), code) != 0;
+                !wide && match.kind == Kind::Blocked ? static_cast<bof3::u32>(Missing) : encode_walk_cell(match);
+            return walk_avoid(axis == Axis::Horizontal, wide, static_cast<bof3::u32>(facing), code) != 0;
         },
         [](Policy::Target goal, Axis axis, Height probe) {
-            const int offset = (probe == Height::Forward) - (probe == Height::Reverse);
+            const bof3::i32 offset = (probe == Height::Forward) - (probe == Height::Reverse);
             return walk_high({goal.x, goal.y}, axis == Axis::Horizontal, offset, probe == Height::Offset) != 0;
         },
         [](Policy::Target goal) { walk_redirect({goal.x, goal.y}); }};
     const auto dispatch = session_field_controls().movement.dispatch;
-    return static_cast<unsigned>(dispatch(effects));
+    return static_cast<bof3::u32>(dispatch(effects));
 }
 
-void session_floor_reaction(int blinking) {
+void session_floor_reaction(bof3::i32 blinking) {
     using Policy = bof3::WalkDispatch;
     constexpr Policy::FloorEffects effects{
         [] { return static_cast<Step::Facing>(floor_prepare()); },
-        [](Step::Facing facing) { return static_cast<Step::Terrain>(floor_probe(static_cast<unsigned>(facing))); },
+        [](Step::Facing facing) { return static_cast<Step::Terrain>(floor_probe(static_cast<bof3::u32>(facing))); },
         floor_occupied,
         floor_clear,
         floor_begin,
         floor_debit,
         floor_move,
         floor_apply,
-        [](Step::Facing facing, unsigned ticks) { floor_flash(static_cast<unsigned>(facing), ticks); },
+        [](Step::Facing facing, bof3::u32 ticks) { floor_flash(static_cast<bof3::u32>(facing), ticks); },
         floor_moving,
         floor_remaining,
         floor_display};

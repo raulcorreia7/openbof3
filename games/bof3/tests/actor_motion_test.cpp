@@ -1,6 +1,6 @@
 #include <bof3/actor_motion.hpp>
+#include <bof3/types.hpp>
 
-#include <cstdint>
 #include <doctest/doctest.h>
 
 namespace {
@@ -8,7 +8,7 @@ namespace {
 using namespace bof3;
 
 struct VelocityCase {
-    std::int32_t x, y, velocity_x, velocity_y, expected_x, expected_y;
+    bof3::i32 x, y, velocity_x, velocity_y, expected_x, expected_y;
 };
 
 TEST_CASE("ActorMotion applies retail velocity integration and fixed-point grid boundaries") {
@@ -26,9 +26,9 @@ TEST_CASE("ActorMotion applies retail velocity integration and fixed-point grid 
         {0x00008000, -0x8000, 0x00007FFF, 0x00008000, 0x00008000, 0},
         {-0x8000, -0x8001, 1, 0, -0x8000, -0x10000},
         {0, 0, -1, -0x00010000, 0, 0},
-        {0x7FFFFFFF, 0x7FFFFFFF, 1, 1, static_cast<std::int32_t>(0x80000000u), static_cast<std::int32_t>(0x80000000u)},
-        {static_cast<std::int32_t>(0x80000000u), 0, 1, 1, static_cast<std::int32_t>(0x80000000u), 0},
-        {0x7FFF8000, 0x00007FFF, 0x00008000, 0x00010000, static_cast<std::int32_t>(0x80000000u), 0x00010000},
+        {0x7FFFFFFF, 0x7FFFFFFF, 1, 1, static_cast<bof3::i32>(0x80000000u), static_cast<bof3::i32>(0x80000000u)},
+        {static_cast<bof3::i32>(0x80000000u), 0, 1, 1, static_cast<bof3::i32>(0x80000000u), 0},
+        {0x7FFF8000, 0x00007FFF, 0x00008000, 0x00010000, static_cast<bof3::i32>(0x80000000u), 0x00010000},
     };
     for (const auto& item : cases) {
         const auto result = motion.apply_velocity({item.x, item.y}, item.velocity_x, item.velocity_y);
@@ -66,7 +66,7 @@ TEST_CASE("ActorMotion reset clears the work record and current actor independen
 
     // Default policies are per-instance values; a world can replace either rule.
     ActorMotion custom{};
-    custom.apply_velocity = [](ActorMotion::Point point, std::int32_t, std::int32_t) noexcept {
+    custom.apply_velocity = [](ActorMotion::Point point, bof3::i32, bof3::i32) noexcept {
         point.x = 11;
         point.y = -22;
         return point;

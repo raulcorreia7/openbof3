@@ -1,5 +1,6 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
 #include <foundation/io/vfs.hpp>
 
 #include <cstddef>
@@ -10,7 +11,7 @@
 #include <string_view>
 
 namespace foundation::host {
-std::string read_file(const std::filesystem::path& path, std::size_t limit);
+std::string read_file(const std::filesystem::path& path, scalars::usize limit);
 void replace_file(const std::filesystem::path& path, std::string_view bytes);
 
 // Opens a regular file read-only as a source, resolving absolute and relative paths as the host

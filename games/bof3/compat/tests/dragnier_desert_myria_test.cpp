@@ -1,8 +1,8 @@
 #include <bof3/compat/dragnier_desert_myria.hpp>
+#include <bof3/types.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <initializer_list>
 #include <limits>
@@ -10,16 +10,16 @@
 namespace {
 using namespace bof3::compat;
 
-constexpr std::uint64_t bit(unsigned index) noexcept {
-    return std::uint64_t{1} << index;
+constexpr bof3::u64 bit(bof3::u32 index) noexcept {
+    return bof3::u64{1} << index;
 }
 
 struct Probe {
-    unsigned area{};
-    unsigned room{};
-    float x{};
-    float y{};
-    std::uint64_t flags{};
+    bof3::u32 area{};
+    bof3::u32 room{};
+    bof3::f32 x{};
+    bof3::f32 y{};
+    bof3::u64 flags{};
 };
 } // namespace
 
@@ -72,8 +72,8 @@ bool check_dragnier_desert_myria_triggers() {
     const auto all_friends = base15 | bit(12) | bit(13) | bit(14) | bit(15) | bit(16);
     if (myria_arrive(174, 49.f, 39.f, all_friends) != EndgameTrigger{5, 5, 0, 0xff, 0, false, true}) return false;
 
-    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
-    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<bof3::f32>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](bof3::f32 bad) {
         return dragnier_step(86, 1, 0, 0, false, bad, 58.f, 0) == EndgameTrigger{} &&
                desert_step(148, 4, false, bad, 54.f, 0) == EndgameTrigger{} &&
                myria_step(174, 0, false, bad, 35.f, 0) == EndgameTrigger{};
@@ -98,10 +98,10 @@ bool check_dragnier_desert_myria_triggers() {
         {143u, 0u, 46.f, 32.f, bit(0x1c)},
         {145u, 5u, 64.f, 106.f, 0u},
     };
-    for (unsigned facing : {0u, 2u, 6u, 7u}) {
-        for (unsigned leader : {2u, 5u, 7u, 8u}) {
+    for (bof3::u32 facing : {0u, 2u, 6u, 7u}) {
+        for (bof3::u32 leader : {2u, 5u, 7u, 8u}) {
             for (const auto& p : dragnier_probes) {
-                for (float d : {-0.5f, 0.f, 0.5f}) {
+                for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
                     if (dragnier_step(p.area, p.room, facing, leader, true, p.x + d, p.y + d, p.flags) !=
                         portable_dragnier_step(p.area, p.room, facing, leader, true, p.x + d, p.y + d, p.flags))
                         return false;
@@ -128,7 +128,7 @@ bool check_dragnier_desert_myria_triggers() {
     };
     for (bool flag : {false, true}) {
         for (const auto& p : desert_probes) {
-            for (float d : {-0.5f, 0.f, 0.5f}) {
+            for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
                 if (desert_step(p.area, p.room, flag, p.x + d, p.y + d, p.flags) !=
                     portable_desert_step(p.area, p.room, flag, p.x + d, p.y + d, p.flags))
                     return false;
@@ -145,7 +145,7 @@ bool check_dragnier_desert_myria_triggers() {
     };
     for (bool ev81 : {false, true}) {
         for (const auto& p : myria_probes) {
-            for (float d : {-0.5f, 0.f, 0.5f}) {
+            for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
                 if (myria_step(p.area, p.room, ev81, p.x + d, p.y + d, p.flags) !=
                     portable_myria_step(p.area, p.room, ev81, p.x + d, p.y + d, p.flags))
                     return false;

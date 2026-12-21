@@ -1,45 +1,48 @@
 #include <bof3/character_stats.hpp>
 #include <bof3/inventory_rules.hpp>
 #include <bof3/roster.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "trial.hpp"
 
 #include <algorithm>
 #include <array>
 #include <concepts>
-#include <cstddef>
-#include <cstdint>
 #include <limits>
 #include <span>
 #include <utility>
 
 namespace {
+using foundation::scalars::i64;
+using foundation::scalars::u16;
+using foundation::scalars::u32;
+using foundation::scalars::u64;
+using foundation::scalars::u8;
+using foundation::scalars::usize;
 
 using properties::check;
 using properties::Random;
 
-constexpr std::size_t kSlots = 320;
+constexpr usize kSlots = 320;
 
 void check_roster(Random& random) {
     constexpr unsigned vacant = ~0u;
     using Roster = bof3::PartyRoster;
-    const auto capacity =
-        static_cast<std::size_t>(random.range(0, 3) == 0 ? random.range(1, 5) : random.range(256, 300));
+    const auto capacity = static_cast<usize>(random.range(0, 3) == 0 ? random.range(1, 5) : random.range(256, 300));
     std::array<unsigned, kSlots> field{};
     std::array<unsigned, kSlots> battle{};
     field.fill(vacant);
     battle.fill(vacant);
-    for (std::size_t i = 0; i < capacity; ++i) field[i] = battle[i] = static_cast<unsigned>(i + 1);
-    for (std::size_t i = capacity; i > 1; --i)
-        std::swap(battle[i - 1], battle[static_cast<std::size_t>(random.range(0, i - 1))]);
+    for (usize i = 0; i < capacity; ++i) field[i] = battle[i] = static_cast<unsigned>(i + 1);
+    for (usize i = capacity; i > 1; --i) std::swap(battle[i - 1], battle[static_cast<usize>(random.range(0, i - 1))]);
     const Roster roster{};
     Roster::Orders<unsigned> orders{std::span(field.data(), capacity), std::span(battle.data(), capacity), capacity,
                                     vacant};
     check(roster.add(orders, 400000u) == Roster::Placement::Full, "roster full join rejected");
-    std::array<std::uint8_t, kSlots> locked{};
+    std::array<u8, kSlots> locked{};
     locked.fill(1);
     const bool force = random.range(0, 1) == 0;
-    const auto at = static_cast<std::size_t>(random.range(0, capacity - 1));
+    const auto at = static_cast<usize>(random.range(0, capacity - 1));
     if (force) locked[at] = 0;
     const auto placed = roster.add(orders, 400000u, std::span(locked.data(), capacity));
     check(placed == (force ? Roster::Placement::Replaced : Roster::Placement::Full), "roster placement");
@@ -47,11 +50,11 @@ void check_roster(Random& random) {
         check(field[at] == 400000u && std::ranges::count(battle, 400000u) == 1 &&
                   std::ranges::find(battle, static_cast<unsigned>(at + 1)) == battle.end(),
               "roster replacement");
-    const auto pos = static_cast<std::size_t>(random.range(0, capacity - 1));
+    const auto pos = static_cast<usize>(random.range(0, capacity - 1));
     const auto leaving = field[pos];
-    std::size_t selects = 0;
-    std::size_t moves = 0;
-    const bool removed = orders.remove(leaving, [&](std::size_t) { ++selects; }, [&](std::size_t) { ++moves; });
+    usize selects = 0;
+    usize moves = 0;
+    const bool removed = orders.remove(leaving, [&](usize) { ++selects; }, [&](usize) { ++moves; });
     --orders.active;
     check(removed && selects == capacity - 1 - pos && moves == selects &&
               Roster::Orders<unsigned>::count(field, vacant) == orders.active &&
@@ -65,33 +68,30 @@ void check_roster(Random& random) {
 
 template <std::unsigned_integral T> void check_inventory(Random& random) {
     using Result = bof3::InventoryRules::Result;
-    const auto capacity =
-        static_cast<std::size_t>(random.range(0, 2) == 0 ? random.range(1, 8) : random.range(256, 300));
+    const auto capacity = static_cast<usize>(random.range(0, 2) == 0 ? random.range(1, 8) : random.range(256, 300));
     std::array<T, kSlots> ids{};
     std::array<T, kSlots> quantities{};
-    std::array<std::uint64_t, 16> totals{};
-    std::uint64_t sum = 0;
+    std::array<u64, 16> totals{};
+    u64 sum = 0;
     const bof3::InventoryRules rules{};
     const bof3::InventoryRules::Row<T> row{std::span(ids.data(), capacity), std::span(quantities.data(), capacity)};
     const auto id_span = std::span(ids.data(), capacity);
-    constexpr auto kMax = static_cast<std::uint64_t>(std::numeric_limits<T>::max());
-    const auto qty_of = [&](T id) -> std::uint64_t {
+    constexpr auto kMax = static_cast<u64>(std::numeric_limits<T>::max());
+    const auto qty_of = [&](T id) -> u64 {
         const auto at = std::ranges::find(id_span, id);
-        return at == id_span.end()
-                   ? 0
-                   : static_cast<std::uint64_t>(quantities[static_cast<std::size_t>(at - id_span.begin())]);
+        return at == id_span.end() ? 0 : static_cast<u64>(quantities[static_cast<usize>(at - id_span.begin())]);
     };
     for (int step = 0; step < 6; ++step) {
         const auto id = static_cast<T>(random.range(1, 15));
         if (random.range(0, 1) == 0) {
             const auto held = totals[id];
-            const auto amount = static_cast<std::uint64_t>(random.range(1, 400));
+            const auto amount = static_cast<u64>(random.range(1, 400));
             const auto limit = random.range(0, 1) == 0
                                    ? held + amount
-                                   : std::min(kMax, held + amount + static_cast<std::uint64_t>(random.range(0, 400)));
+                                   : std::min(kMax, held + amount + static_cast<u64>(random.range(0, 400)));
             const auto matched = std::ranges::find(id_span, id) != id_span.end();
             const auto free = std::ranges::find(id_span, T{0});
-            const auto free_at = static_cast<std::size_t>(free - id_span.begin());
+            const auto free_at = static_cast<usize>(free - id_span.begin());
             const auto on_new = free == id_span.end() ? Result::Rejected : Result::Inserted;
             const auto expected = matched ? Result::Applied : on_new;
             const bool accepted = expected != Result::Rejected;
@@ -102,7 +102,7 @@ template <std::unsigned_integral T> void check_inventory(Random& random) {
                   "inventory add matches ledger");
         } else {
             const auto held = totals[id];
-            const auto amount = random.range(0, 4) == 0 ? held + 1 : random.range(1, held ? held : std::uint64_t{1});
+            const auto amount = random.range(0, 4) == 0 ? held + 1 : random.range(1, held ? held : u64{1});
             const bool expected = held >= amount;
             totals[id] -= expected ? amount : 0;
             sum -= expected ? amount : 0;
@@ -110,8 +110,8 @@ template <std::unsigned_integral T> void check_inventory(Random& random) {
                       (!(expected && amount == held) || std::ranges::find(id_span, id) == id_span.end()),
                   "inventory remove matches ledger");
         }
-        std::uint64_t total = 0;
-        for (std::size_t i = 0; i < capacity; ++i) total += quantities[i];
+        u64 total = 0;
+        for (usize i = 0; i < capacity; ++i) total += quantities[i];
         check(total == sum, "inventory totals match ledger");
     }
 }
@@ -120,16 +120,16 @@ void check_stats(Random& random) {
     using bof3::CharacterStats;
     using bof3::StatCaps;
     using bof3::StatGain;
-    constexpr auto kMax = std::numeric_limits<std::int64_t>::max();
-    constexpr std::array<std::int64_t, 8> kSamples{0, 1, 255, 256, 300, 1'000'000, kMax / 2, kMax};
+    constexpr auto kMax = std::numeric_limits<i64>::max();
+    constexpr std::array<i64, 8> kSamples{0, 1, 255, 256, 300, 1'000'000, kMax / 2, kMax};
     const auto pick = [&] {
-        return kSamples[static_cast<std::size_t>(random.range(0, static_cast<std::uint64_t>(kSamples.size() - 1)))];
+        return kSamples[static_cast<usize>(random.range(0, static_cast<u64>(kSamples.size() - 1)))];
     };
-    CharacterStats stats{pick(), pick(), pick(), pick(), pick(), pick(), std::max<std::int64_t>(1, pick()), pick()};
-    const auto cap_for = [&](std::int64_t value) {
-        if (random.range(0, 2) == 0) return std::int64_t{0};
-        const auto delta = std::min(random.range(0, 300), static_cast<std::uint64_t>(kMax - value));
-        return value + static_cast<std::int64_t>(delta);
+    CharacterStats stats{pick(), pick(), pick(), pick(), pick(), pick(), std::max<i64>(1, pick()), pick()};
+    const auto cap_for = [&](i64 value) {
+        if (random.range(0, 2) == 0) return i64{0};
+        const auto delta = std::min(random.range(0, 300), static_cast<u64>(kMax - value));
+        return value + static_cast<i64>(delta);
     };
     const StatCaps caps{cap_for(stats.hp),      cap_for(stats.ap),        cap_for(stats.strength),
                         cap_for(stats.defense), cap_for(stats.agility),   cap_for(stats.intelligence),
@@ -142,8 +142,8 @@ void check_stats(Random& random) {
     const auto gain_key = [](const StatGain& value) {
         return std::array{value.hp, value.ap, value.strength, value.defense, value.agility, value.intelligence};
     };
-    const auto grow = [&](std::int64_t& value, std::int64_t gain, std::int64_t cap) {
-        const auto room = cap > 0 ? std::max<std::int64_t>(0, cap - value) : kMax - value;
+    const auto grow = [&](i64& value, i64 gain, i64 cap) {
+        const auto room = cap > 0 ? std::max<i64>(0, cap - value) : kMax - value;
         const auto applied = std::min(gain, room);
         value += applied;
         return applied;
@@ -164,9 +164,9 @@ void check_stats(Random& random) {
     check(key(stats) == key(expected) && gain_key(applied) == gain_key(modeled), "stats gain matches model");
     const auto amount = pick();
     expected = stats;
-    const auto room = caps.experience > 0 ? std::max<std::int64_t>(0, caps.experience - expected.experience)
-                                          : kMax - expected.experience;
-    const auto experience = amount <= 0 ? std::int64_t{0} : std::min(amount, room);
+    const auto room =
+        caps.experience > 0 ? std::max<i64>(0, caps.experience - expected.experience) : kMax - expected.experience;
+    const auto experience = amount <= 0 ? i64{0} : std::min(amount, room);
     expected.experience += experience;
     check(bof3::add_experience(stats, amount, caps) == experience && key(stats) == key(expected),
           "stats experience matches model");
@@ -188,9 +188,9 @@ namespace properties {
 void check_gameplay(Random& random) {
     check_roster(random);
     if (random.range(0, 1) == 0)
-        check_inventory<std::uint16_t>(random);
+        check_inventory<u16>(random);
     else
-        check_inventory<std::uint32_t>(random);
+        check_inventory<u32>(random);
     check_stats(random);
 }
 

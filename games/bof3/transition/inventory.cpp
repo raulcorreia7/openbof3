@@ -1,4 +1,5 @@
 #include <bof3/inventory_rules.hpp>
+#include <bof3/types.hpp>
 
 #include "session_inventory.h"
 
@@ -7,56 +8,56 @@
 namespace {
 using Rules = bof3::InventoryRules;
 
-Rules::Row<unsigned char> items(ItemRow row) {
+Rules::Row<bof3::u8> items(ItemRow row) {
     return {{row.ids, row.size}, {row.quantities, row.size}};
 }
 } // namespace
 
-unsigned session_reward_step(unsigned amount) {
-    return static_cast<unsigned>(session_inventory().rewards.step(amount));
+bof3::u32 session_reward_step(bof3::u32 amount) {
+    return static_cast<bof3::u32>(session_inventory().rewards.step(amount));
 }
 
-RewardPayment session_payment(int pool, unsigned step, int skip) {
-    const bool finish = pool < 0 || session_inventory().rewards.finish(static_cast<unsigned>(pool), step, skip != 0);
-    return {finish ? pool : static_cast<int>(step), finish};
+RewardPayment session_payment(bof3::i32 pool, bof3::u32 step, bof3::i32 skip) {
+    const bool finish = pool < 0 || session_inventory().rewards.finish(static_cast<bof3::u32>(pool), step, skip != 0);
+    return {finish ? pool : static_cast<bof3::i32>(step), finish};
 }
 
-int session_wallet_spend(unsigned* held, unsigned amount) {
+bof3::i32 session_wallet_spend(bof3::u32* held, bof3::u32 amount) {
     const auto debit = session_inventory().spend_zenny(*held, amount);
-    if (!debit.accepted || debit.quantity > std::numeric_limits<unsigned>::max()) return 0;
-    *held = static_cast<unsigned>(debit.quantity);
+    if (!debit.accepted || debit.quantity > std::numeric_limits<bof3::u32>::max()) return 0;
+    *held = static_cast<bof3::u32>(debit.quantity);
     return 1;
 }
 
-void session_wallet_credit(unsigned* held, unsigned* lifetime, unsigned amount, int earned) {
+void session_wallet_credit(bof3::u32* held, bof3::u32* lifetime, bof3::u32 amount, bof3::i32 earned) {
     const auto wallet = session_inventory().receive_zenny({*held, *lifetime}, amount, earned != 0);
-    *held = static_cast<unsigned>(wallet.held);
-    *lifetime = static_cast<unsigned>(wallet.earned);
+    *held = static_cast<bof3::u32>(wallet.held);
+    *lifetime = static_cast<bof3::u32>(wallet.earned);
 }
 
-unsigned session_item_add(ItemRow row, unsigned char id, unsigned amount, unsigned limit) {
+bof3::u32 session_item_add(ItemRow row, bof3::u8 id, bof3::u32 amount, bof3::u32 limit) {
     using Result = Rules::Result;
-    static_assert(static_cast<int>(Result::Rejected) == ITEM_REJECTED &&
-                  static_cast<int>(Result::Applied) == ITEM_APPLIED &&
-                  static_cast<int>(Result::Inserted) == ITEM_INSERTED);
-    return static_cast<unsigned>(session_inventory().add(items(row), id, amount, limit));
+    static_assert(static_cast<bof3::i32>(Result::Rejected) == ITEM_REJECTED &&
+                  static_cast<bof3::i32>(Result::Applied) == ITEM_APPLIED &&
+                  static_cast<bof3::i32>(Result::Inserted) == ITEM_INSERTED);
+    return static_cast<bof3::u32>(session_inventory().add(items(row), id, amount, limit));
 }
 
-int session_item_remove(ItemRow row, unsigned char id, unsigned amount) {
+bof3::i32 session_item_remove(ItemRow row, bof3::u8 id, bof3::u32 amount) {
     return session_inventory().remove(items(row), id, amount);
 }
 
-unsigned session_item_count(ItemRow row, unsigned char id) {
-    return static_cast<unsigned>(items(row).count(id));
+bof3::u32 session_item_count(ItemRow row, bof3::u8 id) {
+    return static_cast<bof3::u32>(items(row).count(id));
 }
 
-unsigned session_item_held(unsigned char* ids, unsigned size) {
-    return static_cast<unsigned>(Rules::occupied(std::span{ids, size}));
+bof3::u32 session_item_held(bof3::u8* ids, bof3::u32 size) {
+    return static_cast<bof3::u32>(Rules::occupied(std::span{ids, size}));
 }
 
-int session_item_key(unsigned char* ids, unsigned size, unsigned char id, unsigned action) {
+bof3::i32 session_item_key(bof3::u8* ids, bof3::u32 size, bof3::u8 id, bof3::u32 action) {
     const std::span keys{ids, size};
-    constexpr unsigned char empty = 0;
+    constexpr bof3::u8 empty = 0;
     switch (action) {
     case KEY_ADD:
         return Rules::replace_first(keys, empty, id);
@@ -67,16 +68,17 @@ int session_item_key(unsigned char* ids, unsigned size, unsigned char id, unsign
     }
 }
 
-unsigned session_item_equipped(const WornGear* gear, unsigned count, unsigned group, unsigned char id,
-                               FishingGear fishing) {
+bof3::u32 session_item_equipped(const WornGear* gear, bof3::u32 count, bof3::u32 group, bof3::u8 id,
+                                FishingGear fishing) {
     using Group = Rules::Group;
-    static_assert(static_cast<int>(Group::Weapon) == GEAR_WEAPONS && static_cast<int>(Group::Armor) == GEAR_ARMOR &&
-                  static_cast<int>(Group::Accessory) == GEAR_ACCESSORIES);
+    static_assert(static_cast<bof3::i32>(Group::Weapon) == GEAR_WEAPONS &&
+                  static_cast<bof3::i32>(Group::Armor) == GEAR_ARMOR &&
+                  static_cast<bof3::i32>(Group::Accessory) == GEAR_ACCESSORIES);
     Rules::Quantity total = 0;
     for (const auto& member : std::span{gear, count}) {
-        const Rules::Gear<unsigned char> items{member.weapon, member.armor, member.accessories};
+        const Rules::Gear<bof3::u8> items{member.weapon, member.armor, member.accessories};
         total += items.count(static_cast<Group>(group), id);
     }
     if (group == GEAR_ACCESSORIES) total += Rules::Fishing{fishing.rod, fishing.lure, fishing.bait}.count(id);
-    return static_cast<unsigned>(total);
+    return static_cast<bof3::u32>(total);
 }

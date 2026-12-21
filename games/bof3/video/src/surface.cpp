@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Adapted from the Enhanced software renderer and BOF3 Player.
 // Copyright (c) 2026 Raúl Correia and BOF3 contributors. See docs/notices/bof3-player.txt.
+#include <bof3/types.hpp>
 #include <bof3/video/surface.hpp>
 
 #include "packet_decoder.hpp"
@@ -10,17 +11,17 @@ namespace bof3::video {
 using namespace detail;
 namespace {
 
-[[nodiscard]] constexpr Pixel read_le16(const std::uint8_t* src) noexcept {
+[[nodiscard]] constexpr Pixel read_le16(const u8* src) noexcept {
     return static_cast<Pixel>(src[0] | (src[1] << 8));
 }
-constexpr void write_le16(std::uint8_t* out, Pixel p) noexcept {
-    out[0] = static_cast<std::uint8_t>(p);
-    out[1] = static_cast<std::uint8_t>(p >> 8);
+constexpr void write_le16(u8* out, Pixel p) noexcept {
+    out[0] = static_cast<u8>(p);
+    out[1] = static_cast<u8>(p >> 8);
 }
 
-[[nodiscard]] bool fits(Region rect, std::size_t count, unsigned bytes) noexcept {
+[[nodiscard]] bool fits(Region rect, usize count, u32 bytes) noexcept {
     return rect.w > 0 && rect.w <= kWidth && rect.h > 0 && rect.h <= kHeight &&
-           count == static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * bytes;
+           count == static_cast<usize>(rect.w) * static_cast<usize>(rect.h) * bytes;
 }
 
 [[nodiscard]] Region wrap(Region r) noexcept {
@@ -29,10 +30,10 @@ constexpr void write_le16(std::uint8_t* out, Pixel p) noexcept {
     return r;
 }
 
-void pixel_rgba8(std::uint8_t* out, Word color) noexcept {
-    out[0] = static_cast<std::uint8_t>(color >> 16);
-    out[1] = static_cast<std::uint8_t>(color >> 8);
-    out[2] = static_cast<std::uint8_t>(color);
+void pixel_rgba8(u8* out, Word color) noexcept {
+    out[0] = static_cast<u8>(color >> 16);
+    out[1] = static_cast<u8>(color >> 8);
+    out[2] = static_cast<u8>(color);
     out[3] = 255;
 }
 
@@ -41,29 +42,29 @@ void pixel_rgba8(std::uint8_t* out, Word color) noexcept {
 struct Surface::Impl {
     TextureCache textures;
     bool bound{};
-    Word display_pixel(std::size_t index) const noexcept {
+    Word display_pixel(usize index) const noexcept {
         const auto mode = display_mode_[index];
         if (mode == kDisplayModeCustom) return display_custom_[index];
         return mode == kDisplayModeBitReplicated ? expand_uploaded_rgb(vram_[index]) : expand_shaded_rgb(vram_[index]);
     }
-    void clear_region(const Region& rect, std::uint8_t r, std::uint8_t g, std::uint8_t b);
-    void upload_region(const Region& rect, const std::uint8_t* pixels);
-    void read_region(const Region& rect, std::uint8_t* pixels) const;
-    void move_region(const Region& rect, unsigned x, unsigned y);
+    void clear_region(const Region& rect, u8 r, u8 g, u8 b);
+    void upload_region(const Region& rect, const u8* pixels);
+    void read_region(const Region& rect, u8* pixels) const;
+    void move_region(const Region& rect, u32 x, u32 y);
 
     void sync_draw_state() noexcept;
-    [[nodiscard]] RasterState raster_state(int clut) noexcept;
-    void plot_line_pixel(int x, int y, const Attributes& attr, const Paint& paint, const RasterState& raster) noexcept;
+    [[nodiscard]] RasterState raster_state(i32 clut) noexcept;
+    void plot_line_pixel(i32 x, i32 y, const Attributes& attr, const Paint& paint, const RasterState& raster) noexcept;
     void draw_solid_rectangle(const SpanBounds& b, const Attributes& attr, bool semi, const RasterState& raster);
     void draw_textured_rectangle(const Vertex& origin, const SpanBounds& b, const Paint& paint,
                                  const RasterState& raster);
-    void draw_rectangle(Vertex a, int w, int h, const Paint& paint);
+    void draw_rectangle(Vertex a, i32 w, i32 h, const Paint& paint);
     void draw_triangle(Vertex a, Vertex b, Vertex c, const Paint& paint, const QuadBackdrop* backdrop = nullptr);
     void draw_line(const Vertex& a, const Vertex& b, const Paint& paint);
     void draw_polyline(std::span<const Vertex> points, const Paint& paint);
     void draw_polygon(std::span<const Vertex> corners, const Paint& paint);
 
-    void write_word(int x, int y, Pixel value) noexcept {
+    void write_word(i32 x, i32 y, Pixel value) noexcept {
         Pixel& p = vram_[word_offset(x, y)];
         if ((p & check_) == 0) {
             p = static_cast<Pixel>(value | set_);
@@ -72,20 +73,20 @@ struct Surface::Impl {
     }
 
     std::array<Pixel, kWidth * kHeight> vram_{};
-    std::array<std::uint8_t, kWidth * kHeight> display_mode_{};
+    std::array<u8, kWidth * kHeight> display_mode_{};
     std::array<DisplayPixel, kWidth * kHeight> display_custom_{};
     QuadBackdrop backdrop_;
     DrawState state{};
-    int left_ = 0;
-    int top_ = 0;
-    int right_ = kXMask;
-    int bottom_ = kYMask;
-    int set_ = 0;
-    int check_ = 0;
-    int keep_u_ = kColorMax;
-    int keep_v_ = kColorMax;
-    int set_u_ = 0;
-    int set_v_ = 0;
+    i32 left_ = 0;
+    i32 top_ = 0;
+    i32 right_ = kXMask;
+    i32 bottom_ = kYMask;
+    i32 set_ = 0;
+    i32 check_ = 0;
+    i32 keep_u_ = kColorMax;
+    i32 keep_v_ = kColorMax;
+    i32 set_u_ = 0;
+    i32 set_v_ = 0;
 };
 
 void Surface::Impl::sync_draw_state() noexcept {
@@ -95,17 +96,17 @@ void Surface::Impl::sync_draw_state() noexcept {
     bottom_ = std::min(kYMask, state.bottom);
     set_ = state.set_mask ? kMask : 0;
     check_ = state.check_mask ? kMask : 0;
-    keep_u_ = static_cast<int>(state.window & kByteMask);
-    keep_v_ = static_cast<int>((state.window >> kByteBits) & kByteMask);
-    set_u_ = static_cast<int>((state.window >> kHalfShift) & kByteMask);
-    set_v_ = static_cast<int>(state.window >> kTopByteShift);
+    keep_u_ = static_cast<i32>(state.window & kByteMask);
+    keep_v_ = static_cast<i32>((state.window >> kByteBits) & kByteMask);
+    set_u_ = static_cast<i32>((state.window >> kHalfShift) & kByteMask);
+    set_v_ = static_cast<i32>(state.window >> kTopByteShift);
 }
 
-RasterState Surface::Impl::raster_state(int clut) noexcept {
-    const int page = state.page;
-    const int clut_x = (clut & kClutXMask) * kClutXStep;
-    const int clut_y = (clut >> kClutYShift) & kYMask;
-    const Pixel* clut_row = vram_.data() + (static_cast<std::size_t>(clut_y) * kWidth);
+RasterState Surface::Impl::raster_state(i32 clut) noexcept {
+    const i32 page = state.page;
+    const i32 clut_x = (clut & kClutXMask) * kClutXStep;
+    const i32 clut_y = (clut >> kClutYShift) & kYMask;
+    const Pixel* clut_row = vram_.data() + (static_cast<usize>(clut_y) * kWidth);
     return {
         .detail = textures.surface(),
         .vram = vram_.data(),
@@ -127,25 +128,25 @@ RasterState Surface::Impl::raster_state(int clut) noexcept {
     };
 }
 
-void Surface::Impl::clear_region(const Region& rect, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+void Surface::Impl::clear_region(const Region& rect, u8 r, u8 g, u8 b) {
     const Pixel color = pack_rgb8(r, g, b);
     if (rect.w <= 0 || rect.h <= 0) {
         return;
     }
-    const int rx = rect.x & kXMask;
+    const i32 rx = rect.x & kXMask;
     if (rx + rect.w <= kWidth) {
-        for (int y = 0; y < rect.h; ++y) {
-            Pixel* row = vram_.data() + (static_cast<std::size_t>((rect.y + y) & kYMask) * kWidth);
+        for (i32 y = 0; y < rect.h; ++y) {
+            Pixel* row = vram_.data() + (static_cast<usize>((rect.y + y) & kYMask) * kWidth);
             std::fill_n(row + rx, rect.w, color);
             std::fill_n(display_mode_.data() + (row - vram_.data()) + rx, rect.w,
-                        static_cast<std::uint8_t>(kDisplayModeNormalized));
+                        static_cast<u8>(kDisplayModeNormalized));
             if (auto* detail = textures.surface())
-                for (int i = 0; i < rect.w; ++i) detail[(row - vram_.data()) + rx + i].active = false;
+                for (i32 i = 0; i < rect.w; ++i) detail[(row - vram_.data()) + rx + i].active = false;
         }
         return;
     }
-    for (int y = 0; y < rect.h; ++y) {
-        for (int x = 0; x < rect.w; ++x) {
+    for (i32 y = 0; y < rect.h; ++y) {
+        for (i32 x = 0; x < rect.w; ++x) {
             const auto index = word_offset(rect.x + x, rect.y + y);
             vram_[index] = color;
             display_mode_[index] = kDisplayModeNormalized;
@@ -154,25 +155,25 @@ void Surface::Impl::clear_region(const Region& rect, std::uint8_t r, std::uint8_
     }
 }
 
-void Surface::Impl::upload_region(const Region& rect, const std::uint8_t* pixels) {
+void Surface::Impl::upload_region(const Region& rect, const u8* pixels) {
     const auto* bytes = pixels;
-    const int rx = rect.x & kXMask;
+    const i32 rx = rect.x & kXMask;
     if constexpr (std::endian::native == std::endian::little) {
         if (check_ == 0 && set_ == 0 && rect.w > 0 && rx + rect.w <= kWidth) {
-            const std::size_t row_bytes = static_cast<std::size_t>(rect.w) * sizeof(Pixel);
-            for (int y = 0; y < rect.h; ++y, bytes += row_bytes) {
-                Pixel* row = vram_.data() + (static_cast<std::size_t>((rect.y + y) & kYMask) * kWidth);
+            const usize row_bytes = static_cast<usize>(rect.w) * sizeof(Pixel);
+            for (i32 y = 0; y < rect.h; ++y, bytes += row_bytes) {
+                Pixel* row = vram_.data() + (static_cast<usize>((rect.y + y) & kYMask) * kWidth);
                 std::memcpy(row + rx, bytes, row_bytes);
                 std::fill_n(display_mode_.data() + (row - vram_.data()) + rx, rect.w,
-                            static_cast<std::uint8_t>(kDisplayModeBitReplicated));
+                            static_cast<u8>(kDisplayModeBitReplicated));
                 if (auto* detail = textures.surface())
-                    for (int i = 0; i < rect.w; ++i) detail[(row - vram_.data()) + rx + i].active = false;
+                    for (i32 i = 0; i < rect.w; ++i) detail[(row - vram_.data()) + rx + i].active = false;
             }
             return;
         }
     }
-    for (int y = 0; y < rect.h; ++y) {
-        for (int x = 0; x < rect.w; ++x, bytes += 2) {
+    for (i32 y = 0; y < rect.h; ++y) {
+        for (i32 x = 0; x < rect.w; ++x, bytes += 2) {
             const auto index = word_offset(rect.x + x, rect.y + y);
             Pixel& p = vram_[index];
             if ((p & check_) == 0) {
@@ -184,92 +185,92 @@ void Surface::Impl::upload_region(const Region& rect, const std::uint8_t* pixels
     }
 }
 
-void Surface::Impl::read_region(const Region& rect, std::uint8_t* pixels) const {
+void Surface::Impl::read_region(const Region& rect, u8* pixels) const {
     auto* bytes = pixels;
-    const int rx = rect.x & kXMask;
+    const i32 rx = rect.x & kXMask;
     if constexpr (std::endian::native == std::endian::little) {
         if (rect.w > 0 && rx + rect.w <= kWidth) {
-            const std::size_t row_bytes = static_cast<std::size_t>(rect.w) * sizeof(Pixel);
-            for (int y = 0; y < rect.h; ++y, bytes += row_bytes) {
-                const Pixel* row = vram_.data() + (static_cast<std::size_t>((rect.y + y) & kYMask) * kWidth);
+            const usize row_bytes = static_cast<usize>(rect.w) * sizeof(Pixel);
+            for (i32 y = 0; y < rect.h; ++y, bytes += row_bytes) {
+                const Pixel* row = vram_.data() + (static_cast<usize>((rect.y + y) & kYMask) * kWidth);
                 std::memcpy(bytes, row + rx, row_bytes);
             }
             return;
         }
     }
-    for (int y = 0; y < rect.h; ++y) {
-        for (int x = 0; x < rect.w; ++x, bytes += 2) {
+    for (i32 y = 0; y < rect.h; ++y) {
+        for (i32 x = 0; x < rect.w; ++x, bytes += 2) {
             write_le16(bytes, vram_[word_offset(rect.x + x, rect.y + y)]);
         }
     }
 }
 
-void Surface::Impl::move_region(const Region& rect, unsigned x, unsigned y) {
-    const int copy_width = std::min<int>(rect.w, kWidth);
-    const int copy_height = std::min<int>(rect.h, kHeight);
-    const int sx = rect.x & kXMask;
-    const int dst_x = static_cast<int>(x) & kXMask;
-    const int dst_y = static_cast<int>(y) & kYMask;
+void Surface::Impl::move_region(const Region& rect, u32 x, u32 y) {
+    const i32 copy_width = std::min<i32>(rect.w, kWidth);
+    const i32 copy_height = std::min<i32>(rect.h, kHeight);
+    const i32 sx = rect.x & kXMask;
+    const i32 dst_x = static_cast<i32>(x) & kXMask;
+    const i32 dst_y = static_cast<i32>(y) & kYMask;
     if (copy_width <= 0 || copy_height <= 0) {
         return;
     }
     if (check_ == 0 && set_ == 0 && sx + copy_width <= kWidth && dst_x + copy_width <= kWidth) {
-        const std::size_t row_bytes = static_cast<std::size_t>(copy_width) * sizeof(Pixel);
-        for (int j = 0; j < copy_height; ++j) {
-            const Pixel* src_row = vram_.data() + (static_cast<std::size_t>((rect.y + j) & kYMask) * kWidth) + sx;
-            Pixel* dst_row = vram_.data() + (static_cast<std::size_t>((dst_y + j) & kYMask) * kWidth) + dst_x;
+        const usize row_bytes = static_cast<usize>(copy_width) * sizeof(Pixel);
+        for (i32 j = 0; j < copy_height; ++j) {
+            const Pixel* src_row = vram_.data() + (static_cast<usize>((rect.y + j) & kYMask) * kWidth) + sx;
+            Pixel* dst_row = vram_.data() + (static_cast<usize>((dst_y + j) & kYMask) * kWidth) + dst_x;
             std::memmove(dst_row, src_row, row_bytes);
-            const auto src_offset = static_cast<std::size_t>(src_row - vram_.data());
-            const auto dst_offset = static_cast<std::size_t>(dst_row - vram_.data());
+            const auto src_offset = static_cast<usize>(src_row - vram_.data());
+            const auto dst_offset = static_cast<usize>(dst_row - vram_.data());
             const bool custom = std::memchr(display_mode_.data() + src_offset, kDisplayModeCustom,
-                                            static_cast<std::size_t>(copy_width)) != nullptr;
+                                            static_cast<usize>(copy_width)) != nullptr;
             std::memmove(display_mode_.data() + dst_offset, display_mode_.data() + src_offset,
-                         static_cast<std::size_t>(copy_width));
+                         static_cast<usize>(copy_width));
             if (custom)
                 std::memmove(display_custom_.data() + dst_offset, display_custom_.data() + src_offset,
-                             static_cast<std::size_t>(copy_width) * sizeof(DisplayPixel));
+                             static_cast<usize>(copy_width) * sizeof(DisplayPixel));
             if (auto* detail = textures.surface())
                 std::memmove(detail + (dst_row - vram_.data()), detail + (src_row - vram_.data()),
-                             static_cast<std::size_t>(copy_width) * sizeof(DetailBlock));
+                             static_cast<usize>(copy_width) * sizeof(DetailBlock));
         }
         return;
     }
     auto& blocks = textures.transfer_row;
     std::array<Pixel, kWidth> row{};
-    std::array<std::uint8_t, kWidth> mode_row{};
+    std::array<u8, kWidth> mode_row{};
     std::array<DisplayPixel, kWidth> custom_row{};
-    for (int j = 0; j < copy_height; ++j) {
-        for (int i = 0; i < copy_width; ++i) {
+    for (i32 j = 0; j < copy_height; ++j) {
+        for (i32 i = 0; i < copy_width; ++i) {
             const auto index = word_offset(rect.x + i, rect.y + j);
-            row[static_cast<std::size_t>(i)] = vram_[index];
-            mode_row[static_cast<std::size_t>(i)] = display_mode_[index];
-            if (mode_row[static_cast<std::size_t>(i)] == kDisplayModeCustom)
-                custom_row[static_cast<std::size_t>(i)] = display_custom_[index];
-            if (auto* detail = textures.surface()) blocks[static_cast<std::size_t>(i)] = detail[index];
+            row[static_cast<usize>(i)] = vram_[index];
+            mode_row[static_cast<usize>(i)] = display_mode_[index];
+            if (mode_row[static_cast<usize>(i)] == kDisplayModeCustom)
+                custom_row[static_cast<usize>(i)] = display_custom_[index];
+            if (auto* detail = textures.surface()) blocks[static_cast<usize>(i)] = detail[index];
         }
-        for (int i = 0; i < copy_width; ++i) {
+        for (i32 i = 0; i < copy_width; ++i) {
             const auto index = word_offset(dst_x + i, dst_y + j);
             if ((vram_[index] & check_) == 0) {
-                write_word(dst_x + i, dst_y + j, row[static_cast<std::size_t>(i)]);
-                if (auto* detail = textures.surface()) detail[index] = blocks[static_cast<std::size_t>(i)];
-                display_mode_[index] = mode_row[static_cast<std::size_t>(i)];
-                if (mode_row[static_cast<std::size_t>(i)] == kDisplayModeCustom)
-                    display_custom_[index] = custom_row[static_cast<std::size_t>(i)];
+                write_word(dst_x + i, dst_y + j, row[static_cast<usize>(i)]);
+                if (auto* detail = textures.surface()) detail[index] = blocks[static_cast<usize>(i)];
+                display_mode_[index] = mode_row[static_cast<usize>(i)];
+                if (mode_row[static_cast<usize>(i)] == kDisplayModeCustom)
+                    display_custom_[index] = custom_row[static_cast<usize>(i)];
             }
         }
     }
 }
 
-void Surface::Impl::plot_line_pixel(int x, int y, const Attributes& attr, const Paint& paint,
+void Surface::Impl::plot_line_pixel(i32 x, i32 y, const Attributes& attr, const Paint& paint,
                                     const RasterState& raster) noexcept {
     Pixel& dest = vram_[word_offset(x, y)];
     if ((dest & raster.check_mask) != 0) {
         return;
     }
-    const int dither = paint.dither ? kDither[y & kDitherMask][x & kDitherMask] : 0;
-    const int r5 = quantize_channel(attr[0] + dither);
-    const int g5 = quantize_channel(attr[1] + dither);
-    const int b5 = quantize_channel(attr[2] + dither);
+    const i32 dither = paint.dither ? kDither[y & kDitherMask][x & kDitherMask] : 0;
+    const i32 r5 = quantize_channel(attr[0] + dither);
+    const i32 g5 = quantize_channel(attr[1] + dither);
+    const i32 b5 = quantize_channel(attr[2] + dither);
     shade_solid_detail(dest, paint.semi, r5, g5, b5, raster);
     const Pixel old_native = dest;
     if (paint.semi) {
@@ -283,20 +284,20 @@ void Surface::Impl::plot_line_pixel(int x, int y, const Attributes& attr, const 
 
 void Surface::Impl::draw_solid_rectangle(const SpanBounds& b, const Attributes& attr, bool semi,
                                          const RasterState& raster) {
-    const int r5 = quantize_channel(attr[0]);
-    const int g5 = quantize_channel(attr[1]);
-    const int b5 = quantize_channel(attr[2]);
+    const i32 r5 = quantize_channel(attr[0]);
+    const i32 g5 = quantize_channel(attr[1]);
+    const i32 b5 = quantize_channel(attr[2]);
     if (!semi) {
         const Pixel solid = pack_rgb555(r5, g5, b5, raster.set_mask);
-        for (int y = b.y0; y <= b.y1; ++y) {
-            Pixel* dst_row = vram_.data() + (static_cast<std::size_t>(y) * kWidth);
+        for (i32 y = b.y0; y <= b.y1; ++y) {
+            Pixel* dst_row = vram_.data() + (static_cast<usize>(y) * kWidth);
             write_solid_span(dst_row, b.left, b.right, solid, raster);
         }
         return;
     }
-    for (int y = b.y0; y <= b.y1; ++y) {
-        Pixel* dst_row = vram_.data() + (static_cast<std::size_t>(y) * kWidth);
-        for (int x = b.left; x <= b.right; ++x) {
+    for (i32 y = b.y0; y <= b.y1; ++y) {
+        Pixel* dst_row = vram_.data() + (static_cast<usize>(y) * kWidth);
+        for (i32 x = b.left; x <= b.right; ++x) {
             if (raster.check_mask == 0 || (dst_row[x] & raster.check_mask) == 0) {
                 shade_solid_detail(dst_row[x], true, r5, g5, b5, raster);
                 const Pixel old_native = dst_row[x];
@@ -309,19 +310,18 @@ void Surface::Impl::draw_solid_rectangle(const SpanBounds& b, const Attributes& 
 
 void Surface::Impl::draw_textured_rectangle(const Vertex& origin, const SpanBounds& b, const Paint& paint,
                                             const RasterState& raster) {
-    const int du = state.flip_x ? -1 : 1;
-    const int u0 = origin.attributes[kU] + (state.flip_x ? (1 + origin.x - b.left) : (b.left - origin.x));
+    const i32 du = state.flip_x ? -1 : 1;
+    const i32 u0 = origin.attributes[kU] + (state.flip_x ? (1 + origin.x - b.left) : (b.left - origin.x));
     const bool flip_y = state.flip_y;
     const bool effective_raw = paint.raw || is_neutral_tint(origin.attributes);
-    dispatch_depth(raster, [&]<int Depth>() {
+    dispatch_depth(raster, [&]<i32 Depth>() {
         dispatch_bool(effective_raw, [&]<bool Raw>() {
             dispatch_bool(paint.semi, [&]<bool Semi>() {
-                for (int y = b.y0; y <= b.y1; ++y) {
-                    const int v_raw = origin.attributes[kV] + (flip_y ? (origin.y - y) : (y - origin.y));
-                    const int v = (v_raw & raster.keep_v) | raster.set_v;
-                    const Pixel* tex_row =
-                        vram_.data() + (static_cast<std::size_t>((raster.page_y + v) & kYMask) * kWidth);
-                    Pixel* dst_row = vram_.data() + (static_cast<std::size_t>(y) * kWidth);
+                for (i32 y = b.y0; y <= b.y1; ++y) {
+                    const i32 v_raw = origin.attributes[kV] + (flip_y ? (origin.y - y) : (y - origin.y));
+                    const i32 v = (v_raw & raster.keep_v) | raster.set_v;
+                    const Pixel* tex_row = vram_.data() + (static_cast<usize>((raster.page_y + v) & kYMask) * kWidth);
+                    Pixel* dst_row = vram_.data() + (static_cast<usize>(y) * kWidth);
                     draw_textured_row<Depth, Raw, Semi>(dst_row, b.left, b.right, tex_row, u0, du, flip_y,
                                                         origin.attributes, raster);
                 }
@@ -330,7 +330,7 @@ void Surface::Impl::draw_textured_rectangle(const Vertex& origin, const SpanBoun
     });
 }
 
-void Surface::Impl::draw_rectangle(Vertex a, int w, int h, const Paint& paint) {
+void Surface::Impl::draw_rectangle(Vertex a, i32 w, i32 h, const Paint& paint) {
     const SpanBounds b{.y0 = std::max(a.y, top_),
                        .y1 = std::min(bottom_, a.y + h - 1),
                        .left = std::max(a.x, left_),
@@ -346,18 +346,18 @@ void Surface::Impl::draw_rectangle(Vertex a, int w, int h, const Paint& paint) {
     }
     if (textures.bindings.resolve) {
         // draw_textured_rectangle starts a flipped column at u+1 and steps down.
-        const int u = a.attributes[kU] + (state.flip_x ? 2 - w : 0);
-        const int v = a.attributes[kV] - (state.flip_y ? h - 1 : 0);
+        const i32 u = a.attributes[kU] + (state.flip_x ? 2 - w : 0);
+        const i32 v = a.attributes[kV] - (state.flip_y ? h - 1 : 0);
         raster.replacement = textures.lookup(raster, {u, v, w, h});
     }
     draw_textured_rectangle(a, b, paint, raster);
 }
 
 void Surface::Impl::draw_triangle(Vertex a, Vertex b, Vertex c, const Paint& paint, const QuadBackdrop* backdrop) {
-    const int left = std::min({a.x, b.x, c.x});
-    const int right = std::max({a.x, b.x, c.x});
-    const int top = std::min({a.y, b.y, c.y});
-    const int bottom = std::max({a.y, b.y, c.y});
+    const i32 left = std::min({a.x, b.x, c.x});
+    const i32 right = std::max({a.x, b.x, c.x});
+    const i32 top = std::min({a.y, b.y, c.y});
+    const i32 bottom = std::max({a.y, b.y, c.y});
     if (right - left >= kWidth || bottom - top >= kHeight) {
         return;
     }
@@ -368,7 +368,7 @@ void Surface::Impl::draw_triangle(Vertex a, Vertex b, Vertex c, const Paint& pai
     if (bounds.y0 > bounds.y1 || bounds.left > bounds.right) {
         return;
     }
-    const int area = orient_triangle(a, b, c);
+    const i32 area = orient_triangle(a, b, c);
     if (area == 0) {
         return;
     }
@@ -389,34 +389,34 @@ void Surface::Impl::draw_triangle(Vertex a, Vertex b, Vertex c, const Paint& pai
 }
 
 void Surface::Impl::draw_line(const Vertex& a, const Vertex& b, const Paint& paint) {
-    const int dx = b.x - a.x;
-    const int dy = b.y - a.y;
+    const i32 dx = b.x - a.x;
+    const i32 dy = b.y - a.y;
     if (std::abs(dx) >= kWidth || std::abs(dy) >= kHeight) {
         return;
     }
-    const int steps = std::max(std::abs(dx), std::abs(dy));
-    const std::int64_t step_x = line_step(dx, steps);
-    const std::int64_t step_y = line_step(dy, steps);
-    const std::int64_t bias_y = dy < 0 ? kLineBias : 0;
+    const i32 steps = std::max(std::abs(dx), std::abs(dy));
+    const i64 step_x = line_step(dx, steps);
+    const i64 step_y = line_step(dy, steps);
+    const i64 bias_y = dy < 0 ? kLineBias : 0;
     RasterState raster = raster_state(paint.clut);
     prepare_blend(raster, paint);
-    for (int i = 0; i <= steps; ++i) {
-        const int x = a.x + static_cast<int>(((step_x * i) + kLineHalf - kLineBias) >> kLineFracBits);
-        const int y = a.y + static_cast<int>(((step_y * i) + kLineHalf - bias_y) >> kLineFracBits);
+    for (i32 i = 0; i <= steps; ++i) {
+        const i32 x = a.x + static_cast<i32>(((step_x * i) + kLineHalf - kLineBias) >> kLineFracBits);
+        const i32 y = a.y + static_cast<i32>(((step_y * i) + kLineHalf - bias_y) >> kLineFracBits);
         if (x < left_ || x > right_ || y < top_ || y > bottom_) {
             continue;
         }
         auto attr = a.attributes;
-        for (std::size_t j = 0; j < kColorChannels; ++j) {
+        for (usize j = 0; j < kColorChannels; ++j) {
             const auto gradient = (b.attributes[j] - attr[j]) * kLineOne / std::max(1, steps);
-            attr[j] += static_cast<int>(((gradient * i) + kLineHalf) >> kLineFracBits);
+            attr[j] += static_cast<i32>(((gradient * i) + kLineHalf) >> kLineFracBits);
         }
         plot_line_pixel(x, y, attr, paint, raster);
     }
 }
 
 void Surface::Impl::draw_polyline(std::span<const Vertex> points, const Paint& paint) {
-    for (std::size_t i = 1; i < points.size(); ++i) {
+    for (usize i = 1; i < points.size(); ++i) {
         draw_line(points[i - 1], points[i], paint);
     }
 }
@@ -451,7 +451,7 @@ void Surface::configure(const DrawState& state) noexcept {
     impl_->sync_draw_state();
 }
 
-std::uint16_t Surface::page() const noexcept {
+u16 Surface::page() const noexcept {
     return impl_->state.page;
 }
 
@@ -469,7 +469,7 @@ bool Surface::bound() const noexcept {
     return impl_->bound;
 }
 
-std::size_t Surface::draw(std::span<const Word> words) {
+usize Surface::draw(std::span<const Word> words) {
     auto packet = decode_primitive(words, impl_->state);
     if (!packet) return 0;
     impl_->state.page = packet->page;
@@ -504,85 +504,85 @@ std::size_t Surface::draw(std::span<const Word> words) {
     return packet->word_count;
 }
 
-void Surface::clear(Region rect, std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept {
+void Surface::clear(Region rect, u8 r, u8 g, u8 b) noexcept {
     rect.w = std::min(rect.w, kWidth);
     rect.h = std::min(rect.h, kHeight);
     impl_->clear_region(wrap(rect), r, g, b);
 }
 
-void Surface::move(Region rect, unsigned x, unsigned y) noexcept {
+void Surface::move(Region rect, u32 x, u32 y) noexcept {
     impl_->move_region(wrap(rect), x, y);
 }
 
-bool Surface::upload(Region rect, std::span<const std::uint8_t> bytes) noexcept {
+bool Surface::upload(Region rect, std::span<const u8> bytes) noexcept {
     if (!fits(rect, bytes.size(), 2)) return false;
     impl_->upload_region(wrap(rect), bytes.data());
     return true;
 }
 
-bool Surface::read(Region rect, std::span<std::uint8_t> bytes) const noexcept {
+bool Surface::read(Region rect, std::span<u8> bytes) const noexcept {
     if (!fits(rect, bytes.size(), 2)) return false;
     impl_->read_region(wrap(rect), bytes.data());
     return true;
 }
 
-bool Surface::restore(std::span<const std::uint8_t> bytes) noexcept {
+bool Surface::restore(std::span<const u8> bytes) noexcept {
     if (bytes.size() != native_bytes) return false;
     if constexpr (std::endian::native == std::endian::little) {
         std::memcpy(impl_->vram_.data(), bytes.data(), bytes.size());
     } else {
-        for (std::size_t i = 0; i < impl_->vram_.size(); ++i) impl_->vram_[i] = read_le16(bytes.data() + i * 2);
+        for (usize i = 0; i < impl_->vram_.size(); ++i) impl_->vram_[i] = read_le16(bytes.data() + i * 2);
     }
     impl_->display_mode_.fill(kDisplayModeBitReplicated);
     impl_->textures.reset_detail();
     return true;
 }
 
-unsigned Surface::scale(DisplayFormat format) const noexcept {
+u32 Surface::scale(DisplayFormat format) const noexcept {
     return format == DisplayFormat::Rgb24 || impl_->textures.detail.empty() ? 1u : 4u;
 }
 
-bool Surface::render(const View& view, std::span<std::uint8_t> rgba) const noexcept {
+bool Surface::render(const View& view, std::span<u8> rgba) const noexcept {
     const auto region = wrap(view.area);
     const auto factor = scale(view.format);
     if (!fits(region, rgba.size(), 4 * factor * factor)) return false;
     if (!view.enabled) {
-        for (std::size_t i = 0; i < rgba.size(); i += 4) pixel_rgba8(rgba.data() + i, 0);
+        for (usize i = 0; i < rgba.size(); i += 4) pixel_rgba8(rgba.data() + i, 0);
         return true;
     }
 
-    const auto stride = static_cast<std::size_t>(region.w) * factor * 4;
-    for (int y = 0; y < region.h; ++y) {
-        auto* row = rgba.data() + static_cast<std::size_t>(y) * stride * factor;
-        const int line = region.y + y;
+    const auto stride = static_cast<usize>(region.w) * factor * 4;
+    for (i32 y = 0; y < region.h; ++y) {
+        auto* row = rgba.data() + static_cast<usize>(y) * stride * factor;
+        const i32 line = region.y + y;
         if (view.format == DisplayFormat::Rgb24) {
-            for (int x = 0; x < region.w; ++x) {
-                for (int channel = 0; channel < kRgb24Bytes; ++channel) {
-                    const int pos = x * kRgb24Bytes + channel;
+            for (i32 x = 0; x < region.w; ++x) {
+                for (i32 channel = 0; channel < kRgb24Bytes; ++channel) {
+                    const i32 pos = x * kRgb24Bytes + channel;
                     const auto word = impl_->vram_[word_offset(region.x + pos / 2, line)];
-                    row[channel] = static_cast<std::uint8_t>(word >> ((pos & 1) * 8));
+                    row[channel] = static_cast<u8>(word >> ((pos & 1) * 8));
                 }
                 row[3] = 255;
                 row += 4;
             }
         } else if (factor == 1) {
-            for (int x = 0; x < region.w; ++x)
+            for (i32 x = 0; x < region.w; ++x)
                 pixel_rgba8(row + x * 4, impl_->display_pixel(word_offset(region.x + x, line)));
         } else {
-            for (int x = 0; x < region.w; ++x) {
+            for (i32 x = 0; x < region.w; ++x) {
                 const auto index = word_offset(region.x + x, line);
                 const auto& block = impl_->textures.detail[index];
                 auto* out = row + x * 16;
                 if (block.active) {
-                    for (unsigned dy = 0; dy < 4; ++dy)
-                        for (unsigned dx = 0; dx < 4; ++dx)
+                    for (u32 dy = 0; dy < 4; ++dy)
+                        for (u32 dx = 0; dx < 4; ++dx)
                             pixel_rgba8(out + dy * stride + dx * 4, expand_rgb555(block.pixels[dy * 4 + dx]));
                 } else {
                     // Without a replacement each covered sample retains the original display precision.
-                    std::array<std::uint8_t, 4> pixel{};
+                    std::array<u8, 4> pixel{};
                     pixel_rgba8(pixel.data(), impl_->display_pixel(index));
                     const std::array repeated{pixel, pixel, pixel, pixel};
-                    for (unsigned dy = 0; dy < 4; ++dy) std::memcpy(out + dy * stride, repeated.data(), 16);
+                    for (u32 dy = 0; dy < 4; ++dy) std::memcpy(out + dy * stride, repeated.data(), 16);
                 }
             }
         }

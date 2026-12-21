@@ -1,30 +1,33 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
-enum class ShopCategory : std::uint8_t { item = 0, weapon = 1, armor = 2, accessory = 3, vital = 4, empty = 0xff };
+using namespace foundation::scalars;
+
+enum class ShopCategory : u8 { item = 0, weapon = 1, armor = 2, accessory = 3, vital = 4, empty = 0xff };
 
 struct ShopSlot {
     ShopCategory category;
-    std::uint8_t index;
+    u8 index;
 };
 
 struct ShopDefinition {
-    std::uint8_t count;
+    u8 count;
     std::array<ShopSlot, 11> slots;
 };
 
 // Category sizes follow ShopCategory order. Offsets are relative to the payload.
 struct ShopProfile {
-    std::size_t offset;
-    std::size_t count;
-    std::array<std::size_t, 5> category_sizes;
+    usize offset;
+    usize count;
+    std::array<usize, 5> category_sizes;
 };
 
 inline constexpr ShopProfile usa_shops{0x3528c - 0x800, 40, {92, 83, 68, 52, 16}};

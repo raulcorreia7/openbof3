@@ -1,4 +1,5 @@
 #include <bof3/field_requests.hpp>
+#include <bof3/types.hpp>
 
 #include <doctest/doctest.h>
 #include <initializer_list>
@@ -7,8 +8,8 @@ namespace {
 
 using namespace bof3;
 
-bool reference_can_accept(unsigned flags, unsigned walk_flags, unsigned party_size, unsigned second_mode,
-                          unsigned third_mode) {
+bool reference_can_accept(bof3::u32 flags, bof3::u32 walk_flags, bof3::u32 party_size, bof3::u32 second_mode,
+                          bof3::u32 third_mode) {
     if (((flags | walk_flags) & 0x7u) != 0u) return false;
     if (party_size <= 1u || (second_mode != 1u && second_mode != 6u) || party_size != 3u || third_mode == 1u ||
         third_mode == 6u)
@@ -17,7 +18,7 @@ bool reference_can_accept(unsigned flags, unsigned walk_flags, unsigned party_si
 }
 
 struct SwitchProbe {
-    int calls;
+    bof3::i32 calls;
     bool result;
 };
 
@@ -55,12 +56,12 @@ TEST_CASE("FieldRequests exposes pinned masks and defaults") {
 
 TEST_CASE("FieldRequests eligibility matches the pinned accept rule across boundary inputs") {
     FieldRequests rules{};
-    unsigned mismatches = 0;
-    for (unsigned flags = 0; flags < 256u; ++flags) {
-        for (unsigned walk_flags = 0; walk_flags < 256u; ++walk_flags) {
-            for (unsigned party_size = 0; party_size < 5u; ++party_size) {
-                for (unsigned second_mode : {0u, 1u, 2u, 5u, 6u, 7u, 255u}) {
-                    for (unsigned third_mode : {0u, 1u, 2u, 5u, 6u, 7u, 255u}) {
+    bof3::u32 mismatches = 0;
+    for (bof3::u32 flags = 0; flags < 256u; ++flags) {
+        for (bof3::u32 walk_flags = 0; walk_flags < 256u; ++walk_flags) {
+            for (bof3::u32 party_size = 0; party_size < 5u; ++party_size) {
+                for (bof3::u32 second_mode : {0u, 1u, 2u, 5u, 6u, 7u, 255u}) {
+                    for (bof3::u32 third_mode : {0u, 1u, 2u, 5u, 6u, 7u, 255u}) {
                         const bool expected =
                             reference_can_accept(flags, walk_flags, party_size, second_mode, third_mode);
                         const bool actual = rules.can_accept({flags, walk_flags, party_size, second_mode, third_mode});
@@ -75,9 +76,9 @@ TEST_CASE("FieldRequests eligibility matches the pinned accept rule across bound
 
 TEST_CASE("FieldRequests leader switch gates preserve order and lazy eligibility") {
     FieldRequests rules{};
-    for (unsigned party_size = 0; party_size < 5u; ++party_size) {
-        for (unsigned flags : {0u, 0x10u, 0x7u, 0xFFFFu}) {
-            for (unsigned walk_flags : {0u, 0x10u, 0x7u, 0xFFFFu}) {
+    for (bof3::u32 party_size = 0; party_size < 5u; ++party_size) {
+        for (bof3::u32 flags : {0u, 0x10u, 0x7u, 0xFFFFu}) {
+            for (bof3::u32 walk_flags : {0u, 0x10u, 0x7u, 0xFFFFu}) {
                 for (bool pressed : {false, true}) {
                     for (bool eligible : {false, true}) {
                         SwitchProbe probe{0, eligible};
@@ -86,7 +87,8 @@ TEST_CASE("FieldRequests leader switch gates preserve order and lazy eligibility
                         const bool actual =
                             rules.leader_switch({party_size, flags, walk_flags, pressed, &probe, &probe_switch});
                         CHECK(actual == expected);
-                        const int gate_passed = party_size >= 2u && ((flags | walk_flags) & 0x10u) == 0u && pressed;
+                        const bof3::i32 gate_passed =
+                            party_size >= 2u && ((flags | walk_flags) & 0x10u) == 0u && pressed;
                         CHECK(probe.calls == gate_passed);
                     }
                 }
@@ -101,14 +103,14 @@ TEST_CASE("FieldRequests leader switch gates preserve order and lazy eligibility
 
 TEST_CASE("FieldRequests menu, look and scene gates match pinned boundaries") {
     FieldRequests rules{};
-    unsigned mismatches = 0;
-    for (unsigned flags = 0; flags < 0x3000u; ++flags) {
+    bof3::u32 mismatches = 0;
+    for (bof3::u32 flags = 0; flags < 0x3000u; ++flags) {
         for (bool pressed : {false, true}) {
             if (rules.menu_request({pressed, flags}) != (pressed && (flags & 0x40u) == 0u)) ++mismatches;
             if (rules.camera_look({pressed, flags}) != ((flags & 0x2000u) == 0u && pressed)) ++mismatches;
         }
     }
-    for (unsigned request_flags = 0; request_flags < 256u; ++request_flags) {
+    for (bof3::u32 request_flags = 0; request_flags < 256u; ++request_flags) {
         for (bool start : {false, true}) {
             const bool expected = (request_flags & 0x69u) == 0u && start;
             if (rules.scene_camera({start, 0u, request_flags}) != expected) ++mismatches;

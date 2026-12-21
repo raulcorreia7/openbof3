@@ -4,14 +4,15 @@
 #include <stdexcept>
 #include <utility>
 
+using namespace foundation::scalars;
+
 namespace foundation::io {
 
-read_queue::read_queue(std::size_t bytes_per_tick) : budget_(bytes_per_tick) {
+read_queue::read_queue(usize bytes_per_tick) : budget_(bytes_per_tick) {
     if (bytes_per_tick == 0) throw std::invalid_argument("read_queue needs a nonzero byte budget");
 }
 
-read_queue::ticket read_queue::submit(const vfs& files, std::string_view path, std::uint64_t offset,
-                                      std::uint64_t size) {
+read_queue::ticket read_queue::submit(const vfs& files, std::string_view path, u64 offset, u64 size) {
     request next{next_++, files.open(path), offset, 0, {}};
     if (next.source) {
         const auto length = (*next.source)->size();
@@ -30,12 +31,12 @@ bool read_queue::cancel(ticket id) {
 
 std::vector<read_queue::completion> read_queue::tick() {
     std::vector<completion> done;
-    std::size_t budget = budget_;
+    usize budget = budget_;
     while (!requests_.empty()) {
         auto& head = requests_.front();
         if (head.source && head.remaining > 0) {
             if (budget == 0) break;
-            const auto chunk = static_cast<std::size_t>(std::min<std::uint64_t>(budget, head.remaining));
+            const auto chunk = static_cast<usize>(std::min<u64>(budget, head.remaining));
             const auto start = head.bytes.size();
             head.bytes.resize(start + chunk);
             if (!read_exact(**head.source, head.offset, std::span(head.bytes).subspan(start)))

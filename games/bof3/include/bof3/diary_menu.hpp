@@ -1,14 +1,13 @@
 #pragma once
 
 #include <bof3/continue_menu.hpp>
-
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
 struct DiaryMenu {
-    enum class Action : std::uint8_t { Wait, Leave, Create, Overwrite, Full };
-    enum class Answer : std::uint8_t { Wait, Toggle, Cancel, Decline, Write };
+    enum class Action : u8 { Wait, Leave, Create, Overwrite, Full };
+    enum class Answer : u8 { Wait, Toggle, Cancel, Decline, Write };
 
     // Both menus navigate the same rows. Each world can change the Diary independently.
     decltype(ContinueMenu::slot) slot{ContinueMenu{}.slot};
@@ -28,8 +27,8 @@ struct DiaryMenu {
         return horizontal ? Answer::Toggle : Answer::Wait;
     };
 
-    enum class Stage : std::uint8_t { Checked, Prepared, Built, Stored };
-    enum class Task : std::uint8_t { Stop, Prepare, Build, Store, Done, Failed };
+    enum class Stage : u8 { Checked, Prepared, Built, Stored };
+    enum class Task : u8 { Stop, Prepare, Build, Store, Done, Failed };
     struct Write {
         Stage stage;
         bool create, success, error, space;
@@ -37,7 +36,7 @@ struct DiaryMenu {
     struct Plan {
         Task next{};
         bool consume_block{}, write_error{};
-        unsigned notice_ticks{};
+        u32 notice_ticks{};
     };
 
     // A created file owns its block before data transfer, even if the transfer fails.
@@ -49,7 +48,7 @@ struct DiaryMenu {
         return {.next = Task::Done, .notice_ticks = 60};
     };
 
-    enum class Status : std::uint8_t {
+    enum class Status : u8 {
         Unknown,
         Timeout,
         Inserted,
@@ -63,7 +62,7 @@ struct DiaryMenu {
         Created,
         NoSpace
     };
-    enum class Panel : std::uint8_t { Error, Format, Empty, Saved, Full };
+    enum class Panel : u8 { Error, Format, Empty, Saved, Full };
     struct Report {
         Panel panel;
         Status notice;

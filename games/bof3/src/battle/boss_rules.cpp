@@ -1,4 +1,5 @@
 #include <bof3/boss_rules.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
 
@@ -6,25 +7,24 @@ namespace bof3 {
 
 namespace {
 
-constexpr std::uint16_t kSndNone = 0xFFFF;
-constexpr std::uint8_t kMirrorBit = 0x80;
+constexpr u16 kSndNone = 0xFFFF;
+constexpr u8 kMirrorBit = 0x80;
 
-enum class FacingMirror : std::uint8_t {
+enum class FacingMirror : u8 {
     Same,
     MirrorFirst,
     MirrorSecond,
 };
 
-consteval std::array<std::uint8_t, 12> make_facing_scripts(FacingMirror mode, std::uint8_t s0, std::uint8_t s1,
-                                                           std::uint8_t s2, std::uint8_t s3, std::uint8_t s4) noexcept {
-    const auto pair = [mode](std::uint8_t s) -> std::array<std::uint8_t, 2> {
+consteval std::array<u8, 12> make_facing_scripts(FacingMirror mode, u8 s0, u8 s1, u8 s2, u8 s3, u8 s4) noexcept {
+    const auto pair = [mode](u8 s) -> std::array<u8, 2> {
         switch (mode) {
         case FacingMirror::Same:
             return {s, s};
         case FacingMirror::MirrorFirst:
-            return {static_cast<std::uint8_t>(s | kMirrorBit), s};
+            return {static_cast<u8>(s | kMirrorBit), s};
         case FacingMirror::MirrorSecond:
-            return {s, static_cast<std::uint8_t>(s | kMirrorBit)};
+            return {s, static_cast<u8>(s | kMirrorBit)};
         }
         return {s, s};
     };
@@ -36,10 +36,10 @@ consteval std::array<std::uint8_t, 12> make_facing_scripts(FacingMirror mode, st
     return {p0[0], p0[1], p1[0], p1[1], p2[0], p2[1], p3[0], p3[1], p4[0], p4[1], 0x00, 0x00};
 }
 
-constexpr unsigned kMineCrew = 3;
-constexpr unsigned kGary = 6;
-constexpr unsigned kMogu = 7;
-constexpr auto kMineCrewScripts = std::to_array<std::uint8_t>({0, 129, 2, 131, 4, 133, 2, 131, 0, 129, 0, 0});
+constexpr u32 kMineCrew = 3;
+constexpr u32 kGary = 6;
+constexpr u32 kMogu = 7;
+constexpr auto kMineCrewScripts = std::to_array<u8>({0, 129, 2, 131, 4, 133, 2, 131, 0, 129, 0, 0});
 constexpr auto kGaryScripts = make_facing_scripts(FacingMirror::MirrorSecond, 25, 26, 27, 26, 25);
 constexpr auto kMoguScripts = make_facing_scripts(FacingMirror::MirrorSecond, 20, 21, 22, 21, 20);
 constexpr auto kCharredScripts = make_facing_scripts(FacingMirror::MirrorSecond, 1, 1, 1, 1, 1);
@@ -48,7 +48,7 @@ constexpr auto kMoguCharredScripts = make_facing_scripts(FacingMirror::MirrorSec
 constexpr auto kScriptsBoss014 = make_facing_scripts(FacingMirror::MirrorSecond, 2, 3, 4, 3, 2);
 constexpr auto kScriptsBoss015 = make_facing_scripts(FacingMirror::Same, 0, 1, 2, 1, 0);
 // boss017 carries 36 script bytes (12 active + 24 companion slots) and 12 sound entries.
-constexpr std::array<std::uint8_t, 36> kScriptsBoss017{
+constexpr std::array<u8, 36> kScriptsBoss017{
     0x81, 0x01, 0x82, 0x02, 0x83, 0x03, 0x84, 0x04, 0x81, 0x01, 0x00, 0x00, 0x81, 0x01, 0x82, 0x02, 0x83, 0x03,
     0x82, 0x02, 0x81, 0x01, 0x00, 0x00, 0x81, 0x01, 0x82, 0x02, 0x83, 0x03, 0x82, 0x02, 0x81, 0x01, 0x00, 0x00,
 };
@@ -66,27 +66,26 @@ constexpr auto kScriptsBoss040 = make_facing_scripts(FacingMirror::Same, 1, 2, 4
 constexpr auto kScriptsBoss042 = make_facing_scripts(FacingMirror::MirrorSecond, 0, 1, 4, 1, 0);
 constexpr auto kScriptsBoss049 = make_facing_scripts(FacingMirror::Same, 0, 2, 4, 6, 0);
 
-constexpr std::array<std::uint16_t, 4> kSnd600Only{0x0600, kSndNone, kSndNone, kSndNone};
-constexpr std::array<std::uint16_t, 12> kSndBoss017{
+constexpr std::array<u16, 4> kSnd600Only{0x0600, kSndNone, kSndNone, kSndNone};
+constexpr std::array<u16, 12> kSndBoss017{
     0x0600,   kSndNone, kSndNone, kSndNone, kSndNone, kSndNone,
     kSndNone, kSndNone, kSndNone, kSndNone, kSndNone, kSndNone,
 };
-constexpr std::array<std::uint16_t, 4> kSnd601Only{0x0601, kSndNone, kSndNone, kSndNone};
-constexpr std::array<std::uint16_t, 4> kSnd602Only{0x0602, kSndNone, kSndNone, kSndNone};
-constexpr std::array<std::uint16_t, 4> kSndAllNone{kSndNone, kSndNone, kSndNone, kSndNone};
-constexpr std::array<std::uint16_t, 8> kSndBoss014{0x0600, 0x0600, kSndNone, 0x0601,
-                                                   0x0600, 0x0600, kSndNone, kSndNone};
-constexpr std::array<std::uint16_t, 4> kSnd600x2{0x0600, 0x0600, kSndNone, kSndNone};
-constexpr std::array<std::uint16_t, 4> kSnd600And601Tail{0x0600, kSndNone, kSndNone, 0x0601};
-constexpr std::array<std::uint16_t, 4> kSnd600And601Mid{0x0600, kSndNone, 0x0601, kSndNone};
-constexpr std::array<std::uint16_t, 4> kSnd600_601_602{0x0600, 0x0601, 0x0602, kSndNone};
-constexpr std::array<std::uint16_t, 4> kSnd600_601_602x2{0x0600, 0x0601, 0x0602, 0x0602};
-constexpr std::array<std::uint16_t, 4> kSnd601_600_602{0x0601, 0x0600, 0x0602, kSndNone};
-constexpr std::array<std::uint16_t, 4> kSnd600_602_601{0x0600, 0x0602, 0x0601, kSndNone};
-constexpr std::array<std::uint16_t, 4> kSnd600x2_601{0x0600, 0x0600, 0x0601, kSndNone};
+constexpr std::array<u16, 4> kSnd601Only{0x0601, kSndNone, kSndNone, kSndNone};
+constexpr std::array<u16, 4> kSnd602Only{0x0602, kSndNone, kSndNone, kSndNone};
+constexpr std::array<u16, 4> kSndAllNone{kSndNone, kSndNone, kSndNone, kSndNone};
+constexpr std::array<u16, 8> kSndBoss014{0x0600, 0x0600, kSndNone, 0x0601, 0x0600, 0x0600, kSndNone, kSndNone};
+constexpr std::array<u16, 4> kSnd600x2{0x0600, 0x0600, kSndNone, kSndNone};
+constexpr std::array<u16, 4> kSnd600And601Tail{0x0600, kSndNone, kSndNone, 0x0601};
+constexpr std::array<u16, 4> kSnd600And601Mid{0x0600, kSndNone, 0x0601, kSndNone};
+constexpr std::array<u16, 4> kSnd600_601_602{0x0600, 0x0601, 0x0602, kSndNone};
+constexpr std::array<u16, 4> kSnd600_601_602x2{0x0600, 0x0601, 0x0602, 0x0602};
+constexpr std::array<u16, 4> kSnd601_600_602{0x0601, 0x0600, 0x0602, kSndNone};
+constexpr std::array<u16, 4> kSnd600_602_601{0x0600, 0x0602, 0x0601, kSndNone};
+constexpr std::array<u16, 4> kSnd600x2_601{0x0600, 0x0600, 0x0601, kSndNone};
 
-constexpr BossEnemySpec make_enemy(std::span<const std::uint8_t> scripts, std::span<const std::uint16_t> sounds,
-                                   bool own_mode, BossEnemyInitKind init_kind = BossEnemyInitKind::Standard,
+constexpr BossEnemySpec make_enemy(std::span<const u8> scripts, std::span<const u16> sounds, bool own_mode,
+                                   BossEnemyInitKind init_kind = BossEnemyInitKind::Standard,
                                    BossEnemyDefeatKind defeat_kind = BossEnemyDefeatKind::Standard,
                                    bool has_entrance = false) noexcept {
     return {true, init_kind, defeat_kind, has_entrance, own_mode, scripts, sounds};
@@ -104,8 +103,7 @@ constexpr BossEncounterSpec make_sample_enc() noexcept {
 
 } // namespace
 
-MineCollapse BossRules::mine_collapse(unsigned ai_id, unsigned encounter_id, std::uint8_t step,
-                                      std::uint16_t shared_timer, std::uint8_t actor_timer) noexcept {
+MineCollapse BossRules::mine_collapse(u32 ai_id, u32 encounter_id, u8 step, u16 shared_timer, u8 actor_timer) noexcept {
     if (ai_id != kMineCrew && ai_id != kGary && ai_id != kMogu) {
         return {};
     }
@@ -130,14 +128,14 @@ MineCollapse BossRules::mine_collapse(unsigned ai_id, unsigned encounter_id, std
     if (ai_id == kMogu) {
         --result.timer;
     } else if (ai_id == kMineCrew) {
-        result.timer = static_cast<std::uint8_t>(actor_timer - 1);
+        result.timer = static_cast<u8>(actor_timer - 1);
     }
     if (result.timer != 0) {
         result.phase = MineCollapsePhase::Wait;
         return result;
     }
 
-    constexpr unsigned engineer_foreman = 5;
+    constexpr u32 engineer_foreman = 5;
     result.phase = MineCollapsePhase::Drop;
     result.mirror = ai_id == kMineCrew && encounter_id != engineer_foreman;
     result.script_id = ai_id == kMogu ? 0 : 1;
@@ -145,7 +143,7 @@ MineCollapse BossRules::mine_collapse(unsigned ai_id, unsigned encounter_id, std
     return result;
 }
 
-BossEnemySpec BossRules::enemy_spec(unsigned ai_id, std::uint8_t var2) noexcept {
+BossEnemySpec BossRules::enemy_spec(u32 ai_id, u8 var2) noexcept {
     switch (ai_id) {
     case kMineCrew:
         return make_enemy(kMineCrewScripts, kSnd600Only, false, BossEnemyInitKind::Standard,
@@ -214,7 +212,7 @@ BossEnemySpec BossRules::enemy_spec(unsigned ai_id, std::uint8_t var2) noexcept 
     }
 }
 
-BossEncounterSpec BossRules::encounter_spec(unsigned encounter_id) noexcept {
+BossEncounterSpec BossRules::encounter_spec(u32 encounter_id) noexcept {
     BossEncounterSpec s{};
     switch (encounter_id) {
     case 14: // boss014 Rocky
@@ -374,8 +372,7 @@ BossEncounterSpec BossRules::encounter_spec(unsigned encounter_id) noexcept {
     }
 }
 
-BossEndingDecision BossRules::evaluate_ending(unsigned encounter_id, std::uint8_t result_flags,
-                                              std::uint8_t current_script_var0) noexcept {
+BossEndingDecision BossRules::evaluate_ending(u32 encounter_id, u8 result_flags, u8 current_script_var0) noexcept {
     const auto spec = encounter_spec(encounter_id);
     BossEndingDecision out{};
     switch (spec.ending_kind) {
@@ -392,7 +389,7 @@ BossEndingDecision BossRules::evaluate_ending(unsigned encounter_id, std::uint8_
                 out.script_var0 = spec.victory_script_var0;
             } else if (spec.inc_script_var0) {
                 out.set_script_var0 = true;
-                out.script_var0 = static_cast<std::uint8_t>(current_script_var0 + 1U);
+                out.script_var0 = static_cast<u8>(current_script_var0 + 1U);
             }
             if (spec.set_bgm) {
                 out.set_bgm = true;
@@ -426,7 +423,7 @@ BossEndingDecision BossRules::evaluate_ending(unsigned encounter_id, std::uint8_
     return out;
 }
 
-BossEndBattleDecision BossRules::evaluate_end_battle(unsigned encounter_id) noexcept {
+BossEndBattleDecision BossRules::evaluate_end_battle(u32 encounter_id) noexcept {
     const auto spec = encounter_spec(encounter_id);
     BossEndBattleDecision out{};
     switch (spec.end_battle_kind) {

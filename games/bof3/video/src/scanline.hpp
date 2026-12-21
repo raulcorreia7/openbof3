@@ -3,24 +3,26 @@
 // Copyright (c) 2026 Raúl Correia and BOF3 contributors. See docs/notices/bof3-player.txt.
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include "shading.hpp"
 
 namespace bof3::video::detail {
-inline int floor_div(int numerator, int denominator) noexcept {
+inline i32 floor_div(i32 numerator, i32 denominator) noexcept {
     return (numerator / denominator) - (numerator % denominator < 0 ? 1 : 0);
 }
 
 struct EdgeStepper {
-    int dx = 0;
-    int dy = 0;
-    int abs_dy = 0;
-    int q = 0;
-    int r = 0;
-    int step_q = 0;
-    int step_r = 0;
-    int rest = 0;
+    i32 dx = 0;
+    i32 dy = 0;
+    i32 abs_dy = 0;
+    i32 q = 0;
+    i32 r = 0;
+    i32 step_q = 0;
+    i32 step_r = 0;
+    i32 rest = 0;
 
-    void clip(int& left, int& right) const noexcept {
+    void clip(i32& left, i32& right) const noexcept {
         if (dy < 0) {
             left = std::max(left, -q);
         } else if (dy > 0) {
@@ -44,11 +46,11 @@ struct EdgeStepper {
     }
 };
 
-inline EdgeStepper make_edge_stepper(const Vertex& a, const Vertex& b, int y0) noexcept {
+inline EdgeStepper make_edge_stepper(const Vertex& a, const Vertex& b, i32 y0) noexcept {
     EdgeStepper e{};
     e.dx = b.x - a.x;
     e.dy = b.y - a.y;
-    const int threshold = (e.dy < 0 || (e.dy == 0 && e.dx > 0)) ? 0 : 1;
+    const i32 threshold = (e.dy < 0 || (e.dy == 0 && e.dx > 0)) ? 0 : 1;
     e.rest = (e.dx * (y0 - a.y)) + (e.dy * a.x) - threshold;
     if (e.dy != 0) {
         e.abs_dy = std::abs(e.dy);
@@ -60,31 +62,31 @@ inline EdgeStepper make_edge_stepper(const Vertex& a, const Vertex& b, int y0) n
     return e;
 }
 
-inline Plane attribute_plane(const Vertex& a, const Vertex& b, const Vertex& c, int area, std::size_t index) noexcept {
-    const auto u = static_cast<std::int64_t>(b.attributes[index] - a.attributes[index]) * kOne;
-    const auto v = static_cast<std::int64_t>(c.attributes[index] - a.attributes[index]) * kOne;
+inline Plane attribute_plane(const Vertex& a, const Vertex& b, const Vertex& c, i32 area, usize index) noexcept {
+    const auto u = static_cast<i64>(b.attributes[index] - a.attributes[index]) * kOne;
+    const auto v = static_cast<i64>(c.attributes[index] - a.attributes[index]) * kOne;
     const auto dx = ((u * (c.y - a.y)) - (v * (b.y - a.y))) / area;
     const auto dy = ((v * (b.x - a.x)) - (u * (c.x - a.x))) / area;
-    const auto base = (static_cast<std::int64_t>(a.attributes[index]) * kOne) + (kOne / 2) +
-                      (index >= kU ? kOne / 4096 : 0) - (a.x * dx) - (a.y * dy);
+    const auto base = (static_cast<i64>(a.attributes[index]) * kOne) + (kOne / 2) + (index >= kU ? kOne / 4096 : 0) -
+                      (a.x * dx) - (a.y * dy);
     return {base, dx, dy};
 }
 
-inline int orient_triangle(Vertex& a, Vertex& b, Vertex& c) noexcept {
+inline i32 orient_triangle(Vertex& a, Vertex& b, Vertex& c) noexcept {
     if (std::pair{b.x, b.y} < std::pair{a.x, a.y}) {
         std::swap(a, b);
     }
     if (std::pair{c.x, c.y} < std::pair{a.x, a.y}) {
         std::swap(a, c);
     }
-    const int area = ((b.x - a.x) * (c.y - a.y)) - ((b.y - a.y) * (c.x - a.x));
+    const i32 area = ((b.x - a.x) * (c.y - a.y)) - ((b.y - a.y) * (c.x - a.x));
     if (area < 0) {
         std::swap(b, c);
     }
     return std::abs(area);
 }
 
-inline std::int64_t line_step(std::int64_t delta, int steps) noexcept {
+inline i64 line_step(i64 delta, i32 steps) noexcept {
     if (steps == 0) {
         return 0;
     }
@@ -106,7 +108,7 @@ struct ColorPlanes {
 };
 
 template <bool Shaded>
-inline ColorPlanes make_color_planes(const Vertex& a, const Vertex& b, const Vertex& c, int area) noexcept {
+inline ColorPlanes make_color_planes(const Vertex& a, const Vertex& b, const Vertex& c, i32 area) noexcept {
     if constexpr (!Shaded) {
         return {};
     } else {
@@ -119,7 +121,7 @@ inline ColorPlanes make_color_planes(const Vertex& a, const Vertex& b, const Ver
 }
 
 template <bool Shaded>
-inline SpanColor span_color_at(const ColorPlanes& planes, const Vertex& a, int start, int y) noexcept {
+inline SpanColor span_color_at(const ColorPlanes& planes, const Vertex& a, i32 start, i32 y) noexcept {
     if constexpr (!Shaded) {
         return {
             .r = a.attributes[0],
@@ -141,11 +143,11 @@ inline SpanColor span_color_at(const ColorPlanes& planes, const Vertex& a, int s
     }
 }
 
-template <bool Shaded> int channel_at(std::int64_t value) noexcept {
+template <bool Shaded> i32 channel_at(i64 value) noexcept {
     if constexpr (Shaded) {
-        return static_cast<int>(value >> kFracBits);
+        return static_cast<i32>(value >> kFracBits);
     } else {
-        return static_cast<int>(value);
+        return static_cast<i32>(value);
     }
 }
 
@@ -157,7 +159,7 @@ template <bool Shaded> void advance_color(SpanColor& color) noexcept {
     }
 }
 
-template <bool Dither> int dither_at(const int* dither_row, int x) noexcept {
+template <bool Dither> i32 dither_at(const i32* dither_row, i32 x) noexcept {
     if constexpr (Dither) {
         return dither_row[x & kDitherMask];
     } else {
@@ -165,51 +167,51 @@ template <bool Dither> int dither_at(const int* dither_row, int x) noexcept {
     }
 }
 
-inline void shade_flat_span(Pixel* dst, const Pixel* texels, int count, int r, int g, int b, int set_mask) noexcept {
-    for (int i = 0; i < count; ++i) {
+inline void shade_flat_span(Pixel* dst, const Pixel* texels, i32 count, i32 r, i32 g, i32 b, i32 set_mask) noexcept {
+    for (i32 i = 0; i < count; ++i) {
         const Pixel texel = texels[i];
         if (texel != 0) {
-            const int mask_bits = set_mask | (texel & kMask);
-            const int r5 = std::min(((texel & kChannelMax) * r) >> kTintShift, kChannelMax);
-            const int g5 = std::min((((texel >> kChannelBits) & kChannelMax) * g) >> kTintShift, kChannelMax);
-            const int b5 = std::min((((texel >> kBlueChannelShift) & kChannelMax) * b) >> kTintShift, kChannelMax);
+            const i32 mask_bits = set_mask | (texel & kMask);
+            const i32 r5 = std::min(((texel & kChannelMax) * r) >> kTintShift, kChannelMax);
+            const i32 g5 = std::min((((texel >> kChannelBits) & kChannelMax) * g) >> kTintShift, kChannelMax);
+            const i32 b5 = std::min((((texel >> kBlueChannelShift) & kChannelMax) * b) >> kTintShift, kChannelMax);
             dst[i] = pack_rgb555(r5, g5, b5, mask_bits);
         }
     }
 }
 
-template <int Depth>
-inline void draw_opaque_texture_span(Pixel* dst_row, int start, int end, const RasterState& raster, int r, int g, int b,
+template <i32 Depth>
+inline void draw_opaque_texture_span(Pixel* dst_row, i32 start, i32 end, const RasterState& raster, i32 r, i32 g, i32 b,
                                      SpanUv uv) noexcept {
-    const int count = end - start + 1;
+    const i32 count = end - start + 1;
     alignas(kSpanAlignment) std::array<Pixel, kWidth> texels;
-    for (int i = 0; i < count; ++i) {
-        texels[static_cast<std::size_t>(i)] =
-            sample_texel<Depth>(raster, static_cast<int>(uv.u >> kFracBits), static_cast<int>(uv.v >> kFracBits));
+    for (i32 i = 0; i < count; ++i) {
+        texels[static_cast<usize>(i)] =
+            sample_texel<Depth>(raster, static_cast<i32>(uv.u >> kFracBits), static_cast<i32>(uv.v >> kFracBits));
         uv.u += uv.u_dx;
         uv.v += uv.v_dx;
     }
     shade_flat_span(dst_row + start, texels.data(), count, r, g, b, raster.set_mask);
     if (raster.display_mode) {
-        const auto offset = static_cast<std::size_t>(dst_row - raster.vram);
-        for (int i = 0; i < count; ++i)
-            if (texels[static_cast<std::size_t>(i)] != 0)
-                raster.display_mode[offset + static_cast<std::size_t>(start + i)] = kDisplayModeNormalized;
+        const auto offset = static_cast<usize>(dst_row - raster.vram);
+        for (i32 i = 0; i < count; ++i)
+            if (texels[static_cast<usize>(i)] != 0)
+                raster.display_mode[offset + static_cast<usize>(start + i)] = kDisplayModeNormalized;
     }
 }
 
-template <int Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
-inline void draw_horizontal_texture_span(Pixel* dst_row, int start, int end, const int* dither_row,
+template <i32 Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
+inline void draw_horizontal_texture_span(Pixel* dst_row, i32 start, i32 end, const i32* dither_row,
                                          const RasterState& raster, SpanColor color, SpanUv uv) noexcept {
-    const int check = raster.check_mask;
+    const i32 check = raster.check_mask;
     const Pixel* background =
-        Semi && raster.backdrop ? raster.backdrop->row(static_cast<std::size_t>(dst_row - raster.vram)) : dst_row;
-    const int v = (static_cast<int>(uv.v >> kFracBits) & raster.keep_v) | raster.set_v;
-    const Pixel* tex_row = raster.vram + (static_cast<std::size_t>((raster.page_y + v) & kYMask) * kWidth);
-    for (int x = start; x <= end; ++x) {
+        Semi && raster.backdrop ? raster.backdrop->row(static_cast<usize>(dst_row - raster.vram)) : dst_row;
+    const i32 v = (static_cast<i32>(uv.v >> kFracBits) & raster.keep_v) | raster.set_v;
+    const Pixel* tex_row = raster.vram + (static_cast<usize>((raster.page_y + v) & kYMask) * kWidth);
+    for (i32 x = start; x <= end; ++x) {
         Pixel& dest = dst_row[x];
         if (check == 0 || (background[x] & check) == 0) {
-            const Pixel texel = sample_texel_row<Depth>(raster, tex_row, static_cast<int>(uv.u >> kFracBits));
+            const Pixel texel = sample_texel_row<Depth>(raster, tex_row, static_cast<i32>(uv.u >> kFracBits));
             if (texel != 0) {
                 if constexpr (Semi) dest = background[x];
                 if (raster.detail)
@@ -226,8 +228,8 @@ inline void draw_horizontal_texture_span(Pixel* dst_row, int start, int end, con
     }
 }
 
-template <int Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
-inline void draw_textured_span(Pixel* dst_row, int start, int end, const int* dither_row, const RasterState& raster,
+template <i32 Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
+inline void draw_textured_span(Pixel* dst_row, i32 start, i32 end, const i32* dither_row, const RasterState& raster,
                                SpanColor color, SpanUv uv) noexcept {
     if (uv.v_dx == 0) {
         draw_horizontal_texture_span<Depth, Raw, Semi, Dither, Shaded>(dst_row, start, end, dither_row, raster, color,
@@ -236,19 +238,19 @@ inline void draw_textured_span(Pixel* dst_row, int start, int end, const int* di
     }
     if constexpr (!Raw && !Semi && !Dither && !Shaded) {
         if (!raster.detail && raster.check_mask == 0) {
-            draw_opaque_texture_span<Depth>(dst_row, start, end, raster, static_cast<int>(color.r),
-                                            static_cast<int>(color.g), static_cast<int>(color.b), uv);
+            draw_opaque_texture_span<Depth>(dst_row, start, end, raster, static_cast<i32>(color.r),
+                                            static_cast<i32>(color.g), static_cast<i32>(color.b), uv);
             return;
         }
     }
-    const int check = raster.check_mask;
+    const i32 check = raster.check_mask;
     const Pixel* background =
-        Semi && raster.backdrop ? raster.backdrop->row(static_cast<std::size_t>(dst_row - raster.vram)) : dst_row;
-    for (int x = start; x <= end; ++x) {
+        Semi && raster.backdrop ? raster.backdrop->row(static_cast<usize>(dst_row - raster.vram)) : dst_row;
+    for (i32 x = start; x <= end; ++x) {
         Pixel& dest = dst_row[x];
         if (check == 0 || (background[x] & check) == 0) {
             const Pixel texel =
-                sample_texel<Depth>(raster, static_cast<int>(uv.u >> kFracBits), static_cast<int>(uv.v >> kFracBits));
+                sample_texel<Depth>(raster, static_cast<i32>(uv.u >> kFracBits), static_cast<i32>(uv.v >> kFracBits));
             if (texel != 0) {
                 if constexpr (Semi) dest = background[x];
                 if (raster.detail)
@@ -267,7 +269,7 @@ inline void draw_textured_span(Pixel* dst_row, int start, int end, const int* di
 }
 
 template <bool Semi>
-inline void store_solid_pixel(Pixel& dest, int r5, int g5, int b5, const RasterState& raster) noexcept {
+inline void store_solid_pixel(Pixel& dest, i32 r5, i32 g5, i32 b5, const RasterState& raster) noexcept {
     if constexpr (Semi) {
         const Pixel old_native = dest;
         dest = blend_rgb(raster.blend_mode, old_native, r5, g5, b5, raster.set_mask);
@@ -279,22 +281,22 @@ inline void store_solid_pixel(Pixel& dest, int r5, int g5, int b5, const RasterS
 }
 
 template <bool Semi, bool Dither, bool Shaded>
-inline void draw_solid_span(Pixel* dst_row, int start, int end, const int* dither_row, const RasterState& raster,
+inline void draw_solid_span(Pixel* dst_row, i32 start, i32 end, const i32* dither_row, const RasterState& raster,
                             SpanColor color) noexcept {
     if constexpr (!Semi && !Dither && !Shaded) {
         const Pixel solid =
-            pack_rgb555(quantize_channel(static_cast<int>(color.r)), quantize_channel(static_cast<int>(color.g)),
-                        quantize_channel(static_cast<int>(color.b)), raster.set_mask);
+            pack_rgb555(quantize_channel(static_cast<i32>(color.r)), quantize_channel(static_cast<i32>(color.g)),
+                        quantize_channel(static_cast<i32>(color.b)), raster.set_mask);
         write_solid_span(dst_row, start, end, solid, raster);
     } else {
-        const int check = raster.check_mask;
-        for (int x = start; x <= end; ++x) {
+        const i32 check = raster.check_mask;
+        for (i32 x = start; x <= end; ++x) {
             Pixel& dest = dst_row[x];
             if (check == 0 || (dest & check) == 0) {
-                const int d = dither_at<Dither>(dither_row, x);
-                const int r5 = quantize_channel(channel_at<Shaded>(color.r) + d);
-                const int g5 = quantize_channel(channel_at<Shaded>(color.g) + d);
-                const int b5 = quantize_channel(channel_at<Shaded>(color.b) + d);
+                const i32 d = dither_at<Dither>(dither_row, x);
+                const i32 r5 = quantize_channel(channel_at<Shaded>(color.r) + d);
+                const i32 g5 = quantize_channel(channel_at<Shaded>(color.g) + d);
+                const i32 b5 = quantize_channel(channel_at<Shaded>(color.b) + d);
                 shade_solid_detail(dest, Semi, r5, g5, b5, raster);
                 store_solid_pixel<Semi>(dest, r5, g5, b5, raster);
             }
@@ -303,11 +305,11 @@ inline void draw_solid_span(Pixel* dst_row, int start, int end, const int* dithe
     }
 }
 
-template <int Depth, bool Raw, bool Semi>
-inline void draw_textured_row(Pixel* dst_row, int x0, int x1, const Pixel* tex_row, int u, int du, bool flip_y,
+template <i32 Depth, bool Raw, bool Semi>
+inline void draw_textured_row(Pixel* dst_row, i32 x0, i32 x1, const Pixel* tex_row, i32 u, i32 du, bool flip_y,
                               const Attributes& attr, const RasterState& raster) noexcept {
-    const int check = raster.check_mask;
-    for (int x = x0; x <= x1; ++x, u += du) {
+    const i32 check = raster.check_mask;
+    for (i32 x = x0; x <= x1; ++x, u += du) {
         Pixel& dest = dst_row[x];
         if (check != 0 && (dest & check) != 0) {
             continue;
@@ -325,8 +327,8 @@ inline void draw_textured_row(Pixel* dst_row, int x0, int x1, const Pixel* tex_r
     }
 }
 
-template <int Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
-inline void rasterize_textured_triangle(Pixel* vram, const Vertex& a, const Vertex& b, const Vertex& c, int area,
+template <i32 Depth, bool Raw, bool Semi, bool Dither, bool Shaded>
+inline void rasterize_textured_triangle(Pixel* vram, const Vertex& a, const Vertex& b, const Vertex& c, i32 area,
                                         const SpanBounds& bounds, const RasterState& raster) noexcept {
     const Plane u_plane = attribute_plane(a, b, c, area, kU);
     const Plane v_plane = attribute_plane(a, b, c, area, kV);
@@ -334,14 +336,14 @@ inline void rasterize_textured_triangle(Pixel* vram, const Vertex& a, const Vert
     EdgeStepper e0 = make_edge_stepper(a, b, bounds.y0);
     EdgeStepper e1 = make_edge_stepper(b, c, bounds.y0);
     EdgeStepper e2 = make_edge_stepper(c, a, bounds.y0);
-    for (int y = bounds.y0; y <= bounds.y1; ++y) {
-        int start = bounds.left;
-        int end = bounds.right;
+    for (i32 y = bounds.y0; y <= bounds.y1; ++y) {
+        i32 start = bounds.left;
+        i32 end = bounds.right;
         e0.clip(start, end);
         e1.clip(start, end);
         e2.clip(start, end);
         if (start <= end) {
-            Pixel* dst_row = vram + (static_cast<std::size_t>(y) * kWidth);
+            Pixel* dst_row = vram + (static_cast<usize>(y) * kWidth);
             const SpanUv uv{.u = u_plane.base + (u_plane.dx * start) + (u_plane.dy * y),
                             .u_dx = u_plane.dx,
                             .v = v_plane.base + (v_plane.dx * start) + (v_plane.dy * y),
@@ -358,20 +360,20 @@ inline void rasterize_textured_triangle(Pixel* vram, const Vertex& a, const Vert
 }
 
 template <bool Semi, bool Dither, bool Shaded>
-inline void rasterize_solid_triangle(Pixel* vram, const Vertex& a, const Vertex& b, const Vertex& c, int area,
+inline void rasterize_solid_triangle(Pixel* vram, const Vertex& a, const Vertex& b, const Vertex& c, i32 area,
                                      const SpanBounds& bounds, const RasterState& raster) noexcept {
     const ColorPlanes colors = make_color_planes<Shaded>(a, b, c, area);
     EdgeStepper e0 = make_edge_stepper(a, b, bounds.y0);
     EdgeStepper e1 = make_edge_stepper(b, c, bounds.y0);
     EdgeStepper e2 = make_edge_stepper(c, a, bounds.y0);
-    for (int y = bounds.y0; y <= bounds.y1; ++y) {
-        int start = bounds.left;
-        int end = bounds.right;
+    for (i32 y = bounds.y0; y <= bounds.y1; ++y) {
+        i32 start = bounds.left;
+        i32 end = bounds.right;
         e0.clip(start, end);
         e1.clip(start, end);
         e2.clip(start, end);
         if (start <= end) {
-            Pixel* dst_row = vram + (static_cast<std::size_t>(y) * kWidth);
+            Pixel* dst_row = vram + (static_cast<usize>(y) * kWidth);
             draw_solid_span<Semi, Dither, Shaded>(dst_row, start, end, kDither[y & kDitherMask], raster,
                                                   span_color_at<Shaded>(colors, a, start, y));
         }
@@ -381,10 +383,10 @@ inline void rasterize_solid_triangle(Pixel* vram, const Vertex& a, const Vertex&
     }
 }
 
-inline void dispatch_textured_triangle(Pixel* vram, const Vertex& a, const Vertex& b, const Vertex& c, int area,
+inline void dispatch_textured_triangle(Pixel* vram, const Vertex& a, const Vertex& b, const Vertex& c, i32 area,
                                        const SpanBounds& bounds, const Paint& paint,
                                        const RasterState& raster) noexcept {
-    dispatch_depth(raster, [&]<int Depth>() {
+    dispatch_depth(raster, [&]<i32 Depth>() {
         const bool effective_raw = paint.raw || (!paint.shaded && !paint.dither && is_neutral_tint(a.attributes));
         if (effective_raw) {
             dispatch_bool(paint.semi, [&]<bool Semi>() {
@@ -403,7 +405,7 @@ inline void dispatch_textured_triangle(Pixel* vram, const Vertex& a, const Verte
     });
 }
 
-inline void dispatch_solid_triangle(Pixel* vram, const Vertex& a, const Vertex& b, const Vertex& c, int area,
+inline void dispatch_solid_triangle(Pixel* vram, const Vertex& a, const Vertex& b, const Vertex& c, i32 area,
                                     const SpanBounds& bounds, const Paint& paint, const RasterState& raster) noexcept {
     dispatch_bool(paint.semi, [&]<bool Semi>() {
         dispatch_bool(paint.dither, [&]<bool Dither>() {

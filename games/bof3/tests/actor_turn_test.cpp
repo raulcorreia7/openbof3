@@ -1,6 +1,6 @@
 #include <bof3/actor_turn.hpp>
+#include <bof3/types.hpp>
 
-#include <cstdint>
 #include <doctest/doctest.h>
 
 namespace {
@@ -34,8 +34,8 @@ TEST_CASE("Turn ramps share scripted and terrain motion without sharing state ac
     CHECK(ramps.slots.size() == 513);
 }
 
-std::int8_t wrapped_decrement(std::int8_t value) noexcept {
-    return static_cast<std::int8_t>(static_cast<std::uint8_t>(static_cast<std::uint8_t>(value) - 1u));
+bof3::i8 wrapped_decrement(bof3::i8 value) noexcept {
+    return static_cast<bof3::i8>(static_cast<bof3::u8>(static_cast<bof3::u8>(value) - 1u));
 }
 
 TEST_CASE("ActorTurn clears only the ramp counters and flags") {
@@ -68,7 +68,7 @@ TEST_CASE("ActorTurn clears only the ramp counters and flags") {
 TEST_CASE("ActorTurn ramp activation matches the retail turn mode only") {
     ActorTurn rules{};
     CHECK(rules.ramp_active(0x0A));
-    for (unsigned mode = 0; mode < 256; ++mode) CHECK(rules.ramp_active(mode) == (mode == 0x0A));
+    for (bof3::u32 mode = 0; mode < 256; ++mode) CHECK(rules.ramp_active(mode) == (mode == 0x0A));
 }
 
 TEST_CASE("ActorTurn ramp step decrements each active frame count with 8-bit wrap in order") {
@@ -120,12 +120,12 @@ TEST_CASE("ActorTurn ramp step decrements each active frame count with 8-bit wra
     CHECK(z_step.ramp.frames_z == 1);
 
     // Every signed byte value matches the original s8 decrement path.
-    for (int value = -128; value <= 127; ++value) {
+    for (bof3::i32 value = -128; value <= 127; ++value) {
         ActorTurn::Ramp ramp{};
-        ramp.frames_xy = static_cast<std::int8_t>(value);
-        ramp.frames_z = static_cast<std::int8_t>(value);
+        ramp.frames_xy = static_cast<bof3::i8>(value);
+        ramp.frames_z = static_cast<bof3::i8>(value);
         const auto result = rules.step(ramp);
-        const auto expected = value == 0 ? std::int8_t{0} : wrapped_decrement(static_cast<std::int8_t>(value));
+        const auto expected = value == 0 ? bof3::i8{0} : wrapped_decrement(static_cast<bof3::i8>(value));
         CHECK(result.step_xy == (value != 0));
         CHECK(result.step_z == (value != 0));
         CHECK(result.ramp.frames_xy == expected);
@@ -145,12 +145,12 @@ TEST_CASE("ActorTurn ramp step decrements each active frame count with 8-bit wra
 
 TEST_CASE("ActorTurn random turn matches the original facing comparison over all byte directions and rolls") {
     ActorTurn rules{};
-    for (unsigned direction = 0; direction < 256; ++direction) {
-        for (unsigned roll = 0; roll < 256; ++roll) {
-            const unsigned facing = direction & 0x7u;
-            const unsigned next = (roll & 0x7u) | 0x1u;
+    for (bof3::u32 direction = 0; direction < 256; ++direction) {
+        for (bof3::u32 roll = 0; roll < 256; ++roll) {
+            const bof3::u32 facing = direction & 0x7u;
+            const bof3::u32 next = (roll & 0x7u) | 0x1u;
             const bool changed = facing != next;
-            const unsigned expected = changed ? next : direction;
+            const bof3::u32 expected = changed ? next : direction;
             const auto result = rules.random(direction, roll);
             CHECK(result.changed == changed);
             CHECK(result.direction == expected);
@@ -173,17 +173,17 @@ TEST_CASE("ActorTurn callbacks are independently replaceable per world and inval
     ActorTurn vanilla{};
     ActorTurn custom{};
 
-    custom.ramp_active = [](unsigned mode) noexcept { return mode == 3u; };
+    custom.ramp_active = [](bof3::u32 mode) noexcept { return mode == 3u; };
     custom.clear = [](ActorTurn::Ramp ramp) noexcept {
         ramp.flags = 7;
         ramp.frames_xy = 42;
         return ramp;
     };
     custom.step = [](ActorTurn::Ramp ramp) noexcept {
-        ramp.frames_z = static_cast<std::int8_t>(ramp.frames_z - 2);
+        ramp.frames_z = static_cast<bof3::i8>(ramp.frames_z - 2);
         return ActorTurn::RampStep{ramp, true, true};
     };
-    custom.random = [](unsigned direction, unsigned roll) noexcept {
+    custom.random = [](bof3::u32 direction, bof3::u32 roll) noexcept {
         return ActorTurn::Turn{(direction + roll) & 0xFFu, true};
     };
 

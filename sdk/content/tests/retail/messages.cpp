@@ -1,5 +1,6 @@
 #include <content/localization/text.hpp>
 #include <content/retail/messages.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "entries.hpp"
 
@@ -22,7 +23,7 @@ void synthetic() {
     bytes[6] = byte{12};
     bytes.insert(bytes.begin() + 10, byte{});
     require(encode_messages({table.slots, records}) == bytes, "message resize");
-    for (int offset : {7, 13}) {
+    for (foundation::scalars::i32 offset : {7, 13}) {
         bytes[2] = static_cast<byte>(offset);
         reject([&] { parse_messages(bytes); });
     }
@@ -33,7 +34,7 @@ void synthetic() {
 
 void retail(const Disc& bin) {
     using namespace content::localization;
-    std::size_t count = 0;
+    usize count = 0;
     entries<MessageTable>(bin, "area-message", 200, [&](const MessageTable& table) {
         for (const auto& message : table.messages) {
             require(encode_text(decode_text(TextEncoding::message, message)) == message, "message tokens");

@@ -1,5 +1,6 @@
 #include "campaign_data.hpp"
 
+#include <bof3/types.hpp>
 #include <foundation/host/zip_mount.hpp>
 #include <openbof3/modding/mod_loader.hpp>
 
@@ -43,19 +44,19 @@ std::string validate_display_profile(std::string_view text) {
         return "malformed TOML: " + std::string(error.description());
     }
     auto* display = profile["display"].as_table();
-    if (profile.size() != 2u || profile["schema_version"].value_exact<std::int64_t>() != 2 || !display)
+    if (profile.size() != 2u || profile["schema_version"].value_exact<i64>() != 2 || !display)
         return "expected schema_version = 2 and display";
     auto* resolution = (*display)["resolution"].as_table();
     auto* rendering = (*display)["rendering"].as_table();
     if (display->size() != 2u || !resolution || !rendering) return "expected display.resolution and display.rendering";
-    if (resolution->size() != 1u || (*resolution)["internal_res"].value_exact<std::int64_t>() != 4)
+    if (resolution->size() != 1u || (*resolution)["internal_res"].value_exact<i64>() != 4)
         return "expected display.resolution.internal_res = 4";
     const auto geometry = rendering->contains("precise_geometry");
     const auto interpolation = rendering->contains("motion_interpolation");
     const auto scale = (*rendering)["texture_scale"].value_exact<std::string_view>();
     const auto policy = (*rendering)["texture_policy"].value_exact<std::string_view>();
-    if (rendering->size() != static_cast<std::size_t>(2u + geometry + interpolation) || !scale || *scale != "4x" ||
-        !policy || *policy != "all")
+    if (rendering->size() != static_cast<usize>(2u + geometry + interpolation) || !scale || *scale != "4x" || !policy ||
+        *policy != "all")
         return R"(expected display.rendering texture_scale = "4x" and texture_policy = "all")";
     if (geometry && !(*rendering)["precise_geometry"].value_exact<bool>()) return "precise_geometry must be a boolean";
     if (interpolation && !(*rendering)["motion_interpolation"].value_exact<std::string_view>())
@@ -97,12 +98,12 @@ std::expected<MountedCampaign, std::string> mount_campaign(const std::filesystem
     const auto has_description = mod.contains("description");
     const auto has_profile = mod.contains("profile");
     const auto has_textures = mod.contains("textures");
-    const auto fields = 3u + static_cast<unsigned>(has_description) + static_cast<unsigned>(has_profile) +
-                        static_cast<unsigned>(has_textures);
+    const auto fields =
+        3u + static_cast<u32>(has_description) + static_cast<u32>(has_profile) + static_cast<u32>(has_textures);
     const auto valid_textures = !has_textures || mod["textures"].value_exact<bool>() == true;
     const auto selects_profile = !has_textures && has_profile;
-    if (mod.size() != fields || mod["api_version"].value_exact<std::int64_t>() != 1 || !id ||
-        *id != path.stem().string() || !name || name->empty() || (!has_textures && !has_profile) || !valid_textures ||
+    if (mod.size() != fields || mod["api_version"].value_exact<i64>() != 1 || !id || *id != path.stem().string() ||
+        !name || name->empty() || (!has_textures && !has_profile) || !valid_textures ||
         (has_description && !description) || (has_profile && (!profile || *profile != "profile.toml"))) {
         const auto* const label =
             selects_profile ? "invalid Enhanced v1 profile manifest: " : "invalid Enhanced v1 texture manifest: ";
@@ -162,8 +163,8 @@ std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& 
         const auto second_low = row->get_int("second_attempt_low_hp");
         if (!first || !second || !first_low || !second_low)
             return std::unexpected(writer(*row) + ": expected combat_formula/escape with four escape bonuses");
-        const auto cast_bonus = [](std::int64_t value) -> unsigned {
-            return value >= 0 && std::cmp_less_equal(value, EscapeBonuses::limit) ? static_cast<unsigned>(value)
+        const auto cast_bonus = [](i64 value) -> u32 {
+            return value >= 0 && std::cmp_less_equal(value, EscapeBonuses::limit) ? static_cast<u32>(value)
                                                                                   : EscapeBonuses::limit + 1u;
         };
         const EscapeBonuses bonuses{cast_bonus(*first), cast_bonus(*second), cast_bonus(*first_low),
@@ -181,16 +182,16 @@ std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& 
         const auto percent = row->get_int("percent");
         if (!percent || *percent < 0 || *percent > 400)
             return std::unexpected(writer(*row) + ": encounter/pacing.percent must be a whole number from 0 to 400");
-        settings.encounter_percent = static_cast<unsigned>(*percent);
+        settings.encounter_percent = static_cast<u32>(*percent);
     }
     for (const auto& id : prototypes.ids("progression")) {
         const auto& row = *prototypes.find("progression", id);
         if (id != "limits" || row.fields.empty())
             return std::unexpected(writer(row) + ": expected progression/limits with at least one setting");
         // The schema rejects non-integers and values outside the provider record.
-        if (auto hp = row.get_int("hp")) settings.progression.hp_limit = static_cast<unsigned>(*hp);
-        if (auto ap = row.get_int("ap")) settings.progression.ap_limit = static_cast<unsigned>(*ap);
-        if (auto stat = row.get_int("stat")) settings.progression.stat_limit = static_cast<unsigned>(*stat);
+        if (auto hp = row.get_int("hp")) settings.progression.hp_limit = static_cast<u32>(*hp);
+        if (auto ap = row.get_int("ap")) settings.progression.ap_limit = static_cast<u32>(*ap);
+        if (auto stat = row.get_int("stat")) settings.progression.stat_limit = static_cast<u32>(*stat);
     }
     const auto* timing = prototypes.find("timing", "campaign");
     if (!timing) {
@@ -200,13 +201,11 @@ std::expected<CampaignData, std::string> read_campaign(const PrototypeRegistry& 
             return std::unexpected("Expected menu_label, timing, combat_formula, progression or encounter data");
         return settings;
     }
-    if (auto ticks = timing->get_int("title_banner")) settings.title.banner = static_cast<std::uint32_t>(*ticks);
-    if (auto ticks = timing->get_int("title_prompt")) settings.title.prompt = static_cast<std::uint32_t>(*ticks);
-    if (auto delay = timing->get_int("repeat_delay")) settings.repeat.delay = static_cast<std::uint32_t>(*delay);
-    if (auto interval = timing->get_int("repeat_interval"))
-        settings.repeat.interval = static_cast<std::uint32_t>(*interval);
-    if (auto duration = timing->get_int("reward_duration"))
-        settings.rewards.duration = static_cast<std::uint64_t>(*duration);
+    if (auto ticks = timing->get_int("title_banner")) settings.title.banner = static_cast<u32>(*ticks);
+    if (auto ticks = timing->get_int("title_prompt")) settings.title.prompt = static_cast<u32>(*ticks);
+    if (auto delay = timing->get_int("repeat_delay")) settings.repeat.delay = static_cast<u32>(*delay);
+    if (auto interval = timing->get_int("repeat_interval")) settings.repeat.interval = static_cast<u32>(*interval);
+    if (auto duration = timing->get_int("reward_duration")) settings.rewards.duration = static_cast<u64>(*duration);
     return settings;
 }
 } // namespace
@@ -262,7 +261,7 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
     // The campaign imports frozen data only. No control scripts are attached to the live world.
     engine::sim::SimWorld staging;
     TwoStageModLoader loader(staging);
-    constexpr double limit = std::numeric_limits<std::uint32_t>::max();
+    constexpr f64 limit = std::numeric_limits<u32>::max();
     loader.prototypes().register_schema(
         {"menu_label", {{"text", PrototypeFieldType::String, true, {}, {}, true, {}}}, false});
     loader.prototypes().register_schema({"timing",
@@ -274,7 +273,7 @@ std::expected<CampaignData, std::string> CampaignData::load(std::span<const std:
                                              {"reward_duration", PrototypeFieldType::Int, false, 0, limit, false, {}},
                                          },
                                          false});
-    constexpr double escape_limit = EscapeBonuses::limit;
+    constexpr f64 escape_limit = EscapeBonuses::limit;
     loader.prototypes().register_schema(
         {"combat_formula",
          {

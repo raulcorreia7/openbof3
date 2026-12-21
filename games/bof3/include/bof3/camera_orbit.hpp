@@ -1,13 +1,15 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 namespace bof3 {
 
 // Angles and per-dispatch travel are measured in turns.
 struct CameraOrbit {
     struct Range {
-        double rest_pitch, upper_pitch;
-        double lower_yaw, rest_yaw, upper_yaw;
-        double step;
+        f64 rest_pitch, upper_pitch;
+        f64 lower_yaw, rest_yaw, upper_yaw;
+        f64 step;
     };
 
     struct Input {
@@ -18,7 +20,7 @@ struct CameraOrbit {
         bool released{}, reset_pitch{}, reset_yaw{};
     };
 
-    double pitch{}, yaw{};
+    f64 pitch{}, yaw{};
     bool from_left{};
 
     [[nodiscard]] Effect advance(const Range& range, Input input) noexcept {

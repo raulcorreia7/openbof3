@@ -1,8 +1,8 @@
 #pragma once
 
+#include <bof3/types.hpp>
 #include <bof3/walk_step.hpp>
 
-#include <cstdint>
 #include <span>
 
 namespace bof3 {
@@ -12,12 +12,12 @@ namespace bof3 {
 struct WalkSteering {
     using Facing = WalkStep::Facing;
     struct Point {
-        std::int64_t x, y;
+        i64 x, y;
     };
     struct Segment {
         Point from, to;
     };
-    enum class Axis : std::uint8_t { Horizontal, Vertical };
+    enum class Axis : u8 { Horizontal, Vertical };
     struct Edge {
         Segment span;
         Axis axis;
@@ -28,9 +28,9 @@ struct WalkSteering {
     };
 
     [[nodiscard]] static constexpr Facing opposite(Facing facing) noexcept {
-        constexpr auto headings = static_cast<unsigned>(Facing::None);
+        constexpr auto headings = static_cast<u32>(Facing::None);
         if (facing >= Facing::None) return Facing::None;
-        return static_cast<Facing>((static_cast<unsigned>(facing) + headings / 2) % headings);
+        return static_cast<Facing>((static_cast<u32>(facing) + headings / 2) % headings);
     }
 
     [[nodiscard]] static constexpr bool diagonal(Facing facing) noexcept {
@@ -50,14 +50,9 @@ struct WalkSteering {
     };
 
     // Sample one edge at a time. A height probe can change the next origin or heading.
-    Edge (*edge)(Point, Point, Facing, unsigned) noexcept = [](Point actor, Point goal, Facing facing,
-                                                               unsigned index) noexcept {
-        const auto across = [goal](std::int64_t a, std::int64_t b) {
-            return Edge{{{a, goal.y}, {b, goal.y}}, Axis::Horizontal};
-        };
-        const auto along = [goal](std::int64_t a, std::int64_t b) {
-            return Edge{{{goal.x, a}, {goal.x, b}}, Axis::Vertical};
-        };
+    Edge (*edge)(Point, Point, Facing, u32) noexcept = [](Point actor, Point goal, Facing facing, u32 index) noexcept {
+        const auto across = [goal](i64 a, i64 b) { return Edge{{{a, goal.y}, {b, goal.y}}, Axis::Horizontal}; };
+        const auto along = [goal](i64 a, i64 b) { return Edge{{{goal.x, a}, {goal.x, b}}, Axis::Vertical}; };
         switch (index) {
         case 0:
             return along(actor.y, actor.y + 1);
@@ -72,12 +67,12 @@ struct WalkSteering {
     };
 
     // Centre, near edges, then outer edges. Wide actors also need the reverse sides.
-    Segment (*sample)(Point, Segment, bool, unsigned) noexcept = [](Point actor, Segment path, bool wide,
-                                                                    unsigned index) noexcept {
+    Segment (*sample)(Point, Segment, bool, u32) noexcept = [](Point actor, Segment path, bool wide,
+                                                               u32 index) noexcept {
         if (!index) return path;
         struct Side {
             Axis axis;
-            int offset;
+            i32 offset;
         };
         // Each read may shift the origin of the next one.
         using enum Axis;

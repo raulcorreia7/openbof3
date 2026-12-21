@@ -153,8 +153,8 @@ void* TlsfPool::alloc(usize size, usize align) noexcept {
     remove_free_block(block);
 
     auto* const raw_start = reinterpret_cast<byte*>(block) + kHeaderOverhead;
-    const auto raw_addr = reinterpret_cast<uintptr_t>(raw_start);
-    const uintptr_t aligned_addr = align_up(raw_addr + sizeof(void*), eff_align);
+    const auto raw_addr = reinterpret_cast<uptr>(raw_start);
+    const uptr aligned_addr = align_up(raw_addr + sizeof(void*), eff_align);
     const auto lead_pad = static_cast<usize>(aligned_addr - raw_addr);
     const usize req = align_up(lead_pad + payload_min, kAlignMin);
 
@@ -183,15 +183,15 @@ void* TlsfPool::alloc(usize size, usize align) noexcept {
     ++live_blocks_;
 
     auto* user_ptr = reinterpret_cast<byte*>(aligned_addr);
-    const auto block_addr = reinterpret_cast<uintptr_t>(block);
-    std::memcpy(user_ptr - sizeof(uintptr_t), &block_addr, sizeof(uintptr_t));
+    const auto block_addr = reinterpret_cast<uptr>(block);
+    std::memcpy(user_ptr - sizeof(uptr), &block_addr, sizeof(uptr));
     return user_ptr;
 }
 
 void TlsfPool::free(void* ptr) noexcept {
     if (ptr == nullptr) return;
-    uintptr_t block_addr = 0;
-    std::memcpy(&block_addr, static_cast<byte*>(ptr) - sizeof(uintptr_t), sizeof(uintptr_t));
+    uptr block_addr = 0;
+    std::memcpy(&block_addr, static_cast<byte*>(ptr) - sizeof(uptr), sizeof(uptr));
     auto* block = reinterpret_cast<BlockHeader*>(block_addr);
     if (block == nullptr || block->is_free()) return;
 

@@ -1,15 +1,16 @@
 #include <engine/sim/game_api_abi.h>
+#include <foundation/base/scalars.hpp>
 
 #include "test_module_shared.hpp"
 
-#include <cstdint>
 #include <cstring>
 #include <entt/entity/registry.hpp>
 #include <entt/signal/dispatcher.hpp>
 #include <memory>
 #include <vector>
 
-static_assert(sizeof(entt::id_type) == sizeof(std::uint64_t), "flat C ABI modules must share 64-bit ENTT_ID_TYPE");
+static_assert(sizeof(entt::id_type) == sizeof(foundation::scalars::u64),
+              "flat C ABI modules must share 64-bit ENTT_ID_TYPE");
 #if !defined(ENTT_USE_ATOMIC)
   #error "flat C ABI modules must share ENTT_USE_ATOMIC"
 #endif
@@ -20,13 +21,13 @@ using namespace test_contract;
 
 // Rev2 reorders fields and adds a new `combo` field inside its own private EnTT registry!
 struct UnitCounters {
-    int64_t sp = 0;
-    int64_t combo = 0;
-    int64_t hp = 0;
+    i64 sp = 0;
+    i64 combo = 0;
+    i64 hp = 0;
 };
 
 struct InternalPing {
-    int32_t amount = 0;
+    i32 amount = 0;
 };
 
 struct ModuleInstance {
@@ -34,14 +35,14 @@ struct ModuleInstance {
     entt::registry registry{};
     entt::dispatcher dispatcher{};
     std::vector<entt::entity> entities;
-    int64_t score = 0;
-    uint32_t ticks = 0;
-    int32_t multiplier = 2;
+    i64 score = 0;
+    u32 ticks = 0;
+    i32 multiplier = 2;
     EngineEventSubHandle ping_sub = 0;
     EngineEventSubHandle query_sub = 0;
 
     void on_internal_ping(const InternalPing& ev) {
-        score += static_cast<int64_t>(ev.amount) * 100 * multiplier;
+        score += static_cast<i64>(ev.amount) * 100 * multiplier;
         if (services != nullptr && services->emit_event != nullptr) {
             const PongPod pong{2u, score, ticks, multiplier};
             services->emit_event(services->host, kEventPongId, &pong, sizeof(pong));
@@ -51,17 +52,17 @@ struct ModuleInstance {
 
 std::unique_ptr<ModuleInstance> g_mod;
 
-void cb_on_ping(uint64_t event_type_id, const void* payload, size_t payload_size, void*) {
+void cb_on_ping(u64 event_type_id, const void* payload, usize payload_size, void*) {
     if (!g_mod || event_type_id != kEventPingId || payload == nullptr || payload_size != sizeof(PingPod)) return;
     PingPod pod{};
     std::memcpy(&pod, payload, sizeof(pod));
     g_mod->dispatcher.trigger<InternalPing>(InternalPing{pod.amount});
 }
 
-void cb_on_query_stats(uint64_t event_type_id, const void*, size_t, void*) {
+void cb_on_query_stats(u64 event_type_id, const void*, usize, void*) {
     if (!g_mod || event_type_id != kEventQueryStatsId) return;
     StatsReportPod rep{};
-    rep.entity_count = static_cast<uint32_t>(g_mod->entities.size());
+    rep.entity_count = static_cast<u32>(g_mod->entities.size());
     if (!g_mod->entities.empty()) {
         const auto& first = g_mod->registry.get<UnitCounters>(g_mod->entities.front());
         const auto& last = g_mod->registry.get<UnitCounters>(g_mod->entities.back());
@@ -79,7 +80,7 @@ bool mod_on_load(const EngineServices* services, bool) {
     if (!engine_validate_services_abi(services)) return false;
 
     if (services->log_write != nullptr) {
-        services->log_write(ENGINE_LOG_CHANNEL_BATTLE, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<uint32_t>(__LINE__),
+        services->log_write(ENGINE_LOG_CHANNEL_BATTLE, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<u32>(__LINE__),
                             "test_module_v2 loaded");
     }
 
@@ -93,7 +94,7 @@ bool mod_on_load(const EngineServices* services, bool) {
 
 void mod_on_unload(const EngineServices* services, bool) {
     if (services != nullptr && services->log_write != nullptr) {
-        services->log_write(ENGINE_LOG_CHANNEL_BATTLE, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<uint32_t>(__LINE__),
+        services->log_write(ENGINE_LOG_CHANNEL_BATTLE, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<u32>(__LINE__),
                             "test_module_v2 unloading");
     }
     if (g_mod && services != nullptr && services->unsubscribe_event != nullptr) {
@@ -116,11 +117,11 @@ bool mod_serialize_state(const EngineServices*, const EngineStateWriter* writer)
     if (!g_mod || writer == nullptr || writer->write == nullptr) return false;
     SnapshotRev2 snap{};
     snap.magic = kStateMagic;
-    snap.entity_count = static_cast<uint32_t>(g_mod->entities.size());
+    snap.entity_count = static_cast<u32>(g_mod->entities.size());
     snap.score = g_mod->score;
     snap.ticks = g_mod->ticks;
     snap.multiplier = g_mod->multiplier;
-    for (uint32_t i = 0; i < snap.entity_count && i < kUnitCount; ++i) {
+    for (u32 i = 0; i < snap.entity_count && i < kUnitCount; ++i) {
         const auto& c = g_mod->registry.get<UnitCounters>(g_mod->entities[i]);
         snap.units[i] = UnitRecordRev2{c.sp, c.combo, c.hp};
     }
@@ -139,14 +140,14 @@ bool mod_deserialize_state(const EngineServices* services, const EngineStateView
         g_mod->registry.clear();
         g_mod->entities.clear();
         g_mod->entities.reserve(prev.entity_count);
-        for (uint32_t i = 0; i < prev.entity_count; ++i) {
+        for (u32 i = 0; i < prev.entity_count; ++i) {
             const entt::entity e = g_mod->registry.create();
             g_mod->registry.emplace<UnitCounters>(e, UnitCounters{prev.units[i].sp, 0, prev.units[i].hp});
             g_mod->entities.push_back(e);
         }
         if (services != nullptr && services->log_write != nullptr) {
             services->log_write(ENGINE_LOG_CHANNEL_HOTRELOAD, ENGINE_LOG_LEVEL_INFO, __FILE__,
-                                static_cast<uint32_t>(__LINE__), "migrated module state rev1 -> rev2");
+                                static_cast<u32>(__LINE__), "migrated module state rev1 -> rev2");
         }
         return true;
     }
@@ -160,7 +161,7 @@ bool mod_deserialize_state(const EngineServices* services, const EngineStateView
         g_mod->registry.clear();
         g_mod->entities.clear();
         g_mod->entities.reserve(cur.entity_count);
-        for (uint32_t i = 0; i < cur.entity_count; ++i) {
+        for (u32 i = 0; i < cur.entity_count; ++i) {
             const entt::entity e = g_mod->registry.create();
             g_mod->registry.emplace<UnitCounters>(e,
                                                   UnitCounters{cur.units[i].sp, cur.units[i].combo, cur.units[i].hp});
@@ -173,7 +174,7 @@ bool mod_deserialize_state(const EngineServices* services, const EngineStateView
 
 const GameModuleApi kModuleApi{
     ENGINE_CONTRACT_ABI_VERSION,
-    static_cast<uint32_t>(sizeof(GameModuleApi)),
+    static_cast<u32>(sizeof(GameModuleApi)),
     2u,
     ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER,
     "contract.module.rev2",

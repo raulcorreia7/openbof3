@@ -2,8 +2,8 @@
 
 #include <bof3/encounter_layout.hpp>
 #include <bof3/party_gather.hpp>
+#include <bof3/types.hpp>
 
-#include <cstddef>
 #include <vector>
 
 namespace bof3 {
@@ -13,24 +13,24 @@ namespace bof3 {
 struct BattleParty {
     using Point = EncounterLayout::Point;
     struct Member {
-        unsigned character;
-        std::size_t slot;
+        u32 character;
+        usize slot;
         Point position;
     };
 
-    double spacing{1.0};
-    unsigned encounter{};
+    f64 spacing{1.0};
+    u32 encounter{};
     Point origin{};
     std::vector<Member> members;
     PartyGather gather;
 
-    void begin(unsigned id, Point at) {
+    void begin(u32 id, Point at) {
         encounter = id;
         origin = at;
         members.clear();
     }
 
-    [[nodiscard]] Point place(unsigned character, std::size_t slot, Point offset, unsigned direction) {
+    [[nodiscard]] Point place(u32 character, usize slot, Point offset, u32 direction) {
         const auto delta = EncounterLayout::rotate(offset, direction, 2);
         const auto position = origin + Point{delta.x * spacing, delta.y * spacing};
         members.push_back({character, slot, position});

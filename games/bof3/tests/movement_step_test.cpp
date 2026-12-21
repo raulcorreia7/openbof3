@@ -1,7 +1,7 @@
 #include <bof3/movement_step.hpp>
+#include <bof3/types.hpp>
 
 #include <algorithm>
-#include <cstdint>
 #include <doctest/doctest.h>
 
 namespace {
@@ -11,7 +11,7 @@ using namespace bof3;
 MovementStep::Surface reference_surface(const MovementStep::SurfaceInput& in) noexcept {
     MovementStep::Surface out{};
     out.pos_z = in.pos_z;
-    out.mirror = static_cast<std::uint8_t>(in.flags & 1u);
+    out.mirror = static_cast<bof3::u8>(in.flags & 1u);
     if (in.vel_z < 0 && in.height > in.pos_z) {
         out.clamped = true;
         out.pos_z = in.height;
@@ -35,24 +35,24 @@ TEST_CASE("MovementStep init setup matches pinned route scaling and zero-scale g
         {false, 0, 0, 0, 0, 0},       {true, 0, 4, 3, 16, 0x123400}, {true, 0, 128, 127, 2, -256},
         {true, 0, 0, 0, 4, 0x7FFF00}, {true, 0, 1, 0, 0, -8388608},
     };
-    const std::uint8_t sizes[] = {0, 1, 8, 4, 255};
-    const std::int8_t dx[] = {1, 3, -128, 0, 1};
-    const std::int8_t dy[] = {2, -4, 127, 0, 0};
-    const std::int16_t vz[] = {0, 0x1234, -1, 0x7FFF, -32768};
-    for (std::size_t i = 0; i < 5; ++i) {
+    const bof3::u8 sizes[] = {0, 1, 8, 4, 255};
+    const bof3::i8 dx[] = {1, 3, -128, 0, 1};
+    const bof3::i8 dy[] = {2, -4, 127, 0, 0};
+    const bof3::i16 vz[] = {0, 0x1234, -1, 0x7FFF, -32768};
+    for (bof3::usize i = 0; i < 5; ++i) {
         CHECK(rules.init(sizes[i], dx[i], dy[i], vz[i]) == expected[i]);
     }
     CHECK(rules.init(0, 120, -120, 0x1234) == MovementStep::InitSetup{});
 
     // Every direction byte pair keeps the larger unsigned magnitude as span.
-    for (int x = -128; x <= 127; ++x) {
-        for (int y = -128; y <= 127; ++y) {
-            const auto setup = rules.init(16, static_cast<std::int8_t>(x), static_cast<std::int8_t>(y), 0);
-            const auto span = static_cast<std::uint8_t>(std::max(x < 0 ? -x : x, y < 0 ? -y : y));
+    for (bof3::i32 x = -128; x <= 127; ++x) {
+        for (bof3::i32 y = -128; y <= 127; ++y) {
+            const auto setup = rules.init(16, static_cast<bof3::i8>(x), static_cast<bof3::i8>(y), 0);
+            const auto span = static_cast<bof3::u8>(std::max(x < 0 ? -x : x, y < 0 ? -y : y));
             CHECK(setup.active);
             CHECK(setup.timer == 0);
             CHECK(setup.span == span);
-            CHECK(setup.param == static_cast<std::uint8_t>(span ? span - 1u : 0u));
+            CHECK(setup.param == static_cast<bof3::u8>(span ? span - 1u : 0u));
             CHECK(setup.counter == 1);
             CHECK(setup.vel_z == 0);
         }
@@ -61,7 +61,7 @@ TEST_CASE("MovementStep init setup matches pinned route scaling and zero-scale g
 
 TEST_CASE("MovementStep owner routing selects only the camera owner byte") {
     MovementStep rules{};
-    for (unsigned owner = 0; owner < 512; ++owner) {
+    for (bof3::u32 owner = 0; owner < 512; ++owner) {
         CHECK(rules.camera_owner(owner) == ((owner & 0xFFu) == 2u));
     }
 }
@@ -77,11 +77,11 @@ TEST_CASE("MovementStep init velocity matches retail division and zero-span boun
     CHECK(rules.init_velocity(-1, 1, 3, 2) == cases[3]);
     CHECK(rules.init_velocity(127, -128, 2, 128) == cases[4]);
 
-    for (int x = -128; x <= 127; ++x) {
-        for (int y = -128; y <= 127; ++y) {
-            const auto result = rules.init_velocity(static_cast<std::int8_t>(x), static_cast<std::int8_t>(y), 3, 2);
-            CHECK(result.x == static_cast<std::int32_t>(x) * 0x8000 / 6);
-            CHECK(result.y == static_cast<std::int32_t>(y) * 0x8000 / 6);
+    for (bof3::i32 x = -128; x <= 127; ++x) {
+        for (bof3::i32 y = -128; y <= 127; ++y) {
+            const auto result = rules.init_velocity(static_cast<bof3::i8>(x), static_cast<bof3::i8>(y), 3, 2);
+            CHECK(result.x == static_cast<bof3::i32>(x) * 0x8000 / 6);
+            CHECK(result.y == static_cast<bof3::i32>(y) * 0x8000 / 6);
         }
     }
 }
@@ -109,7 +109,7 @@ TEST_CASE("MovementStep advance integrates planar, z and speed boundaries") {
         {0, 0, 9, 4, 0},
         {0, 0, -1, 0, INT32_MIN},
     };
-    for (std::size_t i = 0; i < 4; ++i) {
+    for (bof3::usize i = 0; i < 4; ++i) {
         const auto got = rules.advance(inputs[i]);
         CHECK(got == expected[i]);
     }
@@ -130,25 +130,25 @@ TEST_CASE("MovementStep surface handles clamp, stop, landing, mode 6 and mirror 
         {100, true, true, false, false, 0},  {100, true, true, false, false, 1},  {100, true, false, true, false, 1},
         {100, true, false, false, false, 1}, {100, true, false, false, false, 1}, {50, false, false, true, true, 0},
     };
-    for (std::size_t i = 0; i < 9; ++i) {
+    for (bof3::usize i = 0; i < 9; ++i) {
         const auto got = rules.surface(inputs[i]);
         CHECK(got == expected[i]);
         CHECK(got == reference_surface(inputs[i]));
     }
 
-    for (unsigned flags = 0; flags < 4; ++flags) {
-        for (unsigned mode = 0; mode < 8; ++mode) {
-            for (std::uint8_t script : {std::uint8_t{0xFFu}, std::uint8_t{0u}, std::uint8_t{5u}}) {
-                for (std::int32_t vel_z : {-1, 0, 1}) {
-                    for (std::int32_t start : {-1, 0, 1}) {
-                        for (std::int16_t height : {std::int16_t{49}, std::int16_t{50}, std::int16_t{51}}) {
+    for (bof3::u32 flags = 0; flags < 4; ++flags) {
+        for (bof3::u32 mode = 0; mode < 8; ++mode) {
+            for (bof3::u8 script : {bof3::u8{0xFFu}, bof3::u8{0u}, bof3::u8{5u}}) {
+                for (bof3::i32 vel_z : {-1, 0, 1}) {
+                    for (bof3::i32 start : {-1, 0, 1}) {
+                        for (bof3::i16 height : {bof3::i16{49}, bof3::i16{50}, bof3::i16{51}}) {
                             const MovementStep::SurfaceInput in{vel_z,
                                                                 height,
                                                                 50,
                                                                 start,
                                                                 script,
-                                                                static_cast<std::uint8_t>(flags),
-                                                                static_cast<std::uint8_t>(mode)};
+                                                                static_cast<bof3::u8>(flags),
+                                                                static_cast<bof3::u8>(mode)};
                             CHECK(rules.surface(in) == reference_surface(in));
                         }
                     }
@@ -160,40 +160,40 @@ TEST_CASE("MovementStep surface handles clamp, stop, landing, mode 6 and mirror 
 
 TEST_CASE("MovementStep refresh and restart match counter exhaustion rules") {
     MovementStep rules{};
-    for (unsigned counter = 0; counter < 256; ++counter) {
-        for (unsigned param = 0; param < 256; ++param) {
+    for (bof3::u32 counter = 0; counter < 256; ++counter) {
+        for (bof3::u32 param = 0; param < 256; ++param) {
             const auto ended = param != 0 ? MovementStep::Refresh::Restart : MovementStep::Refresh::Finish;
             const auto expected = counter != 0 ? MovementStep::Refresh::None : ended;
-            CHECK(rules.refresh(static_cast<std::uint8_t>(counter), static_cast<std::uint8_t>(param)) == expected);
+            CHECK(rules.refresh(static_cast<bof3::u8>(counter), static_cast<bof3::u8>(param)) == expected);
         }
     }
-    for (unsigned scale = 1; scale < 256; ++scale) {
-        for (unsigned param : {0u, 1u, 127u, 255u}) {
-            const auto restart = rules.restart(static_cast<std::uint8_t>(param), static_cast<std::uint8_t>(scale));
+    for (bof3::u32 scale = 1; scale < 256; ++scale) {
+        for (bof3::u32 param : {0u, 1u, 127u, 255u}) {
+            const auto restart = rules.restart(static_cast<bof3::u8>(param), static_cast<bof3::u8>(scale));
             CHECK(restart.counter == 16u / scale);
-            CHECK(restart.param == static_cast<std::uint8_t>(param - 1u));
+            CHECK(restart.param == static_cast<bof3::u8>(param - 1u));
         }
     }
 }
 
 TEST_CASE("MovementStep swaps every decision independently") {
     MovementStep custom{};
-    custom.init = [](std::uint8_t size, std::int8_t, std::int8_t, std::int16_t) noexcept {
+    custom.init = [](bof3::u8 size, bof3::i8, bof3::i8, bof3::i16) noexcept {
         return MovementStep::InitSetup{size != 0, 7, 8, 9, 10, 11};
     };
-    custom.camera_owner = [](unsigned) noexcept { return true; };
-    custom.init_velocity = [](std::int8_t, std::int8_t, std::uint8_t, std::uint8_t) noexcept {
+    custom.camera_owner = [](bof3::u32) noexcept { return true; };
+    custom.init_velocity = [](bof3::i8, bof3::i8, bof3::u8, bof3::u8) noexcept {
         return MovementStep::Velocity{12, 13};
     };
-    custom.init_camera = [](std::uint8_t, std::int8_t, std::int8_t, std::int32_t, std::int32_t) noexcept {
+    custom.init_camera = [](bof3::u8, bof3::i8, bof3::i8, bof3::i32, bof3::i32) noexcept {
         return MovementStep::Camera{14, 15, 16, 17};
     };
     custom.advance = [](MovementStep::StepInput) noexcept { return MovementStep::Advance{18, 19, 20, 21, 22}; };
     custom.surface = [](MovementStep::SurfaceInput) noexcept {
         return MovementStep::Surface{23, true, false, true, false, 31};
     };
-    custom.refresh = [](std::uint8_t, std::uint8_t) noexcept { return MovementStep::Refresh::Finish; };
-    custom.restart = [](std::uint8_t, std::uint8_t) noexcept { return MovementStep::Restart{29, 30}; };
+    custom.refresh = [](bof3::u8, bof3::u8) noexcept { return MovementStep::Refresh::Finish; };
+    custom.restart = [](bof3::u8, bof3::u8) noexcept { return MovementStep::Restart{29, 30}; };
     CHECK(custom.valid());
 
     const MovementStep vanilla{};

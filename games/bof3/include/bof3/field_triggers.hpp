@@ -2,6 +2,7 @@
 
 #include <bof3/field_story.hpp>
 #include <bof3/trigger_axis.hpp>
+#include <bof3/types.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/sim/world.hpp>
@@ -40,7 +41,7 @@ struct TriggerEffect {
     bool script_active = false;
     bool preserve_sub_step = false;
     bool write_script_var0 = false;
-    int script_var2 = -1;
+    i32 script_var2 = -1;
     bool door_sound = false;
     bool switch_entry = false;
 

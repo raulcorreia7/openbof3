@@ -10,10 +10,11 @@
 
 namespace {
 using namespace foundation::io;
+using namespace foundation::scalars;
 
 std::vector<std::byte> text(std::string_view value) {
     std::vector<std::byte> bytes(value.size());
-    for (std::size_t i = 0; i < value.size(); ++i) bytes[i] = static_cast<std::byte>(value[i]);
+    for (usize i = 0; i < value.size(); ++i) bytes[i] = static_cast<std::byte>(value[i]);
     return bytes;
 }
 
@@ -26,7 +27,7 @@ std::shared_ptr<const mount> memory(std::vector<named_bytes> files) {
 std::string read_all(const vfs& table, std::string_view path) {
     auto source = table.open(path);
     if (!source) return "<error>";
-    std::string out(static_cast<std::size_t>((*source)->size()), '\0');
+    std::string out(static_cast<usize>((*source)->size()), '\0');
     const auto count = (*source)->read_at(0, std::as_writable_bytes(std::span(out)));
     return count && *count == out.size() ? out : "<short>";
 }
@@ -205,7 +206,7 @@ void test_open_outlives_mount() {
 
 void test_priority_exhaustion() {
     vfs table;
-    table.add(memory({{"x", text("max")}}), std::numeric_limits<std::int32_t>::max());
+    table.add(memory({{"x", text("max")}}), std::numeric_limits<i32>::max());
     const auto second = table.add(memory({{"x", text("auto-1")}}));
     CHECK(table.resolve("x")->mount == second);
     const auto third = table.add(memory({{"x", text("auto-2")}}));

@@ -12,7 +12,7 @@ namespace engine::sim {
 
 namespace {
 
-void* luau_quota_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
+void* luau_quota_alloc(void* ud, void* ptr, usize osize, usize nsize) {
     auto* impl = static_cast<LuauHost::Impl*>(ud);
     if (nsize == 0) {
         if (ptr != nullptr) {
@@ -56,7 +56,7 @@ void luau_interrupt_cb(lua_State* L, int gc) {
 }
 
 int luau_safe_require(lua_State* L) {
-    size_t len = 0;
+    usize len = 0;
     const char* raw = luaL_checklstring(L, 1, &len);
     const StrView path{raw, len};
     if (path.empty() || path.front() == '/' || path.front() == '\\' || path.contains("..") || path.contains(':')) {
@@ -401,7 +401,7 @@ Expected<void, LuauError> LuauHost::Impl::compile_and_load_chunk(StrView chunk_n
     opts.optimizationLevel = 2;
     opts.debugLevel = 1;
 
-    size_t bytecode_size = 0;
+    usize bytecode_size = 0;
     char* bytecode = luau_compile(source.data(), source.size(), &opts, &bytecode_size);
     if (bytecode == nullptr) {
         return std::unexpected(LuauError{"luau_compile returned null"});

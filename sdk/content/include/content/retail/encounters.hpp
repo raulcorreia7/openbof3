@@ -1,44 +1,47 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct Encounter {
-    std::array<std::uint8_t, 8> enemies;
-    std::uint8_t rate;
+    std::array<u8, 8> enemies;
+    u8 rate;
 };
 
 struct EnemyItem {
-    std::uint8_t index, category, rate, flags;
+    u8 index, category, rate, flags;
 };
 
 struct EnemyAction {
-    std::uint8_t condition;
-    std::array<std::uint8_t, 7> parameters;
-    std::array<std::uint8_t, 8> skills;
+    u8 condition;
+    std::array<u8, 7> parameters;
+    std::array<u8, 8> skills;
 };
 
 struct Enemy {
-    std::array<std::uint8_t, 8> name;
-    std::uint16_t id;
-    std::uint8_t choice_ai;
-    std::array<std::uint8_t, 3> unknown_0b;
-    std::uint8_t target, unknown_0f;
-    std::uint16_t zenny, experience;
-    std::uint8_t level;
-    std::array<std::uint8_t, 3> unknown_15;
-    std::array<std::uint8_t, 8> initial_skills;
-    std::uint16_t hp, ap, power, defense, agility, intellect;
+    std::array<u8, 8> name;
+    u16 id;
+    u8 choice_ai;
+    std::array<u8, 3> unknown_0b;
+    u8 target, unknown_0f;
+    u16 zenny, experience;
+    u8 level;
+    std::array<u8, 3> unknown_15;
+    std::array<u8, 8> initial_skills;
+    u16 hp, ap, power, defense, agility, intellect;
     EnemyItem steal, drop;
     std::array<EnemyAction, 4> actions;
-    std::array<std::uint8_t, 4> unknown_74;
-    std::array<std::uint8_t, 9> resistances;
-    std::array<std::uint8_t, 7> unknown_81;
+    std::array<u8, 4> unknown_74;
+    std::array<u8, 9> resistances;
+    std::array<u8, 7> unknown_81;
 };
 
 struct EncounterBlock {

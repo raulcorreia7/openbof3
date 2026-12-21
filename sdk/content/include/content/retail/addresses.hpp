@@ -1,21 +1,24 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <array>
-#include <cstdint>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct PaletteArena {
-    std::uint32_t begin, last_start, end;
+    u32 begin, last_start, end;
 };
 
 struct EntryAddresses {
-    std::uint32_t game;
-    std::array<std::uint32_t, 8> modules;
-    std::uint32_t sprite_magic; // Shared by raw sprites and magic scripts.
-    std::array<std::uint32_t, 5> sprites;
-    std::uint32_t auxiliary, resources, messages, encounters;
-    std::uint32_t battle_script, magic_script, area_script, actors, cells, map;
+    u32 game;
+    std::array<u32, 8> modules;
+    u32 sprite_magic; // Shared by raw sprites and magic scripts.
+    std::array<u32, 5> sprites;
+    u32 auxiliary, resources, messages, encounters;
+    u32 battle_script, magic_script, area_script, actors, cells, map;
     PaletteArena palettes;
 };
 

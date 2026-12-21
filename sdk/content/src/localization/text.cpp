@@ -1,4 +1,5 @@
 #include <content/localization/text.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include <stdexcept>
 #include <utility>
@@ -7,7 +8,7 @@ namespace content::localization {
 namespace {
 
 struct Mark {
-    unsigned char code;
+    u8 code;
     char32_t glyph;
 };
 
@@ -20,7 +21,7 @@ bool alphanumeric(char32_t c) {
 }
 
 std::optional<char32_t> glyph(std::byte value) {
-    auto c = std::to_integer<unsigned char>(value);
+    auto c = std::to_integer<u8>(value);
     if (alphanumeric(c)) return c;
     for (auto mark : punctuation)
         if (c == mark.code) return mark.glyph;
@@ -49,7 +50,7 @@ bool control(TextEncoding encoding, TextCode code) {
 
 GameText decode_text(TextEncoding encoding, std::span<const std::byte> bytes) {
     std::vector<TextToken> tokens;
-    for (std::size_t i = 0; i < bytes.size(); ++i) {
+    for (usize i = 0; i < bytes.size(); ++i) {
         auto code = static_cast<TextCode>(bytes[i]);
         if (!control(encoding, code)) {
             if (auto c = glyph(bytes[i]))

@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <cmath>
-#include <cstdint>
 #include <cstring>
 
 #if defined(ENGINE_HAS_BOX3D)
@@ -226,7 +225,7 @@ u32 PhysicsWorld::add_static_box(const Aabb& bounds, u32 layer) {
             b3BodyDef bdef = b3DefaultBodyDef();
             bdef.type = b3_staticBody;
             bdef.position = {center.x, center.y, center.z};
-            bdef.userData = reinterpret_cast<void*>(static_cast<std::uintptr_t>(id));
+            bdef.userData = reinterpret_cast<void*>(static_cast<uptr>(id));
             const b3BodyId bid = b3CreateBody(impl_->world, &bdef);
             const b3BoxHull box = b3MakeBoxHull(half.x, half.y, half.z);
             b3ShapeDef sdef = b3DefaultShapeDef();
@@ -251,7 +250,7 @@ u32 PhysicsWorld::create_rigid_body(const RigidBodyDesc& desc) {
             bdef.type = b3_dynamicBody;
         }
         bdef.position = {desc.position.x, desc.position.y, desc.position.z};
-        bdef.userData = reinterpret_cast<void*>(static_cast<std::uintptr_t>(id));
+        bdef.userData = reinterpret_cast<void*>(static_cast<uptr>(id));
         const b3BodyId bid = b3CreateBody(impl_->world, &bdef);
 
         b3ShapeDef sdef = b3DefaultShapeDef();
@@ -313,7 +312,7 @@ RayHit PhysicsWorld::raycast(Vec3 origin, Vec3 direction, f32 max_distance) cons
                 Vec3{static_cast<f32>(res.point.x), static_cast<f32>(res.point.y), static_cast<f32>(res.point.z)};
             out.normal = Vec3{res.normal.x, res.normal.y, res.normal.z};
             const b3BodyId bid = b3Shape_GetBody(res.shapeId);
-            out.body_id = static_cast<u32>(reinterpret_cast<std::uintptr_t>(b3Body_GetUserData(bid)));
+            out.body_id = static_cast<u32>(reinterpret_cast<uptr>(b3Body_GetUserData(bid)));
         }
     }
 #else
@@ -343,7 +342,7 @@ std::vector<u32> PhysicsWorld::overlap_aabb(const Aabb& query) const {
         auto cb = [](b3ShapeId shape_id, void* ctx) -> bool {
             auto* out_vec = static_cast<std::vector<u32>*>(ctx);
             const b3BodyId bid = b3Shape_GetBody(shape_id);
-            const u32 id = static_cast<u32>(reinterpret_cast<std::uintptr_t>(b3Body_GetUserData(bid)));
+            const u32 id = static_cast<u32>(reinterpret_cast<uptr>(b3Body_GetUserData(bid)));
             if (id != 0u && std::ranges::find(*out_vec, id) == out_vec->end()) {
                 out_vec->push_back(id);
             }

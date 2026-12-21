@@ -1,4 +1,5 @@
 #include <content/retail/cues.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "wire/wire.hpp"
 
@@ -7,7 +8,7 @@
 namespace content::retail {
 namespace {
 
-constexpr unsigned bank_capacity = 31;
+constexpr u32 bank_capacity = 31;
 
 void validate(Cue cue) {
     if (cue.alias_bank > 7 || cue.program > 127 || cue.tone > 15 || cue.group > 15 || cue.layers > 3 || cue.voice > 31)
@@ -19,12 +20,12 @@ void validate(Cue cue) {
 CueTable parse_cues(wire::Bytes bytes) {
     if (bytes.size() % 4 || bytes.size() / 4 > bank_capacity) throw std::runtime_error("invalid cue table length");
     std::vector<Cue> records;
-    for (std::size_t i = 0; i < bytes.size(); i += 4) {
+    for (usize i = 0; i < bytes.size(); i += 4) {
         auto program = wire::octet(bytes, i + 1);
         auto tone = wire::octet(bytes, i + 2);
         auto voice = wire::octet(bytes, i + 3);
-        Cue cue{wire::octet(bytes, i),    std::uint8_t(program & 127), std::uint8_t(tone >> 4), std::uint8_t(tone & 15),
-                std::uint8_t(voice >> 5), std::uint8_t(voice & 31),    bool(program & 128)};
+        Cue cue{wire::octet(bytes, i), u8(program & 127), u8(tone >> 4),      u8(tone & 15),
+                u8(voice >> 5),        u8(voice & 31),    bool(program & 128)};
         validate(cue);
         records.push_back(cue);
     }

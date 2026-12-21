@@ -1,6 +1,7 @@
 #include "session_media.hpp"
 
 #include <bof3/legacy/virtual_emi.hpp>
+#include <bof3/types.hpp>
 #include <content/retail/emi.hpp>
 #include <foundation/io/path.hpp>
 #include <foundation/io/source.hpp>
@@ -117,7 +118,7 @@ using foundation::io::vfs_error;
             return false;
         }
 
-        const std::size_t original_physical_size = raw.size();
+        const usize original_physical_size = raw.size();
         std::vector<std::byte>().swap(raw);
 
         auto resolved = resolve_policy_virtual_emi(std::move(base), files, archive_path, options);

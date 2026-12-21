@@ -7,7 +7,6 @@
 #include <charconv>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -25,6 +24,7 @@ using foundation::base::fnv1a64_update;
 using foundation::io::mount;
 using foundation::types::u32;
 using foundation::types::u64;
+using foundation::types::usize;
 using Buffer = std::array<std::byte, 65536>;
 
 struct File {
@@ -72,10 +72,10 @@ std::optional<u64> read_entry(const mount& source, const File& file, Buffer& buf
     if (!opened || (*opened)->size() != file.size) return {};
     auto hash = foundation::base::fnv1a64(std::span(file.path));
     for (u64 offset = 0; offset < file.size; offset += buffer.size()) {
-        const auto count = static_cast<std::size_t>(std::min<u64>(buffer.size(), file.size - offset));
+        const auto count = static_cast<usize>(std::min<u64>(buffer.size(), file.size - offset));
         auto block = std::span(buffer).first(count);
         if (!foundation::io::read_exact(**opened, offset, block)) return {};
-        hash = fnv1a64_update(hash, block.first(std::min<std::size_t>(block.size(), 64)));
+        hash = fnv1a64_update(hash, block.first(std::min<usize>(block.size(), 64)));
     }
     return hash;
 }

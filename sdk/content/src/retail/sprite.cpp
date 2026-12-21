@@ -1,4 +1,5 @@
 #include <content/retail/sprite.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "wire/wire.hpp"
 
@@ -15,12 +16,12 @@ void check(bool valid) {
 }
 
 // Section and sheet tables use relative offsets in strictly increasing order.
-std::vector<Bytes> split(Bytes bytes, unsigned width) {
-    auto offset = [&](std::size_t pos) { return width == 2 ? u16(bytes, pos) : u32(bytes, pos); };
+std::vector<Bytes> split(Bytes bytes, u32 width) {
+    auto offset = [&](usize pos) { return width == 2 ? read16(bytes, pos) : read32(bytes, pos); };
     auto first = offset(0);
     check(first > 0 && first % width == 0 && first < bytes.size());
     std::vector<Bytes> parts;
-    for (std::size_t i = 0; i < first; i += width) {
+    for (usize i = 0; i < first; i += width) {
         auto start = offset(i);
         auto end = i + width < first ? offset(i + width) : bytes.size();
         check(start < end && end <= bytes.size());
@@ -30,22 +31,22 @@ std::vector<Bytes> split(Bytes bytes, unsigned width) {
 }
 
 // Check token bounds and defined ring positions without expanding the packed sheet.
-void check_lzss(Bytes body, std::uint64_t count) {
-    check(u32(body, 0) == count);
-    std::size_t at = 4;
-    std::uint64_t written = 0;
-    unsigned flags = 0;
+void check_lzss(Bytes body, u64 count) {
+    check(read32(body, 0) == count);
+    usize at = 4;
+    u64 written = 0;
+    u32 flags = 0;
     while (written < count) {
         if (flags <= 1) flags = 0x100 | octet(body, at++);
         if (flags & 1) {
             check(at++ < body.size());
             ++written;
         } else {
-            auto ref = u16(body, at);
+            auto ref = read16(body, at);
             at += 2;
-            unsigned start = (ref & 255) | ((ref >> 4) & 0x100);
-            unsigned length = 3 + ((ref >> 8) & 15);
-            for (unsigned j = 0; j < length; ++j) check((start + j) % 512 < 494 + written + j);
+            u32 start = (ref & 255) | ((ref >> 4) & 0x100);
+            u32 length = 3 + ((ref >> 8) & 15);
+            for (u32 j = 0; j < length; ++j) check((start + j) % 512 < 494 + written + j);
             written += length;
         }
         flags >>= 1;
@@ -53,11 +54,11 @@ void check_lzss(Bytes body, std::uint64_t count) {
 }
 
 SpriteSheet sheet(Bytes bytes) {
-    auto w = u16(bytes, 0);
-    auto h = u16(bytes, 2);
-    auto type = u32(bytes, 4);
+    auto w = read16(bytes, 0);
+    auto h = read16(bytes, 2);
+    auto type = read32(bytes, 4);
     auto body = bytes.subspan(8);
-    auto count = std::uint64_t{w} * h * 2;
+    auto count = u64{w} * h * 2;
     check(count != 0);
     if (type == 2)
         check_lzss(body, count);
@@ -67,41 +68,41 @@ SpriteSheet sheet(Bytes bytes) {
 }
 
 void read_animations(Bytes bytes, SpriteSection& result) {
-    auto first = u16(bytes, 0);
+    auto first = read16(bytes, 0);
     check(first > 0 && first % 2 == 0 && first < bytes.size());
-    std::vector<std::size_t> starts;
-    for (unsigned i = 0; i < first; i += 2) {
-        auto start = u16(bytes, i);
+    std::vector<usize> starts;
+    for (u32 i = 0; i < first; i += 2) {
+        auto start = read16(bytes, i);
         check(start >= first && start < bytes.size());
         starts.push_back(start);
     }
     std::ranges::sort(starts);
     starts.erase(std::ranges::unique(starts).begin(), starts.end());
-    for (unsigned i = 0; i < first; i += 2) {
-        auto slot = std::ranges::lower_bound(starts, u16(bytes, i)) - starts.begin();
-        result.animation_slots.push_back(static_cast<std::uint16_t>(slot));
+    for (u32 i = 0; i < first; i += 2) {
+        auto slot = std::ranges::lower_bound(starts, read16(bytes, i)) - starts.begin();
+        result.animation_slots.push_back(static_cast<u16>(slot));
     }
     starts.push_back(bytes.size());
-    for (std::size_t i = 1; i < starts.size(); ++i)
+    for (usize i = 1; i < starts.size(); ++i)
         result.animations.push_back(parse_animation(bytes.subspan(starts[i - 1], starts[i] - starts[i - 1])).clip);
 }
 
 SpriteSection section(Bytes bytes) {
-    check(u32(bytes, 0) == 16);
+    check(read32(bytes, 0) == 16);
     auto parts = split(bytes, 4);
     SpriteSection result;
     for (auto image : split(parts[0], 4)) result.sheets.push_back(sheet(image));
     for (auto colors : split(parts[1], 4)) {
         check(colors.size() == 64);
         auto& palette = result.palettes.emplace_back();
-        for (unsigned i = 0; i < palette.size(); ++i) palette[i] = u16(colors, 2 * i);
+        for (u32 i = 0; i < palette.size(); ++i) palette[i] = read16(colors, 2 * i);
     }
     read_animations(parts[2], result);
 
     auto records = parts[3];
     auto used = records.size();
     while (used && records[used - 1] == std::byte{}) --used;
-    std::size_t pos = 0;
+    usize pos = 0;
     for (; pos < used && records.size() - pos >= 3; pos += 3) {
         auto image = octet(records, pos);
         auto clip = octet(records, pos + 1);
@@ -113,13 +114,13 @@ SpriteSection section(Bytes bytes) {
     return result;
 }
 
-template <class Parts, class Write> void table(Buffer& out, const Parts& parts, unsigned width, Write write) {
+template <class Parts, class Write> void table(Buffer& out, const Parts& parts, u32 width, Write write) {
     auto start = out.size();
     out.resize(start + parts.size() * width);
     auto cursor = start;
     for (const auto& part : parts) {
         auto offset = out.size() - start;
-        for (unsigned i = 0; i < width; ++i) out[cursor++] = static_cast<std::byte>(offset >> (8 * i));
+        for (u32 i = 0; i < width; ++i) out[cursor++] = static_cast<std::byte>(offset >> (8 * i));
         write(out, part);
     }
 }
@@ -136,9 +137,9 @@ void write_section(Buffer& out, const SpriteSection& section) {
         for (auto word : colors) put16(bytes, word);
     });
     Buffer clips;
-    std::vector<std::uint16_t> offsets;
+    std::vector<u16> offsets;
     for (const auto& clip : section.animations) {
-        offsets.push_back(static_cast<std::uint16_t>(section.animation_slots.size() * 2 + clips.size()));
+        offsets.push_back(static_cast<u16>(section.animation_slots.size() * 2 + clips.size()));
         append(clips, encode_animation({clip}));
     }
     for (auto slot : section.animation_slots) put16(parts[2], offsets[slot]);
@@ -153,7 +154,7 @@ void write_section(Buffer& out, const SpriteSection& section) {
 
 SpriteData parse_sprite(wire::Bytes payload) {
     SpriteData data;
-    if (wire::u32(payload, 0) == 12) {
+    if (wire::read32(payload, 0) == 12) {
         for (auto bytes : split(payload, 4)) data.sections_.push_back(section(bytes));
     } else {
         data.sections_.push_back(section(payload));

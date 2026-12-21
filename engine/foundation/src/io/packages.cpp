@@ -6,6 +6,8 @@
 #include <set>
 #include <string_view>
 
+using namespace foundation::scalars;
+
 namespace foundation::io {
 namespace {
 
@@ -17,7 +19,7 @@ public:
 
     std::expected<std::vector<planned_package>, package_problem> run(package_order order) {
         std::set<std::string_view> duplicates;
-        for (std::size_t i = 0; i < packages_.size(); ++i) {
+        for (usize i = 0; i < packages_.size(); ++i) {
             const auto& p = packages_[i];
             if (!by_id_.emplace(p.id, i).second) duplicates.insert(p.id);
         }
@@ -40,16 +42,16 @@ public:
         }
 
         std::vector<bool> emitted(packages_.size(), false);
-        for (std::size_t i = 0; i < packages_.size(); ++i) emit_by_request(i, emitted, plan);
+        for (usize i = 0; i < packages_.size(); ++i) emit_by_request(i, emitted, plan);
         return plan;
     }
 
 private:
     // Validate in ID order first so choosing an override order never changes the reported problem.
-    void emit_by_request(std::size_t idx, std::vector<bool>& emitted, std::vector<planned_package>& plan) const {
+    void emit_by_request(usize idx, std::vector<bool>& emitted, std::vector<planned_package>& plan) const {
         if (emitted[idx]) return;
         const package& p = packages_[idx];
-        std::vector<std::size_t> predecessors;
+        std::vector<usize> predecessors;
         predecessors.reserve(p.depends.size() + p.after.size());
         const auto add_predecessor = [&](const std::string& id) {
             if (const auto found = by_id_.find(id); found != by_id_.end()) predecessors.push_back(found->second);
@@ -57,7 +59,7 @@ private:
         for (const auto& need : p.depends) add_predecessor(need.id);
         for (const auto& id : p.after) add_predecessor(id);
         std::ranges::sort(predecessors);
-        for (const std::size_t pred : predecessors) emit_by_request(pred, emitted, plan);
+        for (const usize pred : predecessors) emit_by_request(pred, emitted, plan);
         emitted[idx] = true;
         plan.push_back({p.id, *levels_.at(p.id)});
     }
@@ -74,14 +76,14 @@ private:
         return {};
     }
 
-    std::expected<std::uint32_t, package_problem> level_of(const package& p) {
+    std::expected<u32, package_problem> level_of(const package& p) {
         if (const auto known = levels_.find(p.id); known != levels_.end()) {
             if (!known->second) return problem({package_problem::kind::cycle, p.id, {}});
             return *known->second;
         }
         levels_[p.id] = std::nullopt; // on the current path
 
-        std::uint32_t level = 0;
+        u32 level = 0;
         const auto follow = [&](const std::string& id) -> std::expected<void, package_problem> {
             const auto found = by_id_.find(id);
             if (found == by_id_.end()) return {}; // an absent after entry imposes nothing
@@ -100,8 +102,8 @@ private:
     }
 
     const std::vector<package>& packages_;
-    std::map<std::string, std::size_t, std::less<>> by_id_;
-    std::map<std::string, std::optional<std::uint32_t>, std::less<>> levels_;
+    std::map<std::string, usize, std::less<>> by_id_;
+    std::map<std::string, std::optional<u32>, std::less<>> levels_;
 };
 
 } // namespace

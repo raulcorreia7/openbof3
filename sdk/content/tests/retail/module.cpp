@@ -21,10 +21,10 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-    std::set<std::uint32_t> ids;
+    std::set<u32> ids;
     entries<ModuleImage>(bin, "area-aux", 9, [&](const ModuleImage& image) { ids.insert(image.id); });
     require(ids.size() == 9 && *ids.begin() == 252 && *ids.rbegin() == 260, "auxiliary module IDs");
-    std::size_t bytes = 0;
+    usize bytes = 0;
     entries<ModuleImage>(bin, "code", 548, [&](const ModuleImage& image) { bytes += 4 + image.body.size(); });
     require(bytes == 14694370, "code image extent");
 }

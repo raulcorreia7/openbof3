@@ -1,26 +1,29 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::localization {
 
+using namespace foundation::scalars;
+
 struct FontSheet {
-    static constexpr std::uint32_t upload = 0x1e000200;
-    using Page = std::array<std::uint8_t, 256 * 256>;
+    static constexpr u32 upload = 0x1e000200;
+    using Page = std::array<u8, 256 * 256>;
     const Page indices;
 };
 
-enum class Face : std::uint8_t { message, small, ascii, digits };
+enum class Face : u8 { message, small, ascii, digits };
 
 struct GlyphCell {
-    std::uint8_t x, y, height;
+    u8 x, y, height;
 };
 
-GlyphCell glyph_cell(Face face, std::uint8_t code);
+GlyphCell glyph_cell(Face face, u8 code);
 FontSheet parse_font(std::span<const std::byte> bytes);
 std::vector<std::byte> encode_font(const FontSheet& sheet);
 

@@ -5,13 +5,15 @@
 #include <functional>
 #include <set>
 
+using namespace foundation::scalars;
+
 namespace foundation::io {
 
 std::expected<name_table, vfs_error> name_table::build(const std::vector<std::string_view>& raw_names) {
     name_table table;
     table.files_.reserve(raw_names.size());
     std::set<std::string, std::less<>> seen_dirs;
-    for (std::size_t i = 0; i < raw_names.size(); ++i) {
+    for (usize i = 0; i < raw_names.size(); ++i) {
         auto path = normalize_path(raw_names[i]);
         if (!path) return std::unexpected(vfs_error::invalid_path);
         const std::string_view sv(*path);
@@ -35,7 +37,7 @@ std::expected<name_table, vfs_error> name_table::build(const std::vector<std::st
     return table;
 }
 
-std::optional<std::size_t> name_table::find(std::string_view path) const {
+std::optional<usize> name_table::find(std::string_view path) const {
     const auto it = std::ranges::lower_bound(files_, path, {}, &name::path);
     if (it == files_.end() || it->path != path) return std::nullopt;
     return it->index;

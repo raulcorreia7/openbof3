@@ -1,4 +1,5 @@
 #include <bof3/session_controls.hpp>
+#include <bof3/types.hpp>
 
 #include "ability_session.h"
 #include "cage.hpp"
@@ -21,6 +22,9 @@
 #include "session_title.h"
 #include "whelp.hpp"
 #include "woods.hpp"
+
+using bof3::u16;
+using bof3::u32;
 
 const bof3::PlayClock& session_play_clock() {
     return *psx::ActiveConsole()->controls->story.clock;
@@ -58,13 +62,13 @@ WoodsHit session_woods(WoodsInput input) {
     return bof3::transition::dispatch_woods(psx::ActiveConsole()->controls->story, input);
 }
 
-MineHit session_mine_step(unsigned area, unsigned room, int column, const unsigned char* flags, unsigned size) {
+MineHit session_mine_step(bof3::u32 area, bof3::u32 room, bof3::i32 column, const bof3::u8* flags, bof3::u32 size) {
     const auto& controls = psx::ActiveConsole()->controls->story;
     const auto hit = controls.mine_step(*controls.mine, area, room, column, {flags, size});
     return {hit.scene, hit.blocks_step, hit.script_active};
 }
 
-ChapterStart session_chapter_start(unsigned chapter, int advance) {
+ChapterStart session_chapter_start(bof3::u32 chapter, bof3::i32 advance) {
     return bof3::transition::chapter_start(*psx::ActiveConsole()->controls->story.chapters, chapter, advance != 0);
 }
 
@@ -120,7 +124,7 @@ void session_whelp_prepare(WhelpDispatch* frame) {
     bof3::transition::prepare_whelp(psx::ActiveConsole()->controls->story, *frame);
 }
 
-int session_whelp_commit(WhelpSequence sequence, const WhelpUpdate* update) {
+bof3::i32 session_whelp_commit(WhelpSequence sequence, const WhelpUpdate* update) {
     return bof3::transition::commit_whelp(psx::ActiveConsole()->controls->story, sequence, *update);
 }
 
@@ -129,12 +133,12 @@ WhelpUpdate session_whelp(WhelpDispatch input) {
 }
 
 // Called synchronously by the original input consumers on the running game fiber.
-extern "C" int session_repeat(unsigned held, unsigned pressed) noexcept {
+extern "C" bof3::i32 session_repeat(bof3::u32 held, bof3::u32 pressed) noexcept {
     const auto& controls = psx::ActiveConsole()->controls->input;
-    return static_cast<int>(controls.repeat(controls.world, held, pressed));
+    return static_cast<bof3::i32>(controls.repeat(controls.world, held, pressed));
 }
 
-extern "C" void session_repeat_reset(int clear_delay) noexcept {
+extern "C" void session_repeat_reset(bof3::i32 clear_delay) noexcept {
     const auto& controls = psx::ActiveConsole()->controls->input;
     controls.reset(controls.world, clear_delay != 0);
 }
@@ -143,7 +147,7 @@ static TitleFrame session_title_snapshot(const bof3::TitleFades& fades) noexcept
     TitleFrame frame{};
     frame.scroll = fades.scroll;
     frame.marker = fades.marker_brightness();
-    frame.prompt = static_cast<unsigned>(fades.prompt);
+    frame.prompt = static_cast<bof3::u32>(fades.prompt);
     frame.primary = fades.primary;
     frame.secondary = fades.secondary;
     return frame;
@@ -166,7 +170,7 @@ void session_title_reset() noexcept {
 
 using TitleEffect = void (*)();
 
-void session_title_commit(std::uint16_t phase, std::uint32_t timer, TitleEffect effect) noexcept {
+void session_title_commit(u16 phase, u32 timer, TitleEffect effect) noexcept {
     auto& title = *psx::ActiveConsole()->controls->menu.title;
     title.phase = static_cast<bof3::TitleSequence::Phase>(phase);
     title.remaining = timer;
@@ -175,7 +179,7 @@ void session_title_commit(std::uint16_t phase, std::uint32_t timer, TitleEffect 
     if (effect == session_title_watch) title.fades = {};
 }
 
-TitleFrame session_title_frame(int left) {
+TitleFrame session_title_frame(bof3::i32 left) {
     auto& fades = psx::ActiveConsole()->controls->menu.title->fades;
     const auto tiles = fades.advance(left);
     TitleFrame frame = session_title_snapshot(fades);
@@ -188,8 +192,8 @@ TitleFrame session_title_view(void) {
     return session_title_snapshot(fades);
 }
 
-TitleEffect session_title_step(int enabled, int start, int ready, int window_idle, int main_idle, int action,
-                               std::uint16_t* phase, std::uint32_t* timer) noexcept {
+TitleEffect session_title_step(bof3::i32 enabled, bof3::i32 start, bof3::i32 ready, bof3::i32 window_idle,
+                               bof3::i32 main_idle, bof3::i32 action, u16* phase, u32* timer) noexcept {
     const auto& controls = psx::ActiveConsole()->controls->menu;
     // A load or scene change can suspend the effect for many ticks.
     // The current phase stays observable until the game thread resumes.
@@ -197,7 +201,7 @@ TitleEffect session_title_step(int enabled, int start, int ready, int window_idl
     const auto effect = controls.advance_title(
         title, {enabled != 0, start != 0, ready != 0, window_idle != 0, main_idle != 0, title.fades.prompt_open(),
                 title.fades.mural == bof3::TitleFades::Phase::Full, action != 0});
-    *phase = static_cast<std::uint16_t>(title.phase);
+    *phase = static_cast<u16>(title.phase);
     *timer = title.remaining;
     using enum bof3::TitleSequence::Action;
     switch (effect) {

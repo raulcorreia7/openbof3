@@ -1,7 +1,7 @@
 #include <bof3/scenario_conditions.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <doctest/doctest.h>
 
 namespace {
@@ -25,7 +25,7 @@ constexpr std::array<std::array<Byte, 8>, 20> kNewGameScenarioFlags = {{
 }};
 
 bool reference_bit(Byte value, Byte bit) {
-    return ((static_cast<unsigned>(value) >> (bit & 0x7u)) & 0x1u) != 0u;
+    return ((static_cast<bof3::u32>(value) >> (bit & 0x7u)) & 0x1u) != 0u;
 }
 
 bool reference_scenario_flag(Byte record, Byte flags) {
@@ -37,8 +37,8 @@ TEST_CASE("ScenarioConditions defaults match pinned equality, order and inversio
     const Conditions rules;
     REQUIRE(rules.valid());
 
-    for (unsigned record = 0; record < 256; ++record) {
-        for (unsigned other = 0; other < 256; ++other) {
+    for (bof3::u32 record = 0; record < 256; ++record) {
+        for (bof3::u32 other = 0; other < 256; ++other) {
             const auto a = static_cast<Byte>(record);
             const auto b = static_cast<Byte>(other);
             CHECK(rules.scenario_equal(a, b) == (a == b));
@@ -55,18 +55,18 @@ TEST_CASE("ScenarioConditions defaults match pinned equality, order and inversio
     CHECK_FALSE(rules.scenario_equal(256, 0));
     CHECK_FALSE(rules.leader_equal(65537, 1));
 
-    constexpr std::array<unsigned, 6> areas = {0u, 1u, 0xFFu, 0x100u, 0x0102u, 0xFFFFu};
-    for (unsigned record = 0; record < 256; ++record) {
-        for (const unsigned area : areas) {
-            CHECK(rules.area_equal(static_cast<Byte>(record), static_cast<std::uint16_t>(area)) == (area == record));
+    constexpr std::array<bof3::u32, 6> areas = {0u, 1u, 0xFFu, 0x100u, 0x0102u, 0xFFFFu};
+    for (bof3::u32 record = 0; record < 256; ++record) {
+        for (const bof3::u32 area : areas) {
+            CHECK(rules.area_equal(static_cast<Byte>(record), static_cast<bof3::u16>(area)) == (area == record));
         }
     }
 }
 
 TEST_CASE("ScenarioConditions flag bit decoding matches pinned boundary values") {
     const Conditions rules;
-    for (unsigned bit = 0; bit < 256; ++bit) {
-        for (const unsigned value : {0u, 1u, 2u, 0x80u, 0xFFu}) {
+    for (bof3::u32 bit = 0; bit < 256; ++bit) {
+        for (const bof3::u32 value : {0u, 1u, 2u, 0x80u, 0xFFu}) {
             const auto flags = static_cast<Byte>(value);
             const auto index = static_cast<Byte>(bit);
             const bool expected = reference_bit(flags, index);
@@ -76,7 +76,7 @@ TEST_CASE("ScenarioConditions flag bit decoding matches pinned boundary values")
     }
 
     for (const auto& row : kNewGameScenarioFlags) {
-        for (unsigned bit = 0; bit < 64; ++bit) {
+        for (bof3::u32 bit = 0; bit < 64; ++bit) {
             const auto byte = row[bit / 8];
             const bool expected = ((byte >> (bit % 8)) & 0x1u) != 0u;
             CHECK(rules.scene_flag(byte, static_cast<Byte>(bit)) == expected);

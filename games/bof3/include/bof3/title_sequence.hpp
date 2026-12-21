@@ -1,15 +1,16 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
 #include <array>
-#include <cstdint>
 
 namespace bof3 {
 
 struct TitleFades {
-    enum class Phase : std::uint8_t { Hidden, Rising, Full, Falling };
+    enum class Phase : u8 { Hidden, Rising, Full, Falling };
     Phase mural{}, prompt{};
-    unsigned scroll{}, alpha{}, primary{}, secondary{}, pulse{};
+    u32 scroll{}, alpha{}, primary{}, secondary{}, pulse{};
 
     void begin() noexcept { *this = {.mural = Phase::Rising, .scroll = 200}; }
 
@@ -20,19 +21,19 @@ struct TitleFades {
 
     [[nodiscard]] bool prompt_open() const noexcept { return mural == Phase::Hidden && prompt == Phase::Full; }
 
-    [[nodiscard]] int marker_brightness() const noexcept {
+    [[nodiscard]] i32 marker_brightness() const noexcept {
         if (!prompt_open()) return -1;
-        return static_cast<int>(std::min(pulse, 64u - pulse) * 4);
+        return static_cast<i32>(std::min(pulse, 64u - pulse) * 4);
     }
 
     // Each visible tile advances the shared fade, including tiles in a wider viewport.
-    [[nodiscard]] std::array<unsigned, 4> advance(int left) noexcept {
-        std::array<unsigned, 4> tiles{};
+    [[nodiscard]] std::array<u32, 4> advance(i32 left) noexcept {
+        std::array<u32, 4> tiles{};
         if (mural != Phase::Hidden) {
             scroll += 2;
             bool visible = false;
-            for (unsigned i = 0; i < tiles.size(); ++i) {
-                const int right = 320 - static_cast<int>(scroll) + 255 * static_cast<int>(i) + 256;
+            for (u32 i = 0; i < tiles.size(); ++i) {
+                const i32 right = 320 - static_cast<i32>(scroll) + 255 * static_cast<i32>(i) + 256;
                 if (i < scroll / 640 && right <= left) continue;
                 visible = true;
                 advance_tile();
@@ -70,8 +71,8 @@ private:
 
 // Title time advances on frontend dispatches, including a dispatch that consumes Start.
 struct TitleSequence {
-    enum class Phase : std::uint8_t { Load, Mural, Banner, Prompt, Attract, Watch, Return, Leave };
-    enum class Action : std::uint8_t {
+    enum class Phase : u8 { Load, Mural, Banner, Prompt, Attract, Watch, Return, Leave };
+    enum class Action : u8 {
         Wait,
         Load,
         OpenPrompt,
@@ -96,12 +97,12 @@ struct TitleSequence {
     };
 
     struct Timing {
-        std::uint32_t banner{360};
-        std::uint32_t prompt{900};
+        u32 banner{360};
+        u32 prompt{900};
     };
 
     Phase phase = Phase::Load;
-    std::uint32_t remaining = 0;
+    u32 remaining = 0;
     Timing timing{};
     TitleFades fades{};
 

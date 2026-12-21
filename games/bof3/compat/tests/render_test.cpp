@@ -1,31 +1,30 @@
 #include <bof3/compat/render.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <iostream>
 #include <vector>
 
 #ifdef COMPAT_NATIVE_RENDER
 extern "C" {
-int compat_ripple_history();
-std::uint32_t compat_native_area_palette_cycle(const std::uint32_t* records, std::uint32_t record_count,
-                                               std::uint32_t frame_count, std::uint16_t* palette_dest_16x256);
-void compat_native_area_palette_apply_tint(const std::uint16_t* src_12x256, std::uint16_t* dst_12x256,
-                                           std::int32_t col_mask, std::int32_t row_mask, std::int32_t r, std::int32_t g,
-                                           std::int32_t b);
+bof3::i32 compat_ripple_history();
+bof3::u32 compat_native_area_palette_cycle(const bof3::u32* records, bof3::u32 record_count, bof3::u32 frame_count,
+                                           bof3::u16* palette_dest_16x256);
+void compat_native_area_palette_apply_tint(const bof3::u16* src_12x256, bof3::u16* dst_12x256, bof3::i32 col_mask,
+                                           bof3::i32 row_mask, bof3::i32 r, bof3::i32 g, bof3::i32 b);
 }
 #endif
 
 namespace bof3::compat {
 
-int run_render_tests() {
+bof3::i32 run_render_tests() {
 #ifdef COMPAT_NATIVE_RENDER
     if (!compat_ripple_history()) return 1;
 #endif
     // 1. PS1 semi-transparency & STP decoding (including AREA075 ABR=2 0x8000 transparent boundary check).
     {
         // 0x0000 is always transparent regardless of semi/abr.
-        for (std::uint32_t abr = 0; abr < 4u; ++abr) {
+        for (bof3::u32 abr = 0; abr < 4u; ++abr) {
             const auto p0 = decode_ps1_tile_pixel(0x0000u, 128u, false, abr);
             const auto p1 = decode_ps1_tile_pixel(0x0000u, 128u, true, abr);
             if (p0.a != 0u || p1.a != 0u) return 1;
@@ -39,8 +38,8 @@ int run_render_tests() {
         if (decode_ps1_tile_pixel(0x8000u, 128u, true, 3u).a != 0u) return 1;
 
         // Nonzero STP=1 ABR=1/2/3 preserve full RGB with alpha=255 for hardware GPU blend pipelines.
-        constexpr std::uint16_t kTestColor = 0x8000u | (16u << 10) | (8u << 5) | 4u;
-        for (std::uint32_t abr = 1u; abr <= 3u; ++abr) {
+        constexpr bof3::u16 kTestColor = 0x8000u | (16u << 10) | (8u << 5) | 4u;
+        for (bof3::u32 abr = 1u; abr <= 3u; ++abr) {
             const auto blended = decode_ps1_tile_pixel(kTestColor, 128u, true, abr);
             if (blended.a != 255u || blended.r == 0u || blended.g == 0u || blended.b == 0u) return 1;
         }
@@ -53,7 +52,7 @@ int run_render_tests() {
     // 2. Area_PaletteCycle exact parity with verbatim native C across all 48 frames of AREA075's 0x80 records!
     {
         // Exact AREA075 0x80 record layout: header = (0x80 << 24) | (word_count << 16) | period.
-        const std::vector<std::uint32_t> records{
+        const std::vector<bof3::u32> records{
             // Record 1: 12 words (1 header + 11 operands), period 48 (0x30), cycling row 5 sub 1..6 -> (5, 0)
             (0x80u << 24u) | (12u << 16u) | 0x30u,
             0x00004001u,
@@ -80,12 +79,12 @@ int run_render_tests() {
             0u,
         };
 
-        std::array<std::uint16_t, 16u * 256u> base_pal{};
-        for (std::size_t i = 0; i < base_pal.size(); ++i) {
-            base_pal[i] = static_cast<std::uint16_t>((i * 37u + 13u) & 0xFFFFu);
+        std::array<bof3::u16, 16u * 256u> base_pal{};
+        for (bof3::usize i = 0; i < base_pal.size(); ++i) {
+            base_pal[i] = static_cast<bof3::u16>((i * 37u + 13u) & 0xFFFFu);
         }
 
-        for (std::uint32_t frame = 0; frame < 96u; ++frame) {
+        for (bof3::u32 frame = 0; frame < 96u; ++frame) {
             auto cpp_pal = base_pal;
             const bool cpp_pending = area_palette_cycle(records, frame, cpp_pal);
             if (!cpp_pending) {
@@ -94,8 +93,8 @@ int run_render_tests() {
             }
 #ifdef COMPAT_NATIVE_RENDER
             auto native_pal = base_pal;
-            const std::uint32_t native_pending = compat_native_area_palette_cycle(
-                records.data(), static_cast<std::uint32_t>(records.size()), frame, native_pal.data());
+            const bof3::u32 native_pending = compat_native_area_palette_cycle(
+                records.data(), static_cast<bof3::u32>(records.size()), frame, native_pal.data());
             if ((native_pending != 0u) != cpp_pending || native_pal != cpp_pal) {
                 std::cerr << "Area_PaletteCycle native mismatch at frame " << frame << '\n';
                 return 1;
@@ -106,11 +105,11 @@ int run_render_tests() {
 
     // 3. Area_PaletteApplyTint exact parity with verbatim native C across masks and negative/positive deltas!
     {
-        std::array<std::uint16_t, 12u * 256u> src{};
-        for (std::size_t i = 0; i < src.size(); ++i) {
-            src[i] = static_cast<std::uint16_t>((i * 257u) & 0xFFFFu);
+        std::array<bof3::u16, 12u * 256u> src{};
+        for (bof3::usize i = 0; i < src.size(); ++i) {
+            src[i] = static_cast<bof3::u16>((i * 257u) & 0xFFFFu);
         }
-        constexpr std::array<std::array<std::int32_t, 5>, 5> cases{{
+        constexpr std::array<std::array<bof3::i32, 5>, 5> cases{{
             {0xFFFF, 0x0FFF, 0, 0, 0},
             {0xFFFF, 0x0FFF, -10, -5, 12},
             {0x5555, 0x0AAA, 31, -31, 4},
@@ -118,11 +117,11 @@ int run_render_tests() {
             {0x0000, 0x0FFF, 8, 8, 8},
         }};
         for (const auto& c : cases) {
-            std::array<std::uint16_t, 12u * 256u> cpp_dst{};
+            std::array<bof3::u16, 12u * 256u> cpp_dst{};
             cpp_dst.fill(0x1234u);
             area_palette_apply_tint(src, cpp_dst, c[0], c[1], c[2], c[3], c[4]);
 #ifdef COMPAT_NATIVE_RENDER
-            std::array<std::uint16_t, 12u * 256u> native_dst{};
+            std::array<bof3::u16, 12u * 256u> native_dst{};
             native_dst.fill(0x1234u);
             compat_native_area_palette_apply_tint(src.data(), native_dst.data(), c[0], c[1], c[2], c[3], c[4]);
             if (native_dst != cpp_dst) {

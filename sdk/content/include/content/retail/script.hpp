@@ -1,13 +1,16 @@
 #pragma once
 
 #include <content/retail/animation.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include <optional>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct ScriptSection {
-    std::vector<std::uint16_t> slots;
+    std::vector<u16> slots;
     std::vector<std::optional<SpriteAnimation>> records;
 };
 

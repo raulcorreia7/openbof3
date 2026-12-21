@@ -1,4 +1,5 @@
 #include <bof3/scenario_variables.hpp>
+#include <bof3/types.hpp>
 
 #include "session_play_clock.h"
 #include "session_scenario_conditions.h"
@@ -19,7 +20,7 @@ const bof3::ScenarioVariables& session_scenario_variables() {
     return rules;
 }
 
-extern "C" int check_scene_rules();
+extern "C" bof3::i32 check_scene_rules();
 
 int main() {
     return check_scene_rules();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/combat_bindings.hpp>
+#include <bof3/types.hpp>
 
 #include "session_battle.h"
 
@@ -11,17 +12,17 @@ inline EncounterChanges dispatch_battle(const CombatBindings& controls, Encounte
     using Pair = Battle::Pair;
     using Phase = Battle::Phase;
     using Moment = Battle::Moment;
-    static_assert(static_cast<int>(Moment::Begin) == ENCOUNTER_BEGIN &&
-                  static_cast<int>(Moment::Reset) == WHELP_RESET &&
-                  static_cast<int>(Moment::BeforeSwap) == WHELP_BEFORE_SWAP &&
-                  static_cast<int>(Moment::AfterSwap) == WHELP_AFTER_SWAP &&
-                  static_cast<int>(Moment::Action) == WHELP_ACTION && static_cast<int>(Moment::Tick) == WHELP_TICK &&
-                  static_cast<int>(Moment::TurnEnd) == WHELP_TURN_END && static_cast<int>(Moment::End) == WHELP_END);
-    static_assert(static_cast<int>(Pair::GaryMogu) == WHELP_GARY_MOGU &&
-                  static_cast<int>(Pair::MinerEngineer) == WHELP_MINER_ENGINEER &&
-                  static_cast<int>(Pair::EngineerForeman) == WHELP_ENGINEER_FOREMAN &&
-                  static_cast<int>(Pair::MinerForeman) == WHELP_MINER_FOREMAN &&
-                  static_cast<int>(Pair::WorkerOperator) == WHELP_WORKER_OPERATOR);
+    static_assert(static_cast<i32>(Moment::Begin) == ENCOUNTER_BEGIN &&
+                  static_cast<i32>(Moment::Reset) == WHELP_RESET &&
+                  static_cast<i32>(Moment::BeforeSwap) == WHELP_BEFORE_SWAP &&
+                  static_cast<i32>(Moment::AfterSwap) == WHELP_AFTER_SWAP &&
+                  static_cast<i32>(Moment::Action) == WHELP_ACTION && static_cast<i32>(Moment::Tick) == WHELP_TICK &&
+                  static_cast<i32>(Moment::TurnEnd) == WHELP_TURN_END && static_cast<i32>(Moment::End) == WHELP_END);
+    static_assert(static_cast<i32>(Pair::GaryMogu) == WHELP_GARY_MOGU &&
+                  static_cast<i32>(Pair::MinerEngineer) == WHELP_MINER_ENGINEER &&
+                  static_cast<i32>(Pair::EngineerForeman) == WHELP_ENGINEER_FOREMAN &&
+                  static_cast<i32>(Pair::MinerForeman) == WHELP_MINER_FOREMAN &&
+                  static_cast<i32>(Pair::WorkerOperator) == WHELP_WORKER_OPERATOR);
     auto& battle = *controls.battle;
     Battle::Event event{.moment = static_cast<Battle::Moment>(input.moment),
                         .pair = static_cast<Pair>(input.pair),

@@ -1,14 +1,17 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct Cue {
-    std::uint8_t alias_bank, program, tone, group, layers, voice;
+    u8 alias_bank, program, tone, group, layers, voice;
     bool use_cue_volume;
 };
 

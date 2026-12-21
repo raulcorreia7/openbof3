@@ -1,5 +1,6 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
 #include <foundation/io/source.hpp>
 
 #include <compare>
@@ -15,7 +16,7 @@
 
 namespace foundation::io {
 
-enum class vfs_error : std::uint8_t {
+enum class vfs_error : scalars::u8 {
     invalid_path, // the path failed normalize_path or normalize_directory
     not_found,
     ambiguous,    // two mounts of the same priority, or two names in one mount, claim the same path
@@ -52,7 +53,7 @@ enum class vfs_error : std::uint8_t {
 }
 
 struct entry_info {
-    std::uint64_t size = 0; // 0 for a directory
+    scalars::u64 size = 0; // 0 for a directory
     bool directory = false;
 };
 
@@ -91,8 +92,8 @@ struct named_bytes {
 
 struct named_range {
     std::string path;
-    std::uint64_t offset = 0;
-    std::uint64_t size = 0;
+    scalars::u64 offset = 0;
+    scalars::u64 size = 0;
 };
 
 // Files that are ranges of one borrowed source, such as entries of an archive already in memory.
@@ -121,7 +122,7 @@ make_aliased_mount(std::shared_ptr<const mount> provider, std::vector<path_alias
 // a snapshot.
 class vfs {
 public:
-    using mount_id = std::uint64_t;
+    using mount_id = scalars::u64;
 
     struct resolution {
         mount_id mount;
@@ -138,7 +139,7 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return slots_.empty(); }
 
-    mount_id add(std::shared_ptr<const mount> provider, std::int32_t priority);
+    mount_id add(std::shared_ptr<const mount> provider, scalars::i32 priority);
     // Above every current mount, so a later mount wins. Automatic levels may rise past INT32_MAX.
     mount_id add(std::shared_ptr<const mount> provider);
     bool remove(mount_id id);
@@ -151,17 +152,17 @@ public:
     // provider, not the contents of a mutable directory. A size change fails open().
     class file_ref {
     public:
-        [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
+        [[nodiscard]] scalars::u64 size() const noexcept { return size_; }
         [[nodiscard]] std::expected<std::unique_ptr<byte_source>, vfs_error> open() const;
 
     private:
         friend class vfs;
-        file_ref(std::shared_ptr<const mount> owner, std::string path, std::uint64_t size)
+        file_ref(std::shared_ptr<const mount> owner, std::string path, scalars::u64 size)
             : owner_(std::move(owner)), path_(std::move(path)), size_(size) {}
 
         std::shared_ptr<const mount> owner_;
         std::string path_;
-        std::uint64_t size_;
+        scalars::u64 size_;
     };
 
     [[nodiscard]] std::expected<file_ref, vfs_error> select_file(std::string_view path) const;
@@ -169,8 +170,8 @@ public:
     // after remove() or after the vfs is destroyed.
     [[nodiscard]] std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const;
     // Copies up to out.size() bytes from offset; short only at the end of the file.
-    [[nodiscard]] std::expected<std::size_t, vfs_error> read_range(std::string_view path, std::uint64_t offset,
-                                                                   std::span<std::byte> out) const;
+    [[nodiscard]] std::expected<scalars::usize, vfs_error> read_range(std::string_view path, scalars::u64 offset,
+                                                                      std::span<std::byte> out) const;
     // The directory's children across the levels that are not hidden, with the same rules as resolve.
     // A child claimed as both a file and a directory in one level makes the listing ambiguous.
     [[nodiscard]] std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const;
@@ -180,13 +181,13 @@ public:
 private:
     struct slot {
         mount_id id;
-        std::int64_t priority; // wider than the explicit range so automatic levels cannot overflow
+        scalars::i64 priority; // wider than the explicit range so automatic levels cannot overflow
         std::shared_ptr<const mount> provider;
     };
     struct claim;
     std::expected<resolution, vfs_error> resolve_canonical(const std::string& path) const;
 
-    mount_id insert(std::shared_ptr<const mount> provider, std::int64_t priority);
+    mount_id insert(std::shared_ptr<const mount> provider, scalars::i64 priority);
     template <class Visit> std::expected<void, vfs_error> for_each_level(const std::string& path, Visit&& visit) const;
 
     std::vector<slot> slots_; // highest priority first
@@ -196,8 +197,8 @@ private:
 // Reads unmodified bytes into one string. Reject a directory, a file larger
 // than the caller's budget, or a size change between lookup and open.
 [[nodiscard]] std::expected<std::string, vfs_error> read_text(const mount& files, std::string_view path,
-                                                              std::size_t max_bytes);
+                                                              scalars::usize max_bytes);
 [[nodiscard]] std::expected<std::string, vfs_error> read_text(const vfs& files, std::string_view path,
-                                                              std::size_t max_bytes);
+                                                              scalars::usize max_bytes);
 
 } // namespace foundation::io

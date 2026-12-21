@@ -1,6 +1,6 @@
 #include <bof3/personal_actions.hpp>
+#include <bof3/types.hpp>
 
-#include <cstdint>
 #include <doctest/doctest.h>
 
 namespace {
@@ -91,7 +91,7 @@ TEST_CASE("PersonalActionRules personal-action profiles and cell/RNG classifiers
     CHECK(peco.clear_rotation_on_unused);
 
     // Kick cell classification covers 0xF0, 0xF1, 0xF4 (debris) and 0xF6, 0xF7 (berry tree).
-    for (int cell = 0; cell < 256; ++cell) {
+    for (bof3::i32 cell = 0; cell < 256; ++cell) {
         const auto kind = PersonalActionRules::classify_kick_cell(cell);
         if (cell == 0xF0 || cell == 0xF1 || cell == 0xF4) {
             CHECK(kind == PersonalActionRules::KickCellKind::Debris);
@@ -106,7 +106,7 @@ TEST_CASE("PersonalActionRules personal-action profiles and cell/RNG classifiers
     }
 
     // Berry roll thresholds: [0..6] berries, [7..11] empty, [12..15] caterpillar.
-    for (unsigned roll = 0; roll < 16; ++roll) {
+    for (bof3::u32 roll = 0; roll < 16; ++roll) {
         const auto outcome = PersonalActionRules::kick_berry_outcome(roll);
         if (roll < 7) {
             CHECK(outcome == PersonalActionRules::BerryOutcome::Berries);

@@ -1,5 +1,6 @@
 #include <content/retail/registry.hpp>
 #include <content/retail/texture.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
@@ -52,8 +53,8 @@ void synthetic() {
 void retail(const Disc& bin) {
     const auto& upload = find_format("vram-upload");
     const auto& palette = find_format("clut");
-    unsigned textures = 0;
-    unsigned palettes = 0;
+    foundation::scalars::u32 textures = 0;
+    foundation::scalars::u32 palettes = 0;
     archives(bin, [&](content::retail::EmiArchive& archive) {
         auto before = textures + palettes;
         for (auto& entry : archive.entries) {

@@ -10,15 +10,16 @@
 
 namespace {
 using namespace foundation::io;
+using namespace foundation::scalars;
 
-std::vector<std::byte> sequence(std::size_t count, unsigned first) {
+std::vector<std::byte> sequence(usize count, unsigned first) {
     std::vector<std::byte> bytes(count);
-    for (std::size_t i = 0; i < count; ++i) bytes[i] = static_cast<std::byte>(first + i);
+    for (usize i = 0; i < count; ++i) bytes[i] = static_cast<std::byte>(first + i);
     return bytes;
 }
 
-bool starts_with(std::span<const std::byte> bytes, unsigned first, std::size_t count) {
-    for (std::size_t i = 0; i < count; ++i)
+bool starts_with(std::span<const std::byte> bytes, unsigned first, usize count) {
+    for (usize i = 0; i < count; ++i)
         if (bytes[i] != static_cast<std::byte>(first + i)) return false;
     return true;
 }
@@ -26,19 +27,19 @@ bool starts_with(std::span<const std::byte> bytes, unsigned first, std::size_t c
 // Promises more bytes than it delivers, like a file truncated underneath its reader.
 class short_source final : public byte_source {
 public:
-    explicit short_source(std::uint64_t promised, std::size_t delivered, bool fail = false)
+    explicit short_source(u64 promised, usize delivered, bool fail = false)
         : promised_(promised), delivered_(delivered), fail_(fail) {}
-    std::uint64_t size() const noexcept override { return promised_; }
-    std::expected<std::size_t, read_error> read_at(std::uint64_t, std::span<std::byte> out) const override {
+    u64 size() const noexcept override { return promised_; }
+    std::expected<usize, read_error> read_at(u64, std::span<std::byte> out) const override {
         if (fail_) return std::unexpected(read_error::source_failed);
         const auto count = std::min(out.size(), delivered_);
-        for (std::size_t i = 0; i < count; ++i) out[i] = std::byte{0xee};
+        for (usize i = 0; i < count; ++i) out[i] = std::byte{0xee};
         return count;
     }
 
 private:
-    std::uint64_t promised_;
-    std::size_t delivered_;
+    u64 promised_;
+    usize delivered_;
     bool fail_;
 };
 
@@ -54,8 +55,7 @@ void test_memory() {
         CHECK((source->read_at(8, out) == 2u && starts_with(out, 8, 2) && out[2] == std::byte{5}));
         CHECK(source->read_at(10, out) == 0u);
         CHECK(source->read_at(11, out) == std::unexpected(read_error::out_of_range));
-        CHECK(source->read_at(std::numeric_limits<std::uint64_t>::max(), out) ==
-              std::unexpected(read_error::out_of_range));
+        CHECK(source->read_at(std::numeric_limits<u64>::max(), out) == std::unexpected(read_error::out_of_range));
         CHECK(source->read_at(0, std::span<std::byte>()) == 0u);
     }
     const memory_source empty{std::vector<std::byte>()};
@@ -106,7 +106,7 @@ void test_slice() {
     CHECK(threw);
     threw = false;
     try {
-        slice_source{parent, std::numeric_limits<std::uint64_t>::max(), 2};
+        slice_source{parent, std::numeric_limits<u64>::max(), 2};
     } catch (const std::out_of_range&) {
         threw = true;
     }
@@ -148,7 +148,7 @@ void test_composite() {
     CHECK(with_truncated.read_at(0, std::span(out).first(3)) == 3u);
     CHECK(with_truncated.read_at(2, std::span(out).first(3)) == std::unexpected(read_error::source_failed));
 
-    const short_source huge{std::numeric_limits<std::uint64_t>::max(), 0};
+    const short_source huge{std::numeric_limits<u64>::max(), 0};
     bool threw = false;
     try {
         composite_source{{a, huge}};

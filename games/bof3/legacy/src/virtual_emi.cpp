@@ -44,7 +44,7 @@ using foundation::io::vfs_error;
     return VirtualEmiErrorCode::io_failed;
 }
 
-[[nodiscard]] bool parse_slot_name(std::string_view name, std::size_t& out_slot) noexcept {
+[[nodiscard]] bool parse_slot_name(std::string_view name, usize& out_slot) noexcept {
     constexpr std::string_view suffix = ".bin";
     if (!name.ends_with(suffix)) return false;
     const auto digits = name.substr(0, name.size() - suffix.size());
@@ -55,13 +55,13 @@ using foundation::io::vfs_error;
 }
 
 struct PendingOverlay {
-    std::size_t slot = 0;
+    usize slot = 0;
     std::vector<std::byte> payload;
 };
 
 // A same-size replacement can still remove a message addressed by the live script.
 void check_slots(const content::retail::MessageTable& before, const content::retail::MessageTable& after) {
-    for (std::size_t i = 0; i < before.slots.size(); ++i) {
+    for (usize i = 0; i < before.slots.size(); ++i) {
         if (before.slots[i] && (i >= after.slots.size() || !after.slots[i]))
             throw std::invalid_argument("missing original message slot " + std::to_string(i));
     }
@@ -105,7 +105,7 @@ compose(EmiArchive base, const foundation::io::vfs& files, std::string_view arch
     std::vector<bool> seen(base.entries.size(), false);
     std::vector<PendingOverlay> pending;
     pending.reserve(listed->size());
-    std::uint64_t total_bytes = 0;
+    u64 total_bytes = 0;
 
     for (const auto& child : *listed) {
         const std::string path = directory + '/' + child.name;
@@ -113,7 +113,7 @@ compose(EmiArchive base, const foundation::io::vfs& files, std::string_view arch
             return fail(VirtualEmiErrorCode::invalid_overlay, "EMI overlay entry must be a file: '" + path + "'");
         }
 
-        std::size_t slot = 0;
+        usize slot = 0;
         if (!parse_slot_name(child.name, slot)) {
             return fail(VirtualEmiErrorCode::invalid_overlay, "EMI overlay must be named <slot>.bin: '" + path + "'");
         }
@@ -145,8 +145,8 @@ compose(EmiArchive base, const foundation::io::vfs& files, std::string_view arch
             return fail(map_vfs_error(info.error()),
                         "cannot stat EMI overlay '" + path + "': " + std::string(vfs_error_name(info.error())));
         }
-        const std::uint64_t size = info->size();
-        if (size > std::numeric_limits<std::uint32_t>::max()) {
+        const u64 size = info->size();
+        if (size > std::numeric_limits<u32>::max()) {
             return fail(VirtualEmiErrorCode::oversize_overlay,
                         "EMI overlay '" + path + "' exceeds the 32-bit EMI entry size");
         }
@@ -175,7 +175,7 @@ compose(EmiArchive base, const foundation::io::vfs& files, std::string_view arch
 
         PendingOverlay overlay;
         overlay.slot = slot;
-        overlay.payload.resize(static_cast<std::size_t>(size));
+        overlay.payload.resize(static_cast<usize>(size));
         if (!overlay.payload.empty()) {
             const auto read = foundation::io::read_exact(**source, 0, overlay.payload);
             if (!read) {

@@ -18,7 +18,7 @@ namespace {
 // invalidate the key passed to lua_next.
 StrView prototype_text(lua_State* state, int index) {
     luaL_checktype(state, index, LUA_TSTRING);
-    size_t size{};
+    usize size{};
     const auto* text = lua_tolstring(state, index, &size);
     if (std::memchr(text, 0, size)) luaL_error(state, "Prototype text contains a null character");
     return {text, size};
@@ -234,7 +234,7 @@ int saves_get(lua_State* L) {
 }
 
 template <core::LogLevel Level> int mod_log_fn(lua_State* L) {
-    size_t len = 0;
+    usize len = 0;
     const char* msg = luaL_checklstring(L, 1, &len);
     core::log_emit(core::LogChannel::Mods, Level, StrView{msg, len});
     return 0;

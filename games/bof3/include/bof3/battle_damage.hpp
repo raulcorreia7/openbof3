@@ -1,58 +1,59 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
-#include <cstdint>
 #include <span>
 
 namespace bof3 {
 
-inline constexpr std::uint16_t kBattleStatusParalyzed = 1u << 2;
-inline constexpr std::uint16_t kBattleStatusBlind = 1u << 3;
-inline constexpr std::uint16_t kBattleStatusConfused = 1u << 5;
-inline constexpr std::uint16_t kBattleStatusSleeping = 1u << 6;
-inline constexpr std::uint16_t kBattleStatusPoisoned = 1u << 7;
-inline constexpr std::uint16_t kBattleElementFire = 1u << 0;
-inline constexpr std::uint16_t kBattleElementFrost = 1u << 1;
-inline constexpr std::uint16_t kBattleElementElectric = 1u << 2;
-inline constexpr std::uint16_t kBattleElementEarth = 1u << 3;
-inline constexpr std::uint16_t kBattleElementWind = 1u << 4;
-inline constexpr std::uint16_t kBattleElementHoly = 1u << 5;
-inline constexpr std::uint16_t kBattleElementMask =
+inline constexpr u16 kBattleStatusParalyzed = 1u << 2;
+inline constexpr u16 kBattleStatusBlind = 1u << 3;
+inline constexpr u16 kBattleStatusConfused = 1u << 5;
+inline constexpr u16 kBattleStatusSleeping = 1u << 6;
+inline constexpr u16 kBattleStatusPoisoned = 1u << 7;
+inline constexpr u16 kBattleElementFire = 1u << 0;
+inline constexpr u16 kBattleElementFrost = 1u << 1;
+inline constexpr u16 kBattleElementElectric = 1u << 2;
+inline constexpr u16 kBattleElementEarth = 1u << 3;
+inline constexpr u16 kBattleElementWind = 1u << 4;
+inline constexpr u16 kBattleElementHoly = 1u << 5;
+inline constexpr u16 kBattleElementMask =
     kBattleElementFire | kBattleElementFrost | kBattleElementElectric | kBattleElementEarth | kBattleElementWind;
 
 struct BattleScaleDamageInput {
-    std::int32_t damage{};
-    std::int32_t multiplier{};
-    std::uint16_t elements{};
-    std::int32_t element_modifier{};
-    std::int32_t holy_rate{};
+    i32 damage{};
+    i32 multiplier{};
+    u16 elements{};
+    i32 element_modifier{};
+    i32 holy_rate{};
 };
 
 struct BattleBaseDamageInput {
-    std::int32_t power{};
-    std::int32_t defense{};
+    i32 power{};
+    i32 defense{};
     bool skip_reduction{};
-    std::int32_t random_low{};
+    i32 random_low{};
 };
 
 struct BattlePartyBaseDamageInput {
-    std::int32_t power{};
-    std::int32_t defense{};
-    std::uint32_t party_defense{};
+    i32 power{};
+    i32 defense{};
+    u32 party_defense{};
     bool skip_reduction{};
-    std::int32_t attacker_level{};
-    std::span<const std::uint8_t> band_divisors{};
-    std::int32_t random_style{};
-    std::int32_t random_low{};
+    i32 attacker_level{};
+    std::span<const u8> band_divisors{};
+    i32 random_style{};
+    i32 random_low{};
 };
 
 struct BattleHitInput {
-    std::int32_t threshold{};
-    std::int32_t percent_roll{};
+    i32 threshold{};
+    i32 percent_roll{};
 };
 
 struct BattleFamilyDamageInput {
-    std::int32_t damage{};
+    i32 damage{};
     bool demon_weapon{};
     bool demon_target{};
     bool dragon_weapon{};
@@ -60,51 +61,51 @@ struct BattleFamilyDamageInput {
 };
 
 struct BattleStatusDamageInput {
-    std::int32_t damage{};
-    std::uint16_t status{};
+    i32 damage{};
+    u16 status{};
 };
 
 struct BattleSpreadInput {
-    std::int32_t damage{};
-    std::int32_t percent{};
+    i32 damage{};
+    i32 percent{};
 };
 
 struct BattleCriticalInput {
-    std::int32_t damage{};
-    std::int32_t bonus{};
+    i32 damage{};
+    i32 bonus{};
 };
 
 struct BattleImmuneInput {
-    std::int32_t damage{};
+    i32 damage{};
     bool immune{};
 };
 
 struct BattleMinimumDamageInput {
-    std::int32_t damage{};
+    i32 damage{};
     bool raises{};
 };
 
 namespace detail {
-[[nodiscard]] constexpr std::int32_t wrap32(std::uint32_t value) noexcept {
-    return static_cast<std::int32_t>(value);
+[[nodiscard]] constexpr i32 wrap32(u32 value) noexcept {
+    return static_cast<i32>(value);
 }
 
-[[nodiscard]] constexpr std::int32_t mul32(std::int32_t left, std::int32_t right) noexcept {
-    return wrap32(static_cast<std::uint32_t>(left) * static_cast<std::uint32_t>(right));
+[[nodiscard]] constexpr i32 mul32(i32 left, i32 right) noexcept {
+    return wrap32(static_cast<u32>(left) * static_cast<u32>(right));
 }
 
-[[nodiscard]] constexpr std::int32_t shl32(std::int32_t value, unsigned shift) noexcept {
-    return wrap32(static_cast<std::uint32_t>(value) << shift);
+[[nodiscard]] constexpr i32 shl32(i32 value, u32 shift) noexcept {
+    return wrap32(static_cast<u32>(value) << shift);
 }
 
-[[nodiscard]] constexpr std::int16_t truncate16(std::int32_t value) noexcept {
-    return static_cast<std::int16_t>(static_cast<std::uint16_t>(value));
+[[nodiscard]] constexpr i16 truncate16(i32 value) noexcept {
+    return static_cast<i16>(static_cast<u16>(value));
 }
 } // namespace detail
 
-[[nodiscard]] constexpr std::int32_t battle_scale_damage(const BattleScaleDamageInput& in) noexcept {
-    std::int32_t damage = detail::shl32(in.damage, 8);
-    std::int32_t value = (0x100 - detail::shl32(damage / 0x3E800, 17)) >> 8;
+[[nodiscard]] constexpr i32 battle_scale_damage(const BattleScaleDamageInput& in) noexcept {
+    i32 damage = detail::shl32(in.damage, 8);
+    i32 value = (0x100 - detail::shl32(damage / 0x3E800, 17)) >> 8;
     value = std::max(value, 0xCD);
     damage = detail::mul32(damage, value) >> 8;
     damage = detail::mul32(damage, in.multiplier) >> 8;
@@ -114,36 +115,31 @@ namespace detail {
     if ((in.elements & kBattleElementHoly) != 0u) {
         damage = detail::mul32(damage, in.holy_rate) / 100;
     }
-    if ((static_cast<std::uint32_t>(damage) & 0xFFu) >= 0x80u)
-        damage = detail::wrap32(static_cast<std::uint32_t>(damage) + 256u);
+    if ((static_cast<u32>(damage) & 0xFFu) >= 0x80u) damage = detail::wrap32(static_cast<u32>(damage) + 256u);
     return detail::shl32(damage, 8) >> 16;
 }
 
-[[nodiscard]] constexpr std::int32_t battle_base_damage(const BattleBaseDamageInput& in) noexcept {
-    std::int32_t damage =
-        in.skip_reduction
-            ? in.power
-            : detail::wrap32(static_cast<std::uint32_t>(in.power) - static_cast<std::uint32_t>(in.defense));
+[[nodiscard]] constexpr i32 battle_base_damage(const BattleBaseDamageInput& in) noexcept {
+    i32 damage =
+        in.skip_reduction ? in.power : detail::wrap32(static_cast<u32>(in.power) - static_cast<u32>(in.defense));
     damage = std::max(damage, 0);
-    return detail::wrap32(static_cast<std::uint32_t>(damage) + static_cast<std::uint32_t>(in.random_low));
+    return detail::wrap32(static_cast<u32>(damage) + static_cast<u32>(in.random_low));
 }
 
-[[nodiscard]] constexpr std::int32_t battle_party_base_damage(const BattlePartyBaseDamageInput& in) noexcept {
-    std::int32_t damage = in.skip_reduction
-                              ? in.power
-                              : detail::wrap32(static_cast<std::uint32_t>(in.power) - (in.party_defense & 0xFFFFu));
+[[nodiscard]] constexpr i32 battle_party_base_damage(const BattlePartyBaseDamageInput& in) noexcept {
+    i32 damage =
+        in.skip_reduction ? in.power : detail::wrap32(static_cast<u32>(in.power) - (in.party_defense & 0xFFFFu));
     damage = std::max(damage, 0);
     // The provider clamps negative damage before selecting a band. Every
     // reachable result uses the first divisor, even on a zero-damage hit.
-    const std::int32_t divisor = in.band_divisors.empty() || !in.band_divisors.front() ? 10 : in.band_divisors.front();
+    const i32 divisor = in.band_divisors.empty() || !in.band_divisors.front() ? 10 : in.band_divisors.front();
     damage = detail::shl32(damage, 8);
-    const std::int32_t level = detail::shl32(in.attacker_level, 8);
-    const std::int32_t style = detail::shl32(detail::wrap32(static_cast<std::uint32_t>(in.random_style) + 2u), 8);
-    const std::int32_t denominator = detail::shl32(divisor, 8);
-    damage = detail::wrap32(static_cast<std::uint32_t>(damage) +
-                            static_cast<std::uint32_t>(detail::mul32(level, style) / denominator));
+    const i32 level = detail::shl32(in.attacker_level, 8);
+    const i32 style = detail::shl32(detail::wrap32(static_cast<u32>(in.random_style) + 2u), 8);
+    const i32 denominator = detail::shl32(divisor, 8);
+    damage = detail::wrap32(static_cast<u32>(damage) + static_cast<u32>(detail::mul32(level, style) / denominator));
     damage >>= 8;
-    return detail::wrap32(static_cast<std::uint32_t>(damage) + static_cast<std::uint32_t>(in.random_low));
+    return detail::wrap32(static_cast<u32>(damage) + static_cast<u32>(in.random_low));
 }
 
 [[nodiscard]] constexpr bool battle_party_hit_lands(const BattleHitInput& in) noexcept {
@@ -154,53 +150,53 @@ namespace detail {
     return in.percent_roll < in.threshold;
 }
 
-[[nodiscard]] constexpr bool battle_evade_roll(std::uint32_t roll) noexcept {
+[[nodiscard]] constexpr bool battle_evade_roll(u32 roll) noexcept {
     return roll != 0u;
 }
 
-[[nodiscard]] constexpr std::int32_t battle_family_damage(const BattleFamilyDamageInput& in) noexcept {
-    std::int32_t damage = in.damage;
+[[nodiscard]] constexpr i32 battle_family_damage(const BattleFamilyDamageInput& in) noexcept {
+    i32 damage = in.damage;
     if (in.demon_weapon && in.demon_target) damage = detail::truncate16(detail::mul32(damage, 2));
     if (in.dragon_weapon && in.dragon_target) damage = detail::truncate16(detail::mul32(damage, 2));
     return damage;
 }
 
-[[nodiscard]] constexpr bool battle_status_blocks_hit(std::uint16_t status) noexcept {
+[[nodiscard]] constexpr bool battle_status_blocks_hit(u16 status) noexcept {
     return (status & (kBattleStatusParalyzed | kBattleStatusConfused | kBattleStatusSleeping)) != 0u;
 }
 
-[[nodiscard]] constexpr std::int32_t battle_status_blocked_damage(const BattleStatusDamageInput& in) noexcept {
+[[nodiscard]] constexpr i32 battle_status_blocked_damage(const BattleStatusDamageInput& in) noexcept {
     if (in.damage == 0 && (in.status & (kBattleStatusParalyzed | kBattleStatusConfused | kBattleStatusSleeping)) != 0u)
         return 1;
     return in.damage;
 }
 
-[[nodiscard]] constexpr std::int32_t battle_status_minimum_damage(const BattleStatusDamageInput& in) noexcept {
+[[nodiscard]] constexpr i32 battle_status_minimum_damage(const BattleStatusDamageInput& in) noexcept {
     if (in.damage == 0 && (in.status & (kBattleStatusConfused | kBattleStatusSleeping)) != 0u) return 1;
     return in.damage;
 }
 
-[[nodiscard]] constexpr std::int32_t battle_spread_damage(const BattleSpreadInput& in) noexcept {
+[[nodiscard]] constexpr i32 battle_spread_damage(const BattleSpreadInput& in) noexcept {
     return detail::mul32(in.damage, in.percent) / 100;
 }
 
-[[nodiscard]] constexpr std::int32_t battle_critical_damage(const BattleCriticalInput& in) noexcept {
-    return detail::wrap32(static_cast<std::uint32_t>(in.damage) * 2u + static_cast<std::uint32_t>(in.bonus));
+[[nodiscard]] constexpr i32 battle_critical_damage(const BattleCriticalInput& in) noexcept {
+    return detail::wrap32(static_cast<u32>(in.damage) * 2u + static_cast<u32>(in.bonus));
 }
 
-[[nodiscard]] constexpr std::int32_t battle_formation_damage(std::int32_t damage) noexcept {
+[[nodiscard]] constexpr i32 battle_formation_damage(i32 damage) noexcept {
     return damage - (damage >> 2);
 }
 
-[[nodiscard]] constexpr std::int32_t battle_poison_reduction(std::int32_t damage) noexcept {
+[[nodiscard]] constexpr i32 battle_poison_reduction(i32 damage) noexcept {
     return damage - (damage >> 2);
 }
 
-[[nodiscard]] constexpr std::int32_t battle_immune_damage(const BattleImmuneInput& in) noexcept {
+[[nodiscard]] constexpr i32 battle_immune_damage(const BattleImmuneInput& in) noexcept {
     return in.immune ? 0 : in.damage;
 }
 
-[[nodiscard]] constexpr std::int32_t battle_critical_minimum_damage(const BattleMinimumDamageInput& in) noexcept {
+[[nodiscard]] constexpr i32 battle_critical_minimum_damage(const BattleMinimumDamageInput& in) noexcept {
     return in.raises && in.damage == 0 ? 1 : in.damage;
 }
 

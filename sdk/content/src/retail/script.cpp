@@ -1,4 +1,5 @@
 #include <content/retail/script.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "wire/animation.hpp"
 
@@ -11,12 +12,12 @@ namespace {
 using namespace wire;
 
 ScriptSection read_section(Bytes bytes) {
-    auto length = u16(bytes, 0);
+    auto length = read16(bytes, 0);
     if (!length || length % 2 || length > bytes.size()) throw std::runtime_error("invalid script slot table");
     ScriptSection result;
-    std::vector<std::size_t> starts;
-    for (unsigned i = 0; i < length; i += 2) {
-        auto offset = u16(bytes, i);
+    std::vector<usize> starts;
+    for (u32 i = 0; i < length; i += 2) {
+        auto offset = read16(bytes, i);
         if (offset > bytes.size()) throw std::runtime_error("script record outside section");
         auto pos = std::ranges::lower_bound(starts, offset);
         auto index = pos - starts.begin();
@@ -24,10 +25,10 @@ ScriptSection read_section(Bytes bytes) {
             starts.push_back(offset);
         else if (*pos != offset)
             throw std::runtime_error("unordered script record");
-        result.slots.push_back(static_cast<std::uint16_t>(index));
+        result.slots.push_back(static_cast<u16>(index));
     }
     starts.push_back(bytes.size());
-    for (std::size_t i = 1; i < starts.size(); ++i) {
+    for (usize i = 1; i < starts.size(); ++i) {
         auto begin = starts[i - 1];
         auto record = bytes.subspan(begin, starts[i] - begin);
         if (record.empty())
@@ -40,9 +41,9 @@ ScriptSection read_section(Bytes bytes) {
 
 Buffer write_section(const ScriptSection& section) {
     Buffer data;
-    std::vector<std::uint16_t> offsets;
+    std::vector<u16> offsets;
     for (const auto& clip : section.records) {
-        offsets.push_back(static_cast<std::uint16_t>(2 * section.slots.size() + data.size()));
+        offsets.push_back(static_cast<u16>(2 * section.slots.size() + data.size()));
         if (clip) append(data, write_clip(*clip, ClipSource::script));
     }
     Buffer bytes;
@@ -54,13 +55,13 @@ Buffer write_section(const ScriptSection& section) {
 } // namespace
 
 ScriptTable parse_script(wire::Bytes bytes) {
-    auto length = wire::u32(bytes, 0);
-    if (!length || length % 4 || length >= bytes.size() || bytes.size() > std::numeric_limits<std::uint32_t>::max())
+    auto length = wire::read32(bytes, 0);
+    if (!length || length % 4 || length >= bytes.size() || bytes.size() > std::numeric_limits<u32>::max())
         throw std::runtime_error("invalid script directory");
     ScriptTable result;
-    for (std::size_t i = 0; i < length; i += 4) {
-        auto begin = wire::u32(bytes, i);
-        auto end = i + 4 < length ? wire::u32(bytes, i + 4) : bytes.size();
+    for (usize i = 0; i < length; i += 4) {
+        auto begin = wire::read32(bytes, i);
+        auto end = i + 4 < length ? wire::read32(bytes, i + 4) : bytes.size();
         if (end <= begin || end > bytes.size()) throw std::runtime_error("invalid script section span");
         result.sections_.push_back(read_section(bytes.subspan(begin, end - begin)));
     }
@@ -72,7 +73,7 @@ wire::Buffer encode_script(const ScriptTable& scripts) {
     wire::Buffer data;
     auto directory = scripts.sections().size() * 4;
     for (const auto& section : scripts.sections()) {
-        wire::put32(out, static_cast<std::uint32_t>(directory + data.size()));
+        wire::put32(out, static_cast<u32>(directory + data.size()));
         wire::append(data, write_section(section));
     }
     wire::append(out, data);

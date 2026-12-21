@@ -1,8 +1,8 @@
 #include <bof3/compat/manor_wyndia.hpp>
+#include <bof3/types.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <limits>
 
@@ -10,33 +10,34 @@ namespace {
 
 using namespace bof3::compat;
 
-constexpr float unit = 1.f / 65536.f;
+constexpr bof3::f32 unit = 1.f / 65536.f;
 
-constexpr std::uint64_t bit(unsigned index) noexcept {
-    return std::uint64_t{1} << index;
+constexpr bof3::u64 bit(bof3::u32 index) noexcept {
+    return bof3::u64{1} << index;
 }
 
-bool check_manor(unsigned area, unsigned cell_type, unsigned party_size, unsigned var1, float x, float y,
-                 std::uint64_t flags, ManorTrigger expected) {
+bool check_manor(bof3::u32 area, bof3::u32 cell_type, bof3::u32 party_size, bof3::u32 var1, bof3::f32 x, bof3::f32 y,
+                 bof3::u64 flags, ManorTrigger expected) {
     const auto actual = manor_step(area, cell_type, party_size, var1, x, y, flags);
     if (actual == expected) return true;
     std::fprintf(stderr,
                  "SCENA02 area %u cell %u party %u var1 %u (%.6f, %.6f) flags 0x%llx expected %u/%u warp %u "
                  "blk %d act %d, got %u/%u warp %u blk %d act %d\n",
-                 area, cell_type, party_size, var1, static_cast<double>(x), static_cast<double>(y),
+                 area, cell_type, party_size, var1, static_cast<bof3::f64>(x), static_cast<bof3::f64>(y),
                  static_cast<unsigned long long>(flags), expected.scene, expected.sub_step, expected.warp_area,
                  expected.blocks_step, expected.script_active, actual.scene, actual.sub_step, actual.warp_area,
                  actual.blocks_step, actual.script_active);
     return false;
 }
 
-bool check_wyndia(unsigned area, unsigned cell_type, float x, float y, std::uint64_t flags, ManorTrigger expected) {
+bool check_wyndia(bof3::u32 area, bof3::u32 cell_type, bof3::f32 x, bof3::f32 y, bof3::u64 flags,
+                  ManorTrigger expected) {
     const auto actual = wyndia_step(area, cell_type, x, y, flags);
     if (actual == expected) return true;
     std::fprintf(stderr,
                  "SCENA03 area %u cell %u (%.6f, %.6f) flags 0x%llx expected %u/%u msg %u flag %u blk %d act %d, "
                  "got %u/%u msg %u flag %u blk %d act %d\n",
-                 area, cell_type, static_cast<double>(x), static_cast<double>(y),
+                 area, cell_type, static_cast<bof3::f64>(x), static_cast<bof3::f64>(y),
                  static_cast<unsigned long long>(flags), expected.scene, expected.sub_step, expected.message_id,
                  expected.set_flag, expected.blocks_step, expected.script_active, actual.scene, actual.sub_step,
                  actual.message_id, actual.set_flag, actual.blocks_step, actual.script_active);
@@ -115,8 +116,8 @@ bool check_manor_wyndia_triggers() {
     if (wyndia_cell(99, 36, 79, 1) != ManorTrigger{}) return false;
 
     // Out-of-domain coordinates.
-    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
-    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<bof3::f32>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](bof3::f32 bad) {
         return check_manor(15, 0, 3, 0, bad, 82.f, 0, {}) && check_wyndia(37, 0, bad, 65.5f, 0, {}) &&
                wyndia_arrive(71, bad, 73.f, 0) == ManorTrigger{};
     });
@@ -137,7 +138,7 @@ bool check_manor_wyndia_triggers() {
         std::pair{57.f, 72.f},  std::pair{32.5f, 52.f},       std::pair{35.f, 95.f},
     };
     const std::array manor_flags{
-        std::uint64_t{0},
+        bof3::u64{0},
         bit(7),
         bit(0x1f),
         bit(0x1f) | bit(0x20),
@@ -163,10 +164,10 @@ bool check_manor_wyndia_triggers() {
         std::pair{10.5f, 36.f}, std::pair{5.f, 11.5f},  std::pair{15.f, 73.f},
     };
     const std::array wyndia_flags{
-        std::uint64_t{0}, bit(0), bit(1), bit(7), bit(21), bit(24), bit(26), bit(27), bit(27) | bit(28), bit(30),
+        bof3::u64{0}, bit(0), bit(1), bit(7), bit(21), bit(24), bit(26), bit(27), bit(27) | bit(28), bit(30),
     };
-    for (unsigned area : {37u, 41u, 50u, 51u, 69u, 71u, 99u}) {
-        for (unsigned cell : {0u, 2u, 3u}) {
+    for (bof3::u32 area : {37u, 41u, 50u, 51u, 69u, 71u, 99u}) {
+        for (bof3::u32 cell : {0u, 2u, 3u}) {
             for (const auto& [x, y] : wyndia_pts) {
                 for (const auto f : wyndia_flags) {
                     if (!check_wyndia(area, cell, x, y, f, portable_wyndia_step(area, cell, x, y, f))) return false;
@@ -175,10 +176,10 @@ bool check_manor_wyndia_triggers() {
             }
         }
     }
-    for (unsigned area : {71u, 99u}) {
-        for (unsigned cx : {34u, 35u, 36u}) {
-            for (unsigned cy : {78u, 79u, 80u}) {
-                for (unsigned facing = 0; facing < 8; ++facing) {
+    for (bof3::u32 area : {71u, 99u}) {
+        for (bof3::u32 cx : {34u, 35u, 36u}) {
+            for (bof3::u32 cy : {78u, 79u, 80u}) {
+                for (bof3::u32 facing = 0; facing < 8; ++facing) {
                     if (wyndia_cell(area, cx, cy, facing) != portable_wyndia_cell(area, cx, cy, facing)) return false;
                 }
             }

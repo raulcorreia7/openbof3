@@ -5,7 +5,7 @@
 namespace content::retail {
 
 ModuleImage parse_module(wire::Bytes bytes) {
-    auto id = wire::u32(bytes, 0);
+    auto id = wire::read32(bytes, 0);
     return {id, {bytes.begin() + 4, bytes.end()}};
 }
 

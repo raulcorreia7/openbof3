@@ -1,10 +1,11 @@
 #include <bof3/field_controls.hpp>
 #include <bof3/placement.hpp>
+#include <bof3/types.hpp>
 
 #include "session_field.h"
 #include "session_placement.h"
 
-#include <cstdint>
+using bof3::u8;
 
 namespace {
 
@@ -15,40 +16,41 @@ const Placement& placement_rules() {
     return session_field_controls().placement;
 }
 
-int cell_test_corners_trampoline(void* context, int pos_x, int pos_y, int flag, int wanted_code,
-                                 std::uint8_t mask_cells) noexcept {
+bof3::i32 cell_test_corners_trampoline(void* context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag,
+                                       bof3::i32 wanted_code, u8 mask_cells) noexcept {
     const auto* callbacks = static_cast<const Bridge*>(context);
     return callbacks->cell_test_corners(callbacks->context, pos_x, pos_y, flag, wanted_code,
-                                        static_cast<unsigned char>(mask_cells));
+                                        static_cast<bof3::u8>(mask_cells));
 }
 
-int height_read_trampoline(void* context, int pos_x, int pos_y) noexcept {
+bof3::i32 height_read_trampoline(void* context, bof3::i32 pos_x, bof3::i32 pos_y) noexcept {
     const auto* callbacks = static_cast<const Bridge*>(context);
     return callbacks->height_read(callbacks->context, pos_x, pos_y);
 }
 
-Placement::HeightStep height_step_trampoline(void* context, int pos_x, int pos_y, unsigned direction) noexcept {
+Placement::HeightStep height_step_trampoline(void* context, bof3::i32 pos_x, bof3::i32 pos_y,
+                                             bof3::u32 direction) noexcept {
     const auto* callbacks = static_cast<const Bridge*>(context);
     const PlacementHeightStep step = callbacks->height_step(callbacks->context, pos_x, pos_y, direction);
     return {step.height, step.active != 0};
 }
 
-int find_actor_trampoline(void* context, int pos_x, int pos_y, int mode) noexcept {
+bof3::i32 find_actor_trampoline(void* context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 mode) noexcept {
     const auto* callbacks = static_cast<const Bridge*>(context);
     return callbacks->find_actor(callbacks->context, pos_x, pos_y, mode);
 }
 
-int actor_height_trampoline(void* context) noexcept {
+bof3::i32 actor_height_trampoline(void* context) noexcept {
     const auto* callbacks = static_cast<const Bridge*>(context);
     return callbacks->actor_height(callbacks->context);
 }
 
-void set_actor_height_trampoline(void* context, int height) noexcept {
+void set_actor_height_trampoline(void* context, bof3::i32 height) noexcept {
     const auto* callbacks = static_cast<const Bridge*>(context);
     callbacks->set_actor_height(callbacks->context, height);
 }
 
-int field_flags_trampoline(void* context) noexcept {
+bof3::i32 field_flags_trampoline(void* context) noexcept {
     const auto* callbacks = static_cast<const Bridge*>(context);
     return callbacks->field_flags(callbacks->context);
 }
@@ -72,7 +74,7 @@ Placement::PlacementQuery map_query(Bridge& callbacks) noexcept {
 
 } // namespace
 
-unsigned char session_placement_map_cells(const PlacementMapCells* query) {
+bof3::u8 session_placement_map_cells(const PlacementMapCells* query) {
     if (!query) return 0;
     Placement::MapCellsQuery state{};
     state.pos_x = query->pos_x;
@@ -86,10 +88,10 @@ unsigned char session_placement_map_cells(const PlacementMapCells* query) {
     return rules.test_map_cells(state, rules);
 }
 
-int session_test_placement(const PlacementProbe* probe) {
+bof3::i32 session_test_placement(const PlacementProbe* probe) {
     if (!probe) return 1;
     Bridge callbacks = *probe;
     const auto query = map_query(callbacks);
     const auto& rules = placement_rules();
-    return static_cast<int>(rules.test_placement(query, rules));
+    return static_cast<bof3::i32>(rules.test_placement(query, rules));
 }

@@ -1,4 +1,5 @@
 #include <bof3/boss_rules.hpp>
+#include <bof3/types.hpp>
 
 #include <doctest/doctest.h>
 
@@ -8,8 +9,8 @@ using namespace bof3;
 
 TEST_CASE("BossRules parameterizes Dauna Mine enemies and 15 simple boss overlays and leaves unmigrated custom bosses "
           "untouched") {
-    for (unsigned ai_id : {3u,  6u,  7u,  15u, 16u, 18u, 19u, 20u, 27u, 28u, 29u, 34u, 35u,
-                           36u, 37u, 38u, 44u, 45u, 47u, 49u, 51u, 52u, 53u, 55u, 56u, 60u}) {
+    for (bof3::u32 ai_id : {3u,  6u,  7u,  15u, 16u, 18u, 19u, 20u, 27u, 28u, 29u, 34u, 35u,
+                            36u, 37u, 38u, 44u, 45u, 47u, 49u, 51u, 52u, 53u, 55u, 56u, 60u}) {
         const auto spec = BossRules::enemy_spec(ai_id);
         CHECK(spec.parameterized);
         if (spec.init_kind != BossEnemyInitKind::UnusedStub) {
@@ -26,18 +27,18 @@ TEST_CASE("BossRules parameterizes Dauna Mine enemies and 15 simple boss overlay
     CHECK(BossRules::enemy_spec(53u).sound_ids.size() == 4u);
 
     // Custom .bss bosses, boss050 (custom attack effect), and out-of-range IDs stay native.
-    for (unsigned custom_ai : {0u, 1u, 2u, 4u, 5u, 8u, 13u, 14u, 21u, 25u, 33u, 40u, 41u, 57u, 58u, 62u, 10000u}) {
+    for (bof3::u32 custom_ai : {0u, 1u, 2u, 4u, 5u, 8u, 13u, 14u, 21u, 25u, 33u, 40u, 41u, 57u, 58u, 62u, 10000u}) {
         CHECK_FALSE(BossRules::enemy_spec(custom_ai).parameterized);
     }
 
     // All 20 scripted encounters belonging to the 15 retired simple bosses are parameterized.
-    for (unsigned enc :
+    for (bof3::u32 enc :
          {14u, 15u, 17u, 22u, 23u, 24u, 29u, 30u, 31u, 32u, 37u, 38u, 40u, 42u, 44u, 45u, 46u, 48u, 49u, 53u}) {
         CHECK(BossRules::encounter_spec(enc).parameterized_hooks);
     }
 
     // Random 0, Dauna Mine (1, 4..7), .bss bosses (16, 25..27, 34, 35), boss050 (50), and out-of-range IDs stay native.
-    for (unsigned custom_enc : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 16u, 25u, 26u, 27u, 34u, 35u, 50u, 55u, 9999u}) {
+    for (bof3::u32 custom_enc : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 16u, 25u, 26u, 27u, 34u, 35u, 50u, 55u, 9999u}) {
         CHECK_FALSE(BossRules::encounter_spec(custom_enc).parameterized_hooks);
     }
 }
@@ -46,7 +47,7 @@ TEST_CASE("Gary waits for Mogu's countdown while the other miners count individu
     const auto start = BossRules::mine_collapse(7, 1, 0, 0, 0);
     REQUIRE(start.timer == 60);
     auto timer = start.timer;
-    for (unsigned frame = 1; frame <= 60; ++frame) {
+    for (bof3::u32 frame = 1; frame <= 60; ++frame) {
         const auto gary = BossRules::mine_collapse(6, 1, 1, timer, 1);
         CHECK(gary.phase == MineCollapsePhase::Wait);
         CHECK(gary.timer == timer);

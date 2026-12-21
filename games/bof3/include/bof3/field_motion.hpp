@@ -1,16 +1,16 @@
 #pragma once
 
 #include <bof3/field_controls.hpp>
+#include <bof3/types.hpp>
 
-#include <cstdint>
 #include <functional>
 
 namespace bof3 {
 
 // Position and facing belong to FieldActor even when no route is active.
 struct FieldMotion {
-    double dx{}, dy{}, rise{};
-    std::uint32_t remaining{};
+    f64 dx{}, dy{}, rise{};
+    u32 remaining{};
     bool active{};
 
     bool operator==(const FieldMotion&) const = default;
@@ -56,11 +56,11 @@ struct FieldWalker {
 
 struct WalkingParty {
     void* world{};
-    FieldWalker (*acquire)(void*, unsigned slot, bool moving){};
+    FieldWalker (*acquire)(void*, u32 slot, bool moving){};
 
     [[nodiscard]] bool valid() const noexcept { return world && acquire; }
-    [[nodiscard]] FieldWalker motion(unsigned slot) const { return std::invoke(acquire, world, slot, true); }
-    [[nodiscard]] FieldWalker task(unsigned slot) const { return std::invoke(acquire, world, slot, false); }
+    [[nodiscard]] FieldWalker motion(u32 slot) const { return std::invoke(acquire, world, slot, true); }
+    [[nodiscard]] FieldWalker task(u32 slot) const { return std::invoke(acquire, world, slot, false); }
 };
 
 } // namespace bof3

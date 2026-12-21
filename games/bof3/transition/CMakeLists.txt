@@ -136,10 +136,10 @@ set(session_adapters
 	actor_motion.cpp actor_turn.cpp block_motion.cpp actor_effects.cpp movement_step.cpp rock_collision.cpp
 	battle_damage.cpp turn_order.cpp status_fade.cpp progression.cpp round_end.cpp turn_queue.cpp battle_rewards.cpp damage_numbers.cpp
 	ability.cpp collision.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp schedule.cpp shop.cpp walk.cpp)
+set(adapter_includes "${CMAKE_CURRENT_SOURCE_DIR}/../include;${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/foundation/include")
 target_sources(bof3_machine PRIVATE ${session_adapters})
 set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine
-	PROPERTIES INCLUDE_DIRECTORIES
-		"${CMAKE_CURRENT_SOURCE_DIR}/../include;${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/foundation/include")
+	PROPERTIES INCLUDE_DIRECTORIES "${adapter_includes}")
 
 set_property(SOURCE schedule.cpp TARGET_DIRECTORY bof3_machine APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
@@ -158,7 +158,7 @@ target_sources(bof3_psx PRIVATE "${retail_movie}")
 set_source_files_properties("${retail_movie}" TARGET_DIRECTORY bof3_psx
 	PROPERTIES
 		GENERATED TRUE
-		INCLUDE_DIRECTORIES "${movie_dir};${CMAKE_CURRENT_SOURCE_DIR}/../legacy/src")
+		INCLUDE_DIRECTORIES "${movie_dir};${CMAKE_CURRENT_SOURCE_DIR}/../legacy/src;${adapter_includes}")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_subdirectory(../video video)

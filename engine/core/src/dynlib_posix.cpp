@@ -55,7 +55,7 @@ bool DynLib::is_module_mapped(StrView path_substring) noexcept {
     };
     SearchCtx ctx{path_substring, false};
     ::dl_iterate_phdr(
-        [](struct dl_phdr_info* info, size_t, void* data) -> int {
+        [](struct dl_phdr_info* info, usize, void* data) -> int {
             auto* s = static_cast<SearchCtx*>(data);
             if (info != nullptr && info->dlpi_name != nullptr && info->dlpi_name[0] != '\0') {
                 if (StrView{info->dlpi_name}.contains(s->needle)) {

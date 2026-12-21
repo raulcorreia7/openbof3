@@ -1,9 +1,9 @@
 #pragma once
 
+#include <bof3/types.hpp>
 #include <bof3/walk_step.hpp>
 
 #include <cmath>
-#include <cstdint>
 #include <initializer_list>
 
 namespace bof3 {
@@ -13,31 +13,31 @@ namespace bof3 {
 struct CellWalk {
     using Facing = WalkStep::Facing;
     struct Point {
-        double x, y;
+        f64 x, y;
     };
     struct Step {
-        int rise;
+        i32 rise;
         bool active;
     };
     struct Terrain {
         bool (*open)(Facing);
         Point (*neighbor)(Facing);
         Step (*sample)(Point, Facing);
-        int (*floor)(Point);
+        i32 (*floor)(Point);
     };
     struct Fall {
         Facing facing;
-        std::int64_t height, speed;
+        i64 height, speed;
     };
 
-    Facing (*choose)(Facing, int, int, Terrain) = [](Facing start, int height, int limit, Terrain terrain) {
-        constexpr auto directions = static_cast<unsigned>(Facing::None);
-        for (unsigned i = 0; i < directions; ++i) {
-            const auto next = static_cast<Facing>((static_cast<unsigned>(start) + i) % directions);
+    Facing (*choose)(Facing, i32, i32, Terrain) = [](Facing start, i32 height, i32 limit, Terrain terrain) {
+        constexpr auto directions = static_cast<u32>(Facing::None);
+        for (u32 i = 0; i < directions; ++i) {
+            const auto next = static_cast<Facing>((static_cast<u32>(start) + i) % directions);
             if (terrain.open(next)) return next;
         }
         auto best = start;
-        int lowest = height;
+        i32 lowest = height;
         for (auto facing : {Facing::North, Facing::East, Facing::South, Facing::West}) {
             const auto point = terrain.neighbor(facing);
             const auto step = terrain.sample(point, Facing::North);
@@ -52,17 +52,17 @@ struct CellWalk {
         return best;
     };
 
-    bool (*ledge)(Facing, Point, bool, int, Terrain) = [](Facing facing, Point at, bool wide, int limit,
+    bool (*ledge)(Facing, Point, bool, i32, Terrain) = [](Facing facing, Point at, bool wide, i32 limit,
                                                           Terrain terrain) {
         if (facing != Facing::East && facing != Facing::South) return false;
         const bool east = facing == Facing::East;
-        const double along = east ? at.x : at.y;
-        const double across = east ? at.y : at.x;
+        const f64 along = east ? at.x : at.y;
+        const f64 across = east ? at.y : at.x;
         const bool between_cells = std::floor(along) != along;
         if (between_cells != wide) return false;
-        const double edge = along + (wide ? 1.0 : 0.5);
-        const auto raised = [&](double offset, Facing direction) {
-            const double side = std::floor(across) + offset;
+        const f64 edge = along + (wide ? 1.0 : 0.5);
+        const auto raised = [&](f64 offset, Facing direction) {
+            const f64 side = std::floor(across) + offset;
             const auto step = terrain.sample(east ? Point{edge, side} : Point{side, edge}, direction);
             return step.active && step.rise > limit;
         };
@@ -74,16 +74,14 @@ struct CellWalk {
         return !wide || !aligned || raised(-0.5, Facing::East);
     };
 
-    int gravity{8};
-    int exit_depth{257};
-    Fall (*spin)(Facing, int, int, int) noexcept = [](Facing facing, int height, int velocity, int gravity) noexcept {
-        const auto next = (static_cast<unsigned>(facing) + 1) % static_cast<unsigned>(Facing::None);
-        const auto speed = std::int64_t{velocity} - gravity;
+    i32 gravity{8};
+    i32 exit_depth{257};
+    Fall (*spin)(Facing, i32, i32, i32) noexcept = [](Facing facing, i32 height, i32 velocity, i32 gravity) noexcept {
+        const auto next = (static_cast<u32>(facing) + 1) % static_cast<u32>(Facing::None);
+        const auto speed = i64{velocity} - gravity;
         return Fall{static_cast<Facing>(next), height + speed, speed};
     };
-    [[nodiscard]] bool below_exit(int floor, int height) const noexcept {
-        return std::int64_t{floor} - height >= exit_depth;
-    }
+    [[nodiscard]] bool below_exit(i32 floor, i32 height) const noexcept { return i64{floor} - height >= exit_depth; }
 
     [[nodiscard]] bool valid() const noexcept { return choose && ledge && spin; }
 };

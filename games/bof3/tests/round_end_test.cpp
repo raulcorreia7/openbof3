@@ -1,14 +1,14 @@
 #include <bof3/round_end.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <doctest/doctest.h>
 
 namespace {
 
 using namespace bof3;
 
-RoundEnd::PartyTurnInput party_input(std::uint16_t max_hp = 100u) {
+RoundEnd::PartyTurnInput party_input(bof3::u16 max_hp = 100u) {
     RoundEnd::PartyTurnInput in{};
     in.character_id = 1u;
     in.max_hp = max_hp;
@@ -16,7 +16,7 @@ RoundEnd::PartyTurnInput party_input(std::uint16_t max_hp = 100u) {
 }
 
 RoundEnd::TurnDamage reference_party_turn(const RoundEnd::PartyTurnInput& in) {
-    std::int64_t hp_change = 0;
+    bof3::i64 hp_change = 0;
 
     if (in.formation == 5u) hp_change -= 1;
     if (in.character_id == 6u) hp_change -= (in.max_hp + 10) / 20;
@@ -24,7 +24,7 @@ RoundEnd::TurnDamage reference_party_turn(const RoundEnd::PartyTurnInput& in) {
         if (in.dragon_form && in.battle_dragon_form == 0x12u) hp_change -= (in.max_hp + 10) / 20;
     }
     if (in.weapon == 82u) {
-        const std::int64_t delta = hp_change + (in.max_hp + 10) / 20;
+        const bof3::i64 delta = hp_change + (in.max_hp + 10) / 20;
         hp_change = delta;
         if (delta >= in.hp) hp_change = in.hp - 1;
     }
@@ -38,8 +38,8 @@ RoundEnd::TurnDamage reference_party_turn(const RoundEnd::PartyTurnInput& in) {
 }
 
 RoundEnd::TurnDamage reference_enemy_turn(const RoundEnd::EnemyTurnInput& in) {
-    const std::int64_t hp_change =
-        (in.status & 1u) != 0u ? static_cast<std::int16_t>(-static_cast<std::int32_t>(in.max_hp >> 1)) : 0;
+    const bof3::i64 hp_change =
+        (in.status & 1u) != 0u ? static_cast<bof3::i16>(-static_cast<bof3::i32>(in.max_hp >> 1)) : 0;
     return {hp_change, 0};
 }
 
@@ -78,25 +78,25 @@ TEST_CASE("RoundEnd defaults expose pinned status, flag and follow-up data") {
 
 TEST_CASE("RoundEnd status eligibility and recovery are shared by party and enemy paths") {
     RoundEnd rules{};
-    const std::uint16_t masks[] = {RoundEnd::kStatusSleeping, RoundEnd::kStatusConfused, RoundEnd::kStatusPoisoned};
+    const bof3::u16 masks[] = {RoundEnd::kStatusSleeping, RoundEnd::kStatusConfused, RoundEnd::kStatusPoisoned};
 
-    for (const std::uint16_t mask : masks) {
+    for (const bof3::u16 mask : masks) {
         CHECK_FALSE(rules.status_applies(false, mask, mask));
         CHECK_FALSE(rules.status_applies(true, 0u, mask));
-        CHECK_FALSE(rules.status_applies(true, static_cast<std::uint16_t>(~mask), mask));
+        CHECK_FALSE(rules.status_applies(true, static_cast<bof3::u16>(~mask), mask));
         CHECK(rules.status_applies(true, mask, mask));
-        CHECK(rules.status_applies(true, static_cast<std::uint16_t>(mask | 1u), mask));
+        CHECK(rules.status_applies(true, static_cast<bof3::u16>(mask | 1u), mask));
     }
 
-    for (unsigned status = 0u; status <= 0xFFFFu; ++status) {
-        const auto value = static_cast<std::uint16_t>(status);
+    for (bof3::u32 status = 0u; status <= 0xFFFFu; ++status) {
+        const auto value = static_cast<bof3::u16>(status);
         CHECK(rules.status_applies(true, value, RoundEnd::kStatusSleeping) == ((value & 0x0040u) != 0u));
         CHECK(rules.status_applies(true, value, RoundEnd::kStatusConfused) == ((value & 0x0020u) != 0u));
         CHECK(rules.status_applies(true, value, RoundEnd::kStatusPoisoned) == ((value & 0x0080u) != 0u));
     }
 
     const auto recovered = rules.recover_status(0xFFFFu, 7u, RoundEnd::kStatusPoisoned, true);
-    CHECK(recovered.status == static_cast<std::uint16_t>(~RoundEnd::kStatusPoisoned));
+    CHECK(recovered.status == static_cast<bof3::u16>(~RoundEnd::kStatusPoisoned));
     CHECK(recovered.counter == 0u);
     CHECK(recovered.recovered);
 
@@ -110,9 +110,9 @@ TEST_CASE("RoundEnd status eligibility and recovery are shared by party and enem
     CHECK(wrapped.counter == 0u);
     CHECK_FALSE(wrapped.recovered);
 
-    const auto cleared = rules.recover_status(
-        static_cast<std::uint16_t>(RoundEnd::kStatusSleeping | RoundEnd::kStatusConfused | 0x8001u), 3u,
-        static_cast<std::uint16_t>(RoundEnd::kStatusSleeping | RoundEnd::kStatusConfused), true);
+    const auto cleared =
+        rules.recover_status(static_cast<bof3::u16>(RoundEnd::kStatusSleeping | RoundEnd::kStatusConfused | 0x8001u),
+                             3u, static_cast<bof3::u16>(RoundEnd::kStatusSleeping | RoundEnd::kStatusConfused), true);
     CHECK(cleared.status == 0x8001u);
     CHECK(cleared.counter == 0u);
     CHECK(cleared.recovered);
@@ -153,7 +153,7 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
     peco.max_hp = 65535u;
     CHECK(rules.party_turn(peco) == RoundEnd::TurnDamage{-3277, 0});
 
-    for (const std::uint8_t ryu : std::array<std::uint8_t, 2>{0u, 7u}) {
+    for (const bof3::u8 ryu : std::array<bof3::u8, 2>{0u, 7u}) {
         auto dragon = party_input(100u);
         dragon.character_id = ryu;
         dragon.dragon_form = true;
@@ -240,7 +240,7 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
     wrapped.status = 1u;
     const auto change = rules.party_turn(wrapped);
     CHECK(change == RoundEnd::TurnDamage{-36045, 0});
-    CHECK(static_cast<std::int16_t>(change.hp_change) == 29491);
+    CHECK(static_cast<bof3::i16>(change.hp_change) == 29491);
     auto wide = wrapped;
     wide.max_hp = 10000000000LL;
     CHECK(rules.party_turn(wide).hp_change == -5500000001LL);
@@ -249,30 +249,30 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
     CHECK(rules.enemy_turn({1u, INT64_MAX}).hp_change == -(INT64_MAX / 2));
     CHECK(RoundEnd::party_drain(INT64_MAX) == INT64_MAX / 20);
 
-    for (unsigned max_hp = 0u; max_hp <= 0xFFFFu; ++max_hp) {
-        auto peco_case = party_input(static_cast<std::uint16_t>(max_hp));
+    for (bof3::u32 max_hp = 0u; max_hp <= 0xFFFFu; ++max_hp) {
+        auto peco_case = party_input(static_cast<bof3::u16>(max_hp));
         peco_case.character_id = 6u;
         CHECK(rules.party_turn(peco_case) == reference_party_turn(peco_case));
 
-        auto ryu_case = party_input(static_cast<std::uint16_t>(max_hp));
+        auto ryu_case = party_input(static_cast<bof3::u16>(max_hp));
         ryu_case.character_id = 7u;
         ryu_case.dragon_form = true;
         ryu_case.battle_dragon_form = 0x12u;
         CHECK(rules.party_turn(ryu_case) == reference_party_turn(ryu_case));
 
-        auto spear_case = party_input(static_cast<std::uint16_t>(max_hp));
+        auto spear_case = party_input(static_cast<bof3::u16>(max_hp));
         spear_case.weapon = 82u;
-        spear_case.hp = static_cast<std::uint16_t>(max_hp >> 1);
+        spear_case.hp = static_cast<bof3::u16>(max_hp >> 1);
         CHECK(rules.party_turn(spear_case) == reference_party_turn(spear_case));
 
-        auto status_case = party_input(static_cast<std::uint16_t>(max_hp));
+        auto status_case = party_input(static_cast<bof3::u16>(max_hp));
         status_case.status = 1u;
         CHECK(rules.party_turn(status_case) == reference_party_turn(status_case));
     }
 
     const struct {
         RoundEnd::PartyTurnInput input;
-        std::int16_t expected;
+        bof3::i16 expected;
     } cases[] = {
         {party_input(100u), 0},
         {[] {
@@ -307,11 +307,10 @@ TEST_CASE("RoundEnd enemy turn drain and follow-up flags match the native hook p
     CHECK(rules.enemy_turn({0x80u, 100u}) == RoundEnd::TurnDamage{0, 0});
     CHECK(rules.enemy_turn({0xFFFFu, 100u}) == RoundEnd::TurnDamage{-50, 0});
 
-    for (unsigned max_hp :
-         std::array<unsigned, 11>{0u, 1u, 2u, 99u, 100u, 101u, 1000u, 32767u, 32768u, 65534u, 65535u}) {
-        for (unsigned status = 0u; status <= 0xFFFFu; ++status) {
-            const RoundEnd::EnemyTurnInput input{static_cast<std::uint16_t>(status),
-                                                 static_cast<std::uint16_t>(max_hp)};
+    for (bof3::u32 max_hp :
+         std::array<bof3::u32, 11>{0u, 1u, 2u, 99u, 100u, 101u, 1000u, 32767u, 32768u, 65534u, 65535u}) {
+        for (bof3::u32 status = 0u; status <= 0xFFFFu; ++status) {
+            const RoundEnd::EnemyTurnInput input{static_cast<bof3::u16>(status), static_cast<bof3::u16>(max_hp)};
             CHECK(rules.enemy_turn(input) == reference_enemy_turn(input));
         }
     }
@@ -322,7 +321,7 @@ TEST_CASE("RoundEnd enemy turn drain and follow-up flags match the native hook p
     CHECK(rules.turn_active(0, 1));
     CHECK(rules.turn_active(0, -1));
     CHECK(rules.turn_active(0x7FFF, 0));
-    CHECK(rules.turn_active(static_cast<std::int16_t>(-32768), 0));
+    CHECK(rules.turn_active(static_cast<bof3::i16>(-32768), 0));
 
     const auto hp_only = rules.turn_followup(5, 0);
     CHECK(hp_only.mode == 6u);
@@ -343,24 +342,24 @@ TEST_CASE("RoundEnd enemy turn drain and follow-up flags match the native hook p
 
 TEST_CASE("RoundEnd callbacks are independently replaceable and validate null") {
     RoundEnd custom{};
-    custom.status_applies = [](bool, std::uint16_t, std::uint16_t) noexcept { return true; };
-    custom.recover_status = [](std::uint16_t status, std::uint8_t counter, std::uint16_t mask,
+    custom.status_applies = [](bool, bof3::u16, bof3::u16) noexcept { return true; };
+    custom.recover_status = [](bof3::u16 status, bof3::u8 counter, bof3::u16 mask,
                                bool recovered) noexcept -> RoundEnd::Recovery {
-        return {static_cast<std::uint16_t>(status & mask), static_cast<std::uint8_t>(counter + 2u), recovered};
+        return {static_cast<bof3::u16>(status & mask), static_cast<bof3::u8>(counter + 2u), recovered};
     };
-    custom.recovery_message = [](unsigned count, unsigned, unsigned single) noexcept -> RoundEnd::Message {
+    custom.recovery_message = [](bof3::u32 count, bof3::u32, bof3::u32 single) noexcept -> RoundEnd::Message {
         return {count + single, count == 1u};
     };
     custom.poison_followup = []() noexcept -> RoundEnd::FollowUp { return {1u, 2u, 3u, 4u, 5u}; };
     custom.party_turn = [](const RoundEnd::PartyTurnInput& in) noexcept -> RoundEnd::TurnDamage {
-        return {static_cast<std::int16_t>(in.hp), static_cast<std::int16_t>(in.max_hp)};
+        return {static_cast<bof3::i16>(in.hp), static_cast<bof3::i16>(in.max_hp)};
     };
     custom.enemy_turn = [](const RoundEnd::EnemyTurnInput& in) noexcept -> RoundEnd::TurnDamage {
-        return {static_cast<std::int16_t>(in.status), static_cast<std::int16_t>(in.max_hp)};
+        return {static_cast<bof3::i16>(in.status), static_cast<bof3::i16>(in.max_hp)};
     };
-    custom.turn_active = [](std::int64_t, std::int64_t ap_change) noexcept { return ap_change != 0; };
-    custom.turn_followup = [](std::int64_t hp_change, std::int64_t ap_change) noexcept -> RoundEnd::FollowUp {
-        return {static_cast<std::uint8_t>(hp_change), static_cast<std::uint8_t>(ap_change), 7u, 8u, 9u};
+    custom.turn_active = [](bof3::i64, bof3::i64 ap_change) noexcept { return ap_change != 0; };
+    custom.turn_followup = [](bof3::i64 hp_change, bof3::i64 ap_change) noexcept -> RoundEnd::FollowUp {
+        return {static_cast<bof3::u8>(hp_change), static_cast<bof3::u8>(ap_change), 7u, 8u, 9u};
     };
     REQUIRE(custom.valid());
 
