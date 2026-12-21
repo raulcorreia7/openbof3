@@ -29,6 +29,7 @@ flowchart LR
     engine_rhi_null --> engine_rhi_null_objects
     engine_rhi_null_objects --> engine_core
     engine_sim --> engine_core
+    engine_sim --> openbof_game_sdk
     engine_slang --> engine_core
     foundation_archive --> foundation_io
     foundation_base
@@ -39,6 +40,7 @@ flowchart LR
     openbof3_headless --> engine_rhi_null
     openbof3_headless --> engine_sim
     openbof3_headless --> foundation_host
+    openbof_game_sdk(["openbof_game_sdk"])
 ```
 
 ### SDK and packs
@@ -49,6 +51,7 @@ flowchart LR
     openbof3_sdk_api --> engine_core
     openbof3_sdk_api --> engine_sim
     openbof3_sdk_api --> foundation_base
+    openbof3_sdk_api --> openbof_game_sdk
     openbof3_sdk_client --> engine_client
     openbof3_sdk_client --> openbof3_sdk_api
     openbof3_sdk_modding --> foundation_host
@@ -74,6 +77,7 @@ flowchart LR
     bof3_game --> openbof3_sdk_modding
     bof3_gameplay
     bof3_slice --> bof3_gameplay
+    bof3_slice --> bof3_video
     bof3_slice --> foundation_host
     bof3_slice --> openbof3_sdk_api
     bof3_video
@@ -117,24 +121,102 @@ flowchart LR
 
 <!-- /dependencies -->
 
-## Namespace & Swappable-Boundary Table
+## Runtime ownership and execution order
+
+The [client](../../engine/hosts/client/main.cpp) owns the window, scheduling deadlines, devices and load order. Each [world](../../engine/sim/include/engine/sim/world.hpp) owns a registry, memory context, event storage, rules and scheduler. The [game host](../../engine/sim/src/game_host.cpp) borrows that world and chooses one module entry point. The module supplies decisions. The following trace covers a normal client tick with the campaign adapter. A standalone module skips the provider calls.
+
+```mermaid
+sequenceDiagram
+    participant H as Client
+    participant W as SimWorld
+    participant G as Game
+    participant P as Session provider
+    participant A as Media
+    participant D as Device
+    H->>W: Set input and begin frame
+    loop Seven fixed phases
+        W->>W: Run systems and flush deferred events
+    end
+    H->>G: Tick with fixed dt
+    opt Campaign
+        G->>P: Tick with borrowed controls and input
+        P-->>G: Telemetry and stereo sample span
+    end
+    G-->>H: Updated world and playback stream
+    H->>A: Consume or record samples, then release span
+    A--)D: Queue owned samples for the audio callback
+    opt Display or capture requested
+        H->>G: Extract with interpolation fraction
+        G->>P: Present pending display into host buffer
+    end
+    H->>W: End frame
+    opt Presentation
+        H->>D: Submit draw commands and optional readback
+    end
+```
+
+The opening movie can consume a display interval before a game tick. Pausing can repeat extraction without ticking. Catch-up and capture-only playback can tick many times before extraction. No simulation, script or random draw belongs in extraction. The renderer may retain its own frame, but the client must finish using a borrowed sample span before entering the game again.
+
+### Choosing a boundary
+
+| Decision                | Owner and replacement point                                                                                                                                         | Observable check                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Read data               | A byte source owns an open file or memory. Mounts index paths. The VFS chooses priority and lends a file reference. Host and archive adapters are independent.      | Replace a pack during a read. Existing readers finish on their original source. Both loose and packed inputs produce the same record. |
+| Allocate temporary data | Use a world's memory context for frames and scenes. Workers use a scoped scratch loan. Keep prepared data alive through the last consumer.                          | Run two worlds, reset one, and measure allocations after warm-up. Exercise nested loans and overflow.                                 |
+| Advance a decision      | Pass typed values to a small policy at the owning game system. Keep default policy math directly callable. Bind a replacement once per world.                       | Run a second policy against the same initial world, compare changed effects and check unrelated random streams.                       |
+| Notify subscribers      | Use a typed event for an observation, an ordered rule pipeline for an answer and a scheduler phase for work. Event order and job completion order are different.    | Queue from a callback, drive a second flush, remove a subscriber and repeat across an unload.                                         |
+| Integrate a device      | The render backend implements the device contract. The client owns the surface, handles and submission order. A format reader or simulation never chooses a device. | Compare null validation and offscreen rendering. Read the capability set before selecting a pass.                                     |
+| Execute mod code        | Plan packs, apply all three data passes and validate references. Start controls only on a complete generation. The campaign currently accepts the data passes.      | Reject a failed candidate without changing the prior generation. Persist settings and opaque saves by pack ID.                        |
+| Store game state        | Store stable entity and prototype IDs, schema versions and random state. Classic card fields and archive addresses belong in conversion code.                       | Save, load in an empty process and continue the same inputs. Report an unrepresentable classic export before replacing a file.        |
+
+The last column describes acceptance criteria. The [delivery backlog](../plans/full-transparent-port.md#delivery-backlog) separates working paths from pending checks. Keep a plain value type for a single representation. A runtime interface earns its cost when the caller really selects a provider, as it does for a file source. A typed callback with explicit context suffices for one replaceable decision. The independent module boundary uses a sized C table so it can cross compilers and allocation domains.
+
+### Threads, lifetimes and shutdown
+
+- The simulation thread controls the registry, input, script VM and the order in which effects become visible. Give independent systems separate [random streams](../../engine/core/include/engine/core/rng.hpp). Capture each stream with its owning state. Preserve the provider's original draw order while matching a migrated rule.
+- The [job system](../../engine/core/include/engine/core/jobs.hpp) can steal work. Workers may read immutable inputs and produce owned outputs. When order affects a tick, commit results in request order at the phase boundary. A completed job cannot use a retired module's function pointer.
+- In the campaign, the temporary machine still owns sequencing, sample timing, SPU voices and CD audio. The [session](../../games/bof3/include/bof3/session.hpp) exposes completed interleaved samples. [Media](../../engine/hosts/client/media.cpp) already buffers these for the device. A replacement processor must restore its clock, mixer history and command order before handing off audio. Keep register writes and snapshot capture on the simulation side. A second worker may prepare immutable samples. It must never borrow a live guest pointer.
+- Quiesce work, stop callbacks and release their inputs before destroying an owner. Unload the game before destroying its world and release provider-owned content before closing its adapter. Campaign code replacement stays disabled while suspended provider code can resume. F6 data reload has a different lifetime from native module replacement.
+
+### What informed these choices
+
+| Reference                                                                                                                                            | Practice and local decision                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Factorio data lifecycle](https://lua-api.factorio.com/latest/auxiliary/data-lifecycle.html)                                                         | Factorio applies each prototype round across mods before proceeding. The SDK follows this ordering and validates the frozen result before control code runs. Use stable IDs to carry state between generations.                                             |
+| [Defold application lifecycle](https://defold.com/manuals/application-lifecycle/)                                                                    | Defold names message dispatch points in its update loop. OpenBOF flushes after each simulation phase. Re-entrant queued work waits for a later flush so a handler cannot recursively run a whole phase.                                                     |
+| [Solarus quest layout](https://docs.solarus-games.org/files-specs/) and [map definitions](https://docs.solarus-games.org/files-specs/map-data-file/) | Solarus uses a directory or an archive for a quest and describes initial map entities separately from dynamic spawns. Keep Studio's editable source separate from runtime snapshots. Preview and export should pass through the same mounted record reader. |
+| [Godot server handles](https://docs.godotengine.org/en/stable/tutorials/performance/using_servers.html)                                              | A server resource ID alone does not keep its owning resource alive. Keep GPU handles out of saved game state and retain the resources through submission.                                                                                                   |
+| [SDL audio callbacks](https://wiki.libsdl.org/SDL3/SDL_AudioStreamCallback) and [application paths](https://wiki.libsdl.org/SDL3/SDL_GetBasePath)    | An audio callback may run on another thread. Bound its work and send prepared data. Resolve bundled module defaults from the platform's application path in the client. Headless loading stays independent of SDL.                                          |
+
+### Performance evidence
+
+The [archive benchmark](../../benchmarks/archive.cpp) mounts a new archive per trial, then times opening and reading every file. For a reproducible 8 MiB data set, write 256 files of 32 KiB each. Use a single Python random generator seeded with 441, draw 4,096 bytes per file and repeat that block eight times. Run each worker count nine times on the same machine. The following local Linux medians exclude mount time. Checksums matched for all worker counts within each archive.
+
+| Archive | One reader | Four readers | Eight readers |
+| ------- | ---------: | -----------: | ------------: |
+| Stored  |   1.028 ms |     0.279 ms |      0.351 ms |
+| Deflate |   3.396 ms |     0.887 ms |      0.506 ms |
+
+Extra workers helped the compressed case and cost time on the stored case beyond four readers. Keep worker counts configurable. Compare the same input, compiler settings and checksum before changing a default. See the [migration log](../plans/migration-log.md) for whole-route measurements.
+
+## Public contracts
 
 The engine exposes subsystems under `engine` and the SDK exports C++ contracts under `openbof3::sdk`. Game policies live under `bof3`. Use the narrowest target that provides the required contract. For example, an importer that produces interleaved samples uses [AudioClip](../../engine/core/include/engine/core/audio_clip.hpp). Only a consumer that plays the samples needs [the mixer](../../engine/client/include/engine/client/audio.hpp).
 
-| Namespace         | Public Header Contract                                                                                                                                            | Isolated Backend (`.cpp` only)                                                                                                                            | CMake Seam / Toggle                                                                  |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `engine::core`    | `engine/core/{types,strings,arena,tlsf_pool,log,profile,jobs,clock,rng,dynlib,crash_report}.hpp`                                                                  | `spdlog` (logging), `mimalloc` (allocator), optional Tracy                                                                                                | `find_package(spdlog)`, `ENABLE_TRACY`                                               |
-| `engine::vfs`     | `engine/core/vfs.hpp` (`AsyncVfs`, `IFileWatcher`, Zstd)                                                                                                          | `foundation::io::vfs` + `libzstd` (`engine/core/src/vfs.cpp`); ZIP/PK4 via `foundation::archive`                                                          | `find_package(ZLIB)`, `libzstd`                                                      |
-| `engine::rhi`     | `engine/rhi/rhi.hpp` (opaque handles, zero GPU/window headers)                                                                                                    | `rhi_null.cpp` or `rhi_bgfx.cpp` or `rhi_sdl_gpu.cpp` (SDL3 `SDL_GPU`)                                                                                    | `ENGINE_RHI_BACKEND=null\|sdl_gpu\|bgfx`                                             |
-| `engine::audio`   | `engine/client/audio.hpp` (`AudioEngine`, `AudioClip`, C-ABI `AudioSynthNode`)                                                                                    | System `miniaudio` + `vorbisfile`/`opusfile` + `SDL_AudioStream`                                                                                          | `pkg-config miniaudio`, `sdl3`                                                       |
-| `engine::media`   | `engine/core/format_adapters.hpp` (`IMovieSource`, `open_movie`, image/KTX2/glTF adapters)                                                                        | **Wuffs** (`wuffs-v0.4.c`) PNG/JPEG/BMP/GIF/TGA/WebP/QOI + guarded `stb_image` exotic fallback; vendored `cgltf`; built-in KTX2; `dav1d` + `libopus` WebM | `cmake/wuffs.cmake`, `cmake/stb.cmake`, `cmake/cgltf.cmake`, `pkg-config dav1d opus` |
-| `engine::physics` | `engine/sim/physics.hpp` (`PhysicsWorld`, `Heightfield`, `CharacterBody`, `RigidBodyDesc`, `raycast`, `overlap_aabb`)                                             | Vendored **Box3D** (Erin Catto, C17 MIT) in `physics.cpp` with deterministic fallback                                                                     | `cmake/box3d.cmake`, `ENABLE_BOX3D=ON\|OFF`                                          |
-| `engine::nav`     | `engine/sim/nav.hpp` (`NavMesh`, `NavMeshConfig`, `find_path`, `find_nearest_point`)                                                                              | System **Recast & Detour** (`recastnavigation`) in `nav.cpp` with fallback                                                                                | `cmake/recast.cmake`, `ENABLE_RECAST=ON\|OFF`                                        |
-| `engine::anim`    | `engine/sim/anim.hpp` (`SkeletonDesc`, `AnimClip`, `PoseBuffer`, `sample_clip`, `blend_poses`, `compute_model_matrices`)                                          | Built-in deterministic TRS/SLERP sampler and hierarchy solver in `anim.cpp`                                                                               | Built-in                                                                             |
-| `engine::sim`     | `engine/sim/{world,components,hierarchy,relations,reflection,prefab,scheduler,events,event_bus,game_api_abi,game_host,host_bridge,luau_host,snapshot,rewind}.hpp` | EnTT `v4.0.0`, Luau `0.750`, LZ4                                                                                                                          | `cmake/entt.cmake`, `cmake/luau.cmake`                                               |
-| `engine::client`  | `engine/client/{frame_graph,interpolation,platform,ui,advanced_render,crash_share}.hpp`                                                                           | SDL3, HarfBuzz, FreeType                                                                                                                                  | `pkg-config sdl3 harfbuzz freetype2`                                                 |
-| `sdk::*`          | `sdk/include/openbof3/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/`                                                                                         | Pure-C `GameApi` / `EngineServices` ABI + TOML/mod loaders                                                                                                | `openbof3::sdk`                                                                      |
-| `bof3::*`         | Strictly inside `games/bof3/` (`game.so` + optional `game_legacy.{dll,so,dylib}`)                                                                                 | Dynamic game module loaded via `dlopen` (zero SDL3 linkage)                                                                                               | `ENGINE_STATIC_GAME=OFF\|ON`                                                         |
+| Namespace         | Public Header Contract                                                                                                                               | Isolated Backend (`.cpp` only)                                                                                                                            | CMake Seam / Toggle                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `engine::core`    | `engine/core/{types,strings,arena,tlsf_pool,log,profile,jobs,clock,rng,dynlib,crash_report}.hpp`                                                     | `spdlog` (logging), `mimalloc` (allocator), optional Tracy                                                                                                | `find_package(spdlog)`, `ENABLE_TRACY`                                               |
+| `engine::vfs`     | `engine/core/vfs.hpp` (`AsyncVfs`, `IFileWatcher`, Zstd)                                                                                             | `foundation::io::vfs` + `libzstd` (`engine/core/src/vfs.cpp`); ZIP/PK4 via `foundation::archive`                                                          | `find_package(ZLIB)`, `libzstd`                                                      |
+| `engine::rhi`     | `engine/rhi/rhi.hpp` (opaque handles, zero GPU/window headers)                                                                                       | `rhi_null.cpp` or `rhi_bgfx.cpp` or `rhi_sdl_gpu.cpp` (SDL3 `SDL_GPU`)                                                                                    | `ENGINE_RHI_BACKEND=null\|sdl_gpu\|bgfx`                                             |
+| `engine::audio`   | `engine/client/audio.hpp` (`AudioEngine`, `AudioClip`, C-ABI `AudioSynthNode`)                                                                       | System `miniaudio` + `vorbisfile`/`opusfile` + `SDL_AudioStream`                                                                                          | `pkg-config miniaudio`, `sdl3`                                                       |
+| `engine::media`   | `engine/core/format_adapters.hpp` (`IMovieSource`, `open_movie`, image/KTX2/glTF adapters)                                                           | **Wuffs** (`wuffs-v0.4.c`) PNG/JPEG/BMP/GIF/TGA/WebP/QOI + guarded `stb_image` exotic fallback; vendored `cgltf`; built-in KTX2; `dav1d` + `libopus` WebM | `cmake/wuffs.cmake`, `cmake/stb.cmake`, `cmake/cgltf.cmake`, `pkg-config dav1d opus` |
+| `engine::physics` | `engine/sim/physics.hpp` (`PhysicsWorld`, `Heightfield`, `CharacterBody`, `RigidBodyDesc`, `raycast`, `overlap_aabb`)                                | Vendored **Box3D** (Erin Catto, C17 MIT) in `physics.cpp` with deterministic fallback                                                                     | `cmake/box3d.cmake`, `ENABLE_BOX3D=ON\|OFF`                                          |
+| `engine::nav`     | `engine/sim/nav.hpp` (`NavMesh`, `NavMeshConfig`, `find_path`, `find_nearest_point`)                                                                 | System **Recast & Detour** (`recastnavigation`) in `nav.cpp` with fallback                                                                                | `cmake/recast.cmake`, `ENABLE_RECAST=ON\|OFF`                                        |
+| `engine::anim`    | `engine/sim/anim.hpp` (`SkeletonDesc`, `AnimClip`, `PoseBuffer`, `sample_clip`, `blend_poses`, `compute_model_matrices`)                             | Built-in deterministic TRS/SLERP sampler and hierarchy solver in `anim.cpp`                                                                               | Built-in                                                                             |
+| `engine::sim`     | `engine/sim/{world,components,hierarchy,relations,reflection,prefab,scheduler,events,event_bus,game_host,host_bridge,luau_host,snapshot,rewind}.hpp` | EnTT `v4.0.0`, Luau `0.750`, LZ4                                                                                                                          | `cmake/entt.cmake`, `cmake/luau.cmake`                                               |
+| `engine::client`  | `engine/client/{frame_graph,interpolation,platform,ui,advanced_render,crash_share}.hpp`                                                              | SDL3, HarfBuzz, FreeType                                                                                                                                  | `pkg-config sdl3 harfbuzz freetype2`                                                 |
+| `sdk::*`          | `sdk/include/openbof3/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/`                                                                            | Pure-C `GameApi` / `EngineServices` ABI + TOML/mod loaders                                                                                                | `openbof3::sdk`                                                                      |
+| `bof3::*`         | Strictly inside `games/bof3/` (`game.so` + optional `game_legacy.{dll,so,dylib}`)                                                                    | Dynamic game module loaded via `dlopen` (zero SDL3 linkage)                                                                                               | `ENGINE_STATIC_GAME=OFF\|ON`                                                         |
 
 ## Engine Subsystems
 
@@ -161,7 +243,7 @@ Foundational types, virtual filesystems, memory arenas, threading, and format de
 ### `audio` (`engine/client/include/engine/client/audio.hpp`)
 
 - **Lock-free game ↔ RT boundary:** [`AudioEngine`](../../engine/client/include/engine/client/audio.hpp) accepts `play_clip`, `set_listener`, `attach_synth_node`, and `detach_synth_node` on the game thread and pushes `AudioCommand` structs into a power-of-two `SpscRingBuffer<AudioCommand, 1024>` (64-byte cache-line aligned acquire/release atomics, TSan-clean).
-- **Real-time callback contract:** `render_audio_frames()` executes with **zero heap allocations, zero mutexes, and zero syscalls**.
+- The real-time callback must avoid heap allocations, blocking locks and system calls. Apply the same rule to every registered synth.
 - **Decoding, DSP & SIMD:** `decode_audio_memory()` decodes WAV/FLAC/OGG/MP3 via `miniaudio` into float32 PCM; `mix_add_stereo_simd()` uses Google Highway `HWY_DYNAMIC_DISPATCH` (AVX3/AVX2/NEON/Scalar); custom DSP plugins bind through the pure-C `AudioSynthNode` ABI (`ENGINE_AUDIO_SYNTH_ABI_VERSION == 1`). Output rides `SDL_AudioStream` (safe under `SDL_AUDIO_DRIVER=dummy`).
 
 ### `vfs` (`engine/foundation/io`, `engine/core/vfs.hpp`, `engine/core/asset_store.hpp`)
@@ -202,7 +284,7 @@ Systems can be disabled, enabled, replaced, or wrapped by `StrId` (`PhaseSchedul
 Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 
 - **Quotas:** Custom allocator enforces `max_memory_bytes = 64 MiB`; interrupt callback aborts runaway scripts after `max_interrupt_ticks = 200,000`. `require` blocks absolute paths, `..`, and drive prefixes.
-- **Bridges:** Zero-alloc ECS/reflection bridge (`ecs.*`, `data.*`, `events.*`, `rules.*`, `systems.*`, `saves.*`, `ui.*`), Factorio two-stage loader (`run_stage1_data`, `run_stage2_control`), `< 5 ms` live `reload_mod()`, and strict `.d.luau` generation (`emit_dts`, baseline checked into [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau)).
+- Scripts use `ecs.*`, `data.*`, `events.*`, `rules.*`, `systems.*`, `saves.*` and `ui.*`. Creating script tables, registering callbacks and serializing saves can allocate. Keep frequent numerical work in the native policy. The [generated declarations](../../sdk/luau/openbof3.d.luau) describe the script interface.
 
 ## BOF3 Game Subsystems (`games/bof3/`)
 
@@ -222,9 +304,9 @@ Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 | Migrated Domains  | `games/bof3/include/bof3/*.hpp` (see [`full-transparent-port.md`](../plans/full-transparent-port.md))                                                                                                                                                                                                                                                       | Portable C++23 domain rules & state owned per world across input, menus, field, party, combat, saves, and world map.                                                    |
 | Compat / Legacy   | `games/bof3/compat/`, `games/bof3/legacy/`                                                                                                                                                                                                                                                                                                                  | Verbatim C parity oracles (`bof3::compat`, test-only) and isolated disc importer DLL (`game_legacy.{dll,so,dylib}`).                                                    |
 
-## Strict Dependency Rules (CI-Enforced)
+## Build and review checks
 
-Every rule below is checked automatically by `make lint` and `ctest -R openbof3_layer_hygiene`:
+Configure the relevant targets, run `make hygiene` and `make lint`, build `all_verify_interface_header_sets` and run the test preset. The rules below cover different parts of the build. They do not prove absence of all platform dependencies.
 
 | Rule                                    | Enforced By                                                                                                                                       | Scope & Constraint                                                                                                                                                                             |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

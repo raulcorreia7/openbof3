@@ -299,6 +299,26 @@ u64 query_system_ram_mb() noexcept {
 #endif
 }
 
+Str resolve_default_module_path(StrView compiled, StrView argv0) {
+    if (compiled.empty()) return {};
+    namespace fs = std::filesystem;
+    const auto path = [](StrView value) { return fs::path{std::u8string{value.begin(), value.end()}}; };
+    const fs::path module = path(compiled);
+    if (module.is_absolute()) return Str{compiled};
+
+    fs::path base;
+#if defined(ENGINE_HAS_SDL3)
+    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = path(dir);
+#endif
+    if (base.empty()) {
+        std::error_code ec;
+        base = fs::absolute(path(argv0.empty() ? "openbof" : argv0), ec).parent_path();
+        if (ec || base.empty()) return Str{compiled};
+    }
+    const auto resolved = (base / ".." / "lib" / module).lexically_normal().u8string();
+    return Str{resolved.begin(), resolved.end()};
+}
+
 bool HeadlessPlatform::initialize(const WindowDesc& desc) {
     size_ = UVec2{desc.width, desc.height};
     closed_ = false;
@@ -318,17 +338,10 @@ SdlWindowPlatform::~SdlWindowPlatform() {
 bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
 #if defined(ENGINE_HAS_SDL3)
     shutdown();
-    if (!SDL_WasInit(SDL_INIT_VIDEO)) {
-        if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
-            return false;
-        }
-        video_inited_ = true;
-    }
-    if (!SDL_WasInit(SDL_INIT_GAMEPAD)) {
-        if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-            gamepad_inited_ = true;
-        }
-    }
+    // Each owner holds a subsystem reference until its own shutdown.
+    video_inited_ = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    if (!video_inited_) return false;
+    gamepad_inited_ = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
 
     const int w = static_cast<int>(desc.width > 0u ? desc.width : 1280u);
     const int h = static_cast<int>(desc.height > 0u ? desc.height : 720u);
@@ -340,7 +353,7 @@ bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
     }
 
     window_ = win;
-    if (SDL_WasInit(SDL_INIT_GAMEPAD)) {
+    if (gamepad_inited_) {
         int count = 0;
         auto* ids = SDL_GetGamepads(&count);
         for (int i = 0; i < count; ++i) open_gamepad(gamepads_, ids[i]);
@@ -366,10 +379,8 @@ bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
 
 void SdlWindowPlatform::wait_event_timeout_ms(i32 timeout_ms) {
 #if defined(ENGINE_HAS_SDL3)
-    SDL_Event ev{};
-    if (SDL_WaitEventTimeout(&ev, std::max<i32>(0, timeout_ms))) {
-        (void)SDL_PushEvent(&ev);
-    }
+    // A null destination waits without removing the oldest input event.
+    (void)SDL_WaitEventTimeout(nullptr, std::max<i32>(0, timeout_ms));
     poll_events();
 #else
     (void)timeout_ms;
