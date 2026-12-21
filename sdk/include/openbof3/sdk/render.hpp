@@ -5,7 +5,9 @@
 #include <engine/client/frame_graph.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <engine/slang/shader_compiler.hpp>
+#if defined(ENGINE_HAS_SLANG)
+  #include <engine/slang/shader_compiler.hpp>
+#endif
 #include <openbof3/sdk/ecs.hpp>
 
 namespace openbof3::sdk {
@@ -43,9 +45,11 @@ using engine::rhi::TextureDesc;
 using engine::rhi::TextureFormat;
 using engine::rhi::TextureHandle;
 
+#if defined(ENGINE_HAS_SLANG)
 using engine::slang::CompiledShader;
 using engine::slang::ShaderCache;
 using engine::slang::ShaderCompileRequest;
 using engine::slang::ShaderTarget;
+#endif
 
 } // namespace openbof3::sdk

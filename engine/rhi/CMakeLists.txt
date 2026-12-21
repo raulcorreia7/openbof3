@@ -10,10 +10,10 @@ target_link_libraries(engine_rhi_null_objects
 		engine::core
 		foundation::base
 		ankerl::unordered_dense
-		openbof3::warnings
+		engine::warnings
 )
 
-function(openbof_configure_rhi_archive target)
+function(engine_configure_rhi_archive target)
 	target_compile_features(${target} PUBLIC cxx_std_23)
 	target_sources(${target} PUBLIC
 		FILE_SET HEADERS
@@ -25,7 +25,7 @@ function(openbof_configure_rhi_archive target)
 		PUBLIC
 			engine::core
 		PRIVATE
-			openbof3::warnings
+			engine::warnings
 			foundation::base
 			ankerl::unordered_dense
 	)
@@ -33,19 +33,16 @@ endfunction()
 
 add_library(engine_rhi_null STATIC $<TARGET_OBJECTS:engine_rhi_null_objects>)
 add_library(engine::rhi_null ALIAS engine_rhi_null)
-openbof_configure_rhi_archive(engine_rhi_null)
+engine_configure_rhi_archive(engine_rhi_null)
 
 add_library(engine_rhi STATIC)
 add_library(engine::rhi ALIAS engine_rhi)
-add_library(openbof3::engine_rhi ALIAS engine_rhi)
-openbof_configure_rhi_archive(engine_rhi)
+engine_configure_rhi_archive(engine_rhi)
 
 if(ENGINE_RHI_BACKEND STREQUAL "null")
 	# Keep engine_rhi buildable with its own archive while compiling rhi_null.cpp once.
 	target_sources(engine_rhi PRIVATE $<TARGET_OBJECTS:engine_rhi_null_objects>)
 elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
-	find_package(PkgConfig REQUIRED)
-	pkg_check_modules(ENGINE_SDL3 REQUIRED IMPORTED_TARGET sdl3)
 	target_link_libraries(engine_rhi PRIVATE PkgConfig::ENGINE_SDL3)
 	target_sources(engine_rhi PRIVATE src/rhi_${ENGINE_RHI_BACKEND}.cpp)
 	if(ENGINE_RHI_BACKEND STREQUAL "bgfx")
@@ -58,6 +55,6 @@ endif()
 
 if(BUILD_TESTING AND (ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx"))
 	add_executable(engine_rhi_gpu_tests tests/gpu_render_test.cpp)
-	target_link_libraries(engine_rhi_gpu_tests PRIVATE engine::rhi engine::slang openbof3::test_main openbof3::warnings)
+	target_link_libraries(engine_rhi_gpu_tests PRIVATE engine::rhi engine::slang engine::test_main engine::warnings)
 	add_test(NAME engine_rhi_${ENGINE_RHI_BACKEND}_render COMMAND engine_rhi_gpu_tests)
 endif()

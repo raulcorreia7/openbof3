@@ -365,7 +365,8 @@ constexpr usize kMaxCookJsonDepth = 64u;
                 return false;
         }
     } else if (value.is_array()) {
-        for (const auto item : value.get_array().value()) {
+        const auto array = value.get_array().value();
+        for (const auto item : array) {
             if (!valid_metadata(item)) return false;
         }
     } else if (value.is_string()) {

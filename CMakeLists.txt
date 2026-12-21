@@ -28,6 +28,7 @@ option(ENABLE_BENCHMARKS "Build microbenchmark suite (nanobench + mimalloc)" OFF
 
 add_library(openbof3_warnings INTERFACE)
 add_library(openbof3::warnings ALIAS openbof3_warnings)
+add_library(engine::warnings ALIAS openbof3_warnings)
 target_compile_options(openbof3_warnings INTERFACE
 	$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
 	$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
@@ -42,7 +43,7 @@ if(NOT PROJECT_IS_TOP_LEVEL AND NOT DEFINED BUILD_TESTING)
 	set(BUILD_TESTING OFF)
 endif()
 include(CTest)
-find_package(spdlog REQUIRED)
+include(cmake/SystemPackages.cmake)
 include(cmake/entt.cmake)
 include(cmake/tomlplusplus.cmake)
 include(cmake/luau.cmake)
@@ -56,8 +57,10 @@ include(cmake/cgltf.cmake)
 include(cmake/box3d.cmake)
 include(cmake/recast.cmake)
 include(cmake/allocators.cmake)
+set(ENGINE_ALLOCATOR "${OPENBOF3_ALLOCATOR}")
 if(BUILD_TESTING)
 	include(cmake/doctest.cmake)
+	add_library(engine::test_main ALIAS openbof3_test_main)
 endif()
 
 # The full runtime loads directory and archive packs. Embedded users of
@@ -67,16 +70,30 @@ set(FOUNDATION_ZIP ON)
 add_subdirectory(engine/foundation)
 add_subdirectory(engine/core)
 add_subdirectory(sdk/abi)
+add_library(engine::game_abi ALIAS openbof_game_sdk)
 add_subdirectory(engine/sim)
 target_compile_definitions(engine_sim PRIVATE ENGINE_GAME_PRODUCT_LEGACY_SYMBOL="openbof3_game_get_api")
 add_subdirectory(engine/rhi)
+add_library(openbof3::engine_rhi ALIAS engine_rhi)
 if(OPENBOF_BUILD_CLIENT)
 	if(ENABLE_SLANG)
 		add_subdirectory(engine/slang)
+		add_library(openbof3::engine_slang ALIAS engine_slang)
 	endif()
 	add_subdirectory(engine/client)
 endif()
+set(ENGINE_HEADLESS_TARGET openbof3_headless)
 add_subdirectory(engine/hosts/headless)
+if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	add_executable(OpenBOF::Headless ALIAS openbof3_headless)
+	set_target_properties(openbof3_headless PROPERTIES EXPORT_NAME Headless INSTALL_RPATH "$ORIGIN/../lib")
+	set_target_properties(engine_sim engine_core PROPERTIES INSTALL_RPATH "$ORIGIN")
+	install(TARGETS openbof3_headless EXPORT OpenBOF RUNTIME DESTINATION bin COMPONENT GameSDK)
+	install(TARGETS engine_sim engine_core LIBRARY DESTINATION lib COMPONENT GameSDK)
+endif()
+if(OPENBOF_BUILD_BOF3)
+	set(OPENBOF_BUILD_CONTENT ON)
+endif()
 add_subdirectory(sdk)
 if(OPENBOF_BUILD_SANDBOX)
 	add_subdirectory(games/sandbox)
@@ -90,6 +107,8 @@ endif()
 
 if(BUILD_TESTING)
 	add_subdirectory(tests/properties)
+	add_test(NAME openbof_system_packages COMMAND ${CMAKE_COMMAND}
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/system_packages.cmake)
 	add_test(
 		NAME openbof3_layer_hygiene
 		COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckLayerHygiene.cmake
@@ -100,7 +119,9 @@ if(BUILD_TESTING)
 endif()
 
 if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
+	set(ENGINE_CLIENT_TARGET openbof3_client)
 	add_subdirectory(engine/hosts/client)
+	set_target_properties(openbof3_client PROPERTIES OUTPUT_NAME openbof)
 	target_compile_definitions(openbof3_client PRIVATE
 		DEFAULT_WINDOW_TITLE="OpenBOF"
 		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
