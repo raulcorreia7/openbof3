@@ -23,7 +23,7 @@ SimWorld::~SimWorld() {
 
 void SimWorld::tick(f64 dt) {
     ENGINE_PROFILE_ZONE_NAMED("sim_world_tick");
-    scheduler_.tick(registry_, dt, &events_);
+    scheduler_.tick(registry_, dt, &events());
 }
 
 void SimWorld::begin_frame(f64 dt, bool decommit_excess) {

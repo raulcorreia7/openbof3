@@ -13,6 +13,9 @@ add_library(engine_sim SHARED
 	src/game_host_play.cpp
 	src/luau_host.cpp
 	src/luau_ecs_bridge.cpp
+	src/luau_mod_bridge.cpp
+	src/luau_callbacks.cpp
+	src/luau_reload.cpp
 	src/luau_dts_emitter.cpp
 	src/physics.cpp
 	src/nav.cpp
@@ -31,6 +34,9 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/relations.hpp
 		include/engine/sim/reflection.hpp
 		include/engine/sim/prefab.hpp
+		include/engine/sim/connection_group.hpp
+		include/engine/sim/event_queue.hpp
+		include/engine/sim/rule_pipeline.hpp
 		include/engine/sim/events.hpp
 		include/engine/sim/event_bus.hpp
 		include/engine/sim/scheduler.hpp
@@ -80,10 +86,13 @@ endif()
 if(BUILD_TESTING)
 	add_executable(engine_sim_tests)
 	target_link_libraries(engine_sim_tests PRIVATE engine::sim engine::test_main engine::warnings)
-	foreach(name IN ITEMS ecs_benchmark hierarchy_relations_prefab reflection_snapshot events_scheduler)
+	foreach(name IN ITEMS ecs_churn hierarchy_relations_prefab reflection_snapshot events_scheduler)
 		add_doctest_source(engine_sim_tests engine_sim_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_sim_tests engine_sim_luau_mod tests/luau_mod_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_rule_pipeline tests/rule_pipeline_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_system_layers tests/system_layers_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_luau_system_override tests/luau_system_override_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_nav_anim tests/nav_anim_test.cpp)
 	if(ENGINE_RECAST_FOUND)

@@ -6,10 +6,10 @@
 #include <doctest/doctest.h>
 #include <span>
 
-namespace {
+namespace reflection_test {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using engine::f32;
+using engine::i32;
 
 struct SampleHealth {
     i32 current = 0;
@@ -23,6 +23,14 @@ struct SampleHealthV2 {
     f32 regen = 0.0f;
     i32 shield = 0; // newly added field in V2
 };
+
+} // namespace reflection_test
+
+namespace {
+
+using namespace engine::sim;
+using namespace engine::core::literals;
+using namespace reflection_test;
 
 TEST_CASE("reflection_snapshot: test_reflection_and_schema_roundtrip") {
     SimWorld world;

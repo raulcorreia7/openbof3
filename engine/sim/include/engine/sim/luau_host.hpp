@@ -140,6 +140,9 @@ public:
 
     [[nodiscard]] u64 reload_generation(StrView mod_id) const noexcept;
 
+    // Returns and clears the oldest diagnostic from a failed or quarantined Luau rule.
+    [[nodiscard]] Opt<LuauError> take_rule_error();
+
     // A copy keeps menu state independent of registry references across script reload.
     [[nodiscard]] std::vector<LuauOption> options(StrView mod_id) const;
     [[nodiscard]] Expected<Str, LuauError> activate_option(StrView mod_id, StrView id, i32 value = 0);
