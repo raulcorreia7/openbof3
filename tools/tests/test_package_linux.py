@@ -96,6 +96,8 @@ class PackageLinuxTest(unittest.TestCase):
             self.assertTrue((output / "lib/libsandbox_game.so").is_file())
             for name in ("game.so", "game_session.so", "libbof3_transition.so"):
                 self.assertTrue((output / "lib" / name).is_file(), name)
+            for notice in packager.TRANSITION_NOTICES:
+                self.assertTrue((output / "notices" / notice).is_file(), notice)
             self.assertTrue((output / "bin/openbof").is_file())
             for name in packager.SANDBOX_PACK_FILES:
                 self.assertTrue((output / "sandbox" / name).is_file(), name)
@@ -381,6 +383,37 @@ class PackageLinuxTest(unittest.TestCase):
                 self.assertNotIn(str(SDK_BUILD), ldd.stdout)
                 self.assertNotIn(str(CAMPAIGN_BUILD), ldd.stdout)
                 self.assertNotIn(str(SANDBOX_BUILD), ldd.stdout)
+
+    def test_transition_notices_include_only_generated_notices(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="openbof-package-notices-") as temp:
+            root = Path(temp)
+            build = root / "build"
+            source = build / "campaign/notices"
+            source.mkdir(parents=True)
+            for name in packager.TRANSITION_NOTICES:
+                (source / name).write_text(name + "\n", encoding="utf-8")
+            for stray in ("disc.cue", "track1.bin", "leak.cpp"):
+                (source / stray).write_text("not allowed\n", encoding="utf-8")
+            (build / "campaign/decomp-pin/src").mkdir(parents=True)
+            (build / "campaign/decomp-pin/src/retail.c").write_text(
+                "not allowed\n", encoding="utf-8"
+            )
+            stage = root / "stage"
+            packager.stage_transition_notices(build, stage)
+            copied = sorted(path.name for path in (stage / "notices").iterdir())
+            self.assertEqual(copied, sorted(packager.TRANSITION_NOTICES))
+            self.assertFalse(any(stage.rglob("*.cue")))
+            self.assertFalse(any(stage.rglob("*.bin")))
+            self.assertFalse(any(stage.rglob("*.c")))
+            self.assertFalse(any(stage.rglob("*.cpp")))
+
+            (source / packager.TRANSITION_NOTICES[-1]).unlink()
+            with self.assertRaisesRegex(ValueError, "expected regular file"):
+                packager.stage_transition_notices(build, root / "missing-stage")
+
+            shutil.rmtree(source)
+            with self.assertRaisesRegex(ValueError, "expected regular file"):
+                packager.stage_transition_notices(build, root / "no-notices-stage")
 
     def test_campaign_and_standalone_are_mutually_exclusive(self) -> None:
         with tempfile.TemporaryDirectory(prefix="openbof-package-mode-") as temp:
