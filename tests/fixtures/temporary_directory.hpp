@@ -1,23 +1,32 @@
 #pragma once
 
-#include <engine/core/dynlib.hpp>
-
 #include <filesystem>
+#include <random>
+#include <string>
 
 namespace fixtures {
 
 // Each test owns a fresh directory, even when several presets run concurrently.
 class TemporaryDirectory {
 public:
-    TemporaryDirectory() = default;
+    TemporaryDirectory() {
+        const auto root = std::filesystem::temp_directory_path();
+        std::random_device random;
+        do {
+            directory_ = root / ("engine_test_" + std::to_string(random()));
+        } while (!std::filesystem::create_directory(directory_));
+    }
     TemporaryDirectory(const TemporaryDirectory&) = delete;
     TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
-    ~TemporaryDirectory() { engine::core::remove_private_temp_dir(directory_); }
+    ~TemporaryDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(directory_, ignored);
+    }
 
     [[nodiscard]] std::filesystem::path path() const { return directory_; }
 
 private:
-    engine::core::Str directory_ = engine::core::create_private_temp_dir("engine_test_").value();
+    std::filesystem::path directory_;
 };
 
 } // namespace fixtures

@@ -27,6 +27,7 @@ target_link_libraries(engine_client
 		engine::core
 	PRIVATE
 		engine::warnings
+		foundation::paths
 		tomlplusplus::tomlplusplus
 		PkgConfig::ENGINE_HARFBUZZ
 		PkgConfig::ENGINE_FREETYPE
