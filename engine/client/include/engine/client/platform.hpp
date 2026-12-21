@@ -50,6 +50,7 @@ enum InputKeyBits : u32 {
     InputKeyFrameStep = 1u << 26u,
     InputKeyFastForward = 1u << 27u,
     InputKeyScreenshot = 1u << 28u,
+    InputKeyMods = 1u << 29u,
 };
 
 [[nodiscard]] bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);

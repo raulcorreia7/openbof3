@@ -3,37 +3,9 @@
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/world.hpp>
 
-#include <atomic>
-#include <cstdlib>
 #include <doctest/doctest.h>
+#include <fixtures/allocation_counter.hpp>
 #include <iostream>
-#include <new>
-
-namespace {
-
-std::atomic<bool> g_count_allocs{false};
-std::atomic<engine::types::u64> g_alloc_count{0};
-
-} // namespace
-
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-void* operator new(engine::types::usize size) {
-    if (g_count_allocs.load(std::memory_order_relaxed)) {
-        g_alloc_count.fetch_add(1, std::memory_order_relaxed);
-    }
-    void* p = std::malloc(size == 0 ? 1 : size);
-    if (!p) throw std::bad_alloc();
-    return p;
-}
-
-void operator delete(void* ptr) noexcept {
-    std::free(ptr);
-}
-
-void operator delete(void* ptr, engine::types::usize) noexcept {
-    std::free(ptr);
-}
-#endif
 
 namespace {
 
@@ -85,8 +57,7 @@ TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
     }
 
     // Measure 120 steady-state frames: MUST incur ZERO heap allocations!
-    g_alloc_count.store(0, std::memory_order_release);
-    g_count_allocs.store(true, std::memory_order_release);
+    fixtures::AllocationCounter steady_counter;
 
     u64 acc_hash = 0;
     for (int frame = 0; frame < 120; ++frame) {
@@ -98,8 +69,7 @@ TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
         acc_hash ^= st.frame_hash;
     }
 
-    g_count_allocs.store(false, std::memory_order_release);
-    const u64 steady_allocs = g_alloc_count.load(std::memory_order_acquire);
+    const u64 steady_allocs = steady_counter.finish();
 
     std::cout << "ZeroFrameAllocations: 120 steady-state frames, heap_allocs=" << steady_allocs << ", hash=" << acc_hash
               << "\n";

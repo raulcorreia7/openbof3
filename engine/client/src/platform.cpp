@@ -55,6 +55,7 @@ constexpr std::pair<u32, StrView> kActionNames[] = {
     {InputKeyFrameStep, "frame_step"},
     {InputKeyFastForward, "fast_forward"},
     {InputKeyScreenshot, "screenshot"},
+    {InputKeyMods, "mods"},
 };
 
 constexpr std::pair<u32, u32> kDefaultKeyBindings[] = {
@@ -67,6 +68,7 @@ constexpr std::pair<u32, u32> kDefaultKeyBindings[] = {
     {21u, InputKeyRewind},  {63u, InputKeyReload},    {8u, InputKeyNext},          {20u, InputKeyPrevious},
     {9u, InputKeyAction},   {15u, InputKeyLeader},    {64u, InputKeyReloadGame},   {65u, InputKeyShare},
     {19u, InputKeyPause},   {55u, InputKeyFrameStep}, {225u, InputKeyFastForward}, {69u, InputKeyScreenshot},
+    {67u, InputKeyMods},
 };
 
 #if defined(ENGINE_HAS_SDL3)
@@ -223,7 +225,8 @@ std::vector<std::pair<u32, Str>> InputActionMap::summary_labels() const {
     for (const auto& [bit, name] : kActionNames) {
         (void)name;
         if (bit == InputKeyEscape || bit == InputKeyReloadGame || bit == InputKeyShare || bit == InputKeyPause ||
-            bit == InputKeyFrameStep || bit == InputKeyFastForward || bit == InputKeyScreenshot) {
+            bit == InputKeyFrameStep || bit == InputKeyFastForward || bit == InputKeyScreenshot ||
+            bit == InputKeyMods) {
             continue;
         }
         out.emplace_back(bit, format_action_keys(bit));
