@@ -2,9 +2,9 @@
 
 Players should be able to finish the original campaign, save, reopen it and change one asset, rule or system at a time. Use the supplied game code to keep the campaign playable while moving each decision and its state into the game’s EnTT world. Finish by running from cooked content with no dependency on the temporary machine.
 
-**Current status.** The [ledger](../rewrite_leaves.json) records **974/974 Unit/Decoder and 3/974 Interactive Playable** across 50 families. Reused code carries the campaign beyond those three verified behaviors. The [migration log](migration-log.md) keeps the measurements, source links and known differences for each transfer. See the [launch guide](../../README.md#play-on-linux) to play.
+**Current status.** The [ledger](../rewrite_leaves.json) records **974/974 Unit/Decoder and 5/974 Interactive Playable** across 50 families. Reused code carries the campaign beyond those five verified behaviors. The [migration log](migration-log.md) keeps the measurements, source links and known differences for each transfer. See the [launch guide](../../README.md#play-on-linux) to play.
 
-The [dashboard](../REWRITE.md) breaks down coverage by area. The three interactive checks cover the Start prompt update, the title fade wait and repeated inputs. All five transfers below still need independent end-to-end verification. The [client controls](../architecture/client.md#playback-controls) and [campaign examples](../../games/bof3/packs/fast_start/README.md) can be used independently.
+The [dashboard](../REWRITE.md) breaks down coverage by area. The interactive checks cover the Start prompt update, the title fade wait, repeated inputs, [chapter comparison and script variables](migration-log.md#scenario-variables-and-the-train). All five transfers below still need independent end-to-end verification. The [client controls](../architecture/client.md#playback-controls) and [campaign examples](../../games/bof3/packs/fast_start/README.md) can be used independently.
 
 ## Delivery backlog
 
@@ -42,7 +42,7 @@ The [normal-speed route](../../games/bof3/tests/replays/save-and-load.replay) re
 
 ## What runs today
 
-- Session ABI 37 supports [EMI data packs](../architecture/modding-and-assets.md#replace-emi-data-in-a-campaign) and [4× display profiles](../architecture/client.md#use-the-studio-display-profile), converts pending displays straight into host buffers on presentation and binds [25 typed resources](../../games/bof3/include/bof3/session_controls.hpp) to each world. The field owns turn ramps, encounter progress and the Whelp cursor. [Field and combat policies](../architecture/modding-and-assets.md#per-world-rules) make movement, contact, turn, reward and damage-display decisions. The private provider still holds actor records and executes its collision, battle and display callbacks. Run `make test-game` with `BOF3_DISC` set to rebuild the campaign and check the opening through Dauna Mine.
+- Session ABI 38 supports [EMI data packs](../architecture/modding-and-assets.md#replace-emi-data-in-a-campaign) and [4× display profiles](../architecture/client.md#use-the-studio-display-profile), converts pending displays straight into host buffers on presentation and binds [29 typed resources](../../games/bof3/include/bof3/session_controls.hpp) to each world. The field owns turn ramps, encounter progress and the Whelp cursor. [Field and combat policies](../architecture/modding-and-assets.md#per-world-rules) make movement, contact, turn, reward and damage-display decisions. The private provider still holds actor records and executes its collision, battle and display callbacks. Run `make test-game` with `BOF3_DISC` set to rebuild the campaign and check the opening through the train.
 - [Personal actions](../../games/bof3/include/bof3/personal_actions.hpp) select turn, interaction and effect rules by character form. The disc adapter imports party combinations from the manifest and still executes actor, animation, collision and item callbacks. [Pinned comparisons](migration-log.md#personal-actions) cover each party slot. Later field scenes still need interactive checks.
 - The [opening and mine tests](../../games/bof3/transition/tests/boot_test.cpp) exercise the title, Start and Dauna Mine through tick 15,408. The mine recording ends before Area 002 loads. Later [train, Cedar Woods and world map checks](migration-log.md#scripted-battles-and-the-train) cover individual handlers. A previous wrapped run through these areas does not establish independent EnTT ownership.
 - The [six current routes](migration-log.md#session-36-and-replay-evidence) matched source audio, card bytes and the ordered history of 212 image activations and evictions. The 85,000-tick run reached Camp Diary, defeat and Continue. Bunyan’s cottage uses a separate saved start. The [earlier five recordings](migration-log.md#recorded-route-results) used a different source revision.
@@ -137,7 +137,7 @@ ctest --test-dir build/port/runtime -V
 
 | Origin                                   | Compiled units | Writable symbols | Replacement owner                         |
 | ---------------------------------------- | -------------: | ---------------: | ----------------------------------------- |
-| Engine                                   |            287 |              116 | Clock, input, state, party, field systems |
+| Engine                                   |            285 |              114 | Clock, input, state, party, field systems |
 | Title                                    |              3 |                1 | Frontend state and presentation           |
 | Area                                     |            437 |            6,312 | AreaMap, FieldActor and area programs     |
 | Scenario                                 |            150 |              188 | ScenarioState and actor VM                |
@@ -152,10 +152,10 @@ ctest --test-dir build/port/runtime -V
 | Enhanced base, console and formats       |             34 |               90 | Host services and optional importer       |
 | Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch  |
 | PsyZ provider                            |            142 |              172 | Native math, audio, input and media       |
-| Session, controls, combat and rasterizer |             41 |                0 | Session adapters and field action rules   |
-| **Total**                                |      **1,612** |        **8,627** | **564 retired, 484 build omissions**      |
+| Session, controls, combat and rasterizer |             46 |                0 | Session adapters and field action rules   |
+| **Total**                                |      **1,615** |        **8,625** | **566 retired, 484 build omissions**      |
 
-[The replacement list](../../games/bof3/transition/replaced-sources.txt) records 128 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
+[The replacement list](../../games/bof3/transition/replaced-sources.txt) records 130 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
 
 The build separately omits 419 include-only wrappers and 65 scenario padding files. These omissions remove no gameplay or writable state. The exported padding in Scenario 15 remains compiled. Verify that `slots.c` and `native_slots.h` stay byte-identical across this change. Rebuild the private provider after changing the projection. Native snapshot region numbers can change across builds. Card saves use a separate format.
 

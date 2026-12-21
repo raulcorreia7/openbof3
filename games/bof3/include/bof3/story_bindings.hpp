@@ -5,6 +5,10 @@
 #include <bof3/cedar_scene.hpp>
 #include <bof3/chapter_flow.hpp>
 #include <bof3/mine_triggers.hpp>
+#include <bof3/play_clock.hpp>
+#include <bof3/scenario_conditions.hpp>
+#include <bof3/scenario_state.hpp>
+#include <bof3/scenario_variables.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 
@@ -15,6 +19,10 @@
 namespace bof3 {
 
 struct StoryBindings {
+    ScenarioState* scene{};
+    const PlayClock* clock{};
+    const ScenarioConditions* conditions{};
+    const ScenarioVariables* variables{};
     CageEscape* cage{};
     CageEscape::Cue (*advance_cage)(CageEscape&, const CageEscape::Input&) noexcept =
         [](CageEscape& scene, const CageEscape::Input& input) noexcept { return scene.advance(input); };
@@ -42,12 +50,14 @@ struct StoryBindings {
         };
 
     [[nodiscard]] auto resources(this auto& self) noexcept {
-        return std::tie(self.chapters, self.entry, self.mine, self.woods, self.cedar, self.whelp, self.cage);
+        return std::tie(self.scene, self.clock, self.conditions, self.variables, self.chapters, self.entry, self.mine,
+                        self.woods, self.cedar, self.whelp, self.cage);
     }
 
     [[nodiscard]] bool valid() const noexcept {
-        return cage && advance_cage && chapters && chapters->select && entry && advance_entry && woods && woods_hit &&
-               mine && mine_step && cedar && advance_cedar && whelp && advance_whelp;
+        return scene && clock && clock->valid() && conditions && conditions->valid() && variables &&
+               variables->valid() && cage && advance_cage && chapters && chapters->select && entry && advance_entry &&
+               woods && woods_hit && mine && mine_step && cedar && advance_cedar && whelp && advance_whelp;
     }
 };
 

@@ -150,9 +150,13 @@ test: $(BUILD_DIR)/build.ninja ## Run CTest for PRESET (headless isolated; passe
 	cmake --build --preset $(PRESET) -j $(JOBS)
 	$(HEADLESS_ENV) ctest --preset $(PRESET)
 
-test-game: game ## Rebuild and check the campaign through the mine with DISC or BOF3_DISC.
+test-game: game ## Check the campaign through the train with DISC or BOF3_DISC.
 	cmake --build "$(GAME_BUILD_DIR)/campaign" --target bof3_transition_boot_tests -j $(JOBS)
 	$(HEADLESS_ENV) ctest --test-dir "$(GAME_BUILD_DIR)/campaign" --no-tests=error --output-on-failure -j $(JOBS)
+	$(MAKE) --no-print-directory legacy GAME_PRESET="$(GAME_PRESET)" JOBS="$(JOBS)"
+	$(HEADLESS_ENV) SDL_VIDEODRIVER=offscreen python3 -B games/bof3/tests/retail_boot_and_dauna.py \
+		"$(GAME_BUILD_DIR)/bin/openbof" "$(GAME_BUILD_DIR)/captures/retail_boot" \
+		--legacy "$(GAME_BUILD_DIR)/lib/game_legacy.so"
 
 asan: build/linux-asan/build.ninja ## Run ASan, leak checks and UBSan on the C and C++ test suite.
 	cmake --build --preset linux-asan -j $(JOBS)

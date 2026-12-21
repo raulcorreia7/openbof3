@@ -9,6 +9,7 @@
 #include "game/emi.h"
 #include "motion_fixture.hpp"
 #include "runtime/machine.h"
+#include "scene_step.hpp"
 #include "session_actor_turn.h"
 #include "sys/input.hpp"
 
@@ -67,7 +68,7 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
     // The USA new-game route waits 968 vertical blanks after the title overlay loads.
     bool audible = false;
     for (unsigned tick = 1; tick <= 1601; ++tick) {
-        const auto step = session.RunVBlank({});
+        const auto step = bof3::transition::run_frame(session, {});
         if (!step.running || step.vsync != tick) return false;
         if (images.IsInstalled(*title) != (tick >= 633)) return false;
         const auto phase = tick < 844 ? Phase::Load : tick < 908 ? Phase::Mural : Phase::Banner;
@@ -83,14 +84,14 @@ bool verify_title(machine::Machine& session, bool start, const bof3::TitleSequen
 
     const std::uint16_t buttons = start ? psx::PadBit::kStart : 0;
     for (unsigned tick = 0; tick < 12; ++tick) {
-        if (!session.RunVBlank({.port1 = buttons}).running) return false;
+        if (!bof3::transition::run_frame(session, {.port1 = buttons}).running) return false;
     }
     if (transition_title_state() != (start ? 3u : 2u) || !transition_title_gate()) return false;
     if (start) return title_sequence.phase == Phase::Prompt && psx::StubHits().empty();
 
     // Original no-input trace. The scheduler dispatches title handlers every two VBlanks.
     for (unsigned tick = 1614; tick <= 3628; ++tick) {
-        const auto step = session.RunVBlank({});
+        const auto step = bof3::transition::run_frame(session, {});
         const auto phase = tick < 1628   ? Phase::Banner
                            : tick < 3428 ? Phase::Prompt
                            : tick < 3628 ? Phase::Attract
@@ -165,7 +166,7 @@ bool verify_mine(machine::Machine& session, const bof3::TitleChoice& choice, con
                 constexpr auto view = psx::PadBit::kR1 | psx::PadBit::kUp | psx::PadBit::kLeft;
                 buttons = previous < camera_release ? view : 0;
             }
-            const auto step = session.RunVBlank({.port1 = buttons});
+            const auto step = bof3::transition::run_frame(session, {.port1 = buttons});
             if (!step.running || step.vsync != previous + 1) return false;
             const auto time = step.vsync;
             while (next_change < std::size(changes) && changes[next_change].tick == time) {
@@ -286,6 +287,7 @@ int main(int argc, char** argv) {
         std::apply([]<typename... T>(T*...) { return std::tuple<std::remove_const_t<T>...>{}; }, controls.resources());
     controls.visit([&]<typename T>(T*& member) { member = &std::get<std::remove_const_t<T>>(state); });
     controls.field.turns->slots.resize(session_actor_turn_slots());
+    controls.story.scene->variables.resize(bof3::transition::script_slots);
     if (!controls.valid()) return 1;
     auto session = machine::Machine::Create(*disc, game, *video);
     if (!session) return 1;

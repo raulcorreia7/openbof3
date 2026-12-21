@@ -25,7 +25,7 @@ make run
 | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `make build`      | Build both modes in `build/linux-game/`, with `bin/openbof` and the modules in `lib/`.                              |
 | `make game`       | Build the campaign client with `game.so` and `game_session.so`.                                                     |
-| `make test-game`  | Rebuild the campaign and run the opening, Dauna Mine and raster checks with `DISC` or `BOF3_DISC`.                  |
+| `make test-game`  | Rebuild the campaign and check the opening, Dauna Mine, train and rasterizer with `DISC` or `BOF3_DISC`.            |
 | `make run`        | Start the campaign. Add `ARGS="--profile /path/to/profile"` for separate saves.                                     |
 | `make legacy`     | Build the comparison client with `game_legacy.so`.                                                                  |
 | `make run-legacy` | Run the native importer, menus and Dauna Mine camera for regression testing. This path stops before field gameplay. |
