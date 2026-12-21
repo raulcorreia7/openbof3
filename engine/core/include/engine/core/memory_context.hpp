@@ -43,7 +43,7 @@ public:
     MemoryContext& operator=(const MemoryContext&) = delete;
 
     // Tier-2 thread-local scratch (zero aliasing with caller-supplied conflict arenas).
-    [[nodiscard]] static ScratchGuard scratch(Span<const VirtualArena*> conflicts = {}) noexcept {
+    [[nodiscard]] static ScratchGuard scratch(Span<const VirtualArena*> conflicts = {}) {
         return acquire_scratch(conflicts);
     }
 

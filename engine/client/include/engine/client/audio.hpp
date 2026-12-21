@@ -6,6 +6,7 @@
 
 #include <engine/core/audio_clip.hpp>
 #include <engine/core/audio_synth.h>
+#include <engine/core/spsc_ring.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -18,47 +19,8 @@
 namespace engine::audio {
 
 using namespace engine::types;
+using engine::core::SpscRingBuffer;
 using engine::core::Str;
-
-// Lock-free single-producer single-consumer ring buffer (TSan-clean acquire/release).
-template <class T, usize Capacity> class SpscRingBuffer {
-    static_assert((Capacity & (Capacity - 1u)) == 0 && Capacity >= 2, "SpscRingBuffer Capacity must be power of two");
-
-public:
-    bool push(const T& item) noexcept {
-        const usize w = write_.load(std::memory_order_relaxed);
-        const usize next = (w + 1u) & (Capacity - 1u);
-        if (next == read_.load(std::memory_order_acquire)) {
-            return false; // full
-        }
-        buf_[w] = item;
-        write_.store(next, std::memory_order_release);
-        return true;
-    }
-
-    bool pop(T& out) noexcept {
-        const usize r = read_.load(std::memory_order_relaxed);
-        if (r == write_.load(std::memory_order_acquire)) {
-            return false; // empty
-        }
-        out = buf_[r];
-        read_.store((r + 1u) & (Capacity - 1u), std::memory_order_release);
-        return true;
-    }
-
-    [[nodiscard]] usize size() const noexcept {
-        const usize w = write_.load(std::memory_order_acquire);
-        const usize r = read_.load(std::memory_order_acquire);
-        return (w - r) & (Capacity - 1u);
-    }
-
-    [[nodiscard]] usize free_space() const noexcept { return (Capacity - 1u) - size(); }
-
-private:
-    alignas(64) std::atomic<usize> write_{0};
-    alignas(64) std::atomic<usize> read_{0};
-    std::array<T, Capacity> buf_{};
-};
 
 struct VoiceHandle {
     u32 id = 0;

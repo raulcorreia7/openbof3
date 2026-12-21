@@ -42,6 +42,8 @@
 #include <unordered_map>
 #include <vector>
 
+void bench_arena(ankerl::nanobench::Bench& bench);
+
 namespace {
 
 using namespace engine::core;
@@ -383,6 +385,10 @@ void bench_async_snapshot_compression() {
 int main() {
     try {
         bench_allocators();
+        {
+            ankerl::nanobench::Bench arena_bench;
+            bench_arena(arena_bench);
+        }
         bench_hash_maps();
         bench_simd();
         bench_audio_simd();
