@@ -465,7 +465,7 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
 TEST_CASE("engine_contract: luau_max_script_bytes_covers_eval_reload_data_and_control") {
     constexpr usize kLimit = 96;
     const LuauQuotas quotas{usize{16} * 1024 * 1024, 50'000, kLimit};
-    const auto pad_to_limit = [kLimit](StrView base) {
+    const auto pad_to_limit = [](StrView base) {
         Str out(base);
         if (out.size() < kLimit) out.append(kLimit - out.size(), ' ');
         return out;
