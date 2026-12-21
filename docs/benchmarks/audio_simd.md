@@ -4,7 +4,7 @@ Empirical `ankerl::nanobench` comparison of stereo interleaved `float32` mix-add
 
 ## Runtime Dispatch Target
 
-`engine::client::mix_add_stereo_simd` (`engine/client/src/audio_simd.cpp`) uses Google Highway multi-target dynamic dispatch (`hwy/foreach_target.h` + `HWY_EXPORT` + `HWY_DYNAMIC_DISPATCH`) so SSE2, SSE4.1, AVX2, AVX-512, NEON, and SVE execute automatically on host CPUs while keeping the base binary 100% portable.
+`engine::client::mix_add_stereo_simd` (`engine/client/src/audio/audio_simd.cpp`) uses Google Highway multi-target dynamic dispatch (`hwy/foreach_target.h` + `HWY_EXPORT` + `HWY_DYNAMIC_DISPATCH`) so SSE2, SSE4.1, AVX2, AVX-512, NEON, and SVE execute automatically on host CPUs while keeping the base binary 100% portable.
 
 - **Measured Host Active Target**: `AVX3_ZEN4` (512-bit AVX-512 FMA via `HWY_DYNAMIC_DISPATCH`)
 

@@ -75,7 +75,7 @@ class ArchitectureTests(unittest.TestCase):
                 "namespace sound = engine::client;",
                 "no-simulation-upward-references",
             ),
-            "engine/client/src/audio.cpp": (
+            "engine/client/src/audio/audio.cpp": (
                 "void AudioEngine::render_audio_frames() noexcept { auto* p=new int; }",
                 "no-rt-audio-heap-blocking",
             ),
@@ -108,7 +108,7 @@ class ArchitectureTests(unittest.TestCase):
             "sdk/modding/include/openbof3/modding/package_host.hpp": (
                 "void load(const std::filesystem::path& path);"
             ),
-            "engine/client/src/platform.cpp": "SDL_Window *window;",
+            "engine/client/src/platform/platform.cpp": "SDL_Window *window;",
             "engine/rhi/src/sdl_gpu/commands.cpp": "auto ticks = &SDL_GetTicks;",
             "engine/core/src/dynlib_posix.cpp": "auto load = &dlopen;",
             "engine/foundation/src/host/adapter.cpp": "std::ifstream input;",

@@ -14,5 +14,5 @@ Empirical headless CPU-reference measurements captured from `engine_client_advan
 
 ## Verification Reference
 
-- Implementation: [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp), [`advanced_render.cpp`](../../engine/client/src/advanced_render.cpp), [`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp)
+- Implementation: [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp), [`advanced_render.cpp`](../../engine/client/src/render/advanced_render.cpp), [`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp)
 - Test suite: [`advanced_render_test.cpp`](../../engine/client/tests/advanced_render_test.cpp) (`4` test cases, `26` assertions under `doctest v2.5.3`)
