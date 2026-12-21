@@ -30,6 +30,7 @@ LINT_PREFIXES = (
     "sdk/pack/",
     "games/",
     "benchmarks/",
+    "tests/properties/",
 )
 
 

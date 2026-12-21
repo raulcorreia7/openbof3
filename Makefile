@@ -21,6 +21,16 @@ CHECK ?= 0
 DISC ?=
 BOF3_DISC ?=
 ARGS ?=
+SEED ?= 1
+TRIALS ?= 5000
+DOMAIN ?=
+ARCHIVE ?=
+READERS ?= 1
+BOF3_DECOMP_DIR ?= $(CURDIR)/../decomp
+BOF3_ENHANCED_DIR ?= $(CURDIR)/../enhanced
+export SEED TRIALS DOMAIN ARCHIVE READERS BOF3_DECOMP_DIR BOF3_ENHANCED_DIR
+SANITIZER_ENV := ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:exitcode=91 LSAN_OPTIONS=exitcode=92 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+CAMPAIGN_SANITIZERS := -fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g1
 
 # Pass paths as data. Quotes, spaces and shell metacharacters must survive Make.
 export OPENBOF_DISC := $(or $(value DISC),$(value BOF3_DISC))
@@ -37,6 +47,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
 .PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
+.PHONY: asan-game fuzz bench
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -136,12 +147,29 @@ test-game: game ## Rebuild and check the campaign through the mine with DISC or 
 	cmake --build "$(GAME_BUILD_DIR)/campaign" --target bof3_transition_boot_tests -j $(JOBS)
 	$(HEADLESS_ENV) ctest --test-dir "$(GAME_BUILD_DIR)/campaign" --no-tests=error --output-on-failure -j $(JOBS)
 
-asan: build/linux-asan/build.ninja ## Configure, build, and test with ASan + UBSan (headless isolated).
+asan: build/linux-asan/build.ninja ## Run ASan, leak checks and UBSan on the C and C++ test suite.
 	cmake --build --preset linux-asan -j $(JOBS)
 	$(HEADLESS_ENV) ctest --preset linux-asan
 
+asan-game: ## Check the isolated campaign with ASan, leak checks and UBSan.
+	cmake -S games/bof3/transition -B build/campaign-asan -G Ninja \
+		-DCOMPAT_DECOMP_DIR="$$BOF3_DECOMP_DIR" -DBOF3_ENHANCED_DIR="$$BOF3_ENHANCED_DIR" \
+		-DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="$(CAMPAIGN_SANITIZERS)" -DCMAKE_CXX_FLAGS="$(CAMPAIGN_SANITIZERS)"
+	cmake --build build/campaign-asan --target bof3_transition_boot_tests -j $(JOBS)
+	$(HEADLESS_ENV) $(SANITIZER_ENV) ctest --test-dir build/campaign-asan --no-tests=error --output-on-failure -j $(JOBS)
+
+fuzz: build/linux-asan/build.ninja ## Run reproducible property tests with optional DOMAIN, SEED and TRIALS.
+	cmake --build --preset linux-asan --target property_tests -j $(JOBS)
+	$(HEADLESS_ENV) $(SANITIZER_ENV) build/linux-asan/tests/property_tests --trials "$$TRIALS" --seed "$$SEED" $${DOMAIN:+--domain "$$DOMAIN"}
+
+bench: ## Measure release hot paths and optionally read ARCHIVE with READERS threads.
+	cmake --preset linux-release -B build/bench -DENABLE_BENCHMARKS=ON
+	cmake --build build/bench --target openbof3_benchmarks archive_bench -j $(JOBS)
+	$(HEADLESS_ENV) build/bench/benchmarks/openbof3_benchmarks
+	@if [[ -n "$$ARCHIVE" ]]; then build/bench/benchmarks/archive_bench "$$ARCHIVE" 9 "$$READERS"; fi
+
 tsan: build/linux-tsan/build.ninja ## Configure, build, and test concurrency suite with TSan (headless isolated).
-	cmake --build --preset linux-tsan -j $(JOBS) --target engine_core_tests engine_sim_tests engine_client_audio_tests
+	cmake --build --preset linux-tsan -j $(JOBS) --target foundation_tests engine_core_tests engine_sim_tests engine_client_audio_tests
 	$(HEADLESS_ENV) ctest --preset linux-tsan
 
 ##@ Check

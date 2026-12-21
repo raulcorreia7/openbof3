@@ -84,6 +84,7 @@ if(ENABLE_BENCHMARKS)
 endif()
 
 if(BUILD_TESTING)
+	add_subdirectory(tests/properties)
 	add_test(
 		NAME openbof3_layer_hygiene
 		COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckLayerHygiene.cmake
