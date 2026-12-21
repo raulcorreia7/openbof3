@@ -64,6 +64,13 @@ presets: ## List all CMake presets.
 	@echo
 	@echo "Build and run with $(GAME_PRESET). Test with $(PRESET)."
 
+.PHONY: doctor setup
+doctor: ## Check the selected build in a temporary directory, without installing packages.
+	@bash tools/setup.sh doctor "$(BUILD_PRESET)" $(CMAKE_ARGS)
+
+setup: ## Install build dependencies on Arch or Debian and configure the selected preset.
+	@bash tools/setup.sh setup "$(BUILD_PRESET)" $(CMAKE_ARGS)
+
 ##@ Build
 build/%/build.ninja: CMakePresets.json $(if $(strip $(CMAKE_ARGS)),FORCE)
 	cmake --preset $* $(CMAKE_ARGS)

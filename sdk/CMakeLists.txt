@@ -81,8 +81,6 @@ if(TARGET engine_client)
 	target_link_libraries(openbof3_sdk_client INTERFACE openbof3::sdk_api engine::client)
 endif()
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SIMDJSON REQUIRED IMPORTED_TARGET simdjson)
 
 add_subdirectory(pack)
 add_subdirectory(modding)

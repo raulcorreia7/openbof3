@@ -2,7 +2,6 @@
 
 #include <doctest/doctest.h>
 #include <filesystem>
-#include <iostream>
 #include <vector>
 
 namespace {
@@ -58,14 +57,11 @@ TEST_CASE("crash_share_test: test_default_crash_dir") {
     REQUIRE_MESSAGE(!default_crash_dir("", "TestApp").has_value(), "empty org must fail");
     const auto dir = default_crash_dir("OpenEngineTestOrg", "CrashShareUnitTest");
     REQUIRE_MESSAGE((dir.has_value() && dir->ends_with("crashes")), "default_crash_dir failed");
-    // Clean up SDL_GetPrefPath parent directory created during unit test
-    std::error_code ec;
-    const std::filesystem::path pref_dir = std::filesystem::path(*dir).parent_path();
-    if (pref_dir.string().contains("CrashShareUnitTest")) {
-        std::filesystem::remove_all(pref_dir, ec);
-    }
-
-    std::cout << "[engine_client_crash_share] PASS (open_folder, open_issue https-only, clipboard, pref_path)\n";
+    const auto pref_dir = std::filesystem::path(*dir).parent_path();
+    CHECK(pref_dir.filename() == "CrashShareUnitTest");
+#ifdef ENGINE_HAS_SDL3
+    CHECK(std::filesystem::is_directory(pref_dir));
+#endif
 }
 
 } // namespace

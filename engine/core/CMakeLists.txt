@@ -1,9 +1,4 @@
 find_package(Threads REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(ENGINE_ZSTD REQUIRED IMPORTED_TARGET libzstd)
-pkg_check_modules(ENGINE_DAV1D REQUIRED IMPORTED_TARGET dav1d)
-pkg_check_modules(ENGINE_OPUS REQUIRED IMPORTED_TARGET opus)
-find_path(GLM_INCLUDE_DIR glm/glm.hpp REQUIRED)
 
 add_library(engine_core SHARED
 	src/clock.cpp
