@@ -127,19 +127,20 @@ General-purpose `malloc`/`new` is banned from steady-state simulation and render
 | Tier | Type                                   | Lifetime / Reset Scope                    | Backing Mechanism                                                                                              | Primary Users                                        |
 | ---- | -------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | 1    | `VirtualArena`                         | Process / subsystem permanent or rewind   | OS VM reserve (`256 MiB` 64-bit, `32 MiB` 32-bit), `64 KiB` on-demand commit                                   | `StringInterner`, permanent tables, `std::pmr`       |
-| 2    | `ScratchGuard` (`acquire_scratch`)     | Function scope (RAII mark/rewind)         | Dual thread-local `VirtualArena`s; selects non-conflicting arena automatically                                 | Parsers, temporary path/string builds, query sorting |
+| 2    | `ScratchGuard` (`acquire_scratch`)     | Function scope (RAII mark/rewind)         | Two thread-local arenas plus stable overflow slots for deeper nesting                                          | Parsers, temporary path/string builds, query sorting |
 | 3    | `FrameArena` (`SimWorld::frame_arena`) | Single tick/frame (ping-pong A/B swap)    | Two `VirtualArena` buffers (`32 MiB` standalone default; `8 MiB` in `MemoryContextConfig`)                     | Per-frame render lists, transient commands           |
 | 4a   | `AreaArena` (`SimWorld::scene_arena`)  | Area / map / scene load → unload reset    | `VirtualArena` (`64 MiB` standalone default; `16 MiB` in `MemoryContextConfig`); `reset(decommit_excess=true)` | Field geometry, area scripts, encounter scratch      |
 | 4b   | `PoolArena<T>`                         | Explicit entity/resource lifecycle        | Contiguous slot array + freelist returning 64-bit generational `Handle<T>`                                     | RHI resources, stable handle-addressed objects       |
 | 5    | `engine_alloc` / `engine_free`         | Unbounded / long-lived dynamic storage    | Aligned engine heap (`system` or `mimalloc` via `OPENBOF3_ALLOCATOR`)                                          | Cross-DSO buffers, growable containers               |
 | Aux  | `TlsfPool`                             | Fixed-budget arbitrary alloc/free in O(1) | Two-Level Segregated Fit (`30` FL × `16` SL bitmaps, `32 B` min block)                                         | Streaming caches, GPU staging, audio sub-pools       |
 
-**Key invariants:**
+### Arena ownership and lifetime
 
-- **Zero pointer relocation:** `VirtualArena` reserves virtual address space up front (`mmap(PROT_NONE)` in [`arena_vm_posix.cpp`](../../engine/core/src/arena_vm_posix.cpp), `VirtualAlloc(MEM_RESERVE)` in [`arena_vm_win32.cpp`](../../engine/core/src/arena_vm_win32.cpp)) and commits `64 KiB` pages on demand (`mprotect` / `VirtualAlloc(MEM_COMMIT)`). Existing pointers stay valid as the arena grows.
-- **ASan poison hygiene:** `LinearArena` and `VirtualArena` poison rewound or reset memory regions under AddressSanitizer (`__asan_poison_memory_region`) and unpoison on allocation, turning arena use-after-rewind bugs into immediate crashes.
-- **Single-allocator DSO rule:** Any heap object allocated by a game module and freed by the host (or vice versa) must use `api->alloc_fn` / `api->free_fn`, preventing cross-CRT heap corruption on Windows and allocator mismatches under `mimalloc`.
-- **STL bridge:** `ArenaMemoryResource` adapts any `LinearArena` or `VirtualArena` to C++23 `std::pmr` containers (`ArenaVec<T>`, `ArenaStr`).
+- A `VirtualArena` reserves address space once with [mmap](../../engine/core/src/arena_vm_posix.cpp) or [VirtualAlloc](../../engine/core/src/arena_vm_win32.cpp). Committing another page keeps earlier pointers valid.
+- `IArena` checks the allocation, mark, rewind and range operations at compile time. `ArenaScope` rewinds the exact arena that issued its mark. Resetting or moving an arena invalidates its marks. Scratch leases must be acquired, used and released on the same thread.
+- ASan builds poison unused and rewound storage. Destroy the objects that use an arena before resetting it. The compiler only permits the typed arena helpers for trivially destructible types.
+- For C++23 PMR containers, `ArenaMemoryResource resource{arena}` binds the concrete allocator directly. Pass a named `ArenaRef` when a caller selects the allocation policy at runtime. Both forms borrow their arguments. The overflow resource receives its allocations back with the original size and alignment.
+- Objects allocated in one module and freed in another must use `api->alloc_fn` and `api->free_fn` to keep both sides on the same heap.
 
 ## Zero-Global EnTT `v4.0.0` State Rules
 

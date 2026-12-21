@@ -274,6 +274,15 @@ TEST_CASE("arena: pmr_overflow_forwards_original_size_and_alignment") {
 
     resource.deallocate(arena_owned, 32, 16);
     REQUIRE(upstream.deallocate_calls == 1u);
+
+    ArenaRef selected{arena};
+    ArenaMemoryResource dynamic_resource{selected, &upstream};
+    void* extra = dynamic_resource.allocate(kOverflowBytes, kOverflowAlign);
+    CHECK_FALSE(selected.owns(extra));
+    CHECK(upstream.allocate_calls == 2);
+    dynamic_resource.deallocate(extra, kOverflowBytes, kOverflowAlign);
+    CHECK(upstream.returned_allocation);
+    CHECK(upstream.deallocate_calls == 2);
 }
 
 TEST_CASE("arena: direct_typed_operations_and_generic_scope") {
