@@ -38,26 +38,6 @@ using engine::core::DynLib;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
-fs::path executable_directory(cstr argv0) {
-#if defined(__linux__)
-    std::error_code ec;
-    const auto exe = fs::read_symlink("/proc/self/exe", ec);
-    if (!ec && !exe.empty()) return exe.parent_path();
-#endif
-    std::error_code abs_ec;
-    const auto self = fs::absolute(fs::path(argv0 && *argv0 ? argv0 : "openbof"), abs_ec);
-    return abs_ec ? fs::path{} : self.parent_path();
-}
-
-Str resolve_default_module_path(StrView compiled, cstr argv0) {
-    if (compiled.empty()) return {};
-    const fs::path path{compiled};
-    if (path.is_absolute()) return Str(compiled);
-    const auto exe_dir = executable_directory(argv0);
-    if (exe_dir.empty()) return Str(compiled);
-    return (exe_dir / ".." / "lib" / path).lexically_normal().string();
-}
-
 PresentationFilter presentation_filter(StrView name) {
     if (name == "nearest") return PresentationFilter::Nearest;
     if (name == "linear") return PresentationFilter::Linear;
@@ -235,7 +215,7 @@ Options parse_options(int argc, char** argv) {
             throw std::invalid_argument("unknown option " + Str(arg));
         }
     }
-    const cstr argv0 = argc > 0 ? argv[0] : nullptr;
+    const StrView argv0 = argc > 0 && argv[0] ? argv[0] : "";
     if (!opts.game_explicit) opts.game = resolve_default_module_path(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = resolve_default_module_path(DEFAULT_ADAPTER_PATH, argv0);
     if (opts.standalone) {

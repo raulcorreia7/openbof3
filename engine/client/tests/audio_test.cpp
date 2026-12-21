@@ -284,16 +284,21 @@ TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
     REQUIRE_MESSAGE(engine.open_sdl_stream(), "open_sdl_stream failed under SDL_AUDIO_DRIVER=dummy");
     CHECK(engine.is_sdl_stream_open());
 
-    // Wait briefly for the dummy SDL_AudioStream thread to pull frames through our lock-free callback.
-    for (int i = 0; i < 40 && engine.rendered_frames() == 0u; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-
-    CHECK(engine.rendered_frames() > 0u);
+    const auto check_playback = [](const AudioEngine& playing) {
+        const auto previous = playing.rendered_frames();
+        for (int i = 0; i < 40 && playing.rendered_frames() == previous; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK(playing.rendered_frames() > previous);
+    };
+    check_playback(engine);
     CHECK(engine.audible_frames() > 0u);
     CHECK(engine.xrun_count() == 0u);
+    AudioEngine other{48000, 2, 64, 512};
+    REQUIRE(other.open_sdl_stream());
     engine.close_sdl_stream();
     CHECK(!engine.is_sdl_stream_open());
+    check_playback(other);
 }
 
 TEST_CASE("audio_test: constant_power_panning_and_mono_spatialization") {

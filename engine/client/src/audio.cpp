@@ -568,10 +568,8 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
 bool AudioEngine::open_sdl_stream() {
 #if defined(ENGINE_HAS_SDL3)
     close_sdl_stream();
-    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
-        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
-        sdl_audio_inited_ = true;
-    }
+    sdl_audio_inited_ = SDL_InitSubSystem(SDL_INIT_AUDIO);
+    if (!sdl_audio_inited_) return false;
 
     SDL_AudioSpec spec{};
     spec.format = SDL_AUDIO_F32;
@@ -601,16 +599,11 @@ bool AudioEngine::open_sdl_stream() {
     };
 
     SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, callback, this);
-    if (stream == nullptr) {
-        close_sdl_stream();
-        return false;
-    }
-    if (!SDL_ResumeAudioStreamDevice(stream)) {
-        SDL_DestroyAudioStream(stream);
-        close_sdl_stream();
-        return false;
-    }
     sdl_stream_ = stream;
+    if (!stream || !SDL_ResumeAudioStreamDevice(stream)) {
+        close_sdl_stream();
+        return false;
+    }
     return true;
 #else
     return false;
