@@ -1,5 +1,6 @@
-#include <bof3/battle_party.hpp>
+#include <bof3/battle_members.hpp>
 #include <bof3/field_controls.hpp>
+#include <bof3/party_gather.hpp>
 #include <bof3/types.hpp>
 
 #include "session_field.h"
@@ -87,41 +88,41 @@ bof3::i32 session_formation_enemy(bof3::u32 slot, FormationPoint origin, Formati
 }
 
 void session_battle_lineup(bof3::u32 encounter, FormationPoint origin) {
-    session_battle_party().begin(encounter, point(origin));
+    (void)session_battle_members().begin(encounter, point(origin));
 }
 
 bof3::i32 session_battle_position(bof3::u32 character, bof3::u32 slot, FormationPoint offset, bof3::u32 direction,
                                   FormationPoint* output) {
-    auto& party = session_battle_party();
-    const auto position = party.place(character, slot, point(offset), direction);
-    if (project(position, *output)) return 1;
-    party.members.pop_back();
-    return 0;
+    const auto members = session_battle_members();
+    Layout::Point position{};
+    if (!members.position(point(offset), direction, &position)) return 0;
+    if (!project(position, *output)) return 0;
+    return members.append(character, slot, position) ? 1 : 0;
 }
 
 GatherState session_gather_state() {
-    const auto& gather = session_battle_party().gather;
+    const auto& gather = session_party_gather();
     FormationPoint origin{};
     if (!project(gather.origin, origin)) return {};
     return {gather.active, static_cast<bof3::u32>(gather.mode), gather.slot, origin};
 }
 
 void session_gather_begin(bof3::u32 mode, bof3::i32 x, bof3::i32 y) {
-    session_battle_party().gather.begin(static_cast<bof3::PartyGather::Mode>(mode), point({x, y}));
+    session_party_gather().begin(static_cast<bof3::PartyGather::Mode>(mode), point({x, y}));
 }
 
 void session_gather_stop() {
-    session_battle_party().gather.stop();
+    session_party_gather().stop();
 }
 
 void session_gather_cursor(bof3::u32 slot) {
-    session_battle_party().gather.slot = slot;
+    session_party_gather().slot = slot;
 }
 
 GatherPlan session_gather(GatherFrame frame) {
     using Gather = bof3::PartyGather;
     using Action = Gather::Action;
-    const auto& gather = session_battle_party().gather;
+    const auto& gather = session_party_gather();
     const auto slot = gather.slot;
     if (gather.mode > Gather::Mode::Drop || slot >= std::numeric_limits<bof3::u32>::digits) return {};
     const auto plan = gather.advance({frame.count, point(frame.leader), frame.forward != 0,
