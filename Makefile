@@ -47,7 +47,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
 .PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
-.PHONY: asan-game fuzz bench
+.PHONY: asan-game fuzz bench studio-pack
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -132,6 +132,14 @@ extract: $(GAME_BUILD_DIR)/build.ninja ## Extract the verified USA CUE, CHD, or 
 	@test -n "$$OPENBOF_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
 	cmake --build --preset $(GAME_PRESET) --target campaign_runtime-configure -j $(JOBS)
 	python3 -B games/bof3/tools/disc_source.py "$(GAME_BUILD_DIR)/campaign" $(DISC_PATH) build/disc/usa
+
+export STUDIO_SOURCE := $(value STUDIO)
+export STUDIO_DISC := $(or $(value DISC),build/disc/usa)
+export STUDIO_ID := $(or $(value PACK_ID),studio.field)
+export STUDIO_OUT := $(or $(value PACK_DIR),build/packs/studio)
+studio-pack: ## Convert STUDIO=<export.pk4 or folder> with the extracted DISC tree into PACK_DIR.
+	@test -n "$$STUDIO_SOURCE" || { echo 'Set STUDIO to the exported PK4 or directory.' >&2; exit 1; }
+	python3 -B games/bof3/tools/studio_pack.py "$$STUDIO_SOURCE" --disc "$$STUDIO_DISC" --out "$$STUDIO_OUT" --id "$$STUDIO_ID"
 
 ##@ Run and test
 run: ## Launch the campaign with DISC="<USA disc or folder>" or BOF3_DISC.

@@ -44,6 +44,8 @@ For a loose-file copy, run `make extract` once (CHD input requires `chdman` on `
 
 Each preset stores programs in `bin/`, libraries in `lib/`, test executables in `tests/` and screenshots in `captures/`. Run `make help` for the other targets. The [migration plan](docs/plans/full-transparent-port.md) records the verified campaign routes, open parity issues and removal criteria for the temporary runtime.
 
+To try a [Studio field export](docs/architecture/modding-and-assets.md#import-studio-field-edits) with that extraction, run `make studio-pack STUDIO="/path/to/export.pk4"` and `make run DISC=build/disc/usa ARGS="--mod build/packs/studio"`.
+
 ### Package a local Linux build
 
 Run `make bundle` with `patchelf` on PATH. The output in `build/openbof-linux` includes the client, matching campaign libraries, sandbox, SDK, two external examples, seven example mods, the catalog launcher, checksums and a list of system libraries. Pass a new `BUNDLE_DIR` to preserve an earlier build. Copy the entire directory to a compatible Linux system and follow `README.txt`. The transitional provider is for private use. Supply the original disc separately.
