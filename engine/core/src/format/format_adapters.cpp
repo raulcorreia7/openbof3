@@ -1,7 +1,7 @@
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/lru_cache.hpp>
 
-#include "format_internal.hpp"
+#include "codecs.hpp"
 
 #include <ankerl/unordered_dense.h>
 #include <atomic>

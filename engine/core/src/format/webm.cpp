@@ -1,7 +1,7 @@
 #include <engine/core/format_adapters.hpp>
 #include <foundation/base/bytes.hpp>
 
-#include "format_internal.hpp"
+#include "codecs.hpp"
 
 #include <algorithm>
 #include <cstring>

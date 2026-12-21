@@ -2,7 +2,7 @@
 #include <foundation/base/bytes.hpp>
 #include <foundation/io/path.hpp>
 
-#include "format_internal.hpp"
+#include "codecs.hpp"
 
 #include <algorithm>
 #include <cstring>
