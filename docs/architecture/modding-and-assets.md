@@ -56,9 +56,11 @@ For independent games, [CharacterStats and StatCaps](../../games/bof3/include/bo
 
 ### Control scripts
 
-For an in-memory update, pass the script bytes to `LuauHost::reload_mod`. For a mounted script, pass the mod ID, the host's VFS and a virtual path to `reload_mod_from_file`. The latter reads at most `LuauQuotas::max_script_bytes` (4 MiB by default). A disappearing file fails the reload even if another pack has a file of the same size and name. The client owns directory watching and debounce timing.
+Pass script bytes to `LuauHost::reload_mod` or pass a mod ID, the host VFS and a virtual path to `reload_mod_from_file`. Both check `LuauQuotas::max_script_bytes` (4 MiB by default) before compilation. A mounted script is read from the resolved provider. A disappearing file fails the reload even if another provider has a file of the same size and name. The client owns directory watching and debounce timing.
 
-The SDK runs `control.luau` against frozen records. Reset an active loader before selecting a different set of packs. Failure during control startup detaches the new script registrations and restores mod saves. An individual control reload also retains previous hooks on syntax and runtime errors. Direct mutations to world entities during startup are outside this rollback. The campaign keeps control scripts disabled while it still depends on the temporary adapter. Campaign F6 repeats the data phase only.
+The SDK runs `control.luau` against frozen records. Reset an active loader before selecting a different set of packs. Failure during initial control startup detaches the new registrations and restores mod saves. Initial startup can still change entities, so use an isolated candidate world for a whole pack set.
+
+A single control reload first compiles the replacement. During execution, the candidate sees its own entity, transform, schema and relation changes. The host publishes them, pending events and save data only after success. On failure it restores the prior callbacks, rule quarantine, scheduler order and generation. Reload and reset are unavailable inside callbacks. The campaign currently runs only the data phase on F6.
 
 ## Typed Hook & Trigger Registries
 
@@ -66,9 +68,9 @@ The SDK runs `control.luau` against frozen records. Reset an active loader befor
 
 Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/include/engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/include/engine/sim/scheduler.hpp), and [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau) provides four extension points:
 
-1. **Rule pipelines (`RulePipelineRegistry` / `rules.add`):** Synchronous `Before` → `Resolve` → `After` interceptors ordered deterministically by `(RuleStage, priority, StrId)`. A rule returning `cancelled = true` short-circuits remaining `Before`/`Resolve` hooks while still notifying `After` observers.
-2. **Deferred events (`EventQueue` / `events.subscribe` / `events.emit`):** Double-buffered channels flushed strictly at `SimPhase` barriers so listeners never observe mid-mutation state or cause unbounded recursion.
-3. **System replacement (`PhaseScheduler` / `systems.*`):** Mods can disable, enable, replace, or wrap named simulation systems by `StrId`.
+1. `rules.add(pipeline, id, stage, priority, fn)` registers a rule owned by the active mod. Order is `(stage, priority, owner, id)` with `before`, `resolve`, then `after`. The callback receives the current value and cancellation flag. A nil return field leaves that field unchanged. After rules always run and cancellation is permanent. A thrown error, non-finite value or wrong result type leaves both fields unchanged and quarantines that rule until a successful reload. `rules.tag()` and `rules.param(name)` expose the active context. They return nil outside a rule, as does a missing parameter.
+2. `events.emit` delivers named events at the next phase barrier. `events.subscribe` preserves mod and registration order across reload. Events emitted during a flush wait until the following barrier.
+3. `systems.register` returns false for a native or foreign system ID. A mod can register its own system again in the same phase to change priority or behavior. `systems.disable`, `enable` and `replace` affect only that mod’s layer. Removing the mod reveals the next layer or base system.
 4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows queried through `LuauHost::options()` / `activate_option()` (host overlay wiring tracked in [`full-transparent-port.md`](../plans/full-transparent-port.md)).
 
 ### SDK Hook & Trigger Registries (`sdk/modding`)
@@ -84,7 +86,7 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof3/modding/
 
 ## Per-world rules
 
-Session ABI 35 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 38 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
 
 | Policy                                                            | Responsibility                                              |
 | ----------------------------------------------------------------- | ----------------------------------------------------------- |
