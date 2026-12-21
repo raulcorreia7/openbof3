@@ -43,9 +43,9 @@ set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h
 set(retail_include "#[ \t]*include[ \t]*[<\"]content/retail/")
 set(include_prefix "#[ \t]*include[ \t]*[<\"]")
 set(host_io "(filesystem|fstream|cstdio|stdio[.]h)[>\"]")
-set(no_host_io "^(engine/(foundation/(include/foundation/(base|io|archive)|src/(io|archive))|sim/(include|src)|core/include)|sdk/(include|pack/(src|include))|games/[^/]+/(include|video/src))/")
+set(no_host_io "^(engine/(foundation/(include/foundation/(base|io|archive)|src/(io|archive))|sim/(include|src)|core/include)|sdk/(abi/include|include|pack/(src|include))|games/[^/]+/(include|video/src))/")
 set(platform_header "(windows|winsock2?|dlfcn|unistd|fcntl|dirent|pthread|sys/(mman|socket|stat|resource|ioctl))[.]h[>\"]")
-set(portable "^(engine/(foundation/(include|src/(io|archive))|core/(include|src)|sim/(include|src)|hosts/headless)|sdk/(include|pack/(include|src)|modding/(include|src))|games/[^/]+/(include|src|video/src))/")
+set(portable "^(engine/(foundation/(include|src/(io|archive))|core/(include|src)|sim/(include|src)|hosts/headless)|sdk/(abi/include|include|pack/(include|src)|modding/(include|src))|games/[^/]+/(include|src|video/src))/")
 set(ffmpeg_pattern "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
 set(sdk_forbidden_lore
 	"breath of fire"
@@ -97,7 +97,7 @@ foreach(file IN LISTS files)
 	endif()
 
 	# 1b. sdk/include/ must remain 100% game-agnostic (zero BOF3 lore/character tokens)
-	if(path MATCHES "^sdk/include/")
+	if(path MATCHES "^sdk/(abi/)?include/")
 		foreach(name IN LISTS sdk_forbidden_lore)
 			if(text MATCHES "${name}")
 				message(STATUS "layer-hygiene: forbidden lore token '${CMAKE_MATCH_0}' in ${path}")
