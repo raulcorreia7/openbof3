@@ -17,11 +17,13 @@ public:
     [[nodiscard]] DynamicPodStorage& storage();
     [[nodiscard]] RelationStore& relations();
     void commit();
-    void discard_rules();
+    void exclude_system(StrId id);
+    [[nodiscard]] bool has_system(StrId id) const;
+    [[nodiscard]] bool register_system(StrId id);
+    const ModSaveStore* restored{};
 
     std::vector<LuauNamedEvent> events;
     std::vector<StrId> schemas;
-    std::vector<StrId> pipelines;
 
 private:
     enum class Kind : u8 { Create, Destroy, Move };
@@ -38,6 +40,8 @@ private:
     Opt<DynamicPodStorage> storage_;
     Opt<RelationStore> relations_;
     std::vector<Edit> edits_;
+    std::vector<StrId> removed_;
+    std::vector<StrId> added_;
 };
 
 } // namespace engine::sim
