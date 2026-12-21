@@ -136,6 +136,8 @@ bool SessionDiscSource::matches(std::span<const bof3::SessionArchive> archives) 
     return true;
 }
 
+// Typed field setup validation reads SLUS_004.22 through this callback. Always serve the
+// immutable original source, never replacement sectors or payloads.
 bool SessionDiscSource::readImpl(std::string_view path, usize available, std::vector<std::byte>& out,
                                  std::string& error) noexcept {
     try {

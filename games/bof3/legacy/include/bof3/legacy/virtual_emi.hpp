@@ -7,6 +7,7 @@
 #include <expected>
 #include <functional>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -43,6 +44,9 @@ struct VirtualEmiOptions {
     u64 max_overlay_bytes = std::numeric_limits<u32>::max();
     u64 max_total_overlay_bytes = u64{256} * 1024 * 1024;
     EmiLayout layout = EmiLayout::Rebuild;
+    // Only actor edits need the original SLUS_004.22. The span must outlive composition.
+    using Executable = std::expected<std::span<const std::byte>, std::string>;
+    std::function<Executable()> read_executable{};
 };
 
 enum class VirtualEmiErrorCode : u8 {
@@ -60,9 +64,8 @@ struct VirtualEmiError {
     std::string message;
 };
 
-// Shared slot policy for the comparison importer and the campaign session loader. Code, auxiliary
-// modules, reserved areas and unknown placements are opaque and cannot be replaced from a data
-// mount; known table and data placements retain their original decoder.
+// Shared slot policy for the comparison importer and the campaign session loader. Opaque slots have no generic
+// decoder. A validated area archive can expose its grid and actor operands as typed data.
 struct EmiSlotClassification {
     EmiSlotKind kind = EmiSlotKind::OpaqueCode;
     const content::retail::Format* format = nullptr;
@@ -79,7 +82,7 @@ struct EmiSlotClassification {
 // any edit, while std::move avoids that copy.
 [[nodiscard]] std::expected<content::retail::EmiArchive, VirtualEmiError>
 resolve_virtual_emi(content::retail::EmiArchive base, const foundation::io::vfs& files, std::string_view archive_path,
-                    const EmiSlotClassifier& classify, VirtualEmiOptions options = {});
+                    const EmiSlotClassifier& classify, const VirtualEmiOptions& options = {});
 
 struct VirtualEmiResolution {
     content::retail::EmiArchive archive;
@@ -90,6 +93,6 @@ struct VirtualEmiResolution {
 // and original header shape selected before replacement, and reports the overlay bytes read.
 [[nodiscard]] std::expected<VirtualEmiResolution, VirtualEmiError>
 resolve_policy_virtual_emi(content::retail::EmiArchive base, const foundation::io::vfs& files,
-                           std::string_view archive_path, VirtualEmiOptions options = {});
+                           std::string_view archive_path, const VirtualEmiOptions& options = {});
 
 } // namespace bof3::legacy
