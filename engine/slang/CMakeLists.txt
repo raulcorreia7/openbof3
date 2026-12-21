@@ -1,6 +1,3 @@
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(ENGINE_SHADERC REQUIRED IMPORTED_TARGET shaderc)
-
 add_library(engine_slang STATIC
 	src/shader_compiler.cpp
 )

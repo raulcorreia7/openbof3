@@ -10,9 +10,15 @@ namespace {
 
 using namespace engine::types;
 
-TEST_CASE("nav_anim_test: recast_detour_navmesh_build_and_pathfinding") {
+TEST_CASE("nav_anim_test: configured navigation backend builds a mesh and finds a path") {
     engine::nav::NavMesh nav;
+#ifdef ENGINE_HAS_RECAST
     CHECK(engine::core::StrView(engine::nav::NavMesh::backend_name()) == "recast+detour");
+#else
+    CHECK(engine::core::StrView(engine::nav::NavMesh::backend_name()) == "fallback");
+#endif
+    CHECK_FALSE(nav.valid());
+    CHECK_FALSE(nav.find_path({}, {}).found);
 
     // 20m x 20m flat walkable floor quad (CCW upward facing normal +Y)
     const std::array<Vec3, 4> verts = {{

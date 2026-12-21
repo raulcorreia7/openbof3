@@ -43,8 +43,6 @@ if(ENGINE_RHI_BACKEND STREQUAL "null")
 	# Keep engine_rhi buildable with its own archive while compiling rhi_null.cpp once.
 	target_sources(engine_rhi PRIVATE $<TARGET_OBJECTS:engine_rhi_null_objects>)
 elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
-	find_package(PkgConfig REQUIRED)
-	pkg_check_modules(ENGINE_SDL3 REQUIRED IMPORTED_TARGET sdl3)
 	target_link_libraries(engine_rhi PRIVATE PkgConfig::ENGINE_SDL3)
 	target_sources(engine_rhi PRIVATE src/rhi_${ENGINE_RHI_BACKEND}.cpp)
 	if(ENGINE_RHI_BACKEND STREQUAL "bgfx")

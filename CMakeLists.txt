@@ -43,7 +43,7 @@ if(NOT PROJECT_IS_TOP_LEVEL AND NOT DEFINED BUILD_TESTING)
 	set(BUILD_TESTING OFF)
 endif()
 include(CTest)
-find_package(spdlog REQUIRED)
+include(cmake/SystemPackages.cmake)
 include(cmake/entt.cmake)
 include(cmake/tomlplusplus.cmake)
 include(cmake/luau.cmake)
@@ -107,6 +107,8 @@ endif()
 
 if(BUILD_TESTING)
 	add_subdirectory(tests/properties)
+	add_test(NAME openbof_system_packages COMMAND ${CMAKE_COMMAND}
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/system_packages.cmake)
 	add_test(
 		NAME openbof3_layer_hygiene
 		COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckLayerHygiene.cmake

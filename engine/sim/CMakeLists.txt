@@ -1,6 +1,4 @@
-find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-pkg_check_modules(ENGINE_LZ4 REQUIRED IMPORTED_TARGET liblz4)
 
 add_library(engine_sim SHARED
 	src/world.cpp
@@ -88,6 +86,9 @@ if(BUILD_TESTING)
 	add_doctest_source(engine_sim_tests engine_sim_luau_mod tests/luau_mod_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_nav_anim tests/nav_anim_test.cpp)
+	if(ENGINE_RECAST_FOUND)
+		set_source_files_properties(tests/nav_anim_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_HAS_RECAST=1)
+	endif()
 	add_doctest_source(engine_sim_tests engine_sim_engine_contract tests/engine_contract_test.cpp)
 
 	if(ENGINE_STATIC_GAME)
