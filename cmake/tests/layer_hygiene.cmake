@@ -75,9 +75,17 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "sdk/include/openbof3/sdk/types.hp
 	"namespace openbof3::sdk { struct Record; }\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/include/bof3/party.hpp"
 	"namespace bof3 { struct Party; }\n")
-openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/client/src/window.cpp"
-	"#include <SDL3/SDL.h>\n")
-openbof_run_layer(allowed)
+ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/client/src/window.cpp"
+ 	"#include <SDL3/SDL.h>\n")
+ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/foundation/src/io/vfs/text.cpp"
+ 	"#include <foundation/io/vfs/text.hpp>\n")
+ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/src/format/image.cpp"
+ 	"#include <engine/core/format_adapters.hpp>\n")
+ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/src/sys/dialogue/dialogue_state.cpp"
+ 	"#include <bof3/dialogue.hpp>\n")
+ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/src/battle/battle_members.hpp"
+ 	"#include <bof3/battle_members.hpp>\n")
+ openbof_run_layer(allowed)
 
 openbof_forbidden_fixture(adapter_sim "sdk/modding/src/package_host.cpp" "#include <engine/sim/world.hpp>\n")
 openbof_forbidden_fixture(package_host "sdk/modding/src/portable/package.cpp" "#include <foundation/host/files.hpp>\n")
@@ -109,5 +117,9 @@ openbof_forbidden_fixture(host_in_sim "engine/sim/src/state.inc" "#include <foun
 openbof_forbidden_fixture(rhi_in_sim "engine/sim/src/display.cpp" "#include <engine/rhi/rhi.hpp>\n")
 openbof_forbidden_fixture(sim_in_rhi "engine/rhi/src/render.cpp" "#include <engine/sim/world.hpp>\n")
 openbof_forbidden_fixture(sdl_in_public_client "engine/client/include/engine/client/audio.hpp" "#include <SDL3/SDL.h>\n")
+openbof_forbidden_fixture(vfs_nested_archive "engine/foundation/src/io/vfs/text.cpp" "#include <foundation/archive/zip_mount.hpp>\n")
+openbof_forbidden_fixture(core_format_sim "engine/core/src/format/image.cpp" "#include <engine/sim/world.hpp>\n")
+openbof_forbidden_fixture(dialogue_provider "games/bof3/src/sys/dialogue/dialogue_state.cpp" "#include <console/cdrom/disc.h>\n")
+openbof_forbidden_fixture(battle_provider "games/bof3/src/battle/battle_members.hpp" "#include \"../transition/x.hpp\"\n")
 
 message(STATUS "layer-hygiene tests passed")
