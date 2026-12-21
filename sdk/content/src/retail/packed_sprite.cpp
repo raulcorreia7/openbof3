@@ -40,6 +40,7 @@ PackedSprite parse_packed_sprite(wire::Bytes input) {
         throw std::runtime_error("invalid sprite stream marker or RAM size");
     input = input.subspan(6);
     wire::Buffer raw;
+    raw.reserve(size);
     std::vector<SpriteRun> runs;
     while (!input.empty() && input.front() != std::byte{255}) {
         auto run = read_run(input);
