@@ -135,25 +135,25 @@ ctest --test-dir build/port/runtime -V
 
 [The inventory tool](../../games/bof3/transition/retirement.py) writes `build/port/runtime/retirement.tsv` from the exact object list and `native/sources.tsv`. Each unit gets a row, even with no writable storage. Additional rows identify symbols by image, wrapper, name, section and byte count. Compare the same compiler, configuration and source pins. [The source map](../architecture/source-map.md) supplies call sites, tables and dispatch edges. An unresolved indirect call requires a trace.
 
-| Origin                                   | Compiled units | Writable symbols | Replacement owner                         |
-| ---------------------------------------- | -------------: | ---------------: | ----------------------------------------- |
-| Engine                                   |            285 |              114 | Clock, input, state, party, field systems |
-| Title                                    |              3 |                1 | Frontend state and presentation           |
-| Area                                     |            437 |            6,312 | AreaMap, FieldActor and area programs     |
-| Scenario                                 |            150 |              188 | ScenarioState and actor VM                |
-| Menu                                     |             74 |              585 | Dialogue, menus, commerce and saves       |
-| Battle                                   |             63 |              233 | BattleParty and turn resolution           |
-| Boss                                     |             28 |               94 | EnemyBattler and AI                       |
-| Battle magic                             |            308 |              407 | Effect timelines                          |
-| Character forms                          |              0 |                0 | Personal actions and disc identifiers     |
-| Community                                |             20 |              142 | FairyJob and village state                |
-| Generated image data                     |              6 |              241 | Frozen records and instance resources     |
-| Slot runtime                             |              1 |                7 | Per-world dispatch                        |
-| Enhanced base, console and formats       |             34 |               90 | Host services and optional importer       |
-| Enhanced game and runtime                |             18 |               39 | Instance, scheduler and overlay dispatch  |
-| PsyZ provider                            |            142 |              172 | Native math, audio, input and media       |
-| Session, controls, combat and rasterizer |             46 |                0 | Session adapters and field action rules   |
-| **Total**                                |      **1,615** |        **8,625** | **566 retired, 484 build omissions**      |
+| Origin                                  | Compiled units | Writable symbols | Replacement owner                             |
+| --------------------------------------- | -------------: | ---------------: | --------------------------------------------- |
+| Engine                                  |            285 |              114 | Clock, input, state, party, field systems     |
+| Title                                   |              3 |                1 | Frontend state and presentation               |
+| Area                                    |            437 |            6,312 | AreaMap, FieldActor and area programs         |
+| Scenario                                |            150 |              188 | ScenarioState and actor VM                    |
+| Menu                                    |             74 |              585 | Dialogue, menus, commerce and saves           |
+| Battle                                  |             63 |              233 | BattleParty and turn resolution               |
+| Boss                                    |             28 |               94 | EnemyBattler and AI                           |
+| Battle magic                            |            308 |              407 | Effect timelines                              |
+| Character forms                         |              0 |                0 | Personal actions and disc identifiers         |
+| Community                               |             20 |              142 | FairyJob and village state                    |
+| Generated image data                    |              6 |              241 | Frozen records and instance resources         |
+| Slot runtime                            |              1 |                7 | Per-world dispatch                            |
+| Enhanced base, console and formats      |             34 |               90 | Host services and optional importer           |
+| Enhanced game and runtime               |             18 |               39 | Instance, scheduler and overlay dispatch      |
+| PsyZ provider                           |            142 |              172 | Native math, audio, input and media           |
+| Session, controls, media and rasterizer |             59 |                0 | Session adapters, disc access and field rules |
+| **Total**                               |      **1,628** |        **8,625** | **566 retired, 484 build omissions**          |
 
 [The replacement list](../../games/bof3/transition/replaced-sources.txt) records 130 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
 
