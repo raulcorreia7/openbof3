@@ -1,67 +1,6 @@
 """Index selected metadata from the pinned Enhanced C source without a checkout."""
 
-from source_map_lib import (
-    EXE,
-    FIELD_TEST,
-    GAME,
-    OPS,
-    OUTPUT,
-    PORTS,
-    REVISION,
-    ROOT,
-    RULES,
-    SCENE,
-    SCHEMA,
-    SPELLS,
-    WOODS,
-    build,
-    catalog,
-    definition,
-    entries,
-    enum_value,
-    enums,
-    index,
-    link,
-    main,
-    owner,
-    placements,
-    record_ports,
-    scan,
-    snapshot,
-    syntax,
-)
-
-__all__ = [
-    "EXE",
-    "FIELD_TEST",
-    "GAME",
-    "OPS",
-    "OUTPUT",
-    "PORTS",
-    "REVISION",
-    "ROOT",
-    "RULES",
-    "SCENE",
-    "SCHEMA",
-    "SPELLS",
-    "WOODS",
-    "build",
-    "catalog",
-    "definition",
-    "entries",
-    "enum_value",
-    "enums",
-    "index",
-    "link",
-    "main",
-    "owner",
-    "placements",
-    "record_ports",
-    "scan",
-    "snapshot",
-    "syntax",
-]
-
+from source_index.cli import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

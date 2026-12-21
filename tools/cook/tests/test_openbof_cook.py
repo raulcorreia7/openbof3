@@ -17,7 +17,9 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import openbof_cook as cooker
+from cooker.model import KTX2_SIGNATURE, PNG_SIGNATURE, CookError
+from cooker.readers import extract_pack, inspect_pack, verify_pack
+from cooker.writers import cook_pack
 
 
 def make_valid_png(width: int = 2, height: int = 2) -> bytes:
@@ -33,7 +35,7 @@ def make_valid_png(width: int = 2, height: int = 2) -> bytes:
     )
     idat = zlib.compress(raw_scanlines)
     return (
-        cooker.PNG_SIGNATURE
+        PNG_SIGNATURE
         + chunk(b"IHDR", ihdr)
         + chunk(b"IDAT", idat)
         + chunk(b"IEND", b"")
@@ -44,7 +46,7 @@ def make_valid_ktx2(width: int = 4, height: int = 4) -> bytes:
     """Builds a minimal valid uncompressed RGBA8 KTX2 texture."""
     pixels = b"\xff\x00\x80\xff" * (width * height)
     header = (
-        cooker.KTX2_SIGNATURE
+        KTX2_SIGNATURE
         + struct.pack("<IIIIIIIII", 37, 1, width, height, 0, 0, 1, 1, 0)
         + b"\x00" * 32
     )
@@ -171,24 +173,24 @@ class TestOpenBofCook(unittest.TestCase):
             src = root / "mod"
             build_sample_mod(src)
             pack = root / "live.pk4"
-            cooker.cook_pack(src, pack)
+            cook_pack(src, pack)
             previous = pack.read_bytes()
             (src / "assets/textures/hero.png").write_bytes(make_valid_png(13, 9))
             with (
                 mock.patch.object(
-                    cooker.os, "fsync", side_effect=OSError("write interrupted")
+                    os, "fsync", side_effect=OSError("write interrupted")
                 ),
                 self.assertRaisesRegex(OSError, "write interrupted"),
             ):
-                cooker.cook_pack(src, pack)
+                cook_pack(src, pack)
             self.assertEqual(pack.read_bytes(), previous)
             self.assertEqual(set(root.iterdir()), {src, pack})
 
             with pack.open("rb") as mounted:
-                cooker.cook_pack(src, pack)
+                cook_pack(src, pack)
                 self.assertEqual(mounted.read(), previous)
             self.assertNotEqual(pack.read_bytes(), previous)
-            cooker.verify_pack(pack)
+            verify_pack(pack)
 
     def test_round_trip_cook_verify_extract_and_determinism(self) -> None:
         with tempfile.TemporaryDirectory(prefix="openbof_cook_rt_") as tmp:
@@ -200,9 +202,7 @@ class TestOpenBofCook(unittest.TestCase):
             pk4_b = tmp_path / "out_b.pk4"
             manifest_sidecar = tmp_path / "manifest.json"
 
-            m1 = cooker.cook_pack(
-                src, pk4_a, strict_refs=True, emit_manifest=manifest_sidecar
-            )
+            m1 = cook_pack(src, pk4_a, strict_refs=True, emit_manifest=manifest_sidecar)
             self.assertTrue(pk4_a.is_file())
             self.assertTrue(manifest_sidecar.is_file())
             self.assertEqual(m1["pack"]["id"], "sample.pack")
@@ -212,7 +212,7 @@ class TestOpenBofCook(unittest.TestCase):
             # Mutate file mtimes and cook again: output .pk4 must be byte-for-byte identical!
             os.utime(src / "pack.toml", (1700000000, 1700000000))
             os.utime(src / "assets" / "textures" / "hero.png", (1700001234, 1700001234))
-            m2 = cooker.cook_pack(src, pk4_b, strict_refs=True)
+            m2 = cook_pack(src, pk4_b, strict_refs=True)
             self.assertEqual(pk4_a.read_bytes(), pk4_b.read_bytes())
             self.assertEqual(m1["pack_sha256"], m2["pack_sha256"])
 
@@ -238,16 +238,16 @@ class TestOpenBofCook(unittest.TestCase):
             self.assertEqual(by_path["data/core.toml"]["compression"], "deflate")
 
             # Verify archive & inspect summary.
-            verified = cooker.verify_pack(pk4_a)
+            verified = verify_pack(pk4_a)
             self.assertEqual(verified["pack_sha256"], m1["pack_sha256"])
-            summary = cooker.inspect_pack(pk4_a)
+            summary = inspect_pack(pk4_a)
             self.assertEqual(summary["entry_count"], len(m1["entries"]))
 
             # Round-trip extract -> re-cook produces identical pack_sha256 and archive bytes!
             unpacked = tmp_path / "unpacked"
-            cooker.extract_pack(pk4_a, unpacked, verify=True)
+            extract_pack(pk4_a, unpacked, verify=True)
             pk4_c = tmp_path / "recooked.pk4"
-            m3 = cooker.cook_pack(unpacked, pk4_c, strict_refs=True)
+            m3 = cook_pack(unpacked, pk4_c, strict_refs=True)
             self.assertEqual(m3["pack_sha256"], m1["pack_sha256"])
             self.assertEqual(pk4_a.read_bytes(), pk4_c.read_bytes())
 
@@ -257,7 +257,7 @@ class TestOpenBofCook(unittest.TestCase):
             src = tmp_path / "mod"
             build_sample_mod(src)
             pk4 = tmp_path / "mod.pk4"
-            cooker.cook_pack(src, pk4, strict_refs=True)
+            cook_pack(src, pk4, strict_refs=True)
 
             # Tamper with scripts/control.luau inside the zip while keeping original cook_manifest.json.
             tampered = tmp_path / "tampered.pk4"
@@ -271,8 +271,8 @@ class TestOpenBofCook(unittest.TestCase):
                         data = b'saves.set("ready", "9")\n'
                     zout.writestr(info, data)
 
-            with self.assertRaises(cooker.CookError) as ctx:
-                cooker.verify_pack(tampered)
+            with self.assertRaises(CookError) as ctx:
+                verify_pack(tampered)
             self.assertIn("SHA-256 mismatch", str(ctx.exception))
 
     def test_invalid_assets_and_schemas_rejected(self) -> None:
@@ -285,16 +285,16 @@ class TestOpenBofCook(unittest.TestCase):
             bad_png = bytearray(make_valid_png())
             bad_png[-1] ^= 0xFF
             (src_png / "assets" / "textures" / "hero.png").write_bytes(bytes(bad_png))
-            with self.assertRaises(cooker.CookError) as ctx1:
-                cooker.cook_pack(src_png, validate_only=True)
+            with self.assertRaises(CookError) as ctx1:
+                cook_pack(src_png, validate_only=True)
             self.assertIn("CRC32", str(ctx1.exception))
 
             # 2. Invalid WAV rejected
             src_wav = tmp_path / "bad_wav"
             build_sample_mod(src_wav)
             (src_wav / "assets" / "audio" / "hit.wav").write_bytes(b"NOT_A_WAV_FILE")
-            with self.assertRaises(cooker.CookError) as ctx2:
-                cooker.cook_pack(src_wav, validate_only=True)
+            with self.assertRaises(CookError) as ctx2:
+                cook_pack(src_wav, validate_only=True)
             self.assertIn("RIFF/WAVE", str(ctx2.exception))
 
             # 3. Invalid OGG rejected
@@ -303,8 +303,8 @@ class TestOpenBofCook(unittest.TestCase):
             (src_ogg / "assets" / "audio" / "bgm.ogg").write_bytes(
                 b"BAD_OGG_HEADER_BYTES_1234567890"
             )
-            with self.assertRaises(cooker.CookError) as ctx3:
-                cooker.cook_pack(src_ogg, validate_only=True)
+            with self.assertRaises(CookError) as ctx3:
+                cook_pack(src_ogg, validate_only=True)
             self.assertIn("OggS", str(ctx3.exception))
 
             # 4. Broken prototype cross-reference rejected under strict_refs
@@ -314,8 +314,8 @@ class TestOpenBofCook(unittest.TestCase):
                 '[[formation]]\nid = "ghost_squad"\nname = "Ghost"\nenemies = ["nonexistent_enemy"]\n',
                 encoding="utf-8",
             )
-            with self.assertRaises(cooker.CookError) as ctx4:
-                cooker.cook_pack(src_ref, validate_only=True, strict_refs=True)
+            with self.assertRaises(CookError) as ctx4:
+                cook_pack(src_ref, validate_only=True, strict_refs=True)
             self.assertIn("unresolved reference", str(ctx4.exception))
 
             # 5. Path traversal require in Luau rejected
@@ -325,16 +325,16 @@ class TestOpenBofCook(unittest.TestCase):
                 'require("../../etc/passwd")\n',
                 encoding="utf-8",
             )
-            with self.assertRaises(cooker.CookError) as ctx5:
-                cooker.cook_pack(src_luau, validate_only=True)
+            with self.assertRaises(CookError) as ctx5:
+                cook_pack(src_luau, validate_only=True)
             self.assertIn("path traversal", str(ctx5.exception))
 
             # 6. Invalid KTX2 rejected
             src_ktx2 = tmp_path / "bad_ktx2"
             build_sample_mod(src_ktx2)
             (src_ktx2 / "assets" / "textures" / "hero.ktx2").write_bytes(b"NOT_KTX2")
-            with self.assertRaises(cooker.CookError) as ctx6:
-                cooker.cook_pack(src_ktx2, validate_only=True)
+            with self.assertRaises(CookError) as ctx6:
+                cook_pack(src_ktx2, validate_only=True)
             self.assertIn("KTX2", str(ctx6.exception))
 
     def test_cli_end_to_end_and_mod_toml_normalization(self) -> None:

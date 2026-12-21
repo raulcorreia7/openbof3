@@ -16,7 +16,7 @@ from .trial import trial_result
 
 def audit_trial(out: Path, case: dict, commands: list[str], trial: dict) -> None:
     """Rebuild the result from a saved trial. Never follow paths named in its JSON."""
-    from verify_parity import check_checkpoints, compare_audio
+    from parity.checks import check_checkpoints, compare_audio
 
     if out.is_symlink() or any(
         p.is_symlink()
@@ -62,7 +62,7 @@ def audit_captures(
     out: Path, case: dict, outputs: dict, artifacts: list, comparisons: list
 ) -> None:
     """Bind the original captures to the exact recording tick before comparing pixels."""
-    from verify_parity import decode_png_rgba
+    from parity.png import decode_png_rgba
 
     shots = sorted((tick, f"shot-{tick}.png") for tick, _ in case["markers"].values())
     if sorted((s["vblank"], Path(s["path"]).name) for s in artifacts) != shots:
