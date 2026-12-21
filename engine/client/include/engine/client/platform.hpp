@@ -57,6 +57,9 @@ enum InputKeyBits : u32 {
 // Returns detected physical system RAM in MiB via SDL_GetSystemRAM() (0 when unavailable).
 [[nodiscard]] u64 query_system_ram_mb() noexcept;
 
+// Relative module defaults live in lib/ beside the executable's bin/ directory.
+[[nodiscard]] Str resolve_default_module_path(StrView compiled, StrView argv0);
+
 struct WindowDesc {
     Str title = "Engine";
     u32 width = 1280;

@@ -41,6 +41,21 @@ TEST_CASE("platform: query_system_ram_mb reports positive RAM when SDL3 is enabl
 #endif
 }
 
+TEST_CASE("platform: package module defaults follow the executable and preserve absolute names") {
+    namespace fs = std::filesystem;
+    const auto program = fs::temp_directory_path() / "package" / "bin" / "player";
+    const auto absolute = (program.parent_path() / "custom").string();
+    CHECK(resolve_default_module_path("", program.string()).empty());
+    CHECK(resolve_default_module_path(absolute, program.string()) == absolute);
+
+    auto base = program.parent_path();
+#if defined(ENGINE_HAS_SDL3)
+    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = dir;
+#endif
+    const fs::path resolved{resolve_default_module_path("sub/game", program.string())};
+    CHECK(resolved == (base / ".." / "lib" / "sub" / "game").lexically_normal());
+}
+
 TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
 #if defined(ENGINE_HAS_SDL3)
     SdlWindowPlatform platform;
@@ -92,7 +107,7 @@ TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
     key_ev.type = SDL_EVENT_KEY_UP;
     key_ev.key.down = false;
     REQUIRE(SDL_PushEvent(&key_ev));
-    platform.poll_events();
+    platform.wait_event_timeout_ms(1);
     CHECK((platform.pressed_mask() & InputKeyAuxWest) != 0u);
     CHECK((platform.pressed_mask() & InputKeyEscape) == 0u);
     CHECK((platform.input_mask() & InputKeyAuxWest) == 0u);
@@ -137,6 +152,16 @@ TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
 }
 
 #if defined(ENGINE_HAS_SDL3)
+TEST_CASE("platform: shutting down one window keeps another window usable") {
+    SdlWindowPlatform first;
+    SdlWindowPlatform second;
+    REQUIRE(first.initialize({}));
+    REQUIRE(second.initialize({}));
+    first.shutdown();
+    REQUIRE(SDL_WasInit(SDL_INIT_VIDEO) == SDL_INIT_VIDEO);
+    CHECK(SDL_GetWindowID(static_cast<SDL_Window*>(second.native_window())) != 0u);
+}
+
 TEST_CASE("platform: gamepad hotplug, stick dead zone, button hold and disconnect") {
     SdlWindowPlatform platform;
     REQUIRE(platform.initialize({}));
