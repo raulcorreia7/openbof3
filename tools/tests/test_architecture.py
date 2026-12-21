@@ -55,6 +55,18 @@ class ArchitectureTests(unittest.TestCase):
                 'void f(){ std::filesystem::exists("x"); }',
                 "no-direct-file-process-calls",
             ),
+            "sdk/modding/src/mod_loader.cpp": (
+                "std::filesystem::path p;",
+                "no-direct-file-process-calls",
+            ),
+            "sdk/modding/src/portable/package.cpp": (
+                "#include <fstream>",
+                "no-direct-file-process-calls",
+            ),
+            "sdk/modding/src/package_host.cpp": (
+                "void f(){ std::system(cmd); }",
+                "no-process-spawn",
+            ),
             "engine/sim/src/state.cpp": (
                 "auto t = std::chrono::steady_clock::now();",
                 "no-nondeterministic-time-random",
@@ -93,6 +105,9 @@ class ArchitectureTests(unittest.TestCase):
             ),
         }
         accepted = {
+            "sdk/modding/include/openbof3/modding/package_host.hpp": (
+                "void load(const std::filesystem::path& path);"
+            ),
             "engine/client/src/platform.cpp": "SDL_Window *window;",
             "engine/rhi/src/rhi_sdl_gpu.cpp": "auto ticks = &SDL_GetTicks;",
             "engine/core/src/dynlib_posix.cpp": "auto load = &dlopen;",

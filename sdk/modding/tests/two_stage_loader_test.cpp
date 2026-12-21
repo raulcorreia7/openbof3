@@ -248,6 +248,8 @@ TEST_CASE("two_stage_loader: loads loose mod directory from disk cleanly") {
         f << "saves.set(\"loaded\", \"true\")\n";
     }
 
+    CHECK_FALSE(load_package_from_directory(tmp, {.max_script_bytes = 2}));
+    CHECK_FALSE(mount_package_from_path(tmp, {.max_total_bytes = 1}));
     auto pkg = load_package_from_directory(tmp);
     std::filesystem::create_directories(tmp / "scripts" / "data-updates.luau");
     std::ofstream(tmp / "scripts" / "data-updates.luau" / "misplaced.luau") << "return";
@@ -280,6 +282,8 @@ TEST_CASE("two_stage_loader: mounts and executes cooked .pk4 zip archive cleanly
                          {"scripts/control.luau", "saves.set(\"from_pk4\", \"yes\")\n"},
                      });
 
+    CHECK_FALSE(load_package_from_pk4(pk4_path, {.max_script_bytes = 2}));
+    CHECK_FALSE(load_package_from_path(pk4_path, {.max_document_bytes = 2}));
     auto pkg = load_package_from_path(pk4_path);
     std::filesystem::remove(pk4_path);
 

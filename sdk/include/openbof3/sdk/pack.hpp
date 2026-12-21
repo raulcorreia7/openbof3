@@ -7,6 +7,7 @@
 #include <foundation/io/packages.hpp>
 #include <foundation/io/vfs.hpp>
 
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -79,8 +80,10 @@ struct CookManifest {
 
 // Wraps a pack mount with validated aliases from its optional cook_manifest.json (format_version = 1).
 // Returns provider unchanged when cook_manifest.json is absent or defines no aliases.
+// Reads at most min(limit, 64 MiB) bytes.
 [[nodiscard]] Expected<std::shared_ptr<const foundation::io::mount>, PackError>
-wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text = nullptr);
+wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text = nullptr,
+                usize limit = std::numeric_limits<usize>::max());
 
 [[nodiscard]] Expected<PackPlan, PackProblem>
 resolve_pack_load_order(Span<const PackManifest> packs, foundation::io::version current_sdk_version,

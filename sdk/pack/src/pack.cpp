@@ -1,5 +1,6 @@
 #include <foundation/io/name_table.hpp>
 #include <foundation/io/path.hpp>
+#include <foundation/io/vfs.hpp>
 #include <openbof3/sdk/pack.hpp>
 
 #include <algorithm>
@@ -454,37 +455,26 @@ Expected<CookManifest, PackError> parse_cook_manifest(StrView json_text) {
 }
 
 Expected<std::shared_ptr<const foundation::io::mount>, PackError>
-wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text) {
+wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text, usize limit) {
     if (manifest_text) manifest_text->reset();
     if (!provider) {
         return std::unexpected(PackError{"pack mount provider is null"});
     }
 
-    const auto st = provider->stat("cook_manifest.json");
-    if (!st) {
-        if (st.error() == foundation::io::vfs_error::not_found) {
-            return provider;
-        }
-        return std::unexpected(PackError{describe_alias_vfs_error(st.error())});
+    const usize read_limit = std::min(limit, kMaxCookManifestBytes);
+    auto raw = foundation::io::read_text(*provider, "cook_manifest.json", read_limit);
+    if (!raw) {
+        const auto error = raw.error();
+        if (error == foundation::io::vfs_error::not_found) return provider;
+        if (error == foundation::io::vfs_error::invalid_path)
+            return std::unexpected(PackError{"cook_manifest.json must be a regular file"});
+        if (error == foundation::io::vfs_error::too_large)
+            return std::unexpected(PackError{"cook_manifest.json exceeds maximum supported size"});
+        if (error == foundation::io::vfs_error::io)
+            return std::unexpected(PackError{"failed to read cook_manifest.json"});
+        return std::unexpected(PackError{describe_alias_vfs_error(error)});
     }
-    if (st->directory) {
-        return std::unexpected(PackError{"cook_manifest.json must be a regular file"});
-    }
-    if (st->size > kMaxCookManifestBytes) {
-        return std::unexpected(PackError{"cook_manifest.json exceeds maximum supported size"});
-    }
-
-    auto opened = provider->open("cook_manifest.json");
-    if (!opened) {
-        return std::unexpected(PackError{"failed to open cook_manifest.json"});
-    }
-
-    const auto byte_count = static_cast<usize>(st->size);
-    Str raw(byte_count, '\0');
-    if (!foundation::io::read_exact(**opened, 0u, std::as_writable_bytes(std::span(raw)))) {
-        return std::unexpected(PackError{"failed to read cook_manifest.json"});
-    }
-    auto manifest = read_manifest(raw);
+    auto manifest = read_manifest(*raw);
     if (!manifest) {
         return std::unexpected(std::move(manifest.error()));
     }
@@ -492,7 +482,7 @@ wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>*
     if (!aliased) {
         return std::unexpected(PackError{describe_alias_vfs_error(aliased.error())});
     }
-    if (manifest_text) *manifest_text = std::move(raw);
+    if (manifest_text) *manifest_text = std::move(*raw);
     return std::move(*aliased);
 }
 

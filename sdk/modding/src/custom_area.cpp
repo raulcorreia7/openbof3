@@ -1,5 +1,6 @@
 #include <engine/sim/luau_host.hpp>
 #include <openbof3/modding/custom_area.hpp>
+#include <openbof3/modding/prototype_luau.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -420,7 +421,7 @@ extract_custom_areas(const engine::sim::PrototypeDb& db) {
 Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
 extract_custom_areas(const PrototypeRegistry& registry) {
     engine::sim::PrototypeDb db;
-    registry.export_to_luau_db(db);
+    export_to_luau_db(registry, db);
     return extract_custom_areas(db);
 }
 

@@ -67,6 +67,17 @@ public:
     }
 };
 
+TEST_CASE("mount lists complete paths in lexical order without reading files") {
+    const auto source = memory({{"data/z", {}}, {"data/a/b", {}}, {"data/a.txt", {}}, {"other", {}}});
+    const std::vector<std::string> subtree{"data/a.txt", "data/a/b", "data/z"};
+    CHECK(source->list_files("data") == subtree);
+    auto all = subtree;
+    all.emplace_back("other");
+    CHECK(source->list_files() == all);
+    CHECK(source->list_files("absent") == std::unexpected(vfs_error::not_found));
+    CHECK(broken_mount{}.list_files() == std::unexpected(vfs_error::corrupt));
+}
+
 TEST_CASE("foundation_io_vfs: bounded text reads retain the selected provider") {
     const auto files = memory({{"scripts/main", text(std::string_view("a\0b", 3))}, {"empty", {}}});
     CHECK(read_text(*files, "scripts/main", 3) == std::string("a\0b", 3));

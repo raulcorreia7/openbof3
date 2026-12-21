@@ -4,10 +4,10 @@
 // and seamless C++ <-> Luau RulePipeline interoperability.
 
 #include <openbof3/modding/prototype_registry.hpp>
+#include <openbof3/modding/string_map.hpp>
 #include <openbof3/sdk/types.hpp>
 
 #include <algorithm>
-#include <ankerl/unordered_dense.h>
 #include <concepts>
 #include <exception>
 #include <functional>
@@ -468,16 +468,6 @@ private:
         }
     };
 
-    struct TransparentStrHash {
-        using is_transparent = void;
-        using is_avalanching = void;
-        [[nodiscard]] u64 operator()(StrView sv) const noexcept { return ankerl::unordered_dense::hash<StrView>{}(sv); }
-    };
-    struct TransparentStrEqual {
-        using is_transparent = void;
-        [[nodiscard]] bool operator()(StrView a, StrView b) const noexcept { return a == b; }
-    };
-
     template <class Ctx> Expected<TypedChannel<Ctx>*, Str> get_or_create_channel(StrView hook_name) {
         const auto it = channels_.find(hook_name);
         if (it == channels_.end()) {
@@ -496,7 +486,7 @@ private:
     bool unregister_token(StrView hook_name, u64 token);
     void purge_channels();
 
-    ankerl::unordered_dense::map<Str, std::unique_ptr<IChannel>, TransparentStrHash, TransparentStrEqual> channels_;
+    StringMap<std::unique_ptr<IChannel>> channels_;
     ErrorSink error_sink_;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
     u64 next_token_ = 0;
