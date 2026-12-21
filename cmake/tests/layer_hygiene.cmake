@@ -71,6 +71,12 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/client/src/paths.cpp"
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/sim/tests/events_test.cpp"
 	"#include <doctest/doctest.h>\nTEST_CASE(\"test\") {}\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "tools/tests/test_content.py" "import unittest\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "sdk/include/openbof3/sdk/types.hpp"
+	"namespace openbof3::sdk { struct Record; }\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/include/bof3/party.hpp"
+	"namespace bof3 { struct Party; }\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/client/src/window.cpp"
+	"#include <SDL3/SDL.h>\n")
 openbof_run_layer(allowed)
 
 openbof_forbidden_fixture(misplaced_test "sdk/pack/src/data_test.cpp" "int main() { return 0; }\n")
@@ -84,5 +90,16 @@ openbof_forbidden_fixture(host_in_archive "engine/foundation/src/archive/reader.
 openbof_forbidden_fixture(archive_in_io "engine/foundation/src/io/vfs.cpp" "#include <foundation/archive/zip_mount.hpp>\n")
 openbof_forbidden_fixture(file_in_archive "engine/foundation/src/archive/zip.cpp" "#include <fstream>\n")
 openbof_forbidden_fixture(game_token_in_engine "engine/core/include/core/owner.hpp" "// bof3 owner reference\n")
+openbof_forbidden_fixture(game_directory "engine/sim/src/Bof3/model.cpp" "struct Model {};\n")
+openbof_forbidden_fixture(product_header "engine/core/include/engine/core/OpenBOF3.hpp" "#pragma once\n")
+openbof_forbidden_fixture(product_target "engine/sim/CMakeLists.txt" "add_library(openbof3_sim STATIC sim.cpp)\n")
+openbof_forbidden_fixture(game_template "engine/rhi/src/layout.c.in" "int BOF3_counter;\n")
+openbof_forbidden_fixture(game_in_sdk "sdk/include/openbof3/sdk/types.hpp" "namespace bof3 { struct Party; }\n")
+openbof_forbidden_fixture(game_in_modding "sdk/modding/src/bof3_registry.cpp" "struct Table {};\n")
+openbof_forbidden_fixture(snapshot_in_module "engine/core/src/import.cppm" "#include <engine/sim/world.hpp>\n")
+openbof_forbidden_fixture(host_in_sim "engine/sim/src/state.inc" "#include <foundation/host/files.hpp>\n")
+openbof_forbidden_fixture(rhi_in_sim "engine/sim/src/display.cpp" "#include <engine/rhi/rhi.hpp>\n")
+openbof_forbidden_fixture(sim_in_rhi "engine/rhi/src/render.cpp" "#include <engine/sim/world.hpp>\n")
+openbof_forbidden_fixture(sdl_in_public_client "engine/client/include/engine/client/audio.hpp" "#include <SDL3/SDL.h>\n")
 
 message(STATUS "layer-hygiene tests passed")
