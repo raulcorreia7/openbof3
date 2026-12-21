@@ -127,9 +127,9 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
-	# 2. SDL includes only under engine/client/ or engine/rhi/src/rhi_{sdl_gpu,bgfx}.cpp; zero SDL/Vulkan/DX12/X11/Wayland in core/sim/headless
-	if(text MATCHES "${sdl_include}" AND NOT path MATCHES "^engine/client/(src|tests)/" AND NOT path STREQUAL "engine/rhi/src/rhi_sdl_gpu.cpp" AND NOT path STREQUAL "engine/rhi/src/rhi_bgfx.cpp")
-		message(STATUS "layer-hygiene: SDL include outside engine/client/ or engine/rhi/src/rhi_{sdl_gpu,bgfx}.cpp in ${path}")
+	# 2. SDL includes only under engine/client/ or engine/rhi/src/{sdl_gpu,bgfx}/; zero SDL/Vulkan/DX12/X11/Wayland in core/sim/headless
+	if(text MATCHES "${sdl_include}" AND NOT path MATCHES "^engine/client/(src|tests)/" AND NOT path MATCHES "^engine/rhi/src/(sdl_gpu|bgfx)/")
+		message(STATUS "layer-hygiene: SDL include outside engine/client/ or engine/rhi/src/{sdl_gpu,bgfx}/ in ${path}")
 		math(EXPR violations "${violations} + 1")
 	endif()
 	if(path MATCHES "^engine/(core|sim|hosts/headless)/" AND text MATCHES "${gpu_win_include}")

@@ -13,12 +13,25 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import verify_parity as parity
 
 REPLAY_TOOLS = Path(__file__).resolve().parents[2] / "games/bof3/tools"
 if str(REPLAY_TOOLS) not in sys.path:
     sys.path.insert(0, str(REPLAY_TOOLS))
-import replay as replay_tool
+import image_trace
+from parity.checks import compare_audio
+from parity.cli import main as parity_main
+from parity.png import encode_png_rgba
+from parity.route import Route, expand_enhanced_route
+from replay_runner import trial as replay_trial
+from replay_runner.audit import audit_captures
+from replay_runner.cli import main as replay_main
+from replay_runner.model import REPLAYS, VANILLA
+from replay_runner.recording import (
+    check_client_timeline,
+    recording,
+    resident_top_at,
+)
+from replay_runner.trial import play, preflight, trial_result
 
 
 def replay_file(
@@ -29,7 +42,7 @@ def replay_file(
     residency: list | None = None,
 ) -> str:
     lines = [
-        replay_tool.VANILLA,
+        VANILLA,
         "# version = 1",
         '# serial = "SLUS-00422"',
         f'# track_sha256 = ["{"a" * 64}", "{"a" * 64}"]',
@@ -67,7 +80,7 @@ class ParityTest(unittest.TestCase):
             "walk right for 4\npress cross every 10 for 30\nshot menu\n"
             "at 90 hold start for 2\nshot absolute\nwalk left until display 2\nshot field\n"
         )
-        route = parity.expand_enhanced_route(self.route)
+        route = expand_enhanced_route(self.route)
         self.assertEqual(route.flags, ["--fast-cd-load", "--fast-story"])
         self.assertEqual(
             route.flat.count('step "Path #1"\ntap cross\nrelease cross'), 2
@@ -84,18 +97,18 @@ class ParityTest(unittest.TestCase):
         ):
             self.route.write_text(invalid)
             with self.assertRaises(ValueError):
-                parity.expand_enhanced_route(self.route)
+                expand_enhanced_route(self.route)
 
     def test_native_recording_preserves_the_rules_header(self):
         raw = "# bof3-replay-v1 vanilla=true\n# shot 18 title menu\nat 5 hold start for 2\n"
         self.route.write_text(raw)
         self.assertEqual(
-            parity.expand_enhanced_route(self.route),
-            parity.Route(raw, [], {"title": "18"}),
+            expand_enhanced_route(self.route),
+            Route(raw, [], {"title": "18"}),
         )
         self.route.write_text(raw + "# shot 19 title field\n")
         with self.assertRaises(ValueError):
-            parity.expand_enhanced_route(self.route)
+            expand_enhanced_route(self.route)
 
     def test_fresh_pairs_and_one_frame_per_command(self):
         self.route.write_text("wait image menu\nwait vblanks 4\nshot title\n")
@@ -124,7 +137,7 @@ class ParityTest(unittest.TestCase):
                     json.dumps({"artifacts": {"shots": [shot]}})
                 )
                 if case != "stale":
-                    parity.encode_png_rgba(left, 4, 3, pixels)
+                    encode_png_rgba(left, 4, 3, pixels)
             else:
                 self.assertEqual(cmd[cmd.index("--size") + 1], "1280x960")
                 tick = 13 if case == "mistimed" else 14
@@ -132,15 +145,15 @@ class ParityTest(unittest.TestCase):
                     1 if case == "incomplete" else 2
                 )
                 if case != "stale":
-                    parity.encode_png_rgba(right, 4, 3, pixels)
+                    encode_png_rgba(right, 4, 3, pixels)
                 if case == "extra":
-                    parity.encode_png_rgba(right.with_name("extra.png"), 4, 3, pixels)
+                    encode_png_rgba(right.with_name("extra.png"), 4, 3, pixels)
             return subprocess.CompletedProcess(cmd, 0, output, "")
 
         with patch.object(subprocess, "run", side_effect=capture):
             for case in ("match", "mistimed", "stale", "incomplete", "extra"):
                 with self.subTest(case=case):
-                    self.assertEqual(parity.main(args), int(case != "match"))
+                    self.assertEqual(parity_main(args), int(case != "match"))
                     report = json.loads((self.out / "summary.json").read_text())
                     self.assertEqual(report["ok"], case == "match")
                     self.assertEqual(len(report["comparisons"]), int(case != "stale"))
@@ -158,10 +171,10 @@ class ParityTest(unittest.TestCase):
         ):
             (self.out / "openbof.pcm").write_bytes(data)
             self.assertEqual(
-                parity.compare_audio(self.out, 44100)["first_different_frame"], frame
+                compare_audio(self.out, 44100)["first_different_frame"], frame
             )
         with self.assertRaises(ValueError):
-            parity.compare_audio(self.out, 48000)
+            compare_audio(self.out, 48000)
 
     def test_frame_parser_rejects_malformed_missing_or_backwards_ticks(self):
         self.script.write_text("none 10\nnone 4 title\n")
@@ -192,11 +205,11 @@ class ParityTest(unittest.TestCase):
             with self.subTest(case=tag):
 
                 def fake_openbof(cmd, *, out_text=stdout, **kwargs):
-                    parity.encode_png_rgba(shot, 4, 3, pixels)
+                    encode_png_rgba(shot, 4, 3, pixels)
                     return subprocess.CompletedProcess(cmd, 0, out_text, "")
 
                 with patch.object(subprocess, "run", side_effect=fake_openbof):
-                    rc = parity.main(
+                    rc = parity_main(
                         [
                             "--out",
                             str(self.out),
@@ -213,7 +226,7 @@ class ParityTest(unittest.TestCase):
         # recording() rejects duplicate image ticks.
         raw = "\n".join(
             [
-                replay_tool.VANILLA,
+                VANILLA,
                 "# version = 1",
                 '# serial = "SLUS-00422"',
                 "# tick_rate = [53693175, 897619]",
@@ -232,12 +245,12 @@ class ParityTest(unittest.TestCase):
         rec = self.out / "dup.replay"
         rec.write_text(raw + "\n")
         with self.assertRaises(ValueError):
-            replay_tool.recording(rec)
+            recording(rec)
 
         # check_client_timeline catches non-increasing ticks and spurious intermediate area loads.
         case = {"ticks": 20, "images": [[1, "exe/a"], [10, "emi/b"]]}
         self.assertEqual(
-            replay_tool.check_client_timeline(
+            check_client_timeline(
                 [[1, "exe/a", 0], [5, "exe/a", 0], [10, "emi/b", 0], [20, "emi/b", 0]],
                 case,
             ),
@@ -264,12 +277,12 @@ class ParityTest(unittest.TestCase):
             ("nonzero_stub", [[1, "exe/a", 0], [10, "emi/b", 1], [20, "emi/b", 0]]),
         ):
             with self.subTest(timeline=tag):
-                self.assertTrue(replay_tool.check_client_timeline(observed, case))
+                self.assertTrue(check_client_timeline(observed, case))
 
     def test_partial_recording_stops_at_marker_and_keeps_command_prefix(self):
-        route = replay_tool.REPLAYS / "save-and-load.replay"
-        full_case, full_commands = replay_tool.recording(route)
-        case, commands = replay_tool.recording(route, through="yraall")
+        route = REPLAYS / "save-and-load.replay"
+        full_case, full_commands = recording(route)
+        case, commands = recording(route, through="yraall")
         self.assertEqual(case["ticks"], 48500)
         self.assertEqual(case["through"], "yraall")
         self.assertIsNone(case["pcm_sha256"])
@@ -290,7 +303,7 @@ class ParityTest(unittest.TestCase):
         self.assertEqual(commands, prefix)
         self.assertEqual(commands[-1].split()[-1], "yraall")
         with self.assertRaises(ValueError):
-            replay_tool.recording(route, through="missing")
+            recording(route, through="missing")
         with (
             patch.object(
                 sys,
@@ -299,12 +312,12 @@ class ParityTest(unittest.TestCase):
             ),
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
-            self.assertEqual(replay_tool.main(), 0)
+            self.assertEqual(replay_main(), 0)
         self.assertIn("partial through yraall 48500 ticks", output.getvalue())
 
     def test_partial_run_uses_marker_boundary_and_exact_comparisons(self):
-        route = replay_tool.REPLAYS / "save-and-load.replay"
-        case, _ = replay_tool.recording(route, through="yraall")
+        route = REPLAYS / "save-and-load.replay"
+        case, _ = recording(route, through="yraall")
         args = argparse.Namespace(
             disc=self.out / "disc.cue",
             cards=None,
@@ -321,11 +334,9 @@ class ParityTest(unittest.TestCase):
 
         with (
             patch.object(subprocess, "run", side_effect=fake_run),
-            patch.object(replay_tool, "trial_result", return_value={"failures": []}),
+            patch.object(replay_trial, "trial_result", return_value={"failures": []}),
         ):
-            replay_tool.play(
-                args, case, self.out / "trial", route, self.out / "commands.txt"
-            )
+            play(args, case, self.out / "trial", route, self.out / "commands.txt")
         cmd = seen["cmd"]
         self.assertEqual(cmd[cmd.index("--enhanced-frames") + 1], "48500")
         self.assertEqual(
@@ -343,7 +354,7 @@ class ParityTest(unittest.TestCase):
         (enhanced / "route_raw.txt").write_bytes(b"route\n")
         tops = case["resident_tops"]
         observed = [
-            [tick, replay_tool.resident_top_at(tops, tick), 0]
+            [tick, resident_top_at(tops, tick), 0]
             for tick in sorted({case["ticks"], *(t for t, _ in tops)})
         ]
         summary = {
@@ -370,22 +381,22 @@ class ParityTest(unittest.TestCase):
         }
         (out / "summary.json").write_text(json.dumps(summary))
         (enhanced / "report.json").write_text(json.dumps(reference))
-        result = replay_tool.trial_result(out, case)
+        result = trial_result(out, case)
         self.assertEqual(result["failures"], [])
         self.assertEqual(result["audio"]["openbof_sha256"], "c" * 64)
         stale = [list(row) for row in observed]
         stale[-1][1] = "stale/area"
         summary["openbof"]["timeline"] = stale
         (out / "summary.json").write_text(json.dumps(summary))
-        self.assertTrue(replay_tool.trial_result(out, case)["failures"])
+        self.assertTrue(trial_result(out, case)["failures"])
         summary["openbof"]["timeline"] = observed
         (out / "summary.json").write_text(json.dumps(summary))
         (enhanced / "saves/card1.mcr").write_bytes(b"changed")
-        self.assertTrue(replay_tool.trial_result(out, case)["failures"])
+        self.assertTrue(trial_result(out, case)["failures"])
         (enhanced / "saves/card1.mcr").write_bytes(b"blank")
         summary["audio"]["first_different_frame"] = 4
         (out / "summary.json").write_text(json.dumps(summary))
-        self.assertTrue(replay_tool.trial_result(out, case)["failures"])
+        self.assertTrue(trial_result(out, case)["failures"])
 
     def test_event_residency_same_tick_operations_and_derived_fields(self):
         events = [
@@ -405,7 +416,7 @@ class ParityTest(unittest.TestCase):
                 shots=[(12, "mid", "emi/b"), (20, "end", "emi/b")],
             )
         )
-        case, commands = replay_tool.recording(route)
+        case, commands = recording(route)
         self.assertEqual(case["residency"], events)
         self.assertEqual(
             case["images"],
@@ -448,7 +459,7 @@ class ParityTest(unittest.TestCase):
                     replay_file(ticks=20, residency=events, shots=[(20, "end", "a")])
                 )
                 with self.assertRaises(ValueError):
-                    replay_tool.recording(route)
+                    recording(route)
         both = self.out / "both.replay"
         both.write_text(
             replay_file(
@@ -459,11 +470,11 @@ class ParityTest(unittest.TestCase):
             )
         )
         with self.assertRaises(ValueError):
-            replay_tool.recording(both)
+            recording(both)
         neither = self.out / "neither.replay"
         neither.write_text(replay_file(ticks=20, shots=[(20, "end", "a")]))
         with self.assertRaises(ValueError):
-            replay_tool.recording(neither)
+            recording(neither)
 
     def test_event_residency_markers_require_current_top(self):
         stale = self.out / "stale.replay"
@@ -475,7 +486,7 @@ class ParityTest(unittest.TestCase):
             )
         )
         with self.assertRaises(ValueError):
-            replay_tool.recording(stale)
+            recording(stale)
         reveal = self.out / "reveal.replay"
         reveal.write_text(
             replay_file(
@@ -484,7 +495,7 @@ class ParityTest(unittest.TestCase):
                 shots=[(10, "back", "a"), (20, "end", "a")],
             )
         )
-        case, _ = replay_tool.recording(reveal)
+        case, _ = recording(reveal)
         self.assertEqual(case["resident_tops"], [[1, "a"], [5, "b"], [8, "a"]])
         self.assertEqual(case["markers"]["back"], [10, "a"])
 
@@ -497,7 +508,7 @@ class ParityTest(unittest.TestCase):
                 shots=[(20, "end", "c")],
             )
         )
-        case, _ = replay_tool.recording(route)
+        case, _ = recording(route)
         self.assertEqual(
             case["resident_tops"],
             [[1, "a"], [3, "b"], [5, "a"], [8, "c"]],
@@ -512,16 +523,14 @@ class ParityTest(unittest.TestCase):
             [8, "c", 0],
             [20, "c", 0],
         ]
-        self.assertEqual(replay_tool.check_client_timeline(good, case), [])
+        self.assertEqual(check_client_timeline(good, case), [])
         self.assertTrue(
-            replay_tool.check_client_timeline(
-                [row for row in good if row[0] != 5], case
-            )
+            check_client_timeline([row for row in good if row[0] != 5], case)
         )
         for tick, image, stubs in [(4, "a", 0), (6, "b", 0), (8, "a", 0), (8, "c", 1)]:
             observed = [[tick, image, stubs] if row[0] == tick else row for row in good]
             with self.subTest(tick=tick, image=image, stubs=stubs):
-                self.assertTrue(replay_tool.check_client_timeline(observed, case))
+                self.assertTrue(check_client_timeline(observed, case))
 
     def test_paired_traces_validate_order_and_all_observer_fields(self):
         ref, client = self.out / "ref.tsv", self.out / "client.tsv"
@@ -531,18 +540,18 @@ class ParityTest(unittest.TestCase):
         trace = first + second + last
         ref.write_text(trace)
         client.write_text(trace)
-        events = replay_tool.image_trace.compare(ref, client)
+        events = image_trace.compare(ref, client)
         self.assertEqual(events, [[1, "+exe/a"], [2, "+emi/b"], [2, "-emi/b"]])
         route = self.out / "paired.replay"
         route.write_text(
             replay_file(ticks=2, residency=events, shots=[(2, "now", "exe/a")])
         )
-        case, _ = replay_tool.recording(route)
+        case, _ = recording(route)
         self.assertEqual(case["images"], [[1, "exe/a"], [2, "emi/b"]])
         self.assertEqual(case["resident_tops"], [[1, "exe/a"], [2, "exe/a"]])
         client.write_text(trace.replace("1\texe/a\temi/b", "0\texe/a\temi/b"))
         with self.assertRaises(ValueError):
-            replay_tool.image_trace.compare(ref, client)
+            image_trace.compare(ref, client)
         for malformed in (
             "",
             first + first,
@@ -555,7 +564,7 @@ class ParityTest(unittest.TestCase):
             with self.subTest(row=malformed), self.assertRaises(ValueError):
                 ref.write_text(malformed)
                 client.write_text(malformed)
-                replay_tool.image_trace.compare(ref, client)
+                image_trace.compare(ref, client)
 
     def test_event_residency_partial_through_crops_events_and_tops(self):
         events = [
@@ -579,7 +588,7 @@ class ParityTest(unittest.TestCase):
                 ],
             )
         )
-        full, full_commands = replay_tool.recording(route)
+        full, full_commands = recording(route)
         self.assertEqual(
             full["resident_tops"],
             [[1, "exe/a"], [4, "exe/a"], [8, "emi/c"], [12, "emi/d"]],
@@ -588,7 +597,7 @@ class ParityTest(unittest.TestCase):
             full["images"],
             [[1, "exe/a"], [4, "emi/b"], [8, "emi/c"], [12, "emi/d"]],
         )
-        part, commands = replay_tool.recording(route, through="late")
+        part, commands = recording(route, through="late")
         self.assertEqual(part["ticks"], 10)
         self.assertEqual(part["through"], "late")
         self.assertIsNone(part["pcm_sha256"])
@@ -611,7 +620,7 @@ class ParityTest(unittest.TestCase):
             elapsed += int(command.split()[1])
             ticks.append(elapsed)
         self.assertEqual(ticks, [1, 4, 6, 8, 10])
-        same, same_commands = replay_tool.recording(route, through="same")
+        same, same_commands = recording(route, through="same")
         self.assertEqual(same["ticks"], 8)
         self.assertEqual(
             same["resident_tops"], [[1, "exe/a"], [4, "exe/a"], [8, "emi/c"]]
@@ -621,22 +630,18 @@ class ParityTest(unittest.TestCase):
         self.assertEqual(sum(int(c.split()[1]) for c in same_commands), 8)
         self.assertEqual(same_commands[-1].split()[-1], "same")
         with self.assertRaises(ValueError):
-            replay_tool.recording(route, through="missing")
+            recording(route, through="missing")
 
     def test_unloads_can_expose_an_older_resident_image(self):
         case = {"ticks": 20, "images": [[1, "a"], [3, "b"], [5, "c"]]}
         start = [[1, "a", 0], [3, "b", 0], [5, "c", 0], [10, "b", 0]]
-        self.assertFalse(
-            replay_tool.check_client_timeline([*start, [20, "a", 0]], case)
-        )
-        self.assertTrue(replay_tool.check_client_timeline([*start, [20, "c", 0]], case))
+        self.assertFalse(check_client_timeline([*start, [20, "a", 0]], case))
+        self.assertTrue(check_client_timeline([*start, [20, "c", 0]], case))
         # The Dauna boss and Camp diary use this form of return.
         with patch.object(
             subprocess, "run", side_effect=AssertionError("unexpected gameplay")
         ):
-            self.assertEqual(
-                replay_tool.preflight(sorted(replay_tool.REPLAYS.glob("*.replay"))), 0
-            )
+            self.assertEqual(preflight(sorted(REPLAYS.glob("*.replay"))), 0)
 
     def test_offline_review_uses_original_pixels_and_marker_ticks(self):
         case = {"markers": {"entry": [12, "a"]}, "dimensions": [4, 3]}
@@ -652,12 +657,10 @@ class ParityTest(unittest.TestCase):
         shots = [{"vblank": 12, "path": left}]
 
         def review(*pairs):
-            replay_tool.audit_captures(
-                self.out, case, {left: "", right: ""}, shots, list(pairs)
-            )
+            audit_captures(self.out, case, {left: "", right: ""}, shots, list(pairs))
 
         for filename in (left, right):
-            parity.encode_png_rgba(self.out / filename, 4, 3, bytes(48))
+            encode_png_rgba(self.out / filename, 4, 3, bytes(48))
         review(pair)
         for pairs in (
             [],
@@ -667,7 +670,7 @@ class ParityTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 review(*pairs)
         for width, height, pixels in [(4, 3, bytes(47) + b"\x01"), (3, 4, bytes(48))]:
-            parity.encode_png_rgba(self.out / right, width, height, pixels)
+            encode_png_rgba(self.out / right, width, height, pixels)
             with self.assertRaises(ValueError):
                 review(pair)
         (self.out / right).write_bytes(b"corrupt")
@@ -678,13 +681,13 @@ class ParityTest(unittest.TestCase):
         left, right = self.out / "left.png", self.out / "right.png"
         args = ["--out", str(self.out), "--strict", "--pairs", f"shot={left}:{right}"]
         pixels = bytearray([0, 0, 0, 255]) * (640 * 480)
-        parity.encode_png_rgba(left, 640, 480, pixels)
-        self.assertEqual(parity.main(args), 1)
-        parity.encode_png_rgba(right, 640, 480, pixels)
-        self.assertEqual(parity.main(args), 0)
+        encode_png_rgba(left, 640, 480, pixels)
+        self.assertEqual(parity_main(args), 1)
+        encode_png_rgba(right, 640, 480, pixels)
+        self.assertEqual(parity_main(args), 0)
         pixels[4] = 1  # Outside the reduced 320x240 comparison grid.
-        parity.encode_png_rgba(right, 640, 480, pixels)
-        self.assertEqual(parity.main(args), 1)
+        encode_png_rgba(right, 640, 480, pixels)
+        self.assertEqual(parity_main(args), 1)
 
 
 if __name__ == "__main__":
