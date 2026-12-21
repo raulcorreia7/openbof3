@@ -45,4 +45,7 @@ private:
 SpriteData parse_sprite(std::span<const std::byte> payload);
 std::vector<std::byte> encode_sprite(const SpriteData& sprite);
 
+// Palette-index pixels in scanline order for storage variants 1 and 2.
+std::vector<u8> decode_sprite_sheet(const SpriteSheet& sheet);
+
 } // namespace content::retail

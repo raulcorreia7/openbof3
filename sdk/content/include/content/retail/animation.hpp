@@ -18,6 +18,8 @@ struct SpriteCell {
     u8 size_flags;
     i8 x, y;
     u8 u, v;
+
+    bool operator==(const SpriteCell&) const = default;
 };
 
 struct SpriteAnimation {

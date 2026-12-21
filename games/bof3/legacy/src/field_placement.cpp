@@ -6,6 +6,7 @@
 #include <foundation/base/bytes.hpp>
 #include <foundation/base/scalars.hpp>
 
+#include "field_exits.hpp"
 #include "field_records.hpp"
 
 #include <algorithm>
@@ -24,8 +25,6 @@ using foundation::scalars::u64;
 
 constexpr u32 kAreaLoads = 0x8017F974u;
 constexpr u32 kProgram = content::retail::usa_addresses.modules[6];
-constexpr u32 kFirstAreaModule = 52u;
-constexpr u32 kAreaCount = 200u;
 constexpr usize kSectorSize = 2048u;
 constexpr u8 kEnd = 0xFFu;
 constexpr u8 kBranch = 0xF0u;
@@ -55,7 +54,7 @@ bool compatible_scene(Scenes scenes, std::span<const byte> before, std::span<con
 }
 
 bool area_load_address(const FieldPlacement& field, u32& load) noexcept {
-    if (field.area >= kAreaCount || field.executable.size() < kSectorSize) return false;
+    if (field.area >= field::area_count || field.executable.size() < kSectorSize) return false;
     constexpr std::array<char, 8> magic = {'P', 'S', '-', 'X', ' ', 'E', 'X', 'E'};
     for (usize i = 0; i < magic.size(); ++i) {
         if (octet(field.executable, i) != static_cast<u8>(magic[i])) return false;
@@ -75,7 +74,8 @@ bool area_load_address(const FieldPlacement& field, u32& load) noexcept {
 
 bool setup_region(const FieldPlacement& field, std::span<const byte> module, Setup& region) noexcept {
     if (module.size() < sizeof(u32)) return false;
-    if (static_cast<u64>(load_le<u32>(module.data())) != static_cast<u64>(kFirstAreaModule) + field.area) return false;
+    if (static_cast<u64>(load_le<u32>(module.data())) != static_cast<u64>(field::first_area_module) + field.area)
+        return false;
 
     u32 area_load = 0;
     if (!area_load_address(field, area_load) || area_load < kProgram) return false;
@@ -128,8 +128,7 @@ bool valid_actor(const FieldPlacement& field, Scenes scenes, field::Record actor
 
 bool validate_module(const FieldPlacement& field, Scenes scenes, std::span<const byte> original,
                      std::span<const byte> candidate, Setup setup) noexcept {
-    if (!std::ranges::equal(original.first(setup.start), candidate.first(setup.start))) return false;
-
+    // Exit table prefix edits are validated and rebuilt separately from the setup stream.
     auto at = setup.start;
     while (at < setup.limit && octet(original, at) != kEnd) {
         const auto op = octet(original, at);
@@ -200,7 +199,7 @@ bool canonical_field_area(std::string_view normalized_path, u32& area) noexcept 
     }
     const auto world = world_digits[0] * 10u + world_digits[1];
     const auto parsed = area_digits[0] * 100u + area_digits[1] * 10u + area_digits[2];
-    if (parsed >= kAreaCount) return false;
+    if (parsed >= field::area_count) return false;
     const auto expected_world = std::min(parsed / 38u, 4u);
     if (world != expected_world) return false;
     area = parsed;
@@ -209,7 +208,7 @@ bool canonical_field_area(std::string_view normalized_path, u32& area) noexcept 
 
 bool canonical_field_entries(const content::retail::EmiArchive& archive, u32 area,
                              FieldArchiveEntries& entries) noexcept {
-    if (area >= kAreaCount) return false;
+    if (area >= field::area_count) return false;
     FieldArchiveEntries found;
     usize matches = 0;
     const auto take = [&](usize at, bool match, const content::retail::EmiEntry*& slot, usize& index) -> bool {
@@ -231,7 +230,7 @@ bool canonical_field_entries(const content::retail::EmiArchive& archive, u32 are
         }
     }
     if (matches != 4u || !found.module || found.module->payload.size() < sizeof(u32) ||
-        load_le<u32>(found.module->payload.data()) != kFirstAreaModule + area) {
+        load_le<u32>(found.module->payload.data()) != field::first_area_module + area) {
         return false;
     }
     entries = found;
@@ -240,7 +239,7 @@ bool canonical_field_entries(const content::retail::EmiArchive& archive, u32 are
 
 bool apply_field_placement(const FieldPlacement& field, std::span<byte> original,
                            std::span<const byte> candidate) noexcept {
-    if (field.width == 0 || field.height == 0 || field.area >= kAreaCount) return false;
+    if (field.width == 0 || field.height == 0 || field.area >= field::area_count) return false;
     if (original.size() != candidate.size()) return false;
     Setup setup{};
     if (!setup_region(field, std::span<const byte>(original), setup)) return false;
@@ -250,6 +249,7 @@ bool apply_field_placement(const FieldPlacement& field, std::span<byte> original
     } catch (const std::exception&) {
         return false;
     }
+    if (!apply_exit_changes(original, candidate, setup.start, setup.limit, field.width, field.height)) return false;
     apply_module(original, candidate, setup);
     return true;
 }

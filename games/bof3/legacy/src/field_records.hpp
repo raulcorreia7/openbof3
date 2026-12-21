@@ -6,7 +6,11 @@
 
 namespace bof3::legacy::field {
 
+using foundation::scalars::u32;
 using foundation::scalars::u8;
+
+inline constexpr u32 first_area_module = 52;
+inline constexpr u32 area_count = 200;
 
 struct Record {
     u8 size;

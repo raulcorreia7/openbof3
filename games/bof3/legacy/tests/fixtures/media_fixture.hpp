@@ -403,6 +403,56 @@ inline AreaFixture make_area_fixture(u32 area = kAreaIndex) {
     return fixture;
 }
 
+inline constexpr usize kExitTableStart = 4;
+inline constexpr usize kExitRowBytes = 12;
+inline constexpr usize kExitRowCount = 4;
+
+inline void put_field_exit_row(std::vector<std::byte>& module, usize index, std::initializer_list<u8> row) {
+    put_bytes(module, kExitTableStart + index * kExitRowBytes, row);
+}
+
+// Adds four valid direct exits before the setup stream and points the area load record at them.
+inline void attach_field_exits(AreaFixture& fixture) {
+    auto& module = fixture.module;
+    put_le32(module, kModuleOffsetLoad + 0x20, kProgram + kExitTableStart);
+    module[kModuleOffsetLoad + 0x30] = static_cast<std::byte>(kExitRowCount - 1);
+    put_field_exit_row(module, 0, {0, 0, 10, 0, 0x00, 0x02, 0x00, 0x03, 0, 1, 1, 0});
+    put_field_exit_row(module, 1, {1, 0, 2, 0, 0x00, 0x01, 0x00, 0x01, 0, 1, 2, 0});
+    put_field_exit_row(module, 2, {2, 1, 33, 0, 0, 0, 0, 0, 1, 2, 3, 0});
+    put_field_exit_row(module, 3, {3, 0, 45, 0, 0x00, 0x03, 0x00, 0x02, 0, 1, 4, 0});
+    fixture.archive = make_field_archive(fixture);
+}
+
+inline constexpr usize kAreaAnimationSlot = 4;
+
+// One section and one two-frame clip: two show steps, one jump step, and two padding bytes.
+inline std::vector<std::byte> make_field_animation_script() {
+    return {
+        std::byte{4},    std::byte{0},    std::byte{0},    std::byte{0},    std::byte{2},    std::byte{0},
+        std::byte{2},    std::byte{3},    std::byte{3},    std::byte{0},    std::byte{4},    std::byte{1},
+        std::byte{0x80}, std::byte{1},    std::byte{4},    std::byte{0},    std::byte{10},   std::byte{0},
+        std::byte{1},    std::byte{0x05}, std::byte{0xf8}, std::byte{0xf0}, std::byte{0x10}, std::byte{0x20},
+        std::byte{1},    std::byte{0x05}, std::byte{0xf8}, std::byte{0xf0}, std::byte{0x10}, std::byte{0x21},
+        std::byte{0x55}, std::byte{0xaa},
+    };
+}
+
+// Appends the canonical area script slot to a fixture archive.
+inline void attach_field_animation(AreaFixture& fixture) {
+    auto archive = parse_emi(fixture.archive);
+    const auto payload = make_field_animation_script();
+    EmiEntry entry;
+    entry.ram_ptr = usa_addresses.area_script;
+    entry.file_type = 0;
+    entry.first_word = first_word(payload);
+    entry.table_unknown = 0xa104;
+    entry.payload = payload;
+    const usize aligned = (payload.size() + emi_sector_size - 1) & ~(emi_sector_size - 1);
+    entry.padding.assign(aligned - payload.size(), std::byte{0x55});
+    archive.entries.push_back(std::move(entry));
+    fixture.archive = encode_emi(archive);
+}
+
 inline AreaFixture make_empty_grid_fixture(usize width = 8, usize height = 6) {
     AreaFixture fixture = make_area_fixture();
     fixture.width = static_cast<u8>(width);

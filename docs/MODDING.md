@@ -130,7 +130,7 @@ end)
 
 The campaign runs `bof3.luau_damage_mod` once per positive party hit after the critical-hit calculation. The tag is `damage`. Enemy attacks and misses skip this callback. The campaign also exposes `bof3.luau_encounter_mod` for scaled field distance. Its tag is `encounter` and `rules.param("running")` returns 1 or 0. Both pipelines run the before, resolve and after stages. The runtime quarantines a rule that fails.
 
-F6 prepares new data, validates controls and media, and installs the new systems in the game’s simulation world. A rejected selection leaves the old callbacks, saves and live world intact. The SDK also supports [reloading a single control script](architecture/modding-and-assets.md#control-scripts).
+F6 prepares new data, validates controls and media, and installs the new systems in the game’s simulation world. A rejected selection leaves the old callbacks, saves and live world intact. The game freezes disc archive contents at startup. Restart to apply [field edits](architecture/modding-and-assets.md#import-studio-field-edits) or other EMI changes. The SDK also supports [reloading a single control script](architecture/modding-and-assets.md#control-scripts).
 
 ## Custom areas in the SDK
 
