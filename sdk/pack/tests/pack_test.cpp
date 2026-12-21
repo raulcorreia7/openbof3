@@ -6,6 +6,7 @@
 #include <array>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <stdexcept>
 #include <vector>
@@ -303,8 +304,8 @@ title = "Modded Title"
     REQUIRE_MESSAGE(merged->contains("Quit"), "sibling key 'quit' clobbered in merged TOML");
 
     // Deterministic VFS provenance resolves each asset path to its highest-priority mount.
-    const auto tmp = std::filesystem::temp_directory_path() / "openbof3_vfs_prov_test";
-    std::filesystem::remove_all(tmp);
+    const fixtures::TemporaryDirectory temporary;
+    const auto tmp = temporary.path();
     const auto base_dir = tmp / "base";
     const auto mod_dir = tmp / "mod";
     std::filesystem::create_directories(base_dir / "assets/textures");
@@ -329,8 +330,6 @@ title = "Modded Title"
     REQUIRE_MESSAGE((hero_prov.has_value() && *hero_prov == "mod.hd_textures"),
                     "expected mod.hd_textures provenance for hero.png");
     REQUIRE_MESSAGE((bg_prov.has_value() && *bg_prov == "base.pack"), "expected base.pack provenance for bg.png");
-
-    std::filesystem::remove_all(tmp);
 }
 
 TEST_CASE("pack_test: cook_manifest_format_version_1_parse_and_validation") {
@@ -453,8 +452,8 @@ TEST_CASE("pack_test: cook_manifest_format_version_1_parse_and_validation") {
 }
 
 TEST_CASE("pack_test: wrap_pack_mount_resolves_exact_before_aliases_preserves_isolation_and_fallback") {
-    const auto tmp = std::filesystem::temp_directory_path() / "openbof3_pack_aliases_test";
-    std::filesystem::remove_all(tmp);
+    const fixtures::TemporaryDirectory temporary;
+    const auto tmp = temporary.path();
 
     const auto pack_dir = tmp / "dedup_pack";
     const auto loose_b_dir = tmp / "loose_override_b";
@@ -541,8 +540,5 @@ TEST_CASE("pack_test: wrap_pack_mount_resolves_exact_before_aliases_preserves_is
     }
     REQUIRE(async_vfs.remove_mount(loose_a_id));
     CHECK(read_vfs(async_vfs.snapshot(), "assets/textures/sprites/bank_a/s0.png") == "CANON_SPRITE");
-
-    std::filesystem::remove_all(tmp);
 }
-
 } // namespace

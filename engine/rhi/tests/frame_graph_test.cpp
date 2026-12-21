@@ -6,6 +6,7 @@
 #include <cmath>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <stdexcept>
 
 namespace {
@@ -16,9 +17,8 @@ using namespace engine::slang;
 using namespace engine::core::literals;
 
 TEST_CASE("frame_graph_test: test_shader_pso_disk_cache") {
-    const std::filesystem::path cache_dir = std::filesystem::temp_directory_path() / "open_rhi_shader_cache_test";
-    std::error_code ec;
-    std::filesystem::remove_all(cache_dir, ec);
+    const fixtures::TemporaryDirectory temporary;
+    const auto cache_dir = temporary.path() / "cache";
 
     ShaderCompileRequest req{};
     req.shader_id = "hd2d_billboard"_id;
@@ -51,8 +51,6 @@ TEST_CASE("frame_graph_test: test_shader_pso_disk_cache") {
         REQUIRE_MESSAGE((warm_cache.compile_count() == 0u && warm_cache.cache_hit_count() == 1u),
                         "disk cache hit should incur zero compiles");
     }
-
-    std::filesystem::remove_all(cache_dir, ec);
 }
 
 TEST_CASE("frame_graph_test: test_frame_graph_culling_aliasing_and_hd2d") {
@@ -240,5 +238,4 @@ TEST_CASE("frame_graph_test: rhi_capabilities_and_strict_contract_validation") {
     device.destroy_texture(rgba);
     device.destroy_texture(r8);
 }
-
 } // namespace

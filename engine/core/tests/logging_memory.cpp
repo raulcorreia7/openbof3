@@ -6,6 +6,7 @@
 #include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -137,9 +138,8 @@ TEST_CASE("logging_memory: structured_channels_and_runtime_filtering") {
     // Verify spdlog file sink writes structured records and closes cleanly.
     set_structured_log_sink(nullptr, nullptr);
     reset_log_levels();
-    const std::filesystem::path log_path = std::filesystem::temp_directory_path() / "engine_spdlog_test.log";
-    std::error_code ec;
-    std::filesystem::remove(log_path, ec);
+    const fixtures::TemporaryDirectory temporary;
+    const auto log_path = temporary.path() / "record.log";
     REQUIRE(set_log_file(log_path.string()));
     ENGINE_LOG_CH_INFO(LogChannel::Engine, "spdlog_file_probe");
     close_log_file();
@@ -148,7 +148,6 @@ TEST_CASE("logging_memory: structured_channels_and_runtime_filtering") {
         const Str contents((std::istreambuf_iterator<char>(ifs)), {});
         CHECK(contents.contains("[engine] spdlog_file_probe"));
     }
-    std::filesystem::remove(log_path, ec);
 }
 
 TEST_CASE("logging_memory: cross_platform_module_naming") {
@@ -182,9 +181,8 @@ TEST_CASE("logging_memory: cross_platform_module_naming") {
     CHECK(mac_cands[1].ends_with("libgame.dylib"));
 
     // Verify resolve_module_path finds a lib-prefixed file on disk from a bare stem.
-    auto tmp_dir = create_private_temp_dir("engine_modname_");
-    REQUIRE(tmp_dir.has_value());
-    const std::filesystem::path dir_path(*tmp_dir);
+    const fixtures::TemporaryDirectory temporary;
+    const auto dir_path = temporary.path();
     const std::filesystem::path lib_file =
         dir_path / format_module_filename("sample_game", host_module_platform(), true);
     {
@@ -194,9 +192,6 @@ TEST_CASE("logging_memory: cross_platform_module_naming") {
     const Str stem_path = (dir_path / "sample_game").string();
     const Str resolved = resolve_module_path(stem_path);
     CHECK(resolved == lib_file.string());
-
-    std::error_code ec;
-    std::filesystem::remove_all(dir_path, ec);
 }
 
 TEST_CASE("logging_memory: five_tier_memory_context_frame_scratch_and_scene_reset") {
@@ -271,5 +266,4 @@ TEST_CASE("logging_memory: five_tier_memory_context_frame_scratch_and_scene_rese
     CHECK((reinterpret_cast<uptr>(h) % 64u) == 0u);
     MemoryContext::heap_free(h);
 }
-
 } // namespace
