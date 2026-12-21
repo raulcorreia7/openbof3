@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -27,7 +28,11 @@ struct FieldStory {
     }
 
     void inc_script_var(u32 index, i32 delta = 1) noexcept {
-        if (index < script_vars.size()) script_vars[index] += delta;
+        if (index >= script_vars.size()) return;
+        constexpr i64 low = std::numeric_limits<i32>::min();
+        constexpr i64 high = std::numeric_limits<i32>::max();
+        const i64 next = static_cast<i64>(script_vars[index]) + static_cast<i64>(delta);
+        script_vars[index] = static_cast<i32>(std::clamp(next, low, high));
     }
 
     [[nodiscard]] bool test(u16 key, u32 initial_chapter, u32 current_room) const {
