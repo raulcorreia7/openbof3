@@ -36,7 +36,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr u64 schema = 0x424f463353455301ULL;
-    static constexpr u32 version = 38;
+    static constexpr u32 version = 39;
     // The target loans width * height RGBA pixels for this call only. A null result declines the frame.
     using AcquireDisplay = u8* (*)(void*, u32 width, u32 height, f32 aspect) noexcept;
     enum class OpenError : u8 { Incompatible, Media, Verification, Startup, None };

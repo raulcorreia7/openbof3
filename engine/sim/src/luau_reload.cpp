@@ -1,5 +1,6 @@
 #include "luau_reload.hpp"
 
+#include <algorithm>
 #include <entt/entity/snapshot.hpp>
 
 namespace engine::sim {
@@ -78,8 +79,19 @@ void LuauReload::commit() {
     for (const auto& event : events) world_.event_bus().emit<LuauNamedEvent>(event);
 }
 
-void LuauReload::discard_rules() {
-    for (const auto id : pipelines) world_.rules().erase_empty<LuauRuleContext>(id);
+void LuauReload::exclude_system(StrId id) {
+    removed_.push_back(id);
+}
+
+bool LuauReload::has_system(StrId id) const {
+    return std::ranges::contains(added_, id) ||
+           (!std::ranges::contains(removed_, id) && world_.scheduler().has_system(id));
+}
+
+bool LuauReload::register_system(StrId id) {
+    if (id.empty() || has_system(id)) return false;
+    added_.push_back(id);
+    return true;
 }
 
 } // namespace engine::sim

@@ -32,7 +32,7 @@ bof3::u32 session_encounter_arm(bof3::u32 base, bof3::u32 cap, bof3::u32 previou
 
 bof3::u32 session_encounter_distance(bof3::u32 steps, bof3::i32 running) {
     const auto& policy = session_field_controls().encounters;
-    return policy.scaled_distance(policy.distance(steps, running != 0));
+    return policy.final_distance(steps, running != 0);
 }
 
 bof3::u32 session_encounter_route(bof3::u32 distance, bof3::u32 threshold, bof3::i32 draw_time, bof3::i32 blocked,

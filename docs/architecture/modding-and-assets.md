@@ -58,9 +58,11 @@ For independent games, [CharacterStats and StatCaps](../../games/bof3/include/bo
 
 Pass script bytes to `LuauHost::reload_mod` or pass a mod ID, the host VFS and a virtual path to `reload_mod_from_file`. Both check `LuauQuotas::max_script_bytes` (4 MiB by default) before compilation. A mounted script is read from the resolved provider. A disappearing file fails the reload even if another provider has a file of the same size and name. The client owns directory watching and debounce timing.
 
-The SDK runs `control.luau` against frozen records. Reset an active loader before selecting a different set of packs. Failure during initial control startup detaches the new registrations and restores mod saves. Initial startup can still change entities, so use an isolated candidate world for a whole pack set.
+The data phases run in a temporary world. A successful load publishes frozen prototypes. The campaign prepares its [asset layers](../../games/bof3/src/sys/campaign_data.cpp) before asking [CampaignMods](../../games/bof3/src/sys/campaign_mods.cpp) to activate controls in the live simulation.
 
-A single control reload first compiles the replacement. During execution, the candidate sees its own entity, transform, schema and relation changes. The host publishes them, pending events and save data only after success. On failure it restores the prior callbacks, rule quarantine, scheduler order and generation. Reload and reset are unavailable inside callbacks. The campaign currently runs only the data phase on F6.
+All control scripts in the selection share a staged set of entity, component, schema, relation, event and save changes. Later scripts see earlier writes. Options and media must validate before the old controls are detached. Rejected scripts leave prior registrations, system order, rule quarantine and saved values in place. Successful replacements run on the next host tick. The SDK rejects reloads inside callbacks.
+
+Use [ModRuntime](../../sdk/modding/include/openbof3/modding/mod_runtime.hpp) to bind editable options to a live world. `publish_snapshot` skips unchanged generations. The [client](client.md#open-the-mod-menu) reads the active options through the world context. On unload the game removes that reference before destroying the runtime.
 
 ### Script components
 
@@ -92,7 +94,7 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof3/modding/
 
 ## Per-world rules
 
-Session ABI 38 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 39 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
 
 | Policy                                                            | Responsibility                                              |
 | ----------------------------------------------------------------- | ----------------------------------------------------------- |

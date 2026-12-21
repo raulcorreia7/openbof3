@@ -281,6 +281,37 @@ TEST_CASE("platform: host-only playback controls are optional rebindable binding
     CHECK(map.action_mask_for_key(70u) == InputKeyNone);
 }
 
+TEST_CASE("platform: mods host key is free of quick save, reload, and module reload bindings") {
+    InputActionMap map;
+    CHECK(InputKeyMods == (1u << 29u));
+    CHECK(map.action_name(InputKeyMods) == "mods");
+    CHECK(map.action_mask_for_key(62u) == InputKeySave);       // F5 quick save
+    CHECK(map.action_mask_for_key(63u) == InputKeyReload);     // F6 reload mods
+    CHECK(map.action_mask_for_key(64u) == InputKeyReloadGame); // F7 reload module
+    CHECK(map.action_mask_for_key(67u) == InputKeyMods);       // F10 mods overlay
+    for (const auto& [sc, bit] : map.key_bindings()) {
+        if (sc == 67u) CHECK(bit == InputKeyMods);
+    }
+
+    const Str toml = map.serialize_toml();
+    InputActionMap restored;
+    REQUIRE(restored.load_toml(toml));
+    CHECK(restored.action_mask_for_key(62u) == InputKeySave);
+    CHECK(restored.action_mask_for_key(63u) == InputKeyReload);
+    CHECK(restored.action_mask_for_key(64u) == InputKeyReloadGame);
+    CHECK(restored.action_mask_for_key(67u) == InputKeyMods);
+
+    InputActionMap partial;
+    REQUIRE(partial.load_toml("[keyboard]\nconfirm = [\"Key#13\"]\n"));
+    CHECK(partial.action_mask_for_key(62u) == InputKeySave);
+    CHECK(partial.action_mask_for_key(67u) == InputKeyMods);
+
+    for (const auto& [bit, name] : map.summary_labels()) {
+        (void)name;
+        CHECK(bit != InputKeyMods);
+    }
+}
+
 TEST_CASE("platform: polling file watcher classifies and recursively detects mod scripts, textures, and locales") {
     using namespace engine::core;
 

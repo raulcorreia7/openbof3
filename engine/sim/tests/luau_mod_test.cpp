@@ -187,6 +187,65 @@ TEST_CASE("luau_mod_test: test_sandbox_escapes_and_quotas_blocked") {
     REQUIRE_MESSAGE(r_after.has_value(), "host unhealthy after quota interruption");
 }
 
+TEST_CASE("Data phases publish only validated records into the live simulator") {
+    SimWorld world;
+    LuauHost luau{world};
+    ModScriptSet mod;
+    mod.mod_id = "isolated";
+    mod.data_luau = R"luau(
+        data.extend({{ type = "item", id = "spear", cost = 2 }})
+        ecs.create()
+        saves.set("stage", "data")
+        rules.add("data_only", "preview", "resolve", 1, function(v, c) return v, c end)
+    )luau";
+    mod.data_updates_luau = "data.patch('item', 'spear', {cost = 3})";
+    mod.data_final_fixes_luau = "error('cancel')";
+    const auto scripts = std::span(&mod, 1);
+    CHECK_FALSE(luau.run_stage1_data(scripts));
+    CHECK_FALSE(luau.prototypes().find("item", "spear"));
+    CHECK(world.registry().storage<entt::entity>().free_list() == 0);
+    CHECK_FALSE(world.mod_saves().get("isolated"));
+    CHECK_FALSE(world.rules().find<LuauRuleContext>("data_only"_id));
+    mod.data_final_fixes_luau.clear();
+    REQUIRE(luau.run_stage1_data(scripts));
+    const auto* spear = luau.prototypes().find("item", "spear");
+    REQUIRE(spear);
+    CHECK(spear->numbers.at("cost") == 3);
+    CHECK(world.registry().storage<entt::entity>().free_list() == 0);
+    CHECK_FALSE(world.mod_saves().get("isolated"));
+    CHECK_FALSE(world.rules().find<LuauRuleContext>("data_only"_id));
+}
+
+TEST_CASE("Luau saves use binary strings, a stable key order and complete records") {
+    SimWorld world;
+    LuauHost luau{world};
+    constexpr StrView write = R"luau(
+        saves.set("z", "last")
+        saves.set("a\000key", "x\000y")
+        saves.set("a", "first")
+        assert(saves.get("a\000key") == "x\000y")
+        assert(saves.get("a") == "first")
+    )luau";
+    REQUIRE(luau.eval_mod_chunk("binary", "write", write).has_value());
+    const auto saved = world.mod_saves().get("binary");
+    REQUIRE(saved);
+    const char expected[] = "1:a5:first\n5:a\0key3:x\0y\n1:z4:last\n";
+    CHECK(std::ranges::equal(*saved, std::as_bytes(std::span(expected, sizeof(expected) - 1))));
+    const auto revision = luau.save_revision();
+    REQUIRE(luau.reload_mod("binary", write).has_value());
+    CHECK(luau.save_revision() == revision);
+    for (const StrView tail : {"10:truncated", "18446744073709551616:overflow", "1:a3:bad\n", "1:b2:x"}) {
+        const Str input = "1:a5:first\n" + Str(tail);
+        const auto bytes = std::as_bytes(std::span(input));
+        world.mod_saves().set("binary", bytes);
+        luau.restore_mod_saves();
+        CHECK(luau.eval_mod_chunk("binary", "read", "assert(saves.get('a') == nil)").has_value());
+        CHECK_FALSE(luau.eval_mod_chunk("binary", "write", "saves.set('a', 'other')").has_value());
+        luau.persist_mod_saves();
+        CHECK(std::ranges::equal(*world.mod_saves().get("binary"), bytes));
+    }
+}
+
 TEST_CASE("luau_mod_test: security_kv_overflow_teardown_uaf_and_stale_entity") {
     SimWorld world;
 

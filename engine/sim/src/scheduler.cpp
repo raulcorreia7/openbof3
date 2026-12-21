@@ -26,6 +26,11 @@ void PhaseScheduler::resolve(SystemEntry& entry) noexcept {
     if (enabled) entry.enabled = *enabled->enabled;
 }
 
+bool PhaseScheduler::has_system(StrId id) const noexcept {
+    return std::ranges::any_of(
+        phases_, [id](const auto& list) { return std::ranges::find(list, id, &SystemEntry::id) != list.end(); });
+}
+
 PhaseScheduler::SystemEntry* PhaseScheduler::find_system(StrId id) noexcept {
     if (id.empty()) return nullptr;
     for (auto& list : phases_) {

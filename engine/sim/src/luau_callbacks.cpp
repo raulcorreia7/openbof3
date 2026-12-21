@@ -56,16 +56,13 @@ int events_subscribe(lua_State* state) {
     auto& host = registration_host(state, "events.subscribe");
     const StrId id{checked_name(state, 1)};
     luaL_checktype(state, 2, LUA_TFUNCTION);
-    if (!host.event_bridge.active()) {
-        host.event_bridge = host.world.event_bus().subscribe<LuauNamedEvent>([&host](const LuauNamedEvent& event) {
-            const auto it = host.event_handlers.find(event.name);
-            if (it == host.event_handlers.end()) return;
-            for (const auto& handler : it->second) call_one(host, handler.mod_id, handler.fn_ref, event.payload);
-        });
-    }
     const int ref = lua_ref(state, 2);
     auto& rt = host.mod_runtime(host.current_mod_id);
-    host.add_event_handler(id, {Str(host.current_mod_id), ref, host.system_order_for(rt), rt.registered_events.size()});
+    const u64 order = host.system_order_for(rt);
+    if (!host.pending) {
+        host.connect_events();
+        host.add_event_handler(id, {Str(host.current_mod_id), ref, order, rt.registered_events.size()});
+    }
     rt.registered_events.emplace_back(id, ref);
     return 0;
 }
@@ -170,11 +167,7 @@ int rules_add(lua_State* state) {
     const StrId id{name};
     const StrId owner{host.current_mod_id};
     auto& registry = host.world.rules();
-    const bool created = host.pending && !registry.find<LuauRuleContext>(pipe_id);
-    auto* pipe = registry.try_get_or_create<LuauRuleContext>(pipe_id);
-    if (!pipe) luaL_error(state, "rules.add pipeline context type mismatch");
-
-    if (created) host.pending->pipelines.push_back(pipe_id);
+    if (!registry.accepts<LuauRuleContext>(pipe_id)) luaL_error(state, "rules.add pipeline context type mismatch");
     const int ref = lua_ref(state, 5);
     auto rule = std::make_shared<Host::RuleState>(Str(host.current_mod_id), Str(pipeline), Str(name));
     auto callback = [&host, alive = host.alive_token, rule = std::move(rule), ref](LuauRuleContext& ctx,
@@ -182,7 +175,7 @@ int rules_add(lua_State* state) {
         if (rule->quarantined || !alive->load(std::memory_order_acquire)) return;
         run_rule(host, *rule, ref, ctx, cancelled);
     };
-    pipe->add_rule(owner, id, stage, priority, callback);
+    if (!host.pending) registry.get_or_create<LuauRuleContext>(pipe_id).add_rule(owner, id, stage, priority, callback);
     auto& list = host.mod_runtime(host.current_mod_id).registered_rules;
     const auto it =
         std::ranges::find_if(list, [&](const Host::SavedRule& r) { return r.pipe_id == pipe_id && r.rule_id == id; });
@@ -213,7 +206,10 @@ bool apply_override(Host& host, Runtime& rt, StrId id, bool enabled, int ref = L
         update.fn_ref = it->fn_ref;
     }
     const StrId owner{host.current_mod_id};
-    if (!host.world.scheduler().set_override(id, owner, host.system_order_for(rt), update.replacement, enabled)) {
+    const auto order = host.system_order_for(rt);
+    if (host.pending) {
+        if (!host.pending->has_system(id)) return false;
+    } else if (!host.world.scheduler().set_override(id, owner, order, update.replacement, enabled)) {
         return false;
     }
     if (it == layers.end())
@@ -251,14 +247,17 @@ bool register_system(Host& host, SimPhase phase, StrId id, i32 priority, int ref
     const auto own = std::ranges::find(rt.registered_systems, id, &Host::SavedSystem::id);
     if (own == rt.registered_systems.end()) {
         auto fn = make_system(host, ref);
-        if (!scheduler.try_register_system(phase, id, fn, priority)) return false;
+        if (host.pending) {
+            if (!host.pending->register_system(id)) return false;
+        } else if (!scheduler.try_register_system(phase, id, fn, priority))
+            return false;
         host.system_order_for(rt);
         rt.registered_systems.push_back({phase, id, priority, std::move(fn), ref});
         return true;
     }
-    if (own->phase != phase || !scheduler.set_priority(id, priority)) return false;
+    if (own->phase != phase || (!host.pending && !scheduler.set_priority(id, priority))) return false;
     if (!apply_override(host, rt, id, true, ref)) {
-        (void)scheduler.set_priority(id, own->priority);
+        if (!host.pending) (void)scheduler.set_priority(id, own->priority);
         return false;
     }
     own->priority = priority;
@@ -276,6 +275,15 @@ int systems_register(lua_State* state) {
 }
 
 } // namespace
+
+void LuauHost::Impl::connect_events() {
+    if (event_bridge.active()) return;
+    event_bridge = world.event_bus().subscribe<LuauNamedEvent>([this](const LuauNamedEvent& event) {
+        const auto it = event_handlers.find(event.name);
+        if (it == event_handlers.end()) return;
+        for (const auto& handler : it->second) call_one(*this, handler.mod_id, handler.fn_ref, event.payload);
+    });
+}
 
 void register_luau_callbacks(lua_State* state, LuauHost::Impl* host) {
     push_lib_table(state, host, "events", {{"subscribe", &events_subscribe}, {"emit", &events_emit}});

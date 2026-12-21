@@ -8,6 +8,9 @@ extern "C" {
 
 int32_t session_battle_scale_damage(int32_t damage_value, int32_t multiplier, uint16_t elements,
                                     int32_t element_modifier, int32_t holy_rate);
+/* Applies the active final-damage modifier once to a player-attributed hit, saturating to the s16 hit domain.
+   Zero damage (miss/immune) and enemy hits pass through unchanged. */
+int32_t session_battle_final_damage(int32_t damage, int player_attacker);
 int32_t session_battle_base_damage(int32_t power, int32_t defense, int skip_reduction, int32_t random_low);
 int32_t session_battle_party_base_damage(int32_t power, int32_t defense, unsigned party_defense, int skip_reduction,
                                          int32_t attacker_level, const unsigned char* band_divisors,

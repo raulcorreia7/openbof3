@@ -157,6 +157,12 @@ public:
         if (pipeline && !pipeline->dispatching() && pipeline->size() == 0) pipelines_.erase(pipeline_id);
     }
 
+    template <class Ctx> [[nodiscard]] bool accepts(StrId id) const noexcept {
+        if (id.empty()) return false;
+        const auto it = pipelines_.find(id);
+        return it == pipelines_.end() || it->second->type == typeid(Ctx);
+    }
+
     template <class Ctx> [[nodiscard]] RulePipeline<Ctx>* try_get_or_create(StrId pipeline_id) {
         if (pipeline_id.empty()) return nullptr;
         if (pipelines_.contains(pipeline_id)) return find<Ctx>(pipeline_id);
