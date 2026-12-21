@@ -1,7 +1,9 @@
 #pragma once
 
 // Declarative, priority-ordered TriggerRegistry (event + condition + action) with
-// one-shot support, tick cooldowns, composable data-driven predicates, and error isolation.
+// one-shot support, tick cooldowns, composable data-driven predicates, error isolation,
+// and per-mod trigger identity. Bare id APIs require an unambiguous owner; scoped APIs
+// address (mod_id, trigger_id) explicitly.
 
 #include <openbof3/modding/prototype_registry.hpp>
 #include <openbof3/sdk/types.hpp>
@@ -9,6 +11,7 @@
 #include <ankerl/unordered_dense.h>
 #include <concepts>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace openbof3::sdk::modding {
@@ -111,6 +114,14 @@ public:
     bool set_enabled(StrView trigger_id, bool enabled);
     bool reset(StrView trigger_id);
 
+    // Scoped identities let different mods (and native) use the same trigger id.
+    bool unregister(StrView mod_id, StrView trigger_id);
+    bool unregister_scoped(StrView mod_id, StrView trigger_id);
+    bool set_enabled(StrView mod_id, StrView trigger_id, bool enabled);
+    bool set_enabled_scoped(StrView mod_id, StrView trigger_id, bool enabled);
+    bool reset(StrView mod_id, StrView trigger_id);
+    bool reset_scoped(StrView mod_id, StrView trigger_id);
+
     [[nodiscard]] usize count() const noexcept;
     [[nodiscard]] usize count_for_event(StrView event_name) const noexcept;
 
@@ -125,6 +136,7 @@ private:
         u64 seq = 0;
         bool fired_once = false;
         Opt<u64> last_fired_tick;
+        bool alive = true;
     };
 
     struct EventBucket {
@@ -132,12 +144,38 @@ private:
         bool dirty = false;
     };
 
-    static void ensure_sorted(EventBucket& bucket);
+    struct IdLookup {
+        usize count = 0;
+        Str mod_id;
+    };
 
-    ankerl::unordered_dense::map<Str, EventBucket> buckets_;
-    ankerl::unordered_dense::map<Str, Str> trigger_to_event_;
+    using TriggerKey = std::pair<Str, Str>;
+
+    struct TransparentStrHash {
+        using is_transparent = void;
+        using is_avalanching = void;
+        [[nodiscard]] u64 operator()(StrView sv) const noexcept { return ankerl::unordered_dense::hash<StrView>{}(sv); }
+    };
+    struct TransparentStrEqual {
+        using is_transparent = void;
+        [[nodiscard]] bool operator()(StrView a, StrView b) const noexcept { return a == b; }
+    };
+
+    static void ensure_sorted(EventBucket& bucket);
+    [[nodiscard]] Entry* find_live_entry(StrView mod_id, StrView trigger_id);
+    [[nodiscard]] Entry* find_alive_by_id(StrView trigger_id);
+    void index_entry(const TriggerSpec& spec);
+    void unindex_entry(const TriggerSpec& spec);
+    void finish_dispatch();
+
+    ankerl::unordered_dense::map<Str, EventBucket, TransparentStrHash, TransparentStrEqual> buckets_;
+    ankerl::unordered_dense::map<TriggerKey, Str> trigger_to_event_;
+    ankerl::unordered_dense::map<Str, IdLookup, TransparentStrHash, TransparentStrEqual> id_lookup_;
+    std::vector<Entry> pending_entries_;
     ErrorSink error_sink_;
     u64 next_seq_ = 0;
+    u32 dispatch_depth_ = 0;
+    bool deferred_cleanup_ = false;
 };
 
 } // namespace openbof3::sdk::modding
