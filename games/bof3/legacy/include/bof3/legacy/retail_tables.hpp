@@ -42,7 +42,7 @@ struct Ps1MemoryCardImport {
 };
 
 // Lower GAME, AREA, STATUS, AFLDKWA, SISYOU and BATTLE records from the supplied disc.
-[[nodiscard]] Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCueReader& disc,
+[[nodiscard]] Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscSource& disc,
                                                                                  engine::sim::PrototypeDb& out_db);
 
 // Encodes and parses synthetic PS1 8 KiB memory-card save blocks (header magic + XOR checksum).

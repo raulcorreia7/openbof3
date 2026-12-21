@@ -41,7 +41,7 @@ template <class T, class Decode> bool load_catalog(const char* source, T* out, S
         return false;
     }
     try {
-        DiscCueReader disc;
+        DiscSource disc;
         const auto opened = disc.open(source);
         if (!opened) throw std::runtime_error(opened.error());
         *out = decode(disc);

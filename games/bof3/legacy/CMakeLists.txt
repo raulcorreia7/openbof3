@@ -6,6 +6,9 @@ target_link_libraries(bof3_emi PUBLIC foundation::io openbof3::sdk_content_retai
 
 add_library(bof3_legacy SHARED
 	src/retail_adapter.cpp
+	src/disc_source.cpp
+	src/disc_location.cpp
+	src/disc_index.cpp
 	src/disc_mount.cpp
 	src/catalog_source.cpp
 	src/boot.cpp
@@ -40,6 +43,7 @@ target_sources(bof3_legacy PUBLIC
 		include/bof3/legacy/retail_adapter.hpp
 		include/bof3/legacy/retail_tables.hpp
 		include/bof3/legacy/disc_mount.hpp
+		include/bof3/legacy/disc_source.hpp
 )
 target_link_libraries(bof3_legacy
 	PUBLIC
@@ -49,6 +53,7 @@ target_link_libraries(bof3_legacy
 		bof3::compat
 		bof3::emi
 		foundation::host
+		foundation::paths
 		openbof3::sdk_content_retail
 		openbof3::sdk_content_localization
 		openbof3::warnings

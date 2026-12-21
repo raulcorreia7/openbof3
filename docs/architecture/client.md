@@ -148,15 +148,18 @@ make run-legacy DISC='~/Downloads/Breath\ of\ Fire\ III\ \(USA\)/'
 
 Make and the replay tool prefer an existing filename, then expand `~/` and remove backslashes before spaces and parentheses as needed. When running `openbof` directly, pass the shell-expanded path to `--disc`.
 
-| Source passed to `DISC` or `--disc`         | What it loads                                                                                                                        |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Folder with one CUE and its tracks          | The local image. Loose disc files at the root may override matching image entries. Select the CUE explicitly for a clean comparison. |
-| CUE or Track 1 BIN                          | The original data track. Track 2 contains audio and cannot boot the game.                                                            |
-| Extracted disc root or its `BIN/` directory | Original files under `BIN/` and `LOGO/` with `SYSTEM.CNF` and `SLUS_004.22` in the root. Keep the XA subheaders in STR streams.      |
+| Source passed to `DISC` or `--disc`         | What it loads                                                                                                                                            |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Extracted disc root or its `BIN/` directory | Use files under `BIN/` and `LOGO/` with `SYSTEM.CNF` and `SLUS_004.22` at the root. A complete tree wins even with broken or ambiguous image files.      |
+| Folder with both files and one valid image  | Read local files first. Fill missing entries from the image. Without both boot files, campaign playback checks loose files against the original catalog. |
+| Folder containing images                    | Use a single CUE or a single recognized data image. A CUE and its own track count once. Select a file explicitly to resolve ambiguity.                   |
+| CUE, BIN, ISO or IMG                        | Open the data track directly. Track 2 contains audio and cannot boot the game.                                                                           |
+
+For a CHD, put [MAME’s `chdman`](https://docs.mamedev.org/tools/chdman.html#extractcd) on `PATH`, then run `make extract DISC="/path/to/game.chd"` and `make run DISC=build/disc/usa`. The extractor expands both tracks in a temporary directory, verifies them and removes the temporary files. Direct runtime loading requires a folder or an uncompressed image.
 
 Use `make extract` with the original disc selected to obtain a verified tree. The [extractor](../../games/bof3/tools/disc_source.py) reads the same pinned manifest as the campaign, verifies the source and all extracted files, and publishes a complete directory under `build/disc/usa`. A rerun verifies the existing directory and stops on a mismatch. The Downloads copy, converted PC assets and player saves stay untouched. An ISO containing only 2,048-byte sectors cannot preserve the original XA audio and movie streams.
 
-The campaign uses Enhanced's disc locator and catalog. The [native reader](../../games/bof3/legacy/src/retail_adapter.cpp) restores the missing sector numbers from the [executable file table](../../games/bof3/legacy/src/disc_layout.hpp). Sort the subfiles by uppercase ISO name, then append the two boot records. Lowercase sorting puts `BMAG_XA` before `BMAGIC`, which shifts the slots. The music, movie and XA lookups need these sectors even for loose files.
+The [shared locator](../../games/bof3/legacy/src/disc_location.cpp) checks sector layout and resolves CUE track names. The campaign keeps its original catalog and timing checks. The [native reader](../../games/bof3/legacy/src/disc_source.cpp) serves positional reads through the VFS and keeps an image open across path replacements. It restores the missing sector numbers from the [executable file table](../../games/bof3/legacy/src/disc_layout.hpp). Sort the subfiles by uppercase ISO name, then append the two boot records. Lowercase sorting puts `BMAG_XA` before `BMAGIC`, which shifts the slots. The music, movie and XA lookups need these sectors even for loose files.
 
 Strict paired playback accepts the CUE or a folder with one CUE. It verifies both track hashes and runs the unmodified image explicitly. The standalone simulation host accepts packs. An external core handles its own disc formats.
 

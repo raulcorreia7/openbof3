@@ -16,14 +16,14 @@ public:
         : files_(&files), index_(index), overlays_(overlays) {}
 
     // Existing single-catalog callers can borrow the reader and its warm cache.
-    CatalogSource(const DiscCueReader& reader) : reader_(&reader) {}
+    CatalogSource(const DiscSource& reader) : reader_(&reader) {}
 
     [[nodiscard]] Expected<std::vector<byte>, Str> read_file(StrView path) const;
     [[nodiscard]] std::vector<DiscFileEntry> list_files(StrView suffix) const;
     [[nodiscard]] content::retail::EmiArchive archive(StrView path) const;
 
 private:
-    const DiscCueReader* reader_{};
+    const DiscSource* reader_{};
     const foundation::io::vfs* files_{};
     Span<const DiscFileEntry> index_{};
     const foundation::io::vfs* overlays_{};
