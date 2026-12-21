@@ -17,6 +17,7 @@ add_library(engine_core SHARED
 	src/format/ktx2.cpp
 	src/format/gltf.cpp
 	src/format/webm.cpp
+	src/format/markdown.cpp
 	src/dynlib/dynlib_common.cpp
 )
 add_library(engine::core ALIAS engine_core)
@@ -80,6 +81,7 @@ target_link_libraries(engine_core
 		PkgConfig::ENGINE_DAV1D
 		PkgConfig::ENGINE_OPUS
 		cgltf::cgltf
+		md4c::md4c
 		wuffs::wuffs
 		stb::stb
 		spdlog::spdlog
@@ -90,7 +92,7 @@ target_compile_definitions(engine_core PRIVATE ENGINE_HAS_WUFFS=1)
 if(BUILD_TESTING)
 	add_executable(engine_core_tests)
 	target_link_libraries(engine_core_tests PRIVATE engine::core foundation::host foundation::paths engine::test_main engine::warnings)
-	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters logging_memory)
+	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters markdown logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_core_tests engine_core_crash_report tests/crash_report_test.cpp)
