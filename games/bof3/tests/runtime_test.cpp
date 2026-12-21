@@ -651,6 +651,8 @@ texture_policy = "all"
     first.session->abi_version = Session::version;
     first.session->turn_slots = 513;
     second.session->turn_slots = 1;
+    first.session->script_slots = 514;
+    second.session->script_slots = 2;
     REQUIRE(first.start());
     REQUIRE(second.start());
     auto& ramps = ctx.get<TurnRamps>();
@@ -684,6 +686,15 @@ texture_policy = "all"
     CHECK(lineup.members.empty());
     CHECK(second.world.registry().ctx().get<ScriptedBattle>().phase == ScriptedBattle::Phase::Idle);
     auto& other = second.world.registry().ctx();
+    auto& scene = ctx.get<ScenarioState>();
+    REQUIRE(scene.variables.size() == 514);
+    REQUIRE(other.get<ScenarioState>().variables.size() == 2);
+    scene.scenario_id = 0x10001;
+    CHECK(ctx.get<ScenarioVariables>().set(scene.variables, 513, -81000));
+    CHECK(ctx.get<ScenarioVariables>().advance(scene.variables, 513));
+    CHECK(ctx.get<ScenarioVariables>().matches(scene.variables, 513, -80999));
+    CHECK_FALSE(other.get<ScenarioVariables>().set(other.get<ScenarioState>().variables, 513, 7));
+    CHECK(other.get<ScenarioState>().scenario_id == 0);
     auto& registry = first.world.registry();
     auto actors = registry.view<FieldMotion>();
     auto peers = second.world.registry().view<FieldMotion>();
@@ -868,6 +879,9 @@ texture_policy = "all"
     CHECK_FALSE(ctx.contains<FieldParty>());
     CHECK_FALSE(ctx.contains<PlaybackStream>());
     REQUIRE(first.start());
+    CHECK(ctx.get<ScenarioState>().scenario_id == 0);
+    REQUIRE(ctx.get<ScenarioState>().variables.size() == 514);
+    CHECK(ctx.get<ScenarioState>().variables.back() == 0);
     CHECK_FALSE(ctx.get<WhelpScene>().published.active);
     CHECK(ctx.get<WhelpScene>().remaining == 0);
     portraits = {4, 2, 1, 4};

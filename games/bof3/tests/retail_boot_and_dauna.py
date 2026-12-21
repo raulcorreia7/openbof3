@@ -15,6 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from disc_source import resolve_disc
+from replay import check_client_timeline, recording
 from verify_parity import decode_png_rgba, headless_env
 
 
@@ -112,9 +113,6 @@ def run_session(
 
 def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -> None:
     """Check that the real title input loads the Start overlay in the client."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-    from replay import recording
-
     fixture, timeline = recording(Path(__file__).parent / "replays/new-game.replay")
     commands = []
     shots = {}
@@ -160,7 +158,12 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         payloads.add(payload)
         path.replace(output / path.name)
     assert len(payloads) == 4
+    check_menu_repeat(executable, disc, run_dir, output, timeline)
 
+
+def check_menu_repeat(
+    executable: Path, disc: str, run_dir: Path, output: Path, timeline: list[str]
+) -> None:
     # Replay the same title input through Name Entry. Only a held direction
     # should reveal the new cadence. Compare pixels after the cursor settles.
     menu = Path(__file__).resolve().parents[1] / "packs/quick_menus"
@@ -213,6 +216,8 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
     ], extended
     assert all(f["stubs"] == "0" for f in extended)
 
+
+def check_menu_label(executable: Path, disc: str, run_dir: Path, output: Path) -> None:
     # Stop at the Config screen just before the recorded confirmation.
     # The label mod must preserve all pixels outside the Quit button.
     _, mine = recording(Path(__file__).parent / "replays/dauna-exit.replay")
@@ -224,6 +229,7 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         ticks += length
         if ticks == 2235:
             break
+    menu = Path(__file__).resolve().parents[1] / "packs/quick_menus"
     labels = menu.parent / "menu_labels"
     pixels = []
     for label, flags in (("original", ("--vanilla",)), ("modded", ())):
@@ -257,6 +263,8 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         112 <= i % 320 < 157 and 38 <= i // 320 < 58 for i in changed
     )
 
+
+def check_movie(executable: Path, disc: str, run_dir: Path, output: Path) -> None:
     # The uninterrupted movie fades to a uniform black frame before the title.
     movie = run_dir / "movie.png"
     fade = run_dir / "fade.png"
@@ -287,6 +295,8 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
     for path in (movie, fade):
         path.replace(output / path.name)
 
+
+def check_corrupt_card(executable: Path, disc: str, run_dir: Path) -> None:
     # Reject corrupt cards before a session can overwrite them with blank data.
     bad_card = run_dir / "movie/saves/card1.mcr"
     bad_card.write_bytes(b"damaged")
@@ -310,6 +320,49 @@ def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -
         proc.stderr
     )
     assert bad_card.read_bytes() == b"damaged"
+
+
+def check_scene_progress(
+    executable: Path, disc: str, run_dir: Path, output: Path
+) -> None:
+    route = Path(__file__).parent / "replays/save-and-load.replay"
+    case, timeline = recording(route, through="train_cage")
+    shot = run_dir / "train_cage.png"
+    commands = [" ".join(line.split()[:2]) for line in timeline]
+    commands[-1] += f" {shot}"
+    pcm = run_dir / "train.pcm"
+    frames = run_session(
+        executable,
+        disc,
+        run_dir / "train",
+        "1280x960",
+        "none",
+        commands,
+        pcm=pcm,
+        options=("--vanilla", "--capture-only"),
+    )
+    samples = [(int(f["ticks"]), f["area"], int(f["stubs"])) for f in frames]
+    failures = check_client_timeline(samples, case)
+    assert not failures, failures
+    fields = ("chapter", "chapter_step", "chapter_substep", "script0")
+    progress = {int(f["ticks"]): tuple(int(f[key]) for key in fields) for f in frames}
+    assert progress[7187] == (0, 5, 15, 5)
+    assert progress[9747] == (0, 0, 0, 8)
+    assert progress[12253] == (0, 6, 12, 11)
+    assert progress[16300] == (0, 0, 0, 3)
+    assert progress[18100] == (0, 7, 3, 13)
+    assert progress[21100] == (0, 10, 3, 0)
+    # Pinned Enhanced output through the cage scene, before the next input.
+    assert (
+        inspect_png(shot)[2].hex()
+        == "3356e7a42ae03b87b0c9ee0ad0d8e20ea526b73e7db52e4b69970f6a943fc987"
+    )
+    with pcm.open("rb") as stream:
+        assert (
+            hashlib.file_digest(stream, "sha256").hexdigest()
+            == "4f4f54f25ab4d233a51f97793a2bd1cf75b2c2e39c34e9f9ba7c4909ae12b296"
+        )
+    shot.replace(output / shot.name)
 
 
 def main(executable: Path, output: Path, legacy: Path | None) -> int:
@@ -456,6 +509,10 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
 
         if legacy is not None:
             check_transition(executable, disc, run_dir, output)
+            check_menu_label(executable, disc, run_dir, output)
+            check_movie(executable, disc, run_dir, output)
+            check_corrupt_card(executable, disc, run_dir)
+            check_scene_progress(executable, disc, run_dir, output)
 
     return 0
 

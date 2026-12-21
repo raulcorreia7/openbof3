@@ -9,6 +9,7 @@
 #include "console/spu/audio.h"
 #include "game/descriptor.h"
 #include "runtime/machine.h"
+#include "scene_step.hpp"
 #include "session_actor_turn.h"
 #include "session_disc.hpp"
 #include "video_adapter.hpp"
@@ -50,7 +51,7 @@ bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* fra
         self.video.surface.bind(input->textures);
         console.controls = input->controls;
         self.disc->seal();
-        const auto step = self.machine->RunVBlank({.port1 = buttons(*input)});
+        const auto step = bof3::transition::run_frame(*self.machine, {.port1 = buttons(*input)});
         if (!step.running) return false;
         const auto samples = self.machine->Audio();
         const auto installed = self.machine->Images().Installed();
@@ -110,6 +111,7 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
         session->disc = &self->access;
         session->sample_rate = psx::kAudioSampleRate;
         session->turn_slots = session_actor_turn_slots();
+        session->script_slots = bof3::transition::script_slots;
         session->tick_rate = static_cast<double>(psx::kNtscRateNum) / psx::kNtscRateDen;
         session->bind_profile = [](void* opaque, const char* profile) noexcept {
             const auto& playback = *static_cast<Playback*>(opaque);

@@ -37,7 +37,7 @@ struct SessionPad {
 
 struct Session {
     static constexpr std::uint64_t schema = 0x424f463353455301ULL;
-    static constexpr std::uint32_t version = 37;
+    static constexpr std::uint32_t version = 38;
     // The target loans width * height RGBA pixels for this call only. A null result declines the frame.
     using AcquireDisplay = std::uint8_t* (*)(void*, std::uint32_t width, std::uint32_t height, float aspect) noexcept;
     enum class OpenError : std::uint8_t { Incompatible, Media, Verification, Startup, None };
@@ -55,6 +55,7 @@ struct Session {
     OpenError open_error{OpenError::Incompatible};
     // Providers describe their slot layout. Independent games size their own worlds.
     std::uint32_t turn_slots{};
+    std::uint32_t script_slots{};
     // The provider owns the source. Only the content adapter can interpret and publish a mod layer.
     const SessionDisc* disc{};
     bool (*load_media)(const SessionDisc&, const foundation::io::vfs&, std::string&) noexcept {};

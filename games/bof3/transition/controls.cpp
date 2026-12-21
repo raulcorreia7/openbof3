@@ -14,10 +14,29 @@
 #include "session_inventory.h"
 #include "session_labels.h"
 #include "session_pace.h"
+#include "session_play_clock.h"
+#include "session_scenario_conditions.h"
+#include "session_scenario_variables.h"
 #include "session_shop.h"
 #include "session_title.h"
 #include "whelp.hpp"
 #include "woods.hpp"
+
+const bof3::PlayClock& session_play_clock() {
+    return *psx::ActiveConsole()->controls->story.clock;
+}
+
+const bof3::ScenarioConditions& session_scenario_conditions() {
+    return *psx::ActiveConsole()->controls->story.conditions;
+}
+
+const bof3::ScenarioVariables& session_scenario_variables() {
+    return *psx::ActiveConsole()->controls->story.variables;
+}
+
+extern "C" SessionSceneFrame* session_scene_frame() {
+    return &psx::ActiveConsole()->scene;
+}
 
 const bof3::MenuLabels& session_labels() {
     return *psx::ActiveConsole()->controls->menu.labels;
