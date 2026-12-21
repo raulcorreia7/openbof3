@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(OpenBOFFoundation LANGUAGES CXX)
 endif()
@@ -166,8 +166,14 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET foundation::host)
 		add_test(NAME foundation_host_faults COMMAND foundation_host_faults_tests)
 	endif()
 
-	# Fails the build if a base or io header, or an io source file, reaches a host or OS header.
-	add_library(base_purity OBJECT tests/base/purity.cpp ${foundation_io_sources})
+	# EXCLUDE_FROM_ALL avoids recompiling io sources in ordinary builds; the test builds it on demand.
+	# A host or OS header reached from a base or io header resolves to poison and fails that build.
+	add_library(base_purity OBJECT EXCLUDE_FROM_ALL tests/base/purity.cpp ${foundation_io_sources})
 	target_include_directories(base_purity BEFORE PRIVATE tests/base/poison)
 	target_link_libraries(base_purity PRIVATE foundation::base)
+	if(CMAKE_CONFIGURATION_TYPES)
+		set(_base_purity_config_args --config "$<CONFIG>")
+	endif()
+	add_test(NAME foundation_base_purity COMMAND
+		"${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target base_purity ${_base_purity_config_args})
 endif()

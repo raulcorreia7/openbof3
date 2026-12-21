@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(OpenBOFGameplay LANGUAGES CXX)
 	include(CTest)
@@ -179,6 +179,7 @@ if(BUILD_TESTING)
 	target_compile_definitions(bof3_runtime_tests PRIVATE
 		GAME_LIB_PATH="$<TARGET_FILE:${native_module}>"
 		PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs"
+		TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
 	)
 	if(TARGET bof3_session)
 		target_compile_definitions(bof3_runtime_tests PRIVATE CAMPAIGN_LIB_PATH="$<TARGET_FILE:bof3_game>")

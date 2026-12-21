@@ -117,7 +117,7 @@ target_link_libraries(bof3_legacy PRIVATE bof3_game)
 	endif()
 
 	file(WRITE "${source_dir}/CMakeLists.txt"
-		"cmake_minimum_required(VERSION 3.24)\n"
+		"cmake_minimum_required(VERSION 3.25)\n"
 		"project(OpenBOFDependencyGraphFixture LANGUAGES C)\n"
 		"${body}\n"
 		"include(\"\${CHECK}\")\n"
