@@ -10,7 +10,7 @@ make run ARGS="--mod games/bof3/packs/dialogue_preview --profile build/dialogue-
 
 Enter the field and press **Select** (Backspace or R). **Up/Down** moves between choices, **Confirm** advances or chooses, and **Cancel** closes the preview. The preview does not advance the provider simulation while open. F6 reloads the story and locale files; a failed reload keeps the previous story, text and world state. An active story keeps its cursor and named state when reloaded with the same story ID.
 
-A dialogue pack supplies a root `dialogue.toml` using version 1. `locales/<locale>.toml` files are deep-merged in selected-pack order for every line, speaker, choice and ending key. Select at most one story pack at a time; locale-only packs can overlay its text. The sample includes English and Japanese (`ja`) layers. Loading validates every referenced key before anything is installed.
+A dialogue pack supplies a root `dialogue.toml` using version 1. `locales/<locale>.toml` files are deep-merged in selected-pack order for every line, speaker, choice and ending key. Select at most one story pack at a time; locale-only packs can overlay its text. The sample includes English and Japanese (`ja`) layers; the campaign preview selects English by default. Loading validates every referenced key before anything is installed.
 
 ## Try a live mod
 
