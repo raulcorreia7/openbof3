@@ -1,7 +1,7 @@
 #include <foundation/io/path.hpp>
 #include <foundation/io/vfs/overlay.hpp>
 
-#include "internal.hpp"
+#include "walk.hpp"
 
 #include <algorithm>
 #include <expected>

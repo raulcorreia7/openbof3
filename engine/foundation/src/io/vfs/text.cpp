@@ -2,15 +2,10 @@
 #include <foundation/io/vfs/overlay.hpp>
 #include <foundation/io/vfs/text.hpp>
 
-#include "internal.hpp"
-
-#include <algorithm>
 #include <expected>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 using namespace foundation::scalars;
 
@@ -31,15 +26,6 @@ std::expected<std::string, vfs_error> read_text_file(u64 size, usize max_bytes, 
 }
 
 } // namespace
-
-std::expected<std::vector<std::string>, vfs_error> mount::list_files(std::string_view directory) const {
-    std::vector<std::string> files;
-    const auto result =
-        detail::collect_files(*this, directory, [&](std::string path) { files.push_back(std::move(path)); });
-    if (!result) return std::unexpected(result.error());
-    std::ranges::sort(files);
-    return files;
-}
 
 std::expected<std::string, vfs_error> read_text(const mount& files, std::string_view path, usize max_bytes) {
     const auto entry = files.stat(path);
