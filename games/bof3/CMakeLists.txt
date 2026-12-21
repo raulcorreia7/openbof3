@@ -110,6 +110,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml" campaign_manifest)
 configure_file(src/sys/campaign_pack.hpp.in campaign_pack.hpp @ONLY)
 if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY OR BUILD_TESTING)
 	add_library(bof3_campaign_data STATIC
+		src/sys/campaign_catalog.cpp
 		src/sys/campaign_data.cpp
 		src/sys/campaign_control.cpp
 		src/sys/campaign_mods.cpp
@@ -202,6 +203,7 @@ if(BUILD_TESTING)
 	target_link_libraries(bof3_mod_tests PRIVATE bof3_campaign_data openbof3::test_main openbof3::warnings)
 	target_compile_definitions(bof3_mod_tests PRIVATE PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
 	add_doctest_source(bof3_runtime_tests bof3_texture_pack tests/texture_pack_test.cpp)
+	add_doctest_source(bof3_mod_tests bof3_campaign_catalog tests/campaign_catalog_test.cpp)
 	add_doctest_source(bof3_mod_tests bof3_campaign_mods tests/campaign_mods_test.cpp)
 	target_sources(bof3_runtime_tests PRIVATE transition/battle_damage.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_damage_modifier transition/tests/battle_damage_modifier_test.cpp)
@@ -210,7 +212,8 @@ if(BUILD_TESTING)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
-		battle_damage turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
+		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
+		turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
 		add_doctest_source(bof3_runtime_tests bof3_${rule} tests/${rule}_test.cpp)
 	endforeach()
 	add_doctest_source(bof3_runtime_tests bof3_area_collision tests/area_collision_test.cpp)

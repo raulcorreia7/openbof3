@@ -1,4 +1,3 @@
-#include <bof3/battle_party.hpp>
 #include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/continue_menu.hpp>
@@ -21,6 +20,7 @@
 #include <string_view>
 
 #ifdef COMPAT_NATIVE_INPUT
+  #include "battle_members_fixture.hpp"
   #include "config_probe.h"
   #include "menu_exit_oracle.h"
   #include "motion_fixture.hpp"
@@ -49,9 +49,17 @@ extern "C" bof3::i32 compat_override_label(const char* key, const char* text) {
     return labels.get(key) == bof3::MenuLabels{}.get(key);
 }
 
-bof3::BattleParty& session_battle_party() {
-    static thread_local bof3::BattleParty fixture;
+static bof3::transition::BattleMembersFixture& battle_fixture() {
+    static thread_local bof3::transition::BattleMembersFixture fixture;
     return fixture;
+}
+
+bof3::BattleMembers session_battle_members() {
+    return battle_fixture().bind();
+}
+
+bof3::PartyGather& session_party_gather() {
+    return battle_fixture().gather;
 }
 
 bof3::WalkingParty session_walkers() {

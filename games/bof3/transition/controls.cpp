@@ -92,8 +92,12 @@ const bof3::CombatFormulas& session_combat() {
     return *psx::ActiveConsole()->controls->combat.formulas;
 }
 
-bof3::BattleParty& session_battle_party() {
-    return *psx::ActiveConsole()->controls->combat.lineup;
+bof3::BattleMembers session_battle_members() {
+    return psx::ActiveConsole()->controls->combat.members;
+}
+
+bof3::PartyGather& session_party_gather() {
+    return *psx::ActiveConsole()->controls->combat.gather;
 }
 
 bof3::WalkingParty session_walkers() {
