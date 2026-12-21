@@ -35,6 +35,8 @@ The tree follows a one-way dependency model: portable rules know nothing about t
 
 **Ownership rules.** A single component owns each mutable value. Per-world state belongs to the EnTT registry or its context; host services stay in the host; provider state stays behind the session adapter; mod state is published as a validated snapshot. Cross-boundary calls use explicit value types or narrow C/callback tables, not shared globals. A helper receives the state it mutates; a public umbrella keeps include paths stable while private implementation files stay small and named for their responsibility. Prefer extending an existing cohesive module over adding a pass-through wrapper; split only when a file/type has a distinct responsibility or an independently testable boundary. The [layer-hygiene check](../../cmake/CheckLayerHygiene.cmake), its [nested-folder fixtures](../../cmake/tests/layer_hygiene.cmake), and the [dependency-graph check](../../cmake/CheckDependencyGraph.cmake) enforce the direction. Every new module must name its owner and replacement seam in this table or its module guide.
 
+Source trees follow the same domain ownership: `engine/core/src/{arena,memory,time,random,jobs,text,diagnostics,assets,vfs,dynlib,format}`, `engine/sim/src/{world,events,rules,module,script,snapshot,physics,anim}`, `engine/client/src/{platform,audio,render,ui,mod,diagnostics}`, `engine/rhi/src/{bgfx,sdl_gpu}`, `sdk/modding/src/{portable/data,portable/package,host,registry,loader,runtime}`, and `sdk/content/src/retail/{archive,audio,graphics,map,script,tables,video,wire}`. A new file belongs in the owning domain folder; keep portable headers in the module's `include/` tree and provider-only code in the game's private transition/legacy boundary.
+
 <!-- dependencies -->
 
 ### Engine and hosts
@@ -163,7 +165,7 @@ flowchart LR
 
 ## Runtime ownership and execution order
 
-The [client](../../engine/hosts/client/main.cpp) owns the window, scheduling deadlines, devices and load order. Each [world](../../engine/sim/include/engine/sim/world.hpp) owns a registry, memory context, event storage, rules and scheduler. The [game host](../../engine/sim/src/game_host.cpp) borrows that world and chooses one module entry point. The module supplies decisions. The following trace covers a normal client tick with the campaign adapter. A standalone module skips the provider calls.
+The [client](../../engine/hosts/client/main.cpp) owns the window, scheduling deadlines, devices and load order. Each [world](../../engine/sim/include/engine/sim/world.hpp) owns a registry, memory context, event storage, rules and scheduler. The [game host](../../engine/sim/src/module/game_host.cpp) borrows that world and chooses one module entry point. The module supplies decisions. The following trace covers a normal client tick with the campaign adapter. A standalone module skips the provider calls.
 
 ```mermaid
 sequenceDiagram
@@ -327,7 +329,7 @@ Foundational types, virtual filesystems, memory arenas, threading, and format de
 ### `physics` (`engine::physics` — [`physics.hpp`](../../engine/sim/include/engine/sim/physics.hpp))
 
 - **Caller-agnostic 3D physics seam:** Exposes `PhysicsWorld`, `Heightfield`, `Aabb`, `CharacterBody`, `RigidBodyDesc` (static/kinematic/dynamic spheres, capsules, boxes), `raycast()`, `overlap_aabb()`, and bit-exact `snapshot()` / `restore()`.
-- **Box3D backend (`third_party/box3d`, MIT C17):** Erin Catto's Box3D handles 3D rigid bodies, heightfield collision shapes, BVH raycasts, and AABB overlap queries. `<box3d/box3d.h>` is isolated strictly inside [`engine/sim/src/physics.cpp`](../../engine/sim/src/physics.cpp) via Pimpl, configured by [`cmake/box3d.cmake`](../../cmake/box3d.cmake) (`ENABLE_BOX3D=ON` by default, with a built-in deterministic fallback when `ENABLE_BOX3D=OFF`).
+- **Box3D backend (`third_party/box3d`, MIT C17):** Erin Catto's Box3D handles 3D rigid bodies, heightfield collision shapes, BVH raycasts, and AABB overlap queries. `<box3d/box3d.h>` is isolated strictly inside [`engine/sim/src/physics/physics.cpp`](../../engine/sim/src/physics/physics.cpp) via Pimpl, configured by [`cmake/box3d.cmake`](../../cmake/box3d.cmake) (`ENABLE_BOX3D=ON` by default, with a built-in deterministic fallback when `ENABLE_BOX3D=OFF`).
 
 ### `events` & Scheduling (`engine/sim`)
 
