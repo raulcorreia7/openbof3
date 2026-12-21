@@ -4,6 +4,7 @@
 
 #include "area_sprites.hpp"
 #include "field_conditions.hpp"
+#include "field_records.hpp"
 #include "field_routes.hpp"
 
 #include <algorithm>
@@ -129,10 +130,6 @@ void interactions(FieldMap& area, ByteSpan module, ByteSpan header) {
     }
 }
 
-// USA GAME + 0x32c44 is indexed by the high nibble. A placement script interleaves
-// these fixed-size records with nested IF/ELSE and SWITCH/CASE instructions.
-constexpr std::array<usize, 15> lengths{17, 16, 19, 18, 17, 18, 16, 17, 12, 13, 14, 14, 2, 4, 7};
-
 SpawnState walk_actors(ByteSpan module, ByteSpan header, const auto& visit) {
     SpawnState state;
     usize at = offset_of(header, 0);
@@ -141,11 +138,12 @@ SpawnState walk_actors(ByteSpan module, ByteSpan header, const auto& visit) {
         const u32 op = octet(region(module, at, 1), 0);
         if (op == 0xff) break;
         if (op < 0xf0) {
-            const auto row = region(module, at, lengths[op >> 4u]);
+            const auto row = region(module, at, field::actor_records[op >> 4u].size);
             visit(at, row, state.guard);
             at += row.size();
         } else {
-            const usize size = condition_length(op);
+            const usize size = field::control_sizes[op - 0xf0u];
+            if (!size) throw std::runtime_error("invalid field condition");
             state.control(region(module, at, size));
             at += size;
         }
@@ -222,8 +220,7 @@ void actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
         return;
     }
 
-    usize x = family <= 4 ? 7 : 6;
-    if (family >= 8) x = 5;
+    const usize x = field::actor_records[family].position + 1u;
     Placement npc{};
     npc.position = {coordinate(x), coordinate(x + 2)};
     if (!inside(area, npc.position) || npc.position == Vec2{}) return;

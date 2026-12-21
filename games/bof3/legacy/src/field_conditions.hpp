@@ -10,12 +10,6 @@ namespace bof3::legacy {
 
 using namespace engine::types;
 
-inline constexpr usize condition_length(u32 op) {
-    if (op == 0xf0 || op == 0xf1) return 3;
-    if (op == 0xf4 || op == 0xf6 || op == 0xf9) return 2;
-    return 1;
-}
-
 // GAME + 0xe73c uses the same branch instructions for spawns and dialogue.
 // Lower both to conjunctive guards so the game can change state without the adapter.
 struct SpawnState {

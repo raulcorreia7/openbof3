@@ -34,7 +34,15 @@ content::retail::EmiArchive CatalogSource::archive(StrView path) const {
     auto base = content::retail::parse_emi(*raw);
     if (!overlays_) return base;
 
-    auto resolved = resolve_policy_virtual_emi(std::move(base), *overlays_, path);
+    std::vector<byte> executable;
+    VirtualEmiOptions options;
+    options.read_executable = [this, &executable]() -> VirtualEmiOptions::Executable {
+        auto bytes = read_file("slus_004.22");
+        if (!bytes) return std::unexpected(std::move(bytes.error()));
+        executable = std::move(*bytes);
+        return executable;
+    };
+    auto resolved = resolve_policy_virtual_emi(std::move(base), *overlays_, path, options);
     if (!resolved) throw std::runtime_error(Str(path) + ": " + resolved.error().message);
     return std::move(resolved->archive);
 }

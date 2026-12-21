@@ -35,6 +35,7 @@ public:
         files_.push_back({"BIN/ETC/GAME/01.EMI", {6U, psx::kSectorSize}});
         files_.push_back({"BIN/OVERLAP/A.EMI", {8U, psx::kSectorSize * 2U}});
         files_.push_back({"BIN/OVERLAP/B.EMI", {9U, psx::kSectorSize}});
+        files_.push_back({"SLUS_004.22", {10U, 3000U}});
         files_.push_back({"BIN/HUGE.EMI", {12U, 0x10000001U}});
     }
 
@@ -178,6 +179,7 @@ bof3::i32 verify_session_disc() {
     const auto original_a = originalBytes(*memory, "BIN/ETC/GAME/00.EMI");
     const auto original_b = originalBytes(*memory, "BIN/ETC/GAME/01.EMI");
     const auto original_other = originalBytes(*memory, "BIN/OTHER.BIN");
+    const auto original_executable = originalBytes(*memory, "SLUS_004.22");
 
     bof3::transition::SessionDiscSource disc(std::move(source));
     auto media = disc.access();
@@ -186,6 +188,8 @@ bof3::i32 verify_session_disc() {
         return condition;
     };
 
+    if (!check(!original_executable.empty() && original_executable.size() == 3000U, "original executable bytes"))
+        return 1;
     if (!check(media.source == &disc && media.read && media.replace, "access callbacks")) return 1;
     if (!check(disc.Find("bin/etc/game/00.emi").has_value(), "Find delegation")) return 1;
     if (!check(disc.TimingExtent("BIN/OTHER.BIN").has_value(), "TimingExtent delegation")) return 1;
@@ -208,6 +212,14 @@ bof3::i32 verify_session_disc() {
     if (!check(media.read(media.source, "BIN/ETC/GAME/00.EMI", media.byte_budget, out, error), "read original"))
         return 1;
     if (!check(out == original_a, "read original bytes")) return 1;
+    const auto before_executable_reads = memory->read_calls;
+    if (!check(!media.read(media.source, "SLUS_004.22", 2999U, out, error) &&
+                   memory->read_calls == before_executable_reads,
+               "executable budget rejects before sector reads"))
+        return 1;
+    if (!check(media.read(media.source, "SLUS_004.22", media.byte_budget, out, error) && out == original_executable,
+               "read immutable executable"))
+        return 1;
     if (!check(!media.read(media.source, "BIN/MISSING.EMI", media.byte_budget, out, error) && out.empty() &&
                    !error.empty(),
                "read missing"))
@@ -246,6 +258,17 @@ bof3::i32 verify_session_disc() {
         return 1;
     if (!check(std::memcmp(memory->rawSector(2U).data(), original_raw[2].data(), psx::kRawSectorSize) == 0,
                "original source isolation"))
+        return 1;
+    if (!check(media.read(media.source, "SLUS_004.22", media.byte_budget, out, error) && out == original_executable,
+               "immutable executable read after replace"))
+        return 1;
+    std::array<bof3::u8, psx::kRawSectorSize> executable_sector{};
+    if (!check(disc.ReadSector(10U, executable_sector.data()) &&
+                   std::memcmp(executable_sector.data(), original_raw[10].data(), psx::kRawSectorSize) == 0,
+               "immutable executable sectors after replace"))
+        return 1;
+    const auto executable_archive = make_archive("SLUS_004.22", replacement_b);
+    if (!check(!media.replace(media.source, std::span(&executable_archive, 1), error), "reject executable replacement"))
         return 1;
     if (!check(media.read(media.source, "BIN/ETC/GAME/00.EMI", media.byte_budget, out, error) && out == original_a,
                "read remains original after replace"))
