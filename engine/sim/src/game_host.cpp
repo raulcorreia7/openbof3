@@ -1,5 +1,7 @@
 #include <engine/sim/game_host.hpp>
 
+#include "schema_copy.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -402,29 +404,12 @@ void GameHost::restore_and_migrate(const std::vector<SchemaBuffer>& buffers) {
                                    new_schema.size);
             }
         } else {
-            struct CopySpan {
-                usize old_off;
-                usize new_off;
-                usize len;
-            };
-            std::vector<CopySpan> copies;
-            for (const FieldDesc& nf : new_schema.fields) {
-                for (const FieldDesc& of : old_schema.fields) {
-                    if (of.name == nf.name && of.kind == nf.kind && of.size == nf.size &&
-                        of.offset + of.size <= old_schema.size && nf.offset + nf.size <= new_schema.size) {
-                        copies.push_back(CopySpan{of.offset, nf.offset, nf.size});
-                        break;
-                    }
-                }
-            }
-
+            const SchemaCopy transfer{old_schema, new_schema};
             std::vector<byte> migrated(new_schema.size);
             for (usize i = 0; i < entity_count; ++i) {
                 std::memset(migrated.data(), 0, new_schema.size);
                 const byte* src_rec = sb.raw_bytes.data() + i * old_schema.size;
-                for (const CopySpan& cp : copies) {
-                    std::memcpy(migrated.data() + cp.new_off, src_rec + cp.old_off, cp.len);
-                }
+                transfer.copy(src_rec, migrated.data());
                 target->restore_fn(&world_.registry(), static_cast<u64>(entt::to_integral(sb.entities[i])),
                                    migrated.data(), new_schema.size);
             }
