@@ -6,7 +6,7 @@ The legacy adapter reads the map from the AREA archive at 0x80104000 and builds 
 
 The [field adapter](../../games/bof3/legacy/src/field_catalog.cpp) preserves each cell byte alongside its collision result. [Area_CellIsBlocked](../../games/bof3/compat/include/bof3/compat/cell.hpp) uses only the upper nibble. Values 1 through 5, A, B and F block the cell. Thresholds, ledges and hazard floors are passable in this test. Directional steps, jumping, climbing, height restrictions and damage checks need their own logic.
 
-The USA disc contains 1,263,531 tiles. Of these, 275,084 have code zero and another 7,351 pass the original byte classification. AREA103 includes 215 cells with code 0x81. The [compatibility test](../../games/bof3/compat/mine_test.cpp) checks all 256 inputs against the pinned C function when the reference is enabled.
+The USA disc contains 1,263,531 tiles. Of these, 275,084 have code zero and another 7,351 pass the original byte classification. AREA103 includes 215 cells with code 0x81. The [compatibility test](../../games/bof3/compat/tests/mine_test.cpp) checks all 256 inputs against the pinned C function when the reference is enabled.
 
 Direct map selection uses the first entrance when available. AREA137 has an isolated cluster of four threshold cells surrounded by exits and walls. For this kind of cluster, the picker places the party on visible ground in the largest connected region. AREA103 has a smaller connected region with a path off the threshold. It keeps its authored entrance. Explicit warp coordinates and diary restores bypass the picker. This fallback applies to free exploration.
 

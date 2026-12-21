@@ -58,6 +58,7 @@ endfunction()
 
 function(openbof_forbidden_fixture name relpath content)
 	openbof_new_fixture(${name})
+	openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/src/base.cpp" "int answer = 42;\n")
 	openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "${relpath}" "${content}")
 	openbof_run_layer(${name} FAIL EXPECT "${relpath}")
 endfunction()
@@ -67,8 +68,15 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/foundation/include/foundat
 	"#pragma once\n#include <array>\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/client/src/paths.cpp"
 	"#pragma once\n#include <filesystem>\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/sim/tests/events_test.cpp"
+	"#include <doctest/doctest.h>\nTEST_CASE(\"test\") {}\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "tools/tests/test_content.py" "import unittest\n")
 openbof_run_layer(allowed)
 
+openbof_forbidden_fixture(misplaced_test "sdk/pack/src/data_test.cpp" "int main() { return 0; }\n")
+openbof_forbidden_fixture(misplaced_tool_test "tools/cook/test_data.py" "import unittest\n")
+openbof_forbidden_fixture(embedded_test "engine/sim/src/solver.cpp" "TEST_CASE(\"test\") {}\n")
+openbof_forbidden_fixture(test_header "engine/core/src/io.cpp" "#include \"../tests/io.hpp\"\n")
 openbof_forbidden_fixture(sdl_in_sim "engine/sim/src/display.cpp" "#include <SDL3/SDL.h>\n")
 openbof_forbidden_fixture(filesystem_in_sim "engine/sim/src/paths.cpp" "#include <filesystem>\n")
 openbof_forbidden_fixture(fstream_in_sim "engine/sim/src/loader.cpp" "#include <fstream>\n")
