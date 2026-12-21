@@ -13,7 +13,10 @@ from projection import (
     actor_turn,
     battle,
     battle_damage,
+    battle_flow,
     battle_rewards,
+    battle_selection,
+    battle_turn_vitals,
     block_motion,
     damage_numbers,
     families,
@@ -120,12 +123,15 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     block_motion.install(out)
     actor_effects.install(out)
     battle_damage.install(out)
+    battle_turn_vitals.install(out)
     turn_order.install(out)
+    battle_selection.install(out)
     status_fade.install(out)
     progression.install(out)
     round_end.install(out)
     turn_queue.install(out)
     battle_rewards.install(out)
+    battle_flow.install(out)
     damage_numbers.install(out)
     families.overlay_headers(out)
     for path, text in out.files.items():
