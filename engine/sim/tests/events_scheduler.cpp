@@ -3,13 +3,17 @@
 
 #include <atomic>
 #include <doctest/doctest.h>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
-namespace {
+namespace events_scheduler_test {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using engine::i32;
+using engine::u32;
+using engine::core::Str;
+using engine::sim::ConnectionGroup;
+using engine::sim::EventSubscription;
 
 struct SpawnRequestEvent {
     u32 count = 0;
@@ -30,6 +34,50 @@ struct CompC {
     i32 v = 0;
 };
 
+struct CrossEvent {
+    i32 value = 0;
+};
+
+struct DormantEvent {
+    i32 value = 0;
+};
+
+struct RawCallbackEvent {
+    i32 value = 0;
+};
+
+struct CrossProbe {
+    std::vector<i32> seen;
+    void on_event(const CrossEvent& ev) { seen.push_back(ev.value); }
+};
+
+struct NewTriggerEvent {
+    i32 value = 0;
+};
+
+struct DirectGroupProbe {
+    ConnectionGroup* group = nullptr;
+    std::vector<i32> seen;
+    void on_event(const CrossEvent& ev) {
+        seen.push_back(ev.value);
+        if (group != nullptr) group->disconnect_all();
+    }
+};
+
+struct DirectPeerProbe {
+    std::vector<i32> seen;
+    void on_event(const CrossEvent& ev) { seen.push_back(ev.value); }
+};
+
+struct DirectSelfReleaseProbe {
+    EventSubscription* connection = nullptr;
+    std::vector<i32> seen;
+    void on_event(const CrossEvent& ev) {
+        seen.push_back(ev.value);
+        if (connection != nullptr) connection->reset();
+    }
+};
+
 void sys_write_a(entt::view<entt::get_t<CompA>> view) {
     for (const entt::entity e : view) {
         view.get<CompA>(e).v += 10;
@@ -47,6 +95,14 @@ void sys_combine_ab_into_c(entt::view<entt::get_t<const CompA, const CompB, Comp
         view.get<CompC>(e).v = view.get<const CompA>(e).v + view.get<const CompB>(e).v;
     }
 }
+
+} // namespace events_scheduler_test
+
+namespace {
+
+using namespace engine::sim;
+using namespace engine::core::literals;
+using namespace events_scheduler_test;
 
 TEST_CASE("events_scheduler: test_deferred_events_and_no_reentrancy") {
     SimWorld world;
@@ -195,6 +251,212 @@ TEST_CASE("events_scheduler: test_phase_scheduler_and_organizer_waves") {
         REQUIRE_MESSAGE(view.get<const CompC>(e).v == 33,
                         "organizer parallel wave output mismatch (expected 11+22=33)");
     }
+}
+
+TEST_CASE("events_scheduler: event_bus_and_queue_share_ordered_queue") {
+    SimWorld world;
+    std::vector<i32> ordered;
+    auto sub_bus =
+        world.event_bus().subscribe<CrossEvent>([&](const CrossEvent& ev) { ordered.push_back(ev.value * 10 + 1); });
+    auto sub_queue =
+        world.events().subscribe<CrossEvent>([&](const CrossEvent& ev) { ordered.push_back(ev.value * 10 + 2); });
+    CrossProbe scoped_probe;
+    ConnectionGroup group;
+    world.event_bus().connect_scoped<CrossEvent, &CrossProbe::on_event>(group, scoped_probe);
+    CrossProbe direct_probe;
+    auto direct = world.event_bus().connect<CrossEvent, &CrossProbe::on_event>(direct_probe);
+    CHECK(direct.active());
+
+    world.events().enqueue(CrossEvent{1});
+    world.event_bus().flush();
+    world.event_bus().emit<CrossEvent>(CrossEvent{2});
+    world.events().flush();
+    world.event_bus().trigger<CrossEvent>(CrossEvent{3});
+    CHECK(ordered == std::vector<i32>{11, 12, 21, 22, 31, 32});
+    CHECK(scoped_probe.seen == std::vector<i32>{1, 2, 3});
+    CHECK(direct_probe.seen == std::vector<i32>{1, 2, 3});
+
+    world.event_bus().disconnect<CrossEvent, &CrossProbe::on_event>(direct_probe);
+    CHECK_FALSE(direct.active());
+    ordered.clear();
+    world.event_bus().trigger<CrossEvent>(CrossEvent{4});
+    CHECK(ordered == std::vector<i32>{41, 42});
+    CHECK(direct_probe.seen == std::vector<i32>{1, 2, 3});
+
+    group.disconnect_all();
+    world.event_bus().trigger<CrossEvent>(CrossEvent{5});
+    CHECK(scoped_probe.seen == std::vector<i32>{1, 2, 3, 4});
+    CHECK(ordered == std::vector<i32>{41, 42, 51, 52});
+    (void)sub_bus;
+    (void)sub_queue;
+    (void)direct;
+}
+
+TEST_CASE("events_scheduler: event_subscription_lifetime_tracks_queue") {
+    EventQueue queue;
+    EventSubscription sub;
+    EventSubscription direct;
+    CrossProbe probe;
+    i32 fired = 0;
+    {
+        EventBus bus{queue};
+        sub = bus.subscribe<CrossEvent>([&](const CrossEvent&) { ++fired; });
+        direct = bus.connect<CrossEvent, &CrossProbe::on_event>(probe);
+        CHECK(queue.subscription_count() == 2u);
+    }
+    CHECK(queue.subscription_count() == 2u);
+    CHECK(sub.active());
+    CHECK(direct.active());
+    queue.trigger<CrossEvent>(CrossEvent{1});
+    CHECK(fired == 1);
+    CHECK(probe.seen == std::vector<i32>{1});
+
+    sub.reset();
+    CHECK(queue.subscription_count() == 1u);
+    queue.trigger<CrossEvent>(CrossEvent{2});
+    CHECK(fired == 1);
+    CHECK(probe.seen == std::vector<i32>{1, 2});
+    direct.reset();
+    CHECK(queue.subscription_count() == 0u);
+    queue.trigger<CrossEvent>(CrossEvent{3});
+    CHECK(probe.seen == std::vector<i32>{1, 2});
+
+    EventSubscription stale_callable;
+    EventSubscription stale_direct;
+    CrossProbe stale_probe;
+    {
+        EventQueue ephemeral;
+        {
+            EventBus bus{ephemeral};
+            stale_callable = bus.subscribe<CrossEvent>([](const CrossEvent&) {});
+            stale_direct = bus.connect<CrossEvent, &CrossProbe::on_event>(stale_probe);
+            CHECK(ephemeral.subscription_count() == 2u);
+        }
+        CHECK(stale_callable.active());
+        CHECK(stale_direct.active());
+        stale_callable.reset();
+        stale_direct.reset();
+        CHECK(ephemeral.subscription_count() == 0u);
+    }
+    CHECK_FALSE(stale_callable.active());
+    CHECK_FALSE(stale_direct.active());
+    stale_callable.reset();
+    stale_direct.reset();
+
+    EventSubscription dangling;
+    CrossProbe dangling_probe;
+    {
+        EventQueue temp;
+        {
+            EventBus bus{temp};
+            dangling = bus.connect<CrossEvent, &CrossProbe::on_event>(dangling_probe);
+        }
+        CHECK(dangling.active());
+        CHECK(temp.subscription_count() == 1u);
+    }
+    CHECK_FALSE(dangling.active());
+    dangling.reset();
+}
+
+TEST_CASE("events_scheduler: dormant_event_type_enqueue_defers_to_next_barrier") {
+    SimWorld world;
+    std::vector<i32> first_seen;
+    std::vector<i32> dormant_seen;
+    auto first_sub = world.event_bus().subscribe<CrossEvent>([&](const CrossEvent& ev) {
+        first_seen.push_back(ev.value);
+        if (ev.value != 1) return;
+        world.event_bus().emit<DormantEvent>(DormantEvent{7});
+        world.events().enqueue(CrossEvent{2});
+    });
+    world.events().enqueue(CrossEvent{1});
+    world.events().flush();
+    CHECK(first_seen == std::vector<i32>{1});
+
+    auto dormant_sub =
+        world.event_bus().subscribe<DormantEvent>([&](const DormantEvent& ev) { dormant_seen.push_back(ev.value); });
+    world.events().flush();
+    CHECK(first_seen == std::vector<i32>{1, 2});
+    CHECK(dormant_seen == std::vector<i32>{7});
+    (void)first_sub;
+    (void)dormant_sub;
+}
+
+TEST_CASE("events_scheduler: callback_subscribe_and_trigger_new_event") {
+    EventQueue queue;
+    std::vector<i32> seen;
+    EventQueue::SubscriptionId added = EventQueue::kInvalidSubscription;
+    queue.subscribe<RawCallbackEvent>([&](const RawCallbackEvent&) {
+        added = queue.subscribe<NewTriggerEvent>([&](const NewTriggerEvent& ev) { seen.push_back(ev.value); });
+        queue.trigger<NewTriggerEvent>(NewTriggerEvent{5});
+    });
+    queue.enqueue(RawCallbackEvent{1});
+    queue.flush();
+    CHECK(seen == std::vector<i32>{5});
+    REQUIRE(added != EventQueue::kInvalidSubscription);
+    queue.trigger<NewTriggerEvent>(NewTriggerEvent{7});
+    CHECK(seen == std::vector<i32>{5, 7});
+    CHECK(queue.unsubscribe(added));
+}
+
+TEST_CASE("events_scheduler: handler_throw_preserves_later_undispatched_events") {
+    struct Burst {
+        i32 value = 0;
+    };
+    struct Other {
+        i32 value = 0;
+    };
+
+    EventQueue queue;
+    std::vector<i32> seen;
+    queue.subscribe<Burst>([&](const Burst& ev) {
+        seen.push_back(ev.value);
+        if (ev.value == 1) throw std::runtime_error("handler failure");
+    });
+    queue.subscribe<Other>([&](const Other& ev) { seen.push_back(ev.value); });
+
+    queue.enqueue(Burst{1});
+    queue.enqueue(Burst{2});
+    queue.enqueue(Other{10});
+    CHECK_THROWS_AS(queue.flush(), std::runtime_error);
+    CHECK_FALSE(queue.dispatching());
+    CHECK(seen == std::vector<i32>{1});
+
+    queue.enqueue(Burst{3});
+    queue.flush();
+    CHECK(seen == std::vector<i32>{1, 2, 3, 10});
+    queue.flush();
+    CHECK(seen == std::vector<i32>{1, 2, 3, 10});
+}
+
+TEST_CASE("events_scheduler: disconnect_all_in_direct_callback_is_stable") {
+    EventBus bus;
+    ConnectionGroup group;
+    DirectGroupProbe probe;
+    probe.group = &group;
+    DirectPeerProbe peer;
+    std::vector<i32> callable_seen;
+    auto sub = bus.subscribe<CrossEvent>([&](const CrossEvent& ev) { callable_seen.push_back(ev.value); });
+
+    bus.connect_scoped<CrossEvent, &DirectGroupProbe::on_event>(group, probe);
+    bus.connect_scoped<CrossEvent, &DirectPeerProbe::on_event>(group, peer);
+    bus.trigger<CrossEvent>(CrossEvent{1});
+    CHECK(probe.seen == std::vector<i32>{1});
+    CHECK(peer.seen.empty());
+    CHECK(callable_seen == std::vector<i32>{1});
+
+    bus.trigger<CrossEvent>(CrossEvent{2});
+    CHECK(probe.seen == std::vector<i32>{1});
+    CHECK(peer.seen.empty());
+    CHECK(callable_seen == std::vector<i32>{1, 2});
+
+    DirectSelfReleaseProbe self_probe;
+    auto self_conn = bus.connect<CrossEvent, &DirectSelfReleaseProbe::on_event>(self_probe);
+    self_probe.connection = &self_conn;
+    bus.trigger<CrossEvent>(CrossEvent{3});
+    bus.trigger<CrossEvent>(CrossEvent{4});
+    CHECK(self_probe.seen == std::vector<i32>{3});
+    CHECK(callable_seen == std::vector<i32>{1, 2, 3, 4});
+    (void)sub;
 }
 
 } // namespace

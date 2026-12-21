@@ -2,27 +2,50 @@
 
 namespace engine::sim {
 
+bool EventQueue::unsubscribe(SubscriptionId id) noexcept {
+    const auto it = std::ranges::lower_bound(owners_, id, {}, &Owner::id);
+    if (it == owners_.end() || it->id != id) return false;
+    auto* channel = it->channel;
+    owners_.erase(it);
+    channel->remove(id);
+    if (dispatching())
+        retired_ = true;
+    else
+        channel->compact();
+    return true;
+}
+
+void EventQueue::compact() noexcept {
+    retired_ = false;
+    const auto count = channels_.size();
+    for (usize i = 0; i < count; ++i) channels_.values()[i].second->compact();
+}
+
 void EventQueue::flush() {
-    // 1. Swap all double-buffered channels BEFORE invoking any handlers.
-    const usize count = channel_order_.size();
-    for (usize i = 0; i < count; ++i) {
-        channel_order_[i]->swap_buffers();
-    }
+    require_idle();
+    if (!pending_) return;
+    DispatchGuard guard{*this};
+    const usize count = channels_.size();
+    for (auto& [type, channel] : channels_) channel->begin_dispatch();
 
-    // 2. Dispatch read buffers; any re-entrant enqueue() writes to write_buf for the next flush().
-    for (usize i = 0; i < count; ++i) {
-        channel_order_[i]->dispatch_read_buffer();
+    pending_ = false;
+    try {
+        // Handlers can insert new channels and invalidate iterators.
+        for (usize i = 0; i < count; ++i) channels_.values()[i].second->deliver();
+    } catch (...) {
+        pending_ = true;
+        throw;
     }
-
-    // 3. Flush entt::dispatcher deferred events.
-    dispatcher_.update();
 }
 
 void EventQueue::clear() {
-    for (IChannel* ch : channel_order_) {
-        ch->clear();
-    }
-    dispatcher_.clear();
+    require_idle();
+    for (auto& [type, channel] : channels_) channel->clear();
+    pending_ = false;
+}
+
+void ConnectionGroup::add(EventSubscription conn) {
+    event_subscriptions_.push_back(std::move(conn));
 }
 
 void ConnectionGroup::add(entt::scoped_connection conn) {
@@ -30,6 +53,7 @@ void ConnectionGroup::add(entt::scoped_connection conn) {
 }
 
 void ConnectionGroup::disconnect_all() noexcept {
+    event_subscriptions_.clear();
     connections_.clear();
 }
 

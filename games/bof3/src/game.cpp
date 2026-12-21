@@ -83,7 +83,11 @@ void reload_packs(const EngineApi* api, HostBridge& host) {
 // The host owns the display buffer. A presentation can follow many ticks or repeat while paused.
 struct CampaignDisplay {
     HostBridge& host;
-    float aspect{};
+    f32 aspect{};
+    EventSubscription on_render;
+
+    CampaignDisplay(HostBridge& bridge, EventBus& events)
+        : host(bridge), on_render(events.connect<RenderExtractEvent, &CampaignDisplay::extract>(*this)) {}
 
     static u8* acquire(void* context, u32 width, u32 height, float ratio) noexcept {
         if (!width || !height || !std::isfinite(ratio) || ratio <= 0.f) return nullptr;
@@ -160,9 +164,7 @@ bool install_session(const EngineApi* api, const bof3::Session& session, bof3::C
     apply_campaign_data(api, std::move(data));
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     auto& events = static_cast<SimWorld*>(api->world)->event_bus();
-    auto& display = ctx.emplace<CampaignDisplay>(ctx.get<HostBridge>());
-    auto connection = events.connect<RenderExtractEvent, &CampaignDisplay::extract>(display);
-    track_game_connection(api, entt::scoped_connection{connection});
+    ctx.emplace<CampaignDisplay>(ctx.get<HostBridge>(), events);
     return true;
 }
 
@@ -198,12 +200,7 @@ bool on_load(const EngineApi* api, bool) {
 void on_unload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
-    if (auto* display = ctx.find<CampaignDisplay>(); display && api->world) {
-        static_cast<SimWorld*>(api->world)
-            ->event_bus()
-            .disconnect<RenderExtractEvent, &CampaignDisplay::extract>(*display);
-        ctx.erase<CampaignDisplay>();
-    }
+    ctx.erase<CampaignDisplay>();
     if (auto* party = ctx.find<bof3::FieldParty>()) {
         party->clear(*static_cast<entt::registry*>(api->registry));
         ctx.erase<bof3::FieldParty>();

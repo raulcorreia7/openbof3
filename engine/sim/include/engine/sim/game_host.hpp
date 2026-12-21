@@ -53,6 +53,7 @@ public:
     [[nodiscard]] bool load_static(EngineGameModuleGetApiFn get_module_fn);
     [[nodiscard]] bool load_static(EngineGameGetApiFn get_api_fn);
 
+    // Lifecycle changes require an idle world. The host must outlive dispatch.
     void unload();
     void tick(f64 dt);
     // Invokes interpolated render extraction (alpha in [0, 1]) for decoupled presentation.
@@ -156,7 +157,8 @@ private:
                                           ResolvedModule& out);
     [[nodiscard]] static bool open_shadow_library(StrView shadow_path, StrView resolved_source, cstr entry_symbol,
                                                   ResolvedModule& out);
-    [[nodiscard]] bool activate_loaded_module(ResolvedModule&& mod, bool is_reload,
+    enum class Activation : u8 { Load, Reload, Rollback };
+    [[nodiscard]] bool activate_loaded_module(ResolvedModule&& mod, Activation activation,
                                               const std::vector<SchemaBuffer>* buffers, const HandoverState* handover);
 
     std::vector<SchemaBuffer> quiesce_and_snapshot(bool is_reload, HandoverState* out_handover = nullptr);

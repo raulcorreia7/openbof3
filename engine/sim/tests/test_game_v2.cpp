@@ -2,10 +2,9 @@
 
 #include <cstddef>
 
-namespace {
+namespace test_game {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using engine::i64;
 
 // V2 reorders hp/mp AND adds a brand-new `shield` field!
 struct TestStats {
@@ -13,6 +12,14 @@ struct TestStats {
     i64 shield = 0;
     i64 hp = 0;
 };
+
+} // namespace test_game
+
+namespace {
+
+using namespace engine::sim;
+using namespace engine::core::literals;
+using test_game::TestStats;
 
 void stats_tick_v2(void* reg_ptr, f64, void*) {
     auto& reg = *static_cast<entt::registry*>(reg_ptr);
