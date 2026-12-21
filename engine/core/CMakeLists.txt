@@ -4,16 +4,20 @@ add_library(engine_core SHARED
 	src/clock.cpp
 	src/strings.cpp
 	src/log.cpp
-	src/arena.cpp
+	src/arena/arena.cpp
 	src/memory_context.cpp
 	src/tlsf_pool.cpp
 	src/rng.cpp
 	src/jobs.cpp
 	src/vfs.cpp
 	src/asset_store.cpp
-	src/format_adapters.cpp
+	src/format/format_adapters.cpp
+	src/format/image.cpp
+	src/format/ktx2.cpp
+	src/format/gltf.cpp
+	src/format/webm.cpp
 	src/crash_report.cpp
-	src/dynlib_common.cpp
+	src/dynlib/dynlib_common.cpp
 )
 add_library(engine::core ALIAS engine_core)
 target_compile_features(engine_core PUBLIC cxx_std_23)
@@ -44,9 +48,9 @@ target_sources(engine_core PUBLIC
 		include/engine/core/dynlib.hpp
 )
 if(WIN32)
-	target_sources(engine_core PRIVATE src/arena_vm_win32.cpp src/dynlib_win32.cpp)
+	target_sources(engine_core PRIVATE src/arena/arena_vm_win32.cpp src/dynlib/dynlib_win32.cpp)
 elseif(UNIX)
-	target_sources(engine_core PRIVATE src/arena_vm_posix.cpp src/dynlib_posix.cpp)
+	target_sources(engine_core PRIVATE src/arena/arena_vm_posix.cpp src/dynlib/dynlib_posix.cpp)
 endif()
 if(GLM_INCLUDE_DIR)
 	target_include_directories(engine_core SYSTEM PUBLIC ${GLM_INCLUDE_DIR})
