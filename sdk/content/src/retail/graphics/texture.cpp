@@ -1,7 +1,7 @@
 #include <content/retail/texture.hpp>
 #include <foundation/base/scalars.hpp>
 
-#include "wire/wire.hpp"
+#include "../wire/wire.hpp"
 
 #include <bit>
 #include <cstring>

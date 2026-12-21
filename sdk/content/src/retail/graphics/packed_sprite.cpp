@@ -1,7 +1,7 @@
 #include <content/retail/packed_sprite.hpp>
 #include <foundation/base/scalars.hpp>
 
-#include "wire/wire.hpp"
+#include "../wire/wire.hpp"
 
 #include <utility>
 

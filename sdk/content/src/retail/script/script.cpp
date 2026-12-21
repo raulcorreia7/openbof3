@@ -1,7 +1,7 @@
 #include <content/retail/script.hpp>
 #include <foundation/base/scalars.hpp>
 
-#include "wire/animation.hpp"
+#include "../wire/animation.hpp"
 
 #include <algorithm>
 #include <limits>

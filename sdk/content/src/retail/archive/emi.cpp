@@ -2,7 +2,7 @@
 
 #include <foundation/base/scalars.hpp>
 
-#include "wire/wire.hpp"
+#include "../wire/wire.hpp"
 
 #include <algorithm>
 #include <bitset>
