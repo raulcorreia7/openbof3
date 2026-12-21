@@ -64,11 +64,13 @@ my_mod.pk4 (or loose folder my_mod/)
 │   ├── models/       # glTF 2.0 (.glb / .gltf)
 │   ├── fonts/        # TTF / OTF / bitmap PNG
 │   └── shaders/
-├── data/             # TOML / JSON / CSV (key-level deep merge)
+├── data/             # TOML tables (key-level deep merge)
 ├── locales/          # TOML UTF-8 translations (key-level deep merge)
 └── scripts/
-    ├── data.luau     # Stage 1: prototype declarations
-    └── control.luau  # Stage 2: runtime RulePipeline & ECS hooks
+    ├── data.luau             # Declare prototypes
+    ├── data-updates.luau     # Amend declarations
+    ├── data-final-fixes.luau # Apply final edits
+    └── control.luau          # Register runtime rules and systems
 ```
 
 ### Manifest (`pack.toml`)
@@ -90,6 +92,23 @@ conflicts = []
 - **VFS provenance**: `AsyncVfs::resolve_provenance(path)` reports which pack won any binary override.
 - **Key-level deep merge**: `data/` and `locales/` TOML tables merge recursively via `deep_merge_toml_layers`, patching overridden keys without clobbering untouched sibling keys.
 - **Compatibility**: `requires_sdk` semver mismatches and declared `conflicts` are rejected with diagnostics before boot.
+
+## Reading packages from a tool
+
+Link the smallest target that supplies the operations your tool needs.
+
+| CMake target                    | Entry point                                                                         | Use                                                                   |
+| ------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `openbof3::sdk_modding_data`    | [PrototypeRegistry](../sdk/modding/include/openbof3/modding/prototype_registry.hpp) | Validate and apply TOML prototype edits in memory.                    |
+| `openbof3::sdk_modding_package` | [mount_package](../sdk/modding/include/openbof3/modding/package.hpp)                | Read a VFS mount and retain the same asset aliases for later lookups. |
+| `openbof3::sdk_modding_host`    | [mount_package_from_path](../sdk/modding/include/openbof3/modding/package_host.hpp) | Open a host folder or ZIP archive and run the same package reader.    |
+| `openbof3::sdk_modding`         | [Two-stage loader](../sdk/modding/include/openbof3/modding/mod_loader.hpp)          | Run scripts against the simulation.                                   |
+
+Use `load_package_from_mount` if you only need the owned documents and script text. The reader prefers `pack.toml` and falls back to `mod.toml` only when the first file is absent. A malformed manifest fails the load. Scripts are optional.
+
+`PackageReadLimits` defaults to 4 MiB per script, 16 MiB per document and 128 MiB total. The reader checks the reported size against the smaller of the per-file limit and the remaining budget before opening a file. The total includes the cook manifest, pack manifest, TOML data, translations and scripts. Assets read later have their own limits.
+
+The [Luau bridge](../sdk/modding/include/openbof3/modding/prototype_luau.hpp) provides `import_from_luau_db(registry, db)` and `export_to_luau_db(registry, db)`. Pass the registry as the first argument when migrating from the former member functions. A rejected prototype batch leaves existing rows and their provenance intact.
 
 ## Two-Stage Luau Loader
 

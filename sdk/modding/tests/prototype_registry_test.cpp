@@ -282,4 +282,90 @@ tier = 5
     REQUIRE(reg.freeze().has_value());
 }
 
+TEST_CASE("prototype_registry: borrowed lookup keys respect each view's length") {
+    PrototypeRegistry registry;
+    constexpr StrView category = "training.disciplines";
+    constexpr StrView id = "apprenticeship.primary";
+    constexpr StrView key = "training.sessions.completed";
+    Prototype course;
+    course.category = category;
+    course.id = id;
+    course.set(Str(key), i64{42});
+    const auto handle = registry.register_prototype(std::move(course));
+    REQUIRE(handle);
+
+    const auto* row = registry.find(StrView{"training.disciplines/"}.substr(0, category.size()),
+                                    StrView{"apprenticeship.primary/"}.substr(0, id.size()));
+    REQUIRE(row);
+    CHECK(row == registry.get(*handle));
+    CHECK(row->get_int(StrView{"training.sessions.completed/"}.substr(0, key.size())) == 42);
+    CHECK_FALSE(row->has_field("training.sessions.completed/"));
+    CHECK_FALSE(registry.find(category, "apprenticeship.primary/"));
+}
+
+TEST_CASE("prototype_registry: batch edits validate once, keep handles and commit together") {
+    PrototypeRegistry registry;
+    REQUIRE(registry.load_toml("[[item]]\nid='tea'\nname='Tea'\nprice=6", "initial"));
+    const auto tea = registry.handle_of("item", "tea");
+    REQUIRE(tea.valid());
+    std::vector<Str> validated;
+    registry.register_validator("item", [&](const Prototype& row, auto& errors) {
+        validated.push_back(row.id);
+        if (row.id == "spoiled") errors.push_back({ValidationSeverity::Error, "item", row.id, {}, "rejected"});
+    });
+    const auto added = registry.load_toml(R"(
+[[item]]
+id = "leaf"
+name = "Leaf"
+[[override]]
+category = "item"
+id = "tea"
+price = 7
+[override_again]
+)",
+                                          "broken");
+    CHECK_FALSE(added);
+    CHECK(validated.empty());
+
+    const auto updated = registry.load_toml(R"(
+[[item]]
+id = "leaf"
+name = "Leaf"
+[override.item.tea]
+price = 7
+[override.item.leaf]
+price = 8
+)",
+                                            "next");
+    REQUIRE(updated);
+    CHECK(*updated == 3);
+    CHECK(validated.size() == 3);
+    REQUIRE(registry.get(tea));
+    CHECK(registry.get(tea)->get_int("price") == 7);
+    CHECK(registry.get(tea)->revision == 2);
+    CHECK(registry.get(tea)->source_mod == "initial");
+    CHECK(registry.get(tea)->override_history == std::vector<Str>{"next"});
+    const auto* leaf = registry.find("item", "leaf");
+    REQUIRE(leaf);
+    CHECK(leaf->get_int("price") == 8);
+    CHECK(leaf->revision == 2);
+
+    PrototypeBatch rejected;
+    Prototype bad;
+    bad.category = "item";
+    bad.id = "spoiled";
+    bad.set("name", Str{"Spoiled"});
+    rejected.definitions.push_back(std::move(bad));
+    rejected.patches.push_back({"item", "tea", "last", {{"price", i64{12}}}});
+    rejected.patches.push_back({"item", "missing", "last", {}});
+    auto result = registry.apply(std::move(rejected));
+    REQUIRE_FALSE(result);
+    CHECK(result.error().size() == 2);
+    CHECK_FALSE(registry.find("item", "spoiled"));
+    CHECK(registry.get(tea)->get_int("price") == 7);
+    CHECK(registry.get(tea)->revision == 2);
+    REQUIRE(registry.freeze());
+    CHECK_FALSE(registry.apply({}));
+}
+
 } // namespace
