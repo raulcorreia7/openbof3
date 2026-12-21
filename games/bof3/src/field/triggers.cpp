@@ -73,7 +73,10 @@ Opt<u32> parse_area_index(StrView area_id) noexcept {
 u64 chapter_flag_mask(const FieldStory& story, u32 chapter) noexcept {
     u64 mask = 0;
     for (u32 bit = 0; bit < 64u; ++bit) {
-        if (story.test(static_cast<u16>(0x0200u | bit), chapter, 0u)) mask |= triggers::flag_bit(bit);
+        const u16 raw = static_cast<u16>(0x0200u | bit);
+        const u16 local = FieldStory::local_flag(chapter, bit);
+        if (std::ranges::contains(story.conditions, raw) || std::ranges::contains(story.conditions, local))
+            mask |= triggers::flag_bit(bit);
     }
     return mask;
 }
