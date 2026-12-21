@@ -153,13 +153,13 @@
 | `RW-09.009` | `engine_module` | `decomp/src/engine/slus/SquareRoot0_ReturnZero.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
 | `RW-09.010` | `engine_module` | `decomp/src/engine/slus/data_80149F9C.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
 | `RW-09.011` | `engine_module` | `decomp/src/engine/slus/data_8014AAB8.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
-| `RW-09.012` | `table` | `table:abilities (sdk/content/src/retail/abilities.cpp)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
+| `RW-09.012` | `table` | `table:abilities (sdk/content/src/retail/tables/abilities.cpp)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
 | `RW-09.013` | `table` | `table:dragon_genes (overlays/battle/battle/15/battle_gene_menu.c)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
-| `RW-09.014` | `table` | `table:encounters (sdk/content/src/retail/encounters.cpp)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
+| `RW-09.014` | `table` | `table:encounters (sdk/content/src/retail/tables/encounters.cpp)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
 | `RW-09.015` | `table` | `table:enemies (overlays/battle/battle/15/battle_enemy_records.c)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
-| `RW-09.016` | `table` | `table:equipment (weapons/armor/accessories, sdk/content/src/retail/records.cpp)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
+| `RW-09.016` | `table` | `table:equipment (weapons/armor/accessories, sdk/content/src/retail/tables/records.cpp)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
 | `RW-09.017` | `table` | `table:fishing_catalog (overlays/area/area030/04/data.c)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
-| `RW-09.018` | `table` | `table:items (SLUS + sdk/content/src/retail/records.cpp)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
+| `RW-09.018` | `table` | `table:items (SLUS + sdk/content/src/retail/tables/records.cpp)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
 | `RW-09.019` | `table` | `table:masters (overlays/menu/sisyou/00/master_stock.c)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
 | `RW-09.020` | `table` | `table:shops (overlays/menu/shop/00/shop.c + shop_data_2.c)` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_retail_tables_parity + bof3_rpg_systems_parity` |
 

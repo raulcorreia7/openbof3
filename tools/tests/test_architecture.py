@@ -55,15 +55,15 @@ class ArchitectureTests(unittest.TestCase):
                 'void f(){ std::filesystem::exists("x"); }',
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/mod_loader.cpp": (
+            "sdk/modding/src/loader/mod_loader.cpp": (
                 "std::filesystem::path p;",
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/portable/package.cpp": (
+            "sdk/modding/src/portable/package/package.cpp": (
                 "#include <fstream>",
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/package_host.cpp": (
+            "sdk/modding/src/host/package_host.cpp": (
                 "void f(){ std::system(cmd); }",
                 "no-process-spawn",
             ),
@@ -79,7 +79,10 @@ class ArchitectureTests(unittest.TestCase):
                 "void AudioEngine::render_audio_frames() noexcept { auto* p=new int; }",
                 "no-rt-audio-heap-blocking",
             ),
-            "sdk/modding/src/test.c": ("void f(){ SDL_GetTicks(); }", "no-sdl-symbols"),
+            "sdk/modding/src/runtime/test.c": (
+                "void f(){ SDL_GetTicks(); }",
+                "no-sdl-symbols",
+            ),
             "games/sample/generated/raw.cpp": (
                 "std::uint32_t value;",
                 "no-raw-scalars",

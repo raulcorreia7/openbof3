@@ -1,6 +1,6 @@
 #include <content/retail/module.hpp>
 
-#include "wire/wire.hpp"
+#include "../wire/wire.hpp"
 
 namespace content::retail {
 

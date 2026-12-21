@@ -77,6 +77,12 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/include/bof3/party.hpp
 	"namespace bof3 { struct Party; }\n")
  openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/client/src/window.cpp"
  	"#include <SDL3/SDL.h>\n")
+ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "sdk/modding/src/portable/data/prototype_registry.cpp"
+ 	"#include <openbof3/modding/prototype_registry.hpp>\n")
+ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "sdk/modding/src/portable/package/package.cpp"
+ 	"#include <openbof3/modding/package.hpp>\n")
+ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "sdk/modding/src/host/package_host.cpp"
+ 	"#include <foundation/host/directory_mount.hpp>\n")
  openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/foundation/src/io/vfs/text.cpp"
  	"#include <foundation/io/vfs/text.hpp>\n")
  openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/src/format/image.cpp"
@@ -87,13 +93,13 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/include/bof3/party.hpp
  	"#include <bof3/battle_members.hpp>\n")
  openbof_run_layer(allowed)
 
-openbof_forbidden_fixture(adapter_sim "sdk/modding/src/package_host.cpp" "#include <engine/sim/world.hpp>\n")
-openbof_forbidden_fixture(package_host "sdk/modding/src/portable/package.cpp" "#include <foundation/host/files.hpp>\n")
+openbof_forbidden_fixture(adapter_sim "sdk/modding/src/host/package_host.cpp" "#include <engine/sim/world.hpp>\n")
+openbof_forbidden_fixture(package_host "sdk/modding/src/portable/package/package.cpp" "#include <foundation/host/files.hpp>\n")
 openbof_forbidden_fixture(package_loader "sdk/modding/include/openbof3/modding/package.hpp" "#include <openbof3/modding/mod_loader.hpp>\n")
-openbof_forbidden_fixture(package_script "sdk/modding/src/portable/package.cpp" "#include <lua.h>\n")
-openbof_forbidden_fixture(package_ecs "sdk/modding/src/portable/package.cpp" "#include <openbof3/sdk/pack.hpp>\n#include <openbof3/sdk/ecs.hpp>\n")
-openbof_forbidden_fixture(adapter_hooks "sdk/modding/src/package_host.cpp" "#include <openbof3/modding/hook_registry.hpp>\n")
-openbof_forbidden_fixture(schema_io "sdk/modding/src/portable/prototype_registry.cpp" "#include <foundation/io/vfs.hpp>\n")
+openbof_forbidden_fixture(package_script "sdk/modding/src/portable/package/package.cpp" "#include <lua.h>\n")
+openbof_forbidden_fixture(package_ecs "sdk/modding/src/portable/package/package.cpp" "#include <openbof3/sdk/pack.hpp>\n#include <openbof3/sdk/ecs.hpp>\n")
+openbof_forbidden_fixture(adapter_hooks "sdk/modding/src/host/package_host.cpp" "#include <openbof3/modding/hook_registry.hpp>\n")
+openbof_forbidden_fixture(schema_io "sdk/modding/src/portable/data/prototype_registry.cpp" "#include <foundation/io/vfs.hpp>\n")
 openbof_forbidden_fixture(schema_script "sdk/modding/include/openbof3/modding/prototype_registry.hpp" "#include <engine/sim/luau_host.hpp>\n")
 openbof_forbidden_fixture(misplaced_test "sdk/pack/src/data_test.cpp" "int main() { return 0; }\n")
 openbof_forbidden_fixture(misplaced_tool_test "tools/cook/test_data.py" "import unittest\n")
