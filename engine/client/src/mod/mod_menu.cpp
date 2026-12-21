@@ -9,9 +9,6 @@ namespace engine::client {
 using namespace engine::types;
 using detail::kNoOption;
 using engine::core::MenuCommitEvent;
-using engine::core::MenuEditMode;
-using engine::core::MenuOptionRow;
-using engine::sim::LuauOption;
 using engine::sim::LuauOptionKind;
 using engine::sim::ModOptionRow;
 using engine::sim::ModOptions;

@@ -3,6 +3,7 @@
 
 #include <array>
 #include <doctest/doctest.h>
+#include <utility>
 
 namespace {
 
@@ -55,7 +56,7 @@ u8 cue_code(BattleTurnVitals::Cue cue) {
 ReferenceHp reference_party_hp(u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
     const bool queue_hp = (flags & 1u) != 0u;
     const bool queue_ap = (flags & 2u) != 0u;
-    if (static_cast<i32>(hp) <= static_cast<i32>(change)) {
+    if (std::cmp_less_equal(hp, change)) {
         return {0, static_cast<u16>(1u << 14u), kPartyKo, true, queue_hp, queue_ap};
     }
     const u16 amount = static_cast<u16>(static_cast<i32>(hp) - static_cast<i32>(change));
@@ -67,7 +68,7 @@ ReferenceHp reference_party_hp(u16 hp, u16 max_hp, i16 change, u16 status, u8 fl
 
 ReferenceHp reference_enemy_hp(u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
     const bool queue_hp = (flags & 1u) != 0u;
-    if (static_cast<i32>(hp) <= static_cast<i32>(change)) {
+    if (std::cmp_less_equal(hp, change)) {
         return {0, static_cast<u16>(1u << 14u), kNone, true, queue_hp, false};
     }
     const u16 amount = static_cast<u16>(static_cast<i32>(hp) - static_cast<i32>(change));
@@ -145,7 +146,7 @@ struct Trace {
 
 Trace reference_party_trace(u16 hp, i16 change, u8 flags) {
     Trace trace;
-    if (static_cast<i32>(hp) <= static_cast<i32>(change)) {
+    if (std::cmp_less_equal(hp, change)) {
         trace.add(Event::StatusKo);
         trace.add(Event::HpWrite);
         trace.add(Event::PartyKoSe);
@@ -180,7 +181,7 @@ Trace port_party_trace(const BattleTurnVitals& rules, u16 hp, i16 change, u8 fla
 
 Trace reference_enemy_trace(u16 hp, i16 change, u8 flags) {
     Trace trace;
-    if (static_cast<i32>(hp) <= static_cast<i32>(change)) {
+    if (std::cmp_less_equal(hp, change)) {
         trace.add(Event::HpWrite);
         trace.add(Event::StatusKo);
     } else {
