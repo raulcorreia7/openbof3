@@ -172,3 +172,8 @@ Start with the [documentation index](docs/README.md) for engine contracts, the S
   composable and replaceable at named seams. Model lifecycle with explicit state machines/data
   tables, validate extension points, use simple domain names without unnecessary
   `Bof3`/`BOF3_` prefixes, and test observable behavior deterministically.
+
+## License
+
+MITNC-1.0. See [LICENSE](LICENSE). Third-party dependencies keep their own licenses; see
+[docs/PROVENANCE.md](docs/PROVENANCE.md) and [docs/notices/](docs/notices/).
