@@ -109,7 +109,7 @@ class ArchitectureTests(unittest.TestCase):
                 "void load(const std::filesystem::path& path);"
             ),
             "engine/client/src/platform.cpp": "SDL_Window *window;",
-            "engine/rhi/src/rhi_sdl_gpu.cpp": "auto ticks = &SDL_GetTicks;",
+            "engine/rhi/src/sdl_gpu/commands.cpp": "auto ticks = &SDL_GetTicks;",
             "engine/core/src/dynlib_posix.cpp": "auto load = &dlopen;",
             "engine/foundation/src/host/adapter.cpp": "std::ifstream input;",
             "games/sample/include/simulation.hpp": 'const char *name = "SDL_GPU";',
