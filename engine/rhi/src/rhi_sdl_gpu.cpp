@@ -371,7 +371,7 @@ struct Device::Impl {
 };
 
 Device::Device() : impl_(std::make_unique<Impl>()) {
-    if (!SDL_WasInit(SDL_INIT_VIDEO)) impl_->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    impl_->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
     impl_->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
     if (impl_->gpu != nullptr) {
         const char* drv = SDL_GetGPUDeviceDriver(impl_->gpu);

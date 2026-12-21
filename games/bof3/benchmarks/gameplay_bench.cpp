@@ -10,12 +10,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <span>
+#include <vector>
 
 namespace {
 
 constexpr std::size_t kLegacyPartySize = 3;
 constexpr std::array<std::size_t, 5> kPartySizes{kLegacyPartySize, 8, 32, 128, 1024};
-constexpr std::size_t kMaxPartySize = kPartySizes.back();
 constexpr std::uint64_t kTargetMemberOperations = 1'000'000;
 constexpr std::uint64_t kTargetTurnPairs = 4'000'000;
 constexpr std::uint64_t kMinimumTurnRounds = 16;
@@ -70,7 +70,7 @@ struct Measurement {
 
     const std::uint64_t rounds =
         std::max<std::uint64_t>(1U, kTargetMemberOperations / static_cast<std::uint64_t>(party_size));
-    std::array<CharacterStats, kMaxPartySize> party{};
+    std::vector<CharacterStats> party(party_size);
     DeterministicRng rng{kStatsSeed};
     for (std::size_t i = 0; i < party_size; ++i) {
         party[i] = CharacterStats{
@@ -132,10 +132,10 @@ struct Measurement {
     TurnOrder policy;
     if (initiative) policy.sort_ranks = TurnOrder::initiative_order;
 
-    std::array<TurnOrder::PartyInput, kMaxPartySize> party_inputs{};
-    std::array<TurnOrder::EnemyInput, kMaxPartySize> enemy_inputs{};
-    std::array<TurnOrder::Rank, kMaxPartySize> ranks{};
-    std::array<std::uint16_t, kMaxPartySize> agilities{};
+    std::vector<TurnOrder::PartyInput> party_inputs(party_size);
+    std::vector<TurnOrder::EnemyInput> enemy_inputs(party_size);
+    std::vector<TurnOrder::Rank> ranks(party_size);
+    std::vector<std::uint16_t> agilities(party_size);
 
     DeterministicRng rng{kTurnSeed};
     for (std::size_t i = 0; i < party_size; ++i) {

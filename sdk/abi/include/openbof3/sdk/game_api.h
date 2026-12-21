@@ -36,8 +36,14 @@ extern "C" {
   #define OPENBOF3_GAME_MODULE_VISIBLE
 #endif
 
-/* Flat versioned pure-C ABI entry point loaded first by GameHost. */
+/* Define OPENBOF3_IMPLEMENT_GAME_MODULE before including this header in the
+ * implementation unit. Windows requires the first declaration to carry
+ * dllexport. Other users only declare the entry for lookup. */
+#if defined(OPENBOF3_IMPLEMENT_GAME_MODULE)
+OPENBOF3_GAME_MODULE_EXPORT const GameModuleApi* engine_game_module_get_api(void);
+#else
 OPENBOF3_GAME_MODULE_VISIBLE const GameModuleApi* engine_game_module_get_api(void);
+#endif
 
 /* Legacy shared-registry contract: host and module share the host-owned
  * SimWorld registry and must use compatible C++/EnTT builds. GameHost falls

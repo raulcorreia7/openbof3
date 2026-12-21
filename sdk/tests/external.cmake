@@ -11,7 +11,18 @@ execute_process(COMMAND "${CMAKE_COMMAND}" --install "${ROOT}" --component GameS
 	--prefix "${work}/stage" ${install_config_args} COMMAND_ERROR_IS_FATAL ANY)
 file(REMOVE_RECURSE "${work}/relocated")
 file(RENAME "${work}/stage" "${work}/relocated")
+set(platform_args -G "${GENERATOR}")
+if(GENERATOR_PLATFORM)
+	list(APPEND platform_args -A "${GENERATOR_PLATFORM}")
+endif()
+if(GENERATOR_TOOLSET)
+	list(APPEND platform_args -T "${GENERATOR_TOOLSET}")
+endif()
+if(CROSS)
+	list(APPEND platform_args "-DOpenBOF_DIR=${work}/relocated/share/cmake/OpenBOF")
+endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" --fresh -S "${CMAKE_CURRENT_LIST_DIR}/external" -B "${work}/build"
+	${platform_args} ${CONSUMER_PLATFORM}
 	"-DCMAKE_PREFIX_PATH=${work}/relocated" "-DREQUIRE_HOST=${REQUIRE_HOST}"
 	"-DCMAKE_BUILD_TYPE=${build_config}" "-DCMAKE_CONFIGURATION_TYPES=${build_config}"
 	COMMAND_ERROR_IS_FATAL ANY)

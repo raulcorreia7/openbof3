@@ -1,3 +1,4 @@
+#define OPENBOF3_IMPLEMENT_GAME_MODULE
 #include <openbof3/sdk/game_api.h>
 
 #include <stdalign.h>

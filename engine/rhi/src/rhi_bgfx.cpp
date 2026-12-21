@@ -698,7 +698,7 @@ struct Device::Impl {
 };
 
 Device::Device() : impl_(std::make_unique<Impl>()) {
-    if (!SDL_WasInit(SDL_INIT_VIDEO)) impl_->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    impl_->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
 
     bgfx::Init init{};
     init.type = bgfx::RendererType::Vulkan;

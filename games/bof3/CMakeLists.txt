@@ -63,6 +63,7 @@ target_sources(bof3_slice PUBLIC
 target_link_libraries(bof3_slice
 	PUBLIC
 		bof3::gameplay
+		bof3::video
 		openbof3::sdk_api
 	PRIVATE
 		foundation::host

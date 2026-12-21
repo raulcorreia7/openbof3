@@ -37,7 +37,6 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/event_bus.hpp
 		include/engine/sim/scheduler.hpp
 		include/engine/sim/snapshot.hpp
-		include/engine/sim/game_api_abi.h
 		include/engine/sim/game_host.hpp
 		include/engine/sim/host_bridge.hpp
 		include/engine/sim/luau_host.hpp
@@ -60,6 +59,7 @@ target_link_libraries(engine_sim
 		engine::core
 		EnTT::EnTT
 		ankerl::unordered_dense
+		OpenBOF::GameSDK
 	PRIVATE
 		openbof3::warnings
 		foundation::base
@@ -106,14 +106,11 @@ if(BUILD_TESTING)
 
 		# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
 		add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
-		target_include_directories(test_module_v1 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-		target_link_libraries(test_module_v1 PRIVATE EnTT::EnTT openbof3::warnings)
+		target_link_libraries(test_module_v1 PRIVATE OpenBOF::GameSDK EnTT::EnTT openbof3::warnings)
 		add_library(test_module_v2 SHARED tests/test_module_v2.cpp)
-		target_include_directories(test_module_v2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-		target_link_libraries(test_module_v2 PRIVATE EnTT::EnTT openbof3::warnings)
+		target_link_libraries(test_module_v2 PRIVATE OpenBOF::GameSDK EnTT::EnTT openbof3::warnings)
 		add_library(test_module_bad_abi SHARED tests/test_module_bad_abi.cpp)
-		target_include_directories(test_module_bad_abi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-		target_link_libraries(test_module_bad_abi PRIVATE openbof3::warnings)
+		target_link_libraries(test_module_bad_abi PRIVATE OpenBOF::GameSDK openbof3::warnings)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 			target_compile_options(test_module_v1 PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
 			target_compile_options(test_module_v2 PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)

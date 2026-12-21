@@ -6,9 +6,9 @@ The host owns the world, devices and module lifetime. A game supplies rules and 
 
 Both entry points validate `abi_version` and `struct_size`. The shared-registry interface depends on compatible C++ builds of EnTT and the bridge types. Use the flat interface for an independent implementation. The temporary campaign provider has its own [session contract](../../games/bof3/include/bof3/session.hpp).
 
-[`GameHost`](../../engine/sim/src/game_host.cpp) implements two versioned C ABI contracts in [`engine/sim/include/engine/sim/game_api_abi.h`](../../engine/sim/include/engine/sim/game_api_abi.h) and auto-negotiates `engine_game_module_get_api` (`GameModuleApi`) first, falling back to `engine_game_get_api` (`GameApi`):
+[`GameHost`](../../engine/sim/src/game_host.cpp) implements two versioned C ABI contracts in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and auto-negotiates `engine_game_module_get_api` (`GameModuleApi`) first, falling back to `engine_game_get_api` (`GameApi`):
 
-- **Shared-registry ABI (`EngineApi` ↔ `GameApi`, `ENGINE_GAME_API_VERSION == 1`):** Re-exported by [`sdk/include/openbof3/sdk/game_api.h`](../../sdk/include/openbof3/sdk/game_api.h) and paired with [`engine/sim/include/engine/sim/host_bridge.hpp`](../../engine/sim/include/engine/sim/host_bridge.hpp). Currently used by `games/bof3` (both campaign [`game.cpp`](../../games/bof3/src/game.cpp) and native comparison [`native_game.cpp`](../../games/bof3/src/native_game.cpp)) and [`games/sandbox/src/sandbox_game.cpp`](../../games/sandbox/src/sandbox_game.cpp). The host owns `SimWorld` (`entt::registry` + `entt::meta_ctx`) and `HostBridge`.
+- **Shared-registry ABI (`EngineApi` ↔ `GameApi`, `ENGINE_GAME_API_VERSION == 1`):** Re-exported by [`sdk/abi/include/openbof3/sdk/game_api.h`](../../sdk/abi/include/openbof3/sdk/game_api.h) and paired with [`engine/sim/include/engine/sim/host_bridge.hpp`](../../engine/sim/include/engine/sim/host_bridge.hpp). Currently used by `games/bof3` (both campaign [`game.cpp`](../../games/bof3/src/game.cpp) and native comparison [`native_game.cpp`](../../games/bof3/src/native_game.cpp)) and [`games/sandbox/src/sandbox_game.cpp`](../../games/sandbox/src/sandbox_game.cpp). The host owns `SimWorld` (`entt::registry` + `entt::meta_ctx`) and `HostBridge`.
 - **Flat C module ABI (`EngineServices` ↔ `GameModuleApi`, `ENGINE_CONTRACT_ABI_VERSION == 1`):** Strictly flat C ABI — never crosses the DSO boundary with `entt::registry`, `entt::dispatcher`, `entt::meta_ctx`, or C++ STL types. Each module owns its internal ECS and hands over state via versioned binary buffers (`serialize_state` / `deserialize_state`). Verified by [`engine_contract_test.cpp`](../../engine/sim/tests/engine_contract_test.cpp) and [`module_hot_reload_test.cpp`](../../engine/sim/tests/module_hot_reload_test.cpp).
 
 ```text
@@ -34,7 +34,7 @@ Both entry points validate `abi_version` and `struct_size`. The shared-registry 
 
 ### Shared-Registry C ABI (`ENGINE_GAME_API_VERSION == 1`)
 
-Implemented in [`engine/sim/include/engine/sim/game_api_abi.h`](../../engine/sim/include/engine/sim/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/src/game_host.cpp):
+Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/src/game_host.cpp):
 
 | Struct      | Field / Callback                                                                 | Contract                                                                                   |
 | ----------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -52,7 +52,7 @@ Implemented in [`engine/sim/include/engine/sim/game_api_abi.h`](../../engine/sim
 
 ### Flat C Module ABI (`ENGINE_CONTRACT_ABI_VERSION == 1`)
 
-Implemented in [`engine/sim/include/engine/sim/game_api_abi.h`](../../engine/sim/include/engine/sim/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/src/game_host.cpp), preserving the `abi_version` + `struct_size` prefix without version-suffixed struct names (enforced by [`rules/ast-grep/no-version-suffix-api.yml`](../../rules/ast-grep/no-version-suffix-api.yml)):
+Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/include/engine/sim/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/src/game_host.cpp), preserving the `abi_version` + `struct_size` prefix without version-suffixed struct names (enforced by [`rules/ast-grep/no-version-suffix-api.yml`](../../rules/ast-grep/no-version-suffix-api.yml)):
 
 | Struct           | Implemented Fields / Callbacks                                                                                                                                                                         | Contract                                                                                                                               |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |

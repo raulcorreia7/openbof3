@@ -7,14 +7,9 @@ elseif(TARGET openbof3_headless AND NOT TARGET OpenBOF::Headless)
 	set(OPENBOF_HEADLESS "$<TARGET_FILE:openbof3_headless>")
 endif()
 
-add_library(openbof_game_sdk INTERFACE)
-add_library(OpenBOF::GameSDK ALIAS openbof_game_sdk)
-set_target_properties(openbof_game_sdk PROPERTIES EXPORT_NAME GameSDK)
-target_sources(openbof_game_sdk INTERFACE
-	FILE_SET HEADERS
-	BASE_DIRS include ../engine/sim/include
-	FILES include/openbof3/sdk/game_api.h ../engine/sim/include/engine/sim/game_api_abi.h
-)
+if(NOT TARGET OpenBOF::GameSDK)
+	add_subdirectory(abi)
+endif()
 install(TARGETS openbof_game_sdk EXPORT OpenBOF
 	FILE_SET HEADERS DESTINATION include COMPONENT GameSDK
 )
@@ -27,8 +22,22 @@ install(FILES cmake/OpenBOFConfig.cmake cmake/game.cmake
 )
 
 if(BUILD_TESTING)
+	# CTest configures a fresh consumer after relocating the installation.
+	# Keep the requested target even when this header-only project has no compiler.
+	set(consumer_platform)
+	foreach(key IN ITEMS CMAKE_TOOLCHAIN_FILE CMAKE_SYSTEM_NAME CMAKE_SYSTEM_PROCESSOR CMAKE_C_COMPILER
+			CMAKE_CXX_COMPILER CMAKE_RC_COMPILER CMAKE_SYSROOT ANDROID_ABI ANDROID_PLATFORM ANDROID_STL)
+		if(DEFINED ${key} AND (CMAKE_CROSSCOMPILING OR CMAKE_TOOLCHAIN_FILE))
+			list(APPEND consumer_platform "-D${key}=${${key}}")
+		endif()
+	endforeach()
 	add_test(NAME sdk_external_c_game
 		COMMAND "${CMAKE_COMMAND}"
+			"-DCONSUMER_PLATFORM=${consumer_platform}"
+			"-DGENERATOR=${CMAKE_GENERATOR}"
+			"-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+			"-DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+			"-DCROSS=${CMAKE_CROSSCOMPILING}"
 			"-DHOST=${OPENBOF_HEADLESS}"
 			"-DCLIENT=$<$<TARGET_EXISTS:openbof3_client>:$<TARGET_FILE:openbof3_client>>"
 			"-DROOT=${PROJECT_BINARY_DIR}"
@@ -52,14 +61,12 @@ target_sources(openbof3_sdk_api INTERFACE
 	BASE_DIRS include
 	FILES
 		include/openbof3/sdk/types.hpp
-		include/openbof3/sdk/pack.hpp
 		include/openbof3/sdk/ecs.hpp
-		include/openbof3/sdk/game_api.h
 		include/openbof3/sdk/game_api.hpp
 		include/openbof3/sdk/host_bridge.hpp
 		include/openbof3/sdk/menu_edit.hpp
 )
-target_link_libraries(openbof3_sdk_api INTERFACE engine::sim engine::core foundation::base)
+target_link_libraries(openbof3_sdk_api INTERFACE OpenBOF::GameSDK engine::sim engine::core foundation::base)
 
 if(TARGET engine_client)
 	add_library(openbof3_sdk_client INTERFACE)

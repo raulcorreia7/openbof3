@@ -1,3 +1,11 @@
+cmake_minimum_required(VERSION 3.24)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	project(OpenBOFFoundation LANGUAGES CXX)
+endif()
+
+option(FOUNDATION_BUILD_HOST "Build the host filesystem adapters" OFF)
+option(FOUNDATION_ZIP "Build the archive reader over portable byte sources" OFF)
+
 add_library(foundation_base INTERFACE)
 add_library(foundation::base ALIAS foundation_base)
 target_compile_features(foundation_base INTERFACE cxx_std_23)
@@ -36,30 +44,6 @@ target_sources(foundation_io PUBLIC
 )
 target_link_libraries(foundation_io PUBLIC foundation::base)
 
-option(FOUNDATION_ZIP "Build the zip mount in foundation::host" ON)
-
-add_library(foundation_host STATIC
-	src/host/files.cpp
-	src/host/posix.cpp
-	src/host/directory_mount.cpp
-	src/host/writable_directory.cpp
-)
-add_library(foundation::host ALIAS foundation_host)
-target_compile_features(foundation_host PUBLIC cxx_std_23)
-target_sources(foundation_host PUBLIC
-	FILE_SET HEADERS
-	BASE_DIRS include
-	FILES
-		include/foundation/host/directory_mount.hpp
-		include/foundation/host/files.hpp
-		include/foundation/host/writable_directory.hpp
-)
-target_link_libraries(foundation_host PUBLIC foundation::io)
-# Hidden archive members retain their ELF binding in the headless executable.
-if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-	target_compile_options(foundation_io PRIVATE -fno-gnu-unique)
-	target_compile_options(foundation_host PRIVATE -fno-gnu-unique)
-endif()
 if(FOUNDATION_ZIP)
 	find_package(ZLIB 1.2.9 REQUIRED)
 	add_library(foundation_archive STATIC
@@ -72,23 +56,54 @@ if(FOUNDATION_ZIP)
 		BASE_DIRS include
 		FILES include/foundation/archive/zip_mount.hpp
 	)
-	target_link_libraries(foundation_archive PUBLIC foundation::io PRIVATE ZLIB::ZLIB openbof3::warnings)
-	if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-		target_compile_options(foundation_archive PRIVATE -fno-gnu-unique)
-	endif()
-	target_sources(foundation_host
-		PRIVATE
-			src/host/zip_mount.cpp
-		PUBLIC
-			FILE_SET HEADERS
-			BASE_DIRS include
-			FILES
-				include/foundation/host/zip_mount.hpp
-	)
-	target_link_libraries(foundation_host PUBLIC foundation::archive)
+	target_link_libraries(foundation_archive PUBLIC foundation::io PRIVATE ZLIB::ZLIB)
 endif()
 
-if(BUILD_TESTING)
+if(FOUNDATION_BUILD_HOST)
+	add_library(foundation_host STATIC
+		src/host/files.cpp
+		src/host/posix.cpp
+		src/host/directory_mount.cpp
+		src/host/writable_directory.cpp
+	)
+	add_library(foundation::host ALIAS foundation_host)
+	target_compile_features(foundation_host PUBLIC cxx_std_23)
+	target_sources(foundation_host PUBLIC
+		FILE_SET HEADERS
+		BASE_DIRS include
+		FILES
+			include/foundation/host/directory_mount.hpp
+			include/foundation/host/files.hpp
+			include/foundation/host/writable_directory.hpp
+	)
+	target_link_libraries(foundation_host PUBLIC foundation::io)
+	if(FOUNDATION_ZIP)
+		target_sources(foundation_host
+			PRIVATE
+				src/host/zip_mount.cpp
+			PUBLIC
+				FILE_SET HEADERS
+				BASE_DIRS include
+				FILES
+					include/foundation/host/zip_mount.hpp
+		)
+		target_link_libraries(foundation_host PUBLIC foundation::archive)
+	endif()
+endif()
+
+# Hidden archive members retain their ELF binding in the headless executable.
+foreach(library IN ITEMS foundation_io foundation_archive foundation_host)
+	if(TARGET ${library})
+		if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+			target_compile_options(${library} PRIVATE -fno-gnu-unique)
+		endif()
+		if(TARGET openbof3::warnings)
+			target_link_libraries(${library} PRIVATE openbof3::warnings)
+		endif()
+	endif()
+endforeach()
+
+if(BUILD_TESTING AND TARGET openbof3::test_main AND TARGET foundation::host)
 	add_executable(foundation_tests
 		tests/base/base.cpp
 		tests/io/source.cpp
@@ -107,6 +122,13 @@ if(BUILD_TESTING)
 	endif()
 	add_test(NAME foundation_tests COMMAND foundation_tests)
 	set_tests_properties(foundation_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+	if(NOT CMAKE_CROSSCOMPILING)
+		add_test(NAME foundation_consumer COMMAND "${CMAKE_CTEST_COMMAND}"
+			--build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer" "${CMAKE_CURRENT_BINARY_DIR}/consumer"
+			--build-generator "${CMAKE_GENERATOR}" --build-config "$<CONFIG>"
+			--build-options "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+			--test-command "${CMAKE_CTEST_COMMAND}" -C "$<CONFIG>" --output-on-failure)
+	endif()
 
 	# The fault injector wraps syscalls process-wide.
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

@@ -60,8 +60,13 @@ if(BUILD_TESTING)
 	include(cmake/doctest.cmake)
 endif()
 
+# The full runtime loads directory and archive packs. Embedded users of
+# foundation::io can choose either adapter independently.
+set(FOUNDATION_BUILD_HOST ON)
+set(FOUNDATION_ZIP ON)
 add_subdirectory(engine/foundation)
 add_subdirectory(engine/core)
+add_subdirectory(sdk/abi)
 add_subdirectory(engine/sim)
 target_compile_definitions(engine_sim PRIVATE ENGINE_GAME_PRODUCT_LEGACY_SYMBOL="openbof3_game_get_api")
 add_subdirectory(engine/rhi)

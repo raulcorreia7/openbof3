@@ -13,17 +13,17 @@
 #include <engine/sim/physics.hpp>
 #include <engine/sim/world.hpp>
 #include <foundation/host/directory_mount.hpp>
+#include <foundation/io/vfs.hpp>
 
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <new>
-#include <sstream>
 #include <string>
 #include <toml++/toml.hpp>
+#include <utility>
 #include <vector>
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
@@ -68,14 +68,6 @@ struct HostOptions {
     bool verify_formats = false;
     bool physics = false;
 };
-
-[[nodiscard]] Str read_text_file(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return {};
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
-}
 
 bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry) {
     using namespace engine::core;
@@ -151,17 +143,28 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    const std::filesystem::path pack_root(opts.pack_dir);
-    const Str manifest_text = read_text_file(pack_root / "pack.toml");
-    if (manifest_text.empty()) {
-        std::cerr << "headless: missing or empty pack.toml in " << opts.pack_dir << '\n';
+    const auto mount = foundation::host::make_directory_mount(opts.pack_dir);
+    if (!mount) {
+        std::cerr << "headless: failed to mount pack directory: " << foundation::io::vfs_error_name(mount.error())
+                  << '\n';
         return 2;
     }
 
     Str pack_id;
     Str pack_kind;
     try {
-        toml::table root = toml::parse(manifest_text);
+        constexpr usize kMaxManifestBytes = 16u << 20;
+        const auto manifest = foundation::io::read_text(**mount, "pack.toml", kMaxManifestBytes);
+        if (!manifest && manifest.error() != foundation::io::vfs_error::not_found) {
+            std::cerr << "headless: failed to read pack.toml: " << foundation::io::vfs_error_name(manifest.error())
+                      << '\n';
+            return 2;
+        }
+        if (!manifest || manifest->empty()) {
+            std::cerr << "headless: missing or empty pack.toml in " << opts.pack_dir << '\n';
+            return 2;
+        }
+        toml::table root = toml::parse(*manifest);
         const toml::table* sec = root["pack"].as_table();
         if (!sec) sec = &root;
         pack_id = Str((*sec)["id"].value_or(StrView{}));
@@ -177,12 +180,7 @@ int main(int argc, char** argv) {
 
     engine::core::JobSystem jobs(2);
     engine::core::AsyncVfs vfs(jobs);
-    auto mount = foundation::host::make_directory_mount(pack_root.string());
-    if (!mount) {
-        std::cerr << "headless: failed to mount pack directory\n";
-        return 2;
-    }
-    vfs.add_mount(std::move(*mount), 100, pack_id);
+    vfs.add_mount(*mount, 100, pack_id);
 
     engine::core::AssetStore assets(vfs);
     engine::core::FormatAdapterRegistry adapters;
@@ -214,14 +212,24 @@ int main(int argc, char** argv) {
     };
 
     // Stage 1 & Stage 2 Luau execution
-    engine::sim::LuauHost luau(world);
+    constexpr engine::sim::LuauQuotas quotas{};
+    engine::sim::LuauHost luau(world, quotas);
     std::array<engine::sim::ModScriptSet, 1> ordered_mods{};
     auto& mod_scripts = ordered_mods.front();
     mod_scripts.mod_id = pack_id;
-    mod_scripts.data_luau = read_text_file(pack_root / "data.luau");
-    mod_scripts.data_updates_luau = read_text_file(pack_root / "data-updates.luau");
-    mod_scripts.data_final_fixes_luau = read_text_file(pack_root / "data-final-fixes.luau");
-    mod_scripts.control_luau = read_text_file(pack_root / "control.luau");
+    for (const auto& [path, destination] : {std::pair{"data.luau", &mod_scripts.data_luau},
+                                            std::pair{"data-updates.luau", &mod_scripts.data_updates_luau},
+                                            std::pair{"data-final-fixes.luau", &mod_scripts.data_final_fixes_luau},
+                                            std::pair{"control.luau", &mod_scripts.control_luau}}) {
+        auto script = foundation::io::read_text(**mount, path, quotas.max_script_bytes);
+        if (!script) {
+            if (script.error() == foundation::io::vfs_error::not_found) continue;
+            std::cerr << "headless: failed to read " << path << ": " << foundation::io::vfs_error_name(script.error())
+                      << '\n';
+            return 4;
+        }
+        *destination = std::move(*script);
+    }
     if (auto s1 = luau.run_stage1_data(ordered_mods); !s1) {
         std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
         return 4;
