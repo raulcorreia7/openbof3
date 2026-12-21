@@ -35,7 +35,7 @@ void retail(const Disc& bin) {
 	using namespace content::localization;
 	std::size_t count = 0;
 	entries<MessageTable>(bin, "area-message", 200, [&](const MessageTable& table) {
-		for (auto& message : table.messages) {
+		for (const auto& message : table.messages) {
 			require(encode_text(decode_text(TextEncoding::message, message)) == message, "message tokens");
 			++count;
 		}

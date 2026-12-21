@@ -65,7 +65,8 @@ ScriptTable parse_script(wire::Bytes bytes) {
 }
 
 wire::Buffer encode_script(const ScriptTable& scripts) {
-	wire::Buffer out, data;
+	wire::Buffer out;
+	wire::Buffer data;
 	auto directory = scripts.sections().size() * 4;
 	for (const auto& section : scripts.sections()) {
 		wire::put32(out, static_cast<std::uint32_t>(directory + data.size()));

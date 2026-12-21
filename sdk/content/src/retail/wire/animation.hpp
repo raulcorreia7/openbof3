@@ -6,7 +6,7 @@
 
 namespace content::retail::wire {
 
-enum class ClipSource { sprite, script };
+enum class ClipSource : std::uint8_t { sprite, script };
 
 SpriteAnimation read_clip(Bytes bytes, ClipSource source);
 Buffer write_clip(const SpriteAnimation& clip, ClipSource source);

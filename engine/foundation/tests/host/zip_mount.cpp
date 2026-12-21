@@ -55,8 +55,8 @@ void make_zip(const fs::path& path, const std::vector<file>& files) {
     std::vector<std::uint8_t> out;
     std::vector<std::uint8_t> cd;
     for (const auto& f : files) {
-        const std::uint32_t local_off = static_cast<std::uint32_t>(out.size());
-        const std::uint32_t crc = static_cast<std::uint32_t>(
+        const auto local_off = static_cast<std::uint32_t>(out.size());
+        const auto crc = static_cast<std::uint32_t>(
             ::crc32(0u, reinterpret_cast<const Bytef*>(f.data.data()), static_cast<uInt>(f.data.size())));
         std::vector<std::uint8_t> payload;
         std::uint16_t method = 0u;
@@ -67,9 +67,9 @@ void make_zip(const fs::path& path, const std::vector<file>& files) {
             payload = raw_deflate(f.data);
             method = 8u;
         }
-        const std::uint32_t comp_sz = static_cast<std::uint32_t>(payload.size());
-        const std::uint32_t uncomp_sz = static_cast<std::uint32_t>(f.data.size());
-        const std::uint16_t name_len = static_cast<std::uint16_t>(f.name.size());
+        const auto comp_sz = static_cast<std::uint32_t>(payload.size());
+        const auto uncomp_sz = static_cast<std::uint32_t>(f.data.size());
+        const auto name_len = static_cast<std::uint16_t>(f.name.size());
 
         push32(out, 0x04034B50u);
         push16(out, 20u);
@@ -104,8 +104,8 @@ void make_zip(const fs::path& path, const std::vector<file>& files) {
         push32(cd, local_off);
         cd.insert(cd.end(), f.name.begin(), f.name.end());
     }
-    const std::uint32_t cd_off = static_cast<std::uint32_t>(out.size());
-    const std::uint32_t cd_sz = static_cast<std::uint32_t>(cd.size());
+    const auto cd_off = static_cast<std::uint32_t>(out.size());
+    const auto cd_sz = static_cast<std::uint32_t>(cd.size());
     out.insert(out.end(), cd.begin(), cd.end());
     push32(out, 0x06054B50u);
     push16(out, 0u);
@@ -252,6 +252,7 @@ void test_independent_mounts(const fs::path& root) {
     std::array<bool, 4> matched{};
     {
         std::vector<std::jthread> workers;
+        workers.reserve(matched.size());
         for (auto& result : matched) {
             workers.emplace_back([&] {
                 ready.arrive_and_wait();

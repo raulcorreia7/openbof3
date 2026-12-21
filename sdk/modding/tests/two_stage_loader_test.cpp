@@ -401,7 +401,7 @@ TEST_CASE("two_stage_loader: loose and archived assets override one logical name
 
 ModPackage data_pack(StrView id, StrView metadata = {}, StrView items = {}) {
     ModPackage pkg;
-    const auto kind = id == "core.base" ? "base" : "mod";
+    const auto* const kind = id == "core.base" ? "base" : "mod";
     pkg.manifest = must_manifest("[pack]\nid='" + Str(id) + "'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='" + kind +
                                  "'\n" + Str(metadata));
     if (!items.empty()) pkg.data_toml_files.emplace_back("data/items.toml", Str(items));

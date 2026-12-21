@@ -1,13 +1,14 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
 
 namespace foundation::io {
 
-enum class path_error {
+enum class path_error : std::uint8_t {
     empty,             // no file name
     absolute,          // starts at a root or drive
     traversal,         // contains a ".." component

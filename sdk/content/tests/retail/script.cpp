@@ -36,9 +36,12 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-	std::size_t sections = 0, records = 0, past = 0, empty = 0;
+	std::size_t sections = 0;
+	std::size_t records = 0;
+	std::size_t past = 0;
+	std::size_t empty = 0;
 	auto inspect = [&](const ScriptTable& script) {
-		for (auto& section : script.sections()) {
+		for (const auto& section : script.sections()) {
 			++sections;
 			records += section.records.size();
 			for (const auto& clip : section.records) {

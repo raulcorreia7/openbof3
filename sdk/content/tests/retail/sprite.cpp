@@ -14,7 +14,7 @@ namespace {
 void synthetic() {
 	auto bytes = sprite_fixture();
 	const auto sprite = parse_sprite(bytes);
-	auto& section = sprite.sections().front();
+	const auto& section = sprite.sections().front();
 	require(section.records.size() == 1 && section.records[0].mirror == 1, "record prefix");
 	require(section.palettes.at(0)[31] == 0x8000, "palette mask");
 	require(section.animations.at(0).frames.at(0).at(0).x == -2, "signed offset");
@@ -30,7 +30,7 @@ void synthetic() {
 	alias[12] = byte{118};
 	alias[119] = byte{1};
 	auto shared = parse_sprite(alias);
-	auto& part = shared.sections().front();
+	const auto& part = shared.sections().front();
 	require(part.animation_slots.size() == 2 && part.animations.size() == 1, "alias");
 	require(encode_sprite(shared) == alias, "shared clip offsets");
 	bytes[24] = byte{2};
@@ -39,14 +39,18 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-	std::size_t sections = 0, sheets = 0, animations = 0, frames = 0, records = 0;
+	std::size_t sections = 0;
+	std::size_t sheets = 0;
+	std::size_t animations = 0;
+	std::size_t frames = 0;
+	std::size_t records = 0;
 	entries<SpriteData>(bin, "raw-sprite", 76, [&](const SpriteData& sprite) {
 		for (const auto& section : sprite.sections()) {
 			++sections;
 			sheets += section.sheets.size();
 			animations += section.animations.size();
 			records += section.records.size();
-			for (auto& clip : section.animations) frames += clip.frames.size();
+			for (const auto& clip : section.animations) frames += clip.frames.size();
 		}
 	});
 	require(sections == 78 && sheets == 741, "sprite coverage");

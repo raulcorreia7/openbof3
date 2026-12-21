@@ -14,7 +14,7 @@ struct FontSheet {
 	const Page indices;
 };
 
-enum class Face { message, small, ascii, digits };
+enum class Face : std::uint8_t { message, small, ascii, digits };
 
 struct GlyphCell {
 	std::uint8_t x, y, height;

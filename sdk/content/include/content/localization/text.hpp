@@ -9,12 +9,13 @@
 
 namespace content::localization {
 
-enum class TextEncoding { message, name };
+enum class TextEncoding : std::uint8_t { message, name };
 
 enum class TextCode : std::uint8_t {
-	end, newline, page, jump, insert, color, no_color, variable, link, nop09,
-	sound, gap, box, nop0d, nop0e, style0f, style10, wait, skip12, skip13,
-	choice, number, box_end, backspace = 0x90
+	end = 0, newline = 1, page = 2, jump = 3, insert = 4, color = 5, no_color = 6,
+	variable = 7, link = 8, nop09 = 9, sound = 10, gap = 11, box = 12, nop0d = 13,
+	nop0e = 14, style0f = 15, style10 = 16, wait = 17, skip12 = 18, skip13 = 19,
+	choice = 20, number = 21, box_end = 22, backspace = 0x90
 };
 
 struct TextControl {

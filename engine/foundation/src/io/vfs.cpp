@@ -14,7 +14,7 @@ namespace foundation::io {
 
 // What one priority level says about a path.
 struct vfs::claim {
-    enum class kind { none, file, directory, hidden, ambiguous };
+    enum class kind : std::uint8_t { none, file, directory, hidden, ambiguous };
     kind what = kind::none;
     resolution found{};
     std::vector<const slot*> directories; // the level's mounts that hold the path as a directory

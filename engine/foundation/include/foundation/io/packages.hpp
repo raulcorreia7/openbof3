@@ -36,7 +36,7 @@ struct planned_package {
 };
 
 struct package_problem {
-    enum class kind { duplicate_id, missing_dependency, version_too_old, conflict, cycle };
+    enum class kind : std::uint8_t { duplicate_id, missing_dependency, version_too_old, conflict, cycle };
     kind what;
     std::string package;
     std::string other;

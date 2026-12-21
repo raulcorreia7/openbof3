@@ -94,7 +94,7 @@ std::expected<std::vector<io::dir_entry>, vfs_error> writable_directory::list(st
     return entries;
 }
 
-std::expected<void, vfs_error> writable_directory::replace(std::string_view path, std::span<const std::byte> bytes) {
+std::expected<void, vfs_error> writable_directory::replace(std::string_view path, std::span<const std::byte> bytes) const {
     const auto canonical = io::normalize_path(path);
     if (!canonical) return std::unexpected(vfs_error::invalid_path);
     if (bytes.size() > limits_.max_file_size) return std::unexpected(vfs_error::too_large);
@@ -118,7 +118,7 @@ std::expected<void, vfs_error> writable_directory::replace(std::string_view path
     return {};
 }
 
-std::expected<void, vfs_error> writable_directory::remove(std::string_view path) {
+std::expected<void, vfs_error> writable_directory::remove(std::string_view path) const {
     const auto canonical = io::normalize_path(path);
     if (!canonical) return std::unexpected(vfs_error::invalid_path);
     const auto [parent_path, name] = split(*canonical);

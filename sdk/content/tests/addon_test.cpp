@@ -15,7 +15,7 @@ void rejects(std::string_view json) {
 
 TEST_CASE("sdk_content_addon") {
     const auto forecast = content::data::parse_addon(
-        " { \"feature\" : \"forecast\", \"id\" : \"second-sight\", \"version\" : 1 } ");
+        R"json( { "feature" : "forecast", "id" : "second-sight", "version" : 1 } )json");
     REQUIRE_MESSAGE((forecast.id == "second-sight" && forecast.feature == content::data::Feature::Forecast),
                     "forecast addon was not parsed");
 

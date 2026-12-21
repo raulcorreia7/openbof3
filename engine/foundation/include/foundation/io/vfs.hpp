@@ -15,7 +15,7 @@
 
 namespace foundation::io {
 
-enum class vfs_error {
+enum class vfs_error : std::uint8_t {
     invalid_path, // the path failed normalize_path or normalize_directory
     not_found,
     ambiguous,    // two mounts of the same priority, or two names in one mount, claim the same path

@@ -53,10 +53,10 @@ Movie parse_str(Bytes bytes) {
 }
 
 Buffer Movie::frame_bytes(std::size_t index) const {
-	auto& frame = frames_.at(index);
+	const auto& frame = frames_.at(index);
 	Buffer result;
 	result.reserve(frame.size);
-	for (auto& sector : sectors().subspan(frame.first_sector)) {
+	for (const auto& sector : sectors().subspan(frame.first_sector)) {
 		if (!(sector.submode & video)) continue;
 		auto count = std::min<std::size_t>(chunk_size, frame.size - result.size());
 		append(result, Bytes(sector.data).subspan(32, count));
@@ -69,7 +69,7 @@ Buffer encode_str(const Movie& movie) {
 	check(!movie.frames().empty());
 	Buffer out;
 	out.reserve(movie.sectors().size() * sector_size);
-	for (auto& sector : movie.sectors()) append(out, encode_xa(sector));
+	for (const auto& sector : movie.sectors()) append(out, encode_xa(sector));
 	return out;
 }
 

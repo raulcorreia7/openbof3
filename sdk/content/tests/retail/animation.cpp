@@ -12,9 +12,9 @@ using std::byte;
 TEST_CASE("sdk_content_retail_animation") {
     std::vector bytes{byte{1}, byte{2}, byte{}, byte{}, byte{128}, byte{1},
                       byte{2}, byte{}, byte{1}, byte{0x81}, byte{0xfd}, byte{4}, byte{7}, byte{9}, byte{0xaa}};
-    auto& format = find_format("animation");
+    const auto& format = find_format("animation");
     auto stream = format.decode({bytes});
-    auto& clip = std::any_cast<const AnimationStream&>(stream).clip;
+    const auto& clip = std::any_cast<const AnimationStream&>(stream).clip;
     REQUIRE_MESSAGE((clip.steps.at(1).target == 1 && clip.frames.at(0).at(0).x == -3), "animation fields");
     REQUIRE_MESSAGE(format.encode(stream) == bytes, "animation padding");
     for (int pos : {0, 1, 3, 5, 6, 8}) {

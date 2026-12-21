@@ -80,8 +80,8 @@ unsigned color(element value, std::string_view field) {
     std::string_view raw;
     if (value.get_string().get(raw) || raw.size() != 6) invalid(field, "expected six hexadecimal digits");
     unsigned result;
-    const auto end = raw.data() + raw.size();
-    const auto parsed = std::from_chars(raw.data(), end, result, 16);
+    const auto* const end = raw.begin() + raw.size();
+    const auto parsed = std::from_chars(raw.begin(), end, result, 16);
     if (parsed.ec != std::errc{} || parsed.ptr != end) invalid(field, "expected six hexadecimal digits");
     return result;
 }

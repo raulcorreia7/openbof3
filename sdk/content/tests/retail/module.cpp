@@ -14,7 +14,7 @@ namespace {
 
 void synthetic() {
 	std::vector bytes{byte{2}, byte{1}, byte{}, byte{}, byte{0xfa}, byte{0xef}};
-	auto& code = find_format("code");
+	const auto& code = find_format("code");
 	require(code.probe({bytes, 0, 0x80195800}) && !code.probe({bytes, 3, 0x80195800}), "code target");
 	auto module = parse_module(bytes);
 	require(module.id == 258 && encode_module(module) == bytes, "module ID or body");

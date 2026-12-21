@@ -342,7 +342,7 @@ TEST_CASE("foundation_io_vfs: aliases_override_isolation_priorities_leases_and_v
         vfs table;
         auto pack = memory({{"assets/sprites/bank_a/s0.png", text("CANON_BYTES")}, {"assets/other.txt", text("OTHER")}});
         auto aliased = make_aliased_mount(pack, {
-                                                    {"Assets\\Sprites\\Bank_B\\S0.PNG;1", "assets/sprites/bank_a/s0.png"},
+                                                    {R"(Assets\Sprites\Bank_B\S0.PNG;1)", "assets/sprites/bank_a/s0.png"},
                                                     {"assets/sprites/bank_c/s0.png", "assets/sprites/bank_a/s0.png"},
                                                 });
         REQUIRE(aliased.has_value());

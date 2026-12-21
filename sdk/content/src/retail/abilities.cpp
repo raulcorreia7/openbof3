@@ -23,7 +23,7 @@ AbilityTable parse_abilities(wire::Bytes payload, std::size_t offset, std::size_
 	for (auto& row : rows) {
 		std::ranges::copy(payload.subspan(pos, 12), row.name.begin());
 		pos += 12;
-		for (auto field : {&row.flags, &row.type, &row.cost, &row.power, &row.elements, &row.ability_flags})
+		for (auto* field : {&row.flags, &row.type, &row.cost, &row.power, &row.elements, &row.ability_flags})
 			*field = std::to_integer<std::uint8_t>(payload[pos++]);
 		std::ranges::copy(payload.subspan(pos, 2), row.reserved.begin());
 		pos += 2;

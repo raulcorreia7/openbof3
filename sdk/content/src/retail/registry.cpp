@@ -124,7 +124,7 @@ constexpr Format explicit_formats[]{
 
 constexpr auto registry = [] {
 	std::array<Format, std::size(entries) + std::size(explicit_formats)> result{};
-	auto end = std::ranges::copy(entries, result.begin()).out;
+	auto* end = std::ranges::copy(entries, result.begin()).out;
 	std::ranges::copy(explicit_formats, end);
 	return result;
 }();

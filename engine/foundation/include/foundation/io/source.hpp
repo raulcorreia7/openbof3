@@ -9,7 +9,7 @@
 
 namespace foundation::io {
 
-enum class read_error {
+enum class read_error : std::uint8_t {
     out_of_range,  // the offset lies past the end of the source
     source_failed, // an underlying source failed or delivered fewer bytes than its size promised
 };

@@ -72,19 +72,19 @@ composite_source::read_at(std::uint64_t offset, std::span<std::byte> out) const 
     if (offset > size()) return std::unexpected(read_error::out_of_range);
 
     const auto wanted = static_cast<std::size_t>(std::min<std::uint64_t>(out.size(), size() - offset));
-    std::size_t count = 0;
+    std::size_t done = 0;
     // The first part whose end lies past the offset holds the first byte; empty parts are skipped.
     auto index = static_cast<std::size_t>(std::ranges::upper_bound(ends_, offset) - ends_.begin());
-    while (count < wanted) {
+    while (done < wanted) {
         const auto start = index == 0 ? 0 : ends_[index - 1];
-        const auto local = offset + count - start;
-        const auto take = static_cast<std::size_t>(std::min<std::uint64_t>(wanted - count, ends_[index] - start - local));
-        const auto read = parts_[index].get().read_at(local, out.subspan(count, take));
-        if (!read || *read != take) return std::unexpected(read_error::source_failed);
-        count += take;
+        const auto local = offset + done - start;
+        const auto chunk = static_cast<std::size_t>(std::min<std::uint64_t>(wanted - done, ends_[index] - start - local));
+        const auto read = parts_[index].get().read_at(local, out.subspan(done, chunk));
+        if (!read || *read != chunk) return std::unexpected(read_error::source_failed);
+        done += chunk;
         ++index;
     }
-    return count;
+    return done;
 }
 
 }

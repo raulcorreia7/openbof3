@@ -16,7 +16,7 @@ struct WordGrid {
 	std::vector<std::uint16_t> words;
 };
 
-enum class TimMode : std::uint32_t { indexed4, indexed8, direct15, direct24 };
+enum class TimMode : std::uint8_t { indexed4, indexed8, direct15, direct24 };
 
 struct TimImage {
 	const TimMode mode;

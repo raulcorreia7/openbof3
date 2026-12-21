@@ -6,7 +6,7 @@ namespace {
 using namespace foundation::io;
 using kind = package_problem::kind;
 
-bool fails(const std::vector<package>& packages, package_problem wanted) {
+bool fails(const std::vector<package>& packages, const package_problem& wanted) {
     return plan_packages(packages) == std::unexpected(wanted);
 }
 
@@ -30,7 +30,8 @@ void test_order() {
 void test_problems() {
     CHECK(fails({{"a", {}, {}, {}, {}}, {"a", {}, {}, {}, {}}}, {kind::duplicate_id, "a", ""}));
     // Input order never changes which problem is reported.
-    const package a{"a", {}, {}, {}, {}}, z{"z", {}, {}, {}, {}};
+    const package a{"a", {}, {}, {}, {}};
+    const package z{"z", {}, {}, {}, {}};
     CHECK((fails({z, z, a, a}, {kind::duplicate_id, "a", ""}) && fails({a, a, z, z}, {kind::duplicate_id, "a", ""})));
     const std::vector<package> phased{
         {"z", {}, {{"gone", {}}}, {}, {}}, {"a", {}, {{"b", {}}}, {}, {}}, {"b", {}, {}, {"a"}, {}}};

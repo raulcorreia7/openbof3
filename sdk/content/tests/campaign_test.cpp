@@ -29,7 +29,7 @@ constexpr std::string_view valid_campaign = R"json({
   ]
 })json";
 
-void rejects(std::string json, std::string_view expected) {
+void rejects(std::string_view json, std::string_view expected) {
     try {
         (void)content::data::parse_campaign(json);
     } catch (const std::runtime_error& error) {

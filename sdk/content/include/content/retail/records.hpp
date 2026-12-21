@@ -8,7 +8,7 @@
 
 namespace content::retail {
 
-enum class ShopCategory : std::uint8_t { item, weapon, armor, accessory, vital, empty = 0xff };
+enum class ShopCategory : std::uint8_t { item = 0, weapon = 1, armor = 2, accessory = 3, vital = 4, empty = 0xff };
 
 struct ShopSlot {
 	ShopCategory category;

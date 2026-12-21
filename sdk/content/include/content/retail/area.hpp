@@ -63,7 +63,7 @@ private:
 	friend AreaMap parse_area(std::span<const std::byte>);
 };
 
-AreaMap parse_area(std::span<const std::byte> payload);
-std::vector<std::byte> encode_area(const AreaMap& map);
+AreaMap parse_area(std::span<const std::byte> bytes);
+std::vector<std::byte> encode_area(const AreaMap& area);
 
 } // namespace content::retail

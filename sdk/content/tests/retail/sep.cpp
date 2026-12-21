@@ -31,10 +31,11 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-	std::size_t scores = 0, bytes = 0;
+	std::size_t scores = 0;
+	std::size_t bytes = 0;
 	entries<SequencePackage>(bin, "sep", 119, [&](const SequencePackage& package) {
 		scores += package.sequences.size();
-		for (auto& seq : package.sequences) bytes += seq.score.size();
+		for (const auto& seq : package.sequences) bytes += seq.score.size();
 	});
 	require(scores == 476 && bytes == 1829401, "SEQ coverage");
 }
