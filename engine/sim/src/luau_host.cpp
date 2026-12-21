@@ -1,6 +1,3 @@
-#include <engine/core/log.hpp>
-#include <foundation/io/vfs.hpp>
-
 #include "luau_internal.hpp"
 
 #include <algorithm>
@@ -70,113 +67,6 @@ Expected<void, LuauError> check_script_size(StrView label, StrView source, usize
 
 } // namespace
 
-// --- PrototypeDb ---
-
-StrView PrototypeRecord::writer(StrView field) const {
-    if (writers.empty()) return {};
-    if (auto edit = edits.find(Str(field)); edit != edits.end()) return writers.at(edit->second);
-    return replacement ? writers.at(*replacement) : writers.back();
-}
-
-void PrototypeDb::upsert(PrototypeRecord record, StrView writer) {
-    if (frozen_ || record.category.empty() || record.id.empty()) return;
-    auto& dst = categories_[record.category][record.id];
-    if (!writer.empty()) {
-        record.writers = std::move(dst.writers);
-        if (record.writers.empty() || record.writers.back() != writer) record.writers.emplace_back(writer);
-        record.replacement = record.writers.size() - 1;
-    }
-    dst = std::move(record);
-}
-
-bool PrototypeDb::patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer) {
-    if (frozen_) return false;
-    const auto cat_it = categories_.find(Str(category));
-    if (cat_it == categories_.end()) return false;
-    const auto it = cat_it->second.find(Str(id));
-    if (it == cat_it->second.end()) return false;
-
-    PrototypeRecord& dst = it->second;
-    // A later data phase can change the type. Only the last value reaches schema validation.
-    const auto apply = [&](const auto& values, auto& target, auto& first, auto& second) {
-        for (const auto& [key, value] : values) {
-            if (!writer.empty()) {
-                if (dst.writers.empty() || dst.writers.back() != writer) dst.writers.emplace_back(writer);
-                dst.edits.insert_or_assign(key, dst.writers.size() - 1);
-            }
-            first.erase(key);
-            second.erase(key);
-            target.insert_or_assign(key, value);
-        }
-    };
-    apply(delta.numbers, dst.numbers, dst.strings, dst.flags);
-    apply(delta.strings, dst.strings, dst.numbers, dst.flags);
-    apply(delta.flags, dst.flags, dst.numbers, dst.strings);
-    return true;
-}
-
-bool PrototypeDb::remove(StrView category, StrView id) {
-    if (frozen_) return false;
-    const auto cat_it = categories_.find(Str(category));
-    if (cat_it == categories_.end()) return false;
-    return cat_it->second.erase(Str(id)) > 0;
-}
-
-const PrototypeRecord* PrototypeDb::find(StrView category, StrView id) const noexcept {
-    const auto cat_it = categories_.find(Str(category));
-    if (cat_it == categories_.end()) return nullptr;
-    const auto it = cat_it->second.find(Str(id));
-    return it != cat_it->second.end() ? &it->second : nullptr;
-}
-
-usize PrototypeDb::count(StrView category) const noexcept {
-    const auto cat_it = categories_.find(Str(category));
-    return cat_it != categories_.end() ? cat_it->second.size() : 0u;
-}
-
-std::vector<Str> PrototypeDb::categories() const {
-    std::vector<Str> keys;
-    keys.reserve(categories_.size());
-    for (const auto& [category, _] : categories_) keys.push_back(category);
-    std::ranges::sort(keys);
-    return keys;
-}
-
-std::vector<Str> PrototypeDb::ids(StrView category) const {
-    std::vector<Str> keys;
-    const auto it = categories_.find(Str(category));
-    if (it == categories_.end()) return keys;
-    keys.reserve(it->second.size());
-    for (const auto& [id, _] : it->second) keys.push_back(id);
-    std::ranges::sort(keys);
-    return keys;
-}
-
-usize PrototypeDb::total_count() const noexcept {
-    usize total = 0;
-    for (const auto& [_, map] : categories_) {
-        total += map.size();
-    }
-    return total;
-}
-
-void PrototypeDb::clear() {
-    frozen_ = false;
-    categories_.clear();
-}
-
-// --- LuauHost::Impl ---
-
-void push_lib_table(lua_State* state, LuauHost::Impl* host, cstr name, LuauLibrary functions) {
-    lua_createtable(state, 0, static_cast<int>(functions.size()));
-    for (const auto& [key, fn] : functions) {
-        lua_pushlightuserdata(state, host);
-        lua_pushcclosure(state, fn, key, 1);
-        lua_setfield(state, -2, key);
-    }
-    lua_setglobal(state, name);
-}
-
 LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : world(w), quotas(q) {
     L = lua_newstate(&luau_quota_alloc, this);
     if (L == nullptr) {
@@ -225,10 +115,6 @@ void LuauHost::Impl::clear_controls() {
     event_handlers.clear();
     mods.clear();
     rule_errors.clear();
-}
-
-bool LuauHost::Impl::callbacks_live() const noexcept {
-    return callback_dispatch_depth != 0 || world.dispatching();
 }
 
 u64 LuauHost::Impl::system_order_for(ModRuntime& rt) noexcept {
@@ -318,26 +204,6 @@ void LuauHost::Impl::unref_mod_runtime(ModRuntime& rt) const {
     rt.env_ref = lua_unref(L, rt.env_ref);
 }
 
-LuauHost::Impl::ModRuntime& LuauHost::Impl::mod_runtime(StrView mod_id) {
-    if (const auto it = mods.find(mod_id); it != mods.end()) return it->second;
-    return mods.try_emplace(Str(mod_id), ModRuntime{}).first->second;
-}
-
-int LuauHost::Impl::get_or_create_mod_env(StrView mod_id) {
-    auto& rt = mod_runtime(mod_id);
-    if (rt.env_ref == LUA_NOREF) {
-        load_mod_save_from_world(mod_id, rt);
-        lua_newtable(L);
-        lua_newtable(L);
-        lua_pushvalue(L, LUA_GLOBALSINDEX);
-        lua_setfield(L, -2, "__index");
-        lua_setmetatable(L, -2);
-        rt.env_ref = lua_ref(L, -1);
-        lua_pop(L, 1);
-    }
-    return rt.env_ref;
-}
-
 Expected<void, LuauError> LuauHost::Impl::compile_and_load_chunk(StrView chunk_name, StrView source) const {
     if (L == nullptr) {
         return std::unexpected(LuauError{"Luau VM not initialized"});
@@ -388,118 +254,11 @@ Expected<void, LuauError> LuauHost::Impl::compile_and_run(StrView mod_id, StrVie
     return run_loaded_chunk(mod_id);
 }
 
-int LuauHost::Impl::call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults, const LuauRuleContext* context) {
-    if (!L || fn_ref == LUA_NOREF) return LUA_ERRRUN;
-    return invoke(mod_id, nargs, nresults, true, context);
-}
-
-int LuauHost::Impl::invoke(StrView mod_id, int nargs, int nresults, bool callback, const LuauRuleContext* context) {
-    struct Frame {
-        Impl& host;
-        StrView mod{host.current_mod_id};
-        const LuauRuleContext* rule{host.active_rule};
-        u32 depth{host.callback_dispatch_depth};
-        u64 ticks{host.interrupt_ticks};
-        bool armed{host.interrupt_armed};
-        ~Frame() {
-            host.current_mod_id = mod;
-            host.active_rule = rule;
-            host.callback_dispatch_depth = depth;
-            host.interrupt_ticks = ticks;
-            host.interrupt_armed = armed;
-        }
-    };
-    const Frame frame{*this};
-    current_mod_id = mod_id;
-    active_rule = context;
-    if (callback) ++callback_dispatch_depth;
-    interrupt_ticks = 0;
-    interrupt_armed = true;
-    return lua_pcall(L, nargs, nresults, 0);
-}
-
 // --- LuauHost public API ---
 
 LuauHost::LuauHost(SimWorld& world, LuauQuotas quotas) : impl_(std::make_unique<Impl>(world, quotas)) {}
 
 LuauHost::~LuauHost() = default;
-
-void LuauHost::reset() {
-    if (impl_->callbacks_live() || impl_->pending) {
-        ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "Luau reset rejected while callbacks are dispatching");
-        return;
-    }
-    SimWorld* const world = &impl_->world;
-    const LuauQuotas quotas = impl_->quotas;
-    impl_.reset();
-    impl_ = std::make_unique<Impl>(*world, quotas);
-}
-
-Expected<void, LuauError> LuauHost::eval_mod_chunk(StrView mod_id, StrView chunk_name, StrView source) {
-    return impl_->compile_and_run(mod_id, chunk_name, source);
-}
-
-Expected<void, LuauError> LuauHost::run_stage1_data(Span<const ModScriptSet> ordered_mods) {
-    if (impl_->pending || impl_->callbacks_live())
-        return std::unexpected(LuauError{"Cannot load data during dispatch"});
-    SimWorld scratch;
-    Impl data{scratch, impl_->quotas};
-    data.prototypes = impl_->prototypes;
-    struct Phase {
-        Str ModScriptSet::* source;
-        cstr file;
-    };
-    constexpr Phase phases[]{
-        {&ModScriptSet::data_luau, "/data.luau"},
-        {&ModScriptSet::data_updates_luau, "/data-updates.luau"},
-        {&ModScriptSet::data_final_fixes_luau, "/data-final-fixes.luau"},
-    };
-    for (const auto& phase : phases) {
-        for (const auto& mod : ordered_mods) {
-            const auto& source = mod.*phase.source;
-            if (source.empty()) continue;
-            if (auto result = data.compile_and_run(mod.mod_id, mod.mod_id + phase.file, source); !result) return result;
-        }
-    }
-    impl_->prototypes = std::move(data.prototypes);
-    return {};
-}
-
-Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_control_source) {
-    const Str key(mod_id);
-    if (impl_->callbacks_live() || impl_->pending) {
-        return std::unexpected(LuauError{Str("cannot reload mod '") + key + "' while callbacks are dispatching"});
-    }
-    const Impl::Script script{key, new_control_source};
-    auto result = impl_->activate({&script, 1}, {}, true);
-    const Str error = result ? Str{} : result.error().message;
-    if (result) {
-        ENGINE_LOG_CH_INFO(core::LogChannel::HotReload, Str("reloaded Luau script: ") + key);
-    } else {
-        ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, Str("Luau reload failed in ") + key + ": " + error);
-    }
-    impl_->world.event_bus().trigger<ScriptReloadedEvent>(
-        ScriptReloadedEvent{key, reload_generation(key), result.has_value(), error});
-    return result;
-}
-
-Expected<void, LuauError> LuauHost::reload_mod_from_file(StrView mod_id, const foundation::io::vfs& files,
-                                                         StrView path) {
-    if (impl_->callbacks_live() || impl_->pending) {
-        return std::unexpected(
-            LuauError{Str("cannot reload mod '") + Str(mod_id) + "' while callbacks are dispatching"});
-    }
-    auto source = foundation::io::read_text(files, path, impl_->quotas.max_script_bytes);
-    if (!source)
-        return std::unexpected(LuauError{Str(path) + ": " + Str(foundation::io::vfs_error_name(source.error()))});
-    return reload_mod(mod_id, *source);
-}
-
-u64 LuauHost::reload_generation(StrView mod_id) const noexcept {
-    const auto it = impl_->mods.find(mod_id);
-    if (it == impl_->mods.end()) return 0u;
-    return it->second.reload_generation;
-}
 
 Opt<LuauError> LuauHost::take_rule_error() {
     auto& errors = impl_->rule_errors;
@@ -513,33 +272,6 @@ std::vector<LuauOption> LuauHost::options(StrView mod_id) const {
     const auto it = impl_->mods.find(mod_id);
     if (it == impl_->mods.end()) return {};
     return it->second.options;
-}
-
-Expected<Str, LuauError> LuauHost::activate_option(StrView mod_id, StrView id, i32 value) {
-    const auto mod = impl_->mods.find(mod_id);
-    if (mod == impl_->mods.end()) return std::unexpected(LuauError{"Unknown mod"});
-    const auto& rt = mod->second;
-    const auto option = std::ranges::find(rt.options, id, &LuauOption::id);
-    if (option == rt.options.end() || option->page()) return std::unexpected(LuauError{"Unknown control"});
-    if (option->editable() && (value < option->minimum || value > option->maximum)) {
-        return std::unexpected(LuauError{"Control value out of range"});
-    }
-
-    const auto callback = rt.option_callbacks.find(option->id);
-    if (callback == rt.option_callbacks.end()) return Str{};
-    auto* state = impl_->L;
-    lua_getref(state, callback->second);
-    if (option->kind == LuauOptionKind::Toggle) {
-        lua_pushboolean(state, value != 0);
-    } else if (option->editable()) {
-        lua_pushinteger(state, value);
-    }
-    const int rc = impl_->call_lua_ref(mod_id, callback->second, option->editable() ? 1 : 0, 1);
-    Str message;
-    if (lua_type(state, -1) == LUA_TSTRING) message = lua_tostring(state, -1);
-    lua_pop(state, 1);
-    if (rc != 0) return std::unexpected(LuauError{message.empty() ? "Control callback failed" : message});
-    return message;
 }
 
 PrototypeDb& LuauHost::prototypes() noexcept {
