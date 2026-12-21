@@ -37,5 +37,9 @@ void retail(const Disc& bin) {
 } // namespace
 
 TEST_CASE("sdk_content_retail_cues") {
-    CHECK(run(1, synthetic, retail) == 0);
+    CHECK_NOTHROW(synthetic());
+}
+
+TEST_CASE("sdk_content_disc_retail_cues" * doctest::skip(corpus::directory() == nullptr)) {
+    CHECK_NOTHROW(retail(corpus::disc()));
 }

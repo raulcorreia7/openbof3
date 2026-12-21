@@ -130,7 +130,7 @@ if(BUILD_TESTING)
 		tests/localization/text.cpp
 	)
 	target_include_directories(sdk_content_tests PRIVATE tests)
-	target_link_libraries(sdk_content_tests PRIVATE content::retail content::localization openbof3::test_main)
+	target_link_libraries(sdk_content_tests PRIVATE content::retail content::mounted content::localization foundation::host openbof3::test_main)
 
 	if(TARGET content::data)
 		target_sources(sdk_content_tests PRIVATE tests/addon_test.cpp tests/campaign_test.cpp)
@@ -139,10 +139,9 @@ if(BUILD_TESTING)
 		set_tests_properties(sdk_content_data PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 	endif()
 
-	if(TARGET content::mounted)
-		target_sources(sdk_content_tests PRIVATE tests/retail/mounted.cpp)
-		target_link_libraries(sdk_content_tests PRIVATE content::mounted)
-	endif()
+	target_sources(sdk_content_tests PRIVATE tests/retail/mounted.cpp)
+	add_test(NAME sdk_content_disc COMMAND sdk_content_tests --test-case=sdk_content_disc_*)
+	set_tests_properties(sdk_content_disc PROPERTIES SKIP_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
 	add_test(NAME sdk_content_retail COMMAND sdk_content_tests --test-case=sdk_content_retail_*)
 	set_tests_properties(sdk_content_retail PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")

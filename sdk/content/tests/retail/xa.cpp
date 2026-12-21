@@ -28,10 +28,10 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-#ifdef CONTENT_DIRECTORY_MOUNT
-    auto& format = find_format("xa");
-    unsigned sectors = 0, audio = 0;
-    for (auto path : {"bmag_xa/magic00.str", "sce_xa/s_xa00.str", "sce_xa/voice.str"}) {
+    const auto& format = find_format("xa");
+    unsigned sectors = 0;
+    unsigned audio = 0;
+    for (const auto* path : {"bmag_xa/magic00.str", "sce_xa/s_xa00.str", "sce_xa/voice.str"}) {
         auto file = bin.files.open(bin.prefix + path).value();
         std::array<byte, 2336> bytes;
         for (std::uint64_t at = 0; at < file->size(); at += bytes.size()) {
@@ -44,11 +44,14 @@ void retail(const Disc& bin) {
         }
     }
     require(sectors == 59360 && audio == 26455, "XA stream coverage");
-#endif
 }
 
 } // namespace
 
 TEST_CASE("sdk_content_retail_xa") {
-    CHECK(run(1, synthetic, retail) == 0);
+    CHECK_NOTHROW(synthetic());
+}
+
+TEST_CASE("sdk_content_disc_retail_xa" * doctest::skip(corpus::directory() == nullptr)) {
+    CHECK_NOTHROW(retail(corpus::disc()));
 }

@@ -1,13 +1,10 @@
 #pragma once
 
 #include <content/retail/emi.hpp>
+#include <content/retail/mounted.hpp>
+#include <foundation/host/directory_mount.hpp>
 
 #include <cstdlib>
-#ifdef CONTENT_DIRECTORY_MOUNT
-  #include <content/retail/mounted.hpp>
-  #include <foundation/host/directory_mount.hpp>
-#endif
-#include <iostream>
 #include <stdexcept>
 #include <string>
 
@@ -27,7 +24,6 @@ template <class Operation> void reject(Operation operation) {
 }
 
 struct Disc {
-#ifdef CONTENT_DIRECTORY_MOUNT
     foundation::io::vfs files;
     std::string prefix;
 
@@ -55,11 +51,6 @@ struct Disc {
                 paths.push_back(path);
         }
     }
-#else
-    explicit Disc(const char*) { throw std::runtime_error("configure CONTENT_FOUNDATION_DIR to mount BOF3_DISC_DIR"); }
-    std::vector<std::byte> read(const std::string&) const { throw std::logic_error("no mount"); }
-    void collect(std::vector<std::string>&) const { throw std::logic_error("no mount"); }
-#endif
 };
 
 template <class Visit> void visit_archives(const Disc& bin, Visit visit) {
@@ -86,28 +77,16 @@ template <class Check> void archives(const Disc& bin, Check check) {
     });
 }
 
-struct MissingMedia {};
-
-inline int run(void (*retail)(const Disc&), void (*synthetic)() = nullptr) {
-    try {
-        if (synthetic) {
-            synthetic();
-            return 0;
-        }
-        auto root = std::getenv("BOF3_DISC_DIR");
-        if (!root || !*root) return 77;
-        retail(Disc(root));
-        return 0;
-    } catch (MissingMedia) {
-        return 77;
-    } catch (const std::exception& e) {
-        std::cerr << e.what() << '\n';
-        return 1;
-    }
+inline const char* directory() noexcept {
+    const auto* path = std::getenv("BOF3_DISC_DIR");
+    return path && *path ? path : nullptr;
 }
 
-inline int run(int argc, void (*synthetic)(), void (*retail)(const Disc&)) {
-    return run(retail, argc == 1 ? synthetic : nullptr);
+inline const Disc& disc() {
+    const auto* root = directory();
+    require(root != nullptr, "set BOF3_DISC_DIR to the extracted disc root");
+    static const Disc mounted(root);
+    return mounted;
 }
 
 } // namespace corpus

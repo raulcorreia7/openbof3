@@ -42,25 +42,27 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-#ifdef CONTENT_DIRECTORY_MOUNT
-    if (bin.prefix.empty()) throw MissingMedia{};
+    require(!bin.prefix.empty(), "the movie requires the extracted disc root including LOGO");
     auto bytes = read_asset(bin.files, "logo/capcom30.str", 4 * 1024 * 1024).value();
-    auto& format = find_format("str");
+    const auto& format = find_format("str");
     require(format.probe({bytes}), "movie probe");
     auto decoded = format.decode({bytes});
-    auto& movie = std::any_cast<const Movie&>(decoded);
+    const auto& movie = std::any_cast<const Movie&>(decoded);
     require(movie.frames().size() == 231 && movie.sectors().size() == 1155, "movie coverage");
     unsigned chunks = 0;
-    for (auto& frame : movie.frames()) {
+    for (const auto& frame : movie.frames()) {
         chunks += frame.chunks;
         require(frame.width == 320 && frame.height == 240, "movie dimensions");
     }
     require(chunks == 1011 && format.encode(decoded) == bytes, "movie round trip");
-#endif
 }
 
 } // namespace
 
 TEST_CASE("sdk_content_retail_str") {
-    CHECK(run(1, synthetic, retail) == 0);
+    CHECK_NOTHROW(synthetic());
+}
+
+TEST_CASE("sdk_content_disc_retail_str" * doctest::skip(corpus::directory() == nullptr)) {
+    CHECK_NOTHROW(retail(corpus::disc()));
 }
