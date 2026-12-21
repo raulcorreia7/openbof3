@@ -108,7 +108,7 @@ Every step runs in strict order before `DynLib::close()` unmaps the old code pag
 
 ## Cross-Platform Dynamic Libraries (`.dll` / `.so` / `.dylib`)
 
-Platform loader calls stay isolated inside [`engine/core/include/engine/core/dynlib.hpp`](../../engine/core/include/engine/core/dynlib.hpp), [`engine/core/src/dynlib_posix.cpp`](../../engine/core/src/dynlib_posix.cpp), and [`engine/core/src/dynlib_win32.cpp`](../../engine/core/src/dynlib_win32.cpp). Public headers never include `<dlfcn.h>`, `<link.h>`, or `<windows.h>`.
+Platform loader calls stay isolated inside [`engine/core/include/engine/core/dynlib.hpp`](../../engine/core/include/engine/core/dynlib.hpp), [`engine/core/src/dynlib/dynlib_posix.cpp`](../../engine/core/src/dynlib/dynlib_posix.cpp), and [`engine/core/src/dynlib/dynlib_win32.cpp`](../../engine/core/src/dynlib/dynlib_win32.cpp). Public headers never include `<dlfcn.h>`, `<link.h>`, or `<windows.h>`.
 
 | Platform | Extension | Load / Unload API                      | Private Shadow Copy                                    | Unmap Verification                                            | Link / Compiler Guard                                                       |
 | -------- | --------- | -------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -136,7 +136,7 @@ General-purpose `malloc`/`new` is banned from steady-state simulation and render
 
 ### Arena ownership and lifetime
 
-- A `VirtualArena` reserves address space once with [mmap](../../engine/core/src/arena_vm_posix.cpp) or [VirtualAlloc](../../engine/core/src/arena_vm_win32.cpp). Committing another page keeps earlier pointers valid.
+- A `VirtualArena` reserves address space once with [mmap](../../engine/core/src/arena/arena_vm_posix.cpp) or [VirtualAlloc](../../engine/core/src/arena/arena_vm_win32.cpp). Committing another page keeps earlier pointers valid.
 - `IArena` checks the allocation, mark, rewind and range operations at compile time. `ArenaScope` rewinds the exact arena that issued its mark. Resetting or moving an arena invalidates its marks. Scratch leases must be acquired, used and released on the same thread.
 - ASan builds poison unused and rewound storage. Destroy the objects that use an arena before resetting it. The compiler only permits the typed arena helpers for trivially destructible types.
 - For C++23 PMR containers, `ArenaMemoryResource resource{arena}` binds the concrete allocator directly. Pass a named `ArenaRef` when a caller selects the allocation policy at runtime. Both forms borrow their arguments. The overflow resource receives its allocations back with the original size and alignment.

@@ -1,0 +1,47 @@
+version = 1
+id = "camp_hearth"
+initial = "arrival"
+
+[[nodes]]
+id = "arrival"
+kind = "line"
+speaker = "camp.guide"
+text = "camp.arrival"
+next = "ask"
+
+[[nodes]]
+id = "ask"
+kind = "choice"
+prompt = "camp.ask"
+
+[[nodes.choices]]
+id = "share"
+text = "camp.choice.share"
+next = "blessing"
+effects = [
+  { flag = "9", op = "set" },
+  { variable = "1", op = "add", value = 2 },
+]
+
+[[nodes.choices]]
+id = "leave"
+text = "camp.choice.leave"
+next = "farewell"
+
+[[nodes]]
+id = "blessing"
+kind = "line"
+speaker = "camp.guide"
+text = "camp.blessing"
+next = "done"
+
+[[nodes]]
+id = "farewell"
+kind = "line"
+text = "camp.farewell"
+next = "done"
+
+[[nodes]]
+id = "done"
+kind = "end"
+ending = "camp.ending"

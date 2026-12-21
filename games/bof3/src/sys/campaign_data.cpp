@@ -9,6 +9,7 @@
 #include <exception>
 #include <limits>
 #include <map>
+#include <span>
 #include <string_view>
 #include <toml++/toml.hpp>
 #include <utility>
@@ -73,6 +74,7 @@ struct CampaignAssets {
     std::shared_ptr<const foundation::io::mount> source;
     bool enhanced;
     bool emi;
+    bool dialogue;
 };
 
 void register_campaign_schemas(PrototypeRegistry& prototypes) {
@@ -233,16 +235,21 @@ struct CampaignPacks {
         const auto& manifest = package.manifest;
         if (manifest.kind != PackKind::Mod) return std::unexpected(manifest.id + " must be a data mod");
         if (!manifest.replaces.empty()) return std::unexpected(manifest.id + " cannot replace another pack");
-        if (!package.locale_toml_files.empty())
-            return std::unexpected(manifest.id + " contains unsupported campaign locales");
         auto render = directory(mounted, "media/render");
         if (!render) return std::unexpected(render.error());
         if (profile && *render)
             return std::unexpected(manifest.id + ": standalone display profile cannot contain media/render");
         auto emi = directory(mounted, "emi");
         if (!emi) return std::unexpected(emi.error());
+        const auto story = mounted.assets->stat(dialogue_story_path);
+        if (!story && story.error() != foundation::io::vfs_error::not_found)
+            return std::unexpected(manifest.id + ": cannot inspect dialogue.toml: " +
+                                   std::string(foundation::io::vfs_error_name(story.error())));
+        if (story && story->directory) return std::unexpected(manifest.id + ": dialogue.toml must be a file");
+        const bool has_dialogue = story.has_value();
         if (package.data_toml_files.empty() && package.data_luau.empty() && package.data_updates_luau.empty() &&
-            package.data_final_fixes_luau.empty() && package.control_luau.empty() && !*render && !profile && !*emi)
+            package.data_final_fixes_luau.empty() && package.control_luau.empty() &&
+            package.locale_toml_files.empty() && !*render && !profile && !*emi && !has_dialogue)
             return std::unexpected(manifest.id + " has no campaign data");
         if (profile) {
             if (!profile_id.empty())
@@ -250,7 +257,7 @@ struct CampaignPacks {
             profile_id = manifest.id;
         }
         has_control |= !package.control_luau.empty();
-        layers.emplace(manifest.id, CampaignAssets{std::move(mounted.assets), enhanced, *emi});
+        layers.emplace(manifest.id, CampaignAssets{std::move(mounted.assets), enhanced, *emi, has_dialogue});
         packages.push_back(std::move(package));
         return {};
     }
@@ -290,11 +297,20 @@ Check stage_campaign(CampaignData& settings, TwoStageModLoader& loader, Campaign
     if (auto data = loader.run_stage1_data(); !data) return std::unexpected(describe(data.error()));
     std::vector<TexturePack::Layer> selected;
     selected.reserve(packs.layers.size());
+    std::vector<DialoguePackLayer> dialogue_layers;
+    dialogue_layers.reserve(packs.layers.size());
+    std::string dialogue_pack;
     for (const auto& pack : loader.plan().order) {
         const auto layer = packs.layers.find(pack.id);
         if (layer == packs.layers.end()) continue;
         selected.push_back({layer->second.source.get(), layer->second.enhanced, pack.id});
+        dialogue_layers.push_back({pack.id, layer->second.source.get()});
         if (layer->second.emi) settings.media.add(layer->second.source);
+        if (layer->second.dialogue) {
+            if (!dialogue_pack.empty())
+                return std::unexpected("multiple dialogue story packs selected: " + dialogue_pack + " and " + pack.id);
+            dialogue_pack = pack.id;
+        }
     }
     auto textures = TexturePack::load(selected);
     if (!textures) return std::unexpected(textures.error());
@@ -306,8 +322,13 @@ Check stage_campaign(CampaignData& settings, TwoStageModLoader& loader, Campaign
         }
     }
     if (!packs.has_control && settings.textures.empty() && packs.profile_id.empty() && prototypes.total_count() == 0 &&
-        settings.media.empty())
+        settings.media.empty() && dialogue_pack.empty())
         return std::unexpected("Expected menu_label, timing, combat_formula, progression or encounter data");
+    if (!dialogue_pack.empty()) {
+        auto loaded = load_dialogue_pack(dialogue_layers, {.pack_id = std::move(dialogue_pack), .locale = "en"});
+        if (!loaded) return std::unexpected(std::move(loaded.error()));
+        settings.dialogue = std::move(*loaded);
+    }
     return {};
 }
 

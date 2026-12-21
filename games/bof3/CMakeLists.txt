@@ -15,6 +15,33 @@ set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Use a separately built campaign runt
 
 add_subdirectory(compat)
 
+add_library(bof3_story STATIC
+	src/sys/save/party_save.cpp
+	src/sys/dialogue/story_save.cpp
+	src/sys/dialogue/dialogue_state.cpp
+	src/sys/dialogue/dialogue_data.cpp
+	src/sys/dialogue/dialogue_bundle.cpp
+	src/sys/dialogue/dialogue_session.cpp
+	src/sys/dialogue/dialogue_pack.cpp
+	src/sys/dialogue/dialogue_preview.cpp
+)
+add_library(bof3::story ALIAS bof3_story)
+target_compile_features(bof3_story PUBLIC cxx_std_23)
+target_include_directories(bof3_story PUBLIC include PRIVATE src)
+target_link_libraries(bof3_story
+	PUBLIC
+		bof3::gameplay
+	PRIVATE
+		engine::core
+		foundation::io
+		openbof3::sdk_api
+		openbof3::warnings
+		tomlplusplus::tomlplusplus
+)
+if(UNIX AND NOT APPLE)
+	target_compile_options(bof3_story PRIVATE -fno-gnu-unique)
+endif()
+
 add_library(bof3_slice STATIC
 	src/field/triggers.cpp
 	src/field/chapter_triggers.cpp
@@ -66,6 +93,7 @@ target_link_libraries(bof3_slice
 		bof3::video
 		openbof3::sdk_api
 	PRIVATE
+		bof3::story
 		foundation::host
 		openbof3::warnings
 )
@@ -88,7 +116,14 @@ if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY OR BUILD_TESTING)
 		src/sys/texture_pack.cpp
 	)
 	target_include_directories(bof3_campaign_data PUBLIC include PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
-	target_link_libraries(bof3_campaign_data PUBLIC openbof3::sdk_modding PRIVATE openbof3::warnings tomlplusplus::tomlplusplus)
+	target_link_libraries(bof3_campaign_data
+		PUBLIC
+			openbof3::sdk_modding
+			bof3::story
+		PRIVATE
+			openbof3::warnings
+			tomlplusplus::tomlplusplus
+	)
 	if(UNIX AND NOT APPLE)
 		target_compile_options(bof3_campaign_data PRIVATE -fno-gnu-unique)
 	endif()
@@ -165,6 +200,7 @@ if(BUILD_TESTING)
 	add_executable(bof3_mod_tests "${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp")
 	target_include_directories(bof3_mod_tests PRIVATE src)
 	target_link_libraries(bof3_mod_tests PRIVATE bof3_campaign_data openbof3::test_main openbof3::warnings)
+	target_compile_definitions(bof3_mod_tests PRIVATE PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
 	add_doctest_source(bof3_runtime_tests bof3_texture_pack tests/texture_pack_test.cpp)
 	add_doctest_source(bof3_mod_tests bof3_campaign_mods tests/campaign_mods_test.cpp)
 	target_sources(bof3_runtime_tests PRIVATE transition/battle_damage.cpp)
@@ -185,4 +221,13 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_mod_tests bof3_campaign_data tests/campaign_data_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_combat_modifiers tests/combat_modifiers_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_native_oracle_parity tests/native_oracle_parity_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_party_save tests/party_save_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_story_save tests/story_save_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_dialogue tests/dialogue_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_dialogue_data tests/dialogue_data_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_dialogue_state tests/dialogue_state_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_dialogue_menu tests/dialogue_menu_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_dialogue_bundle tests/dialogue_bundle_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_dialogue_session tests/dialogue_session_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_dialogue_preview tests/dialogue_preview_test.cpp)
 endif()

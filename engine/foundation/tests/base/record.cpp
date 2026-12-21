@@ -1,0 +1,157 @@
+#include <foundation/base/record.hpp>
+
+#include <algorithm>
+#include <array>
+#include <doctest/doctest.h>
+#include <span>
+#include <vector>
+
+namespace {
+using namespace foundation::base;
+using namespace foundation::scalars;
+
+constexpr u32 story_tag = 0x54533342u; // "B3ST" bytes
+constexpr u32 party_tag = 0x53503342u; // "B3PS" bytes
+constexpr u32 schema_version = 1u;
+
+// Staged story and party codec output for populated states. Payload schemas are
+// opaque to the foundation framing contract and must round-trip unchanged.
+constexpr std::array<byte, 235> story_archive{
+    byte{0x42}, byte{0x33}, byte{0x53}, byte{0x54}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0xd7},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x86}, byte{0x5c},
+    byte{0x49}, byte{0x86}, byte{0x2a}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0xef}, byte{0xbe}, byte{0xad},
+    byte{0xde}, byte{0x07}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x03}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0xf4}, byte{0xff}, byte{0xff}, byte{0xff}, byte{0x63}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x40},
+    byte{0xe2}, byte{0x01}, byte{0x00}, byte{0x2b}, byte{0x02}, byte{0x00}, byte{0x00}, byte{0x03}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x80}, byte{0xff}, byte{0xff}, byte{0xff}, byte{0x7f}, byte{0x03}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x03}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x01},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x80}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0xff}, byte{0xff}, byte{0xff},
+    byte{0xff}, byte{0xff}, byte{0xff}, byte{0xff}, byte{0xff}, byte{0x02}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x05}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x61}, byte{0x6c}, byte{0x70}, byte{0x68}, byte{0x61}, byte{0x01},
+    byte{0x0b}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x6c},
+    byte{0x65}, byte{0x67}, byte{0x61}, byte{0x63}, byte{0x79}, byte{0x5f}, byte{0x67}, byte{0x61}, byte{0x74},
+    byte{0x65}, byte{0x00}, byte{0x02}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x0b}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x6c}, byte{0x65}, byte{0x67}, byte{0x61}, byte{0x63}, byte{0x79}, byte{0x5f}, byte{0x77}, byte{0x69},
+    byte{0x64}, byte{0x65}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x80}, byte{0x05}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x74}, byte{0x72}, byte{0x75}, byte{0x73}, byte{0x74}, byte{0x39}, byte{0x30}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x0c}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x6f}, byte{0x72}, byte{0x63}, byte{0x68}, byte{0x61}, byte{0x72},
+    byte{0x64}, byte{0x5f}, byte{0x67}, byte{0x61}, byte{0x74}, byte{0x65}, byte{0x03}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x61}, byte{0x73}, byte{0x6b}, byte{0x01},
+    byte{0x00},
+};
+
+constexpr std::array<byte, 260> party_archive{
+    byte{0x42}, byte{0x33}, byte{0x50}, byte{0x53}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0xf0},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x18}, byte{0xf0},
+    byte{0x50}, byte{0xaf}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x04}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x56}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x02},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x2c}, byte{0x01},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x02}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x90}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x90}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x96}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x2d}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x0c}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x09},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x07}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x05}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x03}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0xd2}, byte{0x04}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x8c}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x1e}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x04}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x01},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x04}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x02}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x56}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x05}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x00}, byte{0x2c}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0x00}, byte{0x02}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x00}, byte{0xd2}, byte{0x04}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+    byte{0x2e}, byte{0x16}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
+};
+
+static_assert(record_header_size == 20u);
+
+void expect_error(std::span<const byte> bytes, record_contract contract, record_error expected) {
+    const auto result = read_record(bytes, contract);
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error() == expected);
+}
+
+void check_staged_archive(std::span<const byte> staged, u32 tag) {
+    const record_contract contract{tag, schema_version};
+    const auto payload = read_record(staged, contract);
+    REQUIRE(payload.has_value());
+    CHECK(payload->size() == staged.size() - record_header_size);
+
+    std::vector<byte> rebuilt;
+    append_record(rebuilt, contract, *payload);
+    CHECK(std::ranges::equal(rebuilt, staged));
+}
+
+} // namespace
+
+TEST_CASE("foundation_base_record preserves staged archives") {
+    check_staged_archive(story_archive, story_tag);
+    check_staged_archive(party_archive, party_tag);
+
+    CHECK(load_le<u32>(story_archive.data()) == story_tag);
+    CHECK(load_le<u32>(party_archive.data()) == party_tag);
+    CHECK(load_le<u32>(story_archive.data() + 4u) == schema_version);
+    CHECK(load_le<u32>(party_archive.data() + 4u) == schema_version);
+    CHECK(load_le<u64>(story_archive.data() + 8u) == story_archive.size() - record_header_size);
+    CHECK(load_le<u64>(party_archive.data() + 8u) == party_archive.size() - record_header_size);
+}
+
+TEST_CASE("foundation_base_record rejects malformed framing in order") {
+    const std::span<const byte> staged(story_archive);
+    const record_contract contract{story_tag, schema_version};
+
+    for (usize size = 0; size < record_header_size; ++size) {
+        expect_error(staged.first(size), contract, record_error::truncated);
+    }
+
+    std::vector<byte> corrupted(staged.begin(), staged.end());
+    corrupted[0] = byte{0};
+    corrupted[4] = byte{2};
+    corrupted[8] = byte{0};
+    corrupted[16] ^= byte{1};
+    expect_error(corrupted, contract, record_error::bad_tag);
+
+    corrupted[0] = staged[0];
+    expect_error(corrupted, contract, record_error::unsupported_version);
+
+    corrupted[4] = staged[4];
+    expect_error(corrupted, contract, record_error::size_mismatch);
+
+    corrupted[8] = staged[8];
+    expect_error(corrupted, contract, record_error::checksum_mismatch);
+
+    std::vector<byte> short_payload(staged.begin(), staged.end() - 1);
+    expect_error(short_payload, contract, record_error::size_mismatch);
+
+    std::vector<byte> long_payload(staged.begin(), staged.end());
+    long_payload.push_back(byte{0});
+    expect_error(long_payload, contract, record_error::size_mismatch);
+}
+
+TEST_CASE("foundation_base_record accepts empty payloads") {
+    std::vector<byte> out{byte{0xaa}};
+    append_record(out, {party_tag, schema_version}, std::span<const byte>{});
+    const std::span<const byte> record(out.data() + 1u, out.size() - 1u);
+    CHECK(record.size() == record_header_size);
+
+    const auto payload = read_record(record, {party_tag, schema_version});
+    REQUIRE(payload.has_value());
+    CHECK(payload->empty());
+    CHECK(load_le<u64>(record.data() + 8u) == 0u);
+    CHECK(load_le<u32>(record.data() + 16u) == 0u);
+}
