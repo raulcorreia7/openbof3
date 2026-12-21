@@ -1,5 +1,6 @@
 #include <content/retail/registry.hpp>
 #include <content/retail/vab.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
@@ -53,13 +54,13 @@ void synthetic() {
 void retail(const Disc& bin) {
     const auto& vh = find_format("vab-header");
     const auto& vb = find_format("vab-body");
-    unsigned pairs = 0;
-    unsigned bodies = 0;
-    unsigned tones = 0;
-    unsigned samples = 0;
+    foundation::scalars::u32 pairs = 0;
+    foundation::scalars::u32 bodies = 0;
+    foundation::scalars::u32 tones = 0;
+    foundation::scalars::u32 samples = 0;
     archives(bin, [&](EmiArchive& archive) {
         auto before = pairs;
-        std::set<std::uint32_t> paired;
+        std::set<u32> paired;
         for (auto& entry : archive.entries) {
             Input input{entry.payload, entry.file_type, entry.ram_ptr};
             if (vb.probe(input)) ++bodies;

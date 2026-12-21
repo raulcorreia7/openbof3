@@ -1,16 +1,17 @@
 #include <bof3/combat_formulas.hpp>
 #include <bof3/damage_numbers.hpp>
+#include <bof3/types.hpp>
 
 #include "session_combat.h"
 #include "session_damage_numbers.h"
 
-#include <cstdint>
+using bof3::i16;
 
 namespace {
 
 using Policy = bof3::DamageNumbers;
 
-int draw_kind(Policy::DrawKind kind) {
+bof3::i32 draw_kind(Policy::DrawKind kind) {
     switch (kind) {
     case Policy::DrawKind::RollingDigits:
         return DAMAGE_NUMBERS_DRAW_ROLLING;
@@ -89,7 +90,7 @@ DamageNumbersEndResult session_damage_numbers_end(DamageNumbersEndInput input) {
     return {out.count, out.finish ? 1 : 0};
 }
 
-int16_t session_damage_numbers_rolling_advance(int16_t digit) {
+i16 session_damage_numbers_rolling_advance(i16 digit) {
     return session_combat().numbers.rolling_advance(digit);
 }
 

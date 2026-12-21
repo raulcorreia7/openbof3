@@ -1,13 +1,17 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <cstddef>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct Reserve {
-    const std::size_t size;
+    const usize size;
 };
 
 bool is_reserve(std::span<const std::byte> bytes);

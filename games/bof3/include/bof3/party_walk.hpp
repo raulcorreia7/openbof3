@@ -1,23 +1,22 @@
 #pragma once
 
 #include <bof3/field_actor.hpp>
+#include <bof3/types.hpp>
 #include <bof3/walk_step.hpp>
-
-#include <cstdint>
 
 namespace bof3 {
 
 // Each probe sees the active task after the preceding provider returned.
 // A script can change the input or the countdown during its own request.
 struct PartyWalk {
-    enum class Intent : std::uint8_t { Wait, TryStep, Turn, Release, Camera, Gather, Observe };
-    using Probe = int (*)();
+    enum class Intent : u8 { Wait, TryStep, Turn, Release, Camera, Gather, Observe };
+    using Probe = i32 (*)();
     struct Leader {
-        int (*request)(unsigned);
+        i32 (*request)(u32);
         Probe turning, input;
     };
     struct Follower {
-        int (*request)(unsigned);
+        i32 (*request)(u32);
         Probe personal_action, idle;
     };
     struct Locks {
@@ -55,8 +54,8 @@ struct PartyWalk {
     };
 
     // Expiring the marker skips the cell read for the projected destination.
-    unsigned marker_steps{4};
-    bool (*clear_marker)(std::int64_t remaining, Probe occupied) = [](std::int64_t remaining, Probe occupied) {
+    u32 marker_steps{4};
+    bool (*clear_marker)(i64 remaining, Probe occupied) = [](i64 remaining, Probe occupied) {
         return !remaining || occupied();
     };
 

@@ -1,4 +1,5 @@
 #include <bof3/legacy/retail_adapter.hpp>
+#include <bof3/types.hpp>
 #include <content/localization/text.hpp>
 #include <content/retail/abilities.hpp>
 #include <content/retail/actors.hpp>
@@ -62,14 +63,14 @@ constexpr std::array<SectorLayout, 4> kSectorLayouts = {{
 [[nodiscard]] Str to_lower(StrView s) {
     Str out(s);
     for (char& ch : out) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        ch = static_cast<char>(std::tolower(static_cast<u8>(ch)));
     }
     return out;
 }
 
 [[nodiscard]] StrView trim_ascii(StrView s) noexcept {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1u);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1u);
+    while (!s.empty() && std::isspace(static_cast<u8>(s.front()))) s.remove_prefix(1u);
+    while (!s.empty() && std::isspace(static_cast<u8>(s.back()))) s.remove_suffix(1u);
     return s;
 }
 
@@ -173,7 +174,7 @@ void walk_iso_directory(std::ifstream& in, SectorLayout layout, u32 dir_lba, u32
     while (std::getline(lines, line)) {
         const StrView trimmed = trim_ascii(line);
         if (trimmed.size() < 5u || to_lower(trimmed.substr(0u, 4u)) != "file" ||
-            !std::isspace(static_cast<unsigned char>(trimmed[4]))) {
+            !std::isspace(static_cast<u8>(trimmed[4]))) {
             continue;
         }
         const StrView rest = trim_ascii(trimmed.substr(4u));
@@ -184,7 +185,7 @@ void walk_iso_directory(std::ifstream& in, SectorLayout layout, u32 dir_lba, u32
             continue;
         }
         usize end = 0u;
-        while (end < rest.size() && !std::isspace(static_cast<unsigned char>(rest[end]))) ++end;
+        while (end < rest.size() && !std::isspace(static_cast<u8>(rest[end]))) ++end;
         if (end > 0u) return Str(rest.substr(0u, end));
     }
     return std::nullopt;
@@ -381,7 +382,7 @@ void bind_extracted_sectors(std::vector<DiscFileEntry>& entries, ByteSpan execut
     }
     // ISO names sort in uppercase. Lowercasing would place BMAG_XA before BMAGIC.
     std::ranges::sort(slots, [](const auto* a, const auto* b) {
-        const auto upper = [](unsigned char ch) { return std::toupper(ch); };
+        const auto upper = [](u8 ch) { return std::toupper(ch); };
         return std::ranges::lexicographical_compare(a->path, b->path, {}, upper, upper);
     });
     for (const StrView root : {"system.cnf", "slus_004.22"}) {
@@ -444,8 +445,7 @@ void overlay_loose_files(const std::filesystem::path& root, OpenedDiscState& sta
     }
 }
 
-void spu_synth_render(void* userdata, float* out_interleaved, uint32_t frames, uint32_t channels,
-                      uint32_t sample_rate) {
+void spu_synth_render(void* userdata, f32* out_interleaved, u32 frames, u32 channels, u32 sample_rate) {
     auto* st = static_cast<SpuSynthState*>(userdata);
     if (!st || !st->clip || !out_interleaved || channels == 0) return;
     const auto& clip = *st->clip;
@@ -593,7 +593,7 @@ Expected<std::vector<byte>, Str> DiscCueReader::read_file_prefix(StrView normali
         if (auto* hit = cache_->file_lru.find(key); hit != nullptr && *hit != nullptr) {
             const auto& cached = **hit;
             const usize take = std::min(cached.size(), max_bytes);
-            return std::vector<byte>(cached.begin(), cached.begin() + static_cast<std::ptrdiff_t>(take));
+            return std::vector<byte>(cached.begin(), cached.begin() + static_cast<isize>(take));
         }
     }
 

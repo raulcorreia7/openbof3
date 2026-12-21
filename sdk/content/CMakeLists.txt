@@ -10,7 +10,7 @@ if(OPENBOF3_CONTENT_DATA)
 			include/content/data/addon.hpp
 			include/content/data/campaign.hpp
 	)
-	target_link_libraries(content_data PRIVATE PkgConfig::SIMDJSON)
+	target_link_libraries(content_data PUBLIC foundation::scalars PRIVATE PkgConfig::SIMDJSON)
 endif()
 
 add_library(content_retail STATIC
@@ -40,6 +40,7 @@ add_library(content_retail STATIC
 add_library(content::retail ALIAS content_retail)
 add_library(openbof3::sdk_content_retail ALIAS content_retail)
 target_compile_features(content_retail PUBLIC cxx_std_23)
+target_link_libraries(content_retail PUBLIC foundation::scalars)
 target_compile_options(content_retail PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(content_retail PUBLIC
 	FILE_SET HEADERS

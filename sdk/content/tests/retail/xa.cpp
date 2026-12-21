@@ -1,5 +1,6 @@
 #include <content/retail/registry.hpp>
 #include <content/retail/xa.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
@@ -29,12 +30,12 @@ void synthetic() {
 
 void retail(const Disc& bin) {
     const auto& format = find_format("xa");
-    unsigned sectors = 0;
-    unsigned audio = 0;
+    foundation::scalars::u32 sectors = 0;
+    foundation::scalars::u32 audio = 0;
     for (const auto* path : {"bmag_xa/magic00.str", "sce_xa/s_xa00.str", "sce_xa/voice.str"}) {
         auto file = bin.files.open(bin.prefix + path).value();
         std::array<byte, 2336> bytes;
-        for (std::uint64_t at = 0; at < file->size(); at += bytes.size()) {
+        for (u64 at = 0; at < file->size(); at += bytes.size()) {
             require(file->read_at(at, bytes) == bytes.size(), "incomplete XA sector");
             require(format.probe({bytes}), "XA probe");
             auto decoded = format.decode({bytes});

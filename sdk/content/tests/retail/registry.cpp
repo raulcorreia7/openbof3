@@ -77,7 +77,7 @@ void retail(const Disc& bin) {
     require(std::any_cast<ShopPayload>(&decoded) && shops.encode(decoded) == entry.payload, "shops");
 
     std::set<std::string_view> ids;
-    std::size_t count = 0;
+    usize count = 0;
     archives(bin, [&](EmiArchive& archive) {
         for (auto& entry : archive.entries) {
             Input input{entry.payload, entry.file_type, entry.ram_ptr};

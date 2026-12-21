@@ -1,5 +1,6 @@
 #include <bof3/session.hpp>
 #include <bof3/session_controls.hpp>
+#include <bof3/types.hpp>
 
 #include "cards.hpp"
 #include "console/cdrom/disc.h"
@@ -14,8 +15,12 @@
 #include "session_disc.hpp"
 #include "video_adapter.hpp"
 
+using bof3::u16;
+using bof3::u32;
+using bof3::usize;
+
 namespace {
-std::uint16_t buttons(const bof3::SessionPad& pad) {
+u16 buttons(const bof3::SessionPad& pad) {
     using namespace psx::PadBit;
     return (pad.up ? kUp : 0) | (pad.down ? kDown : 0) | (pad.left ? kLeft : 0) | (pad.right ? kRight : 0) |
            (pad.confirm ? kCross : 0) | (pad.cancel ? kCircle : 0) | (pad.menu ? kStart : 0) |
@@ -58,8 +63,8 @@ bool tick(void* instance, const bof3::SessionPad* input, bof3::SessionFrame* fra
         *frame = {.ticks = step.vsync,
                   .last_image = installed.empty() ? nullptr : installed.back()->name,
                   .samples = samples.data(),
-                  .sample_count = static_cast<std::uint32_t>(samples.size()),
-                  .stub_count = static_cast<std::uint32_t>(psx::StubHits().size())};
+                  .sample_count = static_cast<u32>(samples.size()),
+                  .stub_count = static_cast<u32>(psx::StubHits().size())};
         self.pending_display |= step.presented;
         return true;
     } catch (...) {
@@ -75,11 +80,11 @@ bool present(void* instance, void* context, bof3::Session::AcquireDisplay acquir
         const auto view = self.video.GetFrameInfo();
         if (view.display_w <= 0 || view.display_h <= 0) return false;
         const auto scale = self.video.display_scale();
-        const auto width = static_cast<std::uint32_t>(view.display_w) * scale;
-        const auto height = static_cast<std::uint32_t>(view.display_h) * scale;
+        const auto width = static_cast<u32>(view.display_w) * scale;
+        const auto height = static_cast<u32>(view.display_h) * scale;
         auto* target = acquire(context, width, height, self.video.aspect());
         if (!target) return false;
-        if (!self.video.rgba({target, static_cast<std::size_t>(width) * height * 4})) return false;
+        if (!self.video.rgba({target, static_cast<usize>(width) * height * 4})) return false;
         self.pending_display = false;
         return true;
     } catch (...) {
@@ -112,7 +117,7 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
         session->sample_rate = psx::kAudioSampleRate;
         session->turn_slots = session_actor_turn_slots();
         session->script_slots = bof3::transition::script_slots;
-        session->tick_rate = static_cast<double>(psx::kNtscRateNum) / psx::kNtscRateDen;
+        session->tick_rate = static_cast<bof3::f64>(psx::kNtscRateNum) / psx::kNtscRateDen;
         session->bind_profile = [](void* opaque, const char* profile) noexcept {
             const auto& playback = *static_cast<Playback*>(opaque);
             return playback.machine->VSync() == 0 && bof3::transition::bind_cards(profile);

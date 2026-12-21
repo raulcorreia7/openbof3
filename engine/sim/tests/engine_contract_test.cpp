@@ -686,7 +686,7 @@ TEST_CASE("engine_contract: static_module_play_storage_isolation_and_lifetime") 
     SimWorld world_b;
     GameHost host_a{world_a};
     GameHost host_b{world_b};
-    const auto request = [](const EngineServices& svc, size_t size, size_t alignment) {
+    const auto request = [](const EngineServices& svc, usize size, usize alignment) {
         return svc.instance_storage(svc.host, size, alignment);
     };
     CHECK(request(host_a.engine_services(), sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);

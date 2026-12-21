@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <iterator>
 
+using namespace foundation::scalars;
+
 namespace foundation::io {
 namespace {
 
@@ -23,7 +25,7 @@ bool is_forbidden(char c) {
 // Whether rest holds no component but empty and "." ones, so the component before it is the last.
 bool only_dots(std::string_view rest) {
     while (!rest.empty()) {
-        const auto end = static_cast<std::size_t>(std::ranges::find_if(rest, is_separator) - rest.begin());
+        const auto end = static_cast<usize>(std::ranges::find_if(rest, is_separator) - rest.begin());
         if (const auto component = rest.substr(0, end); !component.empty() && component != ".") return false;
         rest.remove_prefix(std::min(rest.size(), end + 1));
     }
@@ -53,8 +55,8 @@ std::expected<std::string, path_error> normalize(std::string_view path, bool dir
     result.reserve(path.size());
     while (!path.empty()) {
         const auto end = std::ranges::find_if(path, is_separator) - path.begin();
-        auto component = path.substr(0, static_cast<std::size_t>(end));
-        path.remove_prefix(std::min(path.size(), static_cast<std::size_t>(end) + 1));
+        auto component = path.substr(0, static_cast<usize>(end));
+        path.remove_prefix(std::min(path.size(), static_cast<usize>(end) + 1));
         const bool last = only_dots(path);
 
         if (component.empty() || component == ".") continue;

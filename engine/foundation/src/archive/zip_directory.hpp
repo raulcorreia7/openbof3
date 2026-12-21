@@ -1,15 +1,16 @@
 #pragma once
 
 #include <foundation/archive/zip_mount.hpp>
+#include <foundation/base/scalars.hpp>
 #include <foundation/io/name_table.hpp>
 
 namespace foundation::archive::zip {
 
 struct entry {
-    std::uint64_t offset{};
-    std::uint64_t compressed_size{};
-    std::uint64_t size{};
-    std::uint32_t crc{};
+    scalars::u64 offset{};
+    scalars::u64 compressed_size{};
+    scalars::u64 size{};
+    scalars::u32 crc{};
     bool deflated{};
 };
 

@@ -1,15 +1,16 @@
 #pragma once
 
 #include <bof3/story_bindings.hpp>
+#include <bof3/types.hpp>
 
 #include "session_woods.h"
 
 namespace bof3::transition {
 
 inline WoodsHit dispatch_woods(const StoryBindings& controls, WoodsInput input) {
-    std::uint64_t flags = 0;
-    for (unsigned i = 0; i < sizeof(flags); ++i) {
-        flags |= static_cast<std::uint64_t>(input.flags[i]) << (8 * i);
+    u64 flags = 0;
+    for (u32 i = 0; i < sizeof(flags); ++i) {
+        flags |= static_cast<u64>(input.flags[i]) << (8 * i);
     }
     const auto hit = controls.woods_hit(*controls.woods, {input.area, input.x, input.y, input.facing, flags});
     return {hit.scene,       hit.sub_step,          hit.warp_area,   hit.warp_x,        hit.warp_y,

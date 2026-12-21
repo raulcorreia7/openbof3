@@ -11,7 +11,7 @@
 #include <iostream>
 #include <thread>
 
-static_assert(sizeof(entt::id_type) == sizeof(std::uint64_t), "EnTT targets must share 64-bit ENTT_ID_TYPE");
+static_assert(sizeof(entt::id_type) == sizeof(engine::u64), "EnTT targets must share 64-bit ENTT_ID_TYPE");
 #if !defined(ENTT_USE_ATOMIC)
   #error "EnTT targets must define ENTT_USE_ATOMIC"
 #endif

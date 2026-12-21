@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/field_motion.hpp>
+#include <bof3/types.hpp>
 
 #include <deque>
 
@@ -15,15 +16,15 @@ struct WalkingFixture {
     };
     // A script may acquire a new slot while a previous FieldWalker is live.
     std::deque<Slot> slots;
-    unsigned dispatches{}, projections{};
+    bof3::u32 dispatches{}, projections{};
 
-    Slot& position(unsigned slot) {
-        if (slots.size() <= slot) slots.resize(static_cast<std::size_t>(slot) + 1);
+    Slot& position(bof3::u32 slot) {
+        if (slots.size() <= slot) slots.resize(static_cast<bof3::usize>(slot) + 1);
         return slots[slot];
     }
 
     [[nodiscard]] WalkingParty bind() noexcept {
-        return {this, [](void* owner, unsigned slot, bool moving) {
+        return {this, [](void* owner, bof3::u32 slot, bool moving) {
                     auto& fixture = *static_cast<WalkingFixture*>(owner);
                     if (moving)
                         ++fixture.dispatches;

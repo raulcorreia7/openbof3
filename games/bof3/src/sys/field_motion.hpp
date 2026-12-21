@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/field_motion.hpp>
+#include <bof3/types.hpp>
 #include <openbof3/sdk/ecs.hpp>
 #include <openbof3/sdk/game_api.hpp>
 
@@ -18,7 +19,7 @@ struct FieldParty {
     };
     // A script may acquire a new slot while a previous FieldWalker is live.
     std::deque<Slot> slots;
-    std::uint64_t dispatches{}, projections{};
+    u64 dispatches{}, projections{};
 
     static bool register_components(const EngineApi* api) {
         using namespace engine::sim;
@@ -48,9 +49,9 @@ struct FieldParty {
         return register_game_component<FieldMotion>(api, StrId{"bof3.field_motion"}, "FieldMotion", std::move(schema));
     }
 
-    static Slot& position(entt::registry& reg, unsigned index) {
+    static Slot& position(entt::registry& reg, u32 index) {
         auto& slots = reg.ctx().get<FieldParty>().slots;
-        if (slots.size() <= index) slots.resize(static_cast<std::size_t>(index) + 1);
+        if (slots.size() <= index) slots.resize(static_cast<usize>(index) + 1);
         auto& slot = slots[index];
         if (!reg.valid(slot.entity)) {
             slot = {};
@@ -60,7 +61,7 @@ struct FieldParty {
     }
 
     static WalkingParty bind(entt::registry& registry) noexcept {
-        return {&registry, [](void* world, unsigned index, bool moving) {
+        return {&registry, [](void* world, u32 index, bool moving) {
                     auto& reg = *static_cast<entt::registry*>(world);
                     auto& party = reg.ctx().get<FieldParty>();
                     if (moving)

@@ -4,16 +4,17 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
-#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <new>
 
 namespace {
 
-constexpr std::uint32_t kSchema = 1u;
-constexpr std::uint32_t kMatchPoints = 7;
+using u32 = decltype(GameModuleApi::struct_size);
+using usize = decltype(EngineDrawList::quad_count);
+
+constexpr u32 kSchema = 1u;
+constexpr u32 kMatchPoints = 7;
 constexpr float kAspect = 16.0f / 9.0f;
 
 constexpr float kBallH = 0.030f, kPaddleH = 0.200f, kPaddleW = 0.022f;
@@ -22,7 +23,7 @@ constexpr float kServeX = 0.520f;
 
 struct PlayState {
     float player_y, opponent_y, ball_x, ball_y, vel_x, vel_y;
-    std::uint32_t player_score, opponent_score;
+    u32 player_score, opponent_score;
 };
 
 void serve(PlayState& p) {
@@ -126,7 +127,7 @@ void render_extract(const EngineServices* services, double) {
     constexpr EngineColor blue{0.18f, 0.90f, 0.97f, 1.0f};
     constexpr EngineColor line{0.66f, 0.87f, 0.94f, 0.29f};
     std::array<EngineQuad, 48 + 2 * kMatchPoints> quads;
-    std::size_t count = 0;
+    usize count = 0;
     const auto rect = [&](float x, float y, float width, float height, EngineColor color) {
         quads.at(count++) = {(1 - w) * 0.5f + x * w, (1 - h) * 0.5f + y * h, width * w, height * h, color, 0};
     };
@@ -135,9 +136,9 @@ void render_extract(const EngineServices* services, double) {
         rect(0, t, 1, 0.125f, {0.06f + t * 0.06f, 0.11f + t * 0.07f, 0.21f + t * 0.14f, 1});
     }
     for (int i = 0; i < 16; ++i) rect(0.499f, static_cast<float>(i) / 16.0f + 0.016f, 0.002f, 0.032f, line);
-    const auto side = [&](float x, float y, std::uint32_t score, EngineColor color) {
+    const auto side = [&](float x, float y, u32 score, EngineColor color) {
         const float sign = x < 0.5f ? -1.0f : 1.0f;
-        for (std::uint32_t i = 0; i < kMatchPoints; ++i) {
+        for (u32 i = 0; i < kMatchPoints; ++i) {
             const float offset = 0.026f + static_cast<float>(i) * 0.018f;
             rect(0.494f + sign * offset, 0.035f, 0.012f, 0.020f, i < score ? color : line);
         }
@@ -175,7 +176,7 @@ bool deserialize_state(const EngineServices* services, const EngineStateView* vi
 
 constexpr GameModuleApi kGame{
     ENGINE_CONTRACT_ABI_VERSION,
-    static_cast<std::uint32_t>(sizeof(GameModuleApi)),
+    static_cast<u32>(sizeof(GameModuleApi)),
     kSchema,
     ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER |
         ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT,

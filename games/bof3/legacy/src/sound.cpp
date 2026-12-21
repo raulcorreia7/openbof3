@@ -1,3 +1,4 @@
+#include <bof3/types.hpp>
 #include <content/retail/cues.hpp>
 #include <content/retail/sep.hpp>
 #include <content/retail/vab.hpp>
@@ -283,7 +284,7 @@ public:
 
     u32 delta() {
         u32 value = 0;
-        for (int i = 0; i < 4; ++i) {
+        for (i32 i = 0; i < 4; ++i) {
             const u8 octet = next();
             value = (value << 7) | (octet & 127u);
             if (octet < 128) return value;

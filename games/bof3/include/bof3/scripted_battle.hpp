@@ -1,13 +1,13 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
 // All scripted encounters share entry. Whelp battles install a separate hook per pair.
 // A reprisal swaps the active and target records between its two callbacks.
 struct ScriptedBattle {
-    enum class Phase : std::uint8_t {
+    enum class Phase : u8 {
         Idle,
         Entering,
         Dragon,
@@ -20,34 +20,34 @@ struct ScriptedBattle {
         Cleared,
         Defeated
     };
-    enum class Moment : std::uint8_t { Begin, Reset, BeforeSwap, AfterSwap, Action, Tick, TurnEnd, End };
-    enum class Pair : std::uint8_t { GaryMogu, MinerEngineer, EngineerForeman, MinerForeman, WorkerOperator };
+    enum class Moment : u8 { Begin, Reset, BeforeSwap, AfterSwap, Action, Tick, TurnEnd, End };
+    enum class Pair : u8 { GaryMogu, MinerEngineer, EngineerForeman, MinerForeman, WorkerOperator };
 
     struct ScriptPosition {
-        unsigned step{}, sub_step{};
+        u32 step{}, sub_step{};
     };
     struct Event {
         Moment moment{};
         Pair pair{};
-        unsigned encounter{}, options{};
+        u32 encounter{}, options{};
         bool reprisal{}, targets_leader{}, armed{}, leader_breath{}, knocked_out{}, defeat{};
         ScriptPosition current{};
-        unsigned countdown{};
+        u32 countdown{};
     };
 
     struct Rules {
-        unsigned charred_hp{1};
+        u32 charred_hp{1};
         ScriptPosition defeat{6, 50};
-        unsigned escape_defeat{50};
-        unsigned miners_order{7}, engineer_order{8};
-        unsigned capture_delay{60}, capture_order{2}, capture_loss_order{6}, capture_music{4};
+        u32 escape_defeat{50};
+        u32 miners_order{7}, engineer_order{8};
+        u32 capture_delay{60}, capture_order{2}, capture_loss_order{6}, capture_music{4};
     } rules;
 
     Phase phase{};
     ScriptPosition resume{};
-    unsigned encounter{}, options{};
+    u32 encounter{}, options{};
     bool surprise{};
-    unsigned scene_order{}, countdown{};
+    u32 scene_order{}, countdown{};
     bool restore_scene_party{};
 
     // Return only changes for this dispatch. A previously armed reprisal must

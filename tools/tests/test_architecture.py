@@ -28,7 +28,7 @@ class ArchitectureTests(unittest.TestCase):
                 "no-version-suffix-api",
             ),
             "games/bof3/include/party.hpp": (
-                "std::array<int, 3> party;",
+                "std::array<i32, 3> party;",
                 "no-retail-caps-in-game-cpp",
             ),
             "games/sample/src/module.cpp": (
@@ -68,6 +68,29 @@ class ArchitectureTests(unittest.TestCase):
                 "no-rt-audio-heap-blocking",
             ),
             "sdk/modding/src/test.c": ("void f(){ SDL_GetTicks(); }", "no-sdl-symbols"),
+            "games/sample/generated/raw.cpp": (
+                "std::uint32_t value;",
+                "no-raw-scalars",
+            ),
+            "benchmarks/measure.cc": ("std::int64_t ticks;", "no-raw-scalars"),
+            "games/bof3/include/bof3/party.hpp": ("unsigned age;", "gameplay-scalars"),
+            "games/bof3/src/sys/encounters.cpp": ("int hits;", "gameplay-scalars"),
+            "engine/core/include/engine/core/clock.hpp": (
+                "std::uint64_t ticks;",
+                "no-raw-scalars",
+            ),
+            "sdk/content/include/content/retail/abilities.hpp": (
+                "std::uint8_t value;",
+                "no-raw-scalars",
+            ),
+            "games/bof3/compat/include/bof3/compat/battle.hpp": (
+                "uint16_t value;",
+                "no-raw-scalars",
+            ),
+            "tests/properties/gameplay.cpp": (
+                "size_t count = 0;",
+                "no-raw-scalars",
+            ),
         }
         accepted = {
             "engine/client/src/platform.cpp": "SDL_Window *window;",
@@ -75,6 +98,16 @@ class ArchitectureTests(unittest.TestCase):
             "engine/core/src/dynlib_posix.cpp": "auto load = &dlopen;",
             "engine/foundation/src/host/adapter.cpp": "std::ifstream input;",
             "games/sample/include/simulation.hpp": 'const char *name = "SDL_GPU";',
+            "engine/foundation/include/foundation/base/scalars.hpp": (
+                "using u32 = std::uint32_t;"
+            ),
+            "engine/core/include/engine/core/audio_synth.h": "uint32_t frames;",
+            "sdk/abi/include/openbof3/sdk/game_api.h": "uint32_t abi_version;",
+            "third_party/example/raw.cpp": "std::uint32_t value;",
+            "engine/sample/src/note.cpp": (
+                '// std::uint32_t unchanged\nconst char *note = "std::int64_t size_t";'
+            ),
+            "games/sample/src/alias.cpp": "u32 value = 0;",
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

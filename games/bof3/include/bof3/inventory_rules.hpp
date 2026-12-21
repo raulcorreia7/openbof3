@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
 #include <concepts>
 #include <cstddef>
@@ -12,14 +14,14 @@ namespace bof3 {
 // Storage belongs to the world. The same operations work on imported rows and
 // wide, dynamically sized inventories without allocating on the mutation path.
 struct InventoryRules {
-    using Quantity = std::uint64_t;
+    using Quantity = u64;
     // A transfer can saturate an existing stack while declining the full
     // request. Publish its quantity but emit a gain event only on acceptance.
     struct Change {
-        Quantity quantity;
-        bool accepted;
+        Quantity quantity{};
+        bool accepted{};
     };
-    enum class Result : std::uint8_t { Rejected, Applied, Inserted };
+    enum class Result : u8 { Rejected, Applied, Inserted };
 
     [[nodiscard]] static constexpr Change increase(Quantity current, Quantity amount, Quantity limit) noexcept {
         if (current > limit || amount > limit - current) return {limit, false};
@@ -71,7 +73,7 @@ struct InventoryRules {
         [[nodiscard]] constexpr Quantity count(T id) const noexcept {
             const auto match = std::ranges::find(ids, id);
             if (match == ids.end() || quantities.size() != ids.size()) return 0;
-            return quantities[static_cast<std::size_t>(match - ids.begin())];
+            return quantities[static_cast<usize>(match - ids.begin())];
         }
     };
 
@@ -82,7 +84,7 @@ struct InventoryRules {
                                        Quantity stack_limit = std::numeric_limits<T>::max()) const noexcept {
         if (!id || !amount || row.ids.size() != row.quantities.size()) return Result::Rejected;
         auto free = row.ids.size();
-        for (std::size_t i = 0; i < row.ids.size(); ++i) {
+        for (usize i = 0; i < row.ids.size(); ++i) {
             if (row.ids[i] == id) {
                 const auto next = gain(row.quantities[i], amount, stack_limit);
                 if (next.quantity > std::numeric_limits<T>::max()) return Result::Rejected;
@@ -103,7 +105,7 @@ struct InventoryRules {
     template <std::unsigned_integral T>
     [[nodiscard]] constexpr bool remove(Row<T> row, T id, Quantity amount) const noexcept {
         if (!id || !amount || row.ids.size() != row.quantities.size()) return false;
-        for (std::size_t i = 0; i < row.ids.size(); ++i) {
+        for (usize i = 0; i < row.ids.size(); ++i) {
             if (row.ids[i] != id) continue;
             const auto next = spend(row.quantities[i], amount);
             if (!next.accepted || next.quantity > std::numeric_limits<T>::max()) return false;
@@ -114,7 +116,7 @@ struct InventoryRules {
         return false;
     }
 
-    enum class Group : std::uint8_t { Weapon, Armor, Accessory };
+    enum class Group : u8 { Weapon, Armor, Accessory };
 
     template <std::unsigned_integral T> struct Gear {
         T weapon;

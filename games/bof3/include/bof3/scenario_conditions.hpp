@@ -1,19 +1,19 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
 // The source selects a flag byte. Tests for IDs and progress accept full logical values.
 struct ScenarioConditions {
-    using Byte = std::uint8_t;
-    using Id = std::uint32_t;
+    using Byte = u8;
+    using Id = u32;
     using Predicate = bool (*)(Id, Id) noexcept;
     using BitTest = bool (*)(Byte, Byte) noexcept;
 
     [[nodiscard]] static constexpr bool equal(Id record, Id current) noexcept { return record == current; }
     [[nodiscard]] static constexpr bool bit_is_set(Byte value, Byte bit) noexcept {
-        return ((static_cast<unsigned>(value) >> (bit & 7u)) & 1u) != 0u;
+        return ((static_cast<u32>(value) >> (bit & 7u)) & 1u) != 0u;
     }
 
     Predicate scenario_equal = equal;

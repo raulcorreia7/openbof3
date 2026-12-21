@@ -1,6 +1,7 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
+
 #include <vector>
 
 namespace bof3 {
@@ -9,8 +10,8 @@ namespace bof3 {
 // policy; the transition bridge performs the packed reads and writes.
 struct ActorEffects {
     struct Arc {
-        std::int32_t rise;    // 16.16 vertical speed
-        std::int32_t gravity; // 16.16 gravity subtracted each step
+        i32 rise;    // 16.16 vertical speed
+        i32 gravity; // 16.16 gravity subtracted each step
     };
 
     struct Rules {
@@ -19,31 +20,31 @@ struct ActorEffects {
             {0x200000, 0x80000},
             {0x100000, 0x80000},
         };
-        int fall_clearance{0x80};
+        i32 fall_clearance{0x80};
     } rules;
 
-    [[nodiscard]] static constexpr std::int16_t whole_cell(std::int32_t fixed) noexcept {
-        return static_cast<std::int16_t>(static_cast<std::uint32_t>(fixed) >> 16);
+    [[nodiscard]] static constexpr i16 whole_cell(i32 fixed) noexcept {
+        return static_cast<i16>(static_cast<u32>(fixed) >> 16);
     }
 
-    [[nodiscard]] static constexpr std::int32_t wrap_add(std::int32_t left, std::int32_t right) noexcept {
-        return static_cast<std::int32_t>(static_cast<std::uint32_t>(left) + static_cast<std::uint32_t>(right));
+    [[nodiscard]] static constexpr i32 wrap_add(i32 left, i32 right) noexcept {
+        return static_cast<i32>(static_cast<u32>(left) + static_cast<u32>(right));
     }
 
-    [[nodiscard]] static constexpr std::int32_t wrap_sub(std::int32_t left, std::int32_t right) noexcept {
-        return static_cast<std::int32_t>(static_cast<std::uint32_t>(left) - static_cast<std::uint32_t>(right));
+    [[nodiscard]] static constexpr i32 wrap_sub(i32 left, i32 right) noexcept {
+        return static_cast<i32>(static_cast<u32>(left) - static_cast<u32>(right));
     }
 
-    [[nodiscard]] static constexpr std::uint16_t wrap_add16(std::uint16_t left, std::uint16_t right) noexcept {
-        return static_cast<std::uint16_t>(static_cast<std::uint32_t>(left) + static_cast<std::uint32_t>(right));
+    [[nodiscard]] static constexpr u16 wrap_add16(u16 left, u16 right) noexcept {
+        return static_cast<u16>(static_cast<u32>(left) + static_cast<u32>(right));
     }
 
-    static constexpr std::uint8_t kActorInUseFlag = 0x01u;
+    static constexpr u8 kActorInUseFlag = 0x01u;
 
-    enum class TossStage : std::uint8_t { None, Start, Launch, Fall, ClearSelf };
-    enum class AnimOnceStage : std::uint8_t { None, Start, Play, ClearSelf };
+    enum class TossStage : u8 { None, Start, Launch, Fall, ClearSelf };
+    enum class AnimOnceStage : u8 { None, Start, Play, ClearSelf };
 
-    [[nodiscard]] static constexpr TossStage toss_stage_for(std::uint8_t mode) noexcept {
+    [[nodiscard]] static constexpr TossStage toss_stage_for(u8 mode) noexcept {
         switch (mode) {
         case 0:
             return TossStage::Start;
@@ -58,7 +59,7 @@ struct ActorEffects {
         }
     }
 
-    [[nodiscard]] static constexpr AnimOnceStage anim_once_stage_for(std::uint8_t mode) noexcept {
+    [[nodiscard]] static constexpr AnimOnceStage anim_once_stage_for(u8 mode) noexcept {
         switch (mode) {
         case 0:
             return AnimOnceStage::Start;
@@ -72,23 +73,23 @@ struct ActorEffects {
     }
 
     struct LinkedOffsetState {
-        std::uint8_t index{};
-        unsigned slot_count{};
+        u8 index{};
+        u32 slot_count{};
         bool hidden{};
-        std::uint16_t screen_x{};
-        std::int16_t screen_y{};
-        std::uint8_t draw_layer{};
-        std::uint16_t target_screen_x{};
-        std::int16_t target_screen_y{};
-        std::uint8_t target_draw_layer{};
-        std::uint8_t target_flags{};
+        u16 screen_x{};
+        i16 screen_y{};
+        u8 draw_layer{};
+        u16 target_screen_x{};
+        i16 target_screen_y{};
+        u8 target_draw_layer{};
+        u8 target_flags{};
     };
 
     struct LinkedOffset {
         bool write{};
-        std::uint16_t screen_x{};
-        std::int16_t screen_y{};
-        std::uint8_t draw_layer{};
+        u16 screen_x{};
+        i16 screen_y{};
+        u8 draw_layer{};
         bool clear_self{};
     };
 
@@ -99,8 +100,8 @@ struct ActorEffects {
         if (!state.hidden) {
             result.write = true;
             result.screen_x = wrap_add16(state.target_screen_x, state.screen_x);
-            result.screen_y = static_cast<std::int16_t>(wrap_add16(static_cast<std::uint16_t>(state.target_screen_y),
-                                                                   static_cast<std::uint16_t>(state.screen_y)));
+            result.screen_y =
+                static_cast<i16>(wrap_add16(static_cast<u16>(state.target_screen_y), static_cast<u16>(state.screen_y)));
             result.draw_layer = state.draw_layer;
         }
         result.clear_self = (state.target_flags & kActorInUseFlag) == 0u;
@@ -108,99 +109,99 @@ struct ActorEffects {
     }
 
     struct TossStartState {
-        unsigned leader_facing;
+        u32 leader_facing;
     };
 
     struct Position {
-        std::int32_t x, y, z;
+        i32 x, y, z;
     };
 
     struct TossStartEffects {
-        void (*set_direction)(unsigned);
-        void (*select_scene)(unsigned);
-        void (*set_scale_flag)(unsigned);
-        void (*set_active_flags)(unsigned);
-        void (*set_mirror)(unsigned);
-        void (*select_script)(unsigned);
+        void (*set_direction)(u32);
+        void (*select_scene)(u32);
+        void (*set_scale_flag)(u32);
+        void (*set_active_flags)(u32);
+        void (*set_mirror)(u32);
+        void (*select_script)(u32);
         Position (*source_position)();
-        void (*set_position_x)(std::int32_t);
-        void (*set_position_y)(std::int32_t);
-        void (*set_tint_flags)(unsigned);
-        void (*set_position_z)(std::int32_t);
-        void (*set_tint_rgb)(unsigned, unsigned, unsigned);
-        void (*move_route)(unsigned, unsigned, unsigned);
+        void (*set_position_x)(i32);
+        void (*set_position_y)(i32);
+        void (*set_tint_flags)(u32);
+        void (*set_position_z)(i32);
+        void (*set_tint_rgb)(u32, u32, u32);
+        void (*move_route)(u32, u32, u32);
         void (*launch)();
     };
 
     struct TossLaunchState {
-        std::int32_t x, y, z;
-        std::int32_t vx, vy, vz;
-        std::int32_t gravity;
-        std::int16_t floor;
-        std::uint8_t mode;
-        std::uint8_t step;
-        bool offscreen;
+        i32 x{}, y{}, z{};
+        i32 vx{}, vy{}, vz{};
+        i32 gravity{};
+        i16 floor{};
+        u8 mode{};
+        u8 step{};
+        bool offscreen{};
     };
 
     struct TossLaunchEffects {
-        void (*load_arc)(std::int32_t vz, std::int32_t gravity, std::uint8_t mode);
-        void (*set_position)(std::int32_t x, std::int32_t y, std::int32_t z);
-        void (*set_vertical_speed)(std::int32_t vz);
+        void (*load_arc)(i32 vz, i32 gravity, u8 mode);
+        void (*set_position)(i32 x, i32 y, i32 z);
+        void (*set_vertical_speed)(i32 vz);
         void (*anim_loop)();
         void (*set_draw_mode)();
     };
 
     struct TossFallState {
-        std::int16_t counter;
-        std::int16_t floor;
-        std::uint8_t mode;
-        bool offscreen;
+        i16 counter{};
+        i16 floor{};
+        u8 mode{};
+        bool offscreen{};
     };
 
     struct Motion {
-        std::int32_t z, vz, gravity;
+        i32 z, vz, gravity;
     };
 
     struct TossFallEffects {
-        void (*set_mode)(std::uint8_t);
+        void (*set_mode)(u8);
         void (*play_sound)();
         Motion (*motion)();
-        void (*set_position_z)(std::int32_t);
-        void (*set_vertical_speed)(std::int32_t);
+        void (*set_position_z)(i32);
+        void (*set_vertical_speed)(i32);
         void (*anim_loop)();
         void (*set_draw_mode)();
     };
 
     struct AnimOnceStartState {
-        unsigned script_section;
+        u32 script_section;
     };
 
     struct AnimOnceStartEffects {
-        void (*select_scene)(unsigned);
-        void (*set_scale_flag)(unsigned);
-        void (*set_active_flags)(unsigned);
-        unsigned (*action_byte)();
-        void (*set_mirror)(unsigned);
-        void (*select_script)(unsigned);
-        void (*set_mode)(unsigned);
+        void (*select_scene)(u32);
+        void (*set_scale_flag)(u32);
+        void (*set_active_flags)(u32);
+        u32 (*action_byte)();
+        void (*set_mirror)(u32);
+        void (*select_script)(u32);
+        void (*set_mode)(u32);
     };
 
     struct AnimOncePlayStatus {
-        std::uint8_t option_flags;
-        std::uint8_t script_pc_low;
+        u8 option_flags;
+        u8 script_pc_low;
     };
 
     struct AnimOncePlayEffects {
-        unsigned (*step_once)();
-        unsigned (*timer)();
-        void (*set_timer)(unsigned);
-        void (*set_mode)(unsigned);
+        u32 (*step_once)();
+        u32 (*timer)();
+        void (*set_timer)(u32);
+        void (*set_mode)(u32);
         AnimOncePlayStatus (*status)();
         void (*add_grid_actor)();
     };
 
     template <class Callbacks> static void apply_toss_start(TossStartState state, const Callbacks& effects) {
-        const unsigned direction = state.leader_facing & 7u;
+        const u32 direction = state.leader_facing & 7u;
         effects.set_direction(direction);
         effects.select_scene(0x18);
         effects.set_scale_flag(0);
@@ -219,11 +220,11 @@ struct ActorEffects {
 
     template <class Callbacks>
     static void apply_toss_launch(const Rules& table, const TossLaunchState& state, const Callbacks& effects) {
-        std::int32_t vz = state.vz;
-        std::int32_t gravity = state.gravity;
+        i32 vz = state.vz;
+        i32 gravity = state.gravity;
         if (state.floor >= whole_cell(state.z) || state.offscreen || state.mode == 0) {
             const Arc arc = state.step < table.arcs.size() ? table.arcs[state.step] : Arc{};
-            effects.load_arc(arc.rise, arc.gravity, static_cast<std::uint8_t>(state.mode + 1u));
+            effects.load_arc(arc.rise, arc.gravity, static_cast<u8>(state.mode + 1u));
             vz = arc.rise;
             gravity = arc.gravity;
         }
@@ -235,10 +236,10 @@ struct ActorEffects {
 
     template <class Callbacks>
     static void apply_toss_fall(const Rules& table, TossFallState state, const Callbacks& effects) {
-        const int counter = state.counter;
-        const int floor = state.floor;
+        const i32 counter = state.counter;
+        const i32 floor = state.floor;
         if (counter >= floor + table.fall_clearance || counter < floor || state.offscreen) {
-            effects.set_mode(static_cast<std::uint8_t>(state.mode + 1u));
+            effects.set_mode(static_cast<u8>(state.mode + 1u));
             effects.play_sound();
         }
         const Motion motion = effects.motion();
@@ -252,7 +253,7 @@ struct ActorEffects {
         effects.select_scene(state.script_section);
         effects.set_scale_flag(1);
         effects.set_active_flags(0);
-        const unsigned packed = effects.action_byte() & 0xFFu;
+        const u32 packed = effects.action_byte() & 0xFFu;
         effects.set_mirror(packed >> 7);
         effects.select_script(packed & 0x7Fu);
         effects.set_mode(1);
@@ -260,7 +261,7 @@ struct ActorEffects {
 
     template <class Callbacks> static void apply_anim_once_play(const Callbacks& effects) {
         if ((effects.step_once() & 0xFFu) != 0u) {
-            const unsigned remaining = (effects.timer() - 1u) & 0xFFu;
+            const u32 remaining = (effects.timer() - 1u) & 0xFFu;
             effects.set_timer(remaining);
             if (remaining == 0u) effects.set_mode(2);
         }
@@ -289,13 +290,9 @@ struct ActorEffects {
         apply_anim_once_play(effects);
     };
 
-    TossStage (*toss_stage)(std::uint8_t mode) noexcept = [](std::uint8_t mode) noexcept {
-        return toss_stage_for(mode);
-    };
+    TossStage (*toss_stage)(u8 mode) noexcept = [](u8 mode) noexcept { return toss_stage_for(mode); };
 
-    AnimOnceStage (*anim_once_stage)(std::uint8_t mode) noexcept = [](std::uint8_t mode) noexcept {
-        return anim_once_stage_for(mode);
-    };
+    AnimOnceStage (*anim_once_stage)(u8 mode) noexcept = [](u8 mode) noexcept { return anim_once_stage_for(mode); };
 
     LinkedOffset (*linked_offset)(const LinkedOffsetState& state) noexcept =
         [](const LinkedOffsetState& state) noexcept { return apply_linked_offset(state); };

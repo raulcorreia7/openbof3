@@ -18,7 +18,7 @@ void validate(const XaSector& sector) {
 } // namespace
 
 XaSector parse_xa(wire::Bytes bytes) {
-    if (bytes.size() != 2336 || wire::u32(bytes, 0) != wire::u32(bytes, 4))
+    if (bytes.size() != 2336 || wire::read32(bytes, 0) != wire::read32(bytes, 4))
         throw std::runtime_error("invalid XA sector size or subheader copy");
     std::array<std::byte, 2328> data;
     std::ranges::copy(bytes.subspan(8), data.begin());

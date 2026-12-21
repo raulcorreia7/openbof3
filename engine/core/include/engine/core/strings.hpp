@@ -171,13 +171,13 @@ static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remai
 } // namespace engine::core
 
 template <> struct std::hash<engine::core::StrId> {
-    [[nodiscard]] constexpr std::size_t operator()(engine::core::StrId id) const noexcept {
-        return static_cast<std::size_t>(id.hash);
+    [[nodiscard]] constexpr engine::types::usize operator()(engine::core::StrId id) const noexcept {
+        return static_cast<engine::types::usize>(id.hash);
     }
 };
 
 template <> struct std::hash<engine::core::TextId> {
-    [[nodiscard]] constexpr std::size_t operator()(engine::core::TextId id) const noexcept {
-        return static_cast<std::size_t>(id.value);
+    [[nodiscard]] constexpr engine::types::usize operator()(engine::core::TextId id) const noexcept {
+        return static_cast<engine::types::usize>(id.value);
     }
 };

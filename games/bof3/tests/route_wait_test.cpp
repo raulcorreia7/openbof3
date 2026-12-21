@@ -1,4 +1,5 @@
 #include <bof3/route_wait.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -9,7 +10,7 @@ using Facing = Rules::Facing;
 
 TEST_CASE("Route waits expire on the dispatch after the last countdown") {
     const Rules rules;
-    for (unsigned ticks : {0u, 1u, 255u, 65536u}) {
+    for (bof3::u32 ticks : {0u, 1u, 255u, 65536u}) {
         const auto result = rules.advance(ticks);
         CHECK(result.remaining == (ticks ? ticks - 1 : 0));
         CHECK(result.resume == (ticks == 0));
@@ -24,12 +25,12 @@ TEST_CASE("Route waits expire on the dispatch after the last countdown") {
 TEST_CASE("Free facing follows live actor probes and per-world preferences") {
     Rules rules;
     const Rules other;
-    constexpr std::array<std::uint8_t, 4> order{5, 1, 7, 3};
+    constexpr std::array<bof3::u8, 4> order{5, 1, 7, 3};
     CHECK(rules.alternative(Facing::North, order, 0) == Facing::South);
     CHECK(rules.alternative(Facing::North, order, order.size()) == Facing::None);
     CHECK(rules.rotate(Facing::West) == Facing::North);
     CHECK(rules.rotate(Facing::None) == Facing::None);
-    rules.alternative = [](Facing leader, std::span<const std::uint8_t>, std::size_t) noexcept { return leader; };
+    rules.alternative = [](Facing leader, std::span<const bof3::u8>, bof3::usize) noexcept { return leader; };
     CHECK(rules.alternative(Facing::North, order, 0) == Facing::North);
     CHECK(other.alternative(Facing::North, order, 0) == Facing::South);
     rules.synchronize = nullptr;
@@ -39,7 +40,7 @@ TEST_CASE("Free facing follows live actor probes and per-world preferences") {
 
 TEST_CASE("A slope takes precedence over a route lock and leaves the scratch flag alone") {
     const Rules rules;
-    for (unsigned bits = 0; bits < 64; ++bits) {
+    for (bof3::u32 bits = 0; bits < 64; ++bits) {
         const Rules::Activity input{bool(bits & 1), bool(bits & 2),  bool(bits & 4),
                                     bool(bits & 8), bool(bits & 16), bool(bits & 32)};
         const auto result = rules.synchronize(input);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <cstdint>
 #include <vector>
 
@@ -8,15 +10,15 @@ namespace bof3 {
 // The world owns the active scene, including progress across field and battle transitions.
 // An adapter may address a prefix of the script variables. Extra slots survive that handoff.
 struct ScenarioState {
-    std::int32_t scenario_id{};
-    std::uint32_t flags{};
-    std::uint32_t mode{};
-    std::uint32_t staged_actor_slot{};
-    std::int32_t step{};
-    std::uint32_t sub_step{};
-    std::uint32_t timer{};
-    std::uint32_t last_encounter_steps{};
-    std::vector<std::int32_t> variables;
+    i32 scenario_id{};
+    u32 flags{};
+    u32 mode{};
+    u32 staged_actor_slot{};
+    i32 step{};
+    u32 sub_step{};
+    u32 timer{};
+    u32 last_encounter_steps{};
+    std::vector<i32> variables;
 
     [[nodiscard]] bool operator==(const ScenarioState&) const = default;
 };

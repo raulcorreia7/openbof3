@@ -1,5 +1,6 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
 #include <foundation/io/vfs.hpp>
 
 #include <cstddef>
@@ -10,8 +11,8 @@
 namespace foundation::host {
 
 struct directory_limits {
-    std::size_t max_files = 65536;
-    std::size_t max_depth = 32;
+    scalars::usize max_files = 65536;
+    scalars::usize max_depth = 32;
 };
 
 // Read-only mount of a host directory tree. The caller trusts root itself. The tree's names are

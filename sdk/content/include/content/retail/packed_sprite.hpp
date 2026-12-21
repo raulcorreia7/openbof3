@@ -1,13 +1,16 @@
 #pragma once
 
 #include <content/retail/sprite.hpp>
+#include <foundation/base/scalars.hpp>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct SpriteRun {
-    std::uint8_t control;
-    std::uint16_t size;
-    std::uint16_t distance; // zero denotes a literal
+    u8 control;
+    u16 size;
+    u16 distance; // zero denotes a literal
 };
 
 class PackedSprite {

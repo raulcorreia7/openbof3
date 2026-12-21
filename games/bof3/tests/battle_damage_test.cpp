@@ -1,7 +1,7 @@
 #include <bof3/battle_damage.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <doctest/doctest.h>
 
 namespace {
@@ -9,7 +9,7 @@ namespace {
 using namespace bof3;
 
 TEST_CASE("BattleDamage scale applies base clamp, multipliers, elements and resistance rounding") {
-    constexpr std::array<std::int32_t, 8> multipliers{218, 230, 243, 256, 269, 282, 294, 307};
+    constexpr std::array<bof3::i32, 8> multipliers{218, 230, 243, 256, 269, 282, 294, 307};
     // Retail zero damage: value = (0x100 >> 8) clamped to 0xCD, multiplier 256.
     CHECK(battle_scale_damage({0, 256, 0, 0, 0}) == 0);
     CHECK(battle_scale_damage({100, 256, 0, 0, 0}) == 80);
@@ -29,7 +29,7 @@ TEST_CASE("BattleDamage base and enemy-to-party rolls preserve clamp and band di
     CHECK(battle_base_damage({10, 20, false, 1}) == 1);
     CHECK(battle_base_damage({10, 20, true, 1}) == 11);
 
-    constexpr std::array<std::uint8_t, 12> divisors{10, 11, 12, 13, 14, 15, 16, 18, 20, 0, 0, 0};
+    constexpr std::array<bof3::u8, 12> divisors{10, 11, 12, 13, 14, 15, 16, 18, 20, 0, 0, 0};
     // Enemy level 10: 10 * ((style + 2) << 8) / 10 = 256 * (style + 2) -> 10 * (style+2).
     CHECK(battle_party_base_damage({100, 40, 30, false, 10, divisors, 0, 0}) == 72);
     CHECK(battle_party_base_damage({100, 40, 30, false, 10, divisors, 1, 1}) == 74);
@@ -42,8 +42,8 @@ TEST_CASE("BattleDamage base and enemy-to-party rolls preserve clamp and band di
 }
 
 TEST_CASE("BattleDamage hit checks retain asymmetric equality and evade rolls") {
-    for (int threshold = 0; threshold <= 100; ++threshold) {
-        for (int roll = 0; roll < 100; ++roll) {
+    for (bof3::i32 threshold = 0; threshold <= 100; ++threshold) {
+        for (bof3::i32 roll = 0; roll < 100; ++roll) {
             CHECK(battle_party_hit_lands({threshold, roll}) == (threshold < roll));
             CHECK(battle_enemy_hit_lands({threshold, roll}) == (roll < threshold));
         }

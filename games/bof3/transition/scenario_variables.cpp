@@ -1,15 +1,16 @@
 #include <bof3/scenario_variables.hpp>
+#include <bof3/types.hpp>
 
 #include "session_scenario_variables.h"
 
-int session_script_equal(unsigned slot, unsigned char current, unsigned char expected) {
+bof3::i32 session_script_equal(bof3::u32 slot, bof3::u8 current, bof3::u8 expected) {
     return session_scenario_variables().equal(slot, current, expected);
 }
 
-unsigned char session_script_assign(unsigned slot, unsigned char current, unsigned char value) {
-    return static_cast<unsigned char>(session_scenario_variables().assign(slot, current, value));
+bof3::u8 session_script_assign(bof3::u32 slot, bof3::u8 current, bof3::u8 value) {
+    return static_cast<bof3::u8>(session_scenario_variables().assign(slot, current, value));
 }
 
-unsigned char session_script_increment(unsigned slot, unsigned char current) {
-    return static_cast<unsigned char>(session_scenario_variables().increment(slot, current));
+bof3::u8 session_script_increment(bof3::u32 slot, bof3::u8 current) {
+    return static_cast<bof3::u8>(session_scenario_variables().increment(slot, current));
 }

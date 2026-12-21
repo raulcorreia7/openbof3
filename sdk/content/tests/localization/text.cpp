@@ -1,4 +1,5 @@
 #include <content/localization/text.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
@@ -27,11 +28,11 @@ void synthetic() {
     require(std::get<byte>(t[6]) == byte{0x91}, "unknown lost");
     require(encode_text(text) == bytes, "control or padding changed");
     require(std::get<byte>(decode_text(name, bytes).tokens[3]) == byte{1}, "name control");
-    for (int i = 0; i < 256; ++i) {
+    for (foundation::scalars::i32 i = 0; i < 256; ++i) {
         const std::vector<byte> pair{static_cast<byte>(i), byte{0}};
         for (auto mode : {message, name}) require(encode_text(decode_text(mode, pair)) == pair, "byte pair changed");
     }
-    for (int op : {4, 5, 7, 8, 10, 12, 18, 19, 20, 21, 22}) {
+    for (foundation::scalars::i32 op : {4, 5, 7, 8, 10, 12, 18, 19, 20, 21, 22}) {
         std::array tail{static_cast<byte>(op)};
         reject([&] { decode_text(message, tail); });
     }
@@ -53,14 +54,14 @@ void retail(const Disc& bin) {
     auto game = parse_emi(bytes);
     auto& payload = game.entries.at(0).payload;
     struct Table {
-        std::size_t offset, stride, count;
+        usize offset, stride, count;
     };
     constexpr Table tables[]{{0x33964, 18, 92}, {0x33fdc, 16, 16}, {0x340dc, 24, 83},
                              {0x348a4, 22, 68}, {0x34e7c, 20, 52}, {0x3570c, 20, 228}};
     for (auto table : tables) {
         auto pos = table.offset - 0x800;
         require(pos + table.stride * table.count <= payload.size(), "short name table");
-        for (std::size_t i = 0; i < table.count; ++i, pos += table.stride)
+        for (usize i = 0; i < table.count; ++i, pos += table.stride)
             round_trip(name, std::span(payload).subspan(pos, 12));
     }
     require(encode_emi(game) == bytes, "GAME archive changed");

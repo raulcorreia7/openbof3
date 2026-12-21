@@ -1,9 +1,10 @@
+#include <foundation/base/scalars.hpp>
+
 #include "content/data/addon.hpp"
 #include "content/data/campaign.hpp"
 
 #include <algorithm>
 #include <charconv>
-#include <cstdint>
 #include <initializer_list>
 #include <simdjson.h>
 #include <stdexcept>
@@ -44,12 +45,12 @@ object manifest(simdjson::dom::parser& parser, std::string_view json, std::strin
         throw std::runtime_error("invalid " + std::string(name) + " JSON: " + simdjson::error_message(error));
     }
     const auto root = fields(value, name, expected);
-    std::int64_t version;
+    i64 version;
     if (root["version"].get_int64().get(version) || version != 1) invalid("version", "expected integer 1");
     return root;
 }
 
-std::string text(object record, std::string_view key, std::size_t max_bytes) {
+std::string text(object record, std::string_view key, usize max_bytes) {
     std::string_view raw;
     if (record[key].get_string().get(raw)) invalid(key, "expected a string");
     if (raw.empty() || raw.size() > max_bytes)
@@ -68,18 +69,18 @@ std::string identifier(object root) {
     return id;
 }
 
-int integer(object record, std::string_view key, int minimum, int maximum) {
-    std::int64_t n;
+i32 integer(object record, std::string_view key, i32 minimum, i32 maximum) {
+    i64 n;
     if (record[key].get_int64().get(n)) invalid(key, "expected an integer");
     if (n < minimum || n > maximum)
         invalid(key, "must be between " + std::to_string(minimum) + " and " + std::to_string(maximum));
-    return static_cast<int>(n);
+    return static_cast<i32>(n);
 }
 
-unsigned color(element value, std::string_view field) {
+u32 color(element value, std::string_view field) {
     std::string_view raw;
     if (value.get_string().get(raw) || raw.size() != 6) invalid(field, "expected six hexadecimal digits");
-    unsigned result;
+    u32 result;
     const auto* const end = raw.begin() + raw.size();
     const auto parsed = std::from_chars(raw.begin(), end, result, 16);
     if (parsed.ec != std::errc{} || parsed.ptr != end) invalid(field, "expected six hexadecimal digits");
@@ -118,7 +119,7 @@ Campaign parse_campaign(std::string_view json) {
     if (root["palette"].get_array().get(palette) || palette.size() != campaign.palette.size())
         invalid("palette", "expected four colors");
     constexpr std::string_view names[] = {"palette.sky_dark", "palette.midtone", "palette.highlight", "palette.accent"};
-    std::size_t i = 0;
+    usize i = 0;
     for (const auto entry : palette) {
         campaign.palette[i] = color(entry, names[i]);
         ++i;

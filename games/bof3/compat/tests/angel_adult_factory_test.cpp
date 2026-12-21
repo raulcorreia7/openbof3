@@ -1,8 +1,8 @@
 #include <bof3/compat/angel_adult_factory.hpp>
+#include <bof3/types.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <initializer_list>
 #include <limits>
@@ -10,15 +10,15 @@
 namespace {
 using namespace bof3::compat;
 
-constexpr std::uint64_t bit(unsigned index) noexcept {
-    return std::uint64_t{1} << index;
+constexpr bof3::u64 bit(bof3::u32 index) noexcept {
+    return bof3::u64{1} << index;
 }
 
 struct Probe {
-    unsigned area{};
-    float x{};
-    float y{};
-    std::uint64_t flags{};
+    bof3::u32 area{};
+    bof3::f32 x{};
+    bof3::f32 y{};
+    bof3::u64 flags{};
 };
 } // namespace
 
@@ -66,8 +66,8 @@ bool check_angel_adult_factory_triggers() {
     if (factory_step(82, 0, 1, 2, 35.f, 65.f, bit(0x20)) != TimeskipTrigger{0xb, 0x1e, 0x21, 0xffff, true, true})
         return false;
 
-    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
-    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<bof3::f32>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](bof3::f32 bad) {
         return angel_step(74, 1, true, bad, 20.f, bit(4)) == TimeskipTrigger{} &&
                adult_step(1, bad, 39.f, 0) == TimeskipTrigger{} &&
                factory_step(82, 0, 1, 2, bad, 61.f, 0) == TimeskipTrigger{};
@@ -79,10 +79,10 @@ bool check_angel_adult_factory_triggers() {
         {74u, 52.5f, 20.f, bit(4)}, {82u, 35.f, 61.f, bit(4)},  {85u, 37.f, 28.5f, 0u},
         {105u, 10.f, 30.f, 0u},     {175u, 30.f, 33.f, bit(0)},
     };
-    for (unsigned facing : {0u, 1u, 3u, 5u, 7u}) {
+    for (bof3::u32 facing : {0u, 1u, 3u, 5u, 7u}) {
         for (bool garr : {false, true}) {
             for (const auto& p : angel_probes) {
-                for (float d : {-0.5f, 0.f, 0.5f}) {
+                for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
                     if (angel_step(p.area, facing, garr, p.x + d, p.y + d, p.flags) !=
                         portable_angel_step(p.area, facing, garr, p.x + d, p.y + d, p.flags))
                         return false;
@@ -90,8 +90,8 @@ bool check_angel_adult_factory_triggers() {
             }
         }
     }
-    for (const auto f : {std::uint64_t{0}, bit(3)}) {
-        for (float d : {-0.5f, 0.f, 0.5f}) {
+    for (const auto f : {bof3::u64{0}, bit(3)}) {
+        for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
             if (gisshan_arrive(103, 74.f + d, 32.f + d, f) != portable_gisshan_arrive(103, 74.f + d, 32.f + d, f))
                 return false;
         }
@@ -102,7 +102,7 @@ bool check_angel_adult_factory_triggers() {
         {13u, 28.f, 3.5f, bit(0xf)}, {35u, 70.f, 56.f, 0u},       {43u, 33.f, 16.f, bit(0x14)},
     };
     for (const auto& p : adult_probes) {
-        for (float d : {-0.5f, 0.f, 0.5f}) {
+        for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
             if (adult_step(p.area, p.x + d, p.y + d, p.flags) != portable_adult_step(p.area, p.x + d, p.y + d, p.flags))
                 return false;
             if (adult_arrive(p.area, 1, 0, p.x + d, p.y + d, p.flags) !=
@@ -116,9 +116,9 @@ bool check_angel_adult_factory_triggers() {
         {59u, 71.f, 9.f, bit(0x3a)},  {119u, 66.f, 60.f, bit(0x3d)}, {119u, 10.f, 2.f, 0u},
         {82u, 35.f, 61.f, 0u},        {82u, 35.f, 65.f, bit(0x20)},
     };
-    for (unsigned leader : {0u, 2u}) {
+    for (bof3::u32 leader : {0u, 2u}) {
         for (const auto& p : factory_probes) {
-            for (float d : {-0.5f, 0.f, 0.5f}) {
+            for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
                 if (factory_step(p.area, 0, 1, leader, p.x + d, p.y + d, p.flags) !=
                     portable_factory_step(p.area, 0, 1, leader, p.x + d, p.y + d, p.flags))
                     return false;

@@ -1,4 +1,5 @@
 #include <content/retail/encounters.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "entries.hpp"
 
@@ -14,7 +15,7 @@ void synthetic() {
     std::vector<byte> bytes(0x489);
     bytes[0] = byte{7};
     bytes[1] = byte{255};
-    constexpr unsigned last = 72 + 7 * 136;
+    constexpr foundation::scalars::u32 last = 72 + 7 * 136;
     bytes[last + 33] = byte{1};
     bytes[last + 47] = byte{0xca};
     bytes[last + 115] = byte{0xab};

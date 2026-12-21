@@ -81,3 +81,35 @@ valid:
 invalid:
   - 'std::array<int, 3> party;'
   - 'int cap = 999;'
+---
+id: no-raw-scalars
+valid:
+  - 'u32 value = 0;'
+  - 'std::array<u64, 4> values;'
+  - '// std::uint32_t legacy comment'
+  - 'const char *label = "std::int64_t size_t";'
+  - 'usize count = 0;'
+invalid:
+  - 'std::uint32_t value;'
+  - 'std::int64_t total;'
+  - 'std::size_t count;'
+  - 'uint32_t value;'
+  - 'int16_t value;'
+  - 'size_t count;'
+  - 'uintptr_t address;'
+  - 'ptrdiff_t delta;'
+  - 'void f(std::uint8_t x);'
+  - 'auto n = sizeof(std::uint16_t);'
+---
+id: gameplay-scalars
+valid:
+  - 'i32 hits;'
+  - 'const char *name = "unsigned int";'
+  - 'f64 scale;'
+invalid:
+  - 'double scale;'
+  - 'unsigned hits;'
+  - 'short bonus;'
+  - 'float position;'
+  - 'int level;'
+  - 'unsigned char key;'

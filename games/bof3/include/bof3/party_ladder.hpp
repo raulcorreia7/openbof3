@@ -1,8 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
 #include <bof3/walk_step.hpp>
-
-#include <cstdint>
 
 namespace bof3 {
 
@@ -12,60 +11,60 @@ namespace bof3 {
 // callback can change the active actor, including its current step.
 struct PartyLadder {
     using Facing = WalkStep::Facing;
-    enum class Up : std::uint8_t { Grab, Leave, Enter, Fade, Climb, Rise, ExitBegin, Exit };
-    enum class Down : std::uint8_t { Begin, Approach, Turn, Wait, Lower, Leave, Enter, Fade, Descend, Dismount };
-    enum class ClimbStep : std::uint8_t { Grab, Mount, Ladder, Dismount };
-    enum class MountPhase : std::uint8_t { ApproachBegin, Approach, Turn, TurnWait, Lower };
-    enum class DismountPhase : std::uint8_t { Begin, Rise, ExitBegin, Exit };
-    enum class ClimbInput : std::uint8_t { None, Up, Down, JumpOff };
-    enum class ClimbMode : std::uint8_t { Leader, Follower };
+    enum class Up : u8 { Grab, Leave, Enter, Fade, Climb, Rise, ExitBegin, Exit };
+    enum class Down : u8 { Begin, Approach, Turn, Wait, Lower, Leave, Enter, Fade, Descend, Dismount };
+    enum class ClimbStep : u8 { Grab, Mount, Ladder, Dismount };
+    enum class MountPhase : u8 { ApproachBegin, Approach, Turn, TurnWait, Lower };
+    enum class DismountPhase : u8 { Begin, Rise, ExitBegin, Exit };
+    enum class ClimbInput : u8 { None, Up, Down, JumpOff };
+    enum class ClimbMode : u8 { Leader, Follower };
 
     struct Rules {
-        int step{16}, span{512}, fade{8};
-        unsigned reach{32}, frame_ticks{2}, frames{4};
-        int follow_gap{128}, jump_gravity{-8};
-        unsigned turn_frames{4}, walk_anim_offset{8};
-        unsigned grab_left_anim{0x3Cu}, grab_right_anim{0x3Du};
-        unsigned dismount_left_anim{0x37u}, dismount_right_anim{0x34u};
-        unsigned turn_left_anim{0x3Eu}, turn_right_anim{0x3Fu};
-        unsigned jump_right_anim{0x3Au}, jump_left_anim{0x3Bu};
+        i32 step{16}, span{512}, fade{8};
+        u32 reach{32}, frame_ticks{2}, frames{4};
+        i32 follow_gap{128}, jump_gravity{-8};
+        u32 turn_frames{4}, walk_anim_offset{8};
+        u32 grab_left_anim{0x3Cu}, grab_right_anim{0x3Du};
+        u32 dismount_left_anim{0x37u}, dismount_right_anim{0x34u};
+        u32 turn_left_anim{0x3Eu}, turn_right_anim{0x3Fu};
+        u32 jump_right_anim{0x3Au}, jump_left_anim{0x3Bu};
     } rules;
 
     struct FollowerGuide {
         bool target_climbing{};
-        int target_height{}, self_height{};
+        i32 target_height{}, self_height{};
     };
 
     struct Effects {
-        void (*advance)(), (*select)(unsigned), (*animate)(), (*change_area)();
-        int (*shift)(int), (*floor)(), (*target)(), (*grip)(), (*fade)(int);
-        void (*place)(int down, int height, unsigned reach), (*grab)(), (*rise_begin)(), (*clear_entry)();
-        int (*rise)(), (*exit_begin)(), (*exit)();
+        void (*advance)(), (*select)(u32), (*animate)(), (*change_area)();
+        i32 (*shift)(i32), (*floor)(), (*target)(), (*grip)(), (*fade)(i32);
+        void (*place)(i32 down, i32 height, u32 reach), (*grab)(), (*rise_begin)(), (*clear_entry)();
+        i32 (*rise)(), (*exit_begin)(), (*exit)();
         void (*begin)();
-        int (*approach)(), (*turn)(), (*wait)(), (*lower)();
-        void (*touch)(int floor, unsigned ticks);
-        int (*frame_due)();
-        unsigned (*pose)();
-        void (*delay)(unsigned), (*release)();
+        i32 (*approach)(), (*turn)(), (*wait)(), (*lower)();
+        void (*touch)(i32 floor, u32 ticks);
+        i32 (*frame_due)();
+        u32 (*pose)();
+        void (*delay)(u32), (*release)();
     };
 
     struct ClimbEffects {
         Facing (*facing)();
         void (*flip_facing)();
-        unsigned (*span)();
+        u32 (*span)();
         bool (*leader)(), (*can_scroll)(), (*anim_frame_due)();
-        unsigned (*timer)(), (*set_timer)(unsigned);
-        unsigned (*counter)(), (*set_counter)(unsigned);
-        int (*height)(), (*set_height)(int), (*shift_height)(int);
-        int (*floor_height)(), (*ahead_height)(), (*grip)(), (*rise_step)();
-        void (*set_step)(ClimbStep), (*set_phase)(unsigned);
-        unsigned (*prepare_walk)(unsigned rate);
-        void (*move)(), (*request_anim)(unsigned), (*select_anim)(unsigned);
+        u32 (*timer)(), (*set_timer)(u32);
+        u32 (*counter)(), (*set_counter)(u32);
+        i32 (*height)(), (*set_height)(i32), (*shift_height)(i32);
+        i32 (*floor_height)(), (*ahead_height)(), (*grip)(), (*rise_step)();
+        void (*set_step)(ClimbStep), (*set_phase)(u32);
+        u32 (*prepare_walk)(u32 rate);
+        void (*move)(), (*request_anim)(u32), (*select_anim)(u32);
         void (*anim_loop)();
         bool (*anim_step_once)();
         void (*clear_palette)(), (*restore_palette)();
-        void (*scroll_advance)(int), (*scroll_walk)();
-        void (*finish_exit)(), (*leave_bottom)(), (*begin_jump_fall)(int gravity);
+        void (*scroll_advance)(i32), (*scroll_walk)();
+        void (*finish_exit)(), (*leave_bottom)(), (*begin_jump_fall)(i32 gravity);
         ClimbInput (*leader_input)();
         FollowerGuide (*follower_guide)();
     };
@@ -77,7 +76,7 @@ struct PartyLadder {
             fx.advance();
             break;
         case Up::Leave: {
-            const int z = fx.shift(rule.step);
+            const i32 z = fx.shift(rule.step);
             if (z > fx.floor() + rule.span) fx.change_area();
             fx.animate();
             break;
@@ -89,8 +88,8 @@ struct PartyLadder {
             if (fx.fade(rule.fade)) fx.advance();
             break;
         case Up::Climb: {
-            const int z = fx.shift(rule.step);
-            const int floor = fx.target();
+            const i32 z = fx.shift(rule.step);
+            const i32 floor = fx.target();
             if (z >= floor - fx.grip()) {
                 fx.rise_begin();
                 fx.advance();
@@ -111,7 +110,7 @@ struct PartyLadder {
     };
 
     void (*descend)(Rules, Down, const Effects&) = [](Rules rule, Down step, const Effects& fx) {
-        const auto select = [&](Down next) { fx.select(static_cast<unsigned>(next)); };
+        const auto select = [&](Down next) { fx.select(static_cast<u32>(next)); };
         switch (step) {
         case Down::Begin:
             fx.begin();
@@ -130,7 +129,7 @@ struct PartyLadder {
             if (fx.lower()) select(Down::Leave);
             break;
         case Down::Leave: {
-            const int z = fx.shift(-rule.step);
+            const i32 z = fx.shift(-rule.step);
             if (z < fx.target() - rule.span) fx.change_area();
             fx.animate();
             break;
@@ -142,7 +141,7 @@ struct PartyLadder {
             if (fx.fade(rule.fade)) fx.advance();
             break;
         case Down::Descend: {
-            const int z = fx.shift(-rule.step);
+            const i32 z = fx.shift(-rule.step);
             // The first sample tests contact. The second samples the live landing position.
             if (z < fx.floor()) {
                 fx.touch(fx.floor(), rule.frame_ticks);
@@ -164,7 +163,7 @@ struct PartyLadder {
 
     ClimbInput (*follower_action)(Rules, FollowerGuide) noexcept = [](Rules rule, FollowerGuide guide) noexcept {
         if (guide.target_climbing) {
-            const auto diff = static_cast<std::int64_t>(guide.self_height) - guide.target_height;
+            const auto diff = static_cast<i64>(guide.self_height) - guide.target_height;
             const auto gap = diff < 0 ? -diff : diff;
             if (gap <= rule.follow_gap) return ClimbInput::None;
             return guide.target_height < guide.self_height ? ClimbInput::Down : ClimbInput::Up;
@@ -177,16 +176,16 @@ struct PartyLadder {
     };
 
     void (*mount_approach_begin)(Rules, const ClimbEffects&) = [](Rules rule, const ClimbEffects& fx) {
-        const unsigned base = fx.prepare_walk(fx.span() + 2u);
-        const unsigned total = fx.set_timer((base * 2u) * (fx.span() + 1u));
+        const u32 base = fx.prepare_walk(fx.span() + 2u);
+        const u32 total = fx.set_timer((base * 2u) * (fx.span() + 1u));
         (void)fx.set_counter(total >> 1u);
-        fx.request_anim(static_cast<unsigned>(fx.facing()) + rule.walk_anim_offset);
+        fx.request_anim(static_cast<u32>(fx.facing()) + rule.walk_anim_offset);
         fx.move();
         (void)fx.set_timer(fx.timer() - 1u);
     };
 
     bool (*mount_approach)(Rules, const ClimbEffects&) = [](Rules rule, const ClimbEffects& fx) {
-        const unsigned frames = fx.timer();
+        const u32 frames = fx.timer();
         bool ended = false;
         if (frames != 0u) {
             (void)fx.set_timer(frames - 1u);
@@ -194,7 +193,7 @@ struct PartyLadder {
             if (fx.timer() == fx.counter()) fx.clear_palette();
         } else {
             ended = true;
-            fx.request_anim(static_cast<unsigned>(fx.facing()));
+            fx.request_anim(static_cast<u32>(fx.facing()));
             (void)fx.set_counter(rule.turn_frames);
         }
         fx.anim_loop();
@@ -202,7 +201,7 @@ struct PartyLadder {
     };
 
     bool (*mount_turn)(Rules, const ClimbEffects&) = [](Rules rule, const ClimbEffects& fx) {
-        const unsigned frames = fx.set_counter(fx.counter() - 1u);
+        const u32 frames = fx.set_counter(fx.counter() - 1u);
         if (frames == 0u) {
             fx.request_anim(fx.facing() == Facing::East ? rule.dismount_left_anim : rule.dismount_right_anim);
             fx.flip_facing();
@@ -223,15 +222,15 @@ struct PartyLadder {
     };
 
     bool (*mount_lower)(Rules, const ClimbEffects&) = [](Rules rule, const ClimbEffects& fx) {
-        const int z = fx.height();
-        const int ground = fx.ahead_height();
-        const int hold = fx.grip();
+        const i32 z = fx.height();
+        const i32 ground = fx.ahead_height();
+        const i32 hold = fx.grip();
         bool landed = false;
         if (ground - hold < z) {
             (void)fx.shift_height(-fx.rise_step());
         } else {
             // Re-sample ahead height on contact to match live terrain reads.
-            const int target = fx.ahead_height();
+            const i32 target = fx.ahead_height();
             (void)fx.set_height(target - fx.grip());
             fx.request_anim(fx.facing() == Facing::West ? rule.grab_left_anim : rule.grab_right_anim);
             landed = true;
@@ -262,19 +261,19 @@ struct PartyLadder {
 
     bool (*dismount_exit_begin)(Rules, const ClimbEffects&) = [](Rules rule, const ClimbEffects& fx) {
         if (!fx.anim_step_once()) return false;
-        const unsigned base = fx.prepare_walk(fx.span() + 2u);
-        const unsigned total = fx.set_timer((base * 2u) * (fx.span() + 1u));
+        const u32 base = fx.prepare_walk(fx.span() + 2u);
+        const u32 total = fx.set_timer((base * 2u) * (fx.span() + 1u));
         (void)fx.set_counter(total >> 1u);
-        fx.request_anim(static_cast<unsigned>(fx.facing()) + rule.walk_anim_offset);
+        fx.request_anim(static_cast<u32>(fx.facing()) + rule.walk_anim_offset);
         fx.move();
         (void)fx.set_timer(fx.timer() - 1u);
         return true;
     };
 
     bool (*dismount_exit)(Rules, const ClimbEffects&) = [](Rules, const ClimbEffects& fx) {
-        const unsigned frames = fx.timer();
+        const u32 frames = fx.timer();
         if (frames == 0u) {
-            fx.request_anim(static_cast<unsigned>(fx.facing()));
+            fx.request_anim(static_cast<u32>(fx.facing()));
             fx.finish_exit();
             return true;
         }
@@ -286,19 +285,19 @@ struct PartyLadder {
     };
 
     void (*climb_up)(Rules, const ClimbEffects&) = [](Rules rule, const ClimbEffects& fx) {
-        const int z = fx.shift_height(rule.step);
-        const int ground = fx.ahead_height();
-        const int hold = fx.grip();
+        const i32 z = fx.shift_height(rule.step);
+        const i32 ground = fx.ahead_height();
+        const i32 hold = fx.grip();
         if (z >= ground - hold) fx.set_step(ClimbStep::Dismount);
         fx.anim_loop();
     };
 
     void (*climb_down)(Rules, const ClimbEffects&) = [](Rules rule, const ClimbEffects& fx) {
-        const int z = fx.shift_height(-rule.step);
-        const int ground = fx.floor_height();
+        const i32 z = fx.shift_height(-rule.step);
+        const i32 ground = fx.floor_height();
         if (z < ground) {
             (void)fx.set_height(ground);
-            fx.select_anim(static_cast<unsigned>(fx.facing()));
+            fx.select_anim(static_cast<u32>(fx.facing()));
             fx.restore_palette();
             fx.leave_bottom();
         }
@@ -318,21 +317,21 @@ struct PartyLadder {
         case MountPhase::ApproachBegin:
             self.mount_approach_begin(self.rules, fx);
             if (fx.leader() && fx.can_scroll()) fx.scroll_walk();
-            fx.set_phase(static_cast<unsigned>(MountPhase::Approach));
+            fx.set_phase(static_cast<u32>(MountPhase::Approach));
             break;
         case MountPhase::Approach:
-            if (self.mount_approach(self.rules, fx)) fx.set_phase(static_cast<unsigned>(MountPhase::Turn));
+            if (self.mount_approach(self.rules, fx)) fx.set_phase(static_cast<u32>(MountPhase::Turn));
             break;
         case MountPhase::Turn:
-            if (self.mount_turn(self.rules, fx)) fx.set_phase(static_cast<unsigned>(MountPhase::TurnWait));
+            if (self.mount_turn(self.rules, fx)) fx.set_phase(static_cast<u32>(MountPhase::TurnWait));
             break;
         case MountPhase::TurnWait:
-            if (self.mount_turn_wait(self.rules, fx)) fx.set_phase(static_cast<unsigned>(MountPhase::Lower));
+            if (self.mount_turn_wait(self.rules, fx)) fx.set_phase(static_cast<u32>(MountPhase::Lower));
             break;
         case MountPhase::Lower:
             if (self.mount_lower(self.rules, fx)) {
                 fx.set_step(ClimbStep::Ladder);
-                fx.set_phase(static_cast<unsigned>(MountPhase::ApproachBegin));
+                fx.set_phase(static_cast<u32>(MountPhase::ApproachBegin));
             }
             break;
         }
@@ -343,15 +342,15 @@ struct PartyLadder {
         switch (phase) {
         case DismountPhase::Begin:
             self.dismount_begin(self.rules, fx);
-            fx.set_phase(static_cast<unsigned>(DismountPhase::Rise));
+            fx.set_phase(static_cast<u32>(DismountPhase::Rise));
             break;
         case DismountPhase::Rise:
-            if (self.dismount_rise(self.rules, fx)) fx.set_phase(static_cast<unsigned>(DismountPhase::ExitBegin));
+            if (self.dismount_rise(self.rules, fx)) fx.set_phase(static_cast<u32>(DismountPhase::ExitBegin));
             break;
         case DismountPhase::ExitBegin:
             if (self.dismount_exit_begin(self.rules, fx)) {
                 if (fx.leader() && fx.can_scroll()) fx.scroll_walk();
-                fx.set_phase(static_cast<unsigned>(DismountPhase::Exit));
+                fx.set_phase(static_cast<u32>(DismountPhase::Exit));
             }
             break;
         case DismountPhase::Exit:
@@ -383,22 +382,21 @@ struct PartyLadder {
         }
     };
 
-    void (*climb)(const PartyLadder&, ClimbMode, ClimbStep, unsigned, const ClimbEffects&) =
-        [](const PartyLadder& self, ClimbMode mode, ClimbStep step, unsigned phase, const ClimbEffects& fx) {
+    void (*climb)(const PartyLadder&, ClimbMode, ClimbStep, u32, const ClimbEffects&) =
+        [](const PartyLadder& self, ClimbMode mode, ClimbStep step, u32 phase, const ClimbEffects& fx) {
             switch (step) {
             case ClimbStep::Grab:
                 self.grab(self.rules, fx);
                 fx.set_step(ClimbStep::Ladder);
                 break;
             case ClimbStep::Mount:
-                if (phase <= static_cast<unsigned>(MountPhase::Lower))
-                    self.mount(self, static_cast<MountPhase>(phase), fx);
+                if (phase <= static_cast<u32>(MountPhase::Lower)) self.mount(self, static_cast<MountPhase>(phase), fx);
                 break;
             case ClimbStep::Ladder:
                 self.climb_ladder(self, mode, fx);
                 break;
             case ClimbStep::Dismount:
-                if (phase <= static_cast<unsigned>(DismountPhase::Exit))
+                if (phase <= static_cast<u32>(DismountPhase::Exit))
                     self.dismount(self, static_cast<DismountPhase>(phase), fx);
                 break;
             }

@@ -1,7 +1,7 @@
 #include <bof3/actor_effects.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <doctest/doctest.h>
 #include <vector>
 
@@ -41,30 +41,31 @@ TEST_CASE("ActorEffects default toss arcs match the pinned retail table") {
 
 TEST_CASE("ActorEffects toss start orders packed writes and route launch") {
     struct StartEvent {
-        int kind;
-        int a, b, c;
+        bof3::i32 kind;
+        bof3::i32 a, b, c;
     };
     struct Context {
         mutable std::vector<StartEvent> log;
-        void set_direction(unsigned direction) const { log.push_back({1, static_cast<int>(direction), 0, 0}); }
-        void select_scene(unsigned record) const { log.push_back({2, static_cast<int>(record), 0, 0}); }
-        void set_scale_flag(unsigned flag) const { log.push_back({3, static_cast<int>(flag), 0, 0}); }
-        void set_active_flags(unsigned flags) const { log.push_back({4, static_cast<int>(flags), 0, 0}); }
-        void set_mirror(unsigned mirror) const { log.push_back({5, static_cast<int>(mirror), 0, 0}); }
-        void select_script(unsigned script) const { log.push_back({6, static_cast<int>(script), 0, 0}); }
+        void set_direction(bof3::u32 direction) const { log.push_back({1, static_cast<bof3::i32>(direction), 0, 0}); }
+        void select_scene(bof3::u32 record) const { log.push_back({2, static_cast<bof3::i32>(record), 0, 0}); }
+        void set_scale_flag(bof3::u32 flag) const { log.push_back({3, static_cast<bof3::i32>(flag), 0, 0}); }
+        void set_active_flags(bof3::u32 flags) const { log.push_back({4, static_cast<bof3::i32>(flags), 0, 0}); }
+        void set_mirror(bof3::u32 mirror) const { log.push_back({5, static_cast<bof3::i32>(mirror), 0, 0}); }
+        void select_script(bof3::u32 script) const { log.push_back({6, static_cast<bof3::i32>(script), 0, 0}); }
         Effects::Position source_position() const {
             log.push_back({7, 0, 0, 0});
             return Effects::Position{0x123400, -0x20000, 0x560000};
         }
-        void set_position_x(std::int32_t x) const { log.push_back({8, x, 0, 0}); }
-        void set_position_y(std::int32_t y) const { log.push_back({9, y, 0, 0}); }
-        void set_tint_flags(unsigned flags) const { log.push_back({10, static_cast<int>(flags), 0, 0}); }
-        void set_position_z(std::int32_t z) const { log.push_back({11, z, 0, 0}); }
-        void set_tint_rgb(unsigned r, unsigned g, unsigned b) const {
-            log.push_back({12, static_cast<int>(r), static_cast<int>(g), static_cast<int>(b)});
+        void set_position_x(bof3::i32 x) const { log.push_back({8, x, 0, 0}); }
+        void set_position_y(bof3::i32 y) const { log.push_back({9, y, 0, 0}); }
+        void set_tint_flags(bof3::u32 flags) const { log.push_back({10, static_cast<bof3::i32>(flags), 0, 0}); }
+        void set_position_z(bof3::i32 z) const { log.push_back({11, z, 0, 0}); }
+        void set_tint_rgb(bof3::u32 r, bof3::u32 g, bof3::u32 b) const {
+            log.push_back({12, static_cast<bof3::i32>(r), static_cast<bof3::i32>(g), static_cast<bof3::i32>(b)});
         }
-        void move_route(unsigned mode, unsigned flags, unsigned direction) const {
-            log.push_back({13, static_cast<int>(mode), static_cast<int>(flags), static_cast<int>(direction)});
+        void move_route(bof3::u32 mode, bof3::u32 flags, bof3::u32 direction) const {
+            log.push_back(
+                {13, static_cast<bof3::i32>(mode), static_cast<bof3::i32>(flags), static_cast<bof3::i32>(direction)});
         }
         void launch() const { log.push_back({14, 0, 0, 0}); }
     };
@@ -88,7 +89,7 @@ TEST_CASE("ActorEffects toss start orders packed writes and route launch") {
         {14, 0, 0, 0},
     }};
     REQUIRE(context.log.size() == expected.size());
-    for (unsigned index = 0; index < expected.size(); ++index) {
+    for (bof3::u32 index = 0; index < expected.size(); ++index) {
         CHECK(context.log[index].kind == expected[index].kind);
         CHECK(context.log[index].a == expected[index].a);
         CHECK(context.log[index].b == expected[index].b);
@@ -99,24 +100,24 @@ TEST_CASE("ActorEffects toss start orders packed writes and route launch") {
 TEST_CASE("ActorEffects toss launch loads arcs only at ground, offscreen, or mode zero") {
     struct Context {
         struct Result {
-            int loads{};
-            std::int32_t vz{}, gravity{}, mode{};
-            std::int32_t x{}, y{}, z{};
-            int anims{}, draws{};
+            bof3::i32 loads{};
+            bof3::i32 vz{}, gravity{}, mode{};
+            bof3::i32 x{}, y{}, z{};
+            bof3::i32 anims{}, draws{};
         };
         mutable Result result{};
-        void load_arc(std::int32_t vz, std::int32_t gravity, std::uint8_t mode) const {
+        void load_arc(bof3::i32 vz, bof3::i32 gravity, bof3::u8 mode) const {
             ++result.loads;
             result.vz = vz;
             result.gravity = gravity;
             result.mode = mode;
         }
-        void set_position(std::int32_t x, std::int32_t y, std::int32_t z) const {
+        void set_position(bof3::i32 x, bof3::i32 y, bof3::i32 z) const {
             result.x = x;
             result.y = y;
             result.z = z;
         }
-        void set_vertical_speed(std::int32_t vz) const { result.vz = vz; }
+        void set_vertical_speed(bof3::i32 vz) const { result.vz = vz; }
         void anim_loop() const { ++result.anims; }
         void set_draw_mode() const { ++result.draws; }
     };
@@ -178,18 +179,18 @@ TEST_CASE("ActorEffects toss launch loads arcs only at ground, offscreen, or mod
     state.mode = 1;
     state.floor = 0;
     Effects::apply_toss_launch(policy.rules, state, context);
-    CHECK(context.result.z == static_cast<std::int32_t>(0x80000000u));
+    CHECK(context.result.z == static_cast<bof3::i32>(0x80000000u));
 }
 
 TEST_CASE("ActorEffects toss fall triggers sound and wraps mode against floor bounds") {
     struct Context {
         struct Result {
-            std::vector<int> order;
-            std::int32_t z{}, vz{};
-            unsigned mode{};
+            std::vector<bof3::i32> order;
+            bof3::i32 z{}, vz{};
+            bof3::u32 mode{};
         };
         mutable Result result{};
-        void set_mode(std::uint8_t mode) const {
+        void set_mode(bof3::u8 mode) const {
             result.order.push_back(1);
             result.mode = mode;
         }
@@ -198,11 +199,11 @@ TEST_CASE("ActorEffects toss fall triggers sound and wraps mode against floor bo
             result.order.push_back(3);
             return Effects::Motion{0x10000, 0x300000, 0x80000};
         }
-        void set_position_z(std::int32_t z) const {
+        void set_position_z(bof3::i32 z) const {
             result.order.push_back(4);
             result.z = z;
         }
-        void set_vertical_speed(std::int32_t vz) const {
+        void set_vertical_speed(bof3::i32 vz) const {
             result.order.push_back(5);
             result.vz = vz;
         }
@@ -213,14 +214,14 @@ TEST_CASE("ActorEffects toss fall triggers sound and wraps mode against floor bo
     const Effects policy{};
 
     Effects::apply_toss_fall(policy.rules, {0x80, 0, 1, false}, context);
-    CHECK(context.result.order == std::vector<int>{1, 2, 3, 4, 5, 6, 7});
+    CHECK(context.result.order == std::vector<bof3::i32>{1, 2, 3, 4, 5, 6, 7});
     CHECK(context.result.mode == 2);
     CHECK(context.result.z == 0x310000);
     CHECK(context.result.vz == 0x280000);
 
     context.result = {};
     Effects::apply_toss_fall(policy.rules, {0x7F, 0, 1, false}, context);
-    CHECK(context.result.order == std::vector<int>{3, 4, 5, 6, 7});
+    CHECK(context.result.order == std::vector<bof3::i32>{3, 4, 5, 6, 7});
     CHECK(context.result.z == 0x310000);
 
     context.result = {};
@@ -235,24 +236,24 @@ TEST_CASE("ActorEffects toss fall triggers sound and wraps mode against floor bo
 
 TEST_CASE("ActorEffects one-shot animation start selects mirror and script from packed action") {
     struct Event {
-        int kind, value;
+        bof3::i32 kind, value;
     };
     struct Context {
         mutable std::vector<Event> log;
-        mutable unsigned action{};
-        void select_scene(unsigned record) const { log.push_back({1, static_cast<int>(record)}); }
-        void set_scale_flag(unsigned flag) const { log.push_back({2, static_cast<int>(flag)}); }
-        void set_active_flags(unsigned flags) const { log.push_back({3, static_cast<int>(flags)}); }
-        unsigned action_byte() const {
+        mutable bof3::u32 action{};
+        void select_scene(bof3::u32 record) const { log.push_back({1, static_cast<bof3::i32>(record)}); }
+        void set_scale_flag(bof3::u32 flag) const { log.push_back({2, static_cast<bof3::i32>(flag)}); }
+        void set_active_flags(bof3::u32 flags) const { log.push_back({3, static_cast<bof3::i32>(flags)}); }
+        bof3::u32 action_byte() const {
             log.push_back({4, 0});
             return action;
         }
-        void set_mirror(unsigned mirror) const { log.push_back({5, static_cast<int>(mirror)}); }
-        void select_script(unsigned script) const { log.push_back({6, static_cast<int>(script)}); }
-        void set_mode(unsigned mode) const { log.push_back({7, static_cast<int>(mode)}); }
+        void set_mirror(bof3::u32 mirror) const { log.push_back({5, static_cast<bof3::i32>(mirror)}); }
+        void select_script(bof3::u32 script) const { log.push_back({6, static_cast<bof3::i32>(script)}); }
+        void set_mode(bof3::u32 mode) const { log.push_back({7, static_cast<bof3::i32>(mode)}); }
     };
     Context context;
-    for (const unsigned action : std::array<unsigned, 2>{0x85u, 0x7Eu}) {
+    for (const bof3::u32 action : std::array<bof3::u32, 2>{0x85u, 0x7Eu}) {
         context.log.clear();
         context.action = action;
         Effects::apply_anim_once_start({0x1234u}, context);
@@ -261,12 +262,12 @@ TEST_CASE("ActorEffects one-shot animation start selects mirror and script from 
             {2, 1},
             {3, 0},
             {4, 0},
-            {5, static_cast<int>(action >> 7)},
-            {6, static_cast<int>(action & 0x7F)},
+            {5, static_cast<bof3::i32>(action >> 7)},
+            {6, static_cast<bof3::i32>(action & 0x7F)},
             {7, 1},
         };
         REQUIRE(context.log.size() == expected.size());
-        for (unsigned index = 0; index < expected.size(); ++index) {
+        for (bof3::u32 index = 0; index < expected.size(); ++index) {
             CHECK(context.log[index].kind == expected[index].kind);
             CHECK(context.log[index].value == expected[index].value);
         }
@@ -276,23 +277,23 @@ TEST_CASE("ActorEffects one-shot animation start selects mirror and script from 
 TEST_CASE("ActorEffects one-shot animation play counts down and checks the low script cursor") {
     struct Context {
         struct Result {
-            std::vector<int> order;
-            unsigned timer{};
-            int modes{};
-            int grid{};
+            std::vector<bof3::i32> order;
+            bof3::u32 timer{};
+            bof3::i32 modes{};
+            bof3::i32 grid{};
         };
         mutable Result result;
-        mutable unsigned step_result{};
-        mutable unsigned timer_value{};
-        std::uint8_t option_flags{};
-        std::uint8_t script_cursor{};
-        unsigned step_once() const { return step_result; }
-        unsigned timer() const { return timer_value; }
-        void set_timer(unsigned timer) const {
+        mutable bof3::u32 step_result{};
+        mutable bof3::u32 timer_value{};
+        bof3::u8 option_flags{};
+        bof3::u8 script_cursor{};
+        bof3::u32 step_once() const { return step_result; }
+        bof3::u32 timer() const { return timer_value; }
+        void set_timer(bof3::u32 timer) const {
             result.order.push_back(1);
             result.timer = timer;
         }
-        void set_mode(unsigned) const {
+        void set_mode(bof3::u32) const {
             result.order.push_back(2);
             ++result.modes;
         }
@@ -309,7 +310,7 @@ TEST_CASE("ActorEffects one-shot animation play counts down and checks the low s
     context.option_flags = 4;
     context.script_cursor = 4;
     Effects::apply_anim_once_play(context);
-    CHECK(context.result.order == std::vector<int>{2, 3});
+    CHECK(context.result.order == std::vector<bof3::i32>{2, 3});
     CHECK(context.result.modes == 1);
     CHECK(context.result.grid == 1);
 
@@ -319,7 +320,7 @@ TEST_CASE("ActorEffects one-shot animation play counts down and checks the low s
     context.option_flags = 9;
     context.script_cursor = 9;
     Effects::apply_anim_once_play(context);
-    CHECK(context.result.order == std::vector<int>{1, 2, 2, 3});
+    CHECK(context.result.order == std::vector<bof3::i32>{1, 2, 2, 3});
     CHECK(context.result.timer == 0);
     CHECK(context.result.modes == 2);
 
@@ -328,7 +329,7 @@ TEST_CASE("ActorEffects one-shot animation play counts down and checks the low s
     context.option_flags = 0;
     context.script_cursor = 0;
     Effects::apply_anim_once_play(context);
-    CHECK(context.result.order == std::vector<int>{1, 3});
+    CHECK(context.result.order == std::vector<bof3::i32>{1, 3});
     CHECK(context.result.timer == 255);
     CHECK(context.result.modes == 0);
 }

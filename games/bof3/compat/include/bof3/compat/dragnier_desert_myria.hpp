@@ -1,43 +1,44 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <cmath>
-#include <cstdint>
 
 namespace bof3::compat {
 
 // Outcome of SCENA13 (Kombinat / Colony / Dragnier / Elder), SCENA14 (Desert of Death / Caer Xhan / Eden / Teepo),
 // and SCENA15 (Myria Station / Visions / Myria Final Battle) step and arrive probes.
 struct EndgameTrigger {
-    unsigned scene = 0;
-    unsigned sub_step = 0;
-    unsigned set_flag = 0;
-    unsigned setup_party = 0xff;
-    unsigned script_var0 = 0;
+    u32 scene = 0;
+    u32 sub_step = 0;
+    u32 set_flag = 0;
+    u32 setup_party = 0xff;
+    u32 script_var0 = 0;
     bool blocks_step = false;
     bool script_active = false;
 
     constexpr bool operator==(const EndgameTrigger&) const noexcept = default;
 };
 
-constexpr bool endgame_flag(std::uint64_t flags, unsigned bit) noexcept {
+constexpr bool endgame_flag(u64 flags, u32 bit) noexcept {
     return bit < 64u && ((flags >> bit) & 1u) != 0;
 }
 
-constexpr bool endgame_to_fixed(float coord, std::int32_t& out) noexcept {
+constexpr bool endgame_to_fixed(f32 coord, i32& out) noexcept {
     if (!std::isfinite(coord) || coord < 0.f || coord >= 32768.f) return false;
-    out = static_cast<std::int32_t>(coord * 65536.f);
+    out = static_cast<i32>(coord * 65536.f);
     return true;
 }
 
 // Portable implementation of SCENA13 Scene_Scenario13TestStepTrigger.
-constexpr EndgameTrigger portable_dragnier_step(unsigned area_id, unsigned room, unsigned facing, unsigned leader_id,
-                                                bool colony_event_45, float x, float y, std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+constexpr EndgameTrigger portable_dragnier_step(u32 area_id, u32 room, u32 facing, u32 leader_id, bool colony_event_45,
+                                                f32 x, f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    const auto ix = static_cast<std::uint32_t>(fx >> 16);
-    const auto iy = static_cast<std::uint32_t>(fy >> 16);
-    constexpr std::int32_t half = 0x8000;
+    const auto ix = static_cast<u32>(fx >> 16);
+    const auto iy = static_cast<u32>(fy >> 16);
+    constexpr i32 half = 0x8000;
 
     if (area_id == 86u && room == 1u && !endgame_flag(flags, 14u) && fx == ((66 << 16) + half) && (iy - 58u) < 2u) {
         return {4u, 20u, 0u, 0xffu, 0u, true, true};
@@ -63,9 +64,9 @@ constexpr EndgameTrigger portable_dragnier_step(unsigned area_id, unsigned room,
         }
     }
     if (area_id == 144u && room == 2u && ix == 0x25u && (iy - 0x1du) < 2u) {
-        const auto f_diff = static_cast<std::uint8_t>(facing - 6u);
+        const auto f_diff = static_cast<u8>(facing - 6u);
         if ((f_diff < 2u || facing == 0u) && !endgame_flag(flags, 0x1bu)) {
-            unsigned setup = 0xffu;
+            u32 setup = 0xffu;
             if (!endgame_flag(flags, 0x18u)) {
                 if (leader_id == 2u) setup = 1u;
             } else if (!endgame_flag(flags, 0x19u)) {
@@ -97,13 +98,12 @@ constexpr EndgameTrigger portable_dragnier_step(unsigned area_id, unsigned room,
 }
 
 // Portable implementation of SCENA13 Scene_Scenario13TestArriveTrigger.
-constexpr EndgameTrigger portable_dragnier_arrive(unsigned area_id, unsigned room, float x, float y,
-                                                  std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+constexpr EndgameTrigger portable_dragnier_arrive(u32 area_id, u32 room, f32 x, f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    const auto ix = static_cast<std::uint32_t>(fx >> 16);
-    const auto iy = static_cast<std::uint32_t>(fy >> 16);
+    const auto ix = static_cast<u32>(fx >> 16);
+    const auto iy = static_cast<u32>(fy >> 16);
 
     if (area_id == 143u && room == 0u && endgame_flag(flags, 0x1cu) && !endgame_flag(flags, 0x1du) && ix == 0x2eu &&
         (iy - 0x1fu) < 4u) {
@@ -116,12 +116,12 @@ constexpr EndgameTrigger portable_dragnier_arrive(unsigned area_id, unsigned roo
 }
 
 // Portable implementation of SCENA14 Scene_Scenario14TestStepTrigger.
-constexpr EndgameTrigger portable_desert_step(unsigned area_id, unsigned room, bool on_oasis_sand_cell, float x,
-                                              float y, std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+constexpr EndgameTrigger portable_desert_step(u32 area_id, u32 room, bool on_oasis_sand_cell, f32 x, f32 y,
+                                              u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    const auto iy = static_cast<std::uint32_t>(fy >> 16);
+    const auto iy = static_cast<u32>(fy >> 16);
 
     if (area_id == 148u && room == 4u && !endgame_flag(flags, 0x10u) && fx == 0x738000 && (iy - 0x36u) < 2u) {
         return {4u, 0u, 0u, 0xffu, 0u, true, true};
@@ -133,14 +133,14 @@ constexpr EndgameTrigger portable_desert_step(unsigned area_id, unsigned room, b
 }
 
 // Portable implementation of SCENA14 Scene_Scenario14TestArriveTrigger.
-constexpr EndgameTrigger portable_desert_arrive(unsigned area_id, unsigned room, bool dream_event_7a, float x, float y,
-                                                std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+constexpr EndgameTrigger portable_desert_arrive(u32 area_id, u32 room, bool dream_event_7a, f32 x, f32 y,
+                                                u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    const auto ix = static_cast<std::uint32_t>(fx >> 16);
-    const auto iy = static_cast<std::uint32_t>(fy >> 16);
-    constexpr std::int32_t half = 0x8000;
+    const auto ix = static_cast<u32>(fx >> 16);
+    const auto iy = static_cast<u32>(fy >> 16);
+    constexpr i32 half = 0x8000;
 
     if (area_id == 141u) {
         if (room == 0u) {
@@ -182,14 +182,14 @@ constexpr EndgameTrigger portable_desert_arrive(unsigned area_id, unsigned room,
 }
 
 // Portable implementation of SCENA15 Scene_Scenario15TestStepTrigger.
-constexpr EndgameTrigger portable_myria_step(unsigned area_id, unsigned room, bool station_event_81, float x, float y,
-                                             std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+constexpr EndgameTrigger portable_myria_step(u32 area_id, u32 room, bool station_event_81, f32 x, f32 y,
+                                             u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    const auto ix = static_cast<std::int32_t>(fx >> 16);
-    const auto iy = static_cast<std::uint32_t>(fy >> 16);
-    constexpr std::int32_t half = 0x8000;
+    const auto ix = static_cast<i32>(fx >> 16);
+    const auto iy = static_cast<u32>(fy >> 16);
+    constexpr i32 half = 0x8000;
 
     if (area_id == 173u) {
         if (room == 1u && !endgame_flag(flags, 1u) && fy > (71 << 16)) {
@@ -206,12 +206,12 @@ constexpr EndgameTrigger portable_myria_step(unsigned area_id, unsigned room, bo
 }
 
 // Portable implementation of SCENA15 Scene_Scenario15TestArriveTrigger.
-constexpr EndgameTrigger portable_myria_arrive(unsigned area_id, float x, float y, std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+constexpr EndgameTrigger portable_myria_arrive(u32 area_id, f32 x, f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
-    const auto ix = static_cast<std::uint32_t>(fx >> 16);
-    const auto iy = static_cast<std::uint32_t>(fy >> 16);
+    const auto ix = static_cast<u32>(fx >> 16);
+    const auto iy = static_cast<u32>(fy >> 16);
 
     if (area_id == 174u) {
         if (!endgame_flag(flags, 2u)) {
@@ -238,27 +238,22 @@ constexpr EndgameTrigger portable_myria_arrive(unsigned area_id, float x, float 
 #ifdef COMPAT_NATIVE_DRAGNIER_DESERT_MYRIA
 extern "C" {
 struct compat_endgame_result {
-    unsigned scene;
-    unsigned sub_step;
-    unsigned set_flag;
-    unsigned setup_party;
-    unsigned script_var0;
-    int blocks_step;
-    int script_active;
+    u32 scene;
+    u32 sub_step;
+    u32 set_flag;
+    u32 setup_party;
+    u32 script_var0;
+    i32 blocks_step;
+    i32 script_active;
 };
 
-struct compat_endgame_result compat_dragnier_step(unsigned area_id, unsigned room, unsigned facing, unsigned leader_id,
-                                                  int colony_event_45, std::int32_t x, std::int32_t y,
-                                                  std::uint64_t flags);
-struct compat_endgame_result compat_dragnier_arrive(unsigned area_id, unsigned room, std::int32_t x, std::int32_t y,
-                                                    std::uint64_t flags);
-struct compat_endgame_result compat_desert_step(unsigned area_id, unsigned room, int on_oasis_sand_cell, std::int32_t x,
-                                                std::int32_t y, std::uint64_t flags);
-struct compat_endgame_result compat_desert_arrive(unsigned area_id, unsigned room, int dream_event_7a, std::int32_t x,
-                                                  std::int32_t y, std::uint64_t flags);
-struct compat_endgame_result compat_myria_step(unsigned area_id, unsigned room, int station_event_81, std::int32_t x,
-                                               std::int32_t y, std::uint64_t flags);
-struct compat_endgame_result compat_myria_arrive(unsigned area_id, std::int32_t x, std::int32_t y, std::uint64_t flags);
+struct compat_endgame_result compat_dragnier_step(u32 area_id, u32 room, u32 facing, u32 leader_id, i32 colony_event_45,
+                                                  i32 x, i32 y, u64 flags);
+struct compat_endgame_result compat_dragnier_arrive(u32 area_id, u32 room, i32 x, i32 y, u64 flags);
+struct compat_endgame_result compat_desert_step(u32 area_id, u32 room, i32 on_oasis_sand_cell, i32 x, i32 y, u64 flags);
+struct compat_endgame_result compat_desert_arrive(u32 area_id, u32 room, i32 dream_event_7a, i32 x, i32 y, u64 flags);
+struct compat_endgame_result compat_myria_step(u32 area_id, u32 room, i32 station_event_81, i32 x, i32 y, u64 flags);
+struct compat_endgame_result compat_myria_arrive(u32 area_id, i32 x, i32 y, u64 flags);
 }
 
 inline EndgameTrigger to_endgame_trigger(const compat_endgame_result& raw) noexcept {
@@ -266,74 +261,67 @@ inline EndgameTrigger to_endgame_trigger(const compat_endgame_result& raw) noexc
             raw.script_var0, raw.blocks_step != 0, raw.script_active != 0};
 }
 
-inline EndgameTrigger dragnier_step(unsigned area_id, unsigned room, unsigned facing, unsigned leader_id,
-                                    bool colony_event_45, float x, float y, std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+inline EndgameTrigger dragnier_step(u32 area_id, u32 room, u32 facing, u32 leader_id, bool colony_event_45, f32 x,
+                                    f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
     return to_endgame_trigger(
         compat_dragnier_step(area_id, room, facing, leader_id, colony_event_45 ? 1 : 0, fx, fy, flags));
 }
 
-inline EndgameTrigger dragnier_arrive(unsigned area_id, unsigned room, float x, float y, std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+inline EndgameTrigger dragnier_arrive(u32 area_id, u32 room, f32 x, f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
     return to_endgame_trigger(compat_dragnier_arrive(area_id, room, fx, fy, flags));
 }
 
-inline EndgameTrigger desert_step(unsigned area_id, unsigned room, bool on_oasis_sand_cell, float x, float y,
-                                  std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+inline EndgameTrigger desert_step(u32 area_id, u32 room, bool on_oasis_sand_cell, f32 x, f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
     return to_endgame_trigger(compat_desert_step(area_id, room, on_oasis_sand_cell ? 1 : 0, fx, fy, flags));
 }
 
-inline EndgameTrigger desert_arrive(unsigned area_id, unsigned room, bool dream_event_7a, float x, float y,
-                                    std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+inline EndgameTrigger desert_arrive(u32 area_id, u32 room, bool dream_event_7a, f32 x, f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
     return to_endgame_trigger(compat_desert_arrive(area_id, room, dream_event_7a ? 1 : 0, fx, fy, flags));
 }
 
-inline EndgameTrigger myria_step(unsigned area_id, unsigned room, bool station_event_81, float x, float y,
-                                 std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+inline EndgameTrigger myria_step(u32 area_id, u32 room, bool station_event_81, f32 x, f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
     return to_endgame_trigger(compat_myria_step(area_id, room, station_event_81 ? 1 : 0, fx, fy, flags));
 }
 
-inline EndgameTrigger myria_arrive(unsigned area_id, float x, float y, std::uint64_t flags) noexcept {
-    std::int32_t fx = 0;
-    std::int32_t fy = 0;
+inline EndgameTrigger myria_arrive(u32 area_id, f32 x, f32 y, u64 flags) noexcept {
+    i32 fx = 0;
+    i32 fy = 0;
     if (!endgame_to_fixed(x, fx) || !endgame_to_fixed(y, fy)) return {};
     return to_endgame_trigger(compat_myria_arrive(area_id, fx, fy, flags));
 }
 #else
-constexpr EndgameTrigger dragnier_step(unsigned area_id, unsigned room, unsigned facing, unsigned leader_id,
-                                       bool colony_event_45, float x, float y, std::uint64_t flags) noexcept {
+constexpr EndgameTrigger dragnier_step(u32 area_id, u32 room, u32 facing, u32 leader_id, bool colony_event_45, f32 x,
+                                       f32 y, u64 flags) noexcept {
     return portable_dragnier_step(area_id, room, facing, leader_id, colony_event_45, x, y, flags);
 }
-constexpr EndgameTrigger dragnier_arrive(unsigned area_id, unsigned room, float x, float y,
-                                         std::uint64_t flags) noexcept {
+constexpr EndgameTrigger dragnier_arrive(u32 area_id, u32 room, f32 x, f32 y, u64 flags) noexcept {
     return portable_dragnier_arrive(area_id, room, x, y, flags);
 }
-constexpr EndgameTrigger desert_step(unsigned area_id, unsigned room, bool on_oasis_sand_cell, float x, float y,
-                                     std::uint64_t flags) noexcept {
+constexpr EndgameTrigger desert_step(u32 area_id, u32 room, bool on_oasis_sand_cell, f32 x, f32 y, u64 flags) noexcept {
     return portable_desert_step(area_id, room, on_oasis_sand_cell, x, y, flags);
 }
-constexpr EndgameTrigger desert_arrive(unsigned area_id, unsigned room, bool dream_event_7a, float x, float y,
-                                       std::uint64_t flags) noexcept {
+constexpr EndgameTrigger desert_arrive(u32 area_id, u32 room, bool dream_event_7a, f32 x, f32 y, u64 flags) noexcept {
     return portable_desert_arrive(area_id, room, dream_event_7a, x, y, flags);
 }
-constexpr EndgameTrigger myria_step(unsigned area_id, unsigned room, bool station_event_81, float x, float y,
-                                    std::uint64_t flags) noexcept {
+constexpr EndgameTrigger myria_step(u32 area_id, u32 room, bool station_event_81, f32 x, f32 y, u64 flags) noexcept {
     return portable_myria_step(area_id, room, station_event_81, x, y, flags);
 }
-constexpr EndgameTrigger myria_arrive(unsigned area_id, float x, float y, std::uint64_t flags) noexcept {
+constexpr EndgameTrigger myria_arrive(u32 area_id, f32 x, f32 y, u64 flags) noexcept {
     return portable_myria_arrive(area_id, x, y, flags);
 }
 #endif

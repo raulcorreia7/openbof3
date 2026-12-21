@@ -1,5 +1,6 @@
 #include <bof3/battle_party.hpp>
 #include <bof3/field_controls.hpp>
+#include <bof3/types.hpp>
 
 #include "session_field.h"
 #include "session_formation.h"
@@ -7,55 +8,57 @@
 #include <limits>
 #include <span>
 
+using bof3::usize;
+
 namespace {
 using Layout = bof3::EncounterLayout;
-constexpr double cell = 65536;
+constexpr bof3::f64 cell = 65536;
 constexpr auto point(FormationPoint p) noexcept -> Layout::Point {
     return {p.x / cell, p.y / cell};
 }
 bool project(Layout::Point p, FormationPoint& out) noexcept {
-    const auto fits = [](double n) {
-        return n >= std::numeric_limits<int>::min() / cell && n <= std::numeric_limits<int>::max() / cell;
+    const auto fits = [](bof3::f64 n) {
+        return n >= std::numeric_limits<bof3::i32>::min() / cell && n <= std::numeric_limits<bof3::i32>::max() / cell;
     };
     if (!fits(p.x) || !fits(p.y)) return false;
-    out = {static_cast<int>(p.x * cell), static_cast<int>(p.y * cell)};
+    out = {static_cast<bof3::i32>(p.x * cell), static_cast<bof3::i32>(p.y * cell)};
     return true;
 }
 
-bool clear(bool enemy, unsigned slot, unsigned end, FormationPoint at, unsigned reach) {
+bool clear(bool enemy, bof3::u32 slot, bof3::u32 end, FormationPoint at, bof3::u32 reach) {
     return Layout::clear(
-        slot, end, [=](unsigned i) { return formation_occupied(enemy, i); },
-        [=](unsigned i) { return formation_separated(enemy, at, reach, i); });
+        slot, end, [=](bof3::u32 i) { return formation_occupied(enemy, i); },
+        [=](bof3::u32 i) { return formation_separated(enemy, at, reach, i); });
 }
 } // namespace
 
-unsigned session_formation_pick(unsigned draw, const unsigned char* rows, unsigned stride, unsigned offset) {
+bof3::u32 session_formation_pick(bof3::u32 draw, const bof3::u8* rows, bof3::u32 stride, bof3::u32 offset) {
     const auto layout = session_field_controls().encounters.layout;
     bool valid = true;
     const auto count = [&valid] {
-        const unsigned n = formation_row_count();
-        valid = n <= std::numeric_limits<unsigned char>::max();
+        const bof3::u32 n = formation_row_count();
+        valid = n <= std::numeric_limits<bof3::u8>::max();
         return valid ? n : 0u;
     };
     const auto selected = layout.pick(
-        draw, [=](unsigned i) { return rows[std::size_t{i} * stride + offset]; }, count,
-        [](unsigned sum) { return static_cast<unsigned char>(sum); });
-    return valid ? selected : std::numeric_limits<unsigned>::max();
+        draw, [=](bof3::u32 i) { return rows[usize{i} * stride + offset]; }, count,
+        [](bof3::u32 sum) { return static_cast<bof3::u8>(sum); });
+    return valid ? selected : std::numeric_limits<bof3::u32>::max();
 }
 
-int session_formation_spawn(unsigned chance, unsigned draw) {
+bof3::i32 session_formation_spawn(bof3::u32 chance, bof3::u32 draw) {
     return session_field_controls().encounters.layout.spawn(chance, draw);
 }
 
-int session_formation_order(unsigned char* order, unsigned count) {
+bof3::i32 session_formation_order(bof3::u8* order, bof3::u32 count) {
     return Layout::prioritize(std::span{order, count}, formation_large);
 }
 
-int session_formation_party(unsigned slot, FormationPoint origin, FormationPoint offset, unsigned facing, unsigned flip,
-                            unsigned capacity) {
+bof3::i32 session_formation_party(bof3::u32 slot, FormationPoint origin, FormationPoint offset, bof3::u32 facing,
+                                  bof3::u32 flip, bof3::u32 capacity) {
     const auto layout = session_field_controls().encounters.layout;
     Layout::Point last{};
-    const auto reach = static_cast<unsigned>(formation_large(slot));
+    const auto reach = static_cast<bof3::u32>(formation_large(slot));
     const auto placed = layout.party(last, point(origin), point(offset), facing, flip != 0, [=](Layout::Point pos) {
         FormationPoint at{};
         if (!project(pos, at)) return false;
@@ -68,14 +71,14 @@ int session_formation_party(unsigned slot, FormationPoint origin, FormationPoint
     return placed;
 }
 
-int session_formation_enemy(unsigned slot, FormationPoint origin, FormationPoint offset, unsigned facing,
-                            unsigned probes, unsigned reach) {
+bof3::i32 session_formation_enemy(bof3::u32 slot, FormationPoint origin, FormationPoint offset, bof3::u32 facing,
+                                  bof3::u32 probes, bof3::u32 reach) {
     const auto layout = session_field_controls().encounters.layout;
     return layout.enemy(
         point(origin), point(offset), facing, probes,
-        [](unsigned i) {
+        [](bof3::u32 i) {
             const auto delta = formation_spiral(i);
-            return Layout::Point{static_cast<double>(delta.x), static_cast<double>(delta.y)};
+            return Layout::Point{static_cast<bof3::f64>(delta.x), static_cast<bof3::f64>(delta.y)};
         },
         [=](Layout::Point pos) {
             FormationPoint at{};
@@ -83,12 +86,12 @@ int session_formation_enemy(unsigned slot, FormationPoint origin, FormationPoint
         });
 }
 
-void session_battle_lineup(unsigned encounter, FormationPoint origin) {
+void session_battle_lineup(bof3::u32 encounter, FormationPoint origin) {
     session_battle_party().begin(encounter, point(origin));
 }
 
-int session_battle_position(unsigned character, unsigned slot, FormationPoint offset, unsigned direction,
-                            FormationPoint* output) {
+bof3::i32 session_battle_position(bof3::u32 character, bof3::u32 slot, FormationPoint offset, bof3::u32 direction,
+                                  FormationPoint* output) {
     auto& party = session_battle_party();
     const auto position = party.place(character, slot, point(offset), direction);
     if (project(position, *output)) return 1;
@@ -100,10 +103,10 @@ GatherState session_gather_state() {
     const auto& gather = session_battle_party().gather;
     FormationPoint origin{};
     if (!project(gather.origin, origin)) return {};
-    return {gather.active, static_cast<unsigned>(gather.mode), gather.slot, origin};
+    return {gather.active, static_cast<bof3::u32>(gather.mode), gather.slot, origin};
 }
 
-void session_gather_begin(unsigned mode, int x, int y) {
+void session_gather_begin(bof3::u32 mode, bof3::i32 x, bof3::i32 y) {
     session_battle_party().gather.begin(static_cast<bof3::PartyGather::Mode>(mode), point({x, y}));
 }
 
@@ -111,7 +114,7 @@ void session_gather_stop() {
     session_battle_party().gather.stop();
 }
 
-void session_gather_cursor(unsigned slot) {
+void session_gather_cursor(bof3::u32 slot) {
     session_battle_party().gather.slot = slot;
 }
 
@@ -120,11 +123,11 @@ GatherPlan session_gather(GatherFrame frame) {
     using Action = Gather::Action;
     const auto& gather = session_battle_party().gather;
     const auto slot = gather.slot;
-    if (gather.mode > Gather::Mode::Drop || slot >= std::numeric_limits<unsigned>::digits) return {};
+    if (gather.mode > Gather::Mode::Drop || slot >= std::numeric_limits<bof3::u32>::digits) return {};
     const auto plan = gather.advance({frame.count, point(frame.leader), frame.forward != 0,
                                       (frame.skipped & (1U << slot)) != 0, slot && (frame.skipped & (1U << (slot - 1))),
                                       frame.previous_ready != 0, frame.leader_ready != 0});
-    unsigned row = 0;
+    bof3::u32 row = 0;
     switch (plan.action) {
     case Action::Followers:
         row = 1;

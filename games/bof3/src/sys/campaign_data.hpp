@@ -4,6 +4,7 @@
 #include <bof3/inventory_rules.hpp>
 #include <bof3/menu_labels.hpp>
 #include <bof3/title_sequence.hpp>
+#include <bof3/types.hpp>
 #include <foundation/io/vfs.hpp>
 
 #include "input.hpp"
@@ -23,7 +24,7 @@ struct CampaignData {
     InventoryRules::Rewards rewards;
     TexturePack textures;
     Progression progression{};
-    unsigned encounter_percent{100};
+    u32 encounter_percent{100};
     std::optional<EscapeBonuses> escape_bonuses;
     foundation::io::vfs media;
 

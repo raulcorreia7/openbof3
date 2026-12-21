@@ -1,4 +1,5 @@
 #include <content/retail/cues.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "entries.hpp"
 
@@ -21,7 +22,7 @@ void synthetic() {
     reject([&] { encode_cues({{cue}}); });
     reject([&] { parse_cues(std::vector<byte>(128)); });
     reject([&] { parse_cues(std::span(bytes).first(3)); });
-    for (int pos : {0, 3}) {
+    for (foundation::scalars::i32 pos : {0, 3}) {
         auto bad = bytes;
         bad[pos] |= byte{128};
         reject([&] { parse_cues(bad); });
@@ -29,7 +30,7 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-    std::size_t count = 0;
+    usize count = 0;
     entries<CueTable>(bin, "cues", 904, [&](const CueTable& table) { count += table.records.size(); });
     require(count == 8608, "cue coverage");
 }

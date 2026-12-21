@@ -1,16 +1,15 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3::legacy {
 // US regional overlays store (destination, sprite slot) pairs before the portal
 // segments. Fishing coordinates between those two tables vary by region.
 // Land maps also have a location guide immediately after the field header.
 struct RegionLayout {
-    std::size_t area, title;
-    std::uint16_t actor;
-    std::size_t labels, fishing, guides;
+    usize area, title;
+    u16 actor;
+    usize labels, fishing, guides;
 };
 
 inline constexpr RegionLayout regions[]{{16, 4, 15, 9, 3, 9},   {33, 4, 15, 6, 3, 6},    {45, 2, 59, 10, 3, 11},

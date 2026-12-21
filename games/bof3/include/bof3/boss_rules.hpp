@@ -1,11 +1,12 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
+
 #include <span>
 
 namespace bof3 {
 
-enum class BossEnemyInitKind : std::uint8_t {
+enum class BossEnemyInitKind : u8 {
     Standard,
     ContestGarr,
     Boss023Variant,
@@ -13,7 +14,7 @@ enum class BossEnemyInitKind : std::uint8_t {
     UnusedStub,
 };
 
-enum class BossEnemyDefeatKind : std::uint8_t {
+enum class BossEnemyDefeatKind : u8 {
     Standard,
     EndDefeat,
     RequestScript1Mirror,
@@ -27,24 +28,24 @@ struct BossEnemySpec {
     BossEnemyDefeatKind defeat_kind{BossEnemyDefeatKind::Standard};
     bool has_entrance_step{false};
     bool own_mode{false};
-    std::span<const std::uint8_t> scripts{};
-    std::span<const std::uint16_t> sound_ids{};
+    std::span<const u8> scripts{};
+    std::span<const u16> sound_ids{};
 };
 
-enum class BossEndingKind : std::uint8_t {
+enum class BossEndingKind : u8 {
     None,
     StandardVictory,
     ContestGarrAlwaysArea,
 };
 
-enum class BossEndBattleKind : std::uint8_t {
+enum class BossEndBattleKind : u8 {
     None,
     ShowActors,
     ClearActors,
     ShowAndSelectScript,
 };
 
-enum class BossEndingExit : std::uint8_t {
+enum class BossEndingExit : u8 {
     None,
     Victory,
     Defeat,
@@ -57,9 +58,9 @@ struct BossEncounterSpec {
     bool center_camera_on_enemy7{false};
     BossEndingKind ending_kind{BossEndingKind::None};
     BossEndBattleKind end_battle_kind{BossEndBattleKind::None};
-    std::uint8_t victory_sub_step{0};
-    std::uint8_t victory_script_var0{0};
-    std::uint8_t victory_bgm_id{0};
+    u8 victory_sub_step{0};
+    u8 victory_script_var0{0};
+    u8 victory_bgm_id{0};
     bool set_sub_step{false};
     bool set_script_var0{false};
     bool inc_script_var0{false};
@@ -69,9 +70,9 @@ struct BossEncounterSpec {
     bool set_result_bit8{false};
     bool clear_keep_bgm_on_defeat{false};
     bool send_party_pose{false};
-    std::uint8_t actor_mask{0};
-    std::uint16_t end_scene_record{0};
-    std::uint8_t end_script_id{0};
+    u8 actor_mask{0};
+    u16 end_scene_record{0};
+    u8 end_script_id{0};
     bool end_set_scene_record{false};
     bool end_set_current_actor{false};
     bool end_set_mirror{false};
@@ -82,14 +83,14 @@ struct BossEncounterSpec {
 struct BossEndingDecision {
     BossEndingExit exit{BossEndingExit::None};
     bool set_sub_step{false};
-    std::uint8_t sub_step{0};
+    u8 sub_step{0};
     bool set_script_var0{false};
-    std::uint8_t script_var0{0};
+    u8 script_var0{0};
     bool set_party_order{false};
-    std::uint8_t party_order{0};
+    u8 party_order{0};
     bool set_bgm{false};
     bool bgm_before_exit{false};
-    std::uint8_t bgm_id{0};
+    u8 bgm_id{0};
     bool set_no_bgm{false};
     bool set_result_bit8{false};
     bool clear_keep_bgm{false};
@@ -97,40 +98,40 @@ struct BossEndingDecision {
 };
 
 struct BossEndBattleDecision {
-    std::uint8_t show_actor_mask{0};
-    std::uint8_t clear_actor_mask{0};
+    u8 show_actor_mask{0};
+    u8 clear_actor_mask{0};
     bool select_actor0_script{false};
     bool set_scene_record{false};
-    std::uint16_t scene_record{0};
-    std::uint8_t script_id{0};
+    u16 scene_record{0};
+    u8 script_id{0};
     bool set_current_actor{false};
     bool set_mirror{false};
     bool mirror_value{false};
     bool clear_scale{false};
 };
 
-enum class MineCollapsePhase : std::uint8_t { None, Start, Wait, Drop, Animate };
+enum class MineCollapsePhase : u8 { None, Start, Wait, Drop, Animate };
 
-enum class MineCollapseActor : std::uint8_t { Gary, Mogu, MineCrew };
+enum class MineCollapseActor : u8 { Gary, Mogu, MineCrew };
 
 struct MineCollapse {
     MineCollapsePhase phase{};
-    std::uint16_t timer{};
+    u16 timer{};
     MineCollapseActor actor{};
     bool mirror{};
-    std::uint8_t script_id{};
-    std::span<const std::uint8_t> scripts{};
+    u8 script_id{};
+    std::span<const u8> scripts{};
 };
 struct BossRules {
-    static constexpr std::uint8_t kBattleResultVictory = 0x02;
+    static constexpr u8 kBattleResultVictory = 0x02;
 
-    [[nodiscard]] static MineCollapse mine_collapse(unsigned ai_id, unsigned encounter_id, std::uint8_t step,
-                                                    std::uint16_t shared_timer, std::uint8_t actor_timer) noexcept;
-    [[nodiscard]] static BossEnemySpec enemy_spec(unsigned ai_id, std::uint8_t var2 = 0) noexcept;
-    [[nodiscard]] static BossEncounterSpec encounter_spec(unsigned encounter_id) noexcept;
-    [[nodiscard]] static BossEndingDecision evaluate_ending(unsigned encounter_id, std::uint8_t result_flags,
-                                                            std::uint8_t current_script_var0) noexcept;
-    [[nodiscard]] static BossEndBattleDecision evaluate_end_battle(unsigned encounter_id) noexcept;
+    [[nodiscard]] static MineCollapse mine_collapse(u32 ai_id, u32 encounter_id, u8 step, u16 shared_timer,
+                                                    u8 actor_timer) noexcept;
+    [[nodiscard]] static BossEnemySpec enemy_spec(u32 ai_id, u8 var2 = 0) noexcept;
+    [[nodiscard]] static BossEncounterSpec encounter_spec(u32 encounter_id) noexcept;
+    [[nodiscard]] static BossEndingDecision evaluate_ending(u32 encounter_id, u8 result_flags,
+                                                            u8 current_script_var0) noexcept;
+    [[nodiscard]] static BossEndBattleDecision evaluate_end_battle(u32 encounter_id) noexcept;
 };
 
 } // namespace bof3

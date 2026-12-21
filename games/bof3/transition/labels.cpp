@@ -1,4 +1,5 @@
 #include <bof3/menu_labels.hpp>
+#include <bof3/types.hpp>
 
 #include "session_labels.h"
 
@@ -6,7 +7,7 @@
 
 // The classic interface font shares only letters, digits and spaces with
 // plain text. Never pass UTF-8 bytes or punctuation through as control codes.
-unsigned char* session_menu_label(unsigned group, unsigned index, unsigned char* text, unsigned capacity) {
+bof3::u8* session_menu_label(bof3::u32 group, bof3::u32 index, bof3::u8* text, bof3::u32 capacity) {
     if (!text || !capacity) return nullptr;
     const auto kind = static_cast<bof3::MenuLabels::Group>(group);
     auto label = session_labels().get(kind, index);

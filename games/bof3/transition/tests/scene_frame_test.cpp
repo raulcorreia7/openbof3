@@ -1,3 +1,5 @@
+#include <bof3/types.hpp>
+
 #include "../scene_frame.hpp"
 
 #include <doctest/doctest.h>
@@ -64,7 +66,7 @@ TEST_CASE("An unrepresentable world leaves the machine's previous scene untouche
     state.last_encounter_steps = 65536;
     reject(state);
     state.last_encounter_steps = 65535;
-    state.timer = std::numeric_limits<std::uint32_t>::max();
+    state.timer = std::numeric_limits<bof3::u32>::max();
     reject(state);
     state.timer = 65535;
     REQUIRE(begin_scene_frame(window, state));

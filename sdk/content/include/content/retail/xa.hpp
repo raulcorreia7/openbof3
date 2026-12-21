@@ -1,16 +1,19 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 // Extracted Mode 2 sector, starting after the sync and address fields.
 struct XaSector {
-    const std::uint8_t file, channel, submode, coding;
+    const u8 file, channel, submode, coding;
     const std::array<std::byte, 2328> data;
 };
 

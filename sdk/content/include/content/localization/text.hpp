@@ -1,7 +1,8 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <span>
 #include <variant>
@@ -9,9 +10,11 @@
 
 namespace content::localization {
 
-enum class TextEncoding : std::uint8_t { message, name };
+using namespace foundation::scalars;
 
-enum class TextCode : std::uint8_t {
+enum class TextEncoding : u8 { message, name };
+
+enum class TextCode : u8 {
     end = 0,
     newline = 1,
     page = 2,

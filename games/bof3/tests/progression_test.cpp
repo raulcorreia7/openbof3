@@ -1,4 +1,5 @@
 #include <bof3/progression.hpp>
+#include <bof3/types.hpp>
 
 #include <doctest/doctest.h>
 
@@ -36,7 +37,7 @@ TEST_CASE("Progression defaults inherit provider caps and widen only when opted 
 
 TEST_CASE("Capped stat additions keep vanilla semantics and saturate at full width") {
     Progression vanilla{};
-    std::uint16_t value = 998;
+    bof3::u16 value = 998;
     CHECK(vanilla.add_capped_stat(value, 1, 999) == 1);
     CHECK(value == 999);
     CHECK(vanilla.add_capped_stat(value, 1, 999) == 0);
@@ -60,7 +61,7 @@ TEST_CASE("Capped stat additions keep vanilla semantics and saturate at full wid
 
 TEST_CASE("Signed stat additions match pinned bounds with widened values") {
     Progression vanilla{};
-    std::uint16_t value = 998;
+    bof3::u16 value = 998;
     CHECK(vanilla.add_stat(value, 1, 999) == 0);
     CHECK(value == 999);
     value = 998;

@@ -1,4 +1,5 @@
 #include <content/retail/packed_sprite.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "wire/wire.hpp"
 
@@ -9,9 +10,9 @@ namespace {
 
 using namespace wire;
 
-std::uint8_t take(Bytes& input) {
+u8 take(Bytes& input) {
     if (input.empty()) throw std::runtime_error("truncated sprite stream");
-    auto value = std::to_integer<std::uint8_t>(input.front());
+    auto value = std::to_integer<u8>(input.front());
     input = input.subspan(1);
     return value;
 }
@@ -34,8 +35,8 @@ SpriteRun read_run(Bytes& input) {
 PackedSprite::PackedSprite(SpriteData sprite) : sprite_(std::move(sprite)) {}
 
 PackedSprite parse_packed_sprite(wire::Bytes input) {
-    auto size = wire::u32(input, 0);
-    if (wire::u16(input, 4) != 0xffff || !size || size > 0x200000)
+    auto size = wire::read32(input, 0);
+    if (wire::read16(input, 4) != 0xffff || !size || size > 0x200000)
         throw std::runtime_error("invalid sprite stream marker or RAM size");
     input = input.subspan(6);
     wire::Buffer raw;
@@ -49,7 +50,7 @@ PackedSprite parse_packed_sprite(wire::Bytes input) {
             wire::append(raw, input.first(run.size));
             input = input.subspan(run.size);
         } else {
-            for (unsigned i = 0; i < run.size; ++i) raw.push_back(raw[raw.size() - run.distance]);
+            for (u32 i = 0; i < run.size; ++i) raw.push_back(raw[raw.size() - run.distance]);
         }
         runs.push_back(run);
     }
@@ -63,9 +64,9 @@ PackedSprite parse_packed_sprite(wire::Bytes input) {
 wire::Buffer encode_packed_sprite(const PackedSprite& sprite) {
     auto raw = encode_sprite(sprite.sprite_);
     wire::Buffer out;
-    wire::put32(out, static_cast<std::uint32_t>(raw.size()));
+    wire::put32(out, static_cast<u32>(raw.size()));
     wire::put16(out, 0xffff);
-    std::size_t pos = 0;
+    usize pos = 0;
     for (auto run : sprite.runs_) {
         out.push_back(std::byte{run.control});
         if (run.distance == 0) {

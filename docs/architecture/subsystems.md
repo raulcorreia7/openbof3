@@ -112,11 +112,11 @@ flowchart LR
     bof3_session --> engine_core
     bof3_session --> openbof3_sdk_api
     bof3_transition
-    content_data
+    content_data --> foundation_scalars
     content_localization --> content_retail
     content_mounted --> content_retail
     content_mounted --> foundation_io
-    content_retail
+    content_retail --> foundation_scalars
     bof3_slice(["bof3_slice"])
     engine_core(["engine_core"])
     foundation_host(["foundation_host"])
@@ -204,6 +204,20 @@ The [archive benchmark](../../benchmarks/archive.cpp) mounts a new archive per t
 | Deflate |   3.396 ms |     0.887 ms |      0.506 ms |
 
 Extra workers helped the compressed case and cost time on the stored case beyond four readers. Keep worker counts configurable. Compare the same input, compiler settings and checksum before changing a default. See the [migration log](../plans/migration-log.md) for whole-route measurements.
+
+## Scalar types
+
+`foundation::scalars` is a header-only CMake target. Include
+[`foundation/base/scalars.hpp`](../../engine/foundation/include/foundation/base/scalars.hpp)
+in independent C++ code. The engine exports the same types through `engine::types`.
+Game code includes [`bof3/types.hpp`](../../games/bof3/include/bof3/types.hpp) and can use
+`i32`, `u64`, `f32`, `f64`, `usize` and `isize` in the `bof3` namespace. The installed
+Gameplay package ships both headers. The C module interface keeps its C integer and size types.
+
+Widths describe data representation. For example, a file reader decodes a little-endian `u16`
+item ID into the model's wider type. It checks bounds before narrowing during export. A vector
+index uses `usize`. Use `isize` for signed pointer differences. The AST rules check fixed-width
+and size spellings across first-party C++ and require explicit numeric widths in BOF3 gameplay.
 
 ## Public contracts
 

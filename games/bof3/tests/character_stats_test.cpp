@@ -1,6 +1,6 @@
 #include <bof3/character_stats.hpp>
+#include <bof3/types.hpp>
 
-#include <cstdint>
 #include <doctest/doctest.h>
 #include <limits>
 
@@ -87,8 +87,8 @@ TEST_CASE("StatCaps validation and normalization keep wide values nonnegative") 
 }
 
 TEST_CASE("Saturating arithmetic covers overflow boundaries") {
-    constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
-    constexpr auto minimum = std::numeric_limits<std::int64_t>::min();
+    constexpr auto maximum = std::numeric_limits<bof3::i64>::max();
+    constexpr auto minimum = std::numeric_limits<bof3::i64>::min();
     static_assert(saturating_add(maximum, 1) == maximum);
     static_assert(saturating_add(minimum, -1) == minimum);
     static_assert(saturating_mul(maximum, 2) == maximum);
@@ -132,9 +132,9 @@ TEST_CASE("Experience and growth clamp independently from uncapped defaults") {
     CHECK(add_experience(stats, 100, StatCaps{.experience = 200}) == 0);
     CHECK(stats.experience == 200);
 
-    CharacterStats near_limit{.experience = std::numeric_limits<std::int64_t>::max() - 5};
+    CharacterStats near_limit{.experience = std::numeric_limits<bof3::i64>::max() - 5};
     CHECK(add_experience(near_limit, 100) == 5);
-    CHECK(near_limit.experience == std::numeric_limits<std::int64_t>::max());
+    CHECK(near_limit.experience == std::numeric_limits<bof3::i64>::max());
 
     const StatCaps caps{
         .hp = 150,
@@ -166,10 +166,10 @@ TEST_CASE("Experience and growth clamp independently from uncapped defaults") {
     CHECK(stats.agility == 12);
     CHECK(stats.intelligence == 14);
 
-    CharacterStats near_max{.hp = std::numeric_limits<std::int64_t>::max() - 2};
+    CharacterStats near_max{.hp = std::numeric_limits<bof3::i64>::max() - 2};
     const auto saturated = apply_gain(near_max, StatGain{.hp = 10});
     CHECK(saturated.hp == 2);
-    CHECK(near_max.hp == std::numeric_limits<std::int64_t>::max());
+    CHECK(near_max.hp == std::numeric_limits<bof3::i64>::max());
 
     const auto before = near_max;
     const auto rejected = apply_gain(near_max, StatGain{.hp = -1});
@@ -206,9 +206,9 @@ TEST_CASE("Level up advances once and rejects capped or invalid updates atomical
     CHECK_FALSE(level_up(invalid_gain_stats, StatGain{.strength = -1}));
     CHECK(invalid_gain_stats.level == 1);
 
-    CharacterStats max_level{.level = std::numeric_limits<std::int64_t>::max()};
+    CharacterStats max_level{.level = std::numeric_limits<bof3::i64>::max()};
     CHECK_FALSE(level_up(max_level, gain));
-    CHECK(max_level.level == std::numeric_limits<std::int64_t>::max());
+    CHECK(max_level.level == std::numeric_limits<bof3::i64>::max());
 
     CharacterStats capped_growth{.hp = 10};
     const StatCaps hp_cap{.hp = 12};

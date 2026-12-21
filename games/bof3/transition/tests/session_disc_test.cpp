@@ -1,9 +1,10 @@
+#include <bof3/types.hpp>
+
 #include "session_disc.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
@@ -16,21 +17,21 @@
 
 namespace {
 
-constexpr std::size_t kTotalSectors = 16U;
-constexpr std::size_t kBoundarySize = psx::kSectorSize * 2U + 137U;
+constexpr bof3::usize kTotalSectors = 16U;
+constexpr bof3::usize kBoundarySize = psx::kSectorSize * 2U + 137U;
 
 class MemoryDisc final : public psx::IDiscSource {
 public:
     explicit MemoryDisc(bool scratch_backed = false)
         : raw_(kTotalSectors * psx::kRawSectorSize), scratch_backed_(scratch_backed) {
-        for (std::size_t i = 0; i < raw_.size(); ++i) {
+        for (bof3::usize i = 0; i < raw_.size(); ++i) {
             const auto lba = i / psx::kRawSectorSize;
             const auto offset = i % psx::kRawSectorSize;
-            raw_[i] = static_cast<std::uint8_t>((lba * 29U + offset * 7U + 0x31U) & 0xFFU);
+            raw_[i] = static_cast<bof3::u8>((lba * 29U + offset * 7U + 0x31U) & 0xFFU);
         }
         files_.push_back({"SYSTEM.CNF", {0U, 123U}});
         files_.push_back({"BIN/OTHER.BIN", {1U, psx::kSectorSize}});
-        files_.push_back({"BIN/ETC/GAME/00.EMI", {2U, static_cast<std::uint32_t>(kBoundarySize)}});
+        files_.push_back({"BIN/ETC/GAME/00.EMI", {2U, static_cast<bof3::u32>(kBoundarySize)}});
         files_.push_back({"BIN/ETC/GAME/01.EMI", {6U, psx::kSectorSize}});
         files_.push_back({"BIN/OVERLAP/A.EMI", {8U, psx::kSectorSize * 2U}});
         files_.push_back({"BIN/OVERLAP/B.EMI", {9U, psx::kSectorSize}});
@@ -49,15 +50,14 @@ public:
 
     std::optional<psx::DiscFile> TimingExtent(std::string_view path) override { return Find(path); }
 
-    bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override {
+    bool ReadSector(bof3::u32 lba, bof3::u8* raw) override {
         ++read_calls;
         if (lba >= kTotalSectors || raw == nullptr) return false;
-        std::memcpy(raw, raw_.data() + static_cast<std::size_t>(lba) * psx::kRawSectorSize, psx::kRawSectorSize);
+        std::memcpy(raw, raw_.data() + static_cast<bof3::usize>(lba) * psx::kRawSectorSize, psx::kRawSectorSize);
         return true;
     }
 
-    std::span<const std::uint8_t> SectorView(std::uint32_t lba,
-                                             std::span<std::uint8_t, psx::kRawSectorSize> scratch) override {
+    std::span<const bof3::u8> SectorView(bof3::u32 lba, std::span<bof3::u8, psx::kRawSectorSize> scratch) override {
         ++view_calls;
         if (lba >= kTotalSectors) return {};
         const auto sector = rawSector(lba);
@@ -66,34 +66,34 @@ public:
         return {scratch.data(), psx::kRawSectorSize};
     }
 
-    void BindSlotLbas(std::span<const std::uint32_t> slot_lbas) override {
+    void BindSlotLbas(std::span<const bof3::u32> slot_lbas) override {
         ++bind_calls;
         bound_lba = slot_lbas.empty() ? 0U : slot_lbas.front();
     }
 
     [[nodiscard]] std::filesystem::path Cue() const override { return "/tmp/session_disc_test.cue"; }
-    [[nodiscard]] std::uint32_t TotalSectors() const override { return static_cast<std::uint32_t>(kTotalSectors); }
+    [[nodiscard]] bof3::u32 TotalSectors() const override { return static_cast<bof3::u32>(kTotalSectors); }
     [[nodiscard]] psx::DiscCacheStats CacheStats() const override { return {.hits = 17U, .misses = 3U}; }
     [[nodiscard]] std::string Describe() const override { return "memory disc"; }
 
-    [[nodiscard]] std::span<const std::uint8_t> rawSector(std::uint32_t lba) const {
-        return {raw_.data() + static_cast<std::size_t>(lba) * psx::kRawSectorSize, psx::kRawSectorSize};
+    [[nodiscard]] std::span<const bof3::u8> rawSector(bof3::u32 lba) const {
+        return {raw_.data() + static_cast<bof3::usize>(lba) * psx::kRawSectorSize, psx::kRawSectorSize};
     }
 
-    [[nodiscard]] std::vector<std::vector<std::uint8_t>> snapshot() const {
-        std::vector<std::vector<std::uint8_t>> result;
+    [[nodiscard]] std::vector<std::vector<bof3::u8>> snapshot() const {
+        std::vector<std::vector<bof3::u8>> result;
         result.reserve(kTotalSectors);
-        for (std::uint32_t lba = 0; lba < kTotalSectors; ++lba) {
+        for (bof3::u32 lba = 0; lba < kTotalSectors; ++lba) {
             const auto sector = rawSector(lba);
             result.emplace_back(sector.begin(), sector.end());
         }
         return result;
     }
 
-    std::size_t read_calls{};
-    std::size_t view_calls{};
-    std::size_t bind_calls{};
-    std::uint32_t bound_lba{};
+    bof3::usize read_calls{};
+    bof3::usize view_calls{};
+    bof3::usize bind_calls{};
+    bof3::u32 bound_lba{};
 
 private:
     struct Entry {
@@ -101,7 +101,7 @@ private:
         psx::DiscFile file;
     };
 
-    std::vector<std::uint8_t> raw_;
+    std::vector<bof3::u8> raw_;
     std::vector<Entry> files_;
     bool scratch_backed_{false};
 };
@@ -114,33 +114,33 @@ std::vector<std::byte> originalBytes(MemoryDisc& disc, std::string_view path) {
     return out;
 }
 
-std::vector<std::byte> pattern(std::size_t size, unsigned seed) {
+std::vector<std::byte> pattern(bof3::usize size, bof3::u32 seed) {
     std::vector<std::byte> out(size);
-    for (std::size_t i = 0; i < size; ++i) out[i] = static_cast<std::byte>((i * 11U + seed) & 0xFFU);
+    for (bof3::usize i = 0; i < size; ++i) out[i] = static_cast<std::byte>((i * 11U + seed) & 0xFFU);
     return out;
 }
 
-std::array<std::uint8_t, psx::kRawSectorSize> patchedSector(const std::vector<std::vector<std::uint8_t>>& original_raw,
-                                                            std::uint32_t lba, std::uint32_t archive_lba,
-                                                            std::span<const std::byte> replacement) {
-    std::array<std::uint8_t, psx::kRawSectorSize> expected{};
+std::array<bof3::u8, psx::kRawSectorSize> patchedSector(const std::vector<std::vector<bof3::u8>>& original_raw,
+                                                        bof3::u32 lba, bof3::u32 archive_lba,
+                                                        std::span<const std::byte> replacement) {
+    std::array<bof3::u8, psx::kRawSectorSize> expected{};
     std::memcpy(expected.data(), original_raw[lba].data(), psx::kRawSectorSize);
-    const auto offset = static_cast<std::size_t>(lba - archive_lba) * psx::kSectorSize;
+    const auto offset = static_cast<bof3::usize>(lba - archive_lba) * psx::kSectorSize;
     if (offset >= replacement.size()) return expected;
-    const auto count = std::min<std::size_t>(psx::kSectorSize, replacement.size() - offset);
+    const auto count = std::min<bof3::usize>(psx::kSectorSize, replacement.size() - offset);
     std::memcpy(expected.data() + psx::kSectorDataOffset, replacement.data() + offset, count);
     return expected;
 }
 
-bool verify_replaced(psx::IDiscSource& disc, const std::vector<std::vector<std::uint8_t>>& original_raw,
-                     std::uint32_t lba, std::uint32_t size, std::span<const std::byte> replacement) {
-    const auto sectors = (static_cast<std::size_t>(size) + psx::kSectorSize - 1U) / psx::kSectorSize;
-    for (std::size_t sector = 0; sector < sectors; ++sector) {
-        const auto current_lba = lba + static_cast<std::uint32_t>(sector);
+bool verify_replaced(psx::IDiscSource& disc, const std::vector<std::vector<bof3::u8>>& original_raw, bof3::u32 lba,
+                     bof3::u32 size, std::span<const std::byte> replacement) {
+    const auto sectors = (static_cast<bof3::usize>(size) + psx::kSectorSize - 1U) / psx::kSectorSize;
+    for (bof3::usize sector = 0; sector < sectors; ++sector) {
+        const auto current_lba = lba + static_cast<bof3::u32>(sector);
         const auto expected = patchedSector(original_raw, current_lba, lba, replacement);
-        std::array<std::uint8_t, psx::kRawSectorSize> from_read{};
+        std::array<bof3::u8, psx::kRawSectorSize> from_read{};
         if (!disc.ReadSector(current_lba, from_read.data())) return false;
-        std::array<std::uint8_t, psx::kRawSectorSize> from_view{};
+        std::array<bof3::u8, psx::kRawSectorSize> from_view{};
         const auto view = disc.SectorView(current_lba, from_view);
         if (view.size() != psx::kRawSectorSize) return false;
         if (std::memcmp(from_read.data(), expected.data(), psx::kRawSectorSize) != 0) return false;
@@ -149,20 +149,20 @@ bool verify_replaced(psx::IDiscSource& disc, const std::vector<std::vector<std::
     return true;
 }
 
-bool verify_original_sectors(psx::IDiscSource& disc, const std::vector<std::vector<std::uint8_t>>& original_raw) {
-    for (std::uint32_t lba = 0; lba < kTotalSectors; ++lba) {
-        std::array<std::uint8_t, psx::kRawSectorSize> raw{};
+bool verify_original_sectors(psx::IDiscSource& disc, const std::vector<std::vector<bof3::u8>>& original_raw) {
+    for (bof3::u32 lba = 0; lba < kTotalSectors; ++lba) {
+        std::array<bof3::u8, psx::kRawSectorSize> raw{};
         if (!disc.ReadSector(lba, raw.data())) return false;
         if (std::memcmp(raw.data(), original_raw[lba].data(), psx::kRawSectorSize) != 0) return false;
     }
     return true;
 }
 
-bool verify_restored_range(psx::IDiscSource& disc, const std::vector<std::vector<std::uint8_t>>& original_raw,
-                           std::uint32_t first_lba, std::uint32_t sector_count) {
-    for (std::uint32_t i = 0; i < sector_count; ++i) {
+bool verify_restored_range(psx::IDiscSource& disc, const std::vector<std::vector<bof3::u8>>& original_raw,
+                           bof3::u32 first_lba, bof3::u32 sector_count) {
+    for (bof3::u32 i = 0; i < sector_count; ++i) {
         const auto lba = first_lba + i;
-        std::array<std::uint8_t, psx::kRawSectorSize> raw{};
+        std::array<bof3::u8, psx::kRawSectorSize> raw{};
         if (!disc.ReadSector(lba, raw.data())) return false;
         if (std::memcmp(raw.data(), original_raw[lba].data(), psx::kRawSectorSize) != 0) return false;
     }
@@ -171,7 +171,7 @@ bool verify_restored_range(psx::IDiscSource& disc, const std::vector<std::vector
 
 } // namespace
 
-int verify_session_disc() {
+bof3::i32 verify_session_disc() {
     auto source = std::make_unique<MemoryDisc>();
     auto* memory = source.get();
     const auto original_raw = memory->snapshot();
@@ -195,7 +195,7 @@ int verify_session_disc() {
     const auto stats = disc.CacheStats();
     if (!check(stats.hits == 17U && stats.misses == 3U, "CacheStats delegation")) return 1;
     if (!check(disc.Describe() == "memory disc", "Describe delegation")) return 1;
-    const std::uint32_t slots[]{33U, 44U};
+    const bof3::u32 slots[]{33U, 44U};
     disc.BindSlotLbas(slots);
     if (!check(memory->bind_calls == 1U && memory->bound_lba == 33U, "BindSlotLbas delegation")) return 1;
 
@@ -217,14 +217,14 @@ int verify_session_disc() {
                "read bound"))
         return 1;
 
-    std::array<std::uint8_t, psx::kRawSectorSize> scratch{};
+    std::array<bof3::u8, psx::kRawSectorSize> scratch{};
     const auto before_reads = memory->read_calls;
     const auto before_views = memory->view_calls;
     const auto empty_view = disc.SectorView(1U, scratch);
     if (!check(memory->view_calls == before_views + 1U && empty_view.data() == memory->rawSector(1U).data(),
                "empty view passthrough"))
         return 1;
-    std::array<std::uint8_t, psx::kRawSectorSize> read_raw{};
+    std::array<bof3::u8, psx::kRawSectorSize> read_raw{};
     if (!check(disc.ReadSector(1U, read_raw.data()) && memory->read_calls == before_reads + 1U &&
                    std::memcmp(read_raw.data(), original_raw[1].data(), psx::kRawSectorSize) == 0,
                "empty read passthrough"))
@@ -232,7 +232,7 @@ int verify_session_disc() {
 
     const auto replacement_a = pattern(kBoundarySize, 0x5AU);
     auto replacement_a_changed = replacement_a;
-    replacement_a_changed[2000] = static_cast<std::byte>(std::to_integer<unsigned>(replacement_a_changed[2000]) ^ 1U);
+    replacement_a_changed[2000] = static_cast<std::byte>(std::to_integer<bof3::u32>(replacement_a_changed[2000]) ^ 1U);
     const auto replacement_b = pattern(psx::kSectorSize, 0xA7U);
     const auto make_archive = [](std::string_view path, const std::vector<std::byte>& bytes) {
         return bof3::SessionArchive{path, std::span<const std::byte>(bytes)};
@@ -241,7 +241,7 @@ int verify_session_disc() {
     const auto archive_b = make_archive("BIN/ETC/GAME/01.EMI", replacement_b);
 
     if (!check(media.replace(media.source, std::span(&archive_a, 1), error), "replace boundary archive")) return 1;
-    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<std::uint32_t>(kBoundarySize), replacement_a),
+    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<bof3::u32>(kBoundarySize), replacement_a),
                "boundary payload and raw preservation"))
         return 1;
     if (!check(std::memcmp(memory->rawSector(2U).data(), original_raw[2].data(), psx::kRawSectorSize) == 0,
@@ -282,16 +282,16 @@ int verify_session_disc() {
     if (!check(!media.replace(media.source, std::span(&non_emi_archive, 1), error), "reject non-emi")) return 1;
     if (!check(!media.replace(media.source, duplicate_archives, error), "reject duplicate")) return 1;
     if (!check(!media.replace(media.source, overlap_archives, error), "reject overlap")) return 1;
-    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<std::uint32_t>(kBoundarySize), replacement_a),
+    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<bof3::u32>(kBoundarySize), replacement_a),
                "rejection keeps active set"))
         return 1;
 
     const auto atomic_set = std::array{archive_b, missing};
     if (!check(!media.replace(media.source, atomic_set, error), "reject atomic mixed set")) return 1;
-    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<std::uint32_t>(kBoundarySize), replacement_a),
+    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<bof3::u32>(kBoundarySize), replacement_a),
                "atomic rejection isolation"))
         return 1;
-    std::array<std::uint8_t, psx::kRawSectorSize> other_after_reject{};
+    std::array<bof3::u8, psx::kRawSectorSize> other_after_reject{};
     if (!check(disc.ReadSector(6U, other_after_reject.data()) &&
                    std::memcmp(other_after_reject.data(), original_raw[6].data(), psx::kRawSectorSize) == 0,
                "atomic rejection other archive"))
@@ -311,7 +311,7 @@ int verify_session_disc() {
 
     const auto active_set = std::array{archive_a, archive_b};
     if (!check(media.replace(media.source, active_set, error), "replace full set before seal")) return 1;
-    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<std::uint32_t>(kBoundarySize), replacement_a) &&
+    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<bof3::u32>(kBoundarySize), replacement_a) &&
                    verify_replaced(disc, original_raw, 6U, psx::kSectorSize, replacement_b),
                "full set active"))
         return 1;
@@ -319,7 +319,7 @@ int verify_session_disc() {
     disc.seal();
     const auto sealed_reload = std::array{archive_b, archive_a};
     if (!check(media.replace(media.source, sealed_reload, error), "sealed identical reload")) return 1;
-    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<std::uint32_t>(kBoundarySize), replacement_a),
+    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<bof3::u32>(kBoundarySize), replacement_a),
                "sealed reload unchanged"))
         return 1;
 
@@ -327,7 +327,7 @@ int verify_session_disc() {
     const auto changed_set = std::array{changed_archive, archive_b};
     if (!check(!media.replace(media.source, changed_set, error), "sealed changed rejection")) return 1;
     if (!check(error.find("restart") != std::string::npos, "sealed restart message")) return 1;
-    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<std::uint32_t>(kBoundarySize), replacement_a),
+    if (!check(verify_replaced(disc, original_raw, 2U, static_cast<bof3::u32>(kBoundarySize), replacement_a),
                "sealed rejection preserves active set"))
         return 1;
 
@@ -356,7 +356,7 @@ int verify_session_disc() {
             std::fill(published.begin(), published.end(), std::byte{0xEE});
         }
 
-        std::array<std::uint8_t, psx::kRawSectorSize> scratch{};
+        std::array<bof3::u8, psx::kRawSectorSize> scratch{};
         const auto patched2 = patchedSector(scratch_original, 2U, 2U, owned_pattern);
         const auto patched3 = patchedSector(scratch_original, 3U, 2U, owned_pattern);
         const auto patched4 = patchedSector(scratch_original, 4U, 2U, owned_pattern);
@@ -375,7 +375,7 @@ int verify_session_disc() {
                    "scratch view unpatched invalidates previous"))
             return 1;
 
-        std::array<std::uint8_t, psx::kRawSectorSize> read_raw{};
+        std::array<bof3::u8, psx::kRawSectorSize> read_raw{};
         read_raw.fill(0xEEU);
         if (!check(scratch_disc.ReadSector(3U, read_raw.data()) &&
                        std::memcmp(read_raw.data(), patched3.data(), psx::kRawSectorSize) == 0,
@@ -412,13 +412,13 @@ int verify_session_disc() {
                    "scratch view patched after unpatched"))
             return 1;
 
-        if (!check(verify_replaced(scratch_disc, scratch_original, 2U, static_cast<std::uint32_t>(kBoundarySize),
+        if (!check(verify_replaced(scratch_disc, scratch_original, 2U, static_cast<bof3::u32>(kBoundarySize),
                                    owned_pattern),
                    "owned payload survives source mutation and destruction"))
             return 1;
         if (!check(verify_restored_range(scratch_disc, scratch_original, 0U, 2U) &&
                        verify_restored_range(scratch_disc, scratch_original, 5U,
-                                             static_cast<std::uint32_t>(kTotalSectors - 5U)),
+                                             static_cast<bof3::u32>(kTotalSectors - 5U)),
                    "unpatched sectors remain original"))
             return 1;
         const auto source_sector = scratch_memory->rawSector(2U);
@@ -435,20 +435,20 @@ int verify_session_disc() {
                 return 1;
             std::fill(fresh.begin(), fresh.end(), std::byte{0x99});
         }
-        if (!check(verify_replaced(scratch_disc, scratch_original, 2U, static_cast<std::uint32_t>(kBoundarySize),
+        if (!check(verify_replaced(scratch_disc, scratch_original, 2U, static_cast<bof3::u32>(kBoundarySize),
                                    owned_pattern),
                    "sealed no-op preserves owned payload"))
             return 1;
 
         auto changed = owned_pattern;
-        changed[10] = static_cast<std::byte>(std::to_integer<unsigned>(changed[10]) ^ 1U);
+        changed[10] = static_cast<std::byte>(std::to_integer<bof3::u32>(changed[10]) ^ 1U);
         const auto changed_archive = make_archive("BIN/ETC/GAME/00.EMI", changed);
         if (!check(!scratch_media.replace(scratch_media.source, std::span(&changed_archive, 1), error) &&
                        error.find("restart") != std::string::npos,
                    "sealed owned changed reject"))
             return 1;
         if (!check(!scratch_media.replace(scratch_media.source, {}, error), "sealed owned clear reject")) return 1;
-        if (!check(verify_replaced(scratch_disc, scratch_original, 2U, static_cast<std::uint32_t>(kBoundarySize),
+        if (!check(verify_replaced(scratch_disc, scratch_original, 2U, static_cast<bof3::u32>(kBoundarySize),
                                    owned_pattern),
                    "sealed rejection preserves owned payload"))
             return 1;

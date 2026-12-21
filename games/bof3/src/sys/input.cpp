@@ -1,15 +1,17 @@
 #include "input.hpp"
 
+#include <bof3/types.hpp>
+
 namespace bof3 {
 
-std::uint32_t InputRepeat::step(std::uint32_t held, std::uint32_t pressed_masked) noexcept {
+u32 InputRepeat::step(u32 held, u32 pressed_masked) noexcept {
     if (pressed_masked != 0u) {
         repeat_delay = cadence.delay;
         repeat_buttons = held;
         return held;
     }
     if ((repeat_buttons & held) != 0u) {
-        const std::uint32_t next = repeat_delay - 1u;
+        const u32 next = repeat_delay - 1u;
         repeat_delay = next;
         if (next == 0u) {
             repeat_delay = cadence.interval;
@@ -23,7 +25,7 @@ std::uint32_t InputRepeat::step(std::uint32_t held, std::uint32_t pressed_masked
 RepeatBinding InputRepeat::controls() noexcept {
     return {
         this,
-        [](void* owner, std::uint32_t held, std::uint32_t pressed) noexcept {
+        [](void* owner, u32 held, u32 pressed) noexcept {
             return static_cast<InputRepeat*>(owner)->step(held, pressed);
         },
         [](void* owner, bool clear_delay) noexcept {

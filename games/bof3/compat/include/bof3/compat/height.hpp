@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -10,7 +12,7 @@
 namespace bof3::compat {
 
 struct HeightStepSample {
-    std::int16_t height = 0;
+    i16 height = 0;
     bool is_step = false;
 
     [[nodiscard]] constexpr bool too_high() const noexcept {
@@ -24,15 +26,14 @@ struct HeightStepSample {
 
 namespace detail {
 
-[[nodiscard]] constexpr std::int8_t cell_corner(std::span<const std::array<std::int8_t, 4>> corners,
-                                                std::span<const std::int8_t> heights, std::size_t index,
-                                                std::size_t corner, bool offset_enabled) noexcept {
-    const std::int32_t base = index < corners.size() ? corners[index][corner] : 0;
-    const std::int32_t lift = (offset_enabled && index < heights.size()) ? heights[index] : 0;
-    return static_cast<std::int8_t>(base + lift);
+[[nodiscard]] constexpr i8 cell_corner(std::span<const std::array<i8, 4>> corners, std::span<const i8> heights,
+                                       usize index, usize corner, bool offset_enabled) noexcept {
+    const i32 base = index < corners.size() ? corners[index][corner] : 0;
+    const i32 lift = (offset_enabled && index < heights.size()) ? heights[index] : 0;
+    return static_cast<i8>(base + lift);
 }
 
-[[nodiscard]] constexpr std::int32_t abs_i32(std::int32_t v) noexcept {
+[[nodiscard]] constexpr i32 abs_i32(i32 v) noexcept {
     return v < 0 ? -v : v;
 }
 
@@ -40,29 +41,28 @@ namespace detail {
 
 // Area_HeightSample (0x8015477C): samples the 4-corner terrain heightfield at a
 // 16.16 fixed-point map coordinate on the half-cell lattice.
-[[nodiscard]] constexpr std::int16_t sample_area_height(std::uint32_t width, std::uint32_t height,
-                                                        std::span<const std::array<std::int8_t, 4>> corners,
-                                                        std::span<const std::int8_t> heights, std::int32_t x,
-                                                        std::int32_t y, bool offset_enabled = false) noexcept {
-    const std::int32_t whole_x = x >> 16;
-    const std::int32_t whole_y = y >> 16;
+[[nodiscard]] constexpr i16 sample_area_height(u32 width, u32 height, std::span<const std::array<i8, 4>> corners,
+                                               std::span<const i8> heights, i32 x, i32 y,
+                                               bool offset_enabled = false) noexcept {
+    const i32 whole_x = x >> 16;
+    const i32 whole_y = y >> 16;
     if (whole_x < 0 || whole_y < 0 || std::cmp_greater_equal(whole_x, width) ||
         std::cmp_greater_equal(whole_y, height)) {
         return 0;
     }
-    const auto col = static_cast<std::size_t>(whole_x);
-    const auto row = static_cast<std::size_t>(whole_y);
-    const auto w = static_cast<std::size_t>(width);
-    const std::size_t idx = row * w + col;
-    const bool hx = (static_cast<std::uint32_t>(x) & 0x8000u) != 0u;
-    const bool hy = (static_cast<std::uint32_t>(y) & 0x8000u) != 0u;
+    const auto col = static_cast<usize>(whole_x);
+    const auto row = static_cast<usize>(whole_y);
+    const auto w = static_cast<usize>(width);
+    const usize idx = row * w + col;
+    const bool hx = (static_cast<u32>(x) & 0x8000u) != 0u;
+    const bool hy = (static_cast<u32>(y) & 0x8000u) != 0u;
     if (!hx && !hy) {
         const auto c1 = detail::cell_corner(corners, heights, idx, 1, offset_enabled);
         const auto c2 = detail::cell_corner(corners, heights, idx, 2, offset_enabled);
-        return static_cast<std::int16_t>((c1 + c2) * 16);
+        return static_cast<i16>((c1 + c2) * 16);
     }
     if (hx != hy) {
-        std::int8_t c[4]{};
+        i8 c[4]{};
         if (hx) {
             if (col + 1 >= w) return 0;
             c[0] = detail::cell_corner(corners, heights, idx, 1, offset_enabled);
@@ -76,45 +76,44 @@ namespace detail {
             c[2] = detail::cell_corner(corners, heights, idx + w, 0, offset_enabled);
             c[3] = detail::cell_corner(corners, heights, idx + w, 1, offset_enabled);
         }
-        const std::int32_t upper = c[0] + c[1];
-        const std::int32_t lower = c[2] + c[3];
-        return static_cast<std::int16_t>((lower < upper ? upper : lower) * 16);
+        const i32 upper = c[0] + c[1];
+        const i32 lower = c[2] + c[3];
+        return static_cast<i16>((lower < upper ? upper : lower) * 16);
     }
     if (col + 1 >= w || row + 1 >= height) return 0;
-    const std::int8_t c0 = detail::cell_corner(corners, heights, idx, 3, offset_enabled);
-    const std::int8_t c1 = detail::cell_corner(corners, heights, idx + 1, 2, offset_enabled);
-    const std::int8_t c2 = detail::cell_corner(corners, heights, idx + w + 1, 0, offset_enabled);
-    const std::int8_t c3 = detail::cell_corner(corners, heights, idx + w, 1, offset_enabled);
+    const i8 c0 = detail::cell_corner(corners, heights, idx, 3, offset_enabled);
+    const i8 c1 = detail::cell_corner(corners, heights, idx + 1, 2, offset_enabled);
+    const i8 c2 = detail::cell_corner(corners, heights, idx + w + 1, 0, offset_enabled);
+    const i8 c3 = detail::cell_corner(corners, heights, idx + w, 1, offset_enabled);
     const auto best = std::max({c0, c1, c2, c3});
-    return static_cast<std::int16_t>(static_cast<std::int32_t>(best) << 5);
+    return static_cast<i16>(static_cast<i32>(best) << 5);
 }
 
 // Area_HeightGet (0x80154ABC): returns the height or corner-edge rise for a
 // given facing mode (0..7) and whether an abrupt height step exists at (x, y).
-[[nodiscard]] constexpr HeightStepSample sample_area_step_height(std::uint32_t width, std::uint32_t height,
-                                                                 std::span<const std::array<std::int8_t, 4>> corners,
-                                                                 std::span<const std::int8_t> heights, std::int32_t x,
-                                                                 std::int32_t y, std::uint8_t mode,
+[[nodiscard]] constexpr HeightStepSample sample_area_step_height(u32 width, u32 height,
+                                                                 std::span<const std::array<i8, 4>> corners,
+                                                                 std::span<const i8> heights, i32 x, i32 y, u8 mode,
                                                                  bool offset_enabled = false) noexcept {
-    const std::int32_t whole_x = x >> 16;
-    const std::int32_t whole_y = y >> 16;
+    const i32 whole_x = x >> 16;
+    const i32 whole_y = y >> 16;
     if (whole_x < 0 || whole_y < 0 || std::cmp_greater_equal(whole_x, width) ||
         std::cmp_greater_equal(whole_y, height)) {
         return {0, false};
     }
-    const auto col = static_cast<std::size_t>(whole_x);
-    const auto row = static_cast<std::size_t>(whole_y);
-    const auto w = static_cast<std::size_t>(width);
-    const std::size_t idx = row * w + col;
-    const bool hx = (static_cast<std::uint32_t>(x) & 0x8000u) != 0u;
-    const bool hy = (static_cast<std::uint32_t>(y) & 0x8000u) != 0u;
+    const auto col = static_cast<usize>(whole_x);
+    const auto row = static_cast<usize>(whole_y);
+    const auto w = static_cast<usize>(width);
+    const usize idx = row * w + col;
+    const bool hx = (static_cast<u32>(x) & 0x8000u) != 0u;
+    const bool hy = (static_cast<u32>(y) & 0x8000u) != 0u;
     if (!hx && !hy) {
         const auto c1 = detail::cell_corner(corners, heights, idx, 1, offset_enabled);
         const auto c2 = detail::cell_corner(corners, heights, idx, 2, offset_enabled);
-        return {static_cast<std::int16_t>((c1 + c2) * 16), false};
+        return {static_cast<i16>((c1 + c2) * 16), false};
     }
     if (hx != hy) {
-        std::int8_t c[4]{};
+        i8 c[4]{};
         if (hx) {
             if (col + 1 >= w) return {0, false};
             c[0] = detail::cell_corner(corners, heights, idx, 1, offset_enabled);
@@ -129,31 +128,31 @@ namespace detail {
             c[3] = detail::cell_corner(corners, heights, idx + w, 1, offset_enabled);
         }
         if (c[0] == c[2] && c[1] == c[3]) {
-            return {static_cast<std::int16_t>((c[0] + c[1]) * 16), false};
+            return {static_cast<i16>((c[0] + c[1]) * 16), false};
         }
-        const std::int32_t upper = c[0] + c[1];
-        const std::int32_t lower = c[2] + c[3];
-        return {static_cast<std::int16_t>(detail::abs_i32(upper - lower) * 16), true};
+        const i32 upper = c[0] + c[1];
+        const i32 lower = c[2] + c[3];
+        return {static_cast<i16>(detail::abs_i32(upper - lower) * 16), true};
     }
     if (col + 1 >= w || row + 1 >= height) return {0, false};
-    const std::array<std::int8_t, 4> c{
+    const std::array<i8, 4> c{
         detail::cell_corner(corners, heights, idx, 3, offset_enabled),
         detail::cell_corner(corners, heights, idx + 1, 2, offset_enabled),
         detail::cell_corner(corners, heights, idx + w + 1, 0, offset_enabled),
         detail::cell_corner(corners, heights, idx + w, 1, offset_enabled),
     };
     if (c[0] == c[1] && c[0] == c[2] && c[0] == c[3]) {
-        return {static_cast<std::int16_t>(static_cast<std::int32_t>(c[0]) << 5), false};
+        return {static_cast<i16>(static_cast<i32>(c[0]) << 5), false};
     }
     if ((mode & 1u) != 0u) {
-        const std::size_t side = (mode >> 1u) & 3u;
-        const std::int8_t top = c[side] < c[(side + 1u) & 3u] ? c[(side + 1u) & 3u] : c[side];
-        const std::int32_t drop = static_cast<std::int32_t>(top) - static_cast<std::int32_t>(c[(side + 2u) & 3u]);
-        return {static_cast<std::int16_t>(detail::abs_i32(drop) * 32), true};
+        const usize side = (mode >> 1u) & 3u;
+        const i8 top = c[side] < c[(side + 1u) & 3u] ? c[(side + 1u) & 3u] : c[side];
+        const i32 drop = static_cast<i32>(top) - static_cast<i32>(c[(side + 2u) & 3u]);
+        return {static_cast<i16>(detail::abs_i32(drop) * 32), true};
     }
-    const std::size_t facing = (mode >> 1u) & 3u;
-    const std::int32_t drop = static_cast<std::int32_t>(c[facing]) - static_cast<std::int32_t>(c[(facing + 2u) & 3u]);
-    return {static_cast<std::int16_t>(detail::abs_i32(drop) * 32), true};
+    const usize facing = (mode >> 1u) & 3u;
+    const i32 drop = static_cast<i32>(c[facing]) - static_cast<i32>(c[(facing + 2u) & 3u]);
+    return {static_cast<i16>(detail::abs_i32(drop) * 32), true};
 }
 
 } // namespace bof3::compat

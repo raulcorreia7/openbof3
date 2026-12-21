@@ -25,6 +25,7 @@ engine/foundation -> engine/core -> engine/sim -> engine/rhi, engine/slang, engi
 
 Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference and planned bgfx RHI, Google Highway (runtime dispatch; never pass `-march`, `-mtune`, or `-mavx*`).
 
+- Use `<foundation/base/scalars.hpp>` for C++ widths, sizes and pointer differences. Gameplay imports `<bof3/types.hpp>` and uses `i32`, `u32`, `f32`, `f64` and related aliases. Preserve the C interface types in C headers and the external SDK ABI.
 - **No mutable globals:** Zero mutable process-global state in `games/bof3/src/` or `engine/`.
 - **Comments & docstrings (C++23/Luau/Python):** Explain WHAT a system, symbol, or invariant does in domain terms (and WHY where non-obvious). Never narrate HOW the code works line-by-line.
 - **Math & strings:** Use native floating-point/SI math and UTF-8 strings (`engine/core/strings.hpp`).

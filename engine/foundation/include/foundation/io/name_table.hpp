@@ -1,5 +1,6 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
 #include <foundation/io/vfs.hpp>
 
 #include <expected>
@@ -21,14 +22,14 @@ public:
     // Normalize alias endpoints and reject duplicate names and cycles before publishing a mount.
     static std::expected<name_table, vfs_error> build_aliases(std::vector<path_alias>& aliases);
 
-    [[nodiscard]] std::optional<std::size_t> find(std::string_view path) const;
+    [[nodiscard]] std::optional<scalars::usize> find(std::string_view path) const;
     [[nodiscard]] bool is_directory(std::string_view path) const;
     [[nodiscard]] std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const;
 
 private:
     struct name {
         std::string path;
-        std::size_t index;
+        scalars::usize index;
     };
 
     std::vector<name> files_;       // sorted by path

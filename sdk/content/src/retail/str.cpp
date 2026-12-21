@@ -1,4 +1,5 @@
 #include <content/retail/str.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "wire/wire.hpp"
 
@@ -8,19 +9,19 @@ namespace content::retail {
 namespace {
 
 using namespace wire;
-constexpr unsigned sector_size = 2336;
-constexpr unsigned chunk_size = 2016;
-constexpr std::uint8_t video = 2;
+constexpr u32 sector_size = 2336;
+constexpr u32 chunk_size = 2016;
+constexpr u8 video = 2;
 
 void check(bool valid) {
     if (!valid) throw std::runtime_error("invalid STR movie frame");
 }
 
-MovieFrame read_frame(Bytes data, std::size_t sector) {
-    MovieFrame frame{u32(data, 8),  u32(data, 12), u16(data, 16), u16(data, 18), u16(data, 20),
-                     u16(data, 24), u16(data, 26), sector,        u16(data, 6)};
+MovieFrame read_frame(Bytes data, usize sector) {
+    MovieFrame frame{read32(data, 8),  read32(data, 12), read16(data, 16), read16(data, 18), read16(data, 20),
+                     read16(data, 24), read16(data, 26), sector,           read16(data, 6)};
     check(frame.size >= 8 && frame.size % 4 == 0 && frame.size <= frame.chunks * chunk_size);
-    check(frame.width && frame.height && u16(data, 22) == 0x3800 && frame.version == 2);
+    check(frame.width && frame.height && read16(data, 22) == 0x3800 && frame.version == 2);
     check(std::ranges::equal(data.subspan(20, 8), data.subspan(32, 8)));
     return frame;
 }
@@ -31,13 +32,13 @@ Movie parse_str(Bytes bytes) {
     check(bytes.size() % sector_size == 0);
     Movie movie;
     movie.sectors_.reserve(bytes.size() / sector_size);
-    unsigned next = 0;
+    u32 next = 0;
     while (!bytes.empty()) {
         auto& sector = movie.sectors_.emplace_back(parse_xa(bytes.first(sector_size)));
         bytes = bytes.subspan(sector_size);
         if (!(sector.submode & video)) continue;
         Bytes data = sector.data;
-        check(u32(data, 0) == 0x80010160 && u16(data, 4) == next);
+        check(read32(data, 0) == 0x80010160 && read16(data, 4) == next);
         if (next == 0) {
             auto frame = read_frame(data, movie.sectors_.size() - 1);
             check(frame.number == movie.frames_.size() + 1);
@@ -52,13 +53,13 @@ Movie parse_str(Bytes bytes) {
     return movie;
 }
 
-Buffer Movie::frame_bytes(std::size_t index) const {
+Buffer Movie::frame_bytes(usize index) const {
     const auto& frame = frames_.at(index);
     Buffer result;
     result.reserve(frame.size);
     for (const auto& sector : sectors().subspan(frame.first_sector)) {
         if (!(sector.submode & video)) continue;
-        auto count = std::min<std::size_t>(chunk_size, frame.size - result.size());
+        auto count = std::min<usize>(chunk_size, frame.size - result.size());
         append(result, Bytes(sector.data).subspan(32, count));
         if (result.size() == frame.size) break;
     }

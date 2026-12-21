@@ -1,4 +1,5 @@
 #include <content/retail/records.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
@@ -10,9 +11,9 @@ using namespace corpus;
 
 namespace {
 
-constexpr std::size_t start = 0x34a8c;
-constexpr std::size_t last = start + 39 * 23;
-constexpr std::size_t end = last + 23;
+constexpr usize start = 0x34a8c;
+constexpr usize last = start + 39 * 23;
+constexpr usize end = last + 23;
 
 void synthetic() {
     ShopProfile small{1, 1, {1, 0, 0, 0, 0}};
@@ -34,13 +35,13 @@ void synthetic() {
     require(rebuilt == single, "larger item table");
     reject([&] { parse_shops(single, {0, 41, {}}); });
     reject([&] { parse_shops(single, {0, 1, {257}}); });
-    reject([&] { parse_shops(single, {std::size_t(-1), 1, {}}); });
+    reject([&] { parse_shops(single, {usize(-1), 1, {}}); });
 
     std::vector<std::byte> payload(end + 9, std::byte{0xac});
-    for (std::size_t i = start; i < end; i += 23) payload[i] = std::byte{0};
+    for (usize i = start; i < end; i += 23) payload[i] = std::byte{0};
     payload[start + 1] = std::byte{0xff};
     payload[last] = std::byte{11};
-    for (int i = 0; i < 11; ++i) {
+    for (foundation::scalars::i32 i = 0; i < 11; ++i) {
         payload[last + 1 + 2 * i] = std::byte{4};
         payload[last + 2 + 2 * i] = std::byte{15};
     }
@@ -65,8 +66,8 @@ void synthetic() {
         reject([&] { parse_shops(out); });
     }
     auto rows = shops.rows();
-    constexpr std::array<unsigned char, 5> limits{92, 83, 68, 52, 16};
-    for (std::size_t i = 0; i < limits.size(); ++i) {
+    constexpr std::array<foundation::scalars::u8, 5> limits{92, 83, 68, 52, 16};
+    for (usize i = 0; i < limits.size(); ++i) {
         auto& slot = rows.back().slots.back();
         slot = {static_cast<ShopCategory>(i), limits[i]};
         reject([&] { (void)ShopTable(rows); });

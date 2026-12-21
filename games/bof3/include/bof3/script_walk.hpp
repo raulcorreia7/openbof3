@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <cmath>
 
 namespace bof3 {
@@ -7,17 +9,15 @@ namespace bof3 {
 // An actor can run a route while following another actor. Only independent
 // walkers snap to the grid before interpreting their next record.
 struct ScriptWalk {
-    enum class Action : unsigned char { Finish, Message, FaceMessage, FadeOut, FadeIn, Walk, Turn };
-    enum class Motion : unsigned char { Read, Continue, Repeat };
+    enum class Action : u8 { Finish, Message, FaceMessage, FadeOut, FadeIn, Walk, Turn };
+    enum class Motion : u8 { Read, Continue, Repeat };
 
     struct Record {
         bool finished, message, blocked, locked, fade_out, fade_in, moving;
     };
 
     // Half-cell grid with a slight forward bias at the rounding boundary.
-    double (*align)(double) noexcept = [](double position) noexcept {
-        return std::floor(position * 2 + 9.0 / 16) * 0.5;
-    };
+    f64 (*align)(f64) noexcept = [](f64 position) noexcept { return std::floor(position * 2 + 9.0 / 16) * 0.5; };
     Action (*interpret)(Record) noexcept = [](Record next) noexcept {
         if (next.finished) return Action::Finish;
         if (next.message && !next.blocked) return next.locked ? Action::Message : Action::FaceMessage;
@@ -25,7 +25,7 @@ struct ScriptWalk {
         if (next.fade_in) return Action::FadeIn;
         return next.moving ? Action::Walk : Action::Turn;
     };
-    Motion (*motion)(unsigned, unsigned) noexcept = [](unsigned ticks, unsigned repeats) noexcept {
+    Motion (*motion)(u32, u32) noexcept = [](u32 ticks, u32 repeats) noexcept {
         if (ticks) return Motion::Continue;
         return repeats ? Motion::Repeat : Motion::Read;
     };
