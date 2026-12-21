@@ -11,43 +11,18 @@
 #include <engine/sim/world.hpp>
 #include <foundation/io/vfs.hpp>
 #include <openbof3/modding/hook_registry.hpp>
+#include <openbof3/modding/package_host.hpp>
 #include <openbof3/modding/prototype_registry.hpp>
 #include <openbof3/modding/trigger_registry.hpp>
 #include <openbof3/sdk/pack.hpp>
 #include <openbof3/sdk/types.hpp>
 
 #include <ankerl/unordered_dense.h>
-#include <filesystem>
 #include <memory>
 #include <utility>
 #include <vector>
 
 namespace openbof3::sdk::modding {
-
-enum class ModLoaderStage : u8 {
-    Idle = 0,
-    Planned,
-    Stage1Frozen,
-    Stage2Active,
-};
-
-struct ModPackage {
-    PackManifest manifest{};
-    std::vector<std::pair<Str, Str>> data_toml_files;   // (relative_path, toml_source)
-    std::vector<std::pair<Str, Str>> locale_toml_files; // (locale_key, toml_source)
-    Str data_luau;
-    Str data_updates_luau;
-    Str data_final_fixes_luau;
-    Str control_luau;
-    Opt<Str> cook_manifest_json;
-};
-
-struct ModLoadError {
-    ModLoaderStage stage = ModLoaderStage::Idle;
-    Str mod_id;
-    Str message;
-    std::vector<ValidationIssue> validation_issues;
-};
 
 struct Stage1Report {
     usize toml_files_loaded = 0;
@@ -66,21 +41,6 @@ struct ModLoadReport {
     Stage1Report stage1;
     Stage2Report stage2;
 };
-
-// Keep the same alias-aware provider used for data and scripts. Mount assets in
-// resolved pack order and decode loose files before publishing a reload.
-struct MountedPackage {
-    ModPackage package;
-    std::shared_ptr<const foundation::io::mount> assets;
-};
-
-[[nodiscard]] Expected<MountedPackage, ModLoadError> mount_package_from_path(const std::filesystem::path& path);
-
-// Loads a ModPackage from any foundation::io::mount (directory, .pk4 zip archive, or memory mount).
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& source);
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_directory(const std::filesystem::path& dir);
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_pk4(const std::filesystem::path& pk4_path);
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem::path& path);
 
 class TwoStageModLoader {
 public:

@@ -58,9 +58,14 @@ flowchart LR
     openbof3_sdk_api --> openbof_game_sdk
     openbof3_sdk_client --> engine_client
     openbof3_sdk_client --> openbof3_sdk_api
-    openbof3_sdk_modding --> foundation_host
     openbof3_sdk_modding --> openbof3_sdk_api
-    openbof3_sdk_modding --> openbof3_sdk_pack
+    openbof3_sdk_modding --> openbof3_sdk_modding_host
+    openbof3_sdk_modding_data --> foundation_base
+    openbof3_sdk_modding_host --> foundation_host
+    openbof3_sdk_modding_host --> foundation_paths
+    openbof3_sdk_modding_host --> openbof3_sdk_modding_package
+    openbof3_sdk_modding_package --> openbof3_sdk_modding_data
+    openbof3_sdk_modding_package --> openbof3_sdk_pack
     openbof3_sdk_pack --> foundation_base
     openbof3_sdk_pack --> foundation_io
     openbof_game_sdk
@@ -70,6 +75,7 @@ flowchart LR
     foundation_base(["foundation_base"])
     foundation_host(["foundation_host"])
     foundation_io(["foundation_io"])
+    foundation_paths(["foundation_paths"])
 ```
 
 ### Game modules and standalone libraries

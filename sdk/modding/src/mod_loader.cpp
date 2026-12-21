@@ -1,177 +1,9 @@
-#include <foundation/host/directory_mount.hpp>
-#include <foundation/host/zip_mount.hpp>
 #include <openbof3/modding/mod_loader.hpp>
+#include <openbof3/modding/prototype_luau.hpp>
 
-#include <algorithm>
 #include <utility>
 
 namespace openbof3::sdk::modding {
-
-namespace {
-
-[[nodiscard]] Expected<Str, ModLoadError> read_mount_text(const foundation::io::mount& mount, StrView path) {
-    auto opened = mount.open(path);
-    if (!opened) {
-        return std::unexpected(ModLoadError{ModLoaderStage::Idle, {}, "failed to open '" + Str(path) + "'", {}});
-    }
-    const u64 sz = (*opened)->size();
-    std::vector<std::byte> buf(static_cast<usize>(sz));
-    if (sz > 0) {
-        if (auto r = foundation::io::read_exact(**opened, 0, buf); !r) {
-            return std::unexpected(ModLoadError{ModLoaderStage::Idle, {}, "failed to read '" + Str(path) + "'", {}});
-        }
-    }
-    return Str(reinterpret_cast<const char*>(buf.data()), buf.size());
-}
-
-// Only missing entries are optional. Reject unreadable scripts to prevent
-// publishing a pack without its updates.
-[[nodiscard]] Expected<Opt<Str>, ModLoadError> try_read_mount_text(const foundation::io::mount& mount, StrView path) {
-    const auto entry = mount.stat(path);
-    if (!entry && entry.error() == foundation::io::vfs_error::not_found) return std::nullopt;
-    if (!entry || entry->directory)
-        return std::unexpected(
-            ModLoadError{ModLoaderStage::Idle, {}, "expected a readable file at '" + Str(path) + "'", {}});
-    return read_mount_text(mount, path).transform([](Str text) { return Opt<Str>{std::move(text)}; });
-}
-
-void collect_toml_files(const foundation::io::mount& mount, StrView dir, std::vector<std::pair<Str, Str>>& out,
-                        Str& err_out) {
-    auto listed = mount.list(dir);
-    if (!listed) {
-        if (listed.error() != foundation::io::vfs_error::not_found) err_out = "failed to list '" + Str(dir) + "'";
-        return;
-    }
-
-    std::vector<foundation::io::dir_entry> entries = std::move(*listed);
-    std::ranges::sort(entries);
-
-    for (const foundation::io::dir_entry& entry : entries) {
-        const Str full_path = dir.empty() ? entry.name : (Str(dir) + "/" + entry.name);
-        if (entry.directory) {
-            collect_toml_files(mount, full_path, out, err_out);
-            if (!err_out.empty()) return;
-            continue;
-        }
-        if (!full_path.ends_with(".toml")) continue;
-        auto txt = read_mount_text(mount, full_path);
-        if (!txt) {
-            err_out = txt.error().message;
-            return;
-        }
-        out.emplace_back(full_path, std::move(*txt));
-    }
-}
-
-[[nodiscard]] Str locale_key_from_path(StrView path) {
-    StrView stem = path;
-    if (const usize slash = stem.rfind('/'); slash != StrView::npos) {
-        stem = stem.substr(slash + 1u);
-    }
-    if (stem.ends_with(".toml")) {
-        stem = stem.substr(0, stem.size() - 5u);
-    }
-    return Str(stem);
-}
-
-Expected<MountedPackage, ModLoadError> mount_package(std::shared_ptr<const foundation::io::mount> source) {
-    ModPackage pkg{};
-    auto wrapped = wrap_pack_mount(std::move(source), &pkg.cook_manifest_json);
-    if (!wrapped)
-        return std::unexpected(ModLoadError{ModLoaderStage::Idle, {}, std::move(wrapped.error().message), {}});
-    const auto& mount = **wrapped;
-    auto manifest = try_read_mount_text(mount, "pack.toml");
-    if (manifest && !*manifest) manifest = try_read_mount_text(mount, "mod.toml");
-    if (!manifest) return std::unexpected(std::move(manifest.error()));
-    if (!*manifest)
-        return std::unexpected(
-            ModLoadError{ModLoaderStage::Idle, {}, "mod archive/folder missing pack.toml (or mod.toml)", {}});
-
-    auto parsed = parse_pack_manifest(**manifest);
-    if (!parsed) {
-        return std::unexpected(
-            ModLoadError{ModLoaderStage::Idle, {}, "invalid pack manifest: " + parsed.error().message, {}});
-    }
-
-    pkg.manifest = std::move(*parsed);
-
-    Str read_err;
-    collect_toml_files(mount, "data", pkg.data_toml_files, read_err);
-    if (!read_err.empty()) {
-        return std::unexpected(ModLoadError{ModLoaderStage::Idle, pkg.manifest.id, std::move(read_err), {}});
-    }
-
-    std::vector<std::pair<Str, Str>> raw_locales;
-    collect_toml_files(mount, "locales", raw_locales, read_err);
-    if (!read_err.empty()) {
-        return std::unexpected(ModLoadError{ModLoaderStage::Idle, pkg.manifest.id, std::move(read_err), {}});
-    }
-    for (auto& [path, text] : raw_locales) {
-        pkg.locale_toml_files.emplace_back(locale_key_from_path(path), std::move(text));
-    }
-
-    for (const auto& [path, destination] : {std::pair{"scripts/data.luau", &pkg.data_luau},
-                                            std::pair{"scripts/data-updates.luau", &pkg.data_updates_luau},
-                                            std::pair{"scripts/data-final-fixes.luau", &pkg.data_final_fixes_luau},
-                                            std::pair{"scripts/control.luau", &pkg.control_luau}}) {
-        auto script = try_read_mount_text(mount, path);
-        if (!script) {
-            script.error().mod_id = pkg.manifest.id;
-            return std::unexpected(std::move(script.error()));
-        }
-        if (*script) *destination = std::move(**script);
-    }
-    return MountedPackage{std::move(pkg), std::move(*wrapped)};
-}
-
-Expected<MountedPackage, ModLoadError> mount_directory(const std::filesystem::path& dir) {
-    auto mounted = foundation::host::make_directory_mount(dir);
-    if (!mounted) {
-        return std::unexpected(
-            ModLoadError{ModLoaderStage::Idle, {}, "failed to mount mod directory: " + dir.string(), {}});
-    }
-    return mount_package(std::move(*mounted));
-}
-
-Expected<MountedPackage, ModLoadError> mount_pk4(const std::filesystem::path& pk4_path) {
-    auto mounted = foundation::host::make_zip_mount(pk4_path);
-    if (!mounted) {
-        return std::unexpected(
-            ModLoadError{ModLoaderStage::Idle, {}, "failed to mount .pk4 archive: " + pk4_path.string(), {}});
-    }
-    return mount_package(std::move(*mounted));
-}
-
-ModPackage take_package(MountedPackage&& mounted) {
-    return std::move(mounted.package);
-}
-
-} // namespace
-
-Expected<MountedPackage, ModLoadError> mount_package_from_path(const std::filesystem::path& path) {
-    std::error_code error;
-    if (std::filesystem::is_directory(path, error)) return mount_directory(path);
-    return mount_pk4(path);
-}
-
-Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& source) {
-    // All reads finish before returning. The caller retains ownership of the source.
-    const std::shared_ptr<const foundation::io::mount> borrowed(std::shared_ptr<const foundation::io::mount>{},
-                                                                &source);
-    return mount_package(borrowed).transform(take_package);
-}
-
-Expected<ModPackage, ModLoadError> load_package_from_directory(const std::filesystem::path& dir) {
-    return mount_directory(dir).transform(take_package);
-}
-
-Expected<ModPackage, ModLoadError> load_package_from_pk4(const std::filesystem::path& pk4_path) {
-    return mount_pk4(pk4_path).transform(take_package);
-}
-
-Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem::path& path) {
-    return mount_package_from_path(path).transform(take_package);
-}
 
 TwoStageModLoader::TwoStageModLoader(engine::sim::SimWorld& world, engine::sim::LuauQuotas quotas)
     : world_(world), quotas_(quotas), luau_(world, quotas) {}
@@ -254,7 +86,7 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
     }
 
     // 3. Export TOML prototypes into Luau PrototypeDb so Stage 1 scripts can patch/extend them.
-    staged.export_to_luau_db(data.prototypes());
+    export_to_luau_db(staged, data.prototypes());
 
     // 4. Each phase sees the preceding phase's mutations across all packs.
     auto run_phase = [&](const Str ModPackage::* field, StrView phase_name) -> Expected<void, ModLoadError> {
@@ -285,7 +117,7 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
         return std::unexpected(
             ModLoadError{ModLoaderStage::Planned, std::move(culprit), std::move(message), std::move(issues)});
     };
-    auto imported = staged.import_from_luau_db(data.prototypes(), "luau_stage1", true);
+    auto imported = import_from_luau_db(staged, data.prototypes(), "luau_stage1", true);
     if (!imported) return failure("Stage 1 Luau prototype validation failed", std::move(imported.error()));
     report.luau_prototypes_imported = *imported;
     if (auto frozen = staged.freeze(); !frozen)

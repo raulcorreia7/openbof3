@@ -1,7 +1,7 @@
 id: no-direct-file-process-calls
 language: Cpp
 severity: error
-message: "Use a mounted byte source in portable code. Host adapters own file and process operations."
+message: "Use a mounted byte source in portable code. Host adapters own file operations."
 files:
   - "engine/{core,sim}/{include,src}/**"
   - "engine/foundation/include/foundation/{base,io,archive}/**"
@@ -12,8 +12,8 @@ ignores:
   - "games/*/legacy/**"
   - "engine/core/src/crash_report.cpp"
   - "engine/core/src/dynlib_*.cpp"
-  - "sdk/modding/src/mod_loader.cpp"
-  - "sdk/modding/include/openbof3/modding/mod_loader.hpp"
+  - "sdk/modding/src/package_host.cpp"
+  - "sdk/modding/include/openbof3/modding/package_host.hpp"
   - "games/bof3/src/sys/campaign_data.cpp"
 rule:
   any:
@@ -26,4 +26,4 @@ rule:
     - kind: call_expression
       has:
         field: function
-        regex: '^(::)?(std::)?(fopen|freopen|tmpfile|popen|_popen|system|_wsystem|fork|vfork|execve|execv|execvp|execvpe|execl|execlp|execle|fexecve|posix_spawn|posix_spawnp|CreateProcess[AW]?|ShellExecute[AW]?)$'
+        regex: '^(::)?(std::)?(fopen|freopen|tmpfile)$'

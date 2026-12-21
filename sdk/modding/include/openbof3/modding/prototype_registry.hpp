@@ -5,19 +5,19 @@
 // area, quest, recipe) plus arbitrary mod-defined custom categories with full load/override
 // and cross-reference validation.
 
-#include <openbof3/sdk/types.hpp>
+#include <foundation/base/strings.hpp>
+#include <foundation/base/types.hpp>
+#include <openbof3/modding/string_map.hpp>
+#include <openbof3/modding/validation.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <compare>
 #include <functional>
 #include <variant>
 #include <vector>
 
-namespace engine::sim {
-class PrototypeDb;
-}
-
 namespace openbof3::sdk::modding {
+
+using namespace foundation::types;
 
 enum class PrototypeCategory : u8 {
     Item = 0,
@@ -34,7 +34,7 @@ enum class PrototypeCategory : u8 {
 [[nodiscard]] PrototypeCategory parse_category(StrView name) noexcept;
 
 using PrototypeValue = std::variant<i64, f64, bool, Str, std::vector<Str>>;
-using PrototypeFieldMap = ankerl::unordered_dense::map<Str, PrototypeValue>;
+using PrototypeFieldMap = StringMap<PrototypeValue>;
 
 enum class PrototypeFieldType : u8 {
     Any = 0,
@@ -59,19 +59,6 @@ struct PrototypeSchema {
     Str category;
     std::vector<FieldRule> fields;
     bool allow_extra_fields = true;
-};
-
-enum class ValidationSeverity : u8 {
-    Error = 0,
-    Warning,
-};
-
-struct ValidationIssue {
-    ValidationSeverity severity = ValidationSeverity::Error;
-    Str category;
-    Str id;
-    Str field;
-    Str message;
 };
 
 struct PrototypeHandle {
@@ -101,6 +88,18 @@ struct Prototype {
     [[nodiscard]] const std::vector<Str>* get_string_list(StrView key) const noexcept;
 };
 
+struct PrototypeBatch {
+    struct Patch {
+        Str category;
+        Str id;
+        Str source_mod;
+        PrototypeFieldMap fields;
+    };
+
+    std::vector<Prototype> definitions;
+    std::vector<Patch> patches;
+};
+
 class PrototypeRegistry {
 public:
     using ValidatorFn = std::function<void(const Prototype&, std::vector<ValidationIssue>&)>;
@@ -120,12 +119,6 @@ public:
     // `[[quest]]`, `[[recipe]]`, custom `[[<category>]]`, `[[override]]`, `[override.<cat>.<id>]`).
     // Returns number of prototypes registered or patched. Atomic: rejects invalid batches cleanly.
     [[nodiscard]] Expected<usize, std::vector<ValidationIssue>> load_toml(StrView toml_text, StrView mod_id = "data");
-
-    // Bridges Factorio Stage 1 Luau PrototypeDb records into this validated registry.
-    // A synchronized import applies removals and preserves unchanged TOML values and provenance.
-    [[nodiscard]] Expected<usize, std::vector<ValidationIssue>>
-    import_from_luau_db(const engine::sim::PrototypeDb& db, StrView default_mod_id = "luau", bool synchronize = false);
-    void export_to_luau_db(engine::sim::PrototypeDb& db) const;
 
     // Validates cross-category references (e.g. formation->enemy, recipe->item, area->formation).
     [[nodiscard]] std::vector<ValidationIssue> validate_references() const;
@@ -147,9 +140,23 @@ public:
     [[nodiscard]] std::vector<Str> ids(StrView category) const;
     [[nodiscard]] std::vector<Str> ids(PrototypeCategory category) const;
 
+    [[nodiscard]] const PrototypeSchema* find_schema(StrView category) const noexcept;
+
+    template <class Fn> void for_each(Fn&& visit) const {
+        for (const auto& slot : slots_) {
+            if (slot.alive) visit(slot.proto);
+        }
+    }
+
+    // Validate definitions and ordered patches once before publishing any changes.
+    [[nodiscard]] Expected<usize, std::vector<ValidationIssue>> apply(PrototypeBatch batch);
+
     void clear();
 
 private:
+    void prepare_replacement(Prototype& next) const;
+    PrototypeHandle publish(Prototype next);
+
     struct Slot {
         Prototype proto;
         bool alive = false;
@@ -161,9 +168,9 @@ private:
 
     bool frozen_ = false;
     std::vector<Slot> slots_;
-    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, u32>> index_;
-    ankerl::unordered_dense::map<Str, PrototypeSchema> schemas_;
-    ankerl::unordered_dense::map<Str, std::vector<ValidatorFn>> validators_;
+    StringMap<StringMap<u32>> index_;
+    StringMap<PrototypeSchema> schemas_;
+    StringMap<std::vector<ValidatorFn>> validators_;
 };
 
 } // namespace openbof3::sdk::modding
