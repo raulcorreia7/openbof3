@@ -25,11 +25,8 @@ Measured with `ankerl::nanobench v4.3.11` (`./build/linux-release/benchmarks/ope
   - Peak RSS: **56,580 KiB**
   - Post-purge RSS: **15,588 KiB** (**40,992 KiB reclaimed immediately** for 512 MiB–1 GiB potato-tier targets).
 
-## 4. Architecture Selection & Rationale
+## 4. Choosing an allocator
 
-- **Steady-state per-frame hot paths**: `FrameArena` + `ScratchGuard` (`VirtualArena`) achieve **0 heap allocations/frame** (`ZeroFrameAllocations` verified across 120 steady-state frames), removing allocator overhead from the frame loop entirely.
-- **Fixed-budget streaming/GPU/audio sub-pools**: `TlsfPool` provides deterministic **30 ns p99** O(1) bounded-latency allocation without OS syscalls or heap fragmentation.
-- **Process heap (`OPENBOF3_ALLOCATOR=system|mimalloc|rpmalloc`)**:
-  - `rpmalloc` offers the lowest cross-platform general-purpose latency (3.22 ns/op 1T, 0.528 ms 4T).
-  - `mimalloc` offers immediate deterministic OS page reclamation (`mi_collect(true)` reclaimed ~40 MiB instantly) and is selectable via `-DOPENBOF3_ALLOCATOR=mimalloc` for low-RAM / potato-tier builds.
-  - `system` remains the default in sanitizer/CI builds so ASan/UBSan/TSan interceptors remain 100% active.
+Set `OPENBOF3_ALLOCATOR` to `system` or `mimalloc` in [the build configuration](../../cmake/allocators.cmake). Use the system allocator for sanitizer runs. The rpmalloc rows above record an earlier comparison. They are historical measurements.
+
+Use a frame arena for transient UI geometry and a scratch guard for bounded local work. The allocation probe exercises 120 steady frames. Fixed-budget pools use `TlsfPool`. Recheck tail latency on the target hardware before setting a frame budget.

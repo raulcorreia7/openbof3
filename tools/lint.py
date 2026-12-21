@@ -18,19 +18,7 @@ else:
     from format import collect_python_files, resolve_tool
 
 ROOT = Path(__file__).resolve().parent.parent
-LINT_PREFIXES = (
-    "engine/foundation/src/archive/",
-    "engine/core/",
-    "engine/sim/",
-    "engine/rhi/",
-    "engine/slang/",
-    "engine/client/",
-    "engine/hosts/",
-    "sdk/pack/",
-    "games/",
-    "benchmarks/",
-    "tests/properties/",
-)
+LINT_PREFIXES = ("engine/", "sdk/", "games/", "benchmarks/", "tests/")
 
 
 def resolve_ast_grep() -> str | None:
@@ -191,8 +179,13 @@ def main() -> int:
         return 1
 
     db_dir = prepare_filtered_compile_db(build_dir)
-    ct_default = "clang-tidy"
-    ct_cmd = resolve_tool("CLANG_TIDY", ct_default)
+    # Implicit config discovery can print a parse error and still exit successfully.
+    ct_cmd = resolve_tool("CLANG_TIDY", "clang-tidy") + [
+        f"--config-file={ROOT / '.clang-tidy'}"
+    ]
+    verified = subprocess.run(ct_cmd + ["--verify-config"], cwd=ROOT, check=False)
+    if verified.returncode:
+        return verified.returncode
 
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:

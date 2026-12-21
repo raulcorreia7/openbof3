@@ -30,12 +30,13 @@ Checks: >
   -readability-else-after-return,
   -readability-math-missing-parentheses,
   -readability-redundant-member-init,
-  -readability-trailing-comma,
-  -readability-use-concise-preprocessor-directives,
   -readability-named-parameter,
   -readability-redundant-inline-specifier,
   misc-unused-*,
   misc-redundant-expression
 WarningsAsErrors: "*"
-HeaderFilterRegex: "(engine/(core|sim|rhi|slang|client|hosts)|sdk/(include|pack)|games)/.*"
+# Public C ABI headers also compile as C11. Their extern "C" typedefs cannot use C++ aliases.
+CheckOptions:
+  modernize-use-using.IgnoreExternC: true
+HeaderFilterRegex: "(engine|sdk|games|benchmarks|tests)/.*"
 ExcludeHeaderFilterRegex: ".*third_party/.*"

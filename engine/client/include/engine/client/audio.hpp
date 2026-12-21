@@ -72,11 +72,10 @@ struct VoiceHandle {
 [[nodiscard]] Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes, u32 target_sample_rate = 48000,
                                                            u32 target_channels = 2);
 
-// Runtime-dispatched SIMD stereo interleaved mix: dst[i] += src[i] * gain (Highway HWY_DYNAMIC_DISPATCH, scalar
-// fallback).
+// Add interleaved stereo frames with independent gains. Source and destination must not overlap.
 void mix_add_stereo_simd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept;
 
-// Returns the active runtime-dispatched Highway SIMD target name (e.g. "AVX2", "AVX3", "NEON", "Scalar").
+// Name of the mixer implementation used in benchmark reports.
 [[nodiscard]] const char* audio_simd_target_name() noexcept;
 
 class AudioEngine {
