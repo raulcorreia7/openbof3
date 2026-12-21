@@ -22,8 +22,8 @@ private:
         std::string_view id, text;
     };
     struct Key {
-        Group group;
-        u32 index;
+        Group group{};
+        u32 index{};
     };
 
     static constexpr Label commands[]{

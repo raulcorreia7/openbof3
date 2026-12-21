@@ -16,8 +16,8 @@ struct CellWalk {
         f64 x, y;
     };
     struct Step {
-        i32 rise;
-        bool active;
+        i32 rise{};
+        bool active{};
     };
     struct Terrain {
         bool (*open)(Facing);
@@ -26,8 +26,8 @@ struct CellWalk {
         i32 (*floor)(Point);
     };
     struct Fall {
-        Facing facing;
-        i64 height, speed;
+        Facing facing{};
+        i64 height{}, speed{};
     };
 
     Facing (*choose)(Facing, i32, i32, Terrain) = [](Facing start, i32 height, i32 limit, Terrain terrain) {

@@ -15,30 +15,30 @@ struct StatusFade {
         i32 red, green, blue, flags;
     };
     struct Startup {
-        bool active;
-        Palette palette;
+        bool active{};
+        Palette palette{};
     };
     struct FlashStart {
         u32 count;
         i32 offset, shade;
     };
     struct FlashRaise {
-        u32 count;
-        i32 shade;
-        bool advance;
+        u32 count{};
+        i32 shade{};
+        bool advance{};
     };
     struct FlashLower {
-        u32 count;
-        i32 shade;
-        bool finished;
+        u32 count{};
+        i32 shade{};
+        bool finished{};
     };
     struct FadeStep {
-        u8 count;
-        bool finished;
+        u8 count{};
+        bool finished{};
     };
     struct Countdown {
-        u8 count;
-        bool finished;
+        u8 count{};
+        bool finished{};
     };
 
     u32 poison_mask{0x80u};

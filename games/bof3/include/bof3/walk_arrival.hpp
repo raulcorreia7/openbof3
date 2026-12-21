@@ -11,13 +11,13 @@ struct WalkArrival {
     enum class Member : u8 { Leader, Follower };
     enum class Route : u8 { Stay, Gate, Script, Border, Link, Return, Forced };
     struct Approach {
-        Member member;
-        bool on_map, running;
-        u32 streak;
+        Member member{};
+        bool on_map{}, running{};
+        u32 streak{};
     };
     struct Landing {
-        u32 streak;
-        bool regenerate, poison;
+        u32 streak{};
+        bool regenerate{}, poison{};
     };
     struct Probes {
         i32 (*gate)();
@@ -33,8 +33,8 @@ struct WalkArrival {
     };
 
     struct Boundary {
-        u32 counter;
-        bool change, arrived;
+        u32 counter{};
+        bool change{}, arrived{};
     };
 
     // Request the next area before its last outgoing stride. On arrival the

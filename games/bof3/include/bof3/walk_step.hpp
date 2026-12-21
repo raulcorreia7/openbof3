@@ -28,15 +28,15 @@ struct WalkStep {
     } rules;
 
     struct Attempt {
-        Terrain terrain;
-        Facing facing;
-        u32 rate;
-        bool wide, camera;
+        Terrain terrain{};
+        Facing facing{};
+        u32 rate{};
+        bool wide{}, camera{};
     };
 
     struct Height {
-        i32 floor, actor;
-        bool step;
+        i32 floor{}, actor{};
+        bool step{};
     };
 
     struct Link {

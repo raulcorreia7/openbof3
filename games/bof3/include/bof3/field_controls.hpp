@@ -40,13 +40,13 @@ struct FieldControls {
     enum class Pace : u8 { Keep, Walk, Run };
 
     struct Speed {
-        bool poisoned, locked, walk_only, held;
-        u32 auto_run;
+        bool poisoned{}, locked{}, walk_only{}, held{};
+        u32 auto_run{};
     };
 
     struct Stride {
-        u32 remaining;
-        bool end, animate;
+        u32 remaining{};
+        bool end{}, animate{};
     };
 
     EncounterPacing encounters{};

@@ -12,10 +12,10 @@ struct FieldContact {
     enum class Push : u8 { None, Hold, Start };
     enum class Talk : u8 { Ignore, Route, Silent, Direct, Alternate };
     struct Providers {
-        u32 facing;
-        i32 (*actor)(u32 facing, i32 adjust);
-        i32 (*event)();
-        i32 (*inspect)(u32 facing);
+        u32 facing{};
+        i32 (*actor)(u32 facing, i32 adjust) = [](u32, i32) { return i32{}; };
+        i32 (*event)() = []() { return i32{}; };
+        i32 (*inspect)(u32 facing) = [](u32) { return i32{}; };
     };
 
     struct Body {

@@ -15,8 +15,8 @@ struct EncounterPacing {
 
     enum class Cadence : u8 { Free, Single, Double, Alternate };
     struct Beat {
-        u32 moves;
-        bool ready, start;
+        u32 moves{};
+        bool ready{}, start{};
     };
     struct Progress {
         u32 steps{}, threshold{}, phase{};
@@ -57,9 +57,9 @@ struct EncounterPacing {
         bool (*equipped)(u32 slot, bool mantle);
     };
     struct Approach {
-        u32 distance, threshold;
-        i32 draw_time;
-        bool blocked, on_map, hidden;
+        u32 distance{}, threshold{};
+        i32 draw_time{};
+        bool blocked{}, on_map{}, hidden{};
     };
     enum class Route : u8 { Wait, World, Field };
 
