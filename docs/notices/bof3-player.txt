@@ -1,4 +1,4 @@
-BOF3 Player software rasterizer (C++ adaptation in src/platform/video/software_video.cpp) [MIT]
+BOF3 Player software rasterizer (C++ adaptation in games/bof3/video/src/) [MIT]
 -----------------------------------------------------------------------------------------------
 https://github.com/raulcorreia7/bof3-player/blob/df6ac88cd4cef01fd581d49c084c19617f1b6381/psx-machine/src/gpu/raster.rs
 
