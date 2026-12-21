@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <span>
 
 namespace {
 
@@ -117,6 +118,31 @@ TEST_CASE("reflection_snapshot: test_dynamic_pod_migration") {
     REQUIRE_MESSAGE(
         (out2.current == 90 && out2.maximum == 120 && std::abs(out2.regen - 3.0f) < 1e-5f && out2.shield == 0),
         "migrated e2 fields mismatch");
+}
+
+TEST_CASE("reflection_snapshot: hierarchy padding does not affect save bytes") {
+    SimWorld world;
+    auto& registry = world.registry();
+    const auto root = registry.create();
+    const auto child = registry.create();
+    auto& parent = registry.emplace<Parent>(child, root, 1u);
+    auto& children = registry.emplace<Children>(root);
+    children.first_child = child;
+    children.count = 1;
+    const auto save = [&](std::byte fill) {
+        const auto pad = [fill](auto& record, usize end) {
+            auto bytes = std::as_writable_bytes(std::span(&record, 1));
+            for (auto& value : bytes.subspan(end)) value = fill;
+        };
+        pad(parent, offsetof(Parent, depth) + sizeof(parent.depth));
+        pad(children, offsetof(Children, count) + sizeof(children.count));
+        return save_world_binary(registry).bytes;
+    };
+    const auto expected = save(std::byte{0});
+    CHECK(save(std::byte{0x5A}) == expected);
+    SimWorld restored;
+    REQUIRE(load_world_binary(restored.registry(), expected));
+    CHECK(save_world_binary(restored.registry()).bytes == expected);
 }
 
 TEST_CASE("reflection_snapshot: test_snapshot_clone_and_mod_saves") {
