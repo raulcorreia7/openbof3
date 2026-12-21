@@ -102,17 +102,23 @@ private:
     std::vector<std::string> targets_;
 };
 
-// Adds every file path below directory in one mount.
-std::expected<void, vfs_error> collect_files(const mount& provider, const std::string& directory,
-                                             std::set<std::string>& files) {
-    const auto entries = provider.list(directory);
-    if (!entries) return std::unexpected(entries.error());
-    for (const auto& entry : *entries) {
-        auto path = directory.empty() ? entry.name : directory + '/' + entry.name;
-        if (!entry.directory) {
-            files.insert(std::move(path));
-        } else if (auto below = collect_files(provider, path, files); !below) {
-            return below;
+std::expected<void, vfs_error> collect_files(const mount& provider, std::string_view root, auto add) {
+    std::vector<std::string> pending;
+    pending.emplace_back(root);
+    while (!pending.empty()) {
+        auto directory = std::move(pending.back());
+        pending.pop_back();
+        auto entries = provider.list(directory);
+        if (!entries) {
+            if (directory != root && entries.error() == vfs_error::not_found) return std::unexpected(vfs_error::io);
+            return std::unexpected(entries.error());
+        }
+        for (auto& entry : *entries) {
+            auto path = directory.empty() ? std::move(entry.name) : directory + '/' + entry.name;
+            if (entry.directory)
+                pending.push_back(std::move(path));
+            else
+                add(std::move(path));
         }
     }
     return {};
@@ -129,6 +135,14 @@ std::expected<bool, vfs_error> under_file(const mount& provider, const std::stri
 }
 
 } // namespace
+
+std::expected<std::vector<std::string>, vfs_error> mount::list_files(std::string_view directory) const {
+    std::vector<std::string> files;
+    const auto result = collect_files(*this, directory, [&](std::string path) { files.push_back(std::move(path)); });
+    if (!result) return std::unexpected(result.error());
+    std::ranges::sort(files);
+    return files;
+}
 
 std::expected<std::string, vfs_error> read_text(const mount& files, std::string_view path, usize max_bytes) {
     const auto entry = files.stat(path);
@@ -401,9 +415,10 @@ std::expected<std::vector<dir_entry>, vfs_error> vfs::list(std::string_view dire
 
 std::expected<std::vector<vfs::overlap>, vfs_error> vfs::overlaps() const {
     std::set<std::string> files;
-    for (const auto& s : slots_)
-        if (auto collected = collect_files(*s.provider, "", files); !collected)
-            return std::unexpected(collected.error());
+    for (const auto& s : slots_) {
+        auto result = collect_files(*s.provider, "", [&](std::string path) { files.insert(std::move(path)); });
+        if (!result) return std::unexpected(result.error());
+    }
 
     std::vector<overlap> report;
     for (const auto& path : files) {
