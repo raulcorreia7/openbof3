@@ -1,0 +1,40 @@
+read_count(scene_rows game/game.h SCENARIO_COUNT)
+read_count(scene_width scenario/flags.h SCENE_FLAG_ROW_BYTES)
+read_count(event_width menu/save_data.h SCENE_EVENT_FLAG_BYTES)
+read_count(script_slots game/script.h SCRIPT_VAR_COUNT)
+read_count(script_shift game/script.h SCRIPT_VAR_SHIFT)
+execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${COMPAT_DECOMP_DIR}"
+    cat-file blob "${revision}:include/menu/clock.h"
+    OUTPUT_VARIABLE clock_header COMMAND_ERROR_IS_FATAL ANY)
+string(REGEX MATCH "#define GAME_CLOCK_THIRTIETHS_PER_SECOND[^}]*} GameClock;" clock_layout "${clock_header}")
+if(NOT clock_layout)
+    message(FATAL_ERROR "Missing clock layout in the pinned menu header")
+endif()
+
+read_match(update_clock engine/state/mode/game_clock.c "void Game_UpdateClock")
+set(scene_predicates IsScenarioEqual IsAreaEqual TestSceneFlag IsScenarioStateEqual
+                     IsCellTypeEqual TestScenarioFlag IsLeaderEqual TestEventFlag)
+foreach(name IN LISTS scene_predicates)
+    read_match(predicate engine/state/progress/game_scenario_tests.c "u8 Game_${name}")
+    string(APPEND scenario_tests "${predicate}\n")
+endforeach()
+list(APPEND scene_predicates IsScenarioAtMost IsScriptVar0Equal IsScriptVar1Equal
+     IsScriptVar2Equal IsScriptVar3Equal)
+set(script_actions ScriptVarSet ScriptVarIsEqual ScriptVarInc TestNever)
+foreach(name IN LISTS scene_predicates script_actions)
+    string(APPEND rename_handlers "#define Game_${name} port_${name}\n")
+    string(APPEND restore_handlers "#undef Game_${name}\n")
+    if(name IN_LIST scene_predicates)
+        string(APPEND conditions "    {\"${name}\", Game_${name}, port_${name}},\n")
+    else()
+        string(APPEND actions "    {\"${name}\", Game_${name}, port_${name}},\n")
+    endif()
+endforeach()
+
+configure_file(scene_rules.c.in scene_rules.c @ONLY)
+add_executable(bof3_scene_rules_test scene_rules_test.cpp "${CMAKE_CURRENT_BINARY_DIR}/scene_rules.c"
+    ../../transition/play_clock.cpp ../../transition/scenario_conditions.cpp ../../transition/scenario_variables.cpp)
+target_include_directories(bof3_scene_rules_test PRIVATE ../../transition)
+target_link_libraries(bof3_scene_rules_test PRIVATE bof3::compat)
+target_compile_options(bof3_scene_rules_test PRIVATE "$<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-fno-strict-aliasing>")
+add_test(NAME bof3_compat_scene_rules COMMAND bof3_scene_rules_test)

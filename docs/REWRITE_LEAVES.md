@@ -1,6 +1,6 @@
 # OpenBOF Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 3 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 5 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
@@ -51,14 +51,14 @@
 
 ## RW-04
 
-**Global flags, scenario progress & script variables** — Unit/Decoder: `5 / 5` · Interactive Playable: `0 / 5` · Closure: `Individual` · Parity test: `bof3_flags_progress_parity_test`
+**Global flags, scenario progress & script variables** — Unit/Decoder: `5 / 5` · Interactive Playable: `2 / 5` · Closure: `Individual` · Parity test: `bof3_flags_progress_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-04.001` | `engine_module` | `decomp/src/engine/state/progress/game_is_scenario_at_most.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-04.001` | `engine_module` | `decomp/src/engine/state/progress/game_is_scenario_at_most.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_scene_rules + bof3_runtime + bof3_client_retail_boot` |
 | `RW-04.002` | `engine_module` | `decomp/src/engine/state/progress/game_placement_test.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
 | `RW-04.003` | `engine_module` | `decomp/src/engine/state/progress/game_scenario_tests.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
-| `RW-04.004` | `engine_module` | `decomp/src/engine/state/progress/game_script_vars.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
+| `RW-04.004` | `engine_module` | `decomp/src/engine/state/progress/game_script_vars.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_scene_rules + bof3_runtime + bof3_client_retail_boot` |
 | `RW-04.005` | `engine_module` | `decomp/src/engine/sys/flags/flags.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
 
 ## RW-05

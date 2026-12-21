@@ -17,14 +17,19 @@ from projection import (
     block_motion,
     damage_numbers,
     families,
+    field_requests,
     menu,
     movement_step,
     pace,
     party,
+    placement,
+    play_clock,
     progression,
     rock_collision,
     round_end,
     route_wait,
+    scenario_conditions,
+    scene_frame,
     status_fade,
     turn_order,
     turn_queue,
@@ -41,14 +46,24 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     game = Path(f"decomp-{revision}")
     host = Path(f"enhanced-{host_revision}")
     header = "src/console/bus/console.h"
-    console = Projection(enhanced, host_revision).source(header)
+    provider = Projection(enhanced, host_revision)
+    console = provider.source(header)
     anchor = "struct Console\n{"
     if console.count(anchor) != 1:
         raise ValueError("unexpected console declaration")
-    console = "namespace bof3 { struct SessionControls; }\n" + console.replace(
-        anchor, anchor + "\n    const bof3::SessionControls* controls = nullptr;"
+    provider.headers("src/console/bus", "session_scene_frame.h")
+    console = (
+        '#include "session_scene_frame.h"\n'
+        + "namespace bof3 { struct SessionControls; }\n"
+        + console.replace(
+            anchor,
+            anchor
+            + "\n    SessionSceneFrame scene{};\n    const bof3::SessionControls* controls = nullptr;",
+        )
     )
-    publish(host / header, console)
+    provider.files[header] = console
+    for path, text in provider.files.items():
+        publish(host / path, text)
 
     out = Projection(decomp, revision)
     menu.title(out)
@@ -60,6 +75,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     world.ripple(out)
     world.cedar(out)
     party.field(out)
+    field_requests.install(out)
     world.world_map(out)
     party.steps(out)
     battle.encounters(out)
@@ -68,6 +84,10 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     battle.events(out)
     # The camera loads GAME data before each consumer takes its dispatch tables.
     world.camera(out)
+    play_clock.install(out)
+    placement.install(out)
+    scenario_conditions.install(out)
+    scene_frame.install(out)
     party.actors(out)
     party.script_walk(out)
     party.actor_schedule(out)

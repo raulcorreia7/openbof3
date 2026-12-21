@@ -1,8 +1,18 @@
 # OpenBOF migration log
 
-This record preserves the evidence and design decisions through session ABI 37. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
+This record preserves the evidence and design decisions through session ABI 38. Each result applies to the revision, replay and provider named in its entry. Commands and file locations describe those runs. Use the [live plan](full-transparent-port.md) for current work, the [inventory](full-transparent-port.md#reproducible-inventory) for the latest counts and the [README](../../README.md#play-on-linux) to play.
 
 Jump to the [first transfers](#input-and-title), [save checks](#commerce-and-memory-cards), [field components](#field-components-and-encounters), [renderer comparisons](#renderer-comparisons), [recordings](#recorded-route-results), [retired units](#unit-retirements) or [library measurements](#package-validation-and-library-selection).
+
+## Scenario variables and the train
+
+Rebuild the game, provider and content adapters together for session ABI 38. Each EnTT world owns its [scenario cursor and script variables](../../games/bof3/include/bof3/scenario_state.hpp). [The adapter](../../games/bof3/transition/scene_frame.hpp) checks the representable range before a guest tick. Suspended scripts keep stable addresses in a per-console window. The adapter copies back only the cursor and the four visible bytes. Additional variables remain in the world. The old `g_ScenarioState` and `g_ScriptVars` symbols are absent from the provider.
+
+**RW-04.001 and RW-04.004 acceptance.** The [reference test](../../games/bof3/compat/tests/scene_rules_test.cpp) compares the projected handlers with pinned C, including byte wrap, signed operands and instruction advances. A separate instrumented 85,000-tick save-and-load run reached the chapter limit check twice and executed 89,100 variable comparisons, 84 assignments and 137 increments. The placement and other scenario handlers still have unobserved paths.
+
+Run `make test-game` with `BOF3_DISC` pointing to the USA disc. The [client test](../../games/bof3/tests/retail_boot_and_dauna.py) checks six chapter and variable checkpoints in `save-and-load.replay` through tick 21,100. The decoded frame and 15,555,794 stereo samples matched pinned Enhanced. The inspected `train_cage.png` shows the cage and the guard beside the train. In a separate windowed run under Xvfb, XTest key events advanced the scene from the miners and the whelp through the moving train. The chapter limit check ran at ticks 19,910 and 20,370. Live key timing differed from the scripted replay.
+
+The longer replay matched the preceding OpenBOF run for all 18 captures, both memory cards and stereo PCM. It matched Enhanced for 17 of 18 captures. The existing difference at tick 51,000 remains open.
 
 ## Session record layout
 

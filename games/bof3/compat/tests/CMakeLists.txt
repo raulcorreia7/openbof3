@@ -7,6 +7,7 @@ add_executable(bof3_compat_tests mine_test.cpp shop_test.cpp woods_test.cpp mano
 target_include_directories(bof3_compat_tests PRIVATE ../../src ../../include ../../tests/fixtures)
 if(COMPAT_DECOMP_DIR)
     include(scenario_state.cmake)
+    include(scene_rules.cmake)
     include(inventory_shop.cmake)
     include(field_motion.cmake)
     include(battle.cmake)
