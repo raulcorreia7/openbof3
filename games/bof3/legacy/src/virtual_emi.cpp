@@ -1,12 +1,15 @@
 #include <bof3/legacy/virtual_emi.hpp>
 #include <content/retail/actors.hpp>
+#include <content/retail/addresses.hpp>
 #include <content/retail/area.hpp>
 #include <content/retail/registry.hpp>
 #include <content/retail/resources.hpp>
 #include <foundation/io/path.hpp>
 #include <foundation/io/source.hpp>
 
+#include "field_animation.hpp"
 #include "field_grid.hpp"
+#include "field_map_patch.hpp"
 #include "field_placement.hpp"
 
 #include <algorithm>
@@ -106,6 +109,8 @@ void validate_payload(const content::retail::Format& format, const content::reta
         check_slots(before.second, after.second);
     } else if (layout == EmiLayout::Fixed && format.id == "area-actors") {
         check_scene_links(entry.payload, bytes);
+    } else if (format.id == "area-map" && layout == EmiLayout::Fixed) {
+        if (!valid_field_map(entry.payload, bytes)) throw std::invalid_argument("invalid area map change");
     } else if (format.id == "area-map") {
         const auto before = parse_area(entry.payload);
         const auto after = parse_area(bytes);
@@ -121,21 +126,32 @@ struct FieldArchive {
     u8 width{};
     u8 height{};
     FieldArchiveEntries entries{};
+    const content::retail::EmiEntry* animation = nullptr;
 };
+
+bool area_animation(const content::retail::EmiEntry& entry) noexcept {
+    return entry.file_type == 0 && entry.ram_ptr == content::retail::usa_addresses.area_script;
+}
 
 [[nodiscard]] FieldArchive inspect_field(const EmiArchive& archive, std::string_view path) {
     FieldArchive field;
-    if (!canonical_field_area(path, field.area) || !canonical_field_entries(archive, field.area, field.entries))
-        return {};
+    if (!canonical_field_area(path, field.area)) return {};
+    const auto first = std::ranges::find_if(archive.entries, area_animation);
+    if (first != archive.entries.end() && std::none_of(first + 1, archive.entries.end(), area_animation))
+        field.animation = &*first;
+
+    FieldArchiveEntries entries{};
+    if (!canonical_field_entries(archive, field.area, entries)) return field;
     try {
-        const auto map = content::retail::parse_area(field.entries.map->payload);
+        const auto map = content::retail::parse_area(entries.map->payload);
         field.width = map.layout().width;
         field.height = map.layout().height;
-        if (field.width == 0 || field.height == 0) return {};
-        return field;
+        if (field.width && field.height) field.entries = entries;
     } catch (const std::exception&) {
-        return {};
+        // Grid and placement edits require a map. The animation table is independent.
+        return field;
     }
+    return field;
 }
 
 using Payload = std::vector<std::byte>;
@@ -143,7 +159,7 @@ using Payload = std::vector<std::byte>;
 [[nodiscard]] std::expected<Payload, VirtualEmiError> read_overlay(const foundation::io::vfs& files,
                                                                    const std::string& path,
                                                                    const VirtualEmiOptions& options, u64 total_bytes,
-                                                                   usize original_size, bool setup) {
+                                                                   usize original_size, bool same_size) {
     const auto info = files.select_file(path);
     if (!info) {
         return fail(map_vfs_error(info.error()),
@@ -161,7 +177,7 @@ using Payload = std::vector<std::byte>;
     if (total_bytes > options.max_total_overlay_bytes || size > options.max_total_overlay_bytes - total_bytes) {
         return fail(VirtualEmiErrorCode::oversize_overlay, "EMI overlay '" + path + "' exceeds the total size limit");
     }
-    if ((options.layout == EmiLayout::Fixed || setup) && size != original_size) {
+    if ((options.layout == EmiLayout::Fixed || same_size) && size != original_size) {
         return fail(VirtualEmiErrorCode::invalid_overlay, "EMI overlay '" + path + "' changes payload length from " +
                                                               std::to_string(original_size) + " to " +
                                                               std::to_string(size));
@@ -211,6 +227,11 @@ struct OverlayPolicy {
         const auto [kind, format] =
             custom ? EmiSlotClassification{(*custom)(slot, original)} : classify_emi_slot(original);
         const bool setup = field.entries.module == &original;
+        const bool animation = field.animation == &original;
+        if (!custom && area_animation(original) && !animation) {
+            return fail(VirtualEmiErrorCode::invalid_overlay,
+                        "EMI area animation overlay '" + path + "' has a noncanonical path or duplicate script slot");
+        }
         // The general format classifier labels a completely empty grid as reserved.
         const bool grid = field.entries.cells == &original && original.payload.size() == kFieldGridBytes;
         if (kind == EmiSlotKind::OpaqueCode && !setup && !grid) {
@@ -220,14 +241,19 @@ struct OverlayPolicy {
             return fail(VirtualEmiErrorCode::invalid_argument,
                         "EMI slot classifier returned an unknown kind for slot " + std::to_string(slot));
         }
-        auto bytes = read_overlay(files, path, options, total_bytes, original.payload.size(), setup);
+        auto bytes = read_overlay(files, path, options, total_bytes, original.payload.size(), setup || animation);
         if (!bytes) return bytes;
         if (setup) {
             if (auto result = rebuild_setup(field, options, *bytes, path); !result)
                 return std::unexpected(std::move(result.error()));
             return bytes;
         }
-        if (format) {
+        if (animation) {
+            if (!valid_field_animation(original.payload, *bytes)) {
+                return fail(VirtualEmiErrorCode::invalid_overlay,
+                            "EMI area animation overlay '" + path + "' exceeds the show-step mutation limits");
+            }
+        } else if (format) {
             try {
                 validate_payload(*format, original, *bytes, options.layout);
             } catch (const std::exception& error) {

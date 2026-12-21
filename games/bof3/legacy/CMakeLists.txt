@@ -1,7 +1,14 @@
 # EMI composition has no host, client, or disc dependency.
-add_library(bof3_emi STATIC src/virtual_emi.cpp src/field_placement.cpp)
+add_library(bof3_emi STATIC
+	src/virtual_emi.cpp
+	src/field_placement.cpp
+	src/field_exits.cpp
+	src/field_map_patch.cpp
+	src/field_animation.cpp
+)
 add_library(bof3::emi ALIAS bof3_emi)
 target_sources(bof3_emi PUBLIC FILE_SET HEADERS BASE_DIRS include FILES include/bof3/legacy/virtual_emi.hpp)
+target_include_directories(bof3_emi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 target_link_libraries(bof3_emi PUBLIC foundation::io openbof3::sdk_content_retail PRIVATE openbof3::warnings)
 
 add_library(bof3_legacy SHARED
@@ -75,6 +82,9 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_legacy_tests games_bof3_virtual_emi tests/virtual_emi_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_field_grid tests/field_grid_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_field_placement tests/field_placement_test.cpp)
+	add_doctest_source(bof3_legacy_tests games_bof3_field_exits tests/field_exits_test.cpp)
+	add_doctest_source(bof3_legacy_tests games_bof3_field_map_patch tests/field_map_patch_test.cpp)
+	add_doctest_source(bof3_legacy_tests games_bof3_field_animation tests/field_animation_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_studio_session tests/studio_session_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_session_media tests/session_media_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_legacy tests/legacy_adapter_test.cpp)

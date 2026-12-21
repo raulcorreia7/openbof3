@@ -135,6 +135,51 @@ TEST_CASE("Field placement rejects edits outside actor operands without changing
     rejects(candidate);
 }
 
+TEST_CASE("Field placement applies validated exit destinations with actor operands") {
+    auto fixture = make_area_fixture(3);
+    attach_field_exits(fixture);
+    const auto row0 = kExitTableStart;
+    const auto donor = kExitTableStart + kExitRowBytes;
+
+    auto candidate = fixture.module;
+    candidate[kActorOffset] = byte{0x05};
+    put_be16(candidate, kActorOffset + 1, 2);
+    put_bytes(candidate, kActorOffset + 6, {0x01, 0x02, 0x00, 0x03});
+    put_bytes(candidate, kPropOffset + 2, {0x01, 0x04, 0x00, 0x04});
+    candidate[kNpcOffset] = byte{0x67};
+    for (usize i = 2; i < 8; ++i) candidate[row0 + i] = fixture.module[donor + i];
+    candidate[row0 + 10] = fixture.module[donor + 10];
+
+    auto applied = fixture.module;
+    REQUIRE(apply(fixture, applied, candidate));
+    CHECK(applied == candidate);
+
+    auto exit_only = fixture.module;
+    for (usize i = 2; i < 8; ++i) exit_only[row0 + i] = fixture.module[donor + i];
+    exit_only[row0 + 10] = fixture.module[donor + 10];
+    auto exit_applied = fixture.module;
+    REQUIRE(apply(fixture, exit_applied, exit_only));
+    CHECK(exit_applied == exit_only);
+
+    const auto rejects = [&](const Bytes& changed) {
+        auto target = fixture.module;
+        CHECK_FALSE(apply(fixture, target, changed));
+        CHECK(target == fixture.module);
+    };
+    auto bad_exit = candidate;
+    bad_exit[row0 + 2] ^= byte{1};
+    rejects(bad_exit);
+    auto bad_exit_operand = candidate;
+    bad_exit_operand[row0 + 4] ^= byte{1};
+    rejects(bad_exit_operand);
+    auto bad_actor = candidate;
+    bad_actor[kActorOffset] = byte{0x08};
+    rejects(bad_actor);
+    auto bad_prefix = candidate;
+    bad_prefix[60] ^= byte{1};
+    rejects(bad_prefix);
+}
+
 TEST_CASE("Field placement covers every retail actor record shape") {
     struct Shape {
         u8 size;
