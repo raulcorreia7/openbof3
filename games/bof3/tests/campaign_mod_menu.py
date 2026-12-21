@@ -18,7 +18,8 @@ from typing import Self
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from disc_source import resolve_disc
-from verify_parity import decode_png_rgba, headless_env
+from parity.png import decode_png_rgba
+from parity.runners import headless_env
 
 TESTS = Path(__file__).resolve().parent
 FIXTURE_PACK = TESTS / "fixtures/campaign_control"

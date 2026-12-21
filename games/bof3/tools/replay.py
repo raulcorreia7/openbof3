@@ -2,54 +2,7 @@
 
 from __future__ import annotations
 
-from replay_lib import (
-    BUTTONS,
-    ENVIRONMENT,
-    REPLAYS,
-    ROOT,
-    VANILLA,
-    audit,
-    audit_captures,
-    audit_file,
-    audit_trial,
-    check_client_timeline,
-    cue_tracks,
-    digest,
-    expected_checkpoints,
-    image_trace,
-    main,
-    play,
-    preflight,
-    recording,
-    resident_top_at,
-    resolve_disc,
-    trial_result,
-)
-
-__all__ = [
-    "BUTTONS",
-    "ENVIRONMENT",
-    "REPLAYS",
-    "ROOT",
-    "VANILLA",
-    "audit",
-    "audit_captures",
-    "audit_file",
-    "audit_trial",
-    "check_client_timeline",
-    "cue_tracks",
-    "digest",
-    "expected_checkpoints",
-    "image_trace",
-    "main",
-    "play",
-    "preflight",
-    "recording",
-    "resident_top_at",
-    "resolve_disc",
-    "trial_result",
-]
-
+from replay_runner.cli import main
 
 if __name__ == "__main__":
     try:
