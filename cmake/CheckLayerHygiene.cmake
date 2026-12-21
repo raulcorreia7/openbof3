@@ -151,7 +151,7 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
-	if(path MATCHES "^sdk/modding/(src/(portable/|package_host[.])|include/openbof3/modding/(validation|string_map|prototype_registry|package|package_host)[.]hpp$)")
+	if(path MATCHES "^sdk/modding/(src/(portable/|host/)|include/openbof3/modding/(validation|string_map|prototype_registry|package|package_host)[.]hpp$)")
 		set(package_host FALSE)
 		if(path MATCHES "/package_host[.]")
 			set(package_host TRUE)

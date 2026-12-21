@@ -1,4 +1,4 @@
-#include "wire/animation.hpp"
+#include "../wire/animation.hpp"
 
 #include <content/retail/animation.hpp>
 #include <foundation/base/scalars.hpp>

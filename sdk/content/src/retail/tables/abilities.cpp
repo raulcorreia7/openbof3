@@ -1,6 +1,6 @@
 #include <content/retail/abilities.hpp>
 
-#include "wire/wire.hpp"
+#include "../wire/wire.hpp"
 
 #include <algorithm>
 #include <utility>

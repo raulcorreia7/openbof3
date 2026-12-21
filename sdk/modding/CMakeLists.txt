@@ -1,6 +1,6 @@
 add_library(openbof3_sdk_modding_data STATIC
-	src/portable/prototype_registry.cpp
-	src/portable/prototype_toml.cpp
+	src/portable/data/prototype_registry.cpp
+	src/portable/data/prototype_toml.cpp
 )
 add_library(openbof3::sdk_modding_data ALIAS openbof3_sdk_modding_data)
 target_sources(openbof3_sdk_modding_data PUBLIC
@@ -21,7 +21,7 @@ target_link_libraries(openbof3_sdk_modding_data
 )
 
 add_library(openbof3_sdk_modding_package STATIC
-	src/portable/package.cpp
+	src/portable/package/package.cpp
 )
 add_library(openbof3::sdk_modding_package ALIAS openbof3_sdk_modding_package)
 target_sources(openbof3_sdk_modding_package PUBLIC
@@ -39,7 +39,7 @@ target_link_libraries(openbof3_sdk_modding_package
 		openbof3::warnings
 )
 
-add_library(openbof3_sdk_modding_host STATIC src/package_host.cpp)
+add_library(openbof3_sdk_modding_host STATIC src/host/package_host.cpp)
 add_library(openbof3::sdk_modding_host ALIAS openbof3_sdk_modding_host)
 target_sources(openbof3_sdk_modding_host PUBLIC
 	FILE_SET HEADERS BASE_DIRS include FILES include/openbof3/modding/package_host.hpp
@@ -50,12 +50,12 @@ target_link_libraries(openbof3_sdk_modding_host
 )
 
 add_library(openbof3_sdk_modding STATIC
-	src/prototype_luau.cpp
-	src/hook_registry.cpp
-	src/trigger_registry.cpp
-	src/mod_loader.cpp
-	src/mod_runtime.cpp
-	src/custom_area.cpp
+	src/runtime/prototype_luau.cpp
+	src/runtime/custom_area.cpp
+	src/runtime/mod_runtime.cpp
+	src/registry/hook_registry.cpp
+	src/registry/trigger_registry.cpp
+	src/loader/mod_loader.cpp
 )
 add_library(openbof3::sdk_modding ALIAS openbof3_sdk_modding)
 target_sources(openbof3_sdk_modding PUBLIC
