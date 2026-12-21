@@ -188,9 +188,11 @@ void DialogueSession::render(RenderFrameOutput& frame, std::span<const RenderIma
     for (usize i = 0u; i < choices.items.size(); ++i) {
         const DialogueChoiceView& item = choices.items[i];
         const bool selected = choices.first + i == choices.selected;
-        const Vec4 color = item.state == DialogueChoiceState::Available
-                               ? (selected ? kDialogueSelectedColor : kDialogueChoiceColor)
-                               : kDialogueDisabledColor;
+        Vec4 color = kDialogueChoiceColor;
+        if (item.state != DialogueChoiceState::Available)
+            color = kDialogueDisabledColor;
+        else if (selected)
+            color = kDialogueSelectedColor;
         if (selected) draw_cursor_art(frame, art, ratio, left, cursor_y, line_height, cursor_layer);
         const StrView text = item.text.empty() ? StrView{item.text_key} : StrView{item.text};
         label(frame, choice_x, cursor_y, line_height, text, color, text_layer);
