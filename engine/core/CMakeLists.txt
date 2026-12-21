@@ -1,8 +1,8 @@
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(OPENBOF3_ZSTD REQUIRED IMPORTED_TARGET libzstd)
-pkg_check_modules(OPENBOF3_DAV1D REQUIRED IMPORTED_TARGET dav1d)
-pkg_check_modules(OPENBOF3_OPUS REQUIRED IMPORTED_TARGET opus)
+pkg_check_modules(ENGINE_ZSTD REQUIRED IMPORTED_TARGET libzstd)
+pkg_check_modules(ENGINE_DAV1D REQUIRED IMPORTED_TARGET dav1d)
+pkg_check_modules(ENGINE_OPUS REQUIRED IMPORTED_TARGET opus)
 find_path(GLM_INCLUDE_DIR glm/glm.hpp REQUIRED)
 
 add_library(engine_core SHARED
@@ -62,7 +62,7 @@ if(ENABLE_TRACY)
 	target_compile_definitions(engine_core PUBLIC ENGINE_ENABLE_TRACY=1)
 endif()
 
-if(OPENBOF3_ALLOCATOR STREQUAL "mimalloc" AND TARGET mimalloc-static)
+if(ENGINE_ALLOCATOR STREQUAL "mimalloc" AND TARGET mimalloc-static)
 	target_compile_definitions(engine_core PRIVATE ENGINE_ALLOCATOR_MIMALLOC=1)
 	target_link_libraries(engine_core PRIVATE mimalloc-static)
 endif()
@@ -74,10 +74,10 @@ target_link_libraries(engine_core
 		Threads::Threads
 		ankerl::unordered_dense
 	PRIVATE
-		openbof3::warnings
-		PkgConfig::OPENBOF3_ZSTD
-		PkgConfig::OPENBOF3_DAV1D
-		PkgConfig::OPENBOF3_OPUS
+		engine::warnings
+		PkgConfig::ENGINE_ZSTD
+		PkgConfig::ENGINE_DAV1D
+		PkgConfig::ENGINE_OPUS
 		cgltf::cgltf
 		wuffs::wuffs
 		stb::stb
@@ -88,7 +88,7 @@ target_compile_definitions(engine_core PRIVATE ENGINE_HAS_WUFFS=1)
 
 if(BUILD_TESTING)
 	add_executable(engine_core_tests)
-	target_link_libraries(engine_core_tests PRIVATE engine::core foundation::host openbof3::test_main openbof3::warnings)
+	target_link_libraries(engine_core_tests PRIVATE engine::core foundation::host engine::test_main engine::warnings)
 	foreach(name IN ITEMS clock types_strings arena rng jobs vfs_assets format_adapters logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()

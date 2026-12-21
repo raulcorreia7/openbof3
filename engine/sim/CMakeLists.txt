@@ -1,6 +1,6 @@
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-pkg_check_modules(OPENBOF3_LZ4 REQUIRED IMPORTED_TARGET liblz4)
+pkg_check_modules(ENGINE_LZ4 REQUIRED IMPORTED_TARGET liblz4)
 
 add_library(engine_sim SHARED
 	src/world.cpp
@@ -59,16 +59,16 @@ target_link_libraries(engine_sim
 		engine::core
 		EnTT::EnTT
 		ankerl::unordered_dense
-		OpenBOF::GameSDK
+		engine::game_abi
 	PRIVATE
-		openbof3::warnings
+		engine::warnings
 		foundation::base
 		foundation::io
 		Threads::Threads
 		Luau::Compiler
 		Luau::VM
 		Luau::Ast
-		PkgConfig::OPENBOF3_LZ4
+		PkgConfig::ENGINE_LZ4
 )
 if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)
@@ -81,7 +81,7 @@ endif()
 
 if(BUILD_TESTING)
 	add_executable(engine_sim_tests)
-	target_link_libraries(engine_sim_tests PRIVATE engine::sim openbof3::test_main openbof3::warnings)
+	target_link_libraries(engine_sim_tests PRIVATE engine::sim engine::test_main engine::warnings)
 	foreach(name IN ITEMS ecs_benchmark hierarchy_relations_prefab reflection_snapshot events_scheduler)
 		add_doctest_source(engine_sim_tests engine_sim_${name} tests/${name}.cpp)
 	endforeach()
@@ -96,9 +96,9 @@ if(BUILD_TESTING)
 		set_source_files_properties(tests/hot_reload_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_STATIC_GAME=1)
 	else()
 		add_library(test_game_v1 SHARED tests/test_game_v1.cpp)
-		target_link_libraries(test_game_v1 PRIVATE engine::sim openbof3::warnings)
+		target_link_libraries(test_game_v1 PRIVATE engine::sim engine::warnings)
 		add_library(test_game_v2 SHARED tests/test_game_v2.cpp)
-		target_link_libraries(test_game_v2 PRIVATE engine::sim openbof3::warnings)
+		target_link_libraries(test_game_v2 PRIVATE engine::sim engine::warnings)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 			target_compile_options(test_game_v1 PRIVATE -fno-gnu-unique)
 			target_compile_options(test_game_v2 PRIVATE -fno-gnu-unique)
@@ -106,11 +106,11 @@ if(BUILD_TESTING)
 
 		# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
 		add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
-		target_link_libraries(test_module_v1 PRIVATE OpenBOF::GameSDK EnTT::EnTT openbof3::warnings)
+		target_link_libraries(test_module_v1 PRIVATE engine::game_abi EnTT::EnTT engine::warnings)
 		add_library(test_module_v2 SHARED tests/test_module_v2.cpp)
-		target_link_libraries(test_module_v2 PRIVATE OpenBOF::GameSDK EnTT::EnTT openbof3::warnings)
+		target_link_libraries(test_module_v2 PRIVATE engine::game_abi EnTT::EnTT engine::warnings)
 		add_library(test_module_bad_abi SHARED tests/test_module_bad_abi.cpp)
-		target_link_libraries(test_module_bad_abi PRIVATE OpenBOF::GameSDK openbof3::warnings)
+		target_link_libraries(test_module_bad_abi PRIVATE engine::game_abi engine::warnings)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 			target_compile_options(test_module_v1 PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)
 			target_compile_options(test_module_v2 PRIVATE -fno-gnu-unique -fvisibility=hidden -fvisibility-inlines-hidden)

@@ -86,7 +86,7 @@ pkg_check_modules(SIMDJSON REQUIRED IMPORTED_TARGET simdjson)
 
 add_subdirectory(pack)
 add_subdirectory(modding)
-if(OPENBOF_BUILD_BOF3 OR OPENBOF_BUILD_CONTENT)
+if(OPENBOF_BUILD_CONTENT)
 	add_subdirectory(content)
 endif()
 
