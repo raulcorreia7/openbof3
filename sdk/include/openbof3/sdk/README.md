@@ -13,7 +13,7 @@ cmake --build build/example
 build/sdk/bin/openbof3_headless --pack sdk/tests/external --game "$(cat build/example/module.txt)" --ticks 120 --verify-zero-alloc
 ```
 
-Use `module_cpp.txt` to run the C++ example. The host checks [GameModuleApi](../../../../engine/sim/include/engine/sim/game_api_abi.h) and calls the exported `engine_game_module_get_api` function. Keep state private and use the service table. Check both the ABI version and the size before accessing fields. The [examples](../../../tests/external) need only C11 or C++17 and the two installed C headers. The installed package also exports `OpenBOF::Headless` on Linux when built from the root project.
+Use `module_cpp.txt` to run the C++ example. The host checks [GameModuleApi](../../../../sdk/abi/include/engine/sim/game_api_abi.h) and calls the exported `engine_game_module_get_api` function. Keep state private and use the service table. Check both the ABI version and the size before accessing fields. The [examples](../../../tests/external) need only C11 or C++17 and the two installed C headers. The installed package also exports `OpenBOF::Headless` on Linux when built from the root project.
 
 ```cmake
 find_package(OpenBOF CONFIG REQUIRED)
@@ -79,7 +79,7 @@ Add `--physics` for the optional simulation demo. The [pack](../../../../games/s
 
 ## Standalone gameplay rules
 
-Use the C module ABI for a reloadable game. Apply `OPENBOF3_GAME_MODULE_EXPORT` on the definition of `engine_game_module_get_api` so hidden-visibility and Windows builds export that entry point.
+Use the C module ABI for a reloadable game. Define `OPENBOF3_IMPLEMENT_GAME_MODULE` before including the C header in the file that implements the module. Mark the definition of `engine_game_module_get_api` with `OPENBOF3_GAME_MODULE_EXPORT`. Windows needs the export attribute on the first declaration.
 
 To embed rules in a C++23 application with its own world, install them directly. This build requires CMake 3.24 or newer and a C++23 toolchain. It runs without a host, registry, disc, or third-party game libraries.
 
@@ -97,6 +97,53 @@ target_link_libraries(my_game PRIVATE OpenBOF::Gameplay)
 ```
 
 Use [CharacterStats](../../../../games/bof3/include/bof3/character_stats.hpp) for 64-bit growth and optional caps. For large encounters, set `turns.sort_ranks = bof3::TurnOrder::initiative_order` on a `bof3::TurnOrder` instance. This sorts by descending score and then ascending slot in O(n log n) comparisons. The default preserves the campaign's swap order for ties. Rebuild consumers when changing C++ headers or toolchain ABI.
+
+## Portable consumers
+
+The source SDK now owns both C headers under [abi/include](../../../abi/include). You can copy the entire `sdk/` folder to a separate project, configure it and install the GameSDK component without the engine checkout. The installed include names remain `openbof3/sdk/game_api.h` and `engine/sim/game_api_abi.h`.
+
+Use [foundation::io](../../../../engine/foundation/tests/consumer/) when the application only needs byte sources, virtual paths, mounts and package ordering. The following build does not require SDL, EnTT, Luau, a host filesystem or a compression library.
+
+```sh
+cmake -S engine/foundation/tests/consumer -B build/io-consumer -G Ninja
+cmake --build build/io-consumer
+ctest --test-dir build/io-consumer --output-on-failure
+```
+
+With `add_subdirectory(engine/foundation)`, opt into `FOUNDATION_ZIP` for the zlib archive reader and `FOUNDATION_BUILD_HOST` for native file adapters. The full engine enables both.
+
+### Cross-build checks
+
+Use a separate build directory per toolchain. A cross toolchain may restrict package searches to its target root. Point `OpenBOF_DIR` at `<prefix>/share/cmake/OpenBOF` for the module contract and `OpenBOFGameplay_DIR` at `<prefix>/share/cmake/OpenBOFGameplay` for rules and video.
+
+| Target | Verified here | Still needs a native check |
+| --- | --- | --- |
+| Linux x86-64 | C11 and C++17 modules, headless and graphical hosts, standalone libraries and campaign tests | Additional distributions and drivers |
+| Windows x64 | LLVM MinGW builds both module DLLs and exports the entry point. Wine runs the portable I/O consumer, video tests, gameplay consumer and benchmarks. | Windows hardware, full hosts and campaign |
+| WebAssembly | Emscripten and Node run the I/O consumer, video tests, installed gameplay consumer and benchmarks. | Browser devices and host integration |
+| Android ARM64, API 24 | NDK r30 cross-compiles both module exports, gameplay, video and the video test executable. | Device execution and application packaging |
+
+The native Linux, Windows under Wine and WebAssembly runs produced identical checksums for 20 gameplay and 11 video workloads. These tests cover the independent libraries. Campaign compatibility requires its own [route evidence](../../../../docs/plans/full-transparent-port.md#delivery-backlog).
+
+For a WebAssembly check, use the test harnesses' own link options. An application enabling fourfold textures must allow enough heap for the cache. Applications choose their own memory growth policy.
+
+```sh
+emcmake cmake -S games/bof3 -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBOF_GAMEPLAY_BENCHMARK=ON
+cmake --build build/wasm
+ctest --test-dir build/wasm --output-on-failure
+node build/wasm/gameplay_bench.js
+node build/wasm/video/video_bench.js
+```
+
+For Android, install the headers as described above, then build the [example modules](../../../tests/external).
+
+```sh
+cmake -S sdk/tests/external -B build/android-modules -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+  -DOpenBOF_DIR="$PWD/build/contract/share/cmake/OpenBOF"
+cmake --build build/android-modules
+```
 
 ## Drawing without a host
 
