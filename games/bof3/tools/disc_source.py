@@ -1,6 +1,8 @@
 """Resolve a recording's CUE or extract the verified data track with the pinned disc tools."""
 
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -41,6 +43,27 @@ def cue_tracks(source: Path) -> tuple[Path, list[Path]]:
     return source, [source.parent / name for name in names]
 
 
+def unpack_chd(source: Path, folder: Path) -> Path:
+    tool = shutil.which("chdman")
+    if tool is None:
+        raise ValueError("CHD extraction needs chdman from MAME tools on PATH")
+    cue = folder / "disc.cue"
+    subprocess.run(
+        [
+            tool,
+            "extractcd",
+            "--input",
+            source.resolve(),
+            "--output",
+            cue.name,
+            "--splitbin",
+        ],
+        cwd=folder,
+        check=True,
+    )
+    return cue
+
+
 def extract(campaign: Path, source: Path, output: Path) -> None:
     revision = (
         (Path(__file__).resolve().parents[1] / "compat/revision.txt")
@@ -52,26 +75,28 @@ def extract(campaign: Path, source: Path, output: Path) -> None:
     from bof3.core import disc, disc_image
 
     catalog = disc.load_manifest(snapshot)
-    if source.suffix.lower() == ".bin" and source.is_file():
-        track = source
-        if disc.file_digest(track, "sha1") != catalog["disc"]["tracks"][0]["sha1"]:
-            raise ValueError("expected the original USA data track (Track 1)")
-    else:
-        _, tracks = cue_tracks(source)
-        errors = disc.verify_tracks(catalog, tracks)
-        if errors:
-            raise ValueError(errors[0])
-        track = tracks[0]
-
-    # Never overwrite loose edits or expose a partially extracted tree.
     output.parent.mkdir(parents=True, exist_ok=True)
-    if output.exists():
-        errors = disc.verify_files(catalog, output)
-        if errors:
-            raise ValueError(f"preserving existing {output}: {errors[0]}")
-    else:
-        with tempfile.TemporaryDirectory(dir=output.parent) as temp:
-            tree = Path(temp) / "disc"
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        stage = Path(temp)
+        if source.is_file() and source.suffix.lower() == ".chd":
+            source = unpack_chd(source, stage)
+        if source.suffix.lower() in {".bin", ".img"} and source.is_file():
+            track = source
+            if disc.file_digest(track, "sha1") != catalog["disc"]["tracks"][0]["sha1"]:
+                raise ValueError("expected the original USA data track (Track 1)")
+        else:
+            _, tracks = cue_tracks(source)
+            errors = disc.verify_tracks(catalog, tracks)
+            if errors:
+                raise ValueError(errors[0])
+            track = tracks[0]
+
+        if output.exists():
+            errors = disc.verify_files(catalog, output)
+            if errors:
+                raise ValueError(f"preserving existing {output}: {errors[0]}")
+        else:
+            tree = stage / "disc"
             disc_image.extract_files(catalog, track, tree)
             errors = disc.verify_files(catalog, tree)
             if errors:
@@ -86,5 +111,5 @@ if __name__ == "__main__":
             print(resolve_disc(sys.argv[1]))
         else:
             extract(*map(Path, sys.argv[1:]))
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

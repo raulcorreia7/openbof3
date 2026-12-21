@@ -6,6 +6,7 @@
 #include "console/gpu/video.h"
 #include "console/kernel/psyq_ext.h"
 #include "console/pad_bits.h"
+#include "disc_access.hpp"
 #include "game/descriptor.h"
 #include "game/emi.h"
 #include "motion_fixture.hpp"
@@ -269,7 +270,7 @@ int main(int argc, char** argv) {
     if (input != "images" && input != "idle" && input != "start" && input != "mine" && input != "look") return 2;
     const auto& game = game::GameDescriptor();
     game.set_vanilla_mode(true);
-    auto disc = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
+    auto disc = bof3::transition::open_disc(path, game.boot_exe, game.catalog);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok) {
         std::cerr << "Expected the USA disc\n";
         return 1;

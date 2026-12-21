@@ -21,7 +21,7 @@ using engine::sim::RenderImage;
 // GAME + 0x12c98 calls the XA player with scenario cue 9. SLUS + 0xcd744
 // advances a second word and changes channel at each high-bit boundary.
 // The player ends 150 physical sectors before the following cue boundary.
-u32 gene_duration(const DiscCueReader& disc, const DiscFileEntry& file) {
+u32 gene_duration(const DiscSource& disc, const DiscFileEntry& file) {
     using foundation::base::read_le;
     const auto exe = disc.read_file("slus_004.22");
     if (!exe) throw std::runtime_error(exe.error());
@@ -113,7 +113,7 @@ void decode_frames(ByteSpan raw, std::vector<RenderImage>& frames, f32& fps) {
 
 } // namespace
 
-void index_streams(const DiscCueReader& disc, std::vector<Track>& tracks) {
+void index_streams(const DiscSource& disc, std::vector<Track>& tracks) {
     for (const auto& file : disc.list_files(".str")) {
         std::array<bool, 256> channels{};
         bool video = false;
@@ -132,7 +132,7 @@ void index_streams(const DiscCueReader& disc, std::vector<Track>& tracks) {
     }
 }
 
-AudioClip decode_stream(const DiscCueReader& disc, const Track& track, std::vector<RenderImage>& frames, f32& fps) {
+AudioClip decode_stream(const DiscSource& disc, const Track& track, std::vector<RenderImage>& frames, f32& fps) {
     auto file = disc.find_file(track.path);
     if (!file) throw std::runtime_error("missing XA source");
     u32 duration = 0;

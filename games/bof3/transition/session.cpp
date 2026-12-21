@@ -8,6 +8,7 @@
 #include "console/kernel/vsync.h"
 #include "console/pad_bits.h"
 #include "console/spu/audio.h"
+#include "disc_access.hpp"
 #include "game/descriptor.h"
 #include "runtime/machine.h"
 #include "scene_step.hpp"
@@ -103,7 +104,7 @@ extern "C" bool bof3_open_session(const char* path, bof3::Session* session) noex
         auto self = std::make_unique<Playback>();
         session->open_error = Error::Media;
         if (!path || !*path) return false;
-        auto source = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
+        auto source = bof3::transition::open_disc(path, game.boot_exe, game.catalog);
         if (!source) return false;
         self->disc = std::make_unique<bof3::transition::SessionDiscSource>(std::move(source));
         session->open_error = Error::Verification;

@@ -8,8 +8,7 @@ namespace {
 
 class disc_mount final : public foundation::io::mount {
 public:
-    disc_mount(std::shared_ptr<const DiscCueReader> reader, foundation::io::name_table names,
-               std::vector<DiscFileEntry> entries)
+    disc_mount(DiscSource reader, foundation::io::name_table names, std::vector<DiscFileEntry> entries)
         : reader_(std::move(reader)), names_(std::move(names)), entries_(std::move(entries)) {}
 
     std::expected<foundation::io::entry_info, foundation::io::vfs_error> stat(std::string_view path) const override {
@@ -24,9 +23,9 @@ public:
         const auto index = names_.find(path);
         if (!index) return std::unexpected(foundation::io::vfs_error::not_found);
 
-        auto bytes = reader_->read_file(entries_[*index].path);
-        if (!bytes) return std::unexpected(foundation::io::vfs_error::io);
-        return std::make_unique<foundation::io::memory_source>(std::move(*bytes));
+        auto source = reader_.open_file(entries_[*index].path);
+        if (!source) return std::unexpected(foundation::io::vfs_error::io);
+        return std::move(*source);
     }
 
     std::expected<std::vector<foundation::io::dir_entry>, foundation::io::vfs_error>
@@ -35,7 +34,7 @@ public:
     }
 
 private:
-    std::shared_ptr<const DiscCueReader> reader_;
+    DiscSource reader_;
     foundation::io::name_table names_;
     std::vector<DiscFileEntry> entries_;
 };
@@ -43,7 +42,7 @@ private:
 } // namespace
 
 std::expected<std::shared_ptr<const foundation::io::mount>, foundation::io::vfs_error>
-make_disc_mount(std::shared_ptr<const DiscCueReader> reader) {
+make_disc_mount(const std::shared_ptr<const DiscSource>& reader) {
     if (!reader || !reader->is_open()) return std::unexpected(foundation::io::vfs_error::io);
 
     auto entries = reader->list_files();
@@ -53,7 +52,7 @@ make_disc_mount(std::shared_ptr<const DiscCueReader> reader) {
 
     auto names = foundation::io::name_table::build(raw_names);
     if (!names) return std::unexpected(names.error());
-    return std::make_shared<const disc_mount>(std::move(reader), std::move(*names), std::move(entries));
+    return std::make_shared<const disc_mount>(*reader, std::move(*names), std::move(entries));
 }
 
 } // namespace bof3::legacy

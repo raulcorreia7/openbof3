@@ -40,7 +40,7 @@ On Linux, use a separate `--profile` directory for each simultaneous campaign. T
 
 To change one disc asset, try the [title palette mod](docs/architecture/client.md#recolour-the-title-palette). The example builds a local pack from your extracted game.
 
-For a loose-file copy, run `make extract` once and then `make run DISC=build/disc/usa` or `make run-legacy DISC=build/disc/usa`. `make distclean` removes the CMake preset directories and keeps `build/disc` and `build/port`. A PC conversion's `game/DAT` files lack the original boot program and disc layout. Select the directory containing the CUE instead. [Disc layouts and source selection](docs/architecture/client.md#disc-sources) explains the differences.
+For a loose-file copy, run `make extract` once (CHD input requires `chdman` on `PATH`) and then `make run DISC=build/disc/usa` or `make run-legacy DISC=build/disc/usa`. `make distclean` removes the CMake preset directories and keeps `build/disc` and `build/port`. A PC conversion's `game/DAT` files lack the original boot program and disc layout. Select the directory containing the CUE instead. [Disc layouts and source selection](docs/architecture/client.md#disc-sources) explains the differences.
 
 Each preset stores programs in `bin/`, libraries in `lib/`, test executables in `tests/` and screenshots in `captures/`. Run `make help` for the other targets. The [migration plan](docs/plans/full-transparent-port.md) records the verified campaign routes, open parity issues and removal criteria for the temporary runtime.
 

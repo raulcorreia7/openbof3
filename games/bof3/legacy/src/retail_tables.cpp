@@ -521,7 +521,7 @@ extern "C" bool engine_load_items(const char* source, std::vector<Item>* items, 
     return load_catalog(source, items, error, load_items);
 }
 
-Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscCueReader& disc, PrototypeDb& out_db) {
+Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscSource& disc, PrototypeDb& out_db) {
     RetailTableCounts counts{};
     try {
         const auto game = read_archive(disc, "bin/etc/game.emi");

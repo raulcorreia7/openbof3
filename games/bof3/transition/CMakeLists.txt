@@ -14,7 +14,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(UNIX AND NOT APPLE)
 	add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
-include("${CMAKE_CURRENT_LIST_DIR}/../../../engine/foundation/scalars.cmake")
+set(FOUNDATION_BUILD_HOST ON)
+add_subdirectory(../../../engine/foundation foundation EXCLUDE_FROM_ALL)
 
 find_package(Git REQUIRED)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
@@ -160,6 +161,10 @@ set_source_files_properties("${retail_movie}" TARGET_DIRECTORY bof3_psx
 		GENERATED TRUE
 		INCLUDE_DIRECTORIES "${movie_dir};${CMAKE_CURRENT_SOURCE_DIR}/../legacy/src;${adapter_includes}")
 
+add_library(session_media_source STATIC disc_access.cpp ../legacy/src/disc_location.cpp)
+target_include_directories(session_media_source PRIVATE ../legacy/src)
+target_link_libraries(session_media_source PRIVATE foundation::host foundation::paths bof3_psx)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_subdirectory(../video video)
 	add_library(bof3_transition SHARED session.cpp session_disc.cpp video_adapter.cpp)
@@ -168,7 +173,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		target_compile_options(bof3_video PRIVATE "$<$<CXX_COMPILER_ID:GNU,Clang>:-O2>")
 	endif()
 	target_include_directories(bof3_transition PRIVATE ../include "${CMAKE_CURRENT_BINARY_DIR}")
-	target_link_libraries(bof3_transition PRIVATE bof3::video bof3_game bof3_code bof3_machine foundation::scalars
+	target_link_libraries(bof3_transition PRIVATE bof3::video session_media_source bof3_game bof3_code bof3_machine foundation::scalars
 		"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 	# Enhanced's Linux diagnostic stack walk needs the module's actual text bounds.
 	target_link_options(bof3_transition PRIVATE
@@ -179,7 +184,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	# Count compiled inputs, even when the linker discards some archive members.
 	set(support "")
 	foreach(target bof3_core bof3_platform bof3_psx bof3_machine bof3_game bof3_native_bindings
-			bof3_native_runtime bof3_data_tables psyz bof3_transition bof3_video)
+			bof3_native_runtime bof3_data_tables psyz bof3_transition bof3_video session_media_source foundation_host foundation_io)
 		string(APPEND support "$<JOIN:$<TARGET_OBJECTS:${target}>,\n>\n")
 	endforeach()
 	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/support.txt" CONTENT "${support}")
