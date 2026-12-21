@@ -1,0 +1,15 @@
+id: no-process-spawn
+language: Cpp
+severity: error
+message: "Run external tools in the build or test harness."
+files:
+  - "engine/**"
+  - "sdk/**"
+  - "games/**"
+ignores:
+  - "**/tests/**"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '^(::)?(std::)?(popen|_popen|system|_wsystem|fork|vfork|execve|execv|execvp|execvpe|execl|execlp|execle|fexecve|posix_spawn|posix_spawnp|CreateProcess[AW]?|ShellExecute[AW]?)$'

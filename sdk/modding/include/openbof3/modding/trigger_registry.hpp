@@ -6,6 +6,7 @@
 // address (mod_id, trigger_id) explicitly.
 
 #include <openbof3/modding/prototype_registry.hpp>
+#include <openbof3/modding/string_map.hpp>
 #include <openbof3/sdk/types.hpp>
 
 #include <ankerl/unordered_dense.h>
@@ -151,16 +152,6 @@ private:
 
     using TriggerKey = std::pair<Str, Str>;
 
-    struct TransparentStrHash {
-        using is_transparent = void;
-        using is_avalanching = void;
-        [[nodiscard]] u64 operator()(StrView sv) const noexcept { return ankerl::unordered_dense::hash<StrView>{}(sv); }
-    };
-    struct TransparentStrEqual {
-        using is_transparent = void;
-        [[nodiscard]] bool operator()(StrView a, StrView b) const noexcept { return a == b; }
-    };
-
     static void ensure_sorted(EventBucket& bucket);
     [[nodiscard]] Entry* find_live_entry(StrView mod_id, StrView trigger_id);
     [[nodiscard]] Entry* find_alive_by_id(StrView trigger_id);
@@ -168,9 +159,9 @@ private:
     void unindex_entry(const TriggerSpec& spec);
     void finish_dispatch();
 
-    ankerl::unordered_dense::map<Str, EventBucket, TransparentStrHash, TransparentStrEqual> buckets_;
+    StringMap<EventBucket> buckets_;
     ankerl::unordered_dense::map<TriggerKey, Str> trigger_to_event_;
-    ankerl::unordered_dense::map<Str, IdLookup, TransparentStrHash, TransparentStrEqual> id_lookup_;
+    StringMap<IdLookup> id_lookup_;
     std::vector<Entry> pending_entries_;
     ErrorSink error_sink_;
     u64 next_seq_ = 0;

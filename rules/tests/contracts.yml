@@ -27,7 +27,16 @@ invalid:
   - '#include <fstream>'
   - 'void f() { std::filesystem::exists("x"); }'
   - 'namespace fs = std::filesystem;'
+  - 'void f() { fopen(path, "r"); }'
+---
+id: no-process-spawn
+valid:
+  - 'simulation.system(step);'
+  - 'void f() { files.open(path); }'
+invalid:
   - 'void f() { std::system(command); }'
+  - 'void f() { ::posix_spawnp(pid, path, actions, attr, argv, env); }'
+  - 'void f() { CreateProcessW(path, command); }'
 ---
 id: no-nondeterministic-time-random
 valid:

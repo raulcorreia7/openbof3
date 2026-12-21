@@ -34,6 +34,10 @@ target_link_libraries(engine_core PRIVATE "$<$<TARGET_EXISTS:engine::sim>:founda
 add_library(openbof3_sdk_pack STATIC dummy.c)
 add_library(openbof3::sdk_pack ALIAS openbof3_sdk_pack)
 target_link_libraries(openbof3_sdk_pack PUBLIC foundation::io)
+add_library(openbof3_sdk_modding_data STATIC dummy.c)
+target_link_libraries(openbof3_sdk_modding_data PUBLIC foundation::base)
+add_library(openbof3_sdk_modding_package STATIC dummy.c)
+target_link_libraries(openbof3_sdk_modding_package PUBLIC foundation::io openbof3_sdk_pack openbof3_sdk_modding_data)
 add_library(bof3_legacy STATIC dummy.c)
 target_link_libraries(bof3_legacy PRIVATE openbof3::sdk_pack)
 add_library(openbof3_headless STATIC dummy.c)
@@ -54,6 +58,12 @@ add_library(foundation_io INTERFACE)
 add_library(foundation_host INTERFACE)
 add_library(foundation_archive INTERFACE)
 target_link_libraries(foundation_archive INTERFACE foundation_host)
+add_library(openbof3_sdk_modding_data INTERFACE)
+target_link_libraries(openbof3_sdk_modding_data INTERFACE foundation_io)
+add_library(openbof3_sdk_modding_host INTERFACE)
+target_link_libraries(openbof3_sdk_modding_host INTERFACE engine_core)
+add_library(openbof3_sdk_modding_package INTERFACE)
+target_link_libraries(openbof3_sdk_modding_package INTERFACE engine_core foundation_host)
 target_link_libraries(engine_core PRIVATE foundation_archive)
 target_link_libraries(foundation_io INTERFACE $<INSTALL_INTERFACE:foundation_host>)
 ]=])
@@ -151,6 +161,10 @@ openbof_run_fixture(reverse FAIL
 		"foundation_io -> foundation_host"
 		"foundation_archive -> foundation_host"
 		"engine_core -> foundation_archive"
+		"openbof3_sdk_modding_data -> foundation_io"
+		"openbof3_sdk_modding_package -> engine_core"
+		"openbof3_sdk_modding_host -> engine_core"
+		"openbof3_sdk_modding_package -> foundation_host"
 )
 openbof_run_fixture(missing FAIL EXPECT "unclassified target accidental_bridge")
 openbof_run_fixture(indirect FAIL EXPECT

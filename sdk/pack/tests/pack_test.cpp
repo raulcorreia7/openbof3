@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <fixtures/temporary_directory.hpp>
 #include <fstream>
+#include <memory>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -541,4 +543,71 @@ TEST_CASE("pack_test: wrap_pack_mount_resolves_exact_before_aliases_preserves_is
     REQUIRE(async_vfs.remove_mount(loose_a_id));
     CHECK(read_vfs(async_vfs.snapshot(), "assets/textures/sprites/bank_a/s0.png") == "CANON_SPRITE");
 }
+
+class synthetic_manifest_mount final : public foundation::io::mount {
+public:
+    enum class mode : u8 { valid, missing, disappear_on_open, size_changed, oversized };
+    explicit synthetic_manifest_mount(mode behavior) : mode_(behavior) {}
+
+    std::expected<foundation::io::entry_info, foundation::io::vfs_error> stat(StrView path) const override {
+        if (path != "cook_manifest.json") return std::unexpected(foundation::io::vfs_error::not_found);
+        if (mode_ == mode::missing) return std::unexpected(foundation::io::vfs_error::not_found);
+        if (mode_ == mode::oversized) return foundation::io::entry_info{u64{64} * 1024u * 1024u + 1u, false};
+        return foundation::io::entry_info{kManifest.size(), false};
+    }
+
+    std::expected<std::unique_ptr<foundation::io::byte_source>, foundation::io::vfs_error>
+    open(StrView path) const override {
+        if (path != "cook_manifest.json") return std::unexpected(foundation::io::vfs_error::not_found);
+        if (mode_ == mode::disappear_on_open) return std::unexpected(foundation::io::vfs_error::not_found);
+        const StrView text = mode_ == mode::size_changed ? StrView("{\"format_version\":1}") : StrView(kManifest);
+        return std::make_unique<foundation::io::memory_source>(std::as_bytes(std::span(text.data(), text.size())));
+    }
+
+    std::expected<std::vector<foundation::io::dir_entry>, foundation::io::vfs_error> list(StrView) const override {
+        return std::unexpected(foundation::io::vfs_error::io);
+    }
+
+private:
+    static constexpr StrView kManifest = R"json({"format_version": 1})json";
+    mode mode_;
+};
+
+TEST_CASE("pack_test: wrap_pack_mount_synthetic_read_edges") {
+    auto missing = std::make_shared<const synthetic_manifest_mount>(synthetic_manifest_mount::mode::missing);
+    Opt<Str> stale = Str("stale");
+    auto wrapped_missing = wrap_pack_mount(missing, &stale);
+    REQUIRE(wrapped_missing.has_value());
+    CHECK(wrapped_missing->get() == missing.get());
+    CHECK_FALSE(stale.has_value());
+
+    auto disappeared =
+        std::make_shared<const synthetic_manifest_mount>(synthetic_manifest_mount::mode::disappear_on_open);
+    auto wrapped_disappeared = wrap_pack_mount(disappeared);
+    REQUIRE_FALSE(wrapped_disappeared.has_value());
+    CHECK(wrapped_disappeared.error().message == "failed to read cook_manifest.json");
+
+    auto resized = std::make_shared<const synthetic_manifest_mount>(synthetic_manifest_mount::mode::size_changed);
+    auto wrapped_resized = wrap_pack_mount(resized);
+    REQUIRE_FALSE(wrapped_resized.has_value());
+    CHECK(wrapped_resized.error().message == "failed to read cook_manifest.json");
+
+    auto oversized = std::make_shared<const synthetic_manifest_mount>(synthetic_manifest_mount::mode::oversized);
+    auto wrapped_oversized = wrap_pack_mount(oversized);
+    REQUIRE_FALSE(wrapped_oversized.has_value());
+    CHECK(wrapped_oversized.error().message == "cook_manifest.json exceeds maximum supported size");
+}
+
+TEST_CASE("pack_test: wrap_pack_mount_bounds_manifest_read_by_limit") {
+    constexpr StrView manifest = R"json({"format_version": 1})json";
+    auto valid = std::make_shared<const synthetic_manifest_mount>(synthetic_manifest_mount::mode::valid);
+
+    auto exact = wrap_pack_mount(valid, nullptr, manifest.size());
+    REQUIRE_MESSAGE(exact.has_value(), (exact ? "" : exact.error().message.c_str()));
+
+    auto too_small = wrap_pack_mount(valid, nullptr, manifest.size() - 1u);
+    REQUIRE_FALSE(too_small.has_value());
+    CHECK(too_small.error().message == "cook_manifest.json exceeds maximum supported size");
+}
+
 } // namespace

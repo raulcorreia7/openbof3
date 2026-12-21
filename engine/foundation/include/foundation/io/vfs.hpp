@@ -79,6 +79,9 @@ public:
     [[nodiscard]] virtual std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const = 0;
     // Immediate children of a directory, sorted by name.
     [[nodiscard]] virtual std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const = 0;
+
+    // Canonical paths of all descendant files, sorted by full path.
+    [[nodiscard]] std::expected<std::vector<std::string>, vfs_error> list_files(std::string_view directory = {}) const;
 };
 
 struct named_bytes {
