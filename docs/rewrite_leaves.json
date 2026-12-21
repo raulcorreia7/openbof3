@@ -3,7 +3,7 @@
   "families": 50,
   "total_leaves": 974,
   "unit_done_leaves": 974,
-  "interactive_done_leaves": 3,
+  "interactive_done_leaves": 5,
   "leaves": [
     {
       "id": "RW-01.001",
@@ -270,10 +270,10 @@
       "family": "RW-04",
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/progress/game_is_scenario_at_most.c",
-      "note": "Core behavioral unit",
+      "note": "The train sequence checks the current chapter against a limit. See docs/plans/migration-log.md#scenario-variables-and-the-train.",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_compat_scene_rules + bof3_runtime + bof3_client_retail_boot",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-04.002",
@@ -300,10 +300,10 @@
       "family": "RW-04",
       "kind": "engine_module",
       "decomp_ref": "decomp/src/engine/state/progress/game_script_vars.c",
-      "note": "Core behavioral unit",
+      "note": "Field scripts assign, compare and advance per-world variables. See docs/plans/migration-log.md#scenario-variables-and-the-train.",
       "status": "Unit/Decoder Tested",
-      "parity_test": "bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls",
-      "interactive_status": "Not Yet Wired"
+      "parity_test": "bof3_compat_scene_rules + bof3_runtime + bof3_client_retail_boot",
+      "interactive_status": "Interactive Playable"
     },
     {
       "id": "RW-04.005",

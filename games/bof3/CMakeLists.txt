@@ -148,7 +148,9 @@ if(BUILD_TESTING)
 	endif()
 	add_dependencies(bof3_runtime_tests ${native_module})
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_scene_frame transition/tests/scene_frame_test.cpp)
 	foreach(rule IN ITEMS
+		field_requests placement play_clock scenario_conditions scenario_variables
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
 		battle_damage turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
 		add_doctest_source(bof3_runtime_tests bof3_${rule} tests/${rule}_test.cpp)

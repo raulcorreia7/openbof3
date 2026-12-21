@@ -18,6 +18,12 @@ target_sources(bof3_gameplay PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/bof3/field_requests.hpp
+		include/bof3/placement.hpp
+		include/bof3/play_clock.hpp
+		include/bof3/scenario_conditions.hpp
+		include/bof3/scenario_variables.hpp
+		include/bof3/scenario_state.hpp
 		include/bof3/movement_step.hpp
 		include/bof3/route_wait.hpp
 		include/bof3/rock_collision.hpp
