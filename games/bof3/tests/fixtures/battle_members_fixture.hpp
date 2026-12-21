@@ -4,7 +4,6 @@
 #include <bof3/party_gather.hpp>
 #include <bof3/types.hpp>
 
-#include <cstddef>
 #include <vector>
 
 namespace bof3::transition {
@@ -48,7 +47,7 @@ struct BattleMembersFixture {
             if (chosen == members.size() || BattleMemberRules::before(members[chosen], member)) chosen = i;
         }
         if (chosen == members.size()) return false;
-        members.erase(members.begin() + static_cast<std::ptrdiff_t>(chosen));
+        members.erase(members.begin() + static_cast<isize>(chosen));
         return true;
     }
 

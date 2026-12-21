@@ -848,7 +848,7 @@ TEST_CASE("BattleFlow load end overlay matches the pinned handler") {
                         s.action_lock = 7u;
                         s.phase_step = 0u;
                         s.phase_substep = 2u;
-                        s.members[0].status = static_cast<u16>(status0);
+                        s.members[0].status = status0;
                         s.members[0].damage_flags = playing ? kDamageFormPlaying : 0u;
                         s.members[1].status = kStatusConfused | kStatusEgg;
                         s.members[2].status = kStatusPoisoned | (1u << 8);

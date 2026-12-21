@@ -49,8 +49,7 @@ std::vector<BattleMember> ordered_members(const entt::registry& registry) {
     std::vector<BattleMember> result;
     const auto view = registry.view<const BattleMember>();
     for (const auto entity : view) result.push_back(view.get<const BattleMember>(entity));
-    std::sort(result.begin(), result.end(),
-              [](const BattleMember& lhs, const BattleMember& rhs) { return lhs.order < rhs.order; });
+    std::ranges::sort(result, [](const BattleMember& lhs, const BattleMember& rhs) { return lhs.order < rhs.order; });
     return result;
 }
 
@@ -67,8 +66,8 @@ void check_oracle(const std::vector<BattleMember>& entries, const BattleParty& o
 
 bool erase_oracle(BattleParty& oracle, u32 character) {
     const auto found =
-        std::find_if(oracle.members.rbegin(), oracle.members.rend(),
-                     [character](const BattleParty::Member& member) { return member.character == character; });
+        std::ranges::find_if(oracle.members.rbegin(), oracle.members.rend(),
+                             [character](const BattleParty::Member& member) { return member.character == character; });
     if (found == oracle.members.rend()) return false;
     oracle.members.erase(std::prev(found.base()));
     return true;
@@ -431,7 +430,7 @@ TEST_CASE("BattleMembers validate projection before mutation across lifecycle bo
     auto store_before = [&] {
         StoreState state{};
         state.count = Store::count(registry);
-        state.has_formation = static_cast<const entt::registry&>(registry).view<const BattleFormation>().size() != 0u;
+        state.has_formation = !static_cast<const entt::registry&>(registry).view<const BattleFormation>().empty();
         if (state.has_formation) {
             const auto view = static_cast<const entt::registry&>(registry).view<const BattleFormation>();
             state.formation = view.get<const BattleFormation>(*view.begin());

@@ -3,7 +3,6 @@
 #include <openbof3/modding/prototype_luau.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -11,7 +10,6 @@
 namespace bof3 {
 namespace {
 
-using engine::sim::PrototypeDb;
 using engine::sim::PrototypeRecord;
 using openbof3::sdk::modding::Prototype;
 using openbof3::sdk::modding::PrototypeBatch;
@@ -23,7 +21,7 @@ using openbof3::sdk::modding::ValidationSeverity;
 constexpr StrView kMasterCategory = "master";
 constexpr StrView kDragonGeneCategory = "dragon_gene";
 constexpr StrView kPartyMemberCategory = "party_member";
-constexpr std::array<StrView, 3> kCampaignCategories{kMasterCategory, kDragonGeneCategory, kPartyMemberCategory};
+constexpr StrView kCampaignCategories[]{kMasterCategory, kDragonGeneCategory, kPartyMemberCategory};
 
 constexpr f64 kMinI64 = -9223372036854775808.0;
 constexpr f64 kMaxI64Exclusive = 9223372036854775808.0;
@@ -200,7 +198,7 @@ Master read_master(const PrototypeRecord& record, std::vector<ValidationIssue>& 
         if (*value < 0)
             add_issue(issues, record, "index", "must not be negative");
         else
-            master.index = *value;
+            master.index = value;
     }
     master.hp_mod = integer_field(record, "hp_mod", issues).value_or(0);
     master.ap_mod = integer_field(record, "ap_mod", issues).value_or(0);
@@ -221,7 +219,7 @@ DragonGene read_dragon_gene(const PrototypeRecord& record, std::vector<Validatio
         if (*value < 0)
             add_issue(issues, record, "index", "must not be negative");
         else
-            gene.index = *value;
+            gene.index = value;
     }
     if (auto value = bool_field(record, "base", issues)) gene.base = *value;
     if (auto value = integer_field(record, "ap_cost", issues)) {
@@ -285,7 +283,7 @@ PartyMemberPrototype read_party_member(const PrototypeRecord& record, std::vecto
         if (*value < 0)
             add_issue(issues, record, "level", "must not be negative");
         else
-            member.level = *value;
+            member.level = value;
     }
     if (auto value = integer_field(record, "exp", issues)) {
         if (*value < 0)

@@ -11,7 +11,6 @@
 namespace engine::client {
 
 using namespace engine::types;
-using engine::core::hash_str64;
 using engine::core::Str;
 using engine::core::StrView;
 using engine::sim::BlendMode;
