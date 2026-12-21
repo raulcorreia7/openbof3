@@ -71,7 +71,7 @@ make build JOBS=4
 
 For the headless SDK alone, use `make setup PRESET=linux-sdk` and `make build PRESET=linux-sdk`. For the standalone graphical example, select `PRESET=linux-sandbox`. Neither requires the campaign sources or a disc.
 
-The [vendored source libraries](third_party/vendor.toml) are pinned in Git. CMake and pkg-config [discover installed libraries](cmake/SystemPackages.cmake) without fetching packages during a normal build. To use an existing local prefix, set `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH`, then run `make doctor` and `make build` directly.
+The [vendored source libraries](third_party/vendor.toml) are pinned in Git. CMake and pkg-config [discover installed libraries](cmake/SystemPackages.cmake) without fetching packages during a normal build. Run `make vendors` to check the pinned files and license notices offline. For optional upstream archive verification, see [source provenance](docs/PROVENANCE.md). To use an existing local prefix, set `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH`, then run `make doctor` and `make build` directly.
 
 Other Linux distributions need C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, spdlog, GLM, zlib, Zstd, LZ4, simdjson, opus and dav1d. The graphical client adds miniaudio, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. Install Recast Navigation for mesh pathfinding and vorbisfile and opusfile for the corresponding miniaudio decoders. The [setup script](tools/setup.sh) includes these optional libraries where applicable.
 

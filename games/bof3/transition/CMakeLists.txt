@@ -56,6 +56,28 @@ execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_ENHA
 snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" "${provider_revision}"
 	decomp psyz LICENSE)
 
+# Package notices are copied from the pinned snapshots above.
+set(notice_dir "${CMAKE_CURRENT_BINARY_DIR}/notices")
+file(MAKE_DIRECTORY "${notice_dir}")
+configure_file("${_bof3_decomp_resolved}/LICENSE" "${notice_dir}/bof3-decomp-LICENSE.txt" COPYONLY)
+configure_file("${_bof3_decomp_resolved}/NOTICE" "${notice_dir}/bof3-decomp-NOTICE.txt" COPYONLY)
+configure_file("${enhanced}/LICENSE" "${notice_dir}/bof3-enhanced-LICENSE.txt" COPYONLY)
+configure_file("${enhanced}/NOTICE" "${notice_dir}/bof3-enhanced-NOTICE.txt" COPYONLY)
+configure_file("${enhanced}/third_party/psyz/LICENSE" "${notice_dir}/psyz-LICENSE.txt" COPYONLY)
+configure_file("${enhanced}/third_party/psyz/decomp/LICENSE" "${notice_dir}/psyz-decomp-LICENSE.txt" COPYONLY)
+configure_file("${enhanced}/third_party/psyz/psyz/src/psyz/LICENSE" "${notice_dir}/psyz-runtime-LICENSE.txt" COPYONLY)
+configure_file("${enhanced}/third_party/psyz/psyz/src/platform/LICENSE" "${notice_dir}/psyz-platform-LICENSE.txt" COPYONLY)
+configure_file("${enhanced}/third_party/minicoro/LICENSE" "${notice_dir}/minicoro-LICENSE.txt" COPYONLY)
+file(READ "${enhanced}/third_party/sha1/sha1.hpp" sha1_source)
+string(REGEX MATCH "/\\*[^*]*\\*/" sha1_notice "${sha1_source}")
+string(REGEX REPLACE "^/\\*[ \t\r\n]*" "" sha1_notice "${sha1_notice}")
+string(REGEX REPLACE "[ \t\r\n]*\\*/$" "" sha1_notice "${sha1_notice}")
+string(REGEX REPLACE "(^|\n)    " "\\1" sha1_notice "${sha1_notice}")
+if(NOT sha1_notice MATCHES "Public Domain")
+	message(FATAL_ERROR "Missing sha1.hpp attribution in the pinned snapshot")
+endif()
+file(WRITE "${notice_dir}/sha1-NOTICE.txt" "${sha1_notice}\n")
+
 # Watch only source inputs. Generated snapshots live in the binary tree.
 file(GLOB projection_inputs LIST_DIRECTORIES false CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/projection/*.py"
