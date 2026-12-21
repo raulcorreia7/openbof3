@@ -1,6 +1,6 @@
 #include <engine/sim/game_host.hpp>
 
-#include "schema_copy.hpp"
+#include "../world/schema_copy.hpp"
 
 #include <cstring>
 
