@@ -3,6 +3,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../engine/foundation/scalars.cmake")
 add_library(bof3_gameplay STATIC
 	src/battle/bmagic_rules.cpp
 	src/battle/boss_rules.cpp
+	src/dialogue.cpp
 	src/field/personal_actions.cpp
 )
 add_library(bof3::gameplay ALIAS bof3_gameplay)
@@ -21,6 +22,9 @@ target_sources(bof3_gameplay PUBLIC
 	BASE_DIRS include
 	FILES
 		include/bof3/types.hpp
+		include/bof3/dialogue.hpp
+		include/bof3/dialogue_menu.hpp
+		include/bof3/party_state.hpp
 		include/bof3/field_requests.hpp
 		include/bof3/placement.hpp
 		include/bof3/play_clock.hpp

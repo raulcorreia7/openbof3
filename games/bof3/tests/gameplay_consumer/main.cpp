@@ -2,6 +2,9 @@
 #include <bof3/bmagic_rules.hpp>
 #include <bof3/character_stats.hpp>
 #include <bof3/combat_formulas.hpp>
+#include <bof3/dialogue.hpp>
+#include <bof3/dialogue_menu.hpp>
+#include <bof3/party_state.hpp>
 #include <bof3/roster.hpp>
 #include <bof3/types.hpp>
 #include <bof3/video/surface.hpp>
@@ -117,6 +120,17 @@ int main() {
                  "wide progression retains values");
     test_slot_pools(check);
     test_expanded_rules(check);
+    bof3::PartyState party_state{};
+    check.expect(party_state.valid(), "portable party state starts valid");
+    bof3::DialogueStory story{
+        .id = "consumer",
+        .initial = "end",
+        .nodes = {bof3::DialogueNode{"end", bof3::DialogueEnd{"done"}}},
+    };
+    check.expect(bof3::validate(story).empty(), "dialogue story validates");
+    bof3::DialogueMenu dialogue_menu{};
+    check.expect(dialogue_menu.lines_per_page == 3u && dialogue_menu.choices_per_page == 8u,
+                 "dialogue menu defaults are available");
     if (check.failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", check.failures);
         return 1;

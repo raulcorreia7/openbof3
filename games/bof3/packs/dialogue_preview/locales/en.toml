@@ -1,0 +1,11 @@
+[camp]
+guide = "Mira"
+arrival = "The campfire holds against the dark.\nStay and share the road."
+ask = "What will you do?"
+blessing = "The embers remember your name."
+farewell = "Travel safe."
+ending = "The night settles."
+
+[camp.choice]
+share = "Share the fire"
+leave = "Leave quietly"

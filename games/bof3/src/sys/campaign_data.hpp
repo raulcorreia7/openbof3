@@ -8,6 +8,7 @@
 #include <engine/sim/mod_profile.hpp>
 #include <foundation/io/vfs.hpp>
 
+#include "dialogue_pack.hpp"
 #include "input.hpp"
 #include "texture_pack.hpp"
 
@@ -37,6 +38,9 @@ struct CampaignData {
     u32 encounter_percent{100};
     std::optional<EscapeBonuses> escape_bonuses;
     foundation::io::vfs media;
+    // Optional opt-in story preview: a selected pack with dialogue.toml and its
+    // localized text layers, validated during prepare and installed by the game.
+    std::optional<DialoguePack> dialogue;
     std::unique_ptr<openbof3::sdk::modding::ModRuntime> control;
 
     CampaignData();
