@@ -156,4 +156,19 @@ make test PRESET=linux-sdl-gpu JOBS=4
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md) for engine contracts, the SDK and benchmark reports. The [modding guide](docs/MODDING.md) covers packs, scripts and extensions. Check [rewrite progress](docs/REWRITE.md) for tested behavior and [provenance](docs/PROVENANCE.md) for dependencies and the archived audit.
+Start with the [documentation index](docs/README.md) for engine contracts, the SDK and benchmark reports. The [modding guide](docs/MODDING.md) covers packs, scripts and extensions. Check [rewrite progress](docs/REWRITE.md) for tested behavior and [provenance](docs/PROVENANCE.md) for dependencies and the archived audit. See the [changelog](CHANGELOG.md) and [agent guide](AGENTS.md).
+
+## Contributing and branch workflow
+
+- Work in your own topic branch and Git worktree; never edit a shared `main` or `enhanced` checkout
+  as a workspace. Coordinate active OpenBOF work with its owner (`t3tg`).
+- Mods target Enhanced (and OpenBOF where applicable); base hook/mod work on the `enhanced`
+  branch or an Enhanced worktree. Pack sources live in `bof3-modpacks`; releases live in
+  `bof3-mods`.
+- Retail game fixes go to `bof3-decomp` `main` as a pull request first; after matching lands,
+  forward-merge into `bof3-decomp` `enhanced`, then propagate/sync into Enhanced, Classic, and
+  OpenBOF. Never keep a retail-only fix downstream.
+- Keep boundaries explicit, interfaces shallow, modules small and cohesive, and subsystems
+  composable and replaceable at named seams. Model lifecycle with explicit state machines/data
+  tables, validate extension points, use simple domain names without unnecessary
+  `Bof3`/`BOF3_` prefixes, and test observable behavior deterministically.
