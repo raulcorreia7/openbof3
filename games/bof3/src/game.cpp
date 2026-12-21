@@ -385,7 +385,8 @@ void on_tick(const EngineApi* api, f64) {
     if (host.input.pressed_mask & HostInputReload) reload_packs(api, host);
     auto* preview = ctx.find<bof3::DialoguePreview>();
     if (preview && preview->loaded() && !preview->presenting() && (host.input.pressed_mask & HostInputSelect) != 0u) {
-        (void)preview->request({.pack_id = preview->pack_id()});
+        if (auto started = preview->request({.pack_id = preview->pack_id()}); !started)
+            host.frame.status_banner = "Dialogue: " + started.error();
     }
     if (preview && preview->presenting()) {
         (void)preview->tick(host.input);

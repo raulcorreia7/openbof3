@@ -36,10 +36,7 @@ namespace detail {
 
 [[nodiscard]] inline bool same_ids(std::span<const StableId> lhs, std::span<const StableId> rhs) noexcept {
     if (lhs.size() != rhs.size()) return false;
-    for (const auto id : lhs) {
-        if (!has_id(rhs, id)) return false;
-    }
-    return true;
+    return std::ranges::all_of(lhs, [rhs](StableId id) { return has_id(rhs, id); });
 }
 
 [[nodiscard]] inline StableId vacant_id(std::span<const StableId> first, std::span<const StableId> second) noexcept {
@@ -271,10 +268,7 @@ private:
     }
 
     [[nodiscard]] bool all_owned(std::span<const StableId> order) const noexcept {
-        for (const auto id : order) {
-            if (find(id) == nullptr) return false;
-        }
-        return true;
+        return std::ranges::all_of(order, [this](StableId id) { return find(id) != nullptr; });
     }
 };
 
