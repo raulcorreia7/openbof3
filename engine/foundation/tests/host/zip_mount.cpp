@@ -1,15 +1,17 @@
 #include <foundation/base/bytes.hpp>
+#include <foundation/base/types.hpp>
+#include <foundation/host/files.hpp>
 #include <foundation/host/zip_mount.hpp>
 
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <latch>
 #include <string>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 #include <zlib.h>
@@ -17,6 +19,7 @@
 namespace {
 namespace fs = std::filesystem;
 using namespace foundation;
+using namespace foundation::types;
 using io::vfs_error;
 
 struct file {
@@ -181,9 +184,11 @@ void test_rejected_archives(const fs::path& root) {
     put(root / "cut.zip", std::string_view(whole).substr(0, whole.size() - 10));
     CHECK(host::make_zip_mount(root / "cut.zip") == std::unexpected(vfs_error::corrupt));
     CHECK(host::make_zip_mount(root / "missing.zip") == std::unexpected(vfs_error::not_found));
+#if !defined(_WIN32)
     fs::permissions(root / "whole.zip", fs::perms::none);
     if (::geteuid() != 0) CHECK(host::make_zip_mount(root / "whole.zip") == std::unexpected(vfs_error::denied));
     fs::permissions(root / "whole.zip", fs::perms::owner_read);
+#endif
 
     make_zip(root / "escape.zip", {{"../evil", "x"}});
     CHECK(host::make_zip_mount(root / "escape.zip") == std::unexpected(vfs_error::invalid_path));
@@ -244,7 +249,7 @@ void test_independent_mounts(const fs::path& root) {
     CHECK(read_all(old_world, "entry") == first);
 
     make_zip(root / "update", {{"entry", second}});
-    fs::rename(root / "update", path);
+    host::replace_file(path, disk(root / "update"));
     auto updated = host::make_zip_mount(path);
     REQUIRE(updated);
     new_world.add(std::move(*updated));
@@ -357,15 +362,12 @@ void test_streaming_and_zip64(const fs::path& root) {
 } // namespace
 
 TEST_CASE("foundation_host_zip_mount") {
-
-    const auto root = fs::temp_directory_path() / ("zip-mount-" + std::to_string(::getpid()));
-    fs::remove_all(root);
-    fs::create_directories(root);
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.path();
     test_reads_and_overlay(root);
     test_rejected_archives(root);
     test_damaged_entry(root);
     test_independent_mounts(root);
     test_link_entries(root);
     test_streaming_and_zip64(root);
-    fs::remove_all(root);
 }

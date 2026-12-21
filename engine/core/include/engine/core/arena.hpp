@@ -1,17 +1,12 @@
 #pragma once
 
-// Normative C++23 5-tier engine memory arena contract:
-//   1. VirtualArena        : OS VM reserve + on-demand 64 KiB commit (contiguous growth, zero relocation)
-//   2. ScratchGuard        : dual thread-local scratch arena with conflict avoidance
-//   3. FrameArena          : double-buffered ping-pong A/B frame allocator
-//   4. AreaArena / PoolArena<T> : scoped resettable area arena & O(1) generational handle pool
-//   5. engine_alloc / engine_free : engine-owned aligned heap boundary
-
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -53,7 +48,7 @@ enum class MemTag : u8 {
 };
 
 [[nodiscard]] constexpr bool is_power_of_two(usize value) noexcept {
-    return value != 0 && (value & (value - 1)) == 0;
+    return std::has_single_bit(value);
 }
 
 inline void asan_poison_region(const void* addr, usize size) noexcept {
@@ -87,17 +82,117 @@ inline void asan_unpoison_region(const void* addr, usize size) noexcept {
 #endif
 }
 
-class LinearArena {
-public:
-    struct Mark {
-        usize offset = 0;
+// Marks are valid only for the instance that issued them, until reset or move.
+struct ArenaMark {
+    usize offset = 0;
+    const void* owner = nullptr;
+    u64 generation = 0;
+};
+
+namespace detail {
+
+struct ArenaCursor {
+    usize used{};
+    usize peak{};
+    u64 generation{};
+
+    [[nodiscard]] ArenaMark mark() const noexcept { return {used, this, generation}; }
+
+    void advance(usize end) noexcept {
+        used = end;
+        peak = std::max(peak, used);
+    }
+
+    void rewind(byte* base, ArenaMark saved) noexcept {
+        if (saved.owner != this || saved.generation != generation || saved.offset >= used) return;
+        asan_poison_region(base + saved.offset, used - saved.offset);
+        used = saved.offset;
+    }
+
+    void reset(byte* base) noexcept {
+        asan_poison_region(base, used);
+        used = 0;
+        ++generation;
+    }
+
+    void take(ArenaCursor& source) noexcept {
+        used = std::exchange(source.used, 0);
+        peak = std::exchange(source.peak, 0);
+        ++generation;
+        ++source.generation;
+    }
+};
+
+} // namespace detail
+
+// Minimal zero-vtable arena contract shared by LinearArena, VirtualArena, and ArenaRef.
+template <class T>
+concept IArena =
+    requires(T& arena, const T& const_arena, usize size, usize alignment, ArenaMark saved, const void* ptr) {
+        { arena.alloc_bytes(size, alignment) } noexcept -> std::same_as<void*>;
+        { const_arena.mark() } noexcept -> std::same_as<ArenaMark>;
+        { arena.rewind(saved) } noexcept -> std::same_as<void>;
+        { const_arena.owns(ptr) } noexcept -> std::same_as<bool>;
     };
 
+class ArenaOperations {
+public:
+    using Mark = ArenaMark;
+
+    template <class T>
+        requires std::is_trivially_destructible_v<T>
+    [[nodiscard]] T* alloc(this auto& arena, usize count = 1) noexcept {
+        if (count == 0) return nullptr;
+        if (count > std::numeric_limits<usize>::max() / sizeof(T)) return nullptr;
+        return static_cast<T*>(arena.alloc_bytes(count * sizeof(T), alignof(T)));
+    }
+
+    template <class T>
+        requires std::is_trivially_destructible_v<T>
+    [[nodiscard]] MutSpan<T> alloc_span(this auto& arena, usize count) noexcept {
+        if (count == 0) return {};
+        T* ptr = arena.template alloc<T>(count);
+        return ptr ? MutSpan<T>{ptr, count} : MutSpan<T>{};
+    }
+
+    // Copies UTF-8 bytes into arena with trailing NUL so result is a zero-copy ZStrView.
+    [[nodiscard]] ZStrView dup_string(this auto& arena, StrView text) noexcept {
+        if (text.size() == std::numeric_limits<usize>::max()) return {};
+        c8* dst = arena.template alloc<c8>(text.size() + 1);
+        if (dst == nullptr) return {};
+        if (!text.empty()) std::memcpy(dst, text.data(), text.size());
+        dst[text.size()] = '\0';
+        return ZStrView{dst, text.size()};
+    }
+
+protected:
+    constexpr ArenaOperations() noexcept = default;
+
+    [[nodiscard]] static byte* aligned_block(byte* base, usize capacity, usize offset, usize size,
+                                             usize alignment) noexcept {
+        if (!base || !is_power_of_two(alignment)) return nullptr;
+        void* ptr = base + offset;
+        usize space = capacity - offset;
+        return static_cast<byte*>(std::align(alignment, size, ptr, space));
+    }
+
+    [[nodiscard]] static bool contains(const byte* base, usize capacity, const void* ptr) noexcept {
+        if (!base || !ptr) return false;
+        const uptr begin = reinterpret_cast<uptr>(base);
+        const uptr addr = reinterpret_cast<uptr>(ptr);
+        return addr >= begin && addr - begin < capacity;
+    }
+};
+
+class LinearArena : public ArenaOperations {
+public:
     LinearArena() noexcept = default;
 
-    LinearArena(byte* base, usize capacity) noexcept : base_(base), capacity_(capacity) {}
+    LinearArena(byte* base, usize capacity) noexcept : base_(base), capacity_(capacity) {
+        asan_poison_region(base_, capacity_);
+    }
 
-    explicit LinearArena(MutByteSpan storage) noexcept : base_(storage.data()), capacity_(storage.size()) {}
+    explicit LinearArena(MutByteSpan storage) noexcept : LinearArena(storage.data(), storage.size()) {}
 
     ~LinearArena() noexcept {
         if (base_ != nullptr && capacity_ > 0) {
@@ -109,88 +204,42 @@ public:
     LinearArena& operator=(const LinearArena&) = delete;
 
     [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept {
-        if (base_ == nullptr || !is_power_of_two(alignment)) return nullptr;
-        const uptr base_addr = reinterpret_cast<uptr>(base_);
-        const uptr cur_addr = base_addr + offset_;
-        const uptr mask = static_cast<uptr>(alignment - 1);
-        if (cur_addr > std::numeric_limits<uptr>::max() - mask) return nullptr;
-        const uptr aligned_addr = (cur_addr + mask) & ~mask;
-        const auto aligned_offset = static_cast<usize>(aligned_addr - base_addr);
-        if (aligned_offset > capacity_ || size > capacity_ - aligned_offset) return nullptr;
-        byte* const ptr = base_ + aligned_offset;
+        byte* const ptr = aligned_block(base_, capacity_, cursor_.used, size, alignment);
+        if (!ptr) return nullptr;
         asan_unpoison_region(ptr, size);
-        offset_ = aligned_offset + size;
-        high_water_ = std::max(offset_, high_water_);
+        cursor_.advance(static_cast<usize>(ptr - base_) + size);
         return ptr;
     }
 
-    template <class T>
-        requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* alloc(usize count = 1) noexcept {
-        if (count == 0) return nullptr;
-        if (count > std::numeric_limits<usize>::max() / sizeof(T)) return nullptr;
-        return static_cast<T*>(alloc_bytes(count * sizeof(T), alignof(T)));
-    }
+    [[nodiscard]] ArenaMark mark() const noexcept { return cursor_.mark(); }
+    [[nodiscard]] bool owns(const void* ptr) const noexcept { return contains(base_, capacity_, ptr); }
+    void rewind(ArenaMark saved) noexcept { cursor_.rewind(base_, saved); }
+    void reset() noexcept { cursor_.reset(base_); }
 
-    template <class T>
-        requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] MutSpan<T> alloc_span(usize count) noexcept {
-        if (count == 0) return {};
-        T* ptr = alloc<T>(count);
-        return ptr ? MutSpan<T>{ptr, count} : MutSpan<T>{};
-    }
-
-    // Copies UTF-8 bytes into arena with trailing NUL so result is a zero-copy ZStrView.
-    [[nodiscard]] ZStrView dup_string(StrView text) noexcept {
-        if (text.size() == std::numeric_limits<usize>::max()) return {};
-        c8* dst = alloc<c8>(text.size() + 1);
-        if (dst == nullptr) return {};
-        if (!text.empty()) std::memcpy(dst, text.data(), text.size());
-        dst[text.size()] = '\0';
-        return ZStrView{dst, text.size()};
-    }
-
-    [[nodiscard]] Mark mark() const noexcept { return Mark{offset_}; }
-
-    void rewind(Mark saved) noexcept {
-        if (saved.offset < offset_) {
-            if (base_ != nullptr) {
-                asan_poison_region(base_ + saved.offset, offset_ - saved.offset);
-            }
-            offset_ = saved.offset;
-        }
-    }
-
-    void reset() noexcept {
-        if (base_ != nullptr && offset_ > 0) {
-            asan_poison_region(base_, offset_);
-        }
-        offset_ = 0;
-    }
-
-    [[nodiscard]] usize used() const noexcept { return offset_; }
+    [[nodiscard]] usize used() const noexcept { return cursor_.used; }
     [[nodiscard]] usize capacity() const noexcept { return capacity_; }
-    [[nodiscard]] usize remaining() const noexcept { return capacity_ - offset_; }
-    [[nodiscard]] usize high_water() const noexcept { return high_water_; }
+    [[nodiscard]] usize remaining() const noexcept { return capacity_ - cursor_.used; }
+    [[nodiscard]] usize high_water() const noexcept { return cursor_.peak; }
 
-protected:
+private:
     byte* base_ = nullptr;
     usize capacity_ = 0;
-    usize offset_ = 0;
-    usize high_water_ = 0;
+    detail::ArenaCursor cursor_;
 };
 
+template <class Arena>
+    requires IArena<Arena>
 class ArenaScope {
 public:
-    explicit ArenaScope(LinearArena& arena) noexcept : arena_(arena), mark_(arena.mark()) {}
+    explicit ArenaScope(Arena& arena) noexcept : arena_(arena), mark_(arena.mark()) {}
     ~ArenaScope() noexcept { arena_.rewind(mark_); }
 
     ArenaScope(const ArenaScope&) = delete;
     ArenaScope& operator=(const ArenaScope&) = delete;
 
 private:
-    LinearArena& arena_;
-    LinearArena::Mark mark_;
+    Arena& arena_;
+    ArenaMark mark_;
 };
 
 // Platform-backed growable virtual-memory arena contract.
@@ -204,7 +253,7 @@ struct VirtualArenaConfig {
 };
 
 // Concrete Tier-1 virtual-memory linear arena (zero-vtable concrete type).
-class VirtualArena {
+class VirtualArena : public ArenaOperations {
 public:
     explicit VirtualArena(VirtualArenaConfig config = {}) noexcept;
     ~VirtualArena() noexcept;
@@ -215,78 +264,108 @@ public:
     VirtualArena(VirtualArena&& other) noexcept;
     VirtualArena& operator=(VirtualArena&& other) noexcept;
 
-    [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept;
-    [[nodiscard]] LinearArena::Mark mark() const noexcept { return LinearArena::Mark{offset_}; }
-    void rewind(LinearArena::Mark saved) noexcept;
+    [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept {
+        byte* const ptr = aligned_block(base_, reserved_, cursor_.used, size, alignment);
+        if (!ptr) return nullptr;
+        const usize end = static_cast<usize>(ptr - base_) + size;
+        if (end > committed_ && !commit_to(end)) return nullptr;
+        asan_unpoison_region(ptr, size);
+        cursor_.advance(end);
+        return ptr;
+    }
+
+    [[nodiscard]] ArenaMark mark() const noexcept { return cursor_.mark(); }
+    [[nodiscard]] bool owns(const void* ptr) const noexcept { return contains(base_, reserved_, ptr); }
+    void rewind(ArenaMark saved) noexcept { cursor_.rewind(base_, saved); }
     void reset(bool decommit_excess = false) noexcept;
 
-    template <class T>
-        requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* alloc(usize count = 1) noexcept {
-        if (count == 0) return nullptr;
-        if (count > std::numeric_limits<usize>::max() / sizeof(T)) return nullptr;
-        return static_cast<T*>(alloc_bytes(count * sizeof(T), alignof(T)));
-    }
-
-    template <class T>
-        requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] MutSpan<T> alloc_span(usize count) noexcept {
-        if (count == 0) return {};
-        T* ptr = alloc<T>(count);
-        return ptr ? MutSpan<T>{ptr, count} : MutSpan<T>{};
-    }
-
-    [[nodiscard]] ZStrView dup_string(StrView text) noexcept {
-        if (text.size() == std::numeric_limits<usize>::max()) return {};
-        c8* dst = alloc<c8>(text.size() + 1);
-        if (dst == nullptr) return {};
-        if (!text.empty()) std::memcpy(dst, text.data(), text.size());
-        dst[text.size()] = '\0';
-        return ZStrView{dst, text.size()};
-    }
-
-    [[nodiscard]] usize used() const noexcept { return offset_; }
+    [[nodiscard]] usize used() const noexcept { return cursor_.used; }
     [[nodiscard]] usize committed() const noexcept { return committed_; }
     [[nodiscard]] usize reserved() const noexcept { return reserved_; }
-    [[nodiscard]] usize high_water() const noexcept { return high_water_; }
+    [[nodiscard]] usize high_water() const noexcept { return cursor_.peak; }
     [[nodiscard]] cstr debug_name() const noexcept { return debug_name_; }
     [[nodiscard]] MemTag tag() const noexcept { return tag_; }
 
 private:
+    [[nodiscard]] bool commit_to(usize end) noexcept;
+    void release() noexcept;
+
     byte* base_ = nullptr;
     usize reserved_ = 0;
     usize committed_ = 0;
     usize commit_granularity_ = usize{64} * 1024;
-    usize offset_ = 0;
-    usize high_water_ = 0;
+    detail::ArenaCursor cursor_;
     cstr debug_name_ = "arena";
     MemTag tag_ = MemTag::General;
 };
 
+static_assert(!std::is_polymorphic_v<LinearArena>, "LinearArena must remain a zero-vtable concrete type");
 static_assert(!std::is_polymorphic_v<VirtualArena>, "VirtualArena must remain a zero-vtable concrete type");
 
-// Connects any LinearArena or VirtualArena to C++23 std::pmr containers (ArenaVec, ArenaStr, pmr maps).
-class ArenaMemoryResource final : public std::pmr::memory_resource {
-public:
-    explicit ArenaMemoryResource(LinearArena& arena,
-                                 std::pmr::memory_resource* overflow = std::pmr::null_memory_resource()) noexcept
-        : linear_(&arena), virtual_(nullptr), overflow_(overflow) {}
+namespace detail {
 
-    explicit ArenaMemoryResource(VirtualArena& arena,
+struct ArenaRefOps {
+    void* (*alloc_bytes)(void*, usize, usize) noexcept;
+    ArenaMark (*mark)(const void*) noexcept;
+    void (*rewind)(void*, ArenaMark) noexcept;
+    bool (*owns)(const void*, const void*) noexcept;
+};
+
+template <class Arena>
+inline constexpr ArenaRefOps kArenaRefOps{
+    [](void* ctx, usize size, usize alignment) noexcept -> void* {
+        return static_cast<Arena*>(ctx)->alloc_bytes(size, alignment);
+    },
+    [](const void* ctx) noexcept -> ArenaMark { return static_cast<const Arena*>(ctx)->mark(); },
+    [](void* ctx, ArenaMark saved) noexcept { static_cast<Arena*>(ctx)->rewind(saved); },
+    [](const void* ctx, const void* ptr) noexcept -> bool { return static_cast<const Arena*>(ctx)->owns(ptr); },
+};
+
+} // namespace detail
+
+// Cheap non-owning type-erased arena handle for runtime substitution through std::pmr bridges.
+class ArenaRef : public ArenaOperations {
+public:
+    template <class Arena>
+        requires IArena<Arena> && (!std::same_as<std::remove_cvref_t<Arena>, ArenaRef>)
+    ArenaRef(Arena& arena) noexcept : ctx_(&arena), ops_(&detail::kArenaRefOps<Arena>) {}
+
+    [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept {
+        return ops_->alloc_bytes(ctx_, size, alignment);
+    }
+    [[nodiscard]] ArenaMark mark() const noexcept { return ops_->mark(ctx_); }
+    void rewind(ArenaMark saved) noexcept { ops_->rewind(ctx_, saved); }
+    [[nodiscard]] bool owns(const void* ptr) const noexcept { return ops_->owns(ctx_, ptr); }
+
+private:
+    void* ctx_;
+    const detail::ArenaRefOps* ops_;
+};
+
+static_assert(IArena<LinearArena>, "LinearArena must model IArena");
+static_assert(IArena<VirtualArena>, "VirtualArena must model IArena");
+static_assert(IArena<ArenaRef>, "ArenaRef must model IArena");
+static_assert(!std::is_polymorphic_v<ArenaRef>, "ArenaRef must remain a zero-vtable value type");
+
+// Borrow the concrete arena directly. Pass an ArenaRef for runtime selection.
+template <IArena Arena> class ArenaMemoryResource final : public std::pmr::memory_resource {
+public:
+    explicit ArenaMemoryResource(Arena& arena,
                                  std::pmr::memory_resource* overflow = std::pmr::null_memory_resource()) noexcept
-        : linear_(nullptr), virtual_(&arena), overflow_(overflow) {}
+        : arena_(arena), overflow_(overflow != nullptr ? overflow : std::pmr::null_memory_resource()) {}
+
+    [[nodiscard]] ArenaRef arena() const noexcept { return arena_; }
 
 protected:
     void* do_allocate(usize bytes, usize alignment) override {
-        const usize effective_align = alignment < kDefaultAlign ? kDefaultAlign : alignment;
-        void* ptr = linear_ != nullptr ? linear_->alloc_bytes(bytes, effective_align)
-                                       : virtual_->alloc_bytes(bytes, effective_align);
-        if (ptr != nullptr) return ptr;
+        if (!is_power_of_two(alignment)) throw std::bad_alloc{};
+        if (void* ptr = arena_.alloc_bytes(bytes, alignment)) return ptr;
         return overflow_->allocate(bytes, alignment);
     }
 
-    void do_deallocate(void*, usize, usize) override {
-        // Bulk-freed on arena rewind/reset.
+    void do_deallocate(void* ptr, usize bytes, usize alignment) override {
+        if (ptr == nullptr || arena_.owns(ptr)) return;
+        overflow_->deallocate(ptr, bytes, alignment);
     }
 
     [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
@@ -294,36 +373,45 @@ protected:
     }
 
 private:
-    LinearArena* linear_;
-    VirtualArena* virtual_;
+    Arena& arena_;
     std::pmr::memory_resource* overflow_;
 };
 
 template <class T> using ArenaVec = std::pmr::vector<T>;
 
-// Tier-2: Dual thread-local scratch arena guard (zero aliasing with caller-owned conflict arenas).
+// A scratch lease must be acquired, used and released on the same thread.
 class ScratchGuard {
 public:
     explicit ScratchGuard(VirtualArena& arena) noexcept : arena_(&arena), mark_(arena.mark()) {}
     ~ScratchGuard() noexcept {
-        if (arena_ != nullptr) arena_->rewind(mark_);
+        if (arena_) arena_->rewind(mark_);
+        if (busy_) *busy_ = false;
     }
 
     ScratchGuard(const ScratchGuard&) = delete;
     ScratchGuard& operator=(const ScratchGuard&) = delete;
-    ScratchGuard(ScratchGuard&& other) noexcept : arena_(std::exchange(other.arena_, nullptr)), mark_(other.mark_) {}
+    ScratchGuard(ScratchGuard&& other) noexcept
+        : arena_(std::exchange(other.arena_, nullptr)), mark_(other.mark_), busy_(std::exchange(other.busy_, nullptr)) {
+    }
 
     [[nodiscard]] VirtualArena& arena() noexcept { return *arena_; }
 
 private:
+    friend ScratchGuard acquire_scratch(Span<const VirtualArena*> conflicts);
+    ScratchGuard(VirtualArena& arena, bool& busy) noexcept : ScratchGuard(arena) {
+        busy_ = &busy;
+        busy = true;
+    }
+
     VirtualArena* arena_;
-    LinearArena::Mark mark_;
+    ArenaMark mark_;
+    bool* busy_{};
 };
 
-// Acquires a thread-local scratch arena guaranteed not to alias any arena in `conflicts`.
-[[nodiscard]] ScratchGuard acquire_scratch(Span<const VirtualArena*> conflicts = {}) noexcept;
+// Two slots are inline. A new peak nesting depth allocates a stable slot once per thread.
+[[nodiscard]] ScratchGuard acquire_scratch(Span<const VirtualArena*> conflicts = {});
 
-// Tier-3: Double-buffered ping-pong frame arena (A/B).
+// Swapping frames retains the previous frame until the next swap.
 class FrameArena {
 public:
     explicit FrameArena(usize reserve_per_buffer = usize{32} * 1024 * 1024,
@@ -347,11 +435,8 @@ private:
     u64 frame_index_ = 0;
 };
 
-[[nodiscard]] FrameArena& global_frame_arena() noexcept;
-[[nodiscard]] VirtualArena& current_frame_arena() noexcept;
-
 // Tier-4a: Scoped resettable area arena.
-class AreaArena {
+class AreaArena : public ArenaOperations {
 public:
     explicit AreaArena(VirtualArenaConfig config = VirtualArenaConfig{usize{64} * 1024 * 1024, usize{64} * 1024, "area",
                                                                       MemTag::Area}) noexcept
@@ -367,30 +452,20 @@ public:
         return arena_.alloc_bytes(size, alignment);
     }
 
-    template <class T>
-        requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* alloc(usize count = 1) noexcept {
-        return arena_.alloc<T>(count);
-    }
-
-    template <class T>
-        requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] MutSpan<T> alloc_span(usize count) noexcept {
-        return arena_.alloc_span<T>(count);
-    }
-
-    [[nodiscard]] ZStrView dup_string(StrView text) noexcept { return arena_.dup_string(text); }
-    [[nodiscard]] LinearArena::Mark mark() const noexcept { return arena_.mark(); }
-    void rewind(LinearArena::Mark saved) noexcept { arena_.rewind(saved); }
+    [[nodiscard]] ArenaMark mark() const noexcept { return arena_.mark(); }
+    void rewind(ArenaMark saved) noexcept { arena_.rewind(saved); }
     void reset(bool decommit_excess = true) noexcept { arena_.reset(decommit_excess); }
 
     [[nodiscard]] usize used() const noexcept { return arena_.used(); }
     [[nodiscard]] usize committed() const noexcept { return arena_.committed(); }
     [[nodiscard]] usize reserved() const noexcept { return arena_.reserved(); }
+    [[nodiscard]] bool owns(const void* ptr) const noexcept { return arena_.owns(ptr); }
 
 private:
     VirtualArena arena_;
 };
+
+static_assert(IArena<AreaArena>, "AreaArena must model IArena");
 
 // Tier-4b: O(1) generational freelist object pool returning 64-bit Handle<T>.
 template <class T> class PoolArena {

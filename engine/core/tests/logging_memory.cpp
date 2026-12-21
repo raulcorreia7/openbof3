@@ -1,6 +1,7 @@
 #include <engine/core/dynlib.hpp>
 #include <engine/core/log.hpp>
 #include <engine/core/memory_context.hpp>
+#include <foundation/paths/utf8.hpp>
 
 #include <array>
 #include <cstring>
@@ -161,14 +162,16 @@ TEST_CASE("logging_memory: cross_platform_module_naming") {
 
     CHECK(format_module_filename("game", ModulePlatform::Windows) == "game.dll");
     CHECK(format_module_filename("game.so", ModulePlatform::Windows) == "game.dll");
+    CHECK(format_module_filename("game.DlL", ModulePlatform::Windows) == "game.dll");
     CHECK(format_module_filename("game", ModulePlatform::Linux, false) == "game.so");
     CHECK(format_module_filename("game", ModulePlatform::Linux, true) == "libgame.so");
     CHECK(format_module_filename("game", ModulePlatform::MacOS, false) == "game.dylib");
     CHECK(format_module_filename("game", ModulePlatform::MacOS, true) == "libgame.dylib");
 
-    const auto win_cands = candidate_module_paths("modules/game", ModulePlatform::Windows);
-    REQUIRE(!win_cands.empty());
-    CHECK(win_cands.front().ends_with("game.dll"));
+    const auto win_cands = candidate_module_paths("game", ModulePlatform::Windows);
+    REQUIRE(win_cands.size() >= 2u);
+    CHECK(win_cands[0] == "game.dll");
+    CHECK(win_cands[1] == "libgame.dll");
 
     const auto lin_cands = candidate_module_paths("modules/game", ModulePlatform::Linux);
     REQUIRE(lin_cands.size() >= 2u);
@@ -180,18 +183,48 @@ TEST_CASE("logging_memory: cross_platform_module_naming") {
     CHECK(mac_cands[0].ends_with("game.dylib"));
     CHECK(mac_cands[1].ends_with("libgame.dylib"));
 
-    // Verify resolve_module_path finds a lib-prefixed file on disk from a bare stem.
-    const fixtures::TemporaryDirectory temporary;
-    const auto dir_path = temporary.path();
-    const std::filesystem::path lib_file =
-        dir_path / format_module_filename("sample_game", host_module_platform(), true);
+    using foundation::paths::path_from_utf8;
+    using foundation::paths::path_to_utf8;
+
+    CHECK(format_module_filename("caf\xc3\xa9", ModulePlatform::Windows) == "caf\xc3\xa9.dll");
+    CHECK(format_module_filename("caf\xc3\xa9.DLL", ModulePlatform::Windows) == "caf\xc3\xa9.dll");
+
+    const auto source = create_private_temp_dir("engine_modname_");
+    const auto shadows = create_private_temp_dir("engine_modname_");
+    REQUIRE(source.has_value());
+    REQUIRE(shadows.has_value());
+    REQUIRE(*source != *shadows);
+    const auto dir = path_from_utf8(*source) / std::filesystem::path(u8"東京 module");
+    REQUIRE(std::filesystem::create_directory(dir));
+    const auto stem = dir / std::filesystem::path(u8"café");
+    auto prefixed = dir / std::filesystem::path(u8"libcafé");
+    prefixed += shared_lib_extension();
     {
-        std::ofstream out(lib_file, std::ios::binary);
-        out << "stub";
+        std::ofstream out(prefixed, std::ios::binary);
+        out << "module";
+        out.close();
+        REQUIRE(out.good());
     }
-    const Str stem_path = (dir_path / "sample_game").string();
-    const Str resolved = resolve_module_path(stem_path);
-    CHECK(resolved == lib_file.string());
+
+    const auto resolved = resolve_module_path(path_to_utf8(stem));
+    REQUIRE(resolved == path_to_utf8(prefixed));
+    CHECK(resolve_module_path(resolved + '\0' + "ignored").empty());
+    i64 stamp = 0;
+    CHECK(query_library_mtime(resolved, stamp));
+    const auto copy = copy_library_to_shadow_dir(resolved, *shadows, 1, 1);
+    REQUIRE(!copy.empty());
+    CHECK(std::filesystem::file_size(path_from_utf8(copy)) == 6u);
+    remove_library_file(copy);
+    CHECK_FALSE(query_library_mtime(copy, stamp));
+
+    auto direct = stem;
+    direct += shared_lib_extension();
+    REQUIRE(std::filesystem::copy_file(prefixed, direct));
+    CHECK(resolve_module_path(path_to_utf8(stem)) == path_to_utf8(direct));
+    CHECK(resolve_module_path(resolved) == resolved);
+    remove_private_temp_dir(*shadows);
+    remove_private_temp_dir(*source);
+    CHECK_FALSE(std::filesystem::exists(dir));
 }
 
 TEST_CASE("logging_memory: five_tier_memory_context_frame_scratch_and_scene_reset") {

@@ -64,7 +64,7 @@ presets: ## List all CMake presets.
 	@echo
 	@echo "Build and run with $(GAME_PRESET). Test with $(PRESET)."
 
-.PHONY: doctor setup
+.PHONY: doctor setup vendors version versions
 doctor: ## Check the selected build in a temporary directory, without installing packages.
 	@bash tools/setup.sh doctor "$(BUILD_PRESET)" $(CMAKE_ARGS)
 
@@ -184,6 +184,14 @@ tsan: build/linux-tsan/build.ninja ## Configure, build, and test concurrency sui
 	$(HEADLESS_ENV) ctest --preset linux-tsan
 
 ##@ Check
+version versions: ## Show declared version, session ABI and checkout.
+	@awk '/^project\(OpenBOF VERSION/ {printf "OpenBOF %s", $$3}' CMakeLists.txt
+	@awk '/static constexpr .* version = / {gsub(";", "", $$NF); printf "  session %s", $$NF}' games/bof3/include/bof3/session.hpp
+	@printf '  %s\n' "$$(git rev-parse --short HEAD 2>/dev/null || echo archive)"
+
+vendors: ## Verify local source checksums and distribution notices.
+	python3 -B tools/check_vendor.py --root . $(if $(VENDOR_ARCHIVES),--archives "$(VENDOR_ARCHIVES)")
+
 hygiene: ## Run static layer-hygiene verification (fast, no build).
 	cmake -DROOT=$(CURDIR) -P $(CURDIR)/cmake/CheckLayerHygiene.cmake
 

@@ -29,6 +29,18 @@ CAMPAIGN_PACKS = (
     "quick_menus",
     "quick_menus_plus",
 )
+TRANSITION_NOTICES = (
+    "bof3-decomp-LICENSE.txt",
+    "bof3-decomp-NOTICE.txt",
+    "bof3-enhanced-LICENSE.txt",
+    "bof3-enhanced-NOTICE.txt",
+    "psyz-LICENSE.txt",
+    "psyz-decomp-LICENSE.txt",
+    "psyz-runtime-LICENSE.txt",
+    "psyz-platform-LICENSE.txt",
+    "minicoro-LICENSE.txt",
+    "sha1-NOTICE.txt",
+)
 
 
 def copy_file(source: Path, destination: Path) -> None:
@@ -36,6 +48,12 @@ def copy_file(source: Path, destination: Path) -> None:
         raise ValueError(f"expected regular file at {source}")
     destination.parent.mkdir(exist_ok=True, parents=True)
     shutil.copy(source, destination)
+
+
+def stage_transition_notices(build: Path, stage: Path) -> None:
+    source = build / "campaign/notices"
+    for name in TRANSITION_NOTICES:
+        copy_file(source / name, stage / "notices" / name)
 
 
 def build_examples(stage: Path) -> None:
@@ -94,6 +112,7 @@ def stage_files(
     copy_file(
         build / "campaign/libbof3_transition.so", stage / "lib/libbof3_transition.so"
     )
+    stage_transition_notices(build, stage)
     copy_file(ROOT / "games/bof3/tools/edition.py", stage / "edition.py")
     for pack in CAMPAIGN_PACKS:
         source = ROOT / "games/bof3/packs" / pack

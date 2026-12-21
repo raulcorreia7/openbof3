@@ -27,6 +27,7 @@ target_sources(engine_core PUBLIC
 		include/engine/core/strings.hpp
 		include/engine/core/log.hpp
 		include/engine/core/arena.hpp
+		include/engine/core/spsc_ring.hpp
 		include/engine/core/lru_cache.hpp
 		include/engine/core/memory_context.hpp
 		include/engine/core/perf_config.hpp
@@ -70,6 +71,7 @@ target_link_libraries(engine_core
 		ankerl::unordered_dense
 	PRIVATE
 		engine::warnings
+		foundation::paths
 		PkgConfig::ENGINE_ZSTD
 		PkgConfig::ENGINE_DAV1D
 		PkgConfig::ENGINE_OPUS
@@ -83,8 +85,8 @@ target_compile_definitions(engine_core PRIVATE ENGINE_HAS_WUFFS=1)
 
 if(BUILD_TESTING)
 	add_executable(engine_core_tests)
-	target_link_libraries(engine_core_tests PRIVATE engine::core foundation::host engine::test_main engine::warnings)
-	foreach(name IN ITEMS clock types_strings arena rng jobs vfs_assets format_adapters logging_memory)
+	target_link_libraries(engine_core_tests PRIVATE engine::core foundation::host foundation::paths engine::test_main engine::warnings)
+	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_core_tests engine_core_crash_report tests/crash_report_test.cpp)

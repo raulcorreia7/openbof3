@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <dirent.h>
 #include <doctest/doctest.h>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <string>
 #include <sys/stat.h>
@@ -48,12 +49,11 @@ int wrap_fsync(int fd) {
 }
 
 TEST_CASE("foundation_host_faults") {
-
     namespace fs = std::filesystem;
     using namespace foundation;
     using io::vfs_error;
-    const auto root = fs::temp_directory_path() / ("host-faults-" + std::to_string(::getpid()));
-    fs::remove_all(root);
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.path();
     fs::create_directories(root / "one");
     fs::create_directories(root / "empty");
     std::ofstream(root / "one/file") << "x";
@@ -79,6 +79,4 @@ TEST_CASE("foundation_host_faults") {
     CHECK(store.remove("slot") == std::unexpected(vfs_error::unsynced));
     fail_directory_fsync = false;
     CHECK(store.stat("slot") == std::unexpected(vfs_error::not_found));
-
-    fs::remove_all(root);
 }

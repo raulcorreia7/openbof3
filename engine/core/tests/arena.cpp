@@ -6,11 +6,52 @@
 #include <cstring>
 #include <doctest/doctest.h>
 #include <limits>
+#include <memory_resource>
+#include <optional>
 #include <string>
 
 namespace {
 
 using namespace engine::core;
+
+class CountingResource final : public std::pmr::memory_resource {
+public:
+    usize allocate_calls = 0;
+    usize deallocate_calls = 0;
+    usize last_allocate_bytes = 0;
+    usize last_allocate_alignment = 0;
+    void* last_allocated_ptr = nullptr;
+    usize last_deallocate_bytes = 0;
+    usize last_deallocate_alignment = 0;
+    bool returned_allocation{};
+
+protected:
+    void* do_allocate(usize bytes, usize alignment) override {
+        ++allocate_calls;
+        last_allocate_bytes = bytes;
+        last_allocate_alignment = alignment;
+        void* ptr = storage_.data();
+        usize space = storage_.size();
+        if (last_allocated_ptr || !std::align(alignment, bytes, ptr, space)) throw std::bad_alloc{};
+        last_allocated_ptr = ptr;
+        return last_allocated_ptr;
+    }
+
+    void do_deallocate(void* ptr, usize bytes, usize alignment) override {
+        ++deallocate_calls;
+        last_deallocate_bytes = bytes;
+        last_deallocate_alignment = alignment;
+        returned_allocation = ptr == last_allocated_ptr;
+        last_allocated_ptr = nullptr;
+    }
+
+    [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this == &other;
+    }
+
+private:
+    std::array<byte, 8192> storage_{};
+};
 
 TEST_CASE("arena: test_linear_arena_and_scope") {
     alignas(64) std::array<byte, 4096> storage{};
@@ -147,9 +188,10 @@ TEST_CASE("arena: test_frame_and_area_arenas") {
     frames.swap();
     REQUIRE_MESSAGE((&frames.current() == buf_a && frames.current().used() == 0), "FrameArena second swap failed");
 
-    // Global frame arena smoke check
-    auto* gf = current_frame_arena().alloc<u32>(4);
-    REQUIRE_MESSAGE(gf != nullptr, "current_frame_arena alloc failed");
+    FrameArena other{usize{1024} * 1024, usize{64} * 1024};
+    REQUIRE(other.current().alloc<u32>(4) != nullptr);
+    CHECK(frames.current().used() == 0);
+    CHECK(other.frame_index() == 0);
 
     // AreaArena
     AreaArena area{VirtualArenaConfig{usize{2} * 1024 * 1024, usize{64} * 1024, "test_area", MemTag::Area}};
@@ -187,6 +229,10 @@ TEST_CASE("arena: test_pool_arena_and_engine_heap") {
     REQUIRE_MESSAGE((pool.alive_count() == 0 && !pool.alive(h2) && !pool.alive(h3)), "PoolArena clear failed");
 
     // Tier-5 engine_alloc / engine_free
+    void* odd = engine_alloc(3, 4096);
+    REQUIRE(odd != nullptr);
+    CHECK(reinterpret_cast<uptr>(odd) % 4096 == 0);
+    engine_free(odd);
     void* mem = engine_alloc(256, 64);
     REQUIRE_MESSAGE(mem != nullptr, "engine_alloc failed");
     REQUIRE_MESSAGE((reinterpret_cast<uptr>(mem) % 64u) == 0u, "engine_alloc alignment wrong");
@@ -194,6 +240,236 @@ TEST_CASE("arena: test_pool_arena_and_engine_heap") {
     engine_free(mem);
     engine_free(nullptr);
     REQUIRE_MESSAGE(engine_alloc(64, 3) == nullptr, "engine_alloc non-pow2 align should fail");
+}
+
+TEST_CASE("arena: pmr_overflow_forwards_original_size_and_alignment") {
+    alignas(64) std::array<byte, 64> storage{};
+    LinearArena arena{MutByteSpan{storage}};
+    CountingResource upstream;
+    ArenaMemoryResource resource{arena, &upstream};
+
+    constexpr usize kOverflowBytes = 4096;
+    constexpr usize kOverflowAlign = 64;
+    void* overflow = resource.allocate(kOverflowBytes, kOverflowAlign);
+    REQUIRE(overflow != nullptr);
+    REQUIRE((reinterpret_cast<uptr>(overflow) % kOverflowAlign) == 0u);
+    REQUIRE(arena.used() == 0u);
+    REQUIRE(upstream.allocate_calls == 1u);
+    REQUIRE(upstream.last_allocate_bytes == kOverflowBytes);
+    REQUIRE(upstream.last_allocate_alignment == kOverflowAlign);
+    REQUIRE(upstream.last_allocated_ptr == overflow);
+
+    std::memset(overflow, 0x5A, kOverflowBytes);
+    resource.deallocate(overflow, kOverflowBytes, kOverflowAlign);
+    REQUIRE(upstream.deallocate_calls == 1u);
+    REQUIRE(upstream.returned_allocation);
+    REQUIRE(upstream.last_deallocate_bytes == kOverflowBytes);
+    REQUIRE(upstream.last_deallocate_alignment == kOverflowAlign);
+
+    void* arena_owned = resource.allocate(32, 16);
+    REQUIRE(arena_owned != nullptr);
+    REQUIRE(arena.used() > 0u);
+    REQUIRE(arena.owns(static_cast<const void*>(arena_owned)));
+    REQUIRE(upstream.allocate_calls == 1u);
+
+    resource.deallocate(arena_owned, 32, 16);
+    REQUIRE(upstream.deallocate_calls == 1u);
+
+    ArenaRef selected{arena};
+    ArenaMemoryResource dynamic_resource{selected, &upstream};
+    void* extra = dynamic_resource.allocate(kOverflowBytes, kOverflowAlign);
+    CHECK_FALSE(selected.owns(extra));
+    CHECK(upstream.allocate_calls == 2);
+    dynamic_resource.deallocate(extra, kOverflowBytes, kOverflowAlign);
+    CHECK(upstream.returned_allocation);
+    CHECK(upstream.deallocate_calls == 2);
+}
+
+TEST_CASE("arena: direct_typed_operations_and_generic_scope") {
+    alignas(64) std::array<byte, 512> linear_storage{};
+    LinearArena linear{MutByteSpan{linear_storage}};
+    {
+        ArenaScope scope{linear};
+        u32* values = linear.alloc<u32>(4);
+        REQUIRE(values != nullptr);
+        for (u32 i = 0; i < 4; ++i) values[i] = 20u + i;
+
+        const MutSpan<u16> span = linear.alloc_span<u16>(8);
+        REQUIRE(span.size() == 8u);
+        REQUIRE(span.data() != nullptr);
+        for (usize i = 0; i < span.size(); ++i) span[i] = static_cast<u16>(i + 1u);
+
+        const ZStrView text = linear.dup_string("linear_scope");
+        REQUIRE(text == "linear_scope");
+        REQUIRE(text.c_str()[text.size()] == '\0');
+
+        const void* const linear_value_ptr = values;
+        const void* const linear_span_ptr = span.data();
+        REQUIRE(linear.owns(linear_value_ptr));
+        REQUIRE(linear.owns(linear_span_ptr));
+        REQUIRE_FALSE(linear.owns(nullptr));
+        REQUIRE_FALSE(linear.owns(static_cast<const void*>(linear_storage.data() + linear_storage.size())));
+        REQUIRE((values[3] == 23u && span[7] == 8u));
+        REQUIRE(linear.used() > 0u);
+    }
+    REQUIRE(linear.used() == 0u);
+
+    VirtualArena virtual_arena{
+        VirtualArenaConfig{usize{2} * 1024 * 1024, usize{64} * 1024, "typed_scope", MemTag::General}};
+    {
+        ArenaScope scope{virtual_arena};
+        u64* values = virtual_arena.alloc<u64>(3);
+        REQUIRE(values != nullptr);
+        values[0] = 7u;
+        values[2] = 0x0123456789ABCDEFULL;
+
+        const MutSpan<u32> span = virtual_arena.alloc_span<u32>(5);
+        REQUIRE(span.size() == 5u);
+        REQUIRE(span.data() != nullptr);
+        span[4] = 4444u;
+
+        const ZStrView text = virtual_arena.dup_string("virtual_scope");
+        REQUIRE(text == "virtual_scope");
+        REQUIRE(text.c_str()[text.size()] == '\0');
+
+        const void* const virtual_value_ptr = values;
+        const void* const virtual_span_ptr = span.data();
+        REQUIRE(virtual_arena.owns(virtual_value_ptr));
+        REQUIRE(virtual_arena.owns(virtual_span_ptr));
+        REQUIRE_FALSE(virtual_arena.owns(nullptr));
+        REQUIRE_FALSE(virtual_arena.owns(static_cast<const void*>(&linear_storage)));
+        REQUIRE((values[0] == 7u && values[2] == 0x0123456789ABCDEFULL && span[4] == 4444u));
+        REQUIRE(virtual_arena.used() > 0u);
+    }
+    REQUIRE(virtual_arena.used() == 0u);
+}
+
+TEST_CASE("arena: foreign_marks_are_ignored") {
+    alignas(64) std::array<byte, 1024> storage_a{};
+    alignas(64) std::array<byte, 1024> storage_b{};
+    LinearArena arena_a{MutByteSpan{storage_a}};
+    LinearArena arena_b{MutByteSpan{storage_b}};
+
+    u32* keep_a = arena_a.alloc<u32>(4);
+    u32* keep_b = arena_b.alloc<u32>(4);
+    REQUIRE((keep_a != nullptr && keep_b != nullptr));
+    keep_a[0] = 0x11111111u;
+    keep_b[0] = 0x22222222u;
+
+    const usize prefix_a = arena_a.used();
+    const usize prefix_b = arena_b.used();
+    const ArenaMark mark_a = arena_a.mark();
+    const ArenaMark mark_b = arena_b.mark();
+
+    REQUIRE(arena_a.alloc<u32>(16) != nullptr);
+    REQUIRE(arena_b.alloc<u32>(16) != nullptr);
+    const usize used_a = arena_a.used();
+    const usize used_b = arena_b.used();
+
+    arena_a.rewind({});
+    CHECK(arena_a.used() == used_a);
+    arena_a.rewind(mark_b);
+    arena_b.rewind(mark_a);
+    REQUIRE((arena_a.used() == used_a && arena_b.used() == used_b));
+    REQUIRE((keep_a[0] == 0x11111111u && keep_b[0] == 0x22222222u));
+
+    VirtualArena virtual_arena{
+        VirtualArenaConfig{usize{2} * 1024 * 1024, usize{64} * 1024, "foreign", MemTag::General}};
+    u32* keep_v = virtual_arena.alloc<u32>(4);
+    REQUIRE(keep_v != nullptr);
+    keep_v[0] = 0x33333333u;
+    const ArenaMark mark_v = virtual_arena.mark();
+    const usize prefix_v = virtual_arena.used();
+
+    REQUIRE(virtual_arena.alloc<u32>(16) != nullptr);
+    const usize used_v = virtual_arena.used();
+
+    virtual_arena.rewind({});
+    CHECK(virtual_arena.used() == used_v);
+    virtual_arena.rewind(mark_a);
+    arena_a.rewind(mark_v);
+    REQUIRE((virtual_arena.used() == used_v && arena_a.used() == used_a));
+    REQUIRE((keep_v[0] == 0x33333333u && keep_a[0] == 0x11111111u));
+
+    arena_a.rewind(mark_a);
+    arena_b.rewind(mark_b);
+    virtual_arena.rewind(mark_v);
+    REQUIRE((arena_a.used() == prefix_a && arena_b.used() == prefix_b && virtual_arena.used() == prefix_v));
+    REQUIRE((keep_a[0] == 0x11111111u && keep_b[0] == 0x22222222u && keep_v[0] == 0x33333333u));
+}
+
+TEST_CASE("arena: reset and move invalidate marks even when offsets are reused") {
+    const auto reuse = [](auto& arena) {
+        const auto start = arena.mark();
+        REQUIRE(arena.template alloc<u32>(2));
+        arena.reset();
+        REQUIRE(arena.template alloc<u32>(4));
+        const auto used = arena.used();
+        arena.rewind(start);
+        CHECK(arena.used() == used);
+    };
+    alignas(64) std::array<byte, 64> storage{};
+    LinearArena linear{MutByteSpan{storage}};
+    VirtualArena source;
+    reuse(linear);
+    reuse(source);
+
+    VirtualArena target;
+    const auto old_target = target.mark();
+    const auto old_source = source.mark();
+    REQUIRE(source.alloc<u32>(8));
+    const auto used = source.used();
+    std::swap(target, source);
+    target.rewind(old_target);
+    target.rewind(old_source);
+    CHECK(target.used() == used);
+    CHECK(target.high_water() == used);
+    CHECK(source.used() == 0);
+    source = std::move(target);
+    source.rewind(old_source);
+    CHECK(source.used() == used);
+}
+
+TEST_CASE("arena: nested_scratch_third_guard_with_both_conflicts") {
+    std::optional<ScratchGuard> g1 = acquire_scratch();
+    VirtualArena& a1 = g1->arena();
+    u32* p1 = a1.alloc<u32>(4);
+    REQUIRE(p1 != nullptr);
+    p1[0] = 101u;
+
+    const std::array<const VirtualArena*, 1> conflicts_g1{&a1};
+    std::optional<ScratchGuard> g2 = acquire_scratch(conflicts_g1);
+    VirtualArena& a2 = g2->arena();
+    REQUIRE(&a2 != &a1);
+    u32* p2 = a2.alloc<u32>(4);
+    REQUIRE(p2 != nullptr);
+    p2[0] = 202u;
+
+    const std::array<const VirtualArena*, 2> conflicts_g1_g2{&a1, &a2};
+    std::optional<ScratchGuard> g3 = acquire_scratch(conflicts_g1_g2);
+    VirtualArena& a3 = g3->arena();
+    REQUIRE(&a3 != &a1);
+    REQUIRE(&a3 != &a2);
+    u32* p3 = a3.alloc<u32>(4);
+    REQUIRE(p3 != nullptr);
+    REQUIRE((p3 != p1 && p3 != p2));
+    p3[0] = 303u;
+    REQUIRE((p1[0] == 101u && p2[0] == 202u && p3[0] == 303u));
+
+    // Independent lifetimes: releasing the middle guard must not disturb its neighbours.
+    g2.reset();
+    REQUIRE((p1[0] == 101u && p3[0] == 303u));
+    u32* p3_more = a3.alloc<u32>(2);
+    REQUIRE(p3_more != nullptr);
+    p3_more[0] = 505u;
+    REQUIRE((p1[0] == 101u && p3[0] == 303u && p3_more[0] == 505u));
+
+    g3.reset();
+    REQUIRE(p1[0] == 101u);
+    u32* p1_more = a1.alloc<u32>(2);
+    REQUIRE(p1_more != nullptr);
+    p1_more[0] = 404u;
+    REQUIRE((p1[0] == 101u && p1_more[0] == 404u));
 }
 
 TEST_CASE("arena: tlsf_over_alignment_and_overflow_rejection") {

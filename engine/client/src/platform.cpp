@@ -1,4 +1,5 @@
 #include <engine/client/platform.hpp>
+#include <foundation/paths/utf8.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -17,6 +18,14 @@
 namespace engine::client {
 
 namespace {
+
+using foundation::paths::path_from_utf8;
+using foundation::paths::path_to_utf8;
+
+Str generic_path_to_utf8(const std::filesystem::path& path) {
+    const auto text = path.generic_u8string();
+    return Str{text.begin(), text.end()};
+}
 
 constexpr std::pair<u32, StrView> kActionNames[] = {
     {InputKeyUp, "up"},
@@ -302,21 +311,22 @@ u64 query_system_ram_mb() noexcept {
 Str resolve_default_module_path(StrView compiled, StrView argv0) {
     if (compiled.empty()) return {};
     namespace fs = std::filesystem;
-    const auto path = [](StrView value) { return fs::path{std::u8string{value.begin(), value.end()}}; };
-    const fs::path module = path(compiled);
+    const fs::path module = path_from_utf8(compiled);
+    if (module.empty()) return {};
     if (module.is_absolute()) return Str{compiled};
 
     fs::path base;
 #if defined(ENGINE_HAS_SDL3)
-    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = path(dir);
+    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = path_from_utf8(dir);
 #endif
     if (base.empty()) {
+        const fs::path argv_path = path_from_utf8(argv0.empty() ? StrView{"openbof"} : argv0);
+        if (argv_path.empty()) return {};
         std::error_code ec;
-        base = fs::absolute(path(argv0.empty() ? "openbof" : argv0), ec).parent_path();
+        base = fs::absolute(argv_path, ec).parent_path();
         if (ec || base.empty()) return Str{compiled};
     }
-    const auto resolved = (base / ".." / "lib" / module).lexically_normal().u8string();
-    return Str{resolved.begin(), resolved.end()};
+    return path_to_utf8((base / ".." / "lib" / module).lexically_normal());
 }
 
 bool HeadlessPlatform::initialize(const WindowDesc& desc) {
@@ -546,15 +556,16 @@ bool PollFileWatcher::watch_directory(StrView directory) {
     namespace fs = std::filesystem;
     if (directory.empty()) return false;
 
+    const fs::path root = path_from_utf8(directory);
+    if (root.empty()) return false;
     std::error_code ec;
-    const fs::path root{directory};
     if (!fs::is_directory(root, ec) || ec) return false;
 
     std::error_code canon_ec;
     const fs::path canonical = fs::weakly_canonical(root, canon_ec);
     WatchedRoot entry;
-    entry.root = root.string();
-    entry.key = (canon_ec ? root.lexically_normal() : canonical).generic_string();
+    entry.root = path_to_utf8(root);
+    entry.key = generic_path_to_utf8(canon_ec ? root.lexically_normal() : canonical);
     scan_snapshot(entry.root, entry.snapshot);
 
     const auto existing = std::ranges::find(roots_, entry.key, &WatchedRoot::key);
@@ -568,7 +579,6 @@ bool PollFileWatcher::watch_directory(StrView directory) {
 }
 
 std::vector<core::FileChangeEvent> PollFileWatcher::poll_changes() {
-    namespace fs = std::filesystem;
     std::vector<core::FileChangeEvent> events;
     if (roots_.empty()) return events;
 
@@ -583,8 +593,9 @@ std::vector<core::FileChangeEvent> PollFileWatcher::poll_changes() {
         if (!scan_snapshot(root.root, root.scratch)) continue;
 
         const auto emit = [&](StrView relative, bool removed) {
-            Str path =
-                path_mode_ == PathMode::Relative ? Str{relative} : (fs::path{root.root} / fs::path{relative}).string();
+            Str path = path_mode_ == PathMode::Relative
+                           ? Str{relative}
+                           : path_to_utf8(path_from_utf8(root.root) / path_from_utf8(relative));
             events.push_back(
                 core::FileChangeEvent{std::move(path), now, core::classify_watched_path(relative), removed});
         };
@@ -619,8 +630,9 @@ bool PollFileWatcher::scan_snapshot(StrView root, Snapshot& out) {
     namespace fs = std::filesystem;
     out.clear();
 
+    const fs::path root_path = path_from_utf8(root);
+    if (root_path.empty()) return false;
     std::error_code ec;
-    const fs::path root_path{root};
     const bool is_dir = fs::is_directory(root_path, ec);
     if (ec) return false;
     if (!is_dir) return true;
@@ -650,7 +662,7 @@ bool PollFileWatcher::scan_snapshot(StrView root, Snapshot& out) {
         if (entry_ec) continue;
 
         const i64 ticks = static_cast<i64>(ftime.time_since_epoch().count());
-        out.insert_or_assign(relative.generic_string(), FileStamp{ticks, static_cast<u64>(fsize)});
+        out.insert_or_assign(generic_path_to_utf8(relative), FileStamp{ticks, static_cast<u64>(fsize)});
     }
     return !ec;
 }

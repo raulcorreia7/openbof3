@@ -1,6 +1,5 @@
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/arena.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/crash_report.hpp>
 #include <engine/core/dynlib.hpp>
@@ -13,6 +12,7 @@
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <foundation/host/files.hpp>
+#include <foundation/paths/utf8.hpp>
 
 #include "media.hpp"
 #include "renderer.hpp"
@@ -35,6 +35,8 @@ namespace {
 using namespace engine::client;
 using namespace engine::sim;
 using engine::core::DynLib;
+using foundation::paths::path_from_utf8;
+using foundation::paths::path_to_utf8;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
@@ -243,8 +245,9 @@ Options parse_options(int argc, char** argv) {
     if (opts.profile.empty()) {
         const char* home = std::getenv("HOME");
         if (!home) throw std::invalid_argument("specify --config or --profile DIRECTORY");
-        const fs::path profile_name = opts.game_explicit ? fs::path(opts.game).stem() : fs::path{DEFAULT_PROFILE_NAME};
-        opts.profile = (fs::path{home} / ".local/share" / profile_name).string();
+        const fs::path profile_name =
+            opts.game_explicit ? path_from_utf8(opts.game).stem() : path_from_utf8(DEFAULT_PROFILE_NAME);
+        opts.profile = path_to_utf8(path_from_utf8(home) / ".local/share" / profile_name);
     }
     return opts;
 }
@@ -309,7 +312,7 @@ public:
     void open() {
         if (options.capture_only && !options.offscreen)
             throw std::invalid_argument("capture-only mode requires offscreen commands");
-        fs::create_directories(options.profile);
+        fs::create_directories(path_from_utf8(options.profile));
         bridge.width = options.size.x;
         bridge.height = options.size.y;
         bridge.profile_dir = options.profile;
@@ -358,7 +361,7 @@ public:
         }
         if (!options.pcm_out.empty()) {
             if (!stream) throw std::invalid_argument("this game does not supply continuous PCM");
-            pcm.open(options.pcm_out, std::ios::binary | std::ios::noreplace);
+            pcm.open(path_from_utf8(options.pcm_out), std::ios::binary | std::ios::noreplace);
             if (!pcm) throw std::runtime_error("cannot create new PCM capture");
         }
         if (!media.open(adapter, options.disc.c_str(), *movie ? movie : nullptr, &bridge.media_names,
@@ -386,22 +389,23 @@ public:
 
     void report(StrView reason) const {
         engine::core::CrashReportInput data;
-        data.app_name = fs::path(options.game).stem().string();
+        data.app_name = path_to_utf8(path_from_utf8(options.game).stem());
         data.reason = reason;
         data.summary_title = bridge.frame.active_mode;
         data.raw_log = bridge.frame.status_banner;
         data.private_roots = {options.profile};
-        const auto result = engine::core::create_crash_bundle((fs::path(options.profile) / "reports").string(), data);
+        const auto result =
+            engine::core::create_crash_bundle(path_to_utf8(path_from_utf8(options.profile) / "reports"), data);
         if (!result) throw std::runtime_error(result.error());
         std::cerr << "Diagnostic bundle " << result->share_zip_path << '\n';
     }
 
     void screenshot() const try {
-        const auto folder = fs::path(options.profile) / "screenshots";
+        const auto folder = path_from_utf8(options.profile) / "screenshots";
         fs::create_directories(folder);
         const auto now = std::chrono::system_clock::now().time_since_epoch();
         const auto stamp = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
-        const auto path = (folder / (std::to_string(stamp) + ".png")).string();
+        const auto path = path_to_utf8(folder / (std::to_string(stamp) + ".png"));
         // Keep the native image free of borders and host overlays. Vector scenes
         // use the offscreen pipeline so swapchain format never affects readback.
         const auto& frame = bridge.frame;
@@ -451,7 +455,6 @@ public:
             if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
                                cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
                 throw std::runtime_error("paused frame presentation failed");
-            engine::core::global_frame_arena().swap(false);
             return;
         }
         if (single) cmd.frames = 1;
@@ -470,7 +473,6 @@ public:
             if (!media.present_opening(bridge.frame, dt, bridge.width, bridge.height)) {
                 tick_game(cmd.input, dt, fast, extract);
             }
-            engine::core::global_frame_arena().swap(false);
             cmd.input.pressed_mask = 0;
             // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
             if (bridge.request_quit) break;
@@ -666,7 +668,7 @@ private:
 
     void load_input_bindings() {
         reset_input_bindings();
-        const auto path = fs::path(options.profile) / "input.toml";
+        const auto path = path_from_utf8(options.profile) / "input.toml";
         try {
             if (fs::exists(path)) {
                 const auto text = foundation::host::read_file(path, 64u * 1024u);
@@ -681,7 +683,7 @@ private:
     }
 
     void save_input_bindings() {
-        const auto path = fs::path(options.profile) / "input.toml";
+        const auto path = path_from_utf8(options.profile) / "input.toml";
         try {
             foundation::host::replace_file(path, window.action_map().serialize_toml());
         } catch (const std::exception& e) {
@@ -716,7 +718,7 @@ private:
 
 int main(int argc, char** argv) try {
     const auto options = parse_options(argc, argv);
-    const Str prog = argc > 0 && argv[0] ? fs::path(argv[0]).filename().string() : Str{"openbof"};
+    const Str prog = argc > 0 && argv[0] ? path_to_utf8(path_from_utf8(argv[0]).filename()) : Str{"openbof"};
     if (options.version) {
         std::cout << DEFAULT_WINDOW_TITLE << " " << DEFAULT_APP_VERSION << '\n';
         return 0;

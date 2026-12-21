@@ -1,18 +1,28 @@
+#include <foundation/base/types.hpp>
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/host/files.hpp>
 #include <foundation/host/writable_directory.hpp>
 
-#include <csignal>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
+#include <span>
 #include <stdexcept>
 #include <string>
-#include <sys/resource.h>
-#include <unistd.h>
+#include <string_view>
+#include <vector>
+
+#if !defined(_WIN32)
+  #include <csignal>
+  #include <sys/resource.h>
+  #include <unistd.h>
+#endif
 
 namespace {
 namespace fs = std::filesystem;
 using namespace foundation;
+using namespace foundation::types;
 using io::vfs_error;
 
 std::span<const std::byte> bytes(std::string_view text) {
@@ -27,7 +37,7 @@ std::string disk(const fs::path& path) {
 std::string read_all(const io::vfs& table, std::string_view path) {
     auto source = table.open(path);
     if (!source) return "<error>";
-    std::string out(static_cast<std::size_t>((*source)->size()), '\0');
+    std::string out(static_cast<usize>((*source)->size()), '\0');
     const auto count = (*source)->read_at(0, std::as_writable_bytes(std::span(out)));
     return count && *count == out.size() ? out : "<short>";
 }
@@ -37,8 +47,8 @@ bool lists(const std::expected<std::vector<io::dir_entry>, vfs_error>& actual,
     return actual.has_value() && *actual == wanted;
 }
 
-std::size_t entries_on_disk(const fs::path& directory) {
-    return static_cast<std::size_t>(std::distance(fs::directory_iterator(directory), fs::directory_iterator()));
+usize entries_on_disk(const fs::path& directory) {
+    return static_cast<usize>(std::distance(fs::directory_iterator(directory), fs::directory_iterator()));
 }
 
 void test_overlay_and_replace(const fs::path& root) {
@@ -63,7 +73,11 @@ void test_overlay_and_replace(const fs::path& root) {
     CHECK(table.stat("saves")->directory);
 
     std::ofstream(root / "user/data/saves/Foreign.TXT") << "x";
+#if defined(_WIN32)
+    std::ofstream(root / "user/data/saves/slot2.sav.TMP-1-2-3") << "partial";
+#else
     std::ofstream(root / "user/data/saves/slot2.sav:tmp:1:1") << "partial";
+#endif
     const auto listed = store.list("saves");
     const std::vector<io::dir_entry> canonical_only{{"slot1.sav", false}};
     CHECK((listed && *listed == canonical_only));
@@ -77,6 +91,30 @@ void test_overlay_and_replace(const fs::path& root) {
     CHECK(store.replace("../escape", bytes("x")) == std::unexpected(vfs_error::invalid_path));
 }
 
+void test_unicode_names(const fs::path& root) {
+    auto saves = host::writable_directory::open_root(root);
+    REQUIRE(saves);
+    auto& store = **saves;
+    io::vfs table;
+    table.add(*saves);
+
+    const std::string virtual_path = "saves/caf\xc3\xa9/\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e.SAV";
+    const fs::path disk_path =
+        root / fs::path(u8"saves") / fs::path(u8"caf\u00e9") / fs::path(u8"\u65e5\u672c\u8a9e.sav");
+    CHECK(store.replace(virtual_path, bytes("first")).has_value());
+    CHECK(store.replace(virtual_path, bytes("second")).has_value());
+    CHECK(disk(disk_path) == "second");
+    CHECK(read_all(table, "saves/caf\xc3\xa9/\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e.sav") == "second");
+    const auto listed = store.list("saves/caf\xc3\xa9");
+    CHECK((listed && listed->size() == 1 && listed->front().name == "\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e.sav" &&
+           !listed->front().directory));
+    CHECK(store.remove(virtual_path).has_value());
+    CHECK(!fs::exists(disk_path));
+#if defined(_WIN32)
+    CHECK(store.replace(std::string_view("\xff", 1), bytes("x")) == std::unexpected(vfs_error::denied));
+#endif
+}
+
 void test_failures_keep_old_file(const fs::path& root) {
     auto saves = host::writable_directory::open_root(root, {.max_file_size = 16});
     REQUIRE(saves);
@@ -86,6 +124,7 @@ void test_failures_keep_old_file(const fs::path& root) {
     CHECK(store.replace("slot.sav", bytes("seventeen bytes!!")) == std::unexpected(vfs_error::too_large));
     CHECK(disk(root / "slot.sav") == "old");
 
+#if !defined(_WIN32)
     // A write that fails part way, here at the file size limit, leaves no temporary and the old file.
     std::signal(SIGXFSZ, SIG_IGN);
     rlimit original{};
@@ -98,6 +137,7 @@ void test_failures_keep_old_file(const fs::path& root) {
     CHECK(partial == std::unexpected(vfs_error::io));
     CHECK(disk(root / "slot.sav") == "old");
     CHECK(entries_on_disk(root) == 1);
+#endif
 
     fs::create_directory(root / "dir");
     CHECK(store.replace("dir", bytes("x")) == std::unexpected(vfs_error::denied));
@@ -110,8 +150,19 @@ void test_links_are_refused(const fs::path& root) {
     auto saves = host::writable_directory::open_root(root / "store");
     REQUIRE(saves);
     auto& store = **saves;
-    fs::create_symlink(root / "outside/secret", root / "store/link");
-    fs::create_directory_symlink(root / "outside", root / "store/dirlink");
+    std::error_code error;
+    fs::create_symlink(root / "outside/secret", root / "store/link", error);
+#if defined(_WIN32)
+    if (error) return; // Link creation needs SeCreateSymbolicLinkPrivilege or Developer Mode.
+#else
+    REQUIRE_FALSE(error);
+#endif
+    fs::create_directory_symlink(root / "outside", root / "store/dirlink", error);
+#if defined(_WIN32)
+    if (error) return;
+#else
+    REQUIRE_FALSE(error);
+#endif
 
     CHECK(store.stat("link") == std::unexpected(vfs_error::denied));
     CHECK(store.stat("link/below") == std::unexpected(vfs_error::denied));
@@ -123,15 +174,19 @@ void test_links_are_refused(const fs::path& root) {
 
     // Replacing a link swaps the link itself for a regular file; the target is untouched.
     CHECK(store.replace("link", bytes("mine")).has_value());
-    CHECK((disk(root / "outside/secret") == "secret" && disk(root / "store/link") == "mine"));
+    CHECK(disk(root / "outside/secret") == "secret");
+    CHECK(disk(root / "store/link") == "mine");
     CHECK(!fs::is_symlink(root / "store/link"));
+    const fs::path linked_root = root / "linked-store";
+    fs::create_directory_symlink(root / "outside", linked_root);
+    CHECK(host::writable_directory::open_root(linked_root) == std::unexpected(vfs_error::denied));
 }
 } // namespace
 
 // A regular file over a lower directory hides it in host mounts exactly as in memory mounts.
 void test_file_hides_lower(const fs::path& root) {
     auto made = host::writable_directory::open_root(root);
-    if (!made) return;
+    REQUIRE(made);
     const std::shared_ptr<host::writable_directory> store = std::move(*made);
     CHECK(store->replace("a", bytes("f")).has_value());
     CHECK(store->stat("a/x") == std::unexpected(vfs_error::not_found));
@@ -149,29 +204,34 @@ void test_file_hides_lower(const fs::path& root) {
 }
 
 TEST_CASE("foundation_host_writable_directory") {
-
-    const auto root = fs::temp_directory_path() / ("writable-directory-" + std::to_string(::getpid()));
-    fs::remove_all(root);
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.path();
     test_overlay_and_replace(root / "overlay");
+    test_unicode_names(root / "unicode");
     test_failures_keep_old_file(root / "failures");
     test_links_are_refused(root / "links");
     test_file_hides_lower(root / "hides");
-    fs::remove_all(root);
 }
 
 TEST_CASE("foundation_host_files") {
     using namespace foundation::host;
-    const auto root = fs::temp_directory_path() / ("host-files-" + std::to_string(::getpid()));
-    fs::remove_all(root);
-    REQUIRE(fs::create_directory(root));
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.path();
     auto path = root / "slots" / "manual";
     replace_file(path, "old");
     replace_file(path, "new data");
     CHECK(read_file(path, 8) == "new data");
     CHECK_THROWS_AS(read_file(path, 7), std::runtime_error);
-    fs::create_symlink(path, root / "link");
+    CHECK_THROWS_AS(read_file(root / "missing", 8), std::runtime_error);
+
+    std::error_code error;
+    fs::create_symlink(path, root / "link", error);
+#if !defined(_WIN32)
+    REQUIRE_FALSE(error);
     CHECK_THROWS_AS(read_file(root / "link", 8), std::runtime_error);
+#else
+    if (!error) CHECK_THROWS_AS(read_file(root / "link", 8), std::runtime_error);
+#endif
     CHECK_THROWS_AS(replace_file(root / "slots", "invalid"), std::runtime_error);
     CHECK(read_file(path, 8) == "new data");
-    fs::remove_all(root);
 }
