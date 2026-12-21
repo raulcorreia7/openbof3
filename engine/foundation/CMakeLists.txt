@@ -39,8 +39,9 @@ set(foundation_io_sources
 	src/io/name_table.cpp
 	src/io/memory_mount.cpp
 	src/io/vfs/aliases.cpp
-	src/io/vfs/helpers.cpp
+	src/io/vfs/mount.cpp
 	src/io/vfs/overlay.cpp
+	src/io/vfs/text.cpp
 	src/io/packages.cpp
 	src/io/read_queue.cpp
 )
