@@ -28,6 +28,7 @@ target_sources(foundation_base INTERFACE
 		include/foundation/base/bytes.hpp
 		include/foundation/base/checked.hpp
 		include/foundation/base/hash.hpp
+		include/foundation/base/record.hpp
 		include/foundation/base/strings.hpp
 		include/foundation/base/types.hpp
 )
@@ -123,6 +124,7 @@ endforeach()
 if(BUILD_TESTING AND TARGET engine::test_main AND TARGET foundation::host)
 	add_executable(foundation_tests
 		tests/base/base.cpp
+		tests/base/record.cpp
 		tests/io/source.cpp
 		tests/io/path.cpp
 		tests/io/vfs.cpp

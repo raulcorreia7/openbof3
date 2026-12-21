@@ -25,6 +25,7 @@
 #include "camera/camera.hpp"
 #include "menu/config_window.hpp"
 #include "menu/name_entry.hpp"
+#include "sys/dialogue_preview.hpp"
 #include "sys/fade.hpp"
 #include "sys/field_motion.hpp"
 #include "sys/flags.hpp"
@@ -304,6 +305,54 @@ struct Campaign {
 #endif
     }
 };
+
+TEST_CASE("Campaign dialogue preview loads from a pack, starts explicitly, renders and survives F6") {
+    Campaign campaign;
+    auto& ctx = campaign.world.registry().ctx();
+    campaign.bridge.mod_path = PACKS_DIR "/dialogue_preview";
+    REQUIRE_MESSAGE(campaign.start(), campaign.bridge.frame.status_banner);
+    auto& preview = ctx.get<DialoguePreview>();
+    CHECK(preview.loaded());
+    CHECK_FALSE(preview.started());
+    CHECK_FALSE(preview.presenting());
+
+    campaign.bridge.input.pressed_mask = HostInputSelect;
+    campaign.host.tick(1.0 / 60.0);
+    campaign.bridge.input = {};
+    CHECK(preview.started());
+    CHECK(preview.presenting());
+    CHECK_EQ(preview.frame().node_id, "arrival");
+    CHECK_EQ(preview.frame().speaker, "Mira");
+
+    campaign.bridge.input.pressed_mask = HostInputConfirm;
+    campaign.host.tick(1.0 / 60.0);
+    campaign.bridge.input = {};
+    CHECK_EQ(preview.frame().node_id, "ask");
+    CHECK_EQ(preview.frame().text, "What will you do?");
+    CHECK_EQ(preview.frame().choices.size(), 2u);
+
+    campaign.bridge.width = 640;
+    campaign.bridge.height = 480;
+    campaign.host.render_extract(1.0);
+    CHECK(std::ranges::any_of(campaign.bridge.frame.labels,
+                              [](const RenderLabel& label) { return label.text == "What will you do?"; }));
+
+    campaign.bridge.input.pressed_mask = HostInputReload;
+    campaign.host.tick(1.0 / 60.0);
+    campaign.bridge.input = {};
+    CHECK_EQ(campaign.bridge.frame.reload_count, 1);
+    CHECK_EQ(preview.cursor().node, "ask");
+    CHECK_EQ(preview.frame().text, "What will you do?");
+    CHECK(preview.presenting());
+
+    campaign.bridge.input.pressed_mask = HostInputCancel;
+    campaign.host.tick(1.0 / 60.0);
+    campaign.bridge.input = {};
+    CHECK_FALSE(preview.presenting());
+    CHECK(preview.started());
+    campaign.host.unload();
+    CHECK_FALSE(ctx.contains<DialoguePreview>());
+}
 
 TEST_CASE("Campaign controls share the host registry and publish replacements only after media validation") {
     const fixtures::TemporaryDirectory temporary;
@@ -690,8 +739,8 @@ texture_policy = "all"
         rejected({label_pack, *temp}, "test.bad");
         CHECK(modded.bridge.frame.status_banner.contains("command.quit"));
         std::filesystem::create_directories(dir / "locales");
-        std::ofstream(dir / "locales/en.toml") << "hello='world'";
-        rejected({quick, *temp}, "unsupported campaign locales");
+        std::ofstream(dir / "locales/en.toml") << "hello = [";
+        rejected({quick, *temp}, "locale");
         std::ofstream(dir / "pack.toml", std::ios::app) << "replaces=['bof3.base']\n";
         rejected({quick, *temp}, "cannot replace");
         std::filesystem::remove_all(dir);

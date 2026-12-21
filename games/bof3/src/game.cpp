@@ -1,3 +1,4 @@
+#include <bof3/content.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/session.hpp>
 #include <bof3/session_controls.hpp>
@@ -9,7 +10,9 @@
 
 #include "sys/campaign_data.hpp"
 #include "sys/campaign_mods.hpp"
+#include "sys/dialogue_preview.hpp"
 #include "sys/field_motion.hpp"
+#include "sys/flags.hpp"
 #include "sys/input.hpp"
 
 #include <algorithm>
@@ -70,6 +73,9 @@ std::expected<void, std::string> apply_campaign_data(const EngineApi* api, bof3:
     auto& pack = ctx.get<PackState>();
     auto& combat = ctx.get<bof3::CombatFormulas>();
     auto& encounters = ctx.get<bof3::FieldControls>().encounters;
+    auto* preview = ctx.find<bof3::DialoguePreview>();
+    if (preview && data.dialogue && !preview->accepts(*data.dialogue))
+        return std::unexpected("Dialogue: cannot replace the active story with pack '" + data.dialogue->pack_id + "'");
 
     std::optional<engine::sim::ModStateSnapshot> preserved;
     if (const auto* host_state = ctx.find<engine::sim::ModStateSnapshot>();
@@ -82,6 +88,10 @@ std::expected<void, std::string> apply_campaign_data(const EngineApi* api, bof3:
         return applied;
 
     pack.loaded = !selected_packs(api, ctx.get<HostBridge>()).empty();
+    if (preview) {
+        auto applied = data.dialogue ? preview->choose_pack(std::move(*data.dialogue)) : preview->clear();
+        if (!applied) return std::unexpected("Dialogue: " + applied.error());
+    }
     ctx.get<bof3::TexturePack>() = std::move(data.textures);
     ctx.get<bof3::MenuLabels>() = std::move(data.labels);
     ctx.get<bof3::TitleSequence>().timing = data.title;
@@ -120,11 +130,13 @@ void reload_packs(const EngineApi* api, HostBridge& host) {
 // The host owns the display buffer. A presentation can follow many ticks or repeat while paused.
 struct CampaignDisplay {
     HostBridge& host;
+    bof3::DialoguePreview* preview{};
     f32 aspect{};
     EventSubscription on_render;
 
-    CampaignDisplay(HostBridge& bridge, EventBus& events)
-        : host(bridge), on_render(events.connect<RenderExtractEvent, &CampaignDisplay::extract>(*this)) {}
+    CampaignDisplay(HostBridge& bridge, EventBus& events, bof3::DialoguePreview* dialogue)
+        : host(bridge), preview(dialogue),
+          on_render(events.connect<RenderExtractEvent, &CampaignDisplay::extract>(*this)) {}
 
     static u8* acquire(void* context, u32 width, u32 height, bof3::f32 ratio) noexcept {
         if (!width || !height || !std::isfinite(ratio) || ratio <= 0.f) return nullptr;
@@ -147,21 +159,32 @@ struct CampaignDisplay {
 
     void extract(const RenderExtractEvent&) {
         if (!host.width || !host.height || host.request_quit) return;
+        auto& frame = host.frame;
+        // The provider owns the framed image. Overlays (dialogue and mod UI) are
+        // rebuilt for every extraction so repeated presents do not accumulate.
+        frame.quads.clear();
+        frame.triangles.clear();
+        frame.labels.clear();
+        if (frame.images.size() > 1u) frame.images.resize(1u);
         const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
         if (!session.present(session.instance, this, acquire)) {
-            host.frame.status_banner = "Game display unavailable";
+            frame.status_banner = "Game display unavailable";
             host.request_quit = true;
             return;
         }
         // A window can resize while the simulation and pixel buffer stay still.
-        if (aspect <= 0.f || host.frame.images.empty()) return;
-        auto& image = host.frame.images.front();
+        if (aspect <= 0.f || frame.images.empty()) return;
+        auto& image = frame.images.front();
         const auto width = static_cast<f32>(host.width);
         const auto height = static_cast<f32>(host.height);
         image.w = std::min(1.0f, std::round(height * aspect) / width);
         image.h = std::min(1.0f, std::round(width / aspect) / height);
         image.x = (1.f - image.w) * .5f;
         image.y = (1.f - image.h) * .5f;
+        if (preview && preview->presenting()) {
+            const auto& content = bof3::game_content(host);
+            preview->render(frame, Span<const RenderImage>(content.art.data(), content.art.size()), aspect);
+        }
     }
 };
 
@@ -196,12 +219,14 @@ std::expected<void, std::string> install_session(const EngineApi* api, const bof
     ctx.emplace<bof3::InputRepeat>();
     ctx.emplace<PackState>();
     ctx.emplace<bof3::TexturePack>();
+    ctx.emplace<bof3::FlagStore>();
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.emplace<T>(); });
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     ctx.get<bof3::ScenarioState>().variables.resize(session.script_slots);
+    ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(), 256u, "en");
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     auto& events = static_cast<SimWorld*>(api->world)->event_bus();
-    ctx.emplace<CampaignDisplay>(ctx.get<HostBridge>(), events);
+    ctx.emplace<CampaignDisplay>(ctx.get<HostBridge>(), events, ctx.find<bof3::DialoguePreview>());
     return apply_campaign_data(api, std::move(data));
 }
 
@@ -244,6 +269,7 @@ void on_unload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
     auto& ctx = context(api);
     ctx.erase<CampaignDisplay>();
+    ctx.erase<bof3::DialoguePreview>();
     if (auto* pack = ctx.find<PackState>()) {
         pack->mods.release(ctx, ctx.find<engine::sim::ModStateSnapshot>());
     }
@@ -256,6 +282,7 @@ void on_unload(const EngineApi* api, bool) {
     ctx.erase<bof3::TexturePack>();
     ctx.erase<bof3::InputRepeat>();
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.erase<T>(); });
+    ctx.erase<bof3::FlagStore>();
     ctx.erase<PlaybackStream>();
 }
 
@@ -356,7 +383,16 @@ void on_tick(const EngineApi* api, f64) {
     controls.field.walkers = bof3::FieldParty::bind(registry);
     auto& host = ctx.get<HostBridge>();
     if (host.input.pressed_mask & HostInputReload) reload_packs(api, host);
-    tick_session(host, ctx.get<PlaybackStream>(), controls, ctx.get<bof3::TexturePack>());
+    auto* preview = ctx.find<bof3::DialoguePreview>();
+    if (preview && preview->loaded() && !preview->presenting() && (host.input.pressed_mask & HostInputSelect) != 0u) {
+        (void)preview->request({.pack_id = preview->pack_id()});
+    }
+    if (preview && preview->presenting()) {
+        (void)preview->tick(host.input);
+        ctx.get<PlaybackStream>().stereo = {};
+    } else {
+        tick_session(host, ctx.get<PlaybackStream>(), controls, ctx.get<bof3::TexturePack>());
+    }
     if (auto* host_state = ctx.find<engine::sim::ModStateSnapshot>()) {
         if (auto* pack = ctx.find<PackState>(); pack && pack->mods.active()) pack->mods.publish_snapshot(*host_state);
     }
