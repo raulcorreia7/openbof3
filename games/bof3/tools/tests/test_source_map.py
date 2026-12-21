@@ -1,9 +1,12 @@
 """Independent syntax fixture and optional checks against the local full index."""
 
 import sqlite3
+import sys
 import unittest
 from contextlib import closing
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from source_map import GAME, OUTPUT, PORTS, REVISION, SCENE, index
 
 
