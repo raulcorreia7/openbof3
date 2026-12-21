@@ -22,6 +22,8 @@ namespace {
 
 using foundation::io::vfs_error;
 
+constexpr std::string_view kExecutablePath = "SLUS_004.22";
+
 [[nodiscard]] bool canonical_component(std::string_view name) {
     if (name.empty() || name.find('/') != std::string_view::npos) return false;
     const auto normalized = foundation::io::normalize_path(name);
@@ -72,6 +74,37 @@ using foundation::io::vfs_error;
     return true;
 }
 
+struct DiscReader {
+    const SessionDisc& disc;
+    usize available;
+    std::vector<std::byte> executable;
+
+    [[nodiscard]] std::expected<std::vector<std::byte>, std::string> read(std::string_view path) {
+        if (!disc.read) return std::unexpected("session media reader is unavailable for '" + std::string(path) + "'");
+        std::vector<std::byte> bytes;
+        std::string detail;
+        if (!disc.read(disc.source, path, available, bytes, detail)) {
+            std::string error = "cannot read '" + std::string(path) + "'";
+            if (!detail.empty()) error += ": " + detail;
+            return std::unexpected(std::move(error));
+        }
+        if (bytes.size() > available)
+            return std::unexpected("'" + std::string(path) + "' exceeds the staged archive size budget");
+        available -= bytes.size();
+        return bytes;
+    }
+
+    [[nodiscard]] VirtualEmiOptions::Executable read_executable() {
+        if (executable.empty()) {
+            auto bytes = read(kExecutablePath);
+            if (!bytes) return std::unexpected(std::move(bytes.error()));
+            if (bytes->empty()) return std::unexpected("original SLUS_004.22 is empty");
+            executable = std::move(*bytes);
+        }
+        return executable;
+    }
+};
+
 [[nodiscard]] bool load_session_media_impl(const bof3::SessionDisc& disc, const foundation::io::vfs& files,
                                            std::string& error) {
     error.clear();
@@ -87,39 +120,26 @@ using foundation::io::vfs_error;
     std::vector<SessionArchive> replacements;
     replacements.reserve(archive_paths.size());
     payloads.reserve(archive_paths.size());
-    auto available = disc.byte_budget;
+    DiscReader reader{disc, disc.byte_budget, {}};
     VirtualEmiOptions options;
     options.layout = EmiLayout::Fixed;
+    options.read_executable = [&reader] { return reader.read_executable(); };
 
     for (const auto& archive_path : archive_paths) {
-        if (!disc.read) {
-            error = "session media reader is unavailable for '" + archive_path + "'";
+        auto raw = reader.read(archive_path);
+        if (!raw) {
+            error = std::move(raw.error());
             return false;
         }
-        std::vector<std::byte> raw;
-        std::string read_error;
-        if (!disc.read(disc.source, archive_path, available, raw, read_error)) {
-            error = "cannot read EMI archive '" + archive_path + "'";
-            if (!read_error.empty()) error += ": " + read_error;
-            return false;
-        }
-
-        if (raw.size() > available) {
-            error = "EMI archive '" + archive_path + "' exceeds the staged archive size budget";
-            return false;
-        }
-        available -= raw.size();
-
         content::retail::EmiArchive base;
         try {
-            base = content::retail::parse_emi(raw);
+            base = content::retail::parse_emi(*raw);
         } catch (const std::exception& failure) {
             error = "invalid EMI archive '" + archive_path + "': " + failure.what();
             return false;
         }
-
-        const usize original_physical_size = raw.size();
-        std::vector<std::byte>().swap(raw);
+        const usize original_physical_size = raw->size();
+        std::vector<std::byte>().swap(*raw);
 
         auto resolved = resolve_policy_virtual_emi(std::move(base), files, archive_path, options);
         if (!resolved) {
