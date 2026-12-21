@@ -119,7 +119,7 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
 			find_program(AST_GREP_EXECUTABLE ast-grep)
 			if(AST_GREP_EXECUTABLE AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
 				add_test(NAME bof3_source_map COMMAND ${Python3_EXECUTABLE} -B
-					${PROJECT_SOURCE_DIR}/games/bof3/tools/test_source_map.py)
+					${PROJECT_SOURCE_DIR}/games/bof3/tools/tests/test_source_map.py)
 			endif()
 			add_test(NAME openbof_help COMMAND $<TARGET_FILE:openbof3_client> --help)
 			set_tests_properties(openbof_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage:.*\\[options\\] \\[DISC\\].*--disc PATH")

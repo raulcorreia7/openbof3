@@ -12,9 +12,10 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import verify_parity as parity
 
-REPLAY_TOOLS = Path(__file__).resolve().parent.parent / "games/bof3/tools"
+REPLAY_TOOLS = Path(__file__).resolve().parents[2] / "games/bof3/tools"
 if str(REPLAY_TOOLS) not in sys.path:
     sys.path.insert(0, str(REPLAY_TOOLS))
 import replay as replay_tool

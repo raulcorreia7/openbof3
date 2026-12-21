@@ -52,10 +52,10 @@ cmake --build --preset linux-sdl-gpu -j4
 ctest --preset linux-sdl-gpu -R 'bof3_compat_mine|bof3_compat_shop|bof3_client_retail_boot' --output-on-failure
 ```
 
-The [bridge](../../games/bof3/compat/CMakeLists.txt) reads pinned C definitions through Git without changing the source checkout. It supplies the state read by `SYS_TestFlag`, `Game_SetScriptActive` and `Scene_TestStepTrigger`. A [comparison test](../../games/bof3/compat/mine_test.cpp) checks the selected scene, movement blocking and script activation across 200 area IDs.
+The [bridge](../../games/bof3/compat/CMakeLists.txt) reads pinned C definitions through Git without changing the source checkout. It supplies the state read by `SYS_TestFlag`, `Game_SetScriptActive` and `Scene_TestStepTrigger`. A [comparison test](../../games/bof3/compat/tests/mine_test.cpp) checks the selected scene, movement blocking and script activation across 200 area IDs.
 
 The same test compares the portable field collision rule to `Area_CellIsBlocked` on all 256 cell codes. The C build reads the original type mask and enum from the pinned header.
 
-The [shop test](../../games/bof3/compat/shop_test.cpp) links the other two C functions only into the comparison executable. It supplies a base price and compares the portable rates to `Shop_ApplyPercent` and `Shop_GetSellPrice` for every 16-bit base price. The three purchase rates cover standard prices, Coupons on an active party member and the Flier at shops 6 and 7. The sixteen resale combinations exercise the ordinary and antiques merchants, two categories and both boundaries of the Clay Vase through Dragon Tear range.
+The [shop test](../../games/bof3/compat/tests/shop_test.cpp) links the other two C functions only into the comparison executable. It supplies a base price and compares the portable rates to `Shop_ApplyPercent` and `Shop_GetSellPrice` for every 16-bit base price. The three purchase rates cover standard prices, Coupons on an active party member and the Flier at shops 6 and 7. The sixteen resale combinations exercise the ordinary and antiques merchants, two categories and both boundaries of the Clay Vase through Dragon Tear range.
 
 Clear `COMPAT_DECOMP_DIR` to return to portable C++. This small interface does not provide the full PS1 runtime. External playback contributes no native rewrite credit.

@@ -92,7 +92,7 @@ install(EXPORT OpenBOFGameplayTargets FILE OpenBOFGameplayConfig.cmake
 )
 
 if(OPENBOF_GAMEPLAY_BENCHMARK)
-	add_executable(gameplay_bench tests/gameplay_bench.cpp)
+	add_executable(gameplay_bench benchmarks/gameplay_bench.cpp)
 	target_link_libraries(gameplay_bench PRIVATE OpenBOF::Gameplay)
 endif()
 

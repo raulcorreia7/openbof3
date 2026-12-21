@@ -12,10 +12,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import package_linux as packager
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 SDK_BUILD = ROOT / "build/linux-sdk"
 CAMPAIGN_BUILD = ROOT / "build/linux-game"
 SANDBOX_BUILD = ROOT / "build/linux-sandbox"

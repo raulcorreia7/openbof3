@@ -51,7 +51,7 @@ if(BUILD_TESTING)
 	if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
 		add_test(
 			NAME openbof_cook_tests
-			COMMAND ${Python3_EXECUTABLE} -B -m unittest discover -s ${PROJECT_SOURCE_DIR}/tools/cook -p "test_*.py" -v
+			COMMAND ${Python3_EXECUTABLE} -B -m unittest discover -s ${PROJECT_SOURCE_DIR}/tools/cook/tests -p "test_*.py" -v
 		)
 	endif()
 endif()
