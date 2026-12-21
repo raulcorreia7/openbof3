@@ -1,15 +1,15 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
 // One dispatch from the whelp's awakening through boarding the train. Timers count scenario
 // dispatches, including those in which field movement is suspended.
 struct WhelpScene {
-    enum class Sequence : std::uint8_t { Awakening, Escape, Capture, Breakout, Dock, Railcar };
+    enum class Sequence : u8 { Awakening, Escape, Capture, Breakout, Dock, Railcar };
     // Scenario entry points are also save and battle continuation identifiers.
-    enum Awakening : std::uint8_t {
+    enum Awakening : u8 {
         Start,
         Descend,
         DescendResumed,
@@ -29,7 +29,7 @@ struct WhelpScene {
         InBattle,
         Victory
     };
-    enum class Action : std::uint8_t {
+    enum class Action : u8 {
         Wait,
         Begin,
         ResetCamera,
@@ -64,40 +64,40 @@ struct WhelpScene {
     };
 
     struct Input {
-        unsigned request{};
-        unsigned room_step{};
+        u32 request{};
+        u32 room_step{};
         bool blocked{}, idle{}, ready{};
-        int quake{};
-        unsigned roll{};
+        i32 quake{};
+        u32 roll{};
     };
 
     struct Effects {
         Action action{};
-        unsigned signal{};
-        int height{}, focus{}, shake{};
-        int request_delta{};
+        u32 signal{};
+        i32 height{}, focus{}, shake{};
+        i32 request_delta{};
         bool rattle{};
     };
 
     Sequence sequence{};
-    unsigned phase{}, remaining{};
+    u32 phase{}, remaining{};
     // This is the script's shared byte, which can also be changed by area programs.
-    std::uint8_t strength{};
+    u8 strength{};
 
     // A native script may change only one field between ticks. Compare its
     // input with the last exported values, independently of live world edits.
     struct Published {
-        unsigned phase{}, remaining{}, strength{};
+        u32 phase{}, remaining{}, strength{};
         bool active{};
     } published{};
 
     void invalidate() noexcept { published.active = false; }
 
-    [[nodiscard]] bool needs_roll(unsigned frame) const noexcept {
+    [[nodiscard]] bool needs_roll(u32 frame) const noexcept {
         return sequence == Sequence::Awakening && phase >= Tremor && phase <= Burst && frame % 16 == 0;
     }
 
-    [[nodiscard]] bool needs_music(unsigned request) const noexcept {
+    [[nodiscard]] bool needs_music(u32 request) const noexcept {
         return sequence == Sequence::Awakening && phase == AwaitMusic && request == 4;
     }
 
@@ -108,7 +108,7 @@ struct WhelpScene {
         Effects out{};
         if (rolled) {
             out.signal = 1u << (input.roll % 3);
-            if (out.signal > 1) strength = static_cast<std::uint8_t>(strength + 16);
+            if (out.signal > 1) strength = static_cast<u8>(strength + 16);
         }
         // The script shakes the focus on the last tick of both waits, even
         // when that tick also changes the phase.
@@ -140,7 +140,7 @@ private:
         case Descend:
         case DescendResumed:
             if (remaining) {
-                out.height = static_cast<int>(remaining * 8);
+                out.height = static_cast<i32>(remaining * 8);
                 --remaining;
             } else {
                 out.action = Action::ResetCamera;
@@ -190,7 +190,7 @@ private:
             break;
         case Flash:
             if (elapsed()) {
-                out.request_delta = 20 - static_cast<int>(input.request);
+                out.request_delta = 20 - static_cast<i32>(input.request);
                 remaining = 64;
                 phase = Reenter;
             } else if (input.idle) {
@@ -212,7 +212,7 @@ private:
             break;
         case FadeIn:
             if (input.idle) {
-                out.request_delta = 1 - static_cast<int>(input.request);
+                out.request_delta = 1 - static_cast<i32>(input.request);
                 phase = AwaitMusic;
             }
             break;
@@ -347,7 +347,7 @@ private:
             return {.action = Action::Resume, .request_delta = 1};
         } else {
             struct Room {
-                unsigned start, request;
+                u32 start, request;
                 Action meet, battle;
             };
             constexpr Room rooms[]{{10, 11, Action::MeetEngineer, Action::FightEngineer},

@@ -1,29 +1,17 @@
 #pragma once
 
 #include <bof3/save_record.hpp>
-
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3 {
 
 // A card scan supplies the endpoints. With only one readable card they coincide.
 struct ContinueMenu {
-    enum class Action : std::uint8_t { Wait, Accept, Back, Empty };
+    enum class Action : u8 { Wait, Accept, Back, Empty };
 
-    enum class Status : std::uint8_t {
-        Ready,
-        Timeout,
-        Inserted,
-        Error,
-        Full,
-        Loaded,
-        NoFile,
-        BadChecksum,
-        NoCard,
-        Unknown
-    };
-    enum class Notice : std::uint8_t { Missing, Inserted, Error, Full, Loaded, NoFile, BadChecksum, Failed };
-    enum class Route : std::uint8_t { Retry, Title, Restore };
+    enum class Status : u8 { Ready, Timeout, Inserted, Error, Full, Loaded, NoFile, BadChecksum, NoCard, Unknown };
+    enum class Notice : u8 { Missing, Inserted, Error, Full, Loaded, NoFile, BadChecksum, Failed };
+    enum class Route : u8 { Retry, Title, Restore };
     struct Report {
         Notice notice{};
         Route route{Route::Retry};
@@ -61,21 +49,21 @@ struct ContinueMenu {
     };
 
     // Confirm takes priority over automatic dismissal and preserves the timer.
-    enum class Response : std::uint8_t { Wait, Acknowledge, Advance, CountDown, Expire };
-    [[nodiscard]] static constexpr Response respond(bool confirm, bool loaded, unsigned remaining) noexcept {
+    enum class Response : u8 { Wait, Acknowledge, Advance, CountDown, Expire };
+    [[nodiscard]] static constexpr Response respond(bool confirm, bool loaded, u32 remaining) noexcept {
         if (confirm) return loaded ? Response::Advance : Response::Acknowledge;
         if (!loaded) return Response::Wait;
         return remaining == 1 ? Response::Expire : Response::CountDown;
     }
 
-    unsigned (*card)(unsigned current, unsigned first, unsigned second,
-                     bool move) noexcept = [](unsigned current, unsigned first, unsigned second, bool move) noexcept {
+    u32 (*card)(u32 current, u32 first, u32 second, bool move) noexcept = [](u32 current, u32 first, u32 second,
+                                                                             bool move) noexcept {
         if (!move) return current;
         return current == first ? second : first;
     };
 
-    unsigned (*slot)(unsigned current, unsigned count, bool up,
-                     bool down) noexcept = [](unsigned current, unsigned count, bool up, bool down) noexcept {
+    u32 (*slot)(u32 current, u32 count, bool up, bool down) noexcept = [](u32 current, u32 count, bool up,
+                                                                          bool down) noexcept {
         if (!count || current >= count) return 0u;
         if (up) return current == 0 ? count - 1 : current - 1;
         if (!down) return current;

@@ -13,6 +13,7 @@
 #include <bof3/session.hpp>
 #include <bof3/session_controls.hpp>
 #include <bof3/session_media.hpp>
+#include <bof3/types.hpp>
 #include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world_map_controls.hpp>
@@ -66,7 +67,7 @@ TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->
 
     // Mismatched content schema must be rejected cleanly.
     bridge.content.schema = 0xDEADBEEFULL;
-    bridge.content.data = std::make_shared<int>(42);
+    bridge.content.data = std::make_shared<bof3::i32>(42);
     CHECK_FALSE(host.load_dynamic(GAME_LIB_PATH));
     CHECK(bridge.frame.status_banner == "Incompatible content package");
 
@@ -188,10 +189,10 @@ TEST_CASE("Two campaigns take different inputs and one survives the other unload
             REQUIRE(host.load_dynamic(CAMPAIGN_LIB_PATH));
         }
 
-        void advance(unsigned count, u32 keys = HostInputNone) {
+        void advance(bof3::u32 count, u32 keys = HostInputNone) {
             bridge.input.held_mask = keys;
             const auto time = world.registry().ctx().get<PlaybackStream>().tick_rate;
-            for (unsigned i = 0; i < count && !bridge.request_quit; ++i) host.tick(1.0 / time);
+            for (bof3::u32 i = 0; i < count && !bridge.request_quit; ++i) host.tick(1.0 / time);
             REQUIRE_FALSE(bridge.request_quit);
             REQUIRE(bridge.frame.counter("stubs") == 0u);
         }
@@ -242,7 +243,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         std::array<u32, 2> native{0, 0x80112233};
         std::array<u32, 32> pixels{};
         bool replaced{}, high_resolution{};
-        unsigned presentations{};
+        bof3::u32 presentations{};
 
         Campaign() {
             bridge.profile_dir = "campaign";
@@ -480,7 +481,7 @@ texture_policy = "all"
         const auto malformed = archive("bad-4x", "schema_version = 2", false, false);
         const auto embedded = archive("embedded-4x", profile, true, false);
         const auto combined = archive("combined-4x", "not a display profile", true, true);
-        const auto reload = [&](std::vector<Str> paths, unsigned expected) {
+        const auto reload = [&](std::vector<Str> paths, bof3::u32 expected) {
             selection.paths = std::move(paths);
             modded.host.tick(1.0 / 60.0);
             REQUIRE_MESSAGE(modded.bridge.frame.reload_count == expected, modded.bridge.frame.status_banner);
@@ -531,9 +532,9 @@ texture_policy = "all"
         CHECK(vanilla.world.registry().ctx().get<InventoryRules>().rewards.step(900) == 30);
         REQUIRE(repeat.step(1, 1) == 1);
         REQUIRE(original.step(1, 1) == 1);
-        for (unsigned poll = 1; poll <= 12; ++poll) {
-            CHECK(repeat.step(1, 0) == static_cast<unsigned>(poll >= 6 && poll % 2 == 0));
-            CHECK(original.step(1, 0) == static_cast<unsigned>(poll == 12));
+        for (bof3::u32 poll = 1; poll <= 12; ++poll) {
+            CHECK(repeat.step(1, 0) == static_cast<bof3::u32>(poll >= 6 && poll % 2 == 0));
+            CHECK(original.step(1, 0) == static_cast<bof3::u32>(poll == 12));
         }
         modded.bridge.mod_path = PACKS_DIR "/missing";
         modded.bridge.input.pressed_mask = HostInputReload;
@@ -673,7 +674,7 @@ texture_policy = "all"
     auto& lineup = ctx.get<BattleParty>();
     lineup.spacing = 2;
     lineup.begin(7, {3.5, 5});
-    for (unsigned i = 0; i < 12; ++i) {
+    for (bof3::u32 i = 0; i < 12; ++i) {
         const auto position = lineup.place(i, 11 - i, {1, -0.5}, 1);
         CHECK(position.x == 2.5);
         CHECK(position.y == 3);
@@ -713,7 +714,7 @@ texture_policy = "all"
     whelp.phase = WhelpScene::Shake;
     whelp.remaining = 70000;
     whelp.strength = 19;
-    whelp.published = {WhelpScene::Shake, static_cast<std::uint16_t>(whelp.remaining), whelp.strength, true};
+    whelp.published = {WhelpScene::Shake, static_cast<bof3::u16>(whelp.remaining), whelp.strength, true};
     actors.get<FieldMotion>(actor).dx = 1.5;
     actors.get<FieldMotion>(actor).remaining = 12;
     first.bridge.input.pressed_mask = 0;
@@ -740,22 +741,22 @@ texture_policy = "all"
     CHECK(other.get<FieldControls>().party_modes.personal_range == 1.5);
     CHECK(modes.camera_height_delta(320, modes.camera_steps(40.0, 0.0)) == 1);
     {
-        static thread_local unsigned visited_mask = 0;
-        static thread_local unsigned gathered = 0;
+        static thread_local bof3::u32 visited_mask = 0;
+        static thread_local bof3::u32 gathered = 0;
         visited_mask = 0;
         gathered = 0;
         const PartyModes::FrameEffects frame_fx{
             [] { ++gathered; },
             [] { return 6u; },
-            [](unsigned slot) { return slot == 2u || slot == 4u; },
+            [](bof3::u32 slot) { return slot == 2u || slot == 4u; },
             [] { visited_mask |= 1u; },
-            [](unsigned slot) { visited_mask |= (1u << slot); },
+            [](bof3::u32 slot) { visited_mask |= (1u << slot); },
         };
         modes.frame(frame_fx);
         CHECK(gathered == 1u);
         CHECK(visited_mask == ((1u << 0) | (1u << 1) | (1u << 3) | (1u << 5)));
     }
-    ctx.get<PartyRoster>().formation = [](std::size_t, unsigned current) noexcept { return current; };
+    ctx.get<PartyRoster>().formation = [](bof3::usize, bof3::u32 current) noexcept { return current; };
     CHECK(ctx.get<PartyRoster>().formation(1, 200) == 200);
     CHECK(other.get<PartyRoster>().formation(1, 200) == 0);
     auto& cedar = ctx.get<CedarScene>();
@@ -767,21 +768,21 @@ texture_policy = "all"
     CHECK(ctx.get<DiaryMenu>().answer(true, true, false, false) == DiaryMenu::Answer::Decline);
     CHECK(other.get<DiaryMenu>().answer(true, true, false, false) == DiaryMenu::Answer::Write);
     auto& load = ctx.get<ContinueMenu>();
-    load.record.summarize = [](SaveRecord::Summary summary, unsigned) noexcept {
+    load.record.summarize = [](SaveRecord::Summary summary, bof3::u32) noexcept {
         std::ranges::fill(summary.portraits, 42);
     };
-    std::array<std::uint8_t, 4> portraits{4, 2, 1, 4};
+    std::array<bof3::u8, 4> portraits{4, 2, 1, 4};
     auto original = portraits;
     load.record.summarize({{}, portraits}, 0);
     other.get<ContinueMenu>().record.summarize({{}, original}, 0);
-    CHECK((portraits == std::array<std::uint8_t, 4>{42, 42, 42, 42}));
-    CHECK((original == std::array<std::uint8_t, 4>{11, 2, 1, 11}));
+    CHECK((portraits == std::array<bof3::u8, 4>{42, 42, 42, 42}));
+    CHECK((original == std::array<bof3::u8, 4>{11, 2, 1, 11}));
     CHECK(load.slot(0, 320, true, true) == 319);
     CHECK(load.slot(319, 320, false, true) == 0);
     CHECK(load.slot(0, 0, true, false) == 0);
     using Landmark = WorldMapControls::Landmark;
     auto& map = ctx.get<FieldControls>().map;
-    map.landmark = [](std::span<const Landmark>, int x, int y) noexcept -> std::optional<Landmark> {
+    map.landmark = [](std::span<const Landmark>, bof3::i32 x, bof3::i32 y) noexcept -> std::optional<Landmark> {
         return Landmark{x, y, 70000, 512};
     };
     REQUIRE(map.landmark({}, 14, 65).has_value());
@@ -793,7 +794,7 @@ texture_policy = "all"
     CHECK(contact.push(FieldContact::Role::Garr, true, 400, contact.push_ticks) == FieldContact::Push::Start);
     CHECK(other.get<FieldControls>().contact.push_ticks == 16);
     auto& forage = ctx.get<FieldControls>().forage;
-    forage.coins = [](unsigned roll) noexcept { return roll * 100; };
+    forage.coins = [](bof3::u32 roll) noexcept { return roll * 100; };
     forage.quantity = 400;
     CHECK(forage.coins(15) == 1500);
     CHECK(other.get<FieldControls>().forage.coins(15) == 5);
@@ -822,7 +823,7 @@ texture_policy = "all"
     CHECK_FALSE(ctx.get<FieldControls>().valid());
     CHECK(other.get<FieldControls>().valid());
     auto& vitals = ctx.get<CombatFormulas>().vitals;
-    vitals.floor_damage = [](unsigned, Vitals::FloorDamage effect) noexcept {
+    vitals.floor_damage = [](bof3::u32, Vitals::FloorDamage effect) noexcept {
         effect.hp = 0;
         return effect;
     };
@@ -839,27 +840,25 @@ texture_policy = "all"
     CHECK(other.get<InventoryRules>().rewards.step(900) == 30);
     CHECK(ctx.get<InventoryRules>().rewards.finish(65536, 0, false));
     CHECK_FALSE(other.get<InventoryRules>().rewards.finish(65536, 0, false));
-    ctx.get<InventoryRules>().gain = [](std::uint64_t current, std::uint64_t, std::uint64_t) noexcept {
+    ctx.get<InventoryRules>().gain = [](bof3::u64 current, bof3::u64, bof3::u64) noexcept {
         return InventoryRules::Change{current, false};
     };
-    std::array<unsigned, 1> ids{};
-    std::array<unsigned, 1> counts{};
-    const InventoryRules::Row<unsigned> inventory{ids, counts};
+    std::array<bof3::u32, 1> ids{};
+    std::array<bof3::u32, 1> counts{};
+    const InventoryRules::Row<bof3::u32> inventory{ids, counts};
     CHECK(ctx.get<InventoryRules>().add(inventory, 500u, 600) == InventoryRules::Result::Rejected);
     CHECK(other.get<InventoryRules>().add(inventory, 500u, 600) == InventoryRules::Result::Inserted);
     CHECK(inventory.count(500u) == 600);
     using Panel = AbilityRules::Panel;
-    ctx.get<AbilityRules>().accept = [](std::uint64_t, Panel panel) noexcept { return panel != Panel::Stock; };
-    std::array<unsigned, 160> learned{};
+    ctx.get<AbilityRules>().accept = [](bof3::u64, Panel panel) noexcept { return panel != Panel::Stock; };
+    std::array<bof3::u32, 160> learned{};
     learned.fill(3);
     learned.back() = 0;
-    CHECK_FALSE(ctx.get<AbilityRules>().learn(std::span<unsigned>{learned}, 500u, Panel::Stock));
-    CHECK(other.get<AbilityRules>().learn(std::span<unsigned>{learned}, 500u, Panel::Stock));
+    CHECK_FALSE(ctx.get<AbilityRules>().learn(std::span<bof3::u32>{learned}, 500u, Panel::Stock));
+    CHECK(other.get<AbilityRules>().learn(std::span<bof3::u32>{learned}, 500u, Panel::Stock));
     CHECK(learned.back() == 500);
     ctx.get<ShopPrices>().percent = [](ShopDiscounts) noexcept { return 50u; };
-    ctx.get<ShopPrices>().trade_delta = [](ShopSide, std::int32_t, std::uint32_t) noexcept -> std::int64_t {
-        return 0;
-    };
+    ctx.get<ShopPrices>().trade_delta = [](ShopSide, bof3::i32, bof3::u32) noexcept -> bof3::i64 { return 0; };
     CHECK(ctx.get<ShopPrices>().trade_delta(ShopSide::Buy, 45, 4) == 0);
     CHECK(other.get<ShopPrices>().trade_delta(ShopSide::Buy, 45, 4) == -180);
     CHECK(ctx.get<ShopPrices>().percent({}) == 50u);
@@ -1041,9 +1040,9 @@ TEST_CASE("Campaign worlds advance title time independently and respect the wind
     CHECK(play.phase == Phase::Leave);
 
     CHECK(idle.remaining == 360);
-    for (unsigned tick = 1; tick < 360; ++tick) REQUIRE(idle.advance(ready) == Action::Wait);
+    for (bof3::u32 tick = 1; tick < 360; ++tick) REQUIRE(idle.advance(ready) == Action::Wait);
     CHECK(idle.advance(ready) == Action::OpenPrompt);
-    for (unsigned tick = 1; tick < 900; ++tick) REQUIRE(idle.advance(ready) == Action::Wait);
+    for (bof3::u32 tick = 1; tick < 900; ++tick) REQUIRE(idle.advance(ready) == Action::Wait);
     CHECK(idle.advance(ready) == Action::FadeToAttract);
     CHECK(idle.advance(ready) == Action::StartAttract);
     ready.main_idle = false;
@@ -1060,17 +1059,17 @@ TEST_CASE("Campaign worlds advance title time independently and respect the wind
     REQUIRE(idle.advance({}) == Action::Load);
     idle.fades.begin();
     REQUIRE(idle.advance(ready) == Action::Wait);
-    for (unsigned tick = 0; tick < idle.timing.banner; ++tick) {
+    for (bof3::u32 tick = 0; tick < idle.timing.banner; ++tick) {
         (void)idle.fades.advance(0);
         if (idle.advance(ready) == Action::OpenPrompt) idle.fades.open_prompt();
     }
-    for (unsigned tick = 0; tick < 64; ++tick) (void)idle.fades.advance(0);
+    for (bof3::u32 tick = 0; tick < 64; ++tick) (void)idle.fades.advance(0);
     ready.start = true;
     ready.prompt_open = idle.fades.prompt_open();
     CHECK(idle.fades.marker_brightness() == 4);
-    for (unsigned tick = 0; tick < 31; ++tick) (void)idle.fades.advance(0);
+    for (bof3::u32 tick = 0; tick < 31; ++tick) (void)idle.fades.advance(0);
     CHECK(idle.fades.marker_brightness() == 128);
-    for (unsigned tick = 0; tick < 32; ++tick) (void)idle.fades.advance(0);
+    for (bof3::u32 tick = 0; tick < 32; ++tick) (void)idle.fades.advance(0);
     CHECK(idle.fades.marker_brightness() == 0);
     CHECK(idle.advance(ready) == Action::Select);
 }
@@ -1082,7 +1081,7 @@ TEST_CASE("FieldWalker references survive growth and stay local to the owning re
     second.ctx().emplace<FieldParty>();
     const auto party = FieldParty::bind(first);
     const auto held = party.motion(0);
-    for (unsigned index = 1; index <= 4096; ++index) {
+    for (bof3::u32 index = 1; index <= 4096; ++index) {
         party.task(index).published.character = index;
     }
     const auto same = party.task(0);
@@ -1190,7 +1189,7 @@ TEST_CASE("Campaign entry and mine rules can change independently in each world"
     entry.rules.fade_ticks = 300;
     entry.advance(Event::CloseNewGame);
     other.advance(Event::CloseNewGame);
-    for (unsigned tick = 0; tick < entry.rules.fade_ticks; ++tick) entry.advance(Event::Tick);
+    for (bof3::u32 tick = 0; tick < entry.rules.fade_ticks; ++tick) entry.advance(Event::Tick);
     CHECK(entry.remaining == 0);
     CHECK(entry.phase == Phase::Countdown);
     CHECK(other.remaining == 30);
@@ -1203,7 +1202,7 @@ TEST_CASE("Campaign entry and mine rules can change independently in each world"
     auto& mine = player.registry().ctx().emplace<MineTriggers>();
     const auto& original = guest.registry().ctx().emplace<MineTriggers>();
     mine.rules.insert(mine.rules.begin(), {24, 20, 0, 72, false, {.scene = 9}});
-    std::array<std::uint8_t, 10> flags{};
+    std::array<bof3::u8, 10> flags{};
     CHECK(mine.test(24, 0, 20, flags).scene == 9);
     CHECK(original.test(24, 0, 20, flags).scene == 6);
     CHECK(mine.test(24, 0, 20, std::span{flags}.first(1)).scene == 6);
@@ -1251,9 +1250,9 @@ TEST_CASE("Field movement and encounter paths use the rules of the active world"
     CHECK(custom.velocity.plan(custom.walk.rules, diagonal, 2, true, 1, 0).ticks == 1000);
     CHECK(original.velocity.plan(original.walk.rules, diagonal, 2, true, 1, 0).ticks == 32);
     CHECK(custom.walk.rules.duration(diagonal, 0) == 0);
-    custom.walk.rules.ticks = std::numeric_limits<unsigned>::max();
+    custom.walk.rules.ticks = std::numeric_limits<bof3::u32>::max();
     CHECK(custom.walk.rules.duration(diagonal, 1) == 0);
-    CHECK(custom.walk.rules.duration(diagonal, 2) == std::numeric_limits<unsigned>::max());
+    CHECK(custom.walk.rules.duration(diagonal, 2) == std::numeric_limits<bof3::u32>::max());
     CHECK(custom.walk.rules.duration(diagonal, 2, true) == 0);
     using Facing = WalkStep::Facing;
     custom.steering.turn = [](Facing actor, Facing, Facing, Facing) noexcept { return actor; };
@@ -1261,17 +1260,17 @@ TEST_CASE("Field movement and encounter paths use the rules of the active world"
     CHECK(original.steering.turn(diagonal, diagonal, Facing::SouthEast, Facing::East) == Facing::East);
     constexpr WalkSteering::Point origin{80000, -70000};
     CHECK(original.steering.sample(origin, {}, true, 4).from.x == 80001);
-    custom.encounters.distance = [](unsigned, bool) noexcept { return 0u; };
+    custom.encounters.distance = [](bof3::u32, bool) noexcept { return 0u; };
     CHECK(custom.encounters.distance(100000, false) == 0);
     CHECK(original.encounters.distance(100000, false) == 70000);
     CHECK(original.encounters.distance(100000, true) == 100000);
     custom.encounters.percent = 0;
     CHECK(custom.encounters.decide_route({}, 0) == EncounterPacing::Route::Wait);
     custom.encounters.percent = 400;
-    constexpr auto max_distance = std::numeric_limits<unsigned>::max();
+    constexpr auto max_distance = std::numeric_limits<bof3::u32>::max();
     CHECK(custom.encounters.scaled_distance(max_distance) == max_distance);
     custom.encounters.percent = 100;
-    custom.cells.action = [](unsigned) noexcept { return WalkStep::Terrain::Jump; };
+    custom.cells.action = [](bof3::u32) noexcept { return WalkStep::Terrain::Jump; };
     CHECK(custom.cells.action(WalkCells::Door) == WalkStep::Terrain::Jump);
     CHECK(original.cells.action(WalkCells::Door) == WalkStep::Terrain::Exit);
     custom.cells.sample = [](const WalkCells::Sample&) noexcept { return WalkCells::Plan{WalkCells::Result::Open}; };
@@ -1283,14 +1282,14 @@ TEST_CASE("Field movement and encounter paths use the rules of the active world"
     bridge.front() = {WalkCells::Kind::Layer, 300};
     bridge.back() = {WalkCells::Kind::Layer, 302};
     CHECK(original.cells.evaluate(bridge, WalkCells::Width::Wide, true).kind == WalkCells::Kind::Layer);
-    const auto open = [](int, int) { return 5u; };
+    const auto open = [](bof3::i32, bof3::i32) { return 5u; };
     custom.path.step = [](FieldPath::Cell, FieldPath::Cell, FieldPath::Clearance) noexcept { return false; };
     CHECK_FALSE(custom.path.walk({0, 0}, {400, 512}, open));
     CHECK(original.path.walk({0, 0}, {400, 512}, open));
-    CHECK_FALSE(original.path.walk({0, 0}, {400, 512}, [](int x, int) { return x == 256 ? 0u : 5u; }));
+    CHECK_FALSE(original.path.walk({0, 0}, {400, 512}, [](bof3::i32 x, bof3::i32) { return x == 256 ? 0u : 5u; }));
 
     // Forward travel turns into a dead end at (1,0). Reverse travel crosses (0,1).
-    const auto corner = [](int x, int y) { return x == 1 && y == 0 ? 0u : 5u; };
+    const auto corner = [](bof3::i32 x, bof3::i32 y) { return x == 1 && y == 0 ? 0u : 5u; };
     CHECK_FALSE(original.path.step({1, 0}, {1, 1}, corner));
     CHECK(original.path.walk({0, 0}, {1, 1}, corner));
 }
@@ -1336,10 +1335,10 @@ TEST_CASE("Train escape counts distinct presses and applies the active world's t
     CHECK(cage.state.phase == CageEscape::Rock);
     CHECK(cage.state.taps == 0);
     CHECK(cage.state.timer == 80000);
-    for (unsigned i = 0; i < 319; ++i) {
+    for (bof3::u32 i = 0; i < 319; ++i) {
         REQUIRE_FALSE(cage.advance(right).won);
     }
-    for (unsigned i = 0; i < 399; ++i) {
+    for (bof3::u32 i = 0; i < 399; ++i) {
         REQUIRE_FALSE(cage.advance({}).won);
     }
     CHECK(cage.state.taps == 319);
@@ -1362,9 +1361,9 @@ TEST_CASE("Dauna Mine advances on scenario dispatches independently in each worl
     auto& other = guest.registry().ctx().emplace<WhelpScene>();
     using Action = WhelpScene::Action;
     REQUIRE(scene.advance({}, false).action == Action::Begin);
-    for (unsigned remaining = 144; remaining; --remaining) {
+    for (bof3::u32 remaining = 144; remaining; --remaining) {
         const auto frame = scene.advance({}, false);
-        CHECK(frame.height == static_cast<int>(remaining * 8));
+        CHECK(frame.height == static_cast<bof3::i32>(remaining * 8));
         CHECK(frame.action == Action::Wait);
     }
     REQUIRE(scene.advance({}, false).action == Action::ResetCamera);
@@ -1420,7 +1419,7 @@ TEST_CASE("Campaign menu worlds keep independent cards and editable names beyond
     draft.reset(empty);
     other.reset(empty);
     const NameEditor::Grid layout{grid, 3, 0};
-    for (std::size_t i = 0; i < empty.size(); ++i) {
+    for (bof3::usize i = 0; i < empty.size(); ++i) {
         const auto result = draft.advance(layout, fallback, {.right = true, .choose = true});
         REQUIRE(result.changed);
         CHECK(draft.draft[i] == (i % 2 == 0 ? 'B' : 'A'));

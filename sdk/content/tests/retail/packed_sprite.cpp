@@ -1,4 +1,5 @@
 #include <content/retail/packed_sprite.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "entries.hpp"
 #include "sprite_fixture.hpp"
@@ -23,18 +24,17 @@ void synthetic() {
     require(sprite.runs().size() == 3 && sprite.runs()[1].distance == 1, "overlap");
     require(encode_sprite(sprite.sprite()) == raw, "expanded sprite");
     require(encode_packed_sprite(sprite) == packed, "original run controls or tail changed");
-    for (int pos : {0, 4, 6, 7, 45, 46, 47, 49}) {
+    for (foundation::scalars::i32 pos : {0, 4, 6, 7, 45, 46, 47, 49}) {
         auto bad = packed;
         bad[pos] = byte{};
         reject([&] { parse_packed_sprite(bad); });
     }
-    for (std::size_t i = 0; i + 1 < packed.size(); ++i)
-        reject([&] { parse_packed_sprite(std::span(packed).first(i)); });
+    for (usize i = 0; i + 1 < packed.size(); ++i) reject([&] { parse_packed_sprite(std::span(packed).first(i)); });
 }
 
 void retail(const Disc& bin) {
-    std::size_t slots = 0;
-    std::size_t clips = 0;
+    usize slots = 0;
+    usize clips = 0;
     entries<PackedSprite>(bin, "packed-sprite", 65, [&](const PackedSprite& packed) {
         require(packed.sprite().sections().size() == 3, "missing sprite sections");
         for (const auto& section : packed.sprite().sections()) {

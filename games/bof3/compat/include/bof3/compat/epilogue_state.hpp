@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <bof3/types.hpp>
 
 namespace bof3::compat {
 
@@ -9,9 +9,9 @@ namespace bof3::compat {
 
 struct ReturnPointResult {
     bool triggered = false;
-    unsigned area_id = 0;
-    std::int32_t x = 0;
-    std::int32_t y = 0;
+    u32 area_id = 0;
+    i32 x = 0;
+    i32 y = 0;
     bool pending_after = false;
     bool event119_after = false;
 
@@ -19,34 +19,32 @@ struct ReturnPointResult {
 };
 
 struct ToggleLockResult {
-    std::uint8_t timer_after = 0;
+    u8 timer_after = 0;
     bool cleared_actor = false;
     bool flag28_after = false;
 
     constexpr bool operator==(const ToggleLockResult&) const noexcept = default;
 };
 
-constexpr bool portable_is_scenario_at_most(std::uint8_t current_scenario, std::uint8_t limit) noexcept {
+constexpr bool portable_is_scenario_at_most(u8 current_scenario, u8 limit) noexcept {
     return current_scenario <= limit;
 }
 
-constexpr bool portable_is_script_var_equal(std::uint8_t current_value, std::uint8_t expected) noexcept {
+constexpr bool portable_is_script_var_equal(u8 current_value, u8 expected) noexcept {
     return current_value == expected;
 }
 
-constexpr unsigned portable_script_var_index(std::uint8_t selector) noexcept {
+constexpr u32 portable_script_var_index(u8 selector) noexcept {
     return (selector & 0x0cu) >> 2;
 }
 
-constexpr int portable_script_var_is_equal_op(std::uint8_t current_value, std::uint8_t expected) noexcept {
+constexpr i32 portable_script_var_is_equal_op(u8 current_value, u8 expected) noexcept {
     return current_value == expected ? 1 : -1;
 }
 
-constexpr ReturnPointResult portable_test_return_point(unsigned area_id, std::uint8_t request_flags, unsigned room,
-                                                       std::uint8_t cell_code, std::int32_t candidate_x,
-                                                       std::int32_t candidate_y, bool event119, unsigned ret_area,
-                                                       std::int32_t ret_x, std::int32_t ret_y,
-                                                       bool pending_before) noexcept {
+constexpr ReturnPointResult portable_test_return_point(u32 area_id, u8 request_flags, u32 room, u8 cell_code,
+                                                       i32 candidate_x, i32 candidate_y, bool event119, u32 ret_area,
+                                                       i32 ret_x, i32 ret_y, bool pending_before) noexcept {
     (void)candidate_x;
     if (area_id != 187u && request_flags == 0x40u && room == 1u && cell_code == 0xa1u && candidate_y > 0x107fff &&
         event119) {
@@ -55,12 +53,12 @@ constexpr ReturnPointResult portable_test_return_point(unsigned area_id, std::ui
     return {false, 0u, 0, 0, pending_before, event119};
 }
 
-constexpr ToggleLockResult portable_step_toggle_lock(std::uint8_t timer, bool flag28_before) noexcept {
+constexpr ToggleLockResult portable_step_toggle_lock(u8 timer, bool flag28_before) noexcept {
     if (timer == 0u) return {0u, true, false};
-    return {static_cast<std::uint8_t>(timer - 1u), false, flag28_before};
+    return {static_cast<u8>(timer - 1u), false, flag28_before};
 }
 
-constexpr int portable_epilogue_trigger(unsigned chapter, bool is_arrive, std::int32_t x, std::int32_t y) noexcept {
+constexpr i32 portable_epilogue_trigger(u32 chapter, bool is_arrive, i32 x, i32 y) noexcept {
     (void)chapter;
     (void)is_arrive;
     (void)x;
@@ -71,71 +69,68 @@ constexpr int portable_epilogue_trigger(unsigned chapter, bool is_arrive, std::i
 #ifdef COMPAT_NATIVE_EPILOGUE_STATE
 extern "C" {
 struct compat_return_point_result {
-    int triggered;
-    unsigned area_id;
-    std::int32_t x;
-    std::int32_t y;
-    int pending_after;
-    int event119_after;
+    i32 triggered;
+    u32 area_id;
+    i32 x;
+    i32 y;
+    i32 pending_after;
+    i32 event119_after;
 };
 
 struct compat_toggle_lock_result {
-    std::uint8_t timer_after;
-    int cleared_actor;
-    int flag28_after;
+    u8 timer_after;
+    i32 cleared_actor;
+    i32 flag28_after;
 };
 
-int compat_is_scenario_at_most(std::uint8_t current_scenario, std::uint8_t limit);
-int compat_script_var_eq_slot(unsigned slot, std::uint8_t current_value, std::uint8_t expected);
-std::uint8_t compat_script_var_set(std::uint8_t selector, std::uint8_t value, unsigned* out_slot);
-int compat_script_var_is_equal(std::uint8_t selector, std::uint8_t current_value, std::uint8_t expected);
-std::uint8_t compat_script_var_inc(std::uint8_t selector, std::uint8_t current_value, unsigned* out_slot);
-int compat_test_never(void);
-std::uint8_t compat_request_chapter_advance(std::uint8_t flags_before);
-struct compat_return_point_result compat_test_return_point(unsigned area_id, std::uint8_t request_flags, unsigned room,
-                                                           std::uint8_t cell_code, std::int32_t candidate_x,
-                                                           std::int32_t candidate_y, int event119, unsigned ret_area,
-                                                           std::int32_t ret_x, std::int32_t ret_y, int pending_before);
-struct compat_toggle_lock_result compat_step_toggle_lock(std::uint8_t timer, int flag28_before);
-int compat_epilogue_trigger(unsigned chapter, int is_arrive, std::int32_t x, std::int32_t y);
+i32 compat_is_scenario_at_most(u8 current_scenario, u8 limit);
+i32 compat_script_var_eq_slot(u32 slot, u8 current_value, u8 expected);
+u8 compat_script_var_set(u8 selector, u8 value, u32* out_slot);
+i32 compat_script_var_is_equal(u8 selector, u8 current_value, u8 expected);
+u8 compat_script_var_inc(u8 selector, u8 current_value, u32* out_slot);
+i32 compat_test_never(void);
+u8 compat_request_chapter_advance(u8 flags_before);
+struct compat_return_point_result compat_test_return_point(u32 area_id, u8 request_flags, u32 room, u8 cell_code,
+                                                           i32 candidate_x, i32 candidate_y, i32 event119, u32 ret_area,
+                                                           i32 ret_x, i32 ret_y, i32 pending_before);
+struct compat_toggle_lock_result compat_step_toggle_lock(u8 timer, i32 flag28_before);
+i32 compat_epilogue_trigger(u32 chapter, i32 is_arrive, i32 x, i32 y);
 }
 
-inline bool is_scenario_at_most(std::uint8_t current_scenario, std::uint8_t limit) noexcept {
+inline bool is_scenario_at_most(u8 current_scenario, u8 limit) noexcept {
     return compat_is_scenario_at_most(current_scenario, limit) != 0;
 }
 
-inline ReturnPointResult test_return_point(unsigned area_id, std::uint8_t request_flags, unsigned room,
-                                           std::uint8_t cell_code, std::int32_t candidate_x, std::int32_t candidate_y,
-                                           bool event119, unsigned ret_area, std::int32_t ret_x, std::int32_t ret_y,
+inline ReturnPointResult test_return_point(u32 area_id, u8 request_flags, u32 room, u8 cell_code, i32 candidate_x,
+                                           i32 candidate_y, bool event119, u32 ret_area, i32 ret_x, i32 ret_y,
                                            bool pending_before) noexcept {
     const auto r = compat_test_return_point(area_id, request_flags, room, cell_code, candidate_x, candidate_y,
                                             event119 ? 1 : 0, ret_area, ret_x, ret_y, pending_before ? 1 : 0);
     return {r.triggered != 0, r.area_id, r.x, r.y, r.pending_after != 0, r.event119_after != 0};
 }
 
-inline ToggleLockResult step_toggle_lock(std::uint8_t timer, bool flag28_before) noexcept {
+inline ToggleLockResult step_toggle_lock(u8 timer, bool flag28_before) noexcept {
     const auto r = compat_step_toggle_lock(timer, flag28_before ? 1 : 0);
     return {r.timer_after, r.cleared_actor != 0, r.flag28_after != 0};
 }
 
-inline int epilogue_trigger(unsigned chapter, bool is_arrive, std::int32_t x, std::int32_t y) noexcept {
+inline i32 epilogue_trigger(u32 chapter, bool is_arrive, i32 x, i32 y) noexcept {
     return compat_epilogue_trigger(chapter, is_arrive ? 1 : 0, x, y);
 }
 #else
-constexpr bool is_scenario_at_most(std::uint8_t current_scenario, std::uint8_t limit) noexcept {
+constexpr bool is_scenario_at_most(u8 current_scenario, u8 limit) noexcept {
     return portable_is_scenario_at_most(current_scenario, limit);
 }
-constexpr ReturnPointResult test_return_point(unsigned area_id, std::uint8_t request_flags, unsigned room,
-                                              std::uint8_t cell_code, std::int32_t candidate_x,
-                                              std::int32_t candidate_y, bool event119, unsigned ret_area,
-                                              std::int32_t ret_x, std::int32_t ret_y, bool pending_before) noexcept {
+constexpr ReturnPointResult test_return_point(u32 area_id, u8 request_flags, u32 room, u8 cell_code, i32 candidate_x,
+                                              i32 candidate_y, bool event119, u32 ret_area, i32 ret_x, i32 ret_y,
+                                              bool pending_before) noexcept {
     return portable_test_return_point(area_id, request_flags, room, cell_code, candidate_x, candidate_y, event119,
                                       ret_area, ret_x, ret_y, pending_before);
 }
-constexpr ToggleLockResult step_toggle_lock(std::uint8_t timer, bool flag28_before) noexcept {
+constexpr ToggleLockResult step_toggle_lock(u8 timer, bool flag28_before) noexcept {
     return portable_step_toggle_lock(timer, flag28_before);
 }
-constexpr int epilogue_trigger(unsigned chapter, bool is_arrive, std::int32_t x, std::int32_t y) noexcept {
+constexpr i32 epilogue_trigger(u32 chapter, bool is_arrive, i32 x, i32 y) noexcept {
     return portable_epilogue_trigger(chapter, is_arrive, x, y);
 }
 #endif

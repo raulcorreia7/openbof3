@@ -20,7 +20,7 @@ void synthetic() {
     bytes[15] = std::byte{8};
     require(encode_abilities({rows, table.prefix, table.suffix}) == bytes, "ability residue");
     reject([&] { parse_abilities(bytes, 3, 1); });
-    reject([&] { parse_abilities(bytes, std::size_t(-1), 1); });
+    reject([&] { parse_abilities(bytes, usize(-1), 1); });
     reject([&] { encode_abilities({std::vector<Ability>(257), {}, {}}); });
 }
 

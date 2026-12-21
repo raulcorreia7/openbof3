@@ -10,12 +10,12 @@ FixedStepClock::FixedStepClock(std::chrono::nanoseconds step_duration) : step_du
     }
 }
 
-std::uint64_t FixedStepClock::advance(std::chrono::nanoseconds elapsed) {
+u64 FixedStepClock::advance(std::chrono::nanoseconds elapsed) {
     if (elapsed < std::chrono::nanoseconds::zero()) {
         throw std::invalid_argument("elapsed time must be nonnegative");
     }
 
-    const auto steps = static_cast<std::uint64_t>(elapsed / step_duration_);
+    const auto steps = static_cast<u64>(elapsed / step_duration_);
     const auto partial = elapsed % step_duration_;
     const auto until_next_step = step_duration_ - remainder_;
     if (partial >= until_next_step) {

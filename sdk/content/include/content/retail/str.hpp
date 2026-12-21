@@ -1,21 +1,24 @@
 #pragma once
 
 #include <content/retail/xa.hpp>
+#include <foundation/base/scalars.hpp>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct MovieFrame {
-    std::uint32_t number, size;
-    std::uint16_t width, height, code_count, quantization, version;
-    std::size_t first_sector;
-    std::uint16_t chunks;
+    u32 number, size;
+    u16 width, height, code_count, quantization, version;
+    usize first_sector;
+    u16 chunks;
 };
 
 class Movie {
 public:
     std::span<const XaSector> sectors() const { return sectors_; }
     std::span<const MovieFrame> frames() const { return frames_; }
-    std::vector<std::byte> frame_bytes(std::size_t index) const;
+    std::vector<std::byte> frame_bytes(usize index) const;
 
 private:
     Movie() = default;

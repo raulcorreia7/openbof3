@@ -1,7 +1,8 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <array>
-#include <cstdint>
 #include <span>
 #include <utility>
 #include <vector>
@@ -11,14 +12,14 @@ namespace bof3 {
 // These two steps inspect the attempted column, independent of the party's Y position.
 struct MineTriggers {
     struct Effect {
-        unsigned scene{};
+        u32 scene{};
         bool blocks_step{}, script_active{};
     };
 
     struct Rule {
-        unsigned area, column;
-        int room;
-        unsigned flag;
+        u32 area, column;
+        i32 room;
+        u32 flag;
         bool required;
         Effect effect;
     };
@@ -31,8 +32,7 @@ struct MineTriggers {
     // Each world owns its ordered rules. The first matching step wins.
     std::vector<Rule> rules{defaults.begin(), defaults.end()};
 
-    [[nodiscard]] Effect test(unsigned area, unsigned room, int column,
-                              std::span<const std::uint8_t> flags) const noexcept {
+    [[nodiscard]] Effect test(u32 area, u32 room, i32 column, std::span<const u8> flags) const noexcept {
         for (const auto& rule : rules) {
             if (area != rule.area || std::cmp_not_equal(column, rule.column)) continue;
             if (rule.room >= 0 && std::cmp_not_equal(room, rule.room)) continue;

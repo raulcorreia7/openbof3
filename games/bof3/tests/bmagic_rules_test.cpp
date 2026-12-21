@@ -1,13 +1,13 @@
 #include <bof3/bmagic_rules.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <doctest/doctest.h>
 
 TEST_CASE("BMagicRules allocates free slots across arbitrary record strides") {
     struct Slot {
-        std::uint8_t flags{};
-        std::uint8_t padding[11]{};
+        bof3::u8 flags{};
+        bof3::u8 padding[11]{};
     };
     std::array<Slot, 4> pool{};
 
@@ -22,8 +22,8 @@ TEST_CASE("BMagicRules allocates free slots across arbitrary record strides") {
 }
 
 TEST_CASE("BMagicRules palette fade, sparkle wait, and countdown transitions match retail timing") {
-    std::uint8_t count = 2u;
-    std::uint8_t mode = 1u;
+    bof3::u8 count = 2u;
+    bof3::u8 mode = 1u;
     CHECK_FALSE(bof3::BMagicRules::step_countdown_advance(count, mode, bof3::BMagicRules::kPaletteFadeFrames));
     CHECK(count == 1u);
     CHECK(mode == 1u);
@@ -62,9 +62,9 @@ TEST_CASE("BMagicRules ring expand/end and buff spike spin/orbit match retail cu
     CHECK(flare.effect_id == 22u);
     CHECK(flare.apply_damage_before_sound);
 
-    std::uint8_t radius = 15u;
-    std::uint8_t shade = 15u;
-    std::uint8_t mode = 1u;
+    bof3::u8 radius = 15u;
+    bof3::u8 shade = 15u;
+    bof3::u8 mode = 1u;
     CHECK(bof3::BMagicRules::step_ring_expand(radius, shade, mode, ebon.expand_limit));
     CHECK(radius == 16u);
     CHECK(shade == 16u);
@@ -80,13 +80,13 @@ TEST_CASE("BMagicRules ring expand/end and buff spike spin/orbit match retail cu
     CHECK(bof3::BMagicRules::step_ring_end(0u, radius, shade));
     CHECK(shade == 0u);
 
-    std::int32_t var0 = 4;
-    std::int32_t var1 = 0;
-    std::int32_t var2 = 0;
-    std::int32_t var5 = 0;
-    std::uint8_t arg_count = 10u;
-    std::uint8_t timer = 1u;
-    std::uint8_t step = 3u;
+    bof3::i32 var0 = 4;
+    bof3::i32 var1 = 0;
+    bof3::i32 var2 = 0;
+    bof3::i32 var5 = 0;
+    bof3::u8 arg_count = 10u;
+    bof3::u8 timer = 1u;
+    bof3::u8 step = 3u;
     const auto spin = bof3::BMagicRules::step_buff_spike_spin(var0, var1, var2, var5, arg_count, timer, 0u, step);
     CHECK(spin.glow_mask == 0x40u);
     CHECK(spin.play_sound);
@@ -97,10 +97,10 @@ TEST_CASE("BMagicRules ring expand/end and buff spike spin/orbit match retail cu
     CHECK(var5 == 8);
     CHECK(step == 4u);
 
-    std::int32_t orbit_var1 = 8;
-    std::uint8_t orbit_arg = 0u;
-    std::uint8_t orbit_phase = 30u;
-    std::uint8_t orbit_timer = 15u;
+    bof3::i32 orbit_var1 = 8;
+    bof3::u8 orbit_arg = 0u;
+    bof3::u8 orbit_phase = 30u;
+    bof3::u8 orbit_timer = 15u;
     const auto orbit = bof3::BMagicRules::step_buff_spike_orbit(4, orbit_var1, orbit_arg, orbit_phase, orbit_timer);
     CHECK(orbit_var1 == 12);
     CHECK(orbit_arg == 4u);
@@ -111,17 +111,17 @@ TEST_CASE("BMagicRules ring expand/end and buff spike spin/orbit match retail cu
 }
 
 TEST_CASE("BMagicRules Jolt/Lightning release increments param.timer every frame") {
-    std::uint8_t arg_count = 1u;
-    std::uint8_t param_timer = 0u;
-    std::uint8_t timer = 9u;
-    std::uint8_t step = 0u;
+    bof3::u8 arg_count = 1u;
+    bof3::u8 param_timer = 0u;
+    bof3::u8 timer = 9u;
+    bof3::u8 step = 0u;
     CHECK(bof3::BMagicRules::step_countdown_pick_random(arg_count, param_timer, timer, step, 0xABu));
     CHECK(param_timer == 0x0Bu);
     CHECK(arg_count == 0u);
     CHECK(timer == 0u);
     CHECK(step == 1u);
 
-    for (int tick = 0; tick < 3; ++tick) {
+    for (bof3::i32 tick = 0; tick < 3; ++tick) {
         CHECK_FALSE(bof3::BMagicRules::step_bolt_rise(param_timer, timer, arg_count, step));
     }
     CHECK(bof3::BMagicRules::step_bolt_rise(param_timer, timer, arg_count, step));
@@ -129,10 +129,10 @@ TEST_CASE("BMagicRules Jolt/Lightning release increments param.timer every frame
     CHECK(arg_count == 8u);
     CHECK(step == 2u);
 
-    for (unsigned tick = 0u; tick < 7u; ++tick) {
+    for (bof3::u32 tick = 0u; tick < 7u; ++tick) {
         CHECK_FALSE(bof3::BMagicRules::step_release_target(param_timer, arg_count, step));
-        CHECK(param_timer == static_cast<std::uint8_t>(0x10u + tick));
-        CHECK(arg_count == static_cast<std::uint8_t>(7u - tick));
+        CHECK(param_timer == static_cast<bof3::u8>(0x10u + tick));
+        CHECK(arg_count == static_cast<bof3::u8>(7u - tick));
     }
     CHECK(bof3::BMagicRules::step_release_target(param_timer, arg_count, step));
     CHECK(param_timer == 0x17u);

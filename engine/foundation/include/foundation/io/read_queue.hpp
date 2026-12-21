@@ -1,5 +1,6 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
 #include <foundation/io/vfs.hpp>
 
 #include <cstddef>
@@ -17,7 +18,7 @@ namespace foundation::io {
 // and the budget, never on timing. vfs::read_range is the synchronous path.
 class read_queue {
 public:
-    using ticket = std::uint64_t;
+    using ticket = scalars::u64;
 
     struct completion {
         ticket id;
@@ -25,26 +26,26 @@ public:
     };
 
     // Throws std::invalid_argument when bytes_per_tick is zero.
-    explicit read_queue(std::size_t bytes_per_tick);
+    explicit read_queue(scalars::usize bytes_per_tick);
 
     // Opens path now, so later changes to the vfs do not affect the request; an error is delivered
     // by the next tick in order like any result.
-    ticket submit(const vfs& files, std::string_view path, std::uint64_t offset, std::uint64_t size);
+    ticket submit(const vfs& files, std::string_view path, scalars::u64 offset, scalars::u64 size);
     bool cancel(ticket id);
     // Advances one tick and returns the requests it finished, in submission order.
     [[nodiscard]] std::vector<completion> tick();
-    [[nodiscard]] std::size_t pending() const noexcept { return requests_.size(); }
+    [[nodiscard]] scalars::usize pending() const noexcept { return requests_.size(); }
 
 private:
     struct request {
         ticket id;
         std::expected<std::unique_ptr<byte_source>, vfs_error> source;
-        std::uint64_t offset;
-        std::uint64_t remaining;
+        scalars::u64 offset;
+        scalars::u64 remaining;
         std::vector<std::byte> bytes;
     };
 
-    std::size_t budget_;
+    scalars::usize budget_;
     std::deque<request> requests_;
     ticket next_ = 1;
 };

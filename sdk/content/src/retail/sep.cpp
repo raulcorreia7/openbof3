@@ -11,7 +11,7 @@ namespace content::retail {
 namespace {
 
 using namespace wire;
-constexpr std::uint32_t magic = 0x53455170; // pQES
+constexpr u32 magic = 0x53455170; // pQES
 constexpr std::byte end_marker[]{std::byte{0xff}, std::byte{0x2f}, std::byte{}};
 
 void check(bool valid) {
@@ -20,23 +20,23 @@ void check(bool valid) {
 
 void validate(const Sequence& seq) {
     check(seq.ticks_per_quarter && seq.microseconds_per_quarter && seq.microseconds_per_quarter <= 0xffffff);
-    check(std::in_range<std::uint32_t>(seq.score.size()) && seq.score.size() >= std::size(end_marker) &&
+    check(std::in_range<u32>(seq.score.size()) && seq.score.size() >= std::size(end_marker) &&
           std::ranges::equal(std::span{seq.score}.last(std::size(end_marker)), end_marker));
 }
 
 } // namespace
 
 SequencePackage parse_sep(Bytes bytes) {
-    check(u32(bytes, 0) == magic && u16(bytes, 4) == 0);
+    check(read32(bytes, 0) == magic && read16(bytes, 4) == 0);
     bytes = bytes.subspan(6);
     std::vector<Sequence> sequences;
     while (!bytes.empty()) {
-        auto size = std::byteswap(u32(bytes, 9));
+        auto size = std::byteswap(read32(bytes, 9));
         check(size <= bytes.size() - 13);
         auto score = bytes.subspan(13, size);
-        sequences.push_back({std::byteswap(u16(bytes, 0)),
-                             std::byteswap(u16(bytes, 2)),
-                             std::byteswap(u32(bytes, 4)) >> 8,
+        sequences.push_back({std::byteswap(read16(bytes, 0)),
+                             std::byteswap(read16(bytes, 2)),
+                             std::byteswap(read32(bytes, 4)) >> 8,
                              octet(bytes, 7),
                              octet(bytes, 8),
                              {score.begin(), score.end()}});
@@ -58,7 +58,7 @@ Buffer encode_sep(const SequencePackage& package) {
         put16(out, std::byteswap(seq.ticks_per_quarter));
         put32(out, std::byteswap((seq.microseconds_per_quarter << 8) | seq.beats));
         out.push_back(std::byte{seq.denominator_power});
-        put32(out, std::byteswap(static_cast<std::uint32_t>(seq.score.size())));
+        put32(out, std::byteswap(static_cast<u32>(seq.score.size())));
         append(out, seq.score);
     }
     return out;

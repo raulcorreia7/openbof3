@@ -8,6 +8,8 @@
 #include <utility>
 #include <zlib.h>
 
+using namespace foundation::scalars;
+
 namespace foundation::archive {
 namespace {
 
@@ -30,7 +32,7 @@ std::expected<void, vfs_error> inflate_file(const io::byte_source& source, const
     auto remaining = entry.compressed_size;
     for (;;) {
         if (stream.avail_in == 0 && remaining != 0) {
-            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(remaining, buffer.size()));
+            const auto count = static_cast<usize>(std::min<u64>(remaining, buffer.size()));
             if (!io::read_exact(source, offset, std::span(buffer).first(count))) return std::unexpected(vfs_error::io);
             offset += count;
             remaining -= count;
@@ -39,8 +41,7 @@ std::expected<void, vfs_error> inflate_file(const io::byte_source& source, const
         }
 
         const auto capacity =
-            output.empty() ? 1u
-                           : static_cast<uInt>(std::min<std::size_t>(output.size(), std::numeric_limits<uInt>::max()));
+            output.empty() ? 1u : static_cast<uInt>(std::min<usize>(output.size(), std::numeric_limits<uInt>::max()));
         stream.next_out = output.empty() ? &spill : reinterpret_cast<Bytef*>(output.data());
         stream.avail_out = capacity;
         const int status = inflate(&stream, Z_NO_FLUSH);
@@ -69,7 +70,7 @@ public:
         const auto i = directory_.names.find(path);
         if (!i) return std::unexpected(vfs_error::not_found);
         const auto& item = directory_.entries[*i];
-        std::vector<std::byte> bytes(static_cast<std::size_t>(item.size));
+        std::vector<std::byte> bytes(static_cast<usize>(item.size));
         if (item.deflated) {
             if (auto result = inflate_file(*source_, item, bytes); !result) return std::unexpected(result.error());
         } else if (!io::read_exact(*source_, item.offset, bytes)) {

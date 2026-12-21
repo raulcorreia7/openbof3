@@ -6,6 +6,7 @@
 
 namespace {
 using namespace foundation::io;
+using namespace foundation::scalars;
 
 std::vector<std::byte> text(std::string_view value) {
     const auto bytes = std::as_bytes(std::span(value));
@@ -28,8 +29,8 @@ std::vector<read_queue::ticket> ids(const std::vector<read_queue::completion>& d
 class failing_mount final : public mount {
     class failing_source final : public byte_source {
     public:
-        std::uint64_t size() const noexcept override { return 8; }
-        std::expected<std::size_t, read_error> read_at(std::uint64_t, std::span<std::byte>) const override {
+        u64 size() const noexcept override { return 8; }
+        std::expected<usize, read_error> read_at(u64, std::span<std::byte>) const override {
             return std::unexpected(read_error::source_failed);
         }
     };

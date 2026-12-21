@@ -1,4 +1,5 @@
 #include <bof3/legacy/virtual_emi.hpp>
+#include <bof3/types.hpp>
 #include <content/retail/emi.hpp>
 #include <foundation/io/vfs.hpp>
 
@@ -32,14 +33,14 @@ using foundation::io::vfs_error;
 
 std::vector<std::byte> to_bytes(std::string_view text) {
     std::vector<std::byte> out(text.size());
-    for (std::size_t i = 0; i < text.size(); ++i) out[i] = static_cast<std::byte>(text[i]);
+    for (usize i = 0; i < text.size(); ++i) out[i] = static_cast<std::byte>(text[i]);
     return out;
 }
 
-std::uint32_t first_word(std::span<const std::byte> payload) {
-    std::uint32_t value = 0;
-    for (std::size_t i = 0; i < payload.size() && i < 4; ++i) {
-        value |= std::to_integer<std::uint32_t>(payload[i]) << (i * 8);
+u32 first_word(std::span<const std::byte> payload) {
+    u32 value = 0;
+    for (usize i = 0; i < payload.size() && i < 4; ++i) {
+        value |= std::to_integer<u32>(payload[i]) << (i * 8);
     }
     return value;
 }
@@ -96,7 +97,7 @@ vfs make_vfs(std::initializer_list<named_bytes> files) {
 }
 
 EmiSlotClassifier classify_by_type() {
-    return [](std::size_t, const EmiEntry& entry) {
+    return [](usize, const EmiEntry& entry) {
         if (entry.file_type == 1) return EmiSlotKind::OpaqueCode;
         if (entry.file_type == 2) return EmiSlotKind::Table;
         return EmiSlotKind::Data;
@@ -130,7 +131,7 @@ void check_archive_equal(const EmiArchive& actual, const EmiArchive& expected) {
     CHECK(actual.header_padding == expected.header_padding);
     CHECK(actual.trailing_padding == expected.trailing_padding);
     REQUIRE(actual.entries.size() == expected.entries.size());
-    for (std::size_t i = 0; i < expected.entries.size(); ++i) {
+    for (usize i = 0; i < expected.entries.size(); ++i) {
         CAPTURE(i);
         check_entry_equal(actual.entries[i], expected.entries[i]);
     }
@@ -157,19 +158,19 @@ public:
 
 class declared_size_source final : public byte_source {
 public:
-    explicit declared_size_source(std::uint64_t size) : size_(size) {}
-    std::uint64_t size() const noexcept override { return size_; }
-    std::expected<std::size_t, foundation::io::read_error> read_at(std::uint64_t, std::span<std::byte>) const override {
+    explicit declared_size_source(u64 size) : size_(size) {}
+    u64 size() const noexcept override { return size_; }
+    std::expected<usize, foundation::io::read_error> read_at(u64, std::span<std::byte>) const override {
         return std::unexpected(foundation::io::read_error::source_failed);
     }
 
 private:
-    std::uint64_t size_;
+    u64 size_;
 };
 
 class declared_size_mount final : public mount {
 public:
-    explicit declared_size_mount(std::uint64_t size) : size_(size) {}
+    explicit declared_size_mount(u64 size) : size_(size) {}
     std::expected<entry_info, vfs_error> stat(std::string_view path) const override {
         if (path == "emi/bin/area001.emi") return entry_info{0, true};
         if (path == "emi/bin/area001.emi/0.bin") return entry_info{size_, false};
@@ -187,31 +188,30 @@ public:
         return std::unexpected(vfs_error::not_found);
     }
 
-    mutable std::size_t open_calls = 0;
+    mutable usize open_calls = 0;
 
 private:
-    std::uint64_t size_;
+    u64 size_;
 };
 
 class tracked_size_source final : public byte_source {
 public:
-    tracked_size_source(std::uint64_t size, std::shared_ptr<std::size_t> reads)
-        : size_(size), reads_(std::move(reads)) {}
-    std::uint64_t size() const noexcept override { return size_; }
-    std::expected<std::size_t, foundation::io::read_error> read_at(std::uint64_t, std::span<std::byte>) const override {
+    tracked_size_source(u64 size, std::shared_ptr<usize> reads) : size_(size), reads_(std::move(reads)) {}
+    u64 size() const noexcept override { return size_; }
+    std::expected<usize, foundation::io::read_error> read_at(u64, std::span<std::byte>) const override {
         ++*reads_;
         return std::unexpected(foundation::io::read_error::source_failed);
     }
 
 private:
-    std::uint64_t size_;
-    std::shared_ptr<std::size_t> reads_;
+    u64 size_;
+    std::shared_ptr<usize> reads_;
 };
 
 class mismatched_size_mount final : public mount {
 public:
-    mismatched_size_mount(std::uint64_t declared_size, std::uint64_t source_size)
-        : declared_size_(declared_size), source_size_(source_size), reads_(std::make_shared<std::size_t>(0)) {}
+    mismatched_size_mount(u64 declared_size, u64 source_size)
+        : declared_size_(declared_size), source_size_(source_size), reads_(std::make_shared<usize>(0)) {}
     std::expected<entry_info, vfs_error> stat(std::string_view path) const override {
         if (path == "emi/bin/area001.emi") return entry_info{0, true};
         if (path == "emi/bin/area001.emi/0.bin") return entry_info{declared_size_, false};
@@ -228,12 +228,12 @@ public:
         return std::unexpected(vfs_error::not_found);
     }
 
-    std::size_t reads() const { return *reads_; }
+    usize reads() const { return *reads_; }
 
 private:
-    std::uint64_t declared_size_;
-    std::uint64_t source_size_;
-    std::shared_ptr<std::size_t> reads_;
+    u64 declared_size_;
+    u64 source_size_;
+    std::shared_ptr<usize> reads_;
 };
 
 constexpr std::string_view kArchivePath = "bin/area001.emi";
@@ -274,8 +274,8 @@ TEST_CASE("virtual_emi: sparse same-size overlay updates only the targeted slot"
     CHECK(result->magic == original.magic);
 
     const auto result_bytes = content::retail::encode_emi(*result);
-    const auto payload_at = static_cast<std::size_t>(original.entries[0].offset);
-    for (std::size_t i = 0; i < original_bytes.size(); ++i) {
+    const auto payload_at = static_cast<usize>(original.entries[0].offset);
+    for (usize i = 0; i < original_bytes.size(); ++i) {
         const bool is_target_payload = i >= payload_at && i < payload_at + expected_payload.size();
         const bool is_target_first_word =
             i >= content::retail::emi_header_size + 8 && i < content::retail::emi_header_size + 12;
@@ -359,7 +359,7 @@ TEST_CASE("virtual_emi: invalid overlays, paths and callbacks fail atomically") 
     expect_error(vfs{}, "../area.emi", VirtualEmiErrorCode::invalid_path, classify_by_type());
     expect_error(make_vfs({{"emi/bin/area001.emi/0.bin", to_bytes("x")}}), kArchivePath,
                  VirtualEmiErrorCode::invalid_argument, EmiSlotClassifier{});
-    const EmiSlotClassifier unknown_kind = [](std::size_t, const EmiEntry&) { return static_cast<EmiSlotKind>(0x7f); };
+    const EmiSlotClassifier unknown_kind = [](usize, const EmiEntry&) { return static_cast<EmiSlotKind>(0x7f); };
     expect_error(make_vfs({{"emi/bin/area001.emi/0.bin", to_bytes("x")}}), kArchivePath,
                  VirtualEmiErrorCode::invalid_argument, unknown_kind);
 
@@ -389,7 +389,7 @@ TEST_CASE("virtual_emi: default overlay budgets reject huge declared sizes befor
     const auto original = make_archive();
     auto archive = make_archive();
 
-    auto huge_total_mount = std::make_shared<declared_size_mount>(std::uint64_t{512} * 1024 * 1024);
+    auto huge_total_mount = std::make_shared<declared_size_mount>(u64{512} * 1024 * 1024);
     vfs huge_total;
     huge_total.add(huge_total_mount);
     check_error(resolve_virtual_emi(archive, huge_total, kArchivePath, classify_by_type()),
@@ -397,7 +397,7 @@ TEST_CASE("virtual_emi: default overlay budgets reject huge declared sizes befor
     CHECK(huge_total_mount->open_calls == 0);
     check_archive_equal(archive, original);
 
-    auto beyond_u32_mount = std::make_shared<declared_size_mount>(std::uint64_t{1} << 32);
+    auto beyond_u32_mount = std::make_shared<declared_size_mount>(u64{1} << 32);
     vfs beyond_u32;
     beyond_u32.add(beyond_u32_mount);
     check_error(resolve_virtual_emi(archive, beyond_u32, kArchivePath, classify_by_type()),
@@ -419,7 +419,7 @@ TEST_CASE("virtual_emi: default overlay budgets reject huge declared sizes befor
 TEST_CASE("virtual_emi: overlay source must match stat before reading") {
     const auto original = make_archive();
 
-    const std::pair<std::uint64_t, std::uint64_t> mismatches[] = {{4, 8}, {8, 4}};
+    const std::pair<u64, u64> mismatches[] = {{4, 8}, {8, 4}};
     for (const auto& [declared, actual] : mismatches) {
         auto archive = make_archive();
         auto provider = std::make_shared<mismatched_size_mount>(declared, actual);

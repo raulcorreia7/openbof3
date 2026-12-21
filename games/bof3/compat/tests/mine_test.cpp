@@ -1,11 +1,12 @@
 #include <bof3/compat/cell.hpp>
 #include <bof3/compat/mine.hpp>
 #include <bof3/mine_triggers.hpp>
+#include <bof3/types.hpp>
 
 #ifdef COMPAT_NATIVE_CAGE
   #include "cage.hpp"
 
-extern "C" int check_cage();
+extern "C" bof3::i32 check_cage();
 
 CageUpdate session_cage(CageInput input) {
     bof3::CageEscape scene;
@@ -18,7 +19,7 @@ CageUpdate session_cage(CageInput input) {
 #ifdef COMPAT_NATIVE_ORBIT
   #include "orbit.hpp"
 
-extern "C" int check_orbit(void* owner);
+extern "C" bof3::i32 check_orbit(void* owner);
 
 extern "C" OrbitUpdate orbit_probe_step(void* owner, OrbitInput input) {
     bof3::FieldBindings controls{};
@@ -30,7 +31,7 @@ extern "C" OrbitUpdate orbit_probe_step(void* owner, OrbitInput input) {
 #ifdef COMPAT_NATIVE_ENTRY
   #include "entry.hpp"
 
-extern "C" int check_entry(void* owner, int new_game, int window, unsigned delays);
+extern "C" bof3::i32 check_entry(void* owner, bof3::i32 new_game, bof3::i32 window, bof3::u32 delays);
 
 extern "C" EntryStep entry_probe_step(void* owner, EntryEvent event) {
     bof3::StoryBindings controls{};
@@ -48,12 +49,12 @@ namespace {
 struct WhelpFixture {
     bof3::WhelpScene scene;
     bof3::StoryBindings controls{.whelp = &scene};
-    unsigned resets{};
+    bof3::u32 resets{};
 };
 thread_local WhelpFixture whelp;
 } // namespace
 
-unsigned compat_whelp_resets() {
+bof3::u32 compat_whelp_resets() {
     return whelp.resets;
 }
 
@@ -70,7 +71,7 @@ WhelpUpdate session_whelp(WhelpDispatch input) {
     return bof3::transition::dispatch_whelp(whelp.controls, input);
 }
 
-int session_whelp_commit(WhelpSequence sequence, const WhelpUpdate* update) {
+bof3::i32 session_whelp_commit(WhelpSequence sequence, const WhelpUpdate* update) {
     return bof3::transition::commit_whelp(whelp.controls, sequence, *update);
 }
 #endif
@@ -81,7 +82,7 @@ int session_whelp_commit(WhelpSequence sequence, const WhelpUpdate* update) {
 #include <string_view>
 
 #ifdef COMPAT_NATIVE_MINE
-extern "C" std::uint8_t Area_CellIsBlocked(std::uint16_t x, std::uint16_t y);
+extern "C" bof3::u8 Area_CellIsBlocked(bof3::u16 x, bof3::u16 y);
 #endif
 
 namespace {
@@ -98,7 +99,7 @@ bool check_whelp_cursor() {
     bytes.timer = 42;
     bytes.frame = 3;
     bytes.quake[6] = -1;
-    auto tick = [&](std::uint8_t phase, std::uint16_t timer, std::uint8_t strength) {
+    auto tick = [&](bof3::u8 phase, bof3::u16 timer, bof3::u8 strength) {
         auto resolved = bytes;
         resolved.sub_step = phase;
         resolved.timer = timer;
@@ -111,7 +112,7 @@ bool check_whelp_cursor() {
                          timer, strength);
             return false;
         }
-        bytes.sub_step = static_cast<std::uint8_t>(actual.sub_step);
+        bytes.sub_step = static_cast<bof3::u8>(actual.sub_step);
         bytes.timer = actual.timer;
         bytes.strength = actual.strength;
         bytes.request = actual.request;
@@ -160,12 +161,12 @@ bool check_whelp_cursor() {
     // invoke its camera probe, including after reading back the narrow cursor.
     scene.phase = 258;
     scene.remaining = 70000;
-    for (unsigned i = 0; i < 2; ++i) {
+    for (bof3::u32 i = 0; i < 2; ++i) {
         const auto output = compat_whelp(bytes, 1);
-        if (output.calls || output.sub_step != 2 || output.timer != static_cast<std::uint16_t>(70000) ||
+        if (output.calls || output.sub_step != 2 || output.timer != static_cast<bof3::u16>(70000) ||
             scene.phase != 258 || scene.remaining != 70000)
             return false;
-        bytes.sub_step = static_cast<std::uint8_t>(output.sub_step);
+        bytes.sub_step = static_cast<bof3::u8>(output.sub_step);
         bytes.timer = output.timer;
     }
     return true;
@@ -187,7 +188,7 @@ bool check_whelp_suspend() {
     // The displaced callback must also leave the replacement script's native cursor intact.
     for (auto sequence : {WHELP_AWAKENING, WHELP_CAPTURE}) {
         WhelpInput sample{};
-        sample.sequence = static_cast<std::uint8_t>(sequence);
+        sample.sequence = static_cast<bof3::u8>(sequence);
         sample.sub_step = sequence == WHELP_AWAKENING ? 15 : 1;
         sample.request = sequence == WHELP_AWAKENING ? 7 : 13;
         sample.replace_on_battle = 1;
@@ -200,29 +201,29 @@ bool check_whelp_suspend() {
 
 bool check_whelp() {
     if (!check_whelp_cursor() || !check_whelp_suspend()) return false;
-    unsigned cases = 0;
-    for (unsigned escape : {0u, 1u}) {
-        for (unsigned phase = 0; phase <= (escape ? 50u : 17u); ++phase) {
-            for (unsigned request = 0; request <= 21; ++request) {
-                for (unsigned mask = 0; mask < 128; ++mask) {
-                    constexpr std::array<unsigned, 4> rooms{10, 20, 30, 50};
-                    constexpr std::array<unsigned, 8> timers{0, 1, 2, 32, 33, 60, 132, 144};
+    bof3::u32 cases = 0;
+    for (bof3::u32 escape : {0u, 1u}) {
+        for (bof3::u32 phase = 0; phase <= (escape ? 50u : 17u); ++phase) {
+            for (bof3::u32 request = 0; request <= 21; ++request) {
+                for (bof3::u32 mask = 0; mask < 128; ++mask) {
+                    constexpr std::array<bof3::u32, 4> rooms{10, 20, 30, 50};
+                    constexpr std::array<bof3::u32, 8> timers{0, 1, 2, 32, 33, 60, 132, 144};
                     WhelpInput sample{};
-                    sample.sequence = static_cast<std::uint8_t>(escape);
-                    sample.sub_step = static_cast<std::uint8_t>(phase);
-                    sample.request = static_cast<std::uint8_t>(request);
+                    sample.sequence = static_cast<bof3::u8>(escape);
+                    sample.sub_step = static_cast<bof3::u8>(phase);
+                    sample.request = static_cast<bof3::u8>(request);
                     sample.frame = (mask & 1u) ? 16 : 3;
                     sample.blocked = (mask & 2u) != 0;
                     sample.ready = (mask & 4u) != 0;
                     sample.idle = (mask & 8u) != 0;
                     sample.full = (mask & 16u) != 0;
-                    sample.room_step = static_cast<std::uint8_t>(rooms[mask >> 5]);
-                    sample.roll = static_cast<std::uint8_t>(mask % 3);
-                    constexpr std::array<unsigned, 4> strengths{0, 1, 54, 240};
-                    sample.strength = static_cast<std::uint8_t>(strengths[(mask >> 3) % strengths.size()]);
-                    sample.timer = static_cast<std::uint16_t>(timers[(mask >> 1) % timers.size()]);
+                    sample.room_step = static_cast<bof3::u8>(rooms[mask >> 5]);
+                    sample.roll = static_cast<bof3::u8>(mask % 3);
+                    constexpr std::array<bof3::u32, 4> strengths{0, 1, 54, 240};
+                    sample.strength = static_cast<bof3::u8>(strengths[(mask >> 3) % strengths.size()]);
+                    sample.timer = static_cast<bof3::u16>(timers[(mask >> 1) % timers.size()]);
                     sample.quake[sample.frame & 15u] = sample.quake[sample.timer & 15u] =
-                        static_cast<std::int8_t>(static_cast<int>(mask % 3) - 1);
+                        static_cast<bof3::i8>(static_cast<bof3::i32>(mask % 3) - 1);
                     const auto reference = compat_whelp(sample, 0);
                     const auto port = compat_whelp(sample, 1);
                     if (reference != port || whelp.scene.remaining != reference.timer) {
@@ -235,23 +236,23 @@ bool check_whelp() {
             }
         }
     }
-    for (unsigned sequence = WHELP_CAPTURE; sequence <= WHELP_RAILCAR; ++sequence) {
-        for (unsigned phase = 0; phase <= 9; ++phase) {
-            for (unsigned signal : {0u, 1u, 2u, 3u, 4u, 9u, 13u, 36u, 37u, 113u, 255u}) {
-                for (unsigned mask = 0; mask < 128; ++mask) {
-                    constexpr std::array<unsigned, 8> timers{0, 1, 2, 30, 32, 50, 60, 65535};
+    for (bof3::u32 sequence = WHELP_CAPTURE; sequence <= WHELP_RAILCAR; ++sequence) {
+        for (bof3::u32 phase = 0; phase <= 9; ++phase) {
+            for (bof3::u32 signal : {0u, 1u, 2u, 3u, 4u, 9u, 13u, 36u, 37u, 113u, 255u}) {
+                for (bof3::u32 mask = 0; mask < 128; ++mask) {
+                    constexpr std::array<bof3::u32, 8> timers{0, 1, 2, 30, 32, 50, 60, 65535};
                     WhelpInput sample{};
-                    sample.sequence = static_cast<std::uint8_t>(sequence);
-                    sample.sub_step = static_cast<std::uint8_t>(phase);
+                    sample.sequence = static_cast<bof3::u8>(sequence);
+                    sample.sub_step = static_cast<bof3::u8>(phase);
                     const bool capture = sequence == WHELP_CAPTURE;
-                    sample.request = static_cast<std::uint8_t>(capture ? signal : mask);
-                    sample.strength = static_cast<std::uint8_t>(capture ? mask : signal);
+                    sample.request = static_cast<bof3::u8>(capture ? signal : mask);
+                    sample.strength = static_cast<bof3::u8>(capture ? mask : signal);
                     sample.blocked = (mask & 1u) != 0;
                     sample.ready = (mask & 2u) != 0;
                     sample.idle = (mask & 4u) != 0;
                     sample.full = (mask & 8u) != 0;
-                    sample.roll = static_cast<std::uint8_t>(mask % 8);
-                    sample.timer = static_cast<std::uint16_t>(timers[mask >> 4]);
+                    sample.roll = static_cast<bof3::u8>(mask % 8);
+                    sample.timer = static_cast<bof3::u16>(timers[mask >> 4]);
                     const auto reference = compat_whelp(sample, 0);
                     if (reference != compat_whelp(sample, 1) || whelp.scene.remaining != reference.timer) {
                         std::fprintf(stderr, "Train sequence=%u phase=%u signal=%u mask=%u\n", sequence, phase, signal,
@@ -270,8 +271,8 @@ bool check_whelp() {
 
 bool check_cells() {
     constexpr std::string_view classes = ".XXXXX....XX...X";
-    for (unsigned value = 0; value < 256; ++value) {
-        const auto code = static_cast<std::uint8_t>(value);
+    for (bof3::u32 value = 0; value < 256; ++value) {
+        const auto code = static_cast<bof3::u8>(value);
         const auto blocked = bof3::compat::cell_is_blocked(code);
         if (blocked != (classes[value / 16] == 'X')) return false;
 #ifdef COMPAT_NATIVE_MINE
@@ -289,29 +290,29 @@ bool check_cells() {
 
 using namespace bof3::compat;
 
-constexpr float unit = 1.f / 65536.f;
+constexpr bof3::f32 unit = 1.f / 65536.f;
 
-bool check(unsigned area, unsigned room, float x, unsigned flags, MineTrigger expected) {
+bool check(bof3::u32 area, bof3::u32 room, bof3::f32 x, bof3::u32 flags, MineTrigger expected) {
     const auto actual = mine_step(area, room, x, (flags & 1u) != 0, (flags & 2u) != 0);
     const bof3::MineTriggers rules;
-    const std::array bits{static_cast<std::uint8_t>(flags << 6)};
-    const int column = std::isfinite(x) ? static_cast<int>(std::floor(x)) : -1;
+    const std::array bits{static_cast<bof3::u8>(flags << 6)};
+    const bof3::i32 column = std::isfinite(x) ? static_cast<bof3::i32>(std::floor(x)) : -1;
     const auto hit = rules.test(area, room, column, bits);
     if (expected == actual && actual == MineTrigger{hit.scene, hit.blocks_step, hit.script_active}) return true;
     std::fprintf(stderr, "Campaign got %u/%d/%d. ", hit.scene, hit.blocks_step, hit.script_active);
     std::fprintf(stderr, "Area %u room %u x %.8f flags %u expected scene %u/block %d/active %d, got %u/%d/%d\n", area,
-                 room, static_cast<double>(x), flags, expected.scene, expected.blocks_step, expected.script_active,
+                 room, static_cast<bof3::f64>(x), flags, expected.scene, expected.blocks_step, expected.script_active,
                  actual.scene, actual.blocks_step, actual.script_active);
     return false;
 }
 
 #ifdef COMPAT_NATIVE_MINE
-bool compare_area(unsigned area) {
+bool compare_area(bof3::u32 area) {
     // Probe the last fixed-point unit before and inside each triggering column.
     constexpr std::array positions{0.f, 20.f - unit, 20.f, 21.f - unit, 21.f, 43.f - unit, 43.f, 44.f - unit, 44.f};
-    for (const unsigned room : {0u, 1u, 2u, 4u, 256u}) {
-        for (unsigned flags = 0; flags < 4; ++flags) {
-            for (float x : positions) {
+    for (const bof3::u32 room : {0u, 1u, 2u, 4u, 256u}) {
+        for (bof3::u32 flags = 0; flags < 4; ++flags) {
+            for (bof3::f32 x : positions) {
                 const auto expected = portable_mine_step(area, room, x, (flags & 1u) != 0, (flags & 2u) != 0);
                 if (!check(area, room, x, flags, expected)) return false;
             }
@@ -332,22 +333,22 @@ bool check_dragnier_desert_myria_triggers();
 bool check_epilogue_state();
 bool check_height_and_ladders();
 bool check_battle_formulas();
-int run_dragon_compat_test();
-int run_progression_compat_test();
-int run_emi_compat_test();
+bof3::i32 run_dragon_compat_test();
+bof3::i32 run_progression_compat_test();
+bof3::i32 run_emi_compat_test();
 namespace bof3::compat {
 #ifdef COMPAT_NATIVE_PERSONAL_ACTIONS
-int run_personal_action_tests();
+bof3::i32 run_personal_action_tests();
 #endif
 #ifdef COMPAT_NATIVE_BOSS
-int run_boss_tests();
+bof3::i32 run_boss_tests();
 #endif
 #ifdef COMPAT_NATIVE_BMAGIC
-int run_bmagic_tests();
+bof3::i32 run_bmagic_tests();
 #endif
-int run_input_tests();
-int run_render_tests();
-int run_activities_tests();
+bof3::i32 run_input_tests();
+bof3::i32 run_render_tests();
+bof3::i32 run_activities_tests();
 } // namespace bof3::compat
 
 int main(int argc, char** argv) {
@@ -388,8 +389,8 @@ int main(int argc, char** argv) {
 #endif
 #ifdef COMPAT_NATIVE_ENTRY
     bof3::CampaignEntry entry;
-    for (int window = 0; window < 3; ++window) {
-        for (unsigned stalls = 0; stalls <= 16; ++stalls) {
+    for (bof3::i32 window = 0; window < 3; ++window) {
+        for (bof3::u32 stalls = 0; stalls <= 16; ++stalls) {
             if (!check_entry(&entry, 0, window, stalls) || !check_entry(&entry, 1, window, stalls) ||
                 entry.phase != bof3::CampaignEntry::Phase::Requested) {
                 std::fprintf(stderr, "Campaign entry mismatch, window=%d waits=%u\n", window, stalls);
@@ -407,11 +408,11 @@ int main(int argc, char** argv) {
     }
     if (!check(2, 0, 43, 1, {7, false, false}) || !check(2, 0, 43, 0, {}) || !check(2, 0, 44, 1, {})) return 1;
     if (!check(24, 0, 20, 1, {6, true, true}) || !check(24, 0, 20, 3, {}) || !check(24, 2, 20, 1, {})) return 1;
-    for (float x : {-1.f, 20.f - unit, 21.f, 32768.f, std::numeric_limits<float>::quiet_NaN()}) {
+    for (bof3::f32 x : {-1.f, 20.f - unit, 21.f, 32768.f, std::numeric_limits<bof3::f32>::quiet_NaN()}) {
         if (!check(24, 0, x, 1, {})) return 1;
     }
 #ifdef COMPAT_NATIVE_MINE
-    for (unsigned area = 0; area < 200; ++area) {
+    for (bof3::u32 area = 0; area < 200; ++area) {
         if (!compare_area(area)) return 1;
     }
     std::puts("Matched native scene, movement blocking and script state across all 200 area IDs");

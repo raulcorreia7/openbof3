@@ -438,7 +438,7 @@ public:
 
             const WebmPacket pkt = parsed_.video_packets[video_index_++];
             Dav1dData ddata{};
-            uint8_t* dst = dav1d_data_create(&ddata, pkt.size);
+            u8* dst = dav1d_data_create(&ddata, pkt.size);
             if (dst == nullptr) {
                 video_ended_ = true;
                 return false;
@@ -516,14 +516,14 @@ struct ThreadWuffsScratch {
     WuffsUniquePtr<wuffs_targa__decoder> tga;
     WuffsUniquePtr<wuffs_webp__decoder> webp;
     WuffsUniquePtr<wuffs_qoi__decoder> qoi;
-    std::vector<uint8_t> workbuf;
+    std::vector<u8> workbuf;
 };
 
 struct WorkbufCapGuard {
-    std::vector<uint8_t>& buf;
+    std::vector<u8>& buf;
     ~WorkbufCapGuard() {
         if (buf.capacity() > kMaxRetainedWuffsWorkbufBytes) {
-            std::vector<uint8_t>{}.swap(buf);
+            std::vector<u8>{}.swap(buf);
         }
     }
 };
@@ -596,7 +596,7 @@ wuffs_base__image_decoder* init_wuffs_decoder_for_fourcc(ThreadWuffsScratch& tls
 
 Expected<std::shared_ptr<DecodedImage>, AssetError> decode_image_wuffs(ByteSpan raw, bool& recognized_by_wuffs) {
     recognized_by_wuffs = false;
-    auto* raw_ptr = const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(raw.data()));
+    auto* raw_ptr = const_cast<u8*>(reinterpret_cast<const u8*>(raw.data()));
     const i32 fourcc = wuffs_base__magic_number_guess_fourcc(wuffs_base__make_slice_u8(raw_ptr, raw.size()), true);
 
     thread_local ThreadWuffsScratch tls{};
@@ -631,8 +631,7 @@ Expected<std::shared_ptr<DecodedImage>, AssetError> decode_image_wuffs(ByteSpan 
 
     wuffs_base__pixel_buffer pixbuf{};
     status = wuffs_base__pixel_buffer__set_from_slice(
-        &pixbuf, &dst_pixcfg,
-        wuffs_base__make_slice_u8(reinterpret_cast<uint8_t*>(img->rgba8.data()), img->rgba8.size()));
+        &pixbuf, &dst_pixcfg, wuffs_base__make_slice_u8(reinterpret_cast<u8*>(img->rgba8.data()), img->rgba8.size()));
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     wuffs_base__frame_config frame_cfg{};

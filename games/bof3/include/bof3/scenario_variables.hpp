@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -10,8 +12,8 @@ namespace bof3 {
 // The script runner determines the instruction length. A rule only decides
 // the result for a variable, independent of how the script stores its operands.
 struct ScenarioVariables {
-    using Value = std::int32_t;
-    using Slot = std::size_t;
+    using Value = i32;
+    using Slot = usize;
     bool (*equal)(Slot, Value, Value) noexcept = [](Slot, Value current, Value expected) noexcept {
         return current == expected;
     };

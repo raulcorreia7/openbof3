@@ -1,7 +1,7 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <bof3/types.hpp>
+
 #include <optional>
 #include <span>
 #include <utility>
@@ -12,7 +12,7 @@ namespace bof3 {
 // queue party attack commands and decide party reprisals. Every operation
 // receives explicit state; adapters retain retail storage, masks and hooks.
 struct TurnQueue {
-    using Index = std::size_t;
+    using Index = usize;
 
     static constexpr Index kCommandExamine = 0;
     static constexpr Index kCommandAttack = 1;
@@ -22,21 +22,21 @@ struct TurnQueue {
     // Empty queue slots are std::nullopt here. A provider or typed adapter
     // maps its own sentinel to and from this representation.
     struct Slots {
-        std::size_t count{};
+        usize count{};
         void* context{};
-        std::optional<Index> (*read)(const void*, std::size_t) noexcept = nullptr;
-        void (*write)(void*, std::size_t, std::optional<Index>) noexcept = nullptr;
+        std::optional<Index> (*read)(const void*, usize) noexcept = nullptr;
+        void (*write)(void*, usize, std::optional<Index>) noexcept = nullptr;
 
         [[nodiscard]] static constexpr Slots over(std::span<std::optional<Index>> values) noexcept {
             return {values.size(), values.data(), &read_optional, &write_optional};
         }
 
     private:
-        [[nodiscard]] static std::optional<Index> read_optional(const void* context, std::size_t index) noexcept {
+        [[nodiscard]] static std::optional<Index> read_optional(const void* context, usize index) noexcept {
             return static_cast<const std::optional<Index>*>(context)[index];
         }
 
-        static void write_optional(void* context, std::size_t index, std::optional<Index> value) noexcept {
+        static void write_optional(void* context, usize index, std::optional<Index> value) noexcept {
             static_cast<std::optional<Index>*>(context)[index] = value;
         }
     };
@@ -73,7 +73,7 @@ struct TurnQueue {
         void (*set_command_count)(Index) noexcept = nullptr;
     };
 
-    enum class ReprisalField : std::uint8_t {
+    enum class ReprisalField : u8 {
         Pending,
         Examining,
         Reprisal,
@@ -143,7 +143,7 @@ struct TurnQueue {
     struct ReprisalEffects {
         void (*clear_pending)() noexcept = nullptr;
         Index (*filter_chance)(Index chance, Index slot) noexcept = nullptr;
-        int (*roll_percent)() noexcept = nullptr;
+        i32 (*roll_percent)() noexcept = nullptr;
     };
 
     [[nodiscard]] static constexpr CancelResult cancel_default(const CancelState& state) noexcept {
@@ -152,7 +152,7 @@ struct TurnQueue {
 
     static constexpr void clear_turn_default(Slots turn_order, Index battler) noexcept {
         if (!turn_order.read || !turn_order.write) return;
-        for (std::size_t index = 0; index < turn_order.count; ++index) {
+        for (usize index = 0; index < turn_order.count; ++index) {
             const auto slot = turn_order.read(turn_order.context, index);
             if (slot && *slot == battler) turn_order.write(turn_order.context, index, std::nullopt);
         }
@@ -207,7 +207,7 @@ struct TurnQueue {
             const Index chance = field(ReprisalField::ReprisalChance);
             const Index slot = field(ReprisalField::Slot);
             const Index threshold = effects.filter_chance(chance, slot);
-            const int roll = effects.roll_percent();
+            const i32 roll = effects.roll_percent();
             return std::cmp_less(roll, threshold);
         }
         return true;

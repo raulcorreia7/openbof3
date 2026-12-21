@@ -1,30 +1,32 @@
 #pragma once
 
 #include <content/retail/animation.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct SpriteSheet {
-    std::uint16_t width_words, height;
-    std::uint32_t storage;
+    u16 width_words, height;
+    u32 storage;
     std::vector<std::byte> body;
 };
 
 struct SpriteRecord {
-    std::uint8_t sheet, animation, mirror;
+    u8 sheet, animation, mirror;
 };
 
 struct SpriteSection {
     std::vector<SpriteSheet> sheets;
-    std::vector<std::array<std::uint16_t, 32>> palettes;
+    std::vector<std::array<u16, 32>> palettes;
     // Multiple actor animation slots can address the same stored clip.
-    std::vector<std::uint16_t> animation_slots;
+    std::vector<u16> animation_slots;
     std::vector<SpriteAnimation> animations;
     std::vector<SpriteRecord> records;
     std::vector<std::byte> tail;

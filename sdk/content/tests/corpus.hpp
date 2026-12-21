@@ -10,6 +10,8 @@
 
 namespace corpus {
 
+using foundation::scalars::usize;
+
 inline void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -57,7 +59,7 @@ template <class Visit> void visit_archives(const Disc& bin, Visit visit) {
     std::vector<std::string> paths;
     bin.collect(paths);
     require(paths.size() == 880, "expected 880 USA archives");
-    std::size_t count = 0;
+    usize count = 0;
     for (const auto& path : paths) {
         auto bytes = bin.read(path);
         try {

@@ -1,9 +1,8 @@
 #pragma once
 
+#include <bof3/types.hpp>
 #include <bof3/video/texture_source.hpp>
 
-#include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -11,23 +10,23 @@ namespace bof3::video {
 
 // The packet format addresses a 1024 by 512 array of little-endian 16-bit words.
 // These dimensions belong to the legacy format. The host chooses its own output extent.
-inline constexpr int width = 1024;
-inline constexpr int height = 512;
-inline constexpr std::size_t native_bytes = width * height * 2;
+inline constexpr i32 width = 1024;
+inline constexpr i32 height = 512;
+inline constexpr usize native_bytes = width * height * 2;
 
 struct Region {
-    int x{}, y{}, w{}, h{};
+    i32 x{}, y{}, w{}, h{};
 };
 
 struct DrawState {
-    int left{}, top{}, right{width - 1}, bottom{height - 1};
-    int offset_x{}, offset_y{};
-    std::uint32_t window{0x0000ffff};
-    std::uint16_t page{};
+    i32 left{}, top{}, right{width - 1}, bottom{height - 1};
+    i32 offset_x{}, offset_y{};
+    u32 window{0x0000ffff};
+    u16 page{};
     bool flip_x{}, flip_y{}, dither{}, set_mask{}, check_mask{};
 };
 
-enum class DisplayFormat : std::uint8_t { Rgb555, Rgb24 };
+enum class DisplayFormat : u8 { Rgb555, Rgb24 };
 
 // RGB24 uses a word-addressed origin and three packed bytes per output pixel.
 struct View {
@@ -47,7 +46,7 @@ public:
 
     void reset() noexcept;
     void configure(const DrawState& state) noexcept;
-    [[nodiscard]] std::uint16_t page() const noexcept;
+    [[nodiscard]] u16 page() const noexcept;
 
     void bind(const TextureSource& source);
     // End the callback loan. Resolution and image data survive deferred presentation.
@@ -56,18 +55,18 @@ public:
     [[nodiscard]] bool bound() const noexcept;
     // Consume one drawing primitive. Invalid or incomplete input consumes zero
     // words and leaves both the surface and drawing state unchanged.
-    [[nodiscard]] std::size_t draw(std::span<const std::uint32_t> words);
+    [[nodiscard]] usize draw(std::span<const u32> words);
 
-    void clear(Region rect, std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept;
-    void move(Region rect, unsigned x, unsigned y) noexcept;
+    void clear(Region rect, u8 r, u8 g, u8 b) noexcept;
+    void move(Region rect, u32 x, u32 y) noexcept;
     // Transfers require an exact byte count. Origins wrap at the native extent.
-    [[nodiscard]] bool upload(Region rect, std::span<const std::uint8_t> bytes) noexcept;
-    [[nodiscard]] bool read(Region rect, std::span<std::uint8_t> bytes) const noexcept;
-    [[nodiscard]] bool restore(std::span<const std::uint8_t> bytes) noexcept;
+    [[nodiscard]] bool upload(Region rect, std::span<const u8> bytes) noexcept;
+    [[nodiscard]] bool read(Region rect, std::span<u8> bytes) const noexcept;
+    [[nodiscard]] bool restore(std::span<const u8> bytes) noexcept;
 
-    [[nodiscard]] unsigned scale(DisplayFormat format = DisplayFormat::Rgb555) const noexcept;
+    [[nodiscard]] u32 scale(DisplayFormat format = DisplayFormat::Rgb555) const noexcept;
     // Supply exactly w * h * scale(view.format)^2 tightly packed RGBA8 pixels.
-    [[nodiscard]] bool render(const View& view, std::span<std::uint8_t> rgba) const noexcept;
+    [[nodiscard]] bool render(const View& view, std::span<u8> rgba) const noexcept;
 
 private:
     struct Impl;

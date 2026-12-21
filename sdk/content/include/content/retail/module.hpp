@@ -1,14 +1,17 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct ModuleImage {
-    const std::uint32_t id;
+    const u32 id;
     const std::vector<std::byte> body;
 };
 

@@ -1,20 +1,20 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <bit>
-#include <cstddef>
-#include <cstdint>
 #include <span>
 
 namespace bof3 {
 
 // Shared by New Game and Camp. The current row is drawn before the menu consumes input.
 struct ConfigMenu {
-    enum class Phase : std::uint8_t { Header, Options, Bindings, Close };
-    enum class Row : std::uint8_t { Accept, Defaults, Speed, Style, Color, Sound, AutoRun, Bindings, FirstButton };
-    enum class Cue : std::uint8_t { None, Move, Change, Slide, Assign, Reset, Back };
+    enum class Phase : u8 { Header, Options, Bindings, Close };
+    enum class Row : u8 { Accept, Defaults, Speed, Style, Color, Sound, AutoRun, Bindings, FirstButton };
+    enum class Cue : u8 { None, Move, Change, Slide, Assign, Reset, Back };
 
     struct Settings {
-        unsigned speed{}, style{}, color{};
+        u32 speed{}, style{}, color{};
         bool mono{}, auto_run{};
     };
 
@@ -22,22 +22,22 @@ struct ConfigMenu {
         bool editing{};
         bool up{}, down{}, left{}, right{};
         bool accept{}, cancel{}, start{};
-        std::uint16_t assignment{};
-        std::span<const std::uint16_t> bindings{};
+        u16 assignment{};
+        std::span<const u16> bindings{};
     };
 
     struct Step {
         Cue first{}, second{}, third{};
         bool reset{};
-        std::uint16_t binding{};
-        std::size_t swap{};
+        u16 binding{};
+        usize swap{};
     };
 
     Phase phase{};
-    unsigned row{}, timer{};
+    u32 row{}, timer{};
     bool new_game{};
     Settings settings{};
-    unsigned speeds{}, styles{}, colors{}, button_count{};
+    u32 speeds{}, styles{}, colors{}, button_count{};
 
     // Options and assignments run before the direction-repeat query. Entering the
     // binding list skips that query, preserving the existing input repeat clock.
@@ -56,7 +56,7 @@ struct ConfigMenu {
     }
 
 private:
-    static constexpr unsigned first_button = static_cast<unsigned>(Row::FirstButton);
+    static constexpr u32 first_button = static_cast<u32>(Row::FirstButton);
 
     Step header(const Input& input) noexcept {
         timer = 0;
@@ -67,7 +67,7 @@ private:
         }
         if (input.up || input.down) {
             result.second = Cue::Move;
-            row = static_cast<unsigned>(input.up ? Row::Bindings : Row::Speed);
+            row = static_cast<u32>(input.up ? Row::Bindings : Row::Speed);
             phase = Phase::Options;
         } else if (input.accept && row) {
             settings = {.speed = 1};
@@ -83,7 +83,7 @@ private:
         return result;
     }
 
-    static unsigned cycle(unsigned value, unsigned count, bool forward) noexcept {
+    static u32 cycle(u32 value, u32 count, bool forward) noexcept {
         if (!count) return value;
         if (forward) return value + 1 >= count ? 0 : value + 1;
         return value ? value - 1 : count - 1;
@@ -128,7 +128,7 @@ private:
                 --row;
             else
                 ++row;
-            if (row < static_cast<unsigned>(Row::Speed) || row >= first_button) {
+            if (row < static_cast<u32>(Row::Speed) || row >= first_button) {
                 row = 0;
                 phase = Phase::Header;
             }
@@ -143,8 +143,8 @@ private:
 
     static Step assign(const Input& input) noexcept {
         if (!input.assignment) return {};
-        const auto bit = static_cast<std::uint16_t>(1u << std::countr_zero(input.assignment));
-        std::size_t index = 0;
+        const auto bit = static_cast<u16>(1u << std::countr_zero(input.assignment));
+        usize index = 0;
         while (index < input.bindings.size() && !(input.bindings[index] & bit)) ++index;
         return {.first = Cue::Assign, .binding = bit, .swap = index};
     }
@@ -157,7 +157,7 @@ private:
             return {Cue::Move, wrapped ? Cue::Move : Cue::None};
         }
         if (input.left || input.right) {
-            row = static_cast<unsigned>(Row::Bindings);
+            row = static_cast<u32>(Row::Bindings);
             phase = Phase::Options;
             return {Cue::Change};
         }

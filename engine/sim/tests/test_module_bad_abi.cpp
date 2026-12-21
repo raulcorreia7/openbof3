@@ -1,10 +1,11 @@
 #include <engine/sim/game_api_abi.h>
+#include <foundation/base/scalars.hpp>
 
 namespace {
 
 const GameModuleApi kBadAbiModule{
     ENGINE_CONTRACT_ABI_VERSION + 77u,
-    static_cast<uint32_t>(sizeof(GameModuleApi)),
+    static_cast<foundation::scalars::u32>(sizeof(GameModuleApi)),
     1u,
     ENGINE_GAME_MODULE_FLAG_NONE,
     "contract.module.bad_abi",

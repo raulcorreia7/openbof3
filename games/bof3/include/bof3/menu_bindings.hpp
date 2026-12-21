@@ -8,6 +8,7 @@
 #include <bof3/name_editor.hpp>
 #include <bof3/title_choice.hpp>
 #include <bof3/title_sequence.hpp>
+#include <bof3/types.hpp>
 
 #include <span>
 #include <tuple>
@@ -22,8 +23,8 @@ struct MenuBindings {
     TitleChoice* choice{};
     const ContinueMenu* load{};
     const DiaryMenu* diary{};
-    TitleChoice::Destination (*leave_menu)(const TitleChoice&, bool, StartingRoster, int (*)(),
-                                           void (*)(unsigned)) = leave_start_menu;
+    TitleChoice::Destination (*leave_menu)(const TitleChoice&, bool, StartingRoster, i32 (*)(),
+                                           void (*)(u32)) = leave_start_menu;
     NameEditor* editor{};
     ConfigMenu* config{};
     ConfigMenu::Step (*advance_config)(ConfigMenu&, ConfigMenu::Input) noexcept =

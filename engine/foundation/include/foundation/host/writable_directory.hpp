@@ -1,5 +1,6 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
 #include <foundation/io/vfs.hpp>
 
 #include <cstdint>
@@ -13,7 +14,7 @@
 namespace foundation::host {
 
 struct writable_limits {
-    std::uint64_t max_file_size = 64 * 1024 * 1024;
+    scalars::u64 max_file_size = 64 * 1024 * 1024;
 };
 
 // A live, writable mount for user data such as saves. Files are stored under their canonical

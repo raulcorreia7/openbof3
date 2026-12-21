@@ -1,0 +1,15 @@
+id: no-raw-scalars
+language: Cpp
+severity: error
+message: "Use the project scalar aliases for integer widths, sizes and pointer differences."
+files:
+  - "{engine,sdk,games,benchmarks,tests}/**/*.{hpp,cpp,hxx,cxx,hh,cc,inl,ixx,cppm,hpp.in,cpp.in}"
+ignores:
+  - "engine/foundation/include/foundation/base/scalars.hpp"
+rule:
+  all:
+    - any:
+        - kind: identifier
+        - kind: type_identifier
+        - kind: primitive_type
+    - regex: '^(?:u?int(?:8|16|32|64|ptr)_t|size_t|ptrdiff_t)$'

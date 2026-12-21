@@ -1,4 +1,5 @@
 #include <content/retail/encounters.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "wire/wire.hpp"
 
@@ -8,7 +9,7 @@ namespace content::retail {
 namespace {
 
 using namespace wire;
-constexpr std::size_t block_size = 8 * 9 + 8 * 0x88;
+constexpr usize block_size = 8 * 9 + 8 * 0x88;
 
 void validate(const EncounterBlock& block) {
     for (const auto& encounter : block.encounters)
@@ -19,37 +20,37 @@ void validate(const EncounterBlock& block) {
             throw std::runtime_error("invalid enemy resistance");
 }
 
-template <std::size_t N> std::array<std::uint8_t, N> field(Bytes bytes, std::size_t offset) {
-    std::array<std::uint8_t, N> values;
-    std::ranges::transform(bytes.subspan(offset, N), values.begin(), std::to_integer<std::uint8_t>);
+template <usize N> std::array<u8, N> field(Bytes bytes, usize offset) {
+    std::array<u8, N> values;
+    std::ranges::transform(bytes.subspan(offset, N), values.begin(), std::to_integer<u8>);
     return values;
 }
 
 Enemy enemy(Bytes bytes) {
-    auto at = [&](unsigned i) { return std::to_integer<std::uint8_t>(bytes[i]); };
-    auto item = [&](unsigned i) { return EnemyItem{at(i), at(i + 1), at(i + 2), at(i + 3)}; };
+    auto at = [&](u32 i) { return std::to_integer<u8>(bytes[i]); };
+    auto item = [&](u32 i) { return EnemyItem{at(i), at(i + 1), at(i + 2), at(i + 3)}; };
     std::array<EnemyAction, 4> actions;
-    for (unsigned i = 0; i < actions.size(); ++i) {
+    for (u32 i = 0; i < actions.size(); ++i) {
         auto start = 0x34 + 16 * i;
         actions[i] = {at(start), field<7>(bytes, start + 1), field<8>(bytes, start + 8)};
     }
     return {field<8>(bytes, 0),
-            u16(bytes, 8),
+            read16(bytes, 8),
             at(10),
             field<3>(bytes, 11),
             at(14),
             at(15),
-            u16(bytes, 16),
-            u16(bytes, 18),
+            read16(bytes, 16),
+            read16(bytes, 18),
             at(20),
             field<3>(bytes, 21),
             field<8>(bytes, 24),
-            u16(bytes, 32),
-            u16(bytes, 34),
-            u16(bytes, 36),
-            u16(bytes, 38),
-            u16(bytes, 40),
-            u16(bytes, 42),
+            read16(bytes, 32),
+            read16(bytes, 34),
+            read16(bytes, 36),
+            read16(bytes, 38),
+            read16(bytes, 40),
+            read16(bytes, 42),
             item(44),
             item(48),
             actions,
@@ -89,8 +90,8 @@ EncounterBlock parse_encounters(wire::Bytes bytes) {
     if (bytes.size() < block_size) throw std::runtime_error("short encounter block");
     std::array<Encounter, 8> encounters;
     std::array<Enemy, 8> enemies;
-    for (unsigned i = 0; i < 8; ++i) {
-        encounters[i] = {field<8>(bytes, i * 9), std::to_integer<std::uint8_t>(bytes[i * 9 + 8])};
+    for (u32 i = 0; i < 8; ++i) {
+        encounters[i] = {field<8>(bytes, i * 9), std::to_integer<u8>(bytes[i * 9 + 8])};
         enemies[i] = enemy(bytes.subspan(72 + i * 0x88, 0x88));
     }
     EncounterBlock block{encounters, enemies, {bytes.begin() + block_size, bytes.end()}};

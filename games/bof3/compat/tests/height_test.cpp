@@ -1,26 +1,25 @@
 #include <bof3/compat/cell.hpp>
 #include <bof3/compat/height.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <utility>
 
 #ifdef COMPAT_NATIVE_HEIGHT
 struct NativeHeightStep {
-    std::int16_t height;
-    std::uint8_t is_step;
-    std::uint8_t too_high;
+    bof3::i16 height;
+    bof3::u8 is_step;
+    bof3::u8 too_high;
 };
 extern "C" {
-int compat_check_walk(void);
+bof3::i32 compat_check_walk(void);
 bool compat_check_terrain(void);
-std::int16_t compat_height_sample(unsigned width, unsigned height, const std::int8_t* corners,
-                                  const std::int8_t* heights, std::int32_t x, std::int32_t y, int offset_enabled);
-NativeHeightStep compat_height_step(unsigned width, unsigned height, const std::int8_t* corners,
-                                    const std::int8_t* heights, std::int32_t x, std::int32_t y, std::uint8_t mode,
-                                    int offset_enabled);
-std::uint8_t compat_ladder_facing(std::uint8_t code, std::uint8_t facing);
+bof3::i16 compat_height_sample(bof3::u32 width, bof3::u32 height, const bof3::i8* corners, const bof3::i8* heights,
+                               bof3::i32 x, bof3::i32 y, bof3::i32 offset_enabled);
+NativeHeightStep compat_height_step(bof3::u32 width, bof3::u32 height, const bof3::i8* corners, const bof3::i8* heights,
+                                    bof3::i32 x, bof3::i32 y, bof3::u8 mode, bof3::i32 offset_enabled);
+bof3::u8 compat_ladder_facing(bof3::u8 code, bof3::u8 facing);
 }
 #endif
 
@@ -29,9 +28,9 @@ bool check_height_and_ladders() {
 
     // 4x4 grid mixing flat floor, smooth ramp, cliff step (h=48 -> h=24 like AREA015),
     // and split-layer bridge with non-zero per-cell height offsets.
-    constexpr unsigned w = 4;
-    constexpr unsigned h = 4;
-    constexpr std::array<std::array<std::int8_t, 4>, w * h> corners{{
+    constexpr bof3::u32 w = 4;
+    constexpr bof3::u32 h = 4;
+    constexpr std::array<std::array<bof3::i8, 4>, w * h> corners{{
         {{0, 0, 0, 0}},
         {{0, 2, 0, 2}},
         {{2, 4, 2, 4}},
@@ -49,7 +48,7 @@ bool check_height_and_ladders() {
         {{48, 48, 48, 48}},
         {{24, 24, 24, 24}},
     }};
-    constexpr std::array<std::int8_t, w * h> heights{
+    constexpr std::array<bof3::i8, w * h> heights{
         0, 0, 4, 4, 0, 2, 0, -4, 0, 0, 6, 0, 0, 0, 0, 0,
     };
 
@@ -63,9 +62,9 @@ bool check_height_and_ladders() {
     if (!cliff.is_step || cliff.height != 768 || !cliff.too_high()) return false;
 
     // Ladder facing checks (all 256 cell codes x 8 facings).
-    for (unsigned code = 0; code < 256u; ++code) {
-        for (unsigned dir = 0; dir < 8u; ++dir) {
-            const bool actual = ladder_accepts_facing(static_cast<std::uint8_t>(code), static_cast<std::uint8_t>(dir));
+    for (bof3::u32 code = 0; code < 256u; ++code) {
+        for (bof3::u32 dir = 0; dir < 8u; ++dir) {
+            const bool actual = ladder_accepts_facing(static_cast<bof3::u8>(code), static_cast<bof3::u8>(dir));
             bool expected = false;
             if ((code & 0xf0u) == 0xb0u) {
                 const auto lo = code & 0x0fu;
@@ -76,8 +75,7 @@ bool check_height_and_ladders() {
                 return false;
             }
 #ifdef COMPAT_NATIVE_HEIGHT
-            const bool native =
-                compat_ladder_facing(static_cast<std::uint8_t>(code), static_cast<std::uint8_t>(dir)) != 0;
+            const bool native = compat_ladder_facing(static_cast<bof3::u8>(code), static_cast<bof3::u8>(dir)) != 0;
             if (actual != native) {
                 std::fprintf(stderr, "Native ladder mismatch code=0x%02x dir=%u\n", code, dir);
                 return false;
@@ -90,18 +88,18 @@ bool check_height_and_ladders() {
     const auto* raw_corners = corners[0].data();
     // Compare every interior, horizontal edge, vertical edge, 4-cell corner, and out-of-bounds
     // coordinate against verbatim Area_HeightSample, Area_HeightGet, and Area_IsStepTooHighAt.
-    for (int offset_enabled = 0; offset_enabled <= 1; ++offset_enabled) {
-        for (int gy = -1; gy <= static_cast<int>(h) * 2; ++gy) {
-            for (int gx = -1; gx <= static_cast<int>(w) * 2; ++gx) {
+    for (bof3::i32 offset_enabled = 0; offset_enabled <= 1; ++offset_enabled) {
+        for (bof3::i32 gy = -1; gy <= static_cast<bof3::i32>(h) * 2; ++gy) {
+            for (bof3::i32 gx = -1; gx <= static_cast<bof3::i32>(w) * 2; ++gx) {
                 // Skip out-of-bounds right/bottom half-cell neighbors where retail C reads past the row.
-                const int cx = gx < 0 ? -1 : gx / 2;
-                const int cy = gy < 0 ? -1 : gy / 2;
+                const bof3::i32 cx = gx < 0 ? -1 : gx / 2;
+                const bof3::i32 cy = gy < 0 ? -1 : gy / 2;
                 if (cx >= 0 && cy >= 0 && std::cmp_less(cx, w) && std::cmp_less(cy, h)) {
-                    if ((gx & 1) && cx + 1 >= static_cast<int>(w)) continue;
-                    if ((gy & 1) && cy + 1 >= static_cast<int>(h)) continue;
+                    if ((gx & 1) && cx + 1 >= static_cast<bof3::i32>(w)) continue;
+                    if ((gy & 1) && cy + 1 >= static_cast<bof3::i32>(h)) continue;
                 }
-                const std::int32_t fx = gx * 0x8000;
-                const std::int32_t fy = gy * 0x8000;
+                const bof3::i32 fx = gx * 0x8000;
+                const bof3::i32 fy = gy * 0x8000;
                 const auto portable_h = sample_area_height(w, h, corners, heights, fx, fy, offset_enabled != 0);
                 const auto native_h = compat_height_sample(w, h, raw_corners, heights.data(), fx, fy, offset_enabled);
                 if (portable_h != native_h) {
@@ -109,7 +107,7 @@ bool check_height_and_ladders() {
                                  offset_enabled, portable_h, native_h);
                     return false;
                 }
-                for (std::uint8_t mode = 0; mode < 8u; ++mode) {
+                for (bof3::u8 mode = 0; mode < 8u; ++mode) {
                     const auto portable_s =
                         sample_area_step_height(w, h, corners, heights, fx, fy, mode, offset_enabled != 0);
                     const auto native_s =

@@ -1,39 +1,42 @@
 #pragma once
 
+#include <foundation/base/scalars.hpp>
+
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 #include <vector>
 
 namespace content::retail {
 
+using namespace foundation::scalars;
+
 struct VabProgram {
-    std::uint8_t tones, volume, priority, mode, pan;
+    u8 tones, volume, priority, mode, pan;
     std::array<std::byte, 11> attributes;
 };
 
 struct VabTone {
-    std::uint8_t priority, mode, volume, pan, center, shift, low, high;
+    u8 priority, mode, volume, pan, center, shift, low, high;
     std::array<std::byte, 8> modulation;
-    std::uint16_t adsr1, adsr2, program, sample;
+    u16 adsr1, adsr2, program, sample;
     std::array<std::byte, 8> reserved;
 };
 
 struct VabHeader {
-    const std::uint32_t id, bank_bytes;
-    const std::uint16_t reserved, tone_count, sample_count;
-    const std::uint8_t volume, pan;
+    const u32 id, bank_bytes;
+    const u16 reserved, tone_count, sample_count;
+    const u8 volume, pan;
     const std::array<std::byte, 6> attributes;
     const std::array<VabProgram, 128> programs;
     // One block for each nonempty program in index order.
     const std::vector<std::array<VabTone, 16>> blocks;
     // One-based, in units of eight bytes. Retail tone references can be out of range.
-    const std::array<std::uint16_t, 256> sample_sizes;
+    const std::array<u16, 256> sample_sizes;
 };
 
 struct AdpcmFrame {
-    std::uint8_t filter_shift, flags;
+    u8 filter_shift, flags;
     std::array<std::byte, 14> nibbles;
 };
 

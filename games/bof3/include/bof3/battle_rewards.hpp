@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/character_stats.hpp>
+#include <bof3/types.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -16,30 +17,30 @@ namespace bof3 {
 // values so independent worlds can exceed the pinned game's field widths;
 // the campaign adapter applies the pinned widths and aliases at its boundary.
 struct BattleRewards {
-    static constexpr std::uint64_t kActionSelectExcluded = std::uint64_t{1} << 10;
+    static constexpr u64 kActionSelectExcluded = u64{1} << 10;
 
     struct RecipientInput {
         bool blocked{};
-        std::uint64_t action_flags{};
+        u64 action_flags{};
     };
     struct ExpValue {
-        std::int64_t current{};
-        std::int64_t gain{};
+        i64 current{};
+        i64 gain{};
     };
     struct ExpInput {
-        std::int64_t current{};
-        std::int64_t gain{};
-        std::optional<std::int64_t> limit{};
+        i64 current{};
+        i64 gain{};
+        std::optional<i64> limit{};
     };
     struct TargetWrap {
-        std::int64_t max_index{};
-        std::int64_t min_index{};
-        std::int64_t index{};
+        i64 max_index{};
+        i64 min_index{};
+        i64 index{};
     };
     struct EnemyCandidate {
-        std::int64_t level{};
-        std::int64_t hp{};
-        std::uint64_t slot{};
+        i64 level{};
+        i64 hp{};
+        u64 slot{};
         bool blocked{};
     };
 
@@ -53,21 +54,21 @@ struct BattleRewards {
         const auto raised = saturating_add(input.current, input.gain);
         return !input.limit || raised < *input.limit;
     };
-    std::int64_t (*exp_added)(ExpValue) noexcept = [](ExpValue input) noexcept {
+    i64 (*exp_added)(ExpValue) noexcept = [](ExpValue input) noexcept {
         return saturating_add(input.current, input.gain);
     };
-    std::int64_t (*exp_clamped)(ExpInput) noexcept = [](ExpInput input) noexcept {
+    i64 (*exp_clamped)(ExpInput) noexcept = [](ExpInput input) noexcept {
         const auto raised = saturating_add(input.current, input.gain);
         if (!input.limit) return raised;
         return raised < *input.limit ? raised : *input.limit;
     };
 
-    std::uint64_t (*character_slot)(std::uint64_t selector, std::span<const std::uint64_t> slots) noexcept =
-        [](std::uint64_t selector, std::span<const std::uint64_t> slots) noexcept -> std::uint64_t {
-        return selector < slots.size() ? slots[static_cast<std::size_t>(selector)] : std::uint64_t{0};
+    u64 (*character_slot)(u64 selector, std::span<const u64> slots) noexcept =
+        [](u64 selector, std::span<const u64> slots) noexcept -> u64 {
+        return selector < slots.size() ? slots[static_cast<usize>(selector)] : u64{0};
     };
 
-    std::int64_t (*wrap_target)(TargetWrap) noexcept = [](TargetWrap input) noexcept {
+    i64 (*wrap_target)(TargetWrap) noexcept = [](TargetWrap input) noexcept {
         const bool below_current = input.max_index < input.index;
         if (input.min_index > input.index) return input.max_index;
         if (below_current) return input.min_index;
@@ -76,16 +77,16 @@ struct BattleRewards {
 
     // Wide scans: the first keeps the full maximum level; the second picks the
     // latest enemy of that level with the lowest HP.
-    std::uint64_t (*pick_top_level_enemy)(std::span<const EnemyCandidate>) noexcept =
-        [](std::span<const EnemyCandidate> enemies) noexcept -> std::uint64_t {
-        std::int64_t maximum = 0;
+    u64 (*pick_top_level_enemy)(std::span<const EnemyCandidate>) noexcept =
+        [](std::span<const EnemyCandidate> enemies) noexcept -> u64 {
+        i64 maximum = 0;
         for (const EnemyCandidate& enemy : enemies) {
             if (enemy.blocked) continue;
             maximum = std::max(maximum, enemy.level);
         }
 
-        std::int64_t minimum_hp = std::numeric_limits<std::int64_t>::max();
-        std::uint64_t result = 0u;
+        i64 minimum_hp = std::numeric_limits<i64>::max();
+        u64 result = 0u;
         for (const EnemyCandidate& enemy : enemies) {
             if (enemy.blocked) continue;
             if (maximum != enemy.level) continue;

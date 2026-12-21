@@ -1,22 +1,23 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
-#include <cstdint>
 
 namespace bof3 {
 
 // Shared by field records and battle copies. Each world can replace the
 // adjustment, warning threshold or status rule without owning the record layout.
 struct Vitals {
-    enum class Gauge : std::uint8_t { Health, Ability, Willpower };
-    enum class Action : std::uint8_t { Gain, Restore, Spend };
+    enum class Gauge : u8 { Health, Ability, Willpower };
+    enum class Action : u8 { Gain, Restore, Spend };
     struct Change {
         Gauge gauge;
         Action action;
-        std::int64_t current, maximum, amount;
+        i64 current, maximum, amount;
     };
     struct Result {
-        std::int64_t value;
+        i64 value;
         bool applied;
     };
 
@@ -24,37 +25,34 @@ struct Vitals {
         const auto [gauge, action, current, maximum, amount] = change;
         if (current < 0 || maximum < 0) return {current, false};
         // These field costs leave at least one point, even when the gauge started empty.
-        if (action == Action::Spend)
-            return {std::max<std::int64_t>(1, current - std::max<std::int64_t>(0, amount)), true};
+        if (action == Action::Spend) return {std::max<i64>(1, current - std::max<i64>(0, amount)), true};
         if (current == maximum || (action == Action::Gain && current > maximum)) return {current, false};
         if ((action == Action::Restore && amount == 0) || amount > maximum - current) return {maximum, true};
-        return {std::max<std::int64_t>(0, current + amount), true};
+        return {std::max<i64>(0, current + amount), true};
     }
 
     // Restore clears the warning at exactly one quarter. Field regeneration
     // must pass the threshold before it can clear the same warning.
-    [[nodiscard]] static constexpr bool warning(Action action, std::int64_t hp, std::int64_t maximum) noexcept {
+    [[nodiscard]] static constexpr bool warning(Action action, i64 hp, i64 maximum) noexcept {
         return action == Action::Restore ? hp < maximum / 4 : hp <= maximum / 4;
     }
 
-    [[nodiscard]] static constexpr std::uint64_t clear_bits(std::uint64_t status, std::uint64_t mask) noexcept {
-        return status & ~mask;
-    }
+    [[nodiscard]] static constexpr u64 clear_bits(u64 status, u64 mask) noexcept { return status & ~mask; }
 
-    enum class Ailment : std::uint8_t { Poison, Confusion };
+    enum class Ailment : u8 { Poison, Confusion };
     struct FieldTick {
-        std::uint64_t remaining, damage;
+        u64 remaining, damage;
         bool expired;
     };
     struct Equipment {
-        enum class Group : std::uint8_t { Armor, Accessory };
+        enum class Group : u8 { Armor, Accessory };
         Group group;
-        std::uint64_t item, copies;
+        u64 item, copies;
     };
 
     // A new condition starts its own timer. Poison repeats, confusion expires once.
-    [[nodiscard]] static constexpr FieldTick advance(Ailment effect, std::uint64_t remaining, bool start) noexcept {
-        constexpr std::uint64_t poison_period = 10;
+    [[nodiscard]] static constexpr FieldTick advance(Ailment effect, u64 remaining, bool start) noexcept {
+        constexpr u64 poison_period = 10;
         const bool poison = effect == Ailment::Poison;
         if (start) return {poison ? poison_period : 40u, 0, false};
         if (!remaining) return {};
@@ -63,26 +61,24 @@ struct Vitals {
     }
 
     // Two copies of the same accessory grant a single recovery event.
-    [[nodiscard]] static constexpr std::int64_t regeneration(const Equipment& gear) noexcept {
-        return gear.copies ? 1 : 0;
-    }
+    [[nodiscard]] static constexpr i64 regeneration(const Equipment& gear) noexcept { return gear.copies ? 1 : 0; }
 
     struct FloorDamage {
-        std::uint64_t hp, ap, status;
+        u64 hp, ap, status;
     };
 
     // Hazard priority comes from the ordered terrain records. Stop probing as
     // soon as one matches because a probe may change the active map cell.
-    unsigned (*hazard)(bool protected_floor, unsigned count, int (*touching)(unsigned)) =
-        [](bool protected_floor, unsigned count, int (*touching)(unsigned)) {
-            if (!protected_floor) {
-                for (unsigned row = 0; row < count; ++row) {
-                    if (touching(row)) return row;
-                }
+    u32 (*hazard)(bool protected_floor, u32 count, i32 (*touching)(u32)) = [](bool protected_floor, u32 count,
+                                                                              i32 (*touching)(u32)) {
+        if (!protected_floor) {
+            for (u32 row = 0; row < count; ++row) {
+                if (touching(row)) return row;
             }
-            return count;
-        };
-    FloorDamage (*floor_damage)(unsigned row, FloorDamage effect) noexcept = [](unsigned, FloorDamage effect) noexcept {
+        }
+        return count;
+    };
+    FloorDamage (*floor_damage)(u32 row, FloorDamage effect) noexcept = [](u32, FloorDamage effect) noexcept {
         return effect;
     };
 

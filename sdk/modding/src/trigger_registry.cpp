@@ -354,7 +354,7 @@ bool TriggerRegistry::unregister_scoped(StrView mod_id, StrView trigger_id) {
         entry.alive = false;
         unindex_entry(entry.spec);
         if (dispatch_depth_ == 0) {
-            entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
+            entries.erase(entries.begin() + static_cast<isize>(i));
             if (entries.empty()) buckets_.erase(bucket);
         } else {
             deferred_cleanup_ = true;

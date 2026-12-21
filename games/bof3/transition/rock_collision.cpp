@@ -1,5 +1,6 @@
 #include <bof3/field_controls.hpp>
 #include <bof3/rock_collision.hpp>
+#include <bof3/types.hpp>
 
 #include "session_field.h"
 #include "session_rock_collision.h"
@@ -66,19 +67,19 @@ Rock::ProjectileQuery projectile_query(const RockProjectileQuery& query) {
 
 } // namespace
 
-int session_rock_cell_blocked(RockCellQuery query) {
+bof3::i32 session_rock_cell_blocked(RockCellQuery query) {
     const auto& rules = rock_policy();
     const auto cell = cell_query(query);
     return rules.cell_blocked(rules.context, cell) ? 1 : 0;
 }
 
-int session_rock_point_blocked(RockPointQuery query) {
+bof3::i32 session_rock_point_blocked(RockPointQuery query) {
     const auto& rules = rock_policy();
     const auto point = point_query(query);
     return rules.point_blocked(rules.context, point, rules) ? 1 : 0;
 }
 
-int session_rock_blocked_ahead(RockAheadQuery query) {
+bof3::i32 session_rock_blocked_ahead(RockAheadQuery query) {
     const auto& rules = rock_policy();
     const Rock::AheadQuery ahead{
         .point = point_query(query.point),
@@ -88,19 +89,19 @@ int session_rock_blocked_ahead(RockAheadQuery query) {
     return rules.blocked_ahead(rules.context, ahead, rules) ? 1 : 0;
 }
 
-int session_rock_blocked_at_edge(RockPointQuery query) {
+bof3::i32 session_rock_blocked_at_edge(RockPointQuery query) {
     const auto& rules = rock_policy();
     const auto point = point_query(query);
     return rules.blocked_at_edge(rules.context, point, rules) ? 1 : 0;
 }
 
-int session_rock_hit(RockHitQuery query) {
+bof3::i32 session_rock_hit(RockHitQuery query) {
     const auto& rules = rock_policy();
     const auto hit = hit_query(query);
     return rules.rock_hit(rules.context, hit) ? 1 : 0;
 }
 
-int session_rock_projectile_hit(RockProjectileQuery query) {
+bof3::i32 session_rock_projectile_hit(RockProjectileQuery query) {
     const auto& rules = rock_policy();
     const auto hit = projectile_query(query);
     return rules.projectile_hit(rules.context, hit) ? 1 : 0;

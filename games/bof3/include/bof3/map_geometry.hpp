@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/terrain.hpp>
+#include <bof3/types.hpp>
 #include <bof3/walk_cells.hpp>
 #include <engine/core/types.hpp>
 
@@ -116,8 +117,7 @@ namespace detail {
 
 [[nodiscard]] constexpr TerrainContact map_contact(u32 width, u32 height, Span<const std::array<f32, 4>> corners,
                                                    Vec2 pos) noexcept {
-    const bool inside =
-        pos.x >= 0 && pos.y >= 0 && static_cast<double>(pos.x) < width && static_cast<double>(pos.y) < height;
+    const bool inside = pos.x >= 0 && pos.y >= 0 && static_cast<f64>(pos.x) < width && static_cast<f64>(pos.y) < height;
     if (!inside) return {};
     const auto x = static_cast<usize>(pos.x);
     const auto y = static_cast<usize>(pos.y);

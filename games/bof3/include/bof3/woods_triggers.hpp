@@ -1,9 +1,9 @@
 #pragma once
 
 #include <bof3/trigger_axis.hpp>
+#include <bof3/types.hpp>
 
 #include <array>
-#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -11,28 +11,28 @@ namespace bof3 {
 
 // Cedar Woods through Mount Glaus. A missing write preserves the running area script.
 struct WoodsEvent {
-    unsigned scene{}, sub_step{}, warp_area{};
-    float warp_x{}, warp_y{};
-    unsigned warp_facing{}, set_flag{};
+    u32 scene{}, sub_step{}, warp_area{};
+    f32 warp_x{}, warp_y{};
+    u32 warp_facing{}, set_flag{};
     bool blocks_step{}, script_active{};
-    int request{-1}, signal{-1};
+    i32 request{-1}, signal{-1};
     bool preserve_sub_step{}, door_sound{}, switch_entry{};
 };
 
 struct WoodsTriggers {
     struct Input {
-        unsigned area;
-        double x, y;
-        int facing; // Negative for a movement test rather than a cell interaction.
-        std::uint64_t flags;
+        u32 area;
+        f64 x, y;
+        i32 facing; // Negative for a movement test rather than a cell interaction.
+        u64 flags;
     };
 
     struct Rule {
-        unsigned area;
+        u32 area;
         AxisRange x, y;
-        std::uint64_t required, forbidden;
+        u64 required, forbidden;
         WoodsEvent effect;
-        int facing;
+        i32 facing;
     };
 
     static constexpr std::array defaults{

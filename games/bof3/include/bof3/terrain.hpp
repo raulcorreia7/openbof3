@@ -1,16 +1,16 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
 #include <array>
-#include <cstddef>
-#include <cstdint>
 
 namespace bof3 {
 
-inline constexpr float kMaxStepRiseTiles = 0.125f;
+inline constexpr f32 kMaxStepRiseTiles = 0.125f;
 
 struct TerrainStepSample {
-    float rise_tiles = 0.0f;
+    f32 rise_tiles = 0.0f;
     bool is_step = false;
 
     [[nodiscard]] constexpr bool too_high() const noexcept { return is_step && rise_tiles > kMaxStepRiseTiles; }
@@ -21,18 +21,18 @@ struct TerrainStepSample {
 // A continuous surface returns floor elevation even for a step query. At a seam,
 // standing uses the higher floor while crossing uses the facing-dependent rise.
 struct TerrainContact {
-    enum class Shape : std::uint8_t { Floor, Edge, Junction };
+    enum class Shape : u8 { Floor, Edge, Junction };
     Shape shape{};
-    std::array<float, 4> corners{};
+    std::array<f32, 4> corners{};
 
-    [[nodiscard]] constexpr float height() const noexcept {
+    [[nodiscard]] constexpr f32 height() const noexcept {
         const auto& c = corners;
         if (shape == Shape::Junction) return std::max({c[0], c[1], c[2], c[3]});
-        const float sum = c[0] + c[1];
+        const f32 sum = c[0] + c[1];
         return (shape == Shape::Floor ? sum : std::max(sum, c[2] + c[3])) * 0.5f;
     }
 
-    [[nodiscard]] constexpr TerrainStepSample step(unsigned facing) const noexcept {
+    [[nodiscard]] constexpr TerrainStepSample step(u32 facing) const noexcept {
         const auto& c = corners;
         if (shape == Shape::Floor) return {height(), false};
         if (shape == Shape::Edge) {
@@ -40,19 +40,19 @@ struct TerrainContact {
             return {distance(c[0] + c[1], c[2] + c[3]) * 0.5f, true};
         }
         if (c[0] == c[1] && c[0] == c[2] && c[0] == c[3]) return {c[0], false};
-        const unsigned side = (facing >> 1u) & 3u;
-        const float top = (facing & 1u) ? std::max(c[side], c[(side + 1u) & 3u]) : c[side];
+        const u32 side = (facing >> 1u) & 3u;
+        const f32 top = (facing & 1u) ? std::max(c[side], c[(side + 1u) & 3u]) : c[side];
         return {distance(top, c[(side + 2u) & 3u]), true};
     }
 
 private:
-    static constexpr float distance(float a, float b) noexcept { return a < b ? b - a : a - b; }
+    static constexpr f32 distance(f32 a, f32 b) noexcept { return a < b ? b - a : a - b; }
 };
 
 // Corner indices run TL, TR, BL, BR. At a junction the four touching
 // corners are ordered clockwise starting in the north-west cell.
 template <typename Corner>
-[[nodiscard]] constexpr TerrainContact terrain_contact(std::size_t index, std::size_t stride, bool half_x, bool half_y,
+[[nodiscard]] constexpr TerrainContact terrain_contact(usize index, usize stride, bool half_x, bool half_y,
                                                        Corner corner) noexcept {
     using Shape = TerrainContact::Shape;
     if (!half_x && !half_y) return {Shape::Floor, {corner(index, 1), corner(index, 2)}};

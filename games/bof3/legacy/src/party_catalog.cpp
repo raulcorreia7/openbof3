@@ -1,3 +1,4 @@
+#include <bof3/types.hpp>
 #include <content/retail/addresses.hpp>
 #include <content/retail/resources.hpp>
 #include <engine/sim/luau_host.hpp>
@@ -27,7 +28,7 @@ PrototypeRecord named(Str category, Str name, u32 index) {
     record.category = std::move(category);
     if (name.empty()) throw std::runtime_error("empty party catalog name");
     for (char c : name) {
-        if (c != '\'') record.id.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        if (c != '\'') record.id.push_back(static_cast<char>(std::tolower(static_cast<u8>(c))));
     }
     if (name == "???") record.id = "question";
     record.strings["name"] = std::move(name);

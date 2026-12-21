@@ -1,16 +1,17 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
-#include <cstdint>
 
 namespace bof3 {
 
 // START title menu, from completion of the last card read through the fade.
 struct TitleChoice {
-    enum class Card : std::uint8_t { Saved, Free, Missing, Full };
-    enum class Notice : std::uint8_t { None, NoCard, NoSpace };
-    enum class Phase : std::uint8_t { Setup, Slide, Pick, Fade };
-    enum class Destination : std::uint8_t { Wait, NewGame, Continue };
+    enum class Card : u8 { Saved, Free, Missing, Full };
+    enum class Notice : u8 { None, NoCard, NoSpace };
+    enum class Phase : u8 { Setup, Slide, Pick, Fade };
+    enum class Destination : u8 { Wait, NewGame, Continue };
 
     struct Input {
         bool enabled;
@@ -26,7 +27,7 @@ struct TitleChoice {
 
     bool has_save{};
     bool new_game{};
-    unsigned top{}, bottom{}, slide_ticks{};
+    u32 top{}, bottom{}, slide_ticks{};
     Phase phase{};
 
     [[nodiscard]] Notice begin(Card a, Card b) noexcept {

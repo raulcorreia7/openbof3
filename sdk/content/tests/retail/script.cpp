@@ -1,4 +1,5 @@
 #include <content/retail/script.hpp>
+#include <foundation/base/scalars.hpp>
 
 #include "entries.hpp"
 
@@ -21,7 +22,7 @@ void synthetic() {
     require(first.records.size() == 2 && !first.records[1], "empty record");
     require(first.records[0]->steps.at(0).delay == 6, "show step");
     require(encode_script(scripts) == bytes, "aliased stream or padding changed");
-    for (int pos : {0, 4, 8, 10, 12, 14, 17, 18, 22}) {
+    for (foundation::scalars::i32 pos : {0, 4, 8, 10, 12, 14, 17, 18, 22}) {
         auto bad = bytes;
         bad[pos] = byte{255};
         reject([&] { parse_script(bad); });
@@ -34,10 +35,10 @@ void synthetic() {
 }
 
 void retail(const Disc& bin) {
-    std::size_t sections = 0;
-    std::size_t records = 0;
-    std::size_t past = 0;
-    std::size_t empty = 0;
+    usize sections = 0;
+    usize records = 0;
+    usize past = 0;
+    usize empty = 0;
     auto inspect = [&](const ScriptTable& script) {
         for (const auto& section : script.sections()) {
             ++sections;

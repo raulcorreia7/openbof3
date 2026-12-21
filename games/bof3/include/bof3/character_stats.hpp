@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -9,14 +11,14 @@ namespace bof3 {
 // Persistent character growth values. HP and AP are capacities; current gauges
 // remain in Vitals so field records and battle copies share one stat layout.
 struct CharacterStats {
-    std::int64_t hp{};
-    std::int64_t ap{};
-    std::int64_t strength{};
-    std::int64_t defense{};
-    std::int64_t agility{};
-    std::int64_t intelligence{};
-    std::int64_t level{1};
-    std::int64_t experience{};
+    i64 hp{};
+    i64 ap{};
+    i64 strength{};
+    i64 defense{};
+    i64 agility{};
+    i64 intelligence{};
+    i64 level{1};
+    i64 experience{};
 
     [[nodiscard]] constexpr bool valid() const noexcept {
         return hp >= 0 && ap >= 0 && strength >= 0 && defense >= 0 && agility >= 0 && intelligence >= 0 && level >= 1 &&
@@ -26,12 +28,12 @@ struct CharacterStats {
 
 // Nonnegative growth after game-specific modifiers are resolved.
 struct StatGain {
-    std::int64_t hp{};
-    std::int64_t ap{};
-    std::int64_t strength{};
-    std::int64_t defense{};
-    std::int64_t agility{};
-    std::int64_t intelligence{};
+    i64 hp{};
+    i64 ap{};
+    i64 strength{};
+    i64 defense{};
+    i64 agility{};
+    i64 intelligence{};
 
     [[nodiscard]] constexpr bool valid() const noexcept {
         return hp >= 0 && ap >= 0 && strength >= 0 && defense >= 0 && agility >= 0 && intelligence >= 0;
@@ -41,14 +43,14 @@ struct StatGain {
 // Opt-in limits. Zero leaves a field unbounded; negative limits are invalid.
 // Default construction therefore preserves uncapped independent-game values.
 struct StatCaps {
-    std::int64_t hp{};
-    std::int64_t ap{};
-    std::int64_t strength{};
-    std::int64_t defense{};
-    std::int64_t agility{};
-    std::int64_t intelligence{};
-    std::int64_t level{};
-    std::int64_t experience{};
+    i64 hp{};
+    i64 ap{};
+    i64 strength{};
+    i64 defense{};
+    i64 agility{};
+    i64 intelligence{};
+    i64 level{};
+    i64 experience{};
 
     [[nodiscard]] constexpr bool valid() const noexcept {
         return hp >= 0 && ap >= 0 && strength >= 0 && defense >= 0 && agility >= 0 && intelligence >= 0 && level >= 0 &&
@@ -62,13 +64,13 @@ struct StatCaps {
         stats.defense = limit_value(stats.defense, defense);
         stats.agility = limit_value(stats.agility, agility);
         stats.intelligence = limit_value(stats.intelligence, intelligence);
-        stats.level = std::max<std::int64_t>(1, limit_value(stats.level, level));
+        stats.level = std::max<i64>(1, limit_value(stats.level, level));
         stats.experience = limit_value(stats.experience, experience);
         return stats;
     }
 
 private:
-    [[nodiscard]] static constexpr std::int64_t limit_value(std::int64_t value, std::int64_t limit) noexcept {
+    [[nodiscard]] static constexpr i64 limit_value(i64 value, i64 limit) noexcept {
         if (value < 0) return 0;
         return limit > 0 && value > limit ? limit : value;
     }
@@ -76,12 +78,12 @@ private:
 
 namespace detail {
 
-[[nodiscard]] constexpr std::int64_t room_for(std::int64_t current, std::int64_t limit) noexcept {
+[[nodiscard]] constexpr i64 room_for(i64 current, i64 limit) noexcept {
     if (limit > 0) return current >= limit ? 0 : limit - current;
-    return std::numeric_limits<std::int64_t>::max() - current;
+    return std::numeric_limits<i64>::max() - current;
 }
 
-[[nodiscard]] constexpr std::int64_t add_gain(std::int64_t& stat, std::int64_t gain, std::int64_t limit) noexcept {
+[[nodiscard]] constexpr i64 add_gain(i64& stat, i64 gain, i64 limit) noexcept {
     const auto applied = std::min(gain, room_for(stat, limit));
     stat += applied;
     return applied;
@@ -89,19 +91,19 @@ namespace detail {
 
 } // namespace detail
 
-[[nodiscard]] constexpr std::int64_t saturating_add(std::int64_t lhs, std::int64_t rhs) noexcept {
-    constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
-    constexpr auto minimum = std::numeric_limits<std::int64_t>::min();
+[[nodiscard]] constexpr i64 saturating_add(i64 lhs, i64 rhs) noexcept {
+    constexpr auto maximum = std::numeric_limits<i64>::max();
+    constexpr auto minimum = std::numeric_limits<i64>::min();
     if (rhs > 0 && lhs > maximum - rhs) return maximum;
     if (rhs < 0 && lhs < minimum - rhs) return minimum;
     return lhs + rhs;
 }
 
-[[nodiscard]] constexpr std::int64_t saturating_mul(std::int64_t lhs, std::int64_t rhs) noexcept {
+[[nodiscard]] constexpr i64 saturating_mul(i64 lhs, i64 rhs) noexcept {
     if (lhs == 0 || rhs == 0) return 0;
 
-    constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
-    constexpr auto minimum = std::numeric_limits<std::int64_t>::min();
+    constexpr auto maximum = std::numeric_limits<i64>::max();
+    constexpr auto minimum = std::numeric_limits<i64>::min();
     if (lhs > 0) {
         if (rhs > 0) {
             if (lhs > maximum / rhs) return maximum;
@@ -118,8 +120,7 @@ namespace detail {
 
 // Adds nonnegative experience, saturating at the component width or the
 // configured cap. Returns the amount actually applied.
-[[nodiscard]] constexpr std::int64_t add_experience(CharacterStats& stats, std::int64_t amount,
-                                                    const StatCaps& caps = {}) noexcept {
+[[nodiscard]] constexpr i64 add_experience(CharacterStats& stats, i64 amount, const StatCaps& caps = {}) noexcept {
     if (!stats.valid() || !caps.valid() || amount <= 0) return 0;
 
     auto next = caps.apply(stats);
@@ -154,7 +155,7 @@ namespace detail {
     if (!stats.valid() || !gain.valid() || !caps.valid()) return false;
 
     auto next = caps.apply(stats);
-    if (next.level == std::numeric_limits<std::int64_t>::max()) return false;
+    if (next.level == std::numeric_limits<i64>::max()) return false;
     if (caps.level > 0 && next.level >= caps.level) return false;
 
     ++next.level;

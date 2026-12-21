@@ -1,3 +1,5 @@
+#include <bof3/types.hpp>
+
 #include "video_adapter.hpp"
 
 #include <array>
@@ -12,15 +14,15 @@ bool verify_video_adapter() {
     video.DisplayArea(8, 7);
     video.SetOffset(8, 7);
     video.SetMask(1, 0);
-    constexpr std::array<std::uint32_t, 2> dot{0x680000ffu, 0};
+    constexpr std::array<bof3::u32, 2> dot{0x680000ffu, 0};
     if (video.PushPrim(dot.data(), dot.size()) != 2) return false;
-    std::uint32_t words{};
+    bof3::u32 words{};
     video.StoreImage({8, 7, 2, 1}, &words);
     if ((words & 0xffffu) != 0x801fu) {
         std::cerr << "The draw offset or mask failed to reach the surface\n";
         return false;
     }
-    std::vector<std::uint8_t> vram, registers;
+    std::vector<bof3::u8> vram, registers;
     if (!video.CaptureSnapshot(vram, registers) || !video.ValidateSnapshot(vram, registers) ||
         vram.size() != psx::kCanonicalVramBytes)
         return false;
@@ -30,8 +32,8 @@ bool verify_video_adapter() {
         return false;
     const auto frame = video.GetFrameInfo();
     if (!frame.display_on || frame.display_x != 8 || frame.display_y != 7) return false;
-    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(frame.display_w) *
-                                   static_cast<std::size_t>(frame.display_h) * 4);
+    std::vector<bof3::u8> rgba(static_cast<bof3::usize>(frame.display_w) * static_cast<bof3::usize>(frame.display_h) *
+                               4);
     if (!video.rgba(rgba) || rgba[0] != 255 || rgba[1] != 0 || rgba[2] != 0 || rgba[3] != 255) {
         std::cerr << "Presentation lost the restored display region\n";
         return false;

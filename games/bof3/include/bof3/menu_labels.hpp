@@ -1,8 +1,9 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,7 +15,7 @@ namespace bof3 {
 // have independent identities even where their initial wording is identical.
 class MenuLabels {
 public:
-    enum class Group : std::uint8_t { Command, Inventory, Ability, Equipment };
+    enum class Group : u8 { Command, Inventory, Ability, Equipment };
 
 private:
     struct Label {
@@ -22,7 +23,7 @@ private:
     };
     struct Key {
         Group group;
-        unsigned index;
+        u32 index;
     };
 
     static constexpr Label commands[]{
@@ -52,8 +53,8 @@ private:
     std::array<std::vector<std::string>, std::size(groups)> overrides;
 
     static constexpr Key find(std::string_view id) noexcept {
-        for (unsigned g = 0; g < std::size(groups); ++g)
-            for (unsigned i = 0; i < groups[g].size(); ++i)
+        for (u32 g = 0; g < std::size(groups); ++g)
+            for (u32 i = 0; i < groups[g].size(); ++i)
                 if (groups[g][i].id == id) return {static_cast<Group>(g), i};
         return {static_cast<Group>(std::size(groups)), 0};
     }
@@ -68,18 +69,18 @@ private:
 
 public:
     static constexpr bool known(std::string_view id) noexcept {
-        return static_cast<unsigned>(find(id).group) < std::size(groups);
+        return static_cast<u32>(find(id).group) < std::size(groups);
     }
 
-    static constexpr std::string_view original(Group group, unsigned index) noexcept {
-        const auto g = static_cast<unsigned>(group);
+    static constexpr std::string_view original(Group group, u32 index) noexcept {
+        const auto g = static_cast<u32>(group);
         if (g >= std::size(groups) || index >= groups[g].size()) return {};
         return groups[g][index].text;
     }
 
     // A command has 37 px inside its frame. The wider titles are centered
     // at 78 px, with the right tab starting at 120 px. Each glyph uses 8 px.
-    static constexpr bool fits_classic(Group group, unsigned index, std::string_view text) noexcept {
+    static constexpr bool fits_classic(Group group, u32 index, std::string_view text) noexcept {
         const auto limit = group == Group::Command ? 4u : 10u;
         return !original(group, index).empty() && text.size() <= limit && encodable(text);
     }
@@ -89,8 +90,8 @@ public:
         return fits_classic(key.group, key.index, text);
     }
 
-    [[nodiscard]] std::string_view get(Group group, unsigned index) const noexcept {
-        const auto g = static_cast<unsigned>(group);
+    [[nodiscard]] std::string_view get(Group group, u32 index) const noexcept {
+        const auto g = static_cast<u32>(group);
         if (g < overrides.size() && index < overrides[g].size() && !overrides[g][index].empty())
             return overrides[g][index];
         return original(group, index);
@@ -101,10 +102,10 @@ public:
         return get(key.group, key.index);
     }
 
-    bool replace(Group group, unsigned index, std::string_view value) {
+    bool replace(Group group, u32 index, std::string_view value) {
         if (original(group, index).empty() || value.empty() || value.contains('\0')) return false;
-        auto& changed = overrides[static_cast<unsigned>(group)];
-        if (changed.empty()) changed.resize(groups[static_cast<unsigned>(group)].size());
+        auto& changed = overrides[static_cast<u32>(group)];
+        if (changed.empty()) changed.resize(groups[static_cast<u32>(group)].size());
         changed[index] = value;
         return true;
     }
@@ -114,8 +115,8 @@ public:
         return replace(key.group, key.index, value);
     }
 
-    void reset(Group group, unsigned index) noexcept {
-        const auto g = static_cast<unsigned>(group);
+    void reset(Group group, u32 index) noexcept {
+        const auto g = static_cast<u32>(group);
         if (g < overrides.size() && index < overrides[g].size()) overrides[g][index].clear();
     }
 

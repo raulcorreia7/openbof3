@@ -316,7 +316,7 @@ struct NativeWindowHandles {
         const Sint64 x11_win = SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
         if (x11_win != 0) {
             out.ndt = x11_dpy;
-            out.nwh = reinterpret_cast<void*>(static_cast<uintptr_t>(x11_win));
+            out.nwh = reinterpret_cast<void*>(static_cast<uptr>(x11_win));
             out.type = bgfx::NativeWindowHandleType::Default;
             return true;
         }

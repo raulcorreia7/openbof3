@@ -1,5 +1,6 @@
 #include <bof3/compat/woods.hpp>
 #include <bof3/roster.hpp>
+#include <bof3/types.hpp>
 
 #ifdef COMPAT_NATIVE_CEDAR
   #include "cedar.hpp"
@@ -8,9 +9,9 @@ const bof3::PartyRoster& session_roster() {
     static constexpr bof3::PartyRoster rules{};
     return rules;
 }
-extern "C" int check_roster();
-extern "C" int check_roster_swap();
-extern "C" int check_cedar_scene();
+extern "C" bof3::i32 check_roster();
+extern "C" bof3::i32 check_roster_swap();
+extern "C" bof3::i32 check_cedar_scene();
 CedarUpdate session_cedar(CedarInput input) {
     bof3::CedarScene scene;
     bof3::StoryBindings controls{};
@@ -21,15 +22,14 @@ CedarUpdate session_cedar(CedarInput input) {
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <limits>
 
 #ifdef COMPAT_NATIVE_WOODS
   #include "woods.hpp"
 
-extern "C" int check_woods_dispatch(unsigned area, std::int32_t x, std::int32_t y, int facing, std::uint64_t flags,
-                                    WoodsHit (*dispatch)(WoodsInput));
+extern "C" bof3::i32 check_woods_dispatch(bof3::u32 area, bof3::i32 x, bof3::i32 y, bof3::i32 facing, bof3::u64 flags,
+                                          WoodsHit (*dispatch)(WoodsInput));
 
 static WoodsHit dispatch(WoodsInput input) {
     static const bof3::WoodsTriggers woods;
@@ -43,31 +43,31 @@ namespace {
 
 using namespace bof3::compat;
 
-constexpr float unit = 1.f / 65536.f;
+constexpr bof3::f32 unit = 1.f / 65536.f;
 
-constexpr std::uint64_t bit(unsigned index) noexcept {
-    return std::uint64_t{1} << index;
+constexpr bof3::u64 bit(bof3::u32 index) noexcept {
+    return bof3::u64{1} << index;
 }
 
-bool check(unsigned area, float x, float y, std::uint64_t flags, WoodsTrigger expected) {
+bool check(bof3::u32 area, bof3::f32 x, bof3::f32 y, bof3::u64 flags, WoodsTrigger expected) {
     const auto actual = woods_step(area, x, y, flags);
     if (actual == expected) return true;
     std::fprintf(stderr,
                  "SCENA01 area %u (%.8f, %.8f) flags 0x%llx expected scene %u/%u warp %u flag %u block %d active %d, "
                  "got %u/%u warp %u flag %u block %d active %d\n",
-                 area, static_cast<double>(x), static_cast<double>(y), static_cast<unsigned long long>(flags),
+                 area, static_cast<bof3::f64>(x), static_cast<bof3::f64>(y), static_cast<unsigned long long>(flags),
                  expected.scene, expected.sub_step, expected.warp_area, expected.set_flag, expected.blocks_step,
                  expected.script_active, actual.scene, actual.sub_step, actual.warp_area, actual.set_flag,
                  actual.blocks_step, actual.script_active);
     return false;
 }
 
-bool compare_point(unsigned area, float x, float y, std::uint64_t flags) {
+bool compare_point(bof3::u32 area, bof3::f32 x, bof3::f32 y, bof3::u64 flags) {
 #ifdef COMPAT_NATIVE_WOODS
-    if (!check_woods_dispatch(area, static_cast<std::int32_t>(x / unit), static_cast<std::int32_t>(y / unit), -1, flags,
+    if (!check_woods_dispatch(area, static_cast<bof3::i32>(x / unit), static_cast<bof3::i32>(y / unit), -1, flags,
                               dispatch)) {
-        std::fprintf(stderr, "SCENA01 campaign adapter mismatch area=%u (%f,%f)\n", area, static_cast<double>(x),
-                     static_cast<double>(y));
+        std::fprintf(stderr, "SCENA01 campaign adapter mismatch area=%u (%f,%f)\n", area, static_cast<bof3::f64>(x),
+                     static_cast<bof3::f64>(y));
         return false;
     }
 #endif
@@ -78,27 +78,27 @@ bool compare_point(unsigned area, float x, float y, std::uint64_t flags) {
 
 bool check_woods_triggers() {
     using Roster = bof3::PartyRoster;
-    std::array<unsigned, 513> field{};
-    std::array<unsigned, 513> battle{};
-    constexpr unsigned vacant = std::numeric_limits<unsigned>::max();
-    Roster::Orders<unsigned> rows{field, battle, field.size() - 1, vacant};
+    std::array<bof3::u32, 513> field{};
+    std::array<bof3::u32, 513> battle{};
+    constexpr bof3::u32 vacant = std::numeric_limits<bof3::u32>::max();
+    Roster::Orders<bof3::u32> rows{field, battle, field.size() - 1, vacant};
     const Roster roster;
     if (roster.add(rows, 70000u) != Roster::Placement::Appended || field.back() != 70000 || battle.back() != 70000)
         return false;
     ++rows.active;
     struct Row {
-        unsigned character, placement, command;
+        bof3::u32 character, placement, command;
     };
     Row leader{70000, 25, 4};
     Row follower{22, 38, 17};
     roster.exchange(leader, follower, true);
     if (follower.character != 70000 || follower.placement != 38 || follower.command != 4) return false;
-    std::size_t marks = 0;
+    bof3::usize marks = 0;
     const auto opening = roster.initiative.roll(
-        rows.active, [] { return 100u; }, [](std::size_t) { return 100u; }, [&](std::size_t) { ++marks; });
+        rows.active, [] { return 100u; }, [](bof3::usize) { return 100u; }, [&](bof3::usize) { ++marks; });
     if (opening != Roster::Surprise::Party || marks != rows.active) return false;
     if (!rows.remove(
-            70000, [](std::size_t) {}, [](std::size_t) {}) ||
+            70000, [](bof3::usize) {}, [](bof3::usize) {}) ||
         field.back() != vacant || battle.back() != vacant)
         return false;
 #ifdef COMPAT_NATIVE_CEDAR
@@ -119,21 +119,21 @@ bool check_woods_triggers() {
 
     // Area 7 (McNeil Village before Nue): flag 27 clear blocks all three exits.
     const WoodsTrigger mcneil_warning{11, 10, 0, 0.f, 0.f, 0, 0, true, true};
-    for (float x : {0.5f, 1.f}) {
+    for (bof3::f32 x : {0.5f, 1.f}) {
         if (!check(7, x, 19.f, 0, mcneil_warning)) return false;
         if (!check(7, x, 21.5f, 0, mcneil_warning)) return false;
         if (!check(7, x, 19.f - unit, 0, {})) return false;
         if (!check(7, x, 21.5f + unit, 0, {})) return false;
         if (!check(7, x, 20.f, bit(27), {})) return false;
     }
-    for (float y : {0.5f, 1.f}) {
+    for (bof3::f32 y : {0.5f, 1.f}) {
         if (!check(7, 21.f, y, 0, mcneil_warning)) return false;
         if (!check(7, 22.5f, y, 0, mcneil_warning)) return false;
         if (!check(7, 21.f - unit, y, 0, {})) return false;
         if (!check(7, 22.5f + unit, y, 0, {})) return false;
         if (!check(7, 22.f, y, bit(27), {})) return false;
     }
-    for (float x : {39.f, 39.5f}) {
+    for (bof3::f32 x : {39.f, 39.5f}) {
         if (!check(7, x, 24.f, 0, mcneil_warning)) return false;
         if (!check(7, x, 25.5f, 0, mcneil_warning)) return false;
         if (!check(7, x, 24.f - unit, 0, {})) return false;
@@ -156,9 +156,9 @@ bool check_woods_triggers() {
     if (!check(19, 22.f, 12.f, bit(2) | bit(3), {})) return false;
 
     // Out-of-domain coordinates.
-    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
-    if (!std::ranges::all_of(bad_coords,
-                             [](float bad) { return check(10, bad, 6.f, 0, {}) && check(10, 105.5f, bad, 0, {}); })) {
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<bof3::f32>::quiet_NaN()};
+    if (!std::ranges::all_of(
+            bad_coords, [](bof3::f32 bad) { return check(10, bad, 6.f, 0, {}) && check(10, 105.5f, bad, 0, {}); })) {
         return false;
     }
 
@@ -192,7 +192,7 @@ bool check_woods_triggers() {
     constexpr std::array ys{0.5f,  1.f,  6.f - unit, 6.f,  7.f,   8.f - unit, 8.f,   8.5f, 10.f, 11.5f, 12.f,  12.5f,
                             13.5f, 17.f, 18.5f,      19.f, 21.5f, 24.f,       25.5f, 26.f, 28.f, 29.5f, 31.5f, 32.f};
     constexpr std::array flag_sets{
-        std::uint64_t{0},
+        bof3::u64{0},
         bit(28),
         bit(27),
         bit(27) | bit(2),
@@ -207,26 +207,26 @@ bool check_woods_triggers() {
         bit(12) | bit(13) | bit(15) | bit(16),
         bit(12) | bit(13) | bit(15) | bit(18),
     };
-    for (unsigned area = 0; area < 200; ++area) {
+    for (bof3::u32 area = 0; area < 200; ++area) {
         if (area != 7 && area != 8 && area != 10 && area != 19 && area != 22 && area != 23 && area != 96) {
             if (!compare_point(area, 105.5f, 6.f, 0)) return false;
             continue;
         }
         for (const auto flags : flag_sets) {
-            for (const float x : xs) {
-                for (const float y : ys) {
+            for (const bof3::f32 x : xs) {
+                for (const bof3::f32 y : ys) {
                     if (!compare_point(area, x, y, flags)) return false;
                 }
             }
         }
     }
-    for (unsigned area : {7u, 8u, 10u, 19u}) {
-        for (unsigned cx = 49; cx <= 52; ++cx) {
-            for (unsigned cy = 21; cy <= 23; ++cy) {
-                for (unsigned facing = 0; facing < 9; ++facing) {
-                    for (std::uint64_t flags : {std::uint64_t{0}, bit(3), bit(4), bit(3) | bit(4)}) {
-                        if (!check_woods_dispatch(area, static_cast<int>(cx), static_cast<int>(cy),
-                                                  static_cast<int>(facing), flags, dispatch) ||
+    for (bof3::u32 area : {7u, 8u, 10u, 19u}) {
+        for (bof3::u32 cx = 49; cx <= 52; ++cx) {
+            for (bof3::u32 cy = 21; cy <= 23; ++cy) {
+                for (bof3::u32 facing = 0; facing < 9; ++facing) {
+                    for (bof3::u64 flags : {bof3::u64{0}, bit(3), bit(4), bit(3) | bit(4)}) {
+                        if (!check_woods_dispatch(area, static_cast<bof3::i32>(cx), static_cast<bof3::i32>(cy),
+                                                  static_cast<bof3::i32>(facing), flags, dispatch) ||
                             woods_cell(area, cx, cy, facing, flags) !=
                                 portable_woods_cell(area, cx, cy, facing, flags)) {
                             std::fprintf(stderr, "SCENA01 cell mismatch area=%u (%u,%u) f=%u flags=0x%llx\n", area, cx,

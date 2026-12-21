@@ -1,8 +1,8 @@
 #pragma once
 
+#include <bof3/types.hpp>
+
 #include <algorithm>
-#include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -11,8 +11,8 @@ namespace bof3 {
 // World-map requests run before the normal field action. Button priorities
 // still apply when a profile assigns two actions to the same button.
 struct WorldMapControls {
-    enum class Action : std::uint8_t { None, Enter, Spot, Banner, Camp, Guide };
-    enum class Camp : std::uint8_t { Blocked, Region, Desert, DesertEvent };
+    enum class Action : u8 { None, Enter, Spot, Banner, Camp, Guide };
+    enum class Camp : u8 { Blocked, Region, Desert, DesertEvent };
     struct Input {
         bool on_map, enter, banner, camp, guide;
         bool at_spot, at_exit, crossing, has_guide;
@@ -22,17 +22,17 @@ struct WorldMapControls {
     };
 
     struct Landmark {
-        int x{}, y{};
-        unsigned area{}, selector{};
+        i32 x{}, y{};
+        u32 area{}, selector{};
     };
 
     // Both lookups preserve table order when two rows match.
-    [[nodiscard]] static constexpr std::size_t find_region(std::span<const unsigned> areas, unsigned current) noexcept {
-        return static_cast<std::size_t>(std::ranges::find(areas, current) - areas.begin());
+    [[nodiscard]] static constexpr usize find_region(std::span<const u32> areas, u32 current) noexcept {
+        return static_cast<usize>(std::ranges::find(areas, current) - areas.begin());
     }
 
-    [[nodiscard]] static constexpr std::optional<Landmark> find_landmark(std::span<const Landmark> points, int x,
-                                                                         int y) noexcept {
+    [[nodiscard]] static constexpr std::optional<Landmark> find_landmark(std::span<const Landmark> points, i32 x,
+                                                                         i32 y) noexcept {
         for (auto point : points) {
             if (point.x == x && point.y == y) return point;
         }
@@ -41,7 +41,7 @@ struct WorldMapControls {
 
     decltype(&find_region) region{find_region};
     decltype(&find_landmark) landmark{find_landmark};
-    unsigned banners{3};
+    u32 banners{3};
     Action (*choose)(Input) noexcept = [](Input in) noexcept {
         if (!in.on_map) return Action::None;
         if (in.enter) {
@@ -58,8 +58,6 @@ struct WorldMapControls {
         return in.event ? Camp::DesertEvent : Camp::Desert;
     };
 
-    [[nodiscard]] unsigned next_banner(unsigned current) const noexcept {
-        return current + 1 < banners ? current + 1 : 0;
-    }
+    [[nodiscard]] u32 next_banner(u32 current) const noexcept { return current + 1 < banners ? current + 1 : 0; }
 };
 } // namespace bof3

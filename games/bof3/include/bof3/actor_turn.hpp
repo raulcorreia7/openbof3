@@ -1,7 +1,7 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <bof3/types.hpp>
+
 #include <vector>
 
 namespace bof3 {
@@ -11,14 +11,14 @@ namespace bof3 {
 // storage, preserving the original update and random-draw order.
 struct ActorTurn {
     struct Angle {
-        int x{}, y{}, z{};
+        i32 x{}, y{}, z{};
     };
 
     struct Ramp {
-        std::uint8_t flags{};
-        std::int8_t frames_xy{};
-        std::int8_t frames_z{};
-        std::uint8_t unk_03{};
+        u8 flags{};
+        i8 frames_xy{};
+        i8 frames_z{};
+        u8 unk_03{};
         Angle delta{};
     };
 
@@ -29,12 +29,12 @@ struct ActorTurn {
     };
 
     struct Turn {
-        unsigned direction{};
+        u32 direction{};
         bool changed{};
     };
 
     // Only party actors in turn mode advance their ramp.
-    bool (*ramp_active)(unsigned mode) noexcept = [](unsigned mode) noexcept { return mode == 0x0Au; };
+    bool (*ramp_active)(u32 mode) noexcept = [](u32 mode) noexcept { return mode == 0x0Au; };
 
     // Clearing leaves the per-axis step deltas intact.
     Ramp (*clear)(Ramp) noexcept = [](Ramp ramp) noexcept {
@@ -50,13 +50,11 @@ struct ActorTurn {
     RampStep (*step)(Ramp) noexcept = [](Ramp ramp) noexcept {
         RampStep result{ramp, false, false};
         if (ramp.frames_xy != 0) {
-            result.ramp.frames_xy =
-                static_cast<std::int8_t>(static_cast<std::uint8_t>(static_cast<std::uint8_t>(ramp.frames_xy) - 1u));
+            result.ramp.frames_xy = static_cast<i8>(static_cast<u8>(static_cast<u8>(ramp.frames_xy) - 1u));
             result.step_xy = true;
         }
         if (ramp.frames_z != 0) {
-            result.ramp.frames_z =
-                static_cast<std::int8_t>(static_cast<std::uint8_t>(static_cast<std::uint8_t>(ramp.frames_z) - 1u));
+            result.ramp.frames_z = static_cast<i8>(static_cast<u8>(static_cast<u8>(ramp.frames_z) - 1u));
             result.step_z = true;
         }
         return result;
@@ -64,9 +62,9 @@ struct ActorTurn {
 
     // The low three bits choose the odd facing. Unchanged facings retain any
     // high bits already stored in direction.
-    Turn (*random)(unsigned direction, unsigned roll) noexcept = [](unsigned direction, unsigned roll) noexcept {
-        const unsigned facing = direction & 7u;
-        const unsigned next = (roll & 7u) | 1u;
+    Turn (*random)(u32 direction, u32 roll) noexcept = [](u32 direction, u32 roll) noexcept {
+        const u32 facing = direction & 7u;
+        const u32 next = (roll & 7u) | 1u;
         if (facing == next) return Turn{direction, false};
         return Turn{next, true};
     };
@@ -79,25 +77,25 @@ struct ActorTurn {
 struct TurnRamps {
     std::vector<ActorTurn::Ramp> slots;
 
-    [[nodiscard]] auto find(this auto& self, std::size_t slot) noexcept {
+    [[nodiscard]] auto find(this auto& self, usize slot) noexcept {
         return slot < self.slots.size() ? &self.slots[slot] : nullptr;
     }
 
-    void start(std::size_t slot, int frames_xy, int frames_z, ActorTurn::Angle delta) noexcept {
+    void start(usize slot, i32 frames_xy, i32 frames_z, ActorTurn::Angle delta) noexcept {
         if (auto* ramp = find(slot)) {
-            ramp->frames_xy = static_cast<std::int8_t>(frames_xy);
-            ramp->frames_z = static_cast<std::int8_t>(frames_z);
+            ramp->frames_xy = static_cast<i8>(frames_xy);
+            ramp->frames_z = static_cast<i8>(frames_z);
             ramp->delta = delta;
         }
     }
 
-    [[nodiscard]] bool moving(std::size_t slot) const noexcept {
+    [[nodiscard]] bool moving(usize slot) const noexcept {
         const auto* ramp = find(slot);
         // The script checks a signed sum. Opposite counts cancel.
         return ramp && ramp->frames_xy + ramp->frames_z != 0;
     }
 
-    [[nodiscard]] ActorTurn::Angle advance(std::size_t slot, const ActorTurn& rule) noexcept {
+    [[nodiscard]] ActorTurn::Angle advance(usize slot, const ActorTurn& rule) noexcept {
         auto* ramp = find(slot);
         if (!ramp) return {};
         const auto step = rule.step(*ramp);

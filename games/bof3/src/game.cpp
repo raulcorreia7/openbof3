@@ -1,6 +1,7 @@
 #include <bof3/field_controls.hpp>
 #include <bof3/session.hpp>
 #include <bof3/session_controls.hpp>
+#include <bof3/types.hpp>
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
@@ -89,7 +90,7 @@ struct CampaignDisplay {
     CampaignDisplay(HostBridge& bridge, EventBus& events)
         : host(bridge), on_render(events.connect<RenderExtractEvent, &CampaignDisplay::extract>(*this)) {}
 
-    static u8* acquire(void* context, u32 width, u32 height, float ratio) noexcept {
+    static u8* acquire(void* context, u32 width, u32 height, bof3::f32 ratio) noexcept {
         if (!width || !height || !std::isfinite(ratio) || ratio <= 0.f) return nullptr;
         auto& self = *static_cast<CampaignDisplay*>(context);
         auto& images = self.host.frame.images;
@@ -290,7 +291,7 @@ void report_progress(RenderFrameOutput& frame, const bof3::SessionControls& cont
     using Phase = bof3::TitleSequence::Phase;
     const auto& title = *controls.menu.title;
     if (title.phase == Phase::Mural || title.phase == Phase::Banner || title.phase == Phase::Prompt) {
-        frame.counters.emplace_back("title_phase", static_cast<unsigned>(title.phase));
+        frame.counters.emplace_back("title_phase", static_cast<bof3::u32>(title.phase));
         frame.counters.emplace_back("title_ticks", title.remaining);
     }
     if (!controls.menu.editor->draft.empty()) frame.counters.emplace_back("name_column", controls.menu.editor->column);

@@ -1,8 +1,8 @@
 #include <bof3/compat/sea_voyage_ship.hpp>
+#include <bof3/types.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <cstdio>
 #include <initializer_list>
 #include <limits>
@@ -10,16 +10,16 @@
 namespace {
 using namespace bof3::compat;
 
-constexpr std::uint64_t bit(unsigned index) noexcept {
-    return std::uint64_t{1} << index;
+constexpr bof3::u64 bit(bof3::u32 index) noexcept {
+    return bof3::u64{1} << index;
 }
 
 struct Probe {
-    unsigned area{};
-    unsigned room{};
-    float x{};
-    float y{};
-    std::uint64_t flags{};
+    bof3::u32 area{};
+    bof3::u32 room{};
+    bof3::f32 x{};
+    bof3::f32 y{};
+    bof3::u64 flags{};
 };
 } // namespace
 
@@ -80,8 +80,8 @@ bool check_sea_voyage_ship_triggers() {
     if (ship_cell(188, 0, 15, 59, 0) != SeaShipTrigger{7, 0, 0, 0, 0, 0, 0, 0.f, 0.f, true, true}) return false;
     if (ship_cell(188, 0, 15, 59, bit(42)) != SeaShipTrigger{}) return false;
 
-    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<float>::quiet_NaN()};
-    const bool rejected_bad = std::ranges::all_of(bad_coords, [](float bad) {
+    constexpr std::array bad_coords{-1.f, 32768.f, std::numeric_limits<bof3::f32>::quiet_NaN()};
+    const bool rejected_bad = std::ranges::all_of(bad_coords, [](bof3::f32 bad) {
         return sea_step(75, 1, 0, true, bad, 108.f, 0) == SeaShipTrigger{} &&
                voyage_arrive(121, 0, bad, 10.f, 0) == SeaShipTrigger{} &&
                ship_step(134, bad, 37.f, 0.f, 0) == SeaShipTrigger{};
@@ -95,10 +95,10 @@ bool check_sea_voyage_ship_triggers() {
         {128u, 3u, 82.f, 8.f, bit(0xc)},   {58u, 0u, 29.f, 48.f, bit(8)},       {105u, 0u, 10.f, 29.f, 0u},
         {120u, 5u, 37.f, 116.5f, bit(59)}, {128u, 0u, 33.f, 42.f, 0u},          {128u, 0u, 31.f, 55.f, bit(11)},
     };
-    for (unsigned facing : {0u, 1u, 3u, 5u, 7u}) {
+    for (bof3::u32 facing : {0u, 1u, 3u, 5u, 7u}) {
         for (bool garr : {false, true}) {
             for (const auto& p : sea_probes) {
-                for (float d : {-0.5f, 0.f, 0.5f}) {
+                for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
                     if (sea_step(p.area, p.room, facing, garr, p.x + d, p.y + d, p.flags) !=
                         portable_sea_step(p.area, p.room, facing, garr, p.x + d, p.y + d, p.flags))
                         return false;
@@ -109,9 +109,9 @@ bool check_sea_voyage_ship_triggers() {
             }
         }
     }
-    for (unsigned facing : {0u, 2u, 6u, 7u}) {
-        for (std::uint64_t f : {std::uint64_t{0}, bit(0)}) {
-            for (float d : {-0.5f, 0.f, 0.5f}) {
+    for (bof3::u32 facing : {0u, 2u, 6u, 7u}) {
+        for (bof3::u64 f : {bof3::u64{0}, bit(0)}) {
+            for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
                 if (voyage_arrive(121u, facing, 22.f + d, 10.f, f) !=
                     portable_voyage_arrive(121u, facing, 22.f + d, 10.f, f))
                     return false;
@@ -124,20 +124,20 @@ bool check_sea_voyage_ship_triggers() {
         {136u, 0u, 28.f, 8.f, bit(0x25)}, {188u, 0u, 28.5f, 4.f, 0u},       {188u, 0u, 57.5f, 71.5f, 0u},
         {188u, 0u, 54.5f, 63.f, 0u},
     };
-    for (float z : {0.f, 512.f, 513.f}) {
+    for (bof3::f32 z : {0.f, 512.f, 513.f}) {
         for (const auto& p : ship_probes) {
-            for (float d : {-0.5f, 0.f, 0.5f}) {
+            for (bof3::f32 d : {-0.5f, 0.f, 0.5f}) {
                 if (ship_step(p.area, p.x + d, p.y + d, z, p.flags) !=
                     portable_ship_step(p.area, p.x + d, p.y + d, z, p.flags))
                     return false;
             }
         }
     }
-    for (unsigned leader : {0u, 5u}) {
-        for (unsigned cy : {88u, 89u, 90u, 91u, 92u}) {
+    for (bof3::u32 leader : {0u, 5u}) {
+        for (bof3::u32 cy : {88u, 89u, 90u, 91u, 92u}) {
             if (ship_cell(136u, leader, 9u, cy, 0u) != portable_ship_cell(136u, leader, 9u, cy, 0u)) return false;
         }
-        for (std::uint64_t f : {std::uint64_t{0}, bit(42)}) {
+        for (bof3::u64 f : {bof3::u64{0}, bit(42)}) {
             if (ship_cell(188u, leader, 15u, 59u, f) != portable_ship_cell(188u, leader, 15u, 59u, f)) return false;
         }
     }
