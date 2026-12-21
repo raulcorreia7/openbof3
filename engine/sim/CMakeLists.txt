@@ -5,13 +5,21 @@ add_library(engine_sim SHARED
 	src/hierarchy.cpp
 	src/relations.cpp
 	src/reflection.cpp
+	src/reflection_json.cpp
+	src/dynamic_pod_storage.cpp
 	src/prefab.cpp
 	src/events.cpp
 	src/scheduler.cpp
 	src/snapshot.cpp
+	src/snapshot_binary.cpp
+	src/snapshot_json.cpp
+	src/snapshot_async.cpp
 	src/mod_options.cpp
 	src/mod_profile.cpp
 	src/game_host.cpp
+	src/game_host_callbacks.cpp
+	src/game_host_loading.cpp
+	src/game_host_reload.cpp
 	src/game_host_play.cpp
 	src/luau_host.cpp
 	src/luau_ecs_bridge.cpp
