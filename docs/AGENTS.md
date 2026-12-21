@@ -1,19 +1,19 @@
 # Workspace and boundaries
 
-Developer and modder setup for OpenBOF. The [agent guide](../AGENTS.md) owns the verification gate; the [subsystem architecture](architecture/subsystems.md) explains runtime ownership in depth.
+OpenBOF developer and modder guide. Branch, worktree, upstream and engineering rules live in the [contributor workflow](../README.md#contributing-and-branch-workflow) and the [agent guide](../AGENTS.md#workspace-branches-and-engineering-rules); the [subsystem architecture](architecture/subsystems.md) owns runtime contracts.
 
-## Branches and worktrees
+## OpenBOF workspace
 
-- Do every task in its own Git worktree and topic branch (`git worktree add ../openbof3-<topic> -b feat/<topic>`). Run builds and tests in that worktree; never edit a shared `main` or `enhanced` checkout as a workspace. Open a PR after the worktree passes verification.
-- Keep sibling checkouts read-only unless you own an upstream change: `bof3/decomp`, `bof3/enhanced`, `bof3/classic`, `bof3/mods`, `bof3/remaster-assets` and `~/bof3-studio`. Point disc and card tests at temporary copies.
-- Mod packs: develop on an Enhanced branch or an Enhanced worktree and test a copy. An OpenBOF pack uses `pack.toml`; an Enhanced media pack uses `mod.toml`. Keep pack sources and public releases in their own repositories; do not patch engine main or Enhanced main for one pack.
-- Retail behavior fixes go to `bof3-decomp` `main` as a PR first. After the matching change lands, forward it to `enhanced`, then sync Enhanced, Classic and OpenBOF. Do not keep a retail-only fix only downstream.
+- Create a worktree per task: `git worktree add ../openbof3-<topic> -b feat/<topic>`. Build and verify there, then open a PR. Do not edit a shared `main` or `enhanced` checkout.
+- Treat sibling checkouts and inputs as read-only references: `bof3/decomp`, `bof3/enhanced`, `bof3/classic`, `bof3/mods`, `bof3/remaster-assets` and `~/bof3-studio`. Point disc and card tests at temporary copies.
+- OpenBOF packs use `pack.toml`; Enhanced media packs use `mod.toml`. Keep pack sources and public releases in their own repositories and test a copy instead of patching an engine branch for one pack.
+- Retail behavior fixes land in `bof3-decomp` `main` first, then forward to `enhanced` and sync Enhanced, Classic and OpenBOF. Never keep a retail-only fix only downstream.
 
 ## Module and folder ownership
 
 | Folder                                                           | Owns                                                                                                                                                                                          | May depend on                                                                |
 | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `engine/foundation`                                              | Scalars, bytes, hashing and record framing in `base/`; virtual files and `io/vfs/` (aliases, mount, overlay, text); `archive/`, `host/` and `paths/`                                          | Nothing above foundation                                                     |
+| `engine/foundation`                                              | Scalars, bytes, hashing and record framing in `base/`; `io/` and `io/vfs/` (aliases, mount, overlay, text); `archive/`, `host/` and `paths/`                                                  | Nothing above foundation                                                     |
 | `engine/core`                                                    | `arena/`, `memory/`, `time/`, `random/`, `jobs/`, `text/`, `diagnostics/`, `assets/`, `vfs/`, `dynlib/`, `format/`                                                                            | Foundation only                                                              |
 | `engine/sim`                                                     | `world/`, `events/`, `rules/`, `module/`, `script/`, `snapshot/`, `physics/`, `anim/`                                                                                                         | Core, foundation and the SDK ABI                                             |
 | `engine/rhi`, `engine/slang`                                     | `bgfx/`, `sdl_gpu/` backends and shader compilation                                                                                                                                           | Core and foundation                                                          |
@@ -28,11 +28,12 @@ Developer and modder setup for OpenBOF. The [agent guide](../AGENTS.md) owns the
 
 ## Working rules
 
-- Dependencies point one way through the table above. Enforce them with `make hygiene` and the dependency graph; never bypass a check to land a change. A subsystem is replaceable when it exposes a narrow contract and keeps implementation details private.
-- Keep each module small and cohesive. Prefer an existing component, standard library, or one deep implementation over pass-through wrappers, duplicate helpers, flag scatter, global mutable state, and new files that split one idea. Use explicit state machines and typed state.
+- Dependencies point one way through the table above. Enforce them with `make hygiene` and the dependency graph; never bypass a check to land a change.
+- Keep modules small and cohesive, with shallow contracts and deep implementations. Reuse existing components, the standard library or one deep implementation instead of pass-through wrappers, duplicate helpers, flag scatter, global mutable state or new files that split one idea. Model lifecycle with explicit state machines and typed state.
 - Use C++23 types internally (`std::span`, `std::string_view`, `std::expected`, `std::optional`, `std::unique_ptr`, `std::function`) and vendor C parsers privately. Keep a C ABI only at real plugin, tool, decomp or platform boundaries. Use the repository scalar aliases (`u32`, `usize`, `bof3/types.hpp`), never raw fixed-width spellings.
 - Name files, folders and symbols by their domain (`vfs`, `input`, `audio`, `formats`, `module`), using simple names a game developer would choose. Keep `openbof3_sdk`/`bof3_` prefixes only where ABI, environment variable or CMake target ownership needs them.
-- Keep tests lean and behavioral; prove observable invariants, edge cases and real-client paths without adding parallel test frameworks or throwaway files. Use portable temp directories and delete scratch output. Record only verified results.
+- **Boy Scout Rule:** after fixing any game or decomp bug, audit all similar occurrences in the touched path and fix them together with matching parity tests and checks. Leave the touched code cleaner; never expand a fix into a speculative rewrite.
+- Keep tests lean and behavioral; prove observable invariants, edge cases and real-client paths without adding parallel test frameworks or throwaway files. Use portable temporary directories and delete scratch output. Record only verified results.
 
 ## Quick checks
 

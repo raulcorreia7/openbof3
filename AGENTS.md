@@ -103,3 +103,6 @@ Run all 9 steps with `PATH="$HOME/.local/share/mise/shims:$PATH"` (do not skip s
   composable and replaceable at named seams. Use explicit state machines/data tables, validate
   extension points, use simple domain names without unnecessary `Bof3`/`BOF3_` prefixes, and test
   observable behavior deterministically.
+- Boy Scout Rule: after fixing a game or decomp bug, audit similar occurrences in the touched
+  path and fix them together with matching parity tests; leave the code cleaner without
+  speculative rewrites.
