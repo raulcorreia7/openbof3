@@ -38,7 +38,9 @@ set(foundation_io_sources
 	src/io/source.cpp
 	src/io/name_table.cpp
 	src/io/memory_mount.cpp
-	src/io/vfs.cpp
+	src/io/vfs/aliases.cpp
+	src/io/vfs/helpers.cpp
+	src/io/vfs/overlay.cpp
 	src/io/packages.cpp
 	src/io/read_queue.cpp
 )
@@ -54,6 +56,12 @@ target_sources(foundation_io PUBLIC
 		include/foundation/io/read_queue.hpp
 		include/foundation/io/source.hpp
 		include/foundation/io/vfs.hpp
+		include/foundation/io/vfs/alias.hpp
+		include/foundation/io/vfs/entry.hpp
+		include/foundation/io/vfs/error.hpp
+		include/foundation/io/vfs/mount.hpp
+		include/foundation/io/vfs/overlay.hpp
+		include/foundation/io/vfs/text.hpp
 )
 target_link_libraries(foundation_io PUBLIC foundation::base)
 
