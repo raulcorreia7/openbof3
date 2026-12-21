@@ -212,11 +212,11 @@ struct RasterState {
     i32 depth = 0;
 };
 
-inline Word expand_channel(Word channel) noexcept {
+constexpr Word expand_channel(Word channel) noexcept {
     return (channel * 255U + 15U) / 31U;
 }
 
-inline Word expand_rgb555(Pixel p) noexcept {
+constexpr Word expand_rgb555(Pixel p) noexcept {
     const Word w = p;
     const Word r = w & static_cast<Word>(kChannelMax);
     const Word g = (w >> kChannelBits) & static_cast<Word>(kChannelMax);

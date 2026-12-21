@@ -7,6 +7,9 @@
 #include "packet_decoder.hpp"
 #include "scanline.hpp"
 
+#include <bit>
+#include <cstring>
+
 namespace bof3::video {
 using namespace detail;
 namespace {
@@ -30,23 +33,50 @@ constexpr void write_le16(u8* out, Pixel p) noexcept {
     return r;
 }
 
-void pixel_rgba8(u8* out, Word color) noexcept {
-    out[0] = static_cast<u8>(color >> 16);
-    out[1] = static_cast<u8>(color >> 8);
-    out[2] = static_cast<u8>(color);
-    out[3] = 255;
+constexpr Word rgba_word(Word rgb) noexcept {
+    return std::bit_cast<Word>(
+        std::array<u8, 4>{static_cast<u8>(rgb >> 16), static_cast<u8>(rgb >> 8), static_cast<u8>(rgb), 255});
 }
+
+void store_rgba(u8* out, Word rgba) noexcept {
+    std::memcpy(out, &rgba, sizeof rgba);
+}
+
+// Two small lookups cover all 32,768 colors without a full-frame conversion cache.
+struct ScanoutColors {
+    std::array<Word, 32> red{};
+    std::array<Word, 1024> green_blue{};
+
+    consteval explicit ScanoutColors(Word (*expand)(Pixel) noexcept) {
+        for (u32 i = 0; i < red.size(); ++i) red[i] = rgba_word(expand(static_cast<Pixel>(i)));
+        for (u32 i = 0; i < green_blue.size(); ++i)
+            green_blue[i] = rgba_word(expand(static_cast<Pixel>(i << kChannelBits)));
+    }
+
+    [[nodiscard]] Word operator[](Pixel p) const noexcept {
+        return red[p & 31u] | green_blue[(p >> kChannelBits) & 1023u];
+    }
+};
+
+constexpr ScanoutColors kUploaded{expand_uploaded_rgb};
+constexpr ScanoutColors kShaded{expand_shaded_rgb};
+constexpr ScanoutColors kDetail{expand_rgb555};
 
 } // namespace
 
 struct Surface::Impl {
     TextureCache textures;
     bool bound{};
-    Word display_pixel(usize index) const noexcept {
+
+    [[nodiscard]] Word display_rgba(usize index) const noexcept {
         const auto mode = display_mode_[index];
-        if (mode == kDisplayModeCustom) return display_custom_[index];
-        return mode == kDisplayModeBitReplicated ? expand_uploaded_rgb(vram_[index]) : expand_shaded_rgb(vram_[index]);
+        if (mode == kDisplayModeCustom) return rgba_word(display_custom_[index]);
+        return (mode == kDisplayModeBitReplicated ? kUploaded : kShaded)[vram_[index]];
     }
+
+    void render_rgb24(Region region, i32 line, u8* row) const noexcept;
+    void render_detail(usize index, u8* out, usize stride) const noexcept;
+
     void clear_region(const Region& rect, u8 r, u8 g, u8 b);
     void upload_region(const Region& rect, const u8* pixels);
     void read_region(const Region& rect, u8* pixels) const;
@@ -542,12 +572,41 @@ u32 Surface::scale(DisplayFormat format) const noexcept {
     return format == DisplayFormat::Rgb24 || impl_->textures.detail.empty() ? 1u : 4u;
 }
 
+void Surface::Impl::render_rgb24(Region region, i32 line, u8* row) const noexcept {
+    // Two pixels share the middle word. Each word wraps on this scanline.
+    i32 from = region.x;
+    for (i32 x = 0; x < region.w; x += 2, from += kRgb24Bytes, row += 8) {
+        const auto middle = vram_[word_offset(from + 1, line)];
+        write_le16(row, vram_[word_offset(from, line)]);
+        row[2] = static_cast<u8>(middle);
+        row[3] = 255;
+        if (x + 1 == region.w) break;
+        row[4] = static_cast<u8>(middle >> 8);
+        write_le16(row + 5, vram_[word_offset(from + 2, line)]);
+        row[7] = 255;
+    }
+}
+
+void Surface::Impl::render_detail(usize index, u8* out, usize stride) const noexcept {
+    const auto& block = textures.detail[index];
+    if (!block.active) {
+        const auto pixel = display_rgba(index);
+        const std::array row{pixel, pixel, pixel, pixel};
+        for (u32 y = 0; y < 4; ++y) std::memcpy(out + y * stride, row.data(), row.size() * sizeof pixel);
+        return;
+    }
+    for (u32 y = 0; y < 4; ++y) {
+        const Pixel* src = block.pixels.data() + y * 4;
+        for (u32 x = 0; x < 4; ++x) store_rgba(out + y * stride + x * 4, kDetail[src[x]]);
+    }
+}
+
 bool Surface::render(const View& view, std::span<u8> rgba) const noexcept {
     const auto region = wrap(view.area);
     const auto factor = scale(view.format);
     if (!fits(region, rgba.size(), 4 * factor * factor)) return false;
     if (!view.enabled) {
-        for (usize i = 0; i < rgba.size(); i += 4) pixel_rgba8(rgba.data() + i, 0);
+        for (usize i = 0; i < rgba.size(); i += 4) store_rgba(rgba.data() + i, rgba_word(0));
         return true;
     }
 
@@ -556,35 +615,13 @@ bool Surface::render(const View& view, std::span<u8> rgba) const noexcept {
         auto* row = rgba.data() + static_cast<usize>(y) * stride * factor;
         const i32 line = region.y + y;
         if (view.format == DisplayFormat::Rgb24) {
-            for (i32 x = 0; x < region.w; ++x) {
-                for (i32 channel = 0; channel < kRgb24Bytes; ++channel) {
-                    const i32 pos = x * kRgb24Bytes + channel;
-                    const auto word = impl_->vram_[word_offset(region.x + pos / 2, line)];
-                    row[channel] = static_cast<u8>(word >> ((pos & 1) * 8));
-                }
-                row[3] = 255;
-                row += 4;
-            }
+            impl_->render_rgb24(region, line, row);
         } else if (factor == 1) {
             for (i32 x = 0; x < region.w; ++x)
-                pixel_rgba8(row + x * 4, impl_->display_pixel(word_offset(region.x + x, line)));
+                store_rgba(row + x * 4, impl_->display_rgba(word_offset(region.x + x, line)));
         } else {
-            for (i32 x = 0; x < region.w; ++x) {
-                const auto index = word_offset(region.x + x, line);
-                const auto& block = impl_->textures.detail[index];
-                auto* out = row + x * 16;
-                if (block.active) {
-                    for (u32 dy = 0; dy < 4; ++dy)
-                        for (u32 dx = 0; dx < 4; ++dx)
-                            pixel_rgba8(out + dy * stride + dx * 4, expand_rgb555(block.pixels[dy * 4 + dx]));
-                } else {
-                    // Without a replacement each covered sample retains the original display precision.
-                    std::array<u8, 4> pixel{};
-                    pixel_rgba8(pixel.data(), impl_->display_pixel(index));
-                    const std::array repeated{pixel, pixel, pixel, pixel};
-                    for (u32 dy = 0; dy < 4; ++dy) std::memcpy(out + dy * stride, repeated.data(), 16);
-                }
-            }
+            for (i32 x = 0; x < region.w; ++x)
+                impl_->render_detail(word_offset(region.x + x, line), row + x * 16, stride);
         }
     }
     return true;

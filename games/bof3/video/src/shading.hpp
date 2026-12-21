@@ -77,13 +77,13 @@ inline constexpr auto kExpanded = normalized_channels();
 inline i32 expand_shaded_channel(u32 v) {
     return static_cast<i32>(kExpanded[v]);
 }
-inline DisplayPixel expand_shaded_rgb(Pixel word) noexcept {
+constexpr DisplayPixel expand_shaded_rgb(Pixel word) noexcept {
     return (kExpanded[word & 31] << 16U) | (kExpanded[(word >> 5) & 31] << 8U) | kExpanded[(word >> 10) & 31];
 }
 
 // Enhanced uploads 15-bit VRAM to its GPU target with bit replication, not the
 // normalized expansion used by shader writes.
-inline DisplayPixel expand_uploaded_rgb(Pixel native) noexcept {
+constexpr DisplayPixel expand_uploaded_rgb(Pixel native) noexcept {
     const auto expand = [](u32 channel) { return ((channel & 31U) << 3) | ((channel & 31U) >> 2); };
     return (static_cast<DisplayPixel>(expand(native & 31U)) << 16U) |
            (static_cast<DisplayPixel>(expand((native >> 5U) & 31U)) << 8U) |
