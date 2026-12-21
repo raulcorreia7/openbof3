@@ -8,11 +8,11 @@ From the OpenBOF repository root, use Python 3.11 or newer, Git with `--no-lazy-
 
 ```sh
 python3 -B games/bof3/tools/source_map.py /path/to/bof3-decomp
-python3 -B games/bof3/tools/test_source_map.py
+python3 -B games/bof3/tools/tests/test_source_map.py
 sqlite3 -readonly -header -column build/linux-sdl-gpu/reference/source-map.sqlite
 ```
 
-The generator replaces the ignored database after a successful scan. The [tests](../../games/bof3/tools/test_source_map.py) run an independent C fixture. With the database present, they also check the Dauna Mine ID, callback slots, address and flag calls.
+The generator replaces the ignored database after a successful scan. The [tests](../../games/bof3/tools/tests/test_source_map.py) run an independent C fixture. With the database present, they also check the Dauna Mine ID, callback slots, address and flag calls.
 
 ## Trace the mine trigger
 

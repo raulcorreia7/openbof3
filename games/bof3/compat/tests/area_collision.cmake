@@ -48,4 +48,4 @@ string(REGEX MATCH "Callback g_AreaClimbMountStepHandlers[^;]+;" orig_climb_moun
 string(REGEX MATCH "Callback g_AreaClimbDismountStepHandlers[^;]+;" orig_climb_dismount_table "${game_data}")
 string(REGEX MATCH "Callback g_AreaClimbFollowerStepHandlers[^;]+;" orig_climb_follower_table "${game_data}")
 configure_file(area_collision.c.in area_collision.c @ONLY)
-target_sources(bof3_compat_tests PRIVATE ../transition/collision.cpp "${CMAKE_CURRENT_BINARY_DIR}/area_collision.c")
+target_sources(bof3_compat_tests PRIVATE ../../transition/collision.cpp "${CMAKE_CURRENT_BINARY_DIR}/area_collision.c")

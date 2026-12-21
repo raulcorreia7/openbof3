@@ -65,6 +65,7 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference an
   BOF3_DISC="/home/rcorreia/projects/bof3/decomp/inputs/external/Breath of Fire III (USA).cue"
   ```
 - **Headless env isolation:** `Makefile` sets `SDL_AUDIO_DRIVER=dummy`, `SDL_AUDIODRIVER=dummy`, and `SDL_VIDEODRIVER=dummy` (overridden to `SDL_VIDEODRIVER=offscreen` by the `linux-sdl-gpu` CTest preset), clears `DISPLAY`/`WAYLAND_DISPLAY`, and points `PULSE_SERVER`/`PIPEWIRE_REMOTE` to `/dev/null`.
+- **Test layout.** Keep tests, fixtures and test-only generators under the owning module’s `tests/` directory. Put shared game fixtures in `games/bof3/tests/fixtures/`, cross-module properties in `tests/properties/` and standalone timing programs in `benchmarks/`. Production sources cannot include test headers.
 - **Lean high-value tests (no test sprawl):** Consolidate unit, parity, and interactive E2E tests into lean, fast, behavioral/invariant suites rather than adding fragmented single-function or mock-heavy test files/targets. Keep 100% real coverage of C ABI/hot-reload, layer hygiene, determinism, zero-drift decomp oracle parity, ASan/UBSan, and real-disc interactive GPU playthroughs.
 
 ## Mandatory Verification Gate

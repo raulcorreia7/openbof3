@@ -16,7 +16,7 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import openbof_cook as cooker
 
 
@@ -346,7 +346,7 @@ class TestOpenBofCook(unittest.TestCase):
             (src / "pack.toml").rename(src / "mod.toml")
             pk4 = tmp_path / "astral.pk4"
 
-            script = Path(__file__).resolve().parent / "openbof_cook.py"
+            script = Path(__file__).resolve().parents[1] / "openbof_cook.py"
             p_cook = subprocess.run(
                 [
                     sys.executable,

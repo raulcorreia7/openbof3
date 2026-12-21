@@ -55,6 +55,18 @@ set(sdk_forbidden_lore
 )
 
 set(violations 0)
+# Test-only files belong to the owning module's tests/ tree. Check Python
+# entry points separately so platform and C++ rules only scan compiled files.
+foreach(dir IN ITEMS engine sdk games tools)
+	file(GLOB_RECURSE python_tests LIST_DIRECTORIES false "${ROOT}/${dir}/test_*.py" "${ROOT}/${dir}/*_test.py")
+	foreach(test IN LISTS python_tests)
+		file(RELATIVE_PATH path "${ROOT}" "${test}")
+		if(NOT path MATCHES "(^|/)tests/")
+			message(STATUS "layer-hygiene: test outside tests/ in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+	endforeach()
+endforeach()
 foreach(file IN LISTS files)
 	file(RELATIVE_PATH path "${ROOT}" "${file}")
 	# Skip third_party or poison test headers
@@ -64,6 +76,15 @@ foreach(file IN LISTS files)
 
 	file(READ "${file}" raw_text)
 	string(TOLOWER "${raw_text}" text)
+
+	if(NOT path MATCHES "(^|/)tests/")
+		if(path MATCHES "(^|/)(test_[^/]+|[^/]+_tests?|[^/]+_fixture)[.](cpp|cc|cxx|c|h|hpp)$" OR
+				text MATCHES "${include_prefix}(doctest/|([^>\"]+/)?tests/)" OR
+				raw_text MATCHES "(^|\n)[ \t]*TEST_CASE(_TEMPLATE)?[ \t]*[(]")
+			message(STATUS "layer-hygiene: test dependency or test outside tests/ in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+	endif()
 
 	# 1. engine/ must remain 100% game-agnostic
 	if(path MATCHES "^engine/")
