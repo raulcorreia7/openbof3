@@ -4,6 +4,7 @@
 #include <openbof3/sdk/pack.hpp>
 
 #include "fixtures/control_pack.hpp"
+#include "sys/campaign_control.hpp"
 #include "sys/campaign_data.hpp"
 #include "sys/campaign_mods.hpp"
 
@@ -387,4 +388,92 @@ TEST_CASE("CampaignMods publishes dirty state only and preserves prior blobs acr
     CHECK(saved_text(host, "test.prior") == "prior");
     CHECK(find_setting(host.settings, "test.live", "power")->value == 9);
     CHECK(find_setting(host.settings, "test.prior", "keep")->value == 42);
+}
+
+TEST_CASE("CampaignData loads the astral catalog, options and damage rule uncapped") {
+    engine::sim::SimWorld world;
+    const std::vector<std::string> paths{std::string{PACKS_DIR "/astral"}};
+    auto loaded = activate(paths, world);
+    REQUIRE_MESSAGE(loaded.has_value(), (loaded.has_value() ? std::string{} : loaded.error()));
+    REQUIRE(loaded->control != nullptr);
+
+    REQUIRE(loaded->catalog.masters.size() == 1u);
+    const Master& master = loaded->catalog.masters.front();
+    CHECK(master.id == "astral");
+    CHECK(master.display_name() == "astral");
+    CHECK(master.hp_mod == 10);
+    CHECK(master.pwr_mod == 3);
+    REQUIRE(master.milestones.size() == 1u);
+    CHECK(master.milestones.front().level == 5);
+    CHECK(master.milestones.front().skill == 9001);
+
+    REQUIRE(loaded->catalog.dragon_genes.size() == 1u);
+    const DragonGene* gene = loaded->catalog.find_dragon_gene("aurora");
+    REQUIRE(gene != nullptr);
+    CHECK(gene->display_name() == "aurora");
+    CHECK(gene->hp_mult == doctest::Approx(2.5));
+    CHECK(gene->pwr_mult == doctest::Approx(3.0));
+    CHECK(loaded->catalog.find_master("missing") == nullptr);
+
+    REQUIRE(loaded->catalog.party_members.size() == 6u);
+    for (usize i = 0u; i < 6u; ++i) {
+        const PartyMemberPrototype& member = loaded->catalog.party_members[i];
+        CHECK(member.id == "star_" + std::to_string(i + 1u));
+        REQUIRE(member.master.has_value());
+        CHECK(*member.master == "astral");
+        REQUIRE(member.level.has_value());
+        CHECK(*member.level == (i == 0u ? 500 : 12));
+        CHECK(member.exp == 0);
+    }
+    const PartyMemberPrototype* star_one = loaded->catalog.find_party_member("star_1");
+    REQUIRE(star_one != nullptr);
+    CHECK(star_one->level == 500);
+    CHECK(star_one->level.value() > 255);
+
+    auto* options = loaded->control->options();
+    REQUIRE(options != nullptr);
+    const auto index_of = [&](StrView id) {
+        const auto& rows = options->rows();
+        for (usize i = 0u; i < rows.size(); ++i) {
+            if (StrView{rows[i].option.id} == id) return i;
+        }
+        FAIL("missing astral option " << id);
+        return usize{};
+    };
+    const auto boost = index_of("boost");
+    const auto power = index_of("power");
+    const auto stance = index_of("stance");
+    const auto extra = index_of("extra");
+    const auto report = index_of("report");
+    CHECK(options->rows()[boost].option.kind == LuauOptionKind::Toggle);
+    CHECK(options->rows()[boost].value == 1);
+    CHECK(options->rows()[power].option.kind == LuauOptionKind::Slider);
+    CHECK(options->rows()[power].value == 2);
+    CHECK(options->rows()[stance].option.kind == LuauOptionKind::Choice);
+    CHECK(options->rows()[stance].value == 1);
+    CHECK(options->rows()[extra].option.kind == LuauOptionKind::Integer);
+    CHECK(options->rows()[report].option.kind == LuauOptionKind::Action);
+
+    CombatFormulas combat{};
+    EncounterPacing encounters{};
+    CampaignControl control;
+    control.bind(*loaded->control, combat, encounters);
+    REQUIRE(control.combat_bound());
+    CHECK(combat.normal_damage_modifier.modulate(10) == 20);
+
+    REQUIRE(options->change(power, 3).has_value());
+    CHECK(combat.normal_damage_modifier.modulate(10) == 30);
+    REQUIRE(options->change(stance, 2).has_value());
+    REQUIRE(options->change(extra, 5).has_value());
+    CHECK(combat.normal_damage_modifier.modulate(10) == 35);
+    auto reported = options->change(report, 0);
+    REQUIRE(reported.has_value());
+    CHECK(*reported == "Astral power x3");
+    control.unbind();
+
+    engine::sim::SimWorld duplicate_world;
+    const std::vector<std::string> duplicates{paths.front(), paths.front()};
+    auto duplicate = CampaignData::prepare(duplicates, duplicate_world);
+    REQUIRE_FALSE(duplicate.has_value());
+    CHECK(duplicate.error().contains("duplicate"));
 }

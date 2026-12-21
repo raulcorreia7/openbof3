@@ -8,6 +8,7 @@
 #include <engine/sim/mod_profile.hpp>
 #include <foundation/io/vfs.hpp>
 
+#include "campaign_catalog.hpp"
 #include "dialogue/dialogue_pack.hpp"
 #include "input.hpp"
 #include "texture_pack.hpp"
@@ -34,6 +35,7 @@ struct CampaignData {
     InputRepeat::Cadence repeat;
     InventoryRules::Rewards rewards;
     TexturePack textures;
+    CampaignCatalog catalog;
     Progression progression{};
     u32 encounter_percent{100};
     std::optional<EscapeBonuses> escape_bonuses;

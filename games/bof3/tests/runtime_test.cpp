@@ -18,6 +18,7 @@
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world_map_controls.hpp>
 #include <engine/core/dynlib.hpp>
+#include <engine/sim/mod_options.hpp>
 #include <foundation/io/vfs.hpp>
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/test/stored_zip.hpp>
@@ -25,6 +26,7 @@
 #include "camera/camera.hpp"
 #include "menu/config_window.hpp"
 #include "menu/name_entry.hpp"
+#include "sys/campaign_catalog.hpp"
 #include "sys/dialogue/dialogue_preview.hpp"
 #include "sys/fade.hpp"
 #include "sys/field_motion.hpp"
@@ -1616,6 +1618,74 @@ TEST_CASE("ConfigWindow wraps retail option ranges and confirms on Start") {
     CHECK(cfg.tick(0u, HostInputConfirm, opts) == ConfigResult::Active);
     CHECK(cfg.selected_row() == ConfigWindow::kRowCount - 1u);
     CHECK(cfg.tick(0u, HostInputConfirm, opts) == ConfigResult::Confirmed);
+}
+
+TEST_CASE("Astral pack updates the world catalog, reloads atomically, and unloads cleanly") {
+    Campaign campaign;
+    campaign.bridge.mod_path = PACKS_DIR "/astral";
+    REQUIRE_MESSAGE(campaign.start(), campaign.bridge.frame.status_banner);
+    auto& ctx = campaign.world.registry().ctx();
+    REQUIRE(ctx.contains<CampaignCatalog>());
+    const auto& catalog = ctx.get<CampaignCatalog>();
+    REQUIRE(catalog.masters.size() == 1u);
+    CHECK(catalog.find_master("astral") != nullptr);
+    CHECK(catalog.find_dragon_gene("aurora") != nullptr);
+    REQUIRE(catalog.find_party_member("star_1") != nullptr);
+    CHECK(catalog.find_party_member("star_1")->level == 500);
+    CHECK(catalog.find_party_member("star_2")->level == 12);
+
+    auto* options = ctx.find<ModOptions>();
+    REQUIRE(options != nullptr);
+    const auto option_index = [&](StrView id) {
+        const auto& rows = options->rows();
+        for (usize i = 0u; i < rows.size(); ++i) {
+            if (StrView{rows[i].option.id} == id) return i;
+        }
+        FAIL("missing astral option " << id);
+        return usize{};
+    };
+    const auto power = option_index("power");
+    REQUIRE(options->change(power, 3).has_value());
+    CHECK(ctx.get<CombatFormulas>().normal_damage_modifier.modulate(10) == 30);
+
+    const fixtures::TemporaryDirectory temporary;
+    const auto broken = temporary.path() / "broken_astral";
+    std::filesystem::create_directories(broken / "scripts");
+    std::ofstream(broken / "pack.toml")
+        << "[pack]\nid='test.broken_astral'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='mod'\n";
+    std::ofstream(broken / "scripts/data.luau")
+        << R"(data.extend({{type="master", id="intruder", hp_mod=99, pwr_mod=4, milestone_level=1, milestone_skill=7}}))";
+    std::ofstream(broken / "scripts/control.luau") << R"luau(error("broken-astral-control"))luau";
+    campaign.bridge.mod_path = broken.string();
+    campaign.bridge.input.pressed_mask = HostInputReload;
+    campaign.host.tick(1.0 / 60.0);
+    CHECK(campaign.bridge.frame.reload_count == 0);
+    CHECK(campaign.bridge.frame.status_banner.contains("broken-astral-control"));
+    CHECK(ctx.get<CampaignCatalog>().find_master("astral") != nullptr);
+    CHECK(ctx.get<CampaignCatalog>().find_master("intruder") == nullptr);
+    CHECK(options->rows()[power].value == 3);
+    CHECK(ctx.get<CombatFormulas>().normal_damage_modifier.modulate(10) == 30);
+
+    campaign.bridge.mod_path.clear();
+    ctx.emplace<ModSources>(ModSources{{PACKS_DIR "/astral", PACKS_DIR "/astral"}});
+    campaign.bridge.input.pressed_mask = HostInputReload;
+    campaign.host.tick(1.0 / 60.0);
+    CHECK(campaign.bridge.frame.reload_count == 0);
+    CHECK(campaign.bridge.frame.status_banner.contains("duplicate"));
+    CHECK(ctx.get<CampaignCatalog>().find_master("astral") != nullptr);
+    ctx.erase<ModSources>();
+
+    campaign.bridge.mod_path = PACKS_DIR "/astral";
+    campaign.bridge.input.pressed_mask = HostInputReload;
+    campaign.host.tick(1.0 / 60.0);
+    REQUIRE_MESSAGE(campaign.bridge.frame.reload_count == 1, campaign.bridge.frame.status_banner);
+    CHECK(campaign.bridge.frame.status_banner.empty());
+    CHECK(ctx.get<CampaignCatalog>().find_master("astral") != nullptr);
+    CHECK(ctx.get<CampaignCatalog>().find_master("intruder") == nullptr);
+
+    campaign.host.unload();
+    CHECK_FALSE(ctx.contains<CampaignCatalog>());
+    CHECK(ctx.find<ModOptions>() == nullptr);
 }
 
 } // namespace

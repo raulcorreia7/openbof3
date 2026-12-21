@@ -8,6 +8,7 @@
 #include <openbof3/sdk/game_api.hpp>
 #include <openbof3/sdk/host_bridge.hpp>
 
+#include "sys/campaign_catalog.hpp"
 #include "sys/campaign_data.hpp"
 #include "sys/campaign_mods.hpp"
 #include "sys/dialogue/dialogue_preview.hpp"
@@ -92,6 +93,7 @@ std::expected<void, std::string> apply_campaign_data(const EngineApi* api, bof3:
         auto applied = data.dialogue ? preview->choose_pack(std::move(*data.dialogue)) : preview->clear();
         if (!applied) return std::unexpected("Dialogue: " + applied.error());
     }
+    ctx.get<bof3::CampaignCatalog>() = std::move(data.catalog);
     ctx.get<bof3::TexturePack>() = std::move(data.textures);
     ctx.get<bof3::MenuLabels>() = std::move(data.labels);
     ctx.get<bof3::TitleSequence>().timing = data.title;
@@ -223,6 +225,7 @@ std::expected<void, std::string> install_session(const EngineApi* api, const bof
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.emplace<T>(); });
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     ctx.get<bof3::ScenarioState>().variables.resize(session.script_slots);
+    ctx.emplace<bof3::CampaignCatalog>();
     ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(), 256u, "en");
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     auto& events = static_cast<SimWorld*>(api->world)->event_bus();
@@ -279,6 +282,7 @@ void on_unload(const EngineApi* api, bool) {
     }
     ctx.erase<InputDefaults>();
     ctx.erase<PackState>();
+    ctx.erase<bof3::CampaignCatalog>();
     ctx.erase<bof3::TexturePack>();
     ctx.erase<bof3::InputRepeat>();
     bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.erase<T>(); });
