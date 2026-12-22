@@ -22,6 +22,12 @@ using namespace core;
 using core::SPSCRingBuffer;
 using core::Str;
 
+inline constexpr u32 kDefaultAudioSampleRateHz = 48000u;
+inline constexpr u32 kDefaultAudioChannels = 2u;
+inline constexpr usize kDefaultInitialVoiceCapacity = 256u;
+inline constexpr u32 kDefaultAudioBlockFrames = 2048u;
+inline constexpr usize kAudioCommandRingCapacity = 1024u;
+
 struct VoiceHandle {
     u32 id = 0;
 
@@ -31,8 +37,9 @@ struct VoiceHandle {
 };
 
 // Decodes WAV / FLAC / OGG / MP3 from memory into interleaved float32 PCM via miniaudio.
-[[nodiscard]] Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes, u32 target_sample_rate = 48000,
-                                                           u32 target_channels = 2);
+[[nodiscard]] Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes,
+                                                           u32 target_sample_rate = kDefaultAudioSampleRateHz,
+                                                           u32 target_channels = kDefaultAudioChannels);
 
 // Add interleaved stereo frames with independent gains. Source and destination must not overlap.
 void mix_add_stereo_simd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept;
@@ -42,8 +49,9 @@ void mix_add_stereo_simd(f32* dst, const f32* src, usize frame_count, f32 gain_l
 
 class AudioEngine {
 public:
-    explicit AudioEngine(u32 sample_rate = 48000, u32 channels = 2, usize initial_voice_capacity = 256,
-                         u32 max_block_frames = 2048);
+    explicit AudioEngine(u32 sample_rate = kDefaultAudioSampleRateHz, u32 channels = kDefaultAudioChannels,
+                         usize initial_voice_capacity = kDefaultInitialVoiceCapacity,
+                         u32 max_block_frames = kDefaultAudioBlockFrames);
     ~AudioEngine();
 
     AudioEngine(const AudioEngine&) = delete;
@@ -137,7 +145,7 @@ private:
     void drain_commands_rt() noexcept;
     void apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
 
-    SPSCRingBuffer<AudioCommand, 1024> cmd_ring_{};
+    SPSCRingBuffer<AudioCommand, kAudioCommandRingCapacity> cmd_ring_{};
     std::atomic<u32> next_voice_id_{1};
     std::atomic<u64> xrun_count_{0};
     std::atomic<u64> rendered_frames_{0};
@@ -153,8 +161,8 @@ private:
     std::vector<f32> sdl_callback_scratch_;
     ReverbCombState reverb_{};
     AudioSynthNode active_synth_{};
-    u32 sample_rate_ = 48000;
-    u32 channels_ = 2;
+    u32 sample_rate_ = kDefaultAudioSampleRateHz;
+    u32 channels_ = kDefaultAudioChannels;
     Vec3 listener_pos_{0.0f};
     Vec3 listener_right_{1.0f, 0.0f, 0.0f};
     bool has_synth_ = false;

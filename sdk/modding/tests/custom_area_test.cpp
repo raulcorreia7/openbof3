@@ -3,6 +3,7 @@
 #include <openbof/modding/mod_loader.hpp>
 
 #include <doctest/doctest.h>
+#include <limits>
 
 using namespace openbof;
 using namespace openbof::modding;
@@ -188,4 +189,54 @@ TEST_CASE("sdk::modding compute_ramp_corners generates continuous monotonic heig
     CHECK(bottom[0] == doctest::Approx(0.1875f));
     CHECK(top[0] == doctest::Approx(0.75f));
     CHECK(top[2] == doctest::Approx(0.5625f));
+}
+
+TEST_CASE("sdk::modding custom_area allows large dimensions and rejects zero or overflowing specs") {
+    CustomAreaSpec large_sq{};
+    large_sq.id = "large_sq";
+    large_sq.width = 512u;
+    large_sq.height = 512u;
+    large_sq.spawn = {256.0f, 256.0f};
+    CHECK(validate_custom_area(large_sq).empty());
+
+    CustomAreaSpec large_rect{};
+    large_rect.id = "large_rect";
+    large_rect.width = 1024u;
+    large_rect.height = 512u;
+    large_rect.spawn = {512.0f, 256.0f};
+    CustomAreaRegion east_hall{};
+    east_hall.id = "east_hall";
+    east_hall.x = 900u;
+    east_hall.y = 400u;
+    east_hall.w = 124u;
+    east_hall.h = 112u;
+    large_rect.regions.push_back(east_hall);
+    CHECK(validate_custom_area(large_rect).empty());
+
+    CustomAreaSpec zero_w = large_sq;
+    zero_w.id = "zero_w";
+    zero_w.width = 0u;
+    CHECK_FALSE(validate_custom_area(zero_w).empty());
+
+    CustomAreaSpec zero_h = large_sq;
+    zero_h.id = "zero_h";
+    zero_h.height = 0u;
+    CHECK_FALSE(validate_custom_area(zero_h).empty());
+
+    CustomAreaSpec overflow_dims = large_sq;
+    overflow_dims.id = "overflow_dims";
+    overflow_dims.width = 100000u;
+    overflow_dims.height = 100000u;
+    CHECK_FALSE(validate_custom_area(overflow_dims).empty());
+
+    CustomAreaSpec overflow_region = large_sq;
+    overflow_region.id = "overflow_region";
+    CustomAreaRegion bad_span{};
+    bad_span.id = "bad_span";
+    bad_span.x = 10u;
+    bad_span.y = 10u;
+    bad_span.w = std::numeric_limits<u32>::max();
+    bad_span.h = 1u;
+    overflow_region.regions.push_back(bad_span);
+    CHECK_FALSE(validate_custom_area(overflow_region).empty());
 }

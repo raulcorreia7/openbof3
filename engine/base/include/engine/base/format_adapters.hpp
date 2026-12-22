@@ -12,6 +12,7 @@
 #include <engine/base/strings.hpp>
 
 #include <functional>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -35,12 +36,40 @@ inline constexpr StrID kFormatCsv = "csv"_id;
 inline constexpr StrID kFormatMd = "md"_id;
 inline constexpr StrID kFormatMarkdown = "markdown"_id;
 
+inline constexpr u32 kDefaultMaxImageDimension = 16384u;
+inline constexpr u64 kDefaultMaxImagePixels = u64{64} * 1024u * 1024u;
+inline constexpr u64 kDefaultMaxImageWorkbufBytes = u64{64} * 1024u * 1024u;
+inline constexpr u32 kRgbaChannels = 4u;
+
+struct ImageDecodeLimits {
+    u32 max_dimension = kDefaultMaxImageDimension;
+    u64 max_pixels = kDefaultMaxImagePixels;
+    u64 max_workbuf_bytes = kDefaultMaxImageWorkbufBytes;
+
+    [[nodiscard]] static constexpr ImageDecodeLimits unbounded() noexcept {
+        return ImageDecodeLimits{
+            .max_dimension = std::numeric_limits<u32>::max(),
+            .max_pixels = std::numeric_limits<u64>::max(),
+            .max_workbuf_bytes = std::numeric_limits<u64>::max(),
+        };
+    }
+};
+
+[[nodiscard]] constexpr bool image_dimensions_allowed(u64 w, u64 h, const ImageDecodeLimits& limits = {}) noexcept {
+    if (w == 0u || h == 0u || w > limits.max_dimension || h > limits.max_dimension) return false;
+    if (w > (limits.max_pixels / h)) return false;
+    const u64 max_rgba_pixels = static_cast<u64>(std::numeric_limits<usize>::max()) / u64{kRgbaChannels};
+    return w <= (max_rgba_pixels / h);
+}
+
 struct DecodedImage {
     u32 width = 0;
     u32 height = 0;
-    u32 channels = 4;
+    u32 channels = kRgbaChannels;
     std::vector<byte> rgba8;
 };
+
+[[nodiscard]] Expected<DecodedImage, AssetError> decode_image(ByteSpan raw, const ImageDecodeLimits& limits = {});
 
 struct DecodedKTX2Level {
     u64 byte_offset = 0;
