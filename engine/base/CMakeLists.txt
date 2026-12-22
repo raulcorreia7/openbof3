@@ -189,6 +189,8 @@ if(BASE_BUILD_RUNTIME)
 		FILES
 			include/engine/base/base.hpp
 			include/engine/base/math.hpp
+			include/engine/base/color.hpp
+			include/engine/base/bounds.hpp
 			include/engine/base/audio_clip.hpp
 			include/engine/base/audio_synth.h
 			include/engine/base/log.hpp
@@ -353,4 +355,5 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::base)
 	add_doctest_source(engine_base_tests engine_base_achievements tests/achievements_test.cpp)
 	add_doctest_source(engine_base_tests engine_base_perf_primitives tests/perf_primitives_test.cpp)
 	add_doctest_source(engine_base_tests engine_base_quad_geometry tests/quad_geometry_test.cpp)
+	add_doctest_source(engine_base_tests engine_base_color_bounds tests/color_bounds_test.cpp)
 endif()
