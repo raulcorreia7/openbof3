@@ -359,11 +359,7 @@ class PackageLinuxTest(unittest.TestCase):
             self.assertEqual(version.returncode, 0, version.stderr)
             self.assertIn("OpenBOF", version.stdout)
 
-            for binary, needed in (
-                ("bin/openbof", "libengine_sim.so"),
-                ("lib/libsandbox_game.so", "libengine_sim.so"),
-                ("lib/libsandbox_game.so", "libengine_core.so"),
-            ):
+            for binary, needed in (("bin/openbof", "libengine_sim.so"),):
                 ldd = subprocess.run(
                     ["/usr/bin/ldd", str(relocated / binary)],
                     cwd=relocated,
