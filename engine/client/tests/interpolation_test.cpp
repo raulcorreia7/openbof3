@@ -5,10 +5,13 @@
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/world.hpp>
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <doctest/doctest.h>
 #include <iostream>
+#include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -146,4 +149,183 @@ TEST_CASE("interpolation_test: camera_fixed_clock_late_latch_and_arena_ui") {
 
     dev.destroy_buffer(vb);
     dev.destroy_texture(tex);
+}
+
+TEST_CASE("interpolation_test: vsync_jitter_snap_60Hz") {
+    FixedTimestepClock clock{1.0 / 60.0, 4u};
+    constexpr std::array<f64, 12> kJitterSec = {
+        0.00020, -0.00020, 0.00018, -0.00019, 0.00024, -0.00024,
+        0.00010, -0.00015, 0.00021, -0.00012, 0.00005, -0.00022,
+    };
+
+    for (const f64 jitter : kJitterSec) {
+        const auto res = clock.advance((1.0 / 60.0) + jitter);
+        CHECK(res.sim_ticks == 1u);
+        CHECK(std::isfinite(res.alpha));
+        CHECK(res.alpha == doctest::Approx(0.0).epsilon(1e-9));
+        CHECK(clock.alpha() == doctest::Approx(0.0).epsilon(1e-9));
+    }
+}
+
+TEST_CASE("interpolation_test: hfr_monotonic_presentation_120_to_240Hz") {
+    constexpr std::array<u32, 5> kPresentRates = {120u, 144u, 165u, 180u, 240u};
+    constexpr f64 kSimDt = 1.0 / 60.0;
+    constexpr f32 kStepX = 6.0f;
+
+    for (const u32 present_hz : kPresentRates) {
+        CAPTURE(present_hz);
+        FixedTimestepClock clock{kSimDt, 6u};
+        const f64 present_dt = 1.0 / static_cast<f64>(present_hz);
+
+        engine::sim::PrevTransform prev{Vec3{0.0f, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+        engine::sim::Transform curr{Vec3{kStepX, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+
+        f64 last_alpha = -1.0;
+        f32 last_x = -1.0f;
+        u32 total_ticks = 0u;
+
+        for (u32 frame = 0u; frame < present_hz; ++frame) {
+            const auto res = clock.advance(present_dt);
+            CHECK(std::isfinite(res.alpha));
+            CHECK(res.alpha >= 0.0);
+            CHECK(res.alpha <= 1.0);
+            if (res.sim_ticks == 0u) {
+                CHECK(res.alpha > last_alpha);
+            } else {
+                for (u32 t = 0u; t < res.sim_ticks; ++t) {
+                    prev.position = curr.position;
+                    curr.position.x += kStepX;
+                }
+                total_ticks += res.sim_ticks;
+            }
+            const auto pose = interpolate_transform(prev, curr, false, static_cast<f32>(res.alpha));
+            CHECK(std::isfinite(pose.position.x));
+            CHECK(pose.position.x >= last_x);
+            last_x = pose.position.x;
+            last_alpha = res.alpha;
+        }
+        CHECK(total_ticks >= 59u);
+        CHECK(total_ticks <= 61u);
+    }
+
+    // Exact 3 * (1 / 180) boundary must produce 1 tick with zero residual drift.
+    FixedTimestepClock clock180{kSimDt, 4u};
+    CHECK(clock180.advance(1.0 / 180.0).sim_ticks == 0u);
+    CHECK(clock180.advance(1.0 / 180.0).sim_ticks == 0u);
+    const auto tick3 = clock180.advance(1.0 / 180.0);
+    CHECK(tick3.sim_ticks == 1u);
+    CHECK(tick3.alpha == doctest::Approx(0.0).epsilon(1e-9));
+}
+
+TEST_CASE("interpolation_test: non_finite_alpha_and_antipodal_quat") {
+    const engine::sim::PrevTransform prev{Vec3{2.0f, 3.0f, 4.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+    const engine::sim::Transform curr{Vec3{10.0f, 11.0f, 12.0f}, Quat{0.0f, 1.0f, 0.0f, 0.0f}, Vec3{2.0f, 2.0f, 2.0f}};
+    const CameraState cam_prev{Vec3{1.0f, 2.0f, 3.0f}, 0.5f, 0.2f, 5.0f, Vec3{0.5f, -0.5f, 0.25f}};
+    const CameraState cam_curr{Vec3{9.0f, 6.0f, 7.0f}, 1.5f, 0.4f, 9.0f, Vec3{2.5f, 1.5f, -0.75f}};
+
+    constexpr std::array<f32, 3> kBadAlphas = {
+        std::numeric_limits<f32>::quiet_NaN(),
+        std::numeric_limits<f32>::infinity(),
+        -std::numeric_limits<f32>::infinity(),
+    };
+
+    for (const f32 bad : kBadAlphas) {
+        const auto pose = interpolate_transform(prev, curr, false, bad);
+        CHECK(std::isfinite(pose.position.x));
+        CHECK(std::isfinite(pose.rotation.w));
+        CHECK(std::isfinite(pose.scale.x));
+        CHECK(pose.position.x == doctest::Approx(prev.position.x));
+
+        const auto snapped_pose = interpolate_transform(prev, curr, true, bad);
+        CHECK(snapped_pose.position.x == doctest::Approx(curr.position.x));
+
+        const auto cam = interpolate_camera(cam_prev, cam_curr, false, bad);
+        CHECK(std::isfinite(cam.position.x));
+        CHECK(std::isfinite(cam.yaw_rad));
+        CHECK(std::isfinite(cam.pan_offset.x));
+        CHECK(cam.position.x == doctest::Approx(cam_prev.position.x));
+        CHECK(cam.pan_offset.x == doctest::Approx(cam_prev.pan_offset.x));
+
+        const auto snapped_cam = interpolate_camera(cam_prev, cam_curr, true, bad);
+        CHECK(snapped_cam.position.x == doctest::Approx(cam_curr.position.x));
+        CHECK(snapped_cam.pan_offset.x == doctest::Approx(cam_curr.pan_offset.x));
+    }
+
+    // Antipodal quaternions q and -q represent the same orientation: mid-slerp must not flip 360 degrees.
+    const Quat q = glm::normalize(Quat{0.8f, 0.2f, 0.4f, -0.1f});
+    const engine::sim::PrevTransform p_anti{Vec3{0.0f}, q, Vec3{1.0f}};
+    const engine::sim::Transform c_anti{Vec3{0.0f}, -q, Vec3{1.0f}};
+    const auto mid_anti = interpolate_transform(p_anti, c_anti, false, 0.5f);
+    CHECK(std::isfinite(mid_anti.rotation.w));
+    CHECK(std::abs(glm::dot(q, mid_anti.rotation)) > 0.9999f);
+}
+
+TEST_CASE("interpolation_test: camera_multiturn_yaw_and_pan_offset") {
+    constexpr f32 kPi = std::numbers::pi_v<f32>;
+    constexpr f32 kDegToRad = kPi / 180.0f;
+
+    // 350 deg -> 10 deg takes +20 deg shortest arc across 0/360 seam.
+    const CameraState prev_deg{Vec3{0.0f}, 350.0f * kDegToRad, 0.1f, 8.0f, Vec3{0.0f, 1.0f, 2.0f}};
+    const CameraState curr_deg{Vec3{4.0f}, 10.0f * kDegToRad, 0.5f, 12.0f, Vec3{2.0f, 5.0f, -2.0f}};
+    const CameraState mid_deg = interpolate_camera(prev_deg, curr_deg, false, 0.5f);
+    CHECK(std::remainder(mid_deg.yaw_rad, 2.0f * kPi) == doctest::Approx(0.0f).epsilon(1e-4f));
+    CHECK(mid_deg.pan_offset.x == doctest::Approx(1.0f));
+    CHECK(mid_deg.pan_offset.y == doctest::Approx(3.0f));
+    CHECK(mid_deg.pan_offset.z == doctest::Approx(0.0f));
+
+    // Multi-turn wraparound: 3*pi + 0.1 -> -pi - 0.1 has shortest delta -0.2 rad.
+    const CameraState prev_mt{Vec3{0.0f}, 3.0f * kPi + 0.1f, 0.0f, 5.0f, Vec3{-1.0f, 0.0f, 0.0f}};
+    const CameraState curr_mt{Vec3{0.0f}, -kPi - 0.1f, 0.0f, 5.0f, Vec3{3.0f, 0.0f, 0.0f}};
+    const CameraState mid_mt = interpolate_camera(prev_mt, curr_mt, false, 0.5f);
+    CHECK(mid_mt.yaw_rad == doctest::Approx(3.0f * kPi).epsilon(1e-4f));
+    CHECK(mid_mt.pan_offset.x == doctest::Approx(1.0f));
+
+    // Teleport snaps pan_offset and yaw immediately.
+    const CameraState snap = interpolate_camera(prev_mt, curr_mt, true, 0.25f);
+    CHECK(snap.yaw_rad == doctest::Approx(curr_mt.yaw_rad));
+    CHECK(snap.pan_offset.x == doctest::Approx(curr_mt.pan_offset.x));
+}
+
+TEST_CASE("interpolation_test: ultrawide_hor_plus_projection_and_visibility") {
+    constexpr f32 kBaseVfov = std::numbers::pi_v<f32> / 3.0f; // 60 deg
+
+    const auto p_4_3 = compute_ultrawide_projection(1280u, 960u, kBaseVfov);
+    const auto p_16_9 = compute_ultrawide_projection(1920u, 1080u, kBaseVfov);
+    const auto p_21_9 = compute_ultrawide_projection(2520u, 1080u, kBaseVfov);
+    const auto p_32_9 = compute_ultrawide_projection(3840u, 1080u, kBaseVfov);
+
+    CHECK(p_4_3.vertical_fov_rad == doctest::Approx(kBaseVfov));
+    CHECK(p_16_9.vertical_fov_rad == doctest::Approx(kBaseVfov));
+    CHECK(p_21_9.vertical_fov_rad == doctest::Approx(kBaseVfov));
+    CHECK(p_32_9.vertical_fov_rad == doctest::Approx(kBaseVfov));
+
+    CHECK(p_4_3.horizontal_fov_rad < p_16_9.horizontal_fov_rad);
+    CHECK(p_16_9.horizontal_fov_rad < p_21_9.horizontal_fov_rad);
+    CHECK(p_21_9.horizontal_fov_rad < p_32_9.horizontal_fov_rad);
+
+    CHECK(p_4_3.guard_band_margin_x >= 0.1f);
+    CHECK(p_16_9.guard_band_margin_x == doctest::Approx(0.1f));
+    CHECK(p_21_9.guard_band_margin_x > p_16_9.guard_band_margin_x);
+    CHECK(p_32_9.guard_band_margin_x > p_21_9.guard_band_margin_x);
+
+    // Zero viewport dimensions fall back safely without NaN or division by zero.
+    const auto p_zero = compute_ultrawide_projection(0u, 0u, kBaseVfov);
+    CHECK(std::isfinite(p_zero.aspect_ratio));
+    CHECK(p_zero.aspect_ratio == doctest::Approx(kBaseAspectRatio));
+    CHECK(std::isfinite(p_zero.horizontal_fov_rad));
+
+    // Edge sphere just outside the bare 32:9 frustum stays visible inside the ultrawide guard band.
+    const f32 depth = 10.0f;
+    const f32 bare_half_width = depth * std::tan(0.5f * p_32_9.horizontal_fov_rad);
+    const Vec3 edge_pos{bare_half_width * 1.1f, 0.0f, -depth};
+    UltrawideProjection no_guard = p_32_9;
+    no_guard.guard_band_margin_x = 0.0f;
+    no_guard.guard_band_margin_y = 0.0f;
+    CHECK(!is_sphere_visible_ultrawide(no_guard, edge_pos, 0.2f));
+    CHECK(is_sphere_visible_ultrawide(p_32_9, edge_pos, 0.2f));
+
+    // Far off-screen sphere and sphere behind camera are culled cleanly.
+    CHECK(!is_sphere_visible_ultrawide(p_32_9, Vec3{bare_half_width * 2.0f, 0.0f, -depth}, 0.2f));
+    CHECK(!is_sphere_visible_ultrawide(p_32_9, Vec3{0.0f, 0.0f, 5.0f}, 0.5f));
+    CHECK(!is_sphere_visible_ultrawide(p_32_9, Vec3{0.0f, 0.0f, -2000.0f}, 1.0f));
 }

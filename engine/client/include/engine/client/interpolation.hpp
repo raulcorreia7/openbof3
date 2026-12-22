@@ -7,8 +7,10 @@
 #include <engine/sim/components.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <entt/entity/registry.hpp>
 #include <utility>
 #include <vector>
@@ -75,11 +77,37 @@ struct CameraState {
     f32 yaw_rad = 0.0f;
     f32 pitch_rad = 0.0f;
     f32 distance = 1.0f;
+    Vec3 pan_offset{0.0f, 0.0f, 0.0f};
 };
 
 // Shortest-arc angular + linear camera interpolation; snaps immediately when teleported.
 [[nodiscard]] CameraState interpolate_camera(const CameraState& prev, const CameraState& curr, bool teleported,
                                              f32 alpha) noexcept;
+
+inline constexpr f32 kMinAspectRatio = 4.0f / 3.0f;
+inline constexpr f32 kBaseAspectRatio = 16.0f / 9.0f;
+inline constexpr f32 kMaxAspectRatio = 32.0f / 9.0f;
+
+// Hor+ projection parameters across 4:3..32:9 viewports with aspect-scaled guard-band margins.
+// Margins are fractional extensions applied to the horizontal and vertical frustum half-slopes.
+struct UltrawideProjection {
+    f32 aspect_ratio = kBaseAspectRatio;
+    f32 vertical_fov_rad = 1.0f;
+    f32 horizontal_fov_rad = 1.0f;
+    f32 guard_band_margin_x = 0.1f;
+    f32 guard_band_margin_y = 0.1f;
+};
+
+// Computes a Hor+ projection keeping vertical FOV constant while widening horizontal FOV and
+// scaling guard_band_margin_x upward for aspects wider than kBaseAspectRatio to avoid edge popping.
+[[nodiscard]] UltrawideProjection compute_ultrawide_projection(u32 viewport_w, u32 viewport_h,
+                                                               f32 base_vertical_fov_rad,
+                                                               f32 base_guard_band = 0.1f) noexcept;
+
+// Tests a sphere in right-handed view space (-Z forward) against the frustum expanded by the
+// projection's guard_band_margin_x and guard_band_margin_y.
+[[nodiscard]] bool is_sphere_visible_ultrawide(const UltrawideProjection& proj, Vec3 view_space_pos, f32 radius,
+                                               f32 near_z = 0.05f, f32 far_z = 1000.0f) noexcept;
 
 // Decoupled fixed-timestep simulation accumulator with normalized presentation alpha in [0, 1].
 struct StepResult {
@@ -91,13 +119,18 @@ class FixedTimestepClock {
 public:
     explicit FixedTimestepClock(f64 sim_dt_seconds = FrameSchedule::seconds,
                                 u32 max_catchup = FrameSchedule::catch_up_limit) noexcept
-        : sim_dt_(sim_dt_seconds > 0.0 ? sim_dt_seconds : FrameSchedule::seconds),
+        : sim_dt_((std::isfinite(sim_dt_seconds) && sim_dt_seconds > 0.0) ? sim_dt_seconds : FrameSchedule::seconds),
           max_catchup_(max_catchup > 0u ? max_catchup : 1u) {}
 
     [[nodiscard]] StepResult advance(f64 elapsed_seconds) noexcept;
     void reset() noexcept { accumulator_ = 0.0; }
     [[nodiscard]] f64 sim_dt() const noexcept { return sim_dt_; }
-    [[nodiscard]] f64 alpha() const noexcept { return accumulator_ / sim_dt_; }
+    [[nodiscard]] f64 alpha() const noexcept {
+        if (!std::isfinite(sim_dt_) || sim_dt_ <= 0.0 || !std::isfinite(accumulator_)) {
+            return 0.0;
+        }
+        return std::clamp(accumulator_ / sim_dt_, 0.0, 1.0);
+    }
 
 private:
     f64 sim_dt_;
