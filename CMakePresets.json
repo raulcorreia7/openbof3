@@ -47,6 +47,14 @@
       }
     },
     {
+      "name": "linux-dev-gpu",
+      "displayName": "Linux Fast Dev SDL_GPU (Ninja, -Og -g1, Split DWARF, PCH)",
+      "inherits": "linux-dev",
+      "cacheVariables": {
+        "ENGINE_RHI_BACKEND": "sdl_gpu"
+      }
+    },
+    {
       "name": "linux-debug",
       "displayName": "Linux Debug (Ninja)",
       "inherits": "linux-base",
@@ -126,6 +134,10 @@
       "configurePreset": "linux-dev"
     },
     {
+      "name": "linux-dev-gpu",
+      "configurePreset": "linux-dev-gpu"
+    },
+    {
       "name": "linux-debug",
       "configurePreset": "linux-debug"
     },
@@ -185,6 +197,14 @@
       "name": "linux-dev",
       "inherits": "linux-test-base",
       "configurePreset": "linux-dev"
+    },
+    {
+      "name": "linux-dev-gpu",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-dev-gpu",
+      "environment": {
+        "SDL_VIDEODRIVER": "offscreen"
+      }
     },
     {
       "name": "linux-debug",

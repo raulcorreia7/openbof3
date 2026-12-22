@@ -14,6 +14,11 @@ dev:
     cmake --preset linux-dev
     cmake --build --preset linux-dev -j {{jobs}}
 
+# Configure and build the fast linux-dev-gpu SDL_GPU preset (-Og -g1, split DWARF, PCH).
+dev-gpu:
+    cmake --preset linux-dev-gpu
+    cmake --build --preset linux-dev-gpu -j {{jobs}}
+
 # Build and run the full CTest suite for linux-dev (headless isolated).
 test: dev
     {{headless_env}} ctest --preset linux-dev -j {{jobs}} --output-on-failure

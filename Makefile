@@ -51,14 +51,14 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 
 .PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
 .PHONY: asan-game fuzz bench studio-pack
-.PHONY: dev test-dev run-sandbox ffi ffi-sdk new-mod new-game
+.PHONY: dev dev-gpu test-dev run-sandbox ffi ffi-sdk new-mod new-game
 
 ##@ Start
 help: ## Show available targets and variables.
 	@echo "OpenBOF: C++23 EnTT engine and BOF3 reimplementation (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Presets:   linux-sandbox | linux-game | linux-sdk | linux-dev | linux-debug | linux-release | linux-sdl-gpu | linux-asan | linux-tsan"
+	@echo "Presets:   linux-sandbox | linux-game | linux-sdk | linux-dev | linux-dev-gpu | linux-debug | linux-release | linux-sdl-gpu | linux-asan | linux-tsan"
 	@echo "Layout:    build/<preset>/{bin,lib,tests,captures}"
 	@echo "Variables: PRESET=$(PRESET), RELEASE_PRESET=$(RELEASE_PRESET), GAME_PRESET=$(GAME_PRESET), SANDBOX_PRESET=$(SANDBOX_PRESET), JOBS=$(JOBS), CHECK=$(CHECK), CMAKE_ARGS=..., ARGS=..."
 	@echo "Disc:      DISC=\"<USA disc or folder>\" (or BOF3_DISC=...); required for 'run', optional for 'test'"
@@ -130,6 +130,9 @@ run-sandbox: sandbox ## Alias for sandbox: build and launch the example game wit
 
 dev: build/linux-dev/build.ninja ## Configure and build the fast linux-dev preset.
 	cmake --build --preset linux-dev -j $(JOBS)
+
+dev-gpu: build/linux-dev-gpu/build.ninja ## Configure and build the fast linux-dev-gpu SDL_GPU preset.
+	cmake --build --preset linux-dev-gpu -j $(JOBS)
 
 test-dev: dev ## Build and run CTest for the fast linux-dev preset (headless isolated).
 	$(HEADLESS_ENV) ctest --preset linux-dev -j $(JOBS) --output-on-failure
