@@ -10,6 +10,7 @@ ignores:
   - "engine/base/src/platform/**"
   - "engine/base/src/diagnostics/crash_report.cpp"
   - "engine/base/src/diagnostics/log.cpp"
+  - "engine/base/src/diagnostics/log_emscripten.cpp"
 rule:
   any:
     - all:
