@@ -2,6 +2,7 @@
 #include <engine/base/paths/utf8.hpp>
 #include <engine/base/platform/directory_mount.hpp>
 #include <engine/base/platform/zip_mount.hpp>
+#include <engine/base/scalars.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/rewind.hpp>
 #include <engine/sim/snapshot.hpp>
@@ -10,7 +11,6 @@
 #include "web_platform.hpp"
 
 #include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -18,9 +18,9 @@
 
 namespace {
 
-constexpr std::uint32_t kDefaultWidth = 1280u;
-constexpr std::uint32_t kDefaultHeight = 720u;
-constexpr std::size_t kMaxRewindBytes = 4u * 1024u * 1024u;
+constexpr core::u32 kDefaultWidth = 1280u;
+constexpr core::u32 kDefaultHeight = 720u;
+constexpr core::usize kMaxRewindBytes = 4u * 1024u * 1024u;
 constexpr float kFixedDt = 1.0f / 60.0f;
 
 struct WebRuntime {
@@ -29,11 +29,11 @@ struct WebRuntime {
     io::vfs vfs;
     sim::SimWorld world;
     sim::RewindBuffer rewind{kMaxRewindBytes};
-    std::uint32_t width = kDefaultWidth;
-    std::uint32_t height = kDefaultHeight;
-    std::uint32_t input_mask = 0u;
-    std::uint64_t ticks = 0u;
-    std::uint32_t packs_mounted = 0u;
+    core::u32 width = kDefaultWidth;
+    core::u32 height = kDefaultHeight;
+    core::u32 input_mask = 0u;
+    core::u64 ticks = 0u;
+    core::u32 packs_mounted = 0u;
     bool snapshot_ok = false;
     bool idbfs_mounted = false;
     std::string last_error;
@@ -105,7 +105,7 @@ std::string json_escape(std::string_view input) {
 
 extern "C" {
 
-int openbof_web_init(std::uint32_t width, std::uint32_t height) {
+int openbof_web_init(core::u32 width, core::u32 height) {
     if (g_runtime != nullptr) {
         delete g_runtime;
         g_runtime = nullptr;
@@ -162,14 +162,14 @@ int openbof_web_mount_pack_file(const char* vfs_path) {
     return 1;
 }
 
-void openbof_web_step_ticks(std::uint32_t ticks) {
+void openbof_web_step_ticks(core::u32 ticks) {
     if (g_runtime == nullptr) return;
-    for (std::uint32_t i = 0; i < ticks; ++i) {
+    for (core::u32 i = 0; i < ticks; ++i) {
         step_once(*g_runtime);
     }
 }
 
-void openbof_web_push_input(std::uint32_t mask) {
+void openbof_web_push_input(core::u32 mask) {
     if (g_runtime == nullptr) return;
     g_runtime->input_mask = mask;
 }
@@ -185,7 +185,7 @@ const char* openbof_web_status_json() {
                "\"packs_mounted\":0,\"snapshot_ok\":false,\"rewind_frames\":0,"
                "\"idbfs_mounted\":false,\"last_error\":\"not initialized\"}";
     }
-    const std::size_t entity_count = g_runtime->world.registry().storage<entt::entity>().free_list();
+    const core::usize entity_count = g_runtime->world.registry().storage<entt::entity>().free_list();
     const core::StrView drv = g_runtime->device ? g_runtime->device->driver_name() : core::StrView{"none"};
     const bool gl_active = drv == "webgl2";
     const std::string err = json_escape(g_runtime->last_error);
@@ -201,7 +201,7 @@ const char* openbof_web_status_json() {
                       g_runtime->input_mask, g_runtime->snapshot_ok ? "true" : "false", g_runtime->rewind.frame_count(),
                       g_runtime->idbfs_mounted ? "true" : "false", err.c_str());
     if (n > 0) {
-        g_runtime->status_json.assign(buf, static_cast<std::size_t>(n));
+        g_runtime->status_json.assign(buf, static_cast<core::usize>(n));
     }
     return g_runtime->status_json.c_str();
 }
