@@ -22,6 +22,9 @@ add_library(bof3_legacy SHARED
 	src/content.cpp
 	src/system_messages.cpp
 	src/field_catalog.cpp
+	src/field_tile_bake.cpp
+	src/field_tile_animations.cpp
+	src/field_cell_patches.cpp
 	src/map_geometry.cpp
 	src/field_music.cpp
 	src/field_actors.cpp

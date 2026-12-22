@@ -1,4 +1,9 @@
-#include <bof3/party_ops.hpp>
+#include <bof3/domain/battle/battler_slots.hpp>
+#include <bof3/domain/party/ability_gate.hpp>
+#include <bof3/domain/party/equipment_bonuses.hpp>
+#include <bof3/domain/party/item_filter.hpp>
+#include <bof3/domain/party/layout.hpp>
+#include <bof3/domain/party/level_growth.hpp>
 
 #include "roster.h"
 #include "session_progression.h"
@@ -37,6 +42,9 @@ extern bof3::u8 g_Battle[];
 
 namespace {
 
+namespace battle = bof3::domain::battle;
+namespace party = bof3::domain::party;
+
 bof3::i32 hook_func_level_up(bof3::i32 id, bof3::i32 char_id) {
     return Port_HookFuncCall(id, nullptr, char_id);
 }
@@ -47,19 +55,19 @@ bof3::i32 hook_func_can_use(bof3::i32 id, bof3::i32* out_result, bof3::i32 categ
 }
 
 bof3::i64 hook_cap(const char* name, bof3::i64 default_cap) {
-    return static_cast<bof3::i64>(Port_HookCap(name, static_cast<bof3::i64>(default_cap)));
+    return Port_HookCap(name, default_cap);
 }
 
 bof3::i64 hook_cap_value(bof3::i32 id, bof3::i64 value) {
-    return static_cast<bof3::i64>(Port_HookValue(id, static_cast<bof3::i64>(value)));
+    return Port_HookValue(id, value);
 }
 
 bof3::i64 hook_gain_value(bof3::i32 id, bof3::i64 value, bof3::i32 char_id, bof3::i32 level, bof3::i32 stat_idx) {
-    return static_cast<bof3::i64>(Port_HookValue(id, static_cast<bof3::i64>(value), char_id, level, stat_idx));
+    return Port_HookValue(id, value, char_id, level, stat_idx);
 }
 
-bof3::party_ops::StatModOps stat_mod_ops() noexcept {
-    return bof3::party_ops::StatModOps{
+party::StatModOps stat_mod_ops() noexcept {
+    return party::StatModOps{
         .add_stat = &Char_AddStat,
         .add_resistance = &Char_AddResistance,
         .add_willpower = &Char_AddWillpower,
@@ -72,87 +80,86 @@ bof3::party_ops::StatModOps stat_mod_ops() noexcept {
 extern "C" {
 
 bof3::i32 Item_PassesTest(bof3::u8 test, bof3::u8 character_id, bof3::u8 category, bof3::u8 item_id) {
-    const bof3::party_ops::ItemPassOps ops{
+    const party::ItemPassOps ops{
         .default_items = g_Items,
         .hook_table = &Port_HookTableBase,
         .get_flags = &Item_GetFlags,
         .get_equipability = &Item_GetEquipability,
         .cell_code = &Area_CellGetCode,
     };
-    return bof3::party_ops::item_passes_test(test, character_id, category, item_id, g_Game, ops) ? 1 : 0;
+    return party::item_passes_test(test, character_id, category, item_id, g_Game, ops) ? 1 : 0;
 }
 
 bof3::i32 Char_CountEquipped(bof3::i32 character_index, bof3::i32 equip_group, bof3::i32 item_id) {
-    return bof3::party_ops::count_equipped(character_index, equip_group, item_id, g_CharSlot, g_SaveData);
+    return party::count_equipped(character_index, equip_group, item_id, g_CharSlot, g_SaveData);
 }
 
 void Party_BattlersClearState(bof3::i32 character_index) {
-    bof3::party_ops::battlers_clear_state(character_index, g_Game);
+    battle::battlers_clear_state(character_index, g_Game);
 }
 
 void Party_BattlersReset() {
-    bof3::party_ops::battlers_reset(g_Game);
+    battle::battlers_reset(g_Game);
 }
 
 void Party_BattlersClearActive() {
-    bof3::party_ops::battlers_clear_active(g_Game);
+    battle::battlers_clear_active(g_Game);
 }
 
 bof3::i32 Party_MemberAdd(bof3::u8 character_id) {
-    const bof3::u8 party_size = g_Game[bof3::party_ops::kGamePartySizeOffset];
-    if (character_id >= bof3::party_ops::kCharSlotCount || party_size > bof3::party_ops::kPartyMemberSlotCount) {
+    const bof3::u8 party_size = g_Game[party::kGamePartySizeOffset];
+    if (character_id >= party::kCharSlotCount || party_size > party::kPartyMemberSlotCount) {
         return 0;
     }
     const bof3::usize char_off =
-        bof3::party_ops::kSaveCharactersOffset +
-        (static_cast<bof3::usize>(g_CharSlot[character_id]) * bof3::party_ops::kCharacterStride);
-    g_SaveData[char_off + bof3::party_ops::kCharPartyFlagsOffset] |= 0x03u;
-    bof3::u8 locked[bof3::party_ops::kPartyMemberSlotCount] = {0u, 0u, 0u};
+        party::kSaveCharactersOffset + (static_cast<bof3::usize>(g_CharSlot[character_id]) * party::kCharacterStride);
+    g_SaveData[char_off + party::kCharPartyFlagsOffset] |= 0x03u;
+    bof3::u8 locked[party::kPartyMemberSlotCount] = {0u, 0u, 0u};
     for (bof3::usize i = 0; i < party_size; ++i) {
-        const bof3::u8 id = g_SaveData[bof3::party_ops::kSaveFieldOrderOffset + i];
-        if (id >= bof3::party_ops::kCharSlotCount) {
+        const bof3::u8 id = g_SaveData[party::kSaveFieldOrderOffset + i];
+        if (id >= party::kCharSlotCount) {
             locked[i] = 1u;
         } else {
-            const bof3::usize slot_off = bof3::party_ops::kSaveCharactersOffset +
-                                         (static_cast<bof3::usize>(g_CharSlot[id]) * bof3::party_ops::kCharacterStride);
-            locked[i] = (g_SaveData[slot_off + bof3::party_ops::kCharPartyFlagsOffset] & 0x02u) != 0u ? 1u : 0u;
+            const bof3::usize slot_off =
+                party::kSaveCharactersOffset + (static_cast<bof3::usize>(g_CharSlot[id]) * party::kCharacterStride);
+            locked[i] = (g_SaveData[slot_off + party::kCharPartyFlagsOffset] & 0x02u) != 0u ? 1u : 0u;
         }
     }
     const RosterOrders rows{
-        .field = g_SaveData + bof3::party_ops::kSaveFieldOrderOffset,
-        .battle = g_SaveData + bof3::party_ops::kSaveBattleOrderOffset,
-        .capacity = static_cast<unsigned>(bof3::party_ops::kPartyMemberSlotCount),
+        .field = g_SaveData + party::kSaveFieldOrderOffset,
+        .battle = g_SaveData + party::kSaveBattleOrderOffset,
+        .capacity = static_cast<unsigned>(party::kPartyMemberSlotCount),
         .active = static_cast<unsigned>(party_size),
         .empty = 0xFFu,
     };
     const unsigned placement = roster_add(rows, character_id, locked);
     if (placement == ROSTER_APPENDED) {
-        g_Game[bof3::party_ops::kGamePartySizeOffset] = static_cast<bof3::u8>(party_size + 1u);
+        g_Game[party::kGamePartySizeOffset] = static_cast<bof3::u8>(party_size + 1u);
     }
     return placement != ROSTER_FULL ? 1 : 0;
 }
 
 bof3::u8 Char_CanUseAbility(bof3::i32 item_category, bof3::i32 character_index, bof3::i32 ability_type) {
-    const bof3::party_ops::CanUseAbilityOps ops{
+    const party::CanUseAbilityOps ops{
         .default_abilities = g_Abilities,
         .hook_func = &hook_func_can_use,
         .hook_table = &Port_HookTableBase,
         .get_cost = &Char_AbilityGetCost,
     };
-    return bof3::party_ops::can_use_ability(item_category, character_index, ability_type, g_CharSlot, g_SaveData,
-                                            g_Game, g_Battle, ops);
+    return party::can_use_ability(item_category, character_index, ability_type, g_CharSlot, g_SaveData, g_Game,
+                                  g_Battle, ops);
 }
 
 void Char_ApplyArmor(bof3::u8* character) {
-    bof3::party_ops::apply_armor(character, g_Armors, &Port_HookTableBase, stat_mod_ops());
+    party::apply_armor(character, g_Armors, &Port_HookTableBase, stat_mod_ops());
 }
 
 void Char_ApplyAccessories(bof3::u8* character) {
-    bof3::party_ops::apply_accessories(character, g_Accessories, &Port_HookTableBase, stat_mod_ops());
+    party::apply_accessories(character, g_Accessories, &Port_HookTableBase, stat_mod_ops());
 }
 
 void Char_ApplyLevelUps(bof3::i32 char_id) {
-    const bof3::party_ops::LevelUpOps ops{
+    const party::LevelUpOps ops{
         .default_growth = g_LevelGrowth,
         .hook_func = &hook_func_level_up,
         .hook_table = &Port_HookTableBase,
@@ -166,15 +173,15 @@ void Char_ApplyLevelUps(bof3::i32 char_id) {
         .rebuild_stats = &Char_RebuildStats,
         .default_stat_cap = 999,
     };
-    bof3::party_ops::apply_level_ups(char_id, g_SaveData, ops);
+    party::apply_level_ups(char_id, g_SaveData, ops);
 }
 
 void Char_RebuildPartyStats() {
-    bof3::party_ops::rebuild_party_stats(g_SaveData, g_Game, g_CharSlot, &Char_RebuildStats);
+    party::rebuild_party_stats(g_SaveData, g_Game, g_CharSlot, &Char_RebuildStats);
 }
 
 void Char_ClearBattleAbilityCursors() {
-    bof3::party_ops::clear_battle_ability_cursors(g_SaveData);
+    party::clear_battle_ability_cursors(g_SaveData);
 }
 
 } // extern "C"

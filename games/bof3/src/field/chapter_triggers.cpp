@@ -2,8 +2,15 @@
 #include <bof3/mine_triggers.hpp>
 #include <bof3/woods_triggers.hpp>
 
-#include "adulthood_triggers.hpp"
 #include "childhood_triggers.hpp"
+#include "triggers/scena08_adult_timeskip.hpp"
+#include "triggers/scena09_hidden_factory.hpp"
+#include "triggers/scena10_sea_and_guild.hpp"
+#include "triggers/scena11_mariner_voyage.hpp"
+#include "triggers/scena12_black_ship.hpp"
+#include "triggers/scena13_dragnier_elder.hpp"
+#include "triggers/scena14_desert_caer_xhan.hpp"
+#include "triggers/scena15_myria_station.hpp"
 
 #include <array>
 #include <iterator>
@@ -17,12 +24,17 @@ consteval auto build_chapter_triggers() {
     // Direct queries use declaration order. Spawned entities use the same
     // priority even when the registry iterates in a different order.
     constexpr auto count = MineTriggers::defaults.size() + WoodsTriggers::defaults.size() +
-                           std::size(kChildhoodTriggers) + std::size(kAdulthoodTriggers);
+                           std::size(kChildhoodTriggers) + std::size(kScena08Triggers) + std::size(kScena09Triggers) +
+                           std::size(kScena10Triggers) + std::size(kScena11Triggers) + std::size(kScena12Triggers) +
+                           std::size(kScena13Triggers) + std::size(kScena14Triggers) + std::size(kScena15Triggers);
     std::array<FieldTrigger, count> list{};
     u32 order = 0;
     const auto add = [&](FieldTrigger trigger) {
         trigger.priority = order;
         list[order++] = trigger;
+    };
+    const auto add_all = [&](std::span<const FieldTrigger> triggers) {
+        for (const auto& trigger : triggers) add(trigger);
     };
 
     // SCENA00 uses the same columns and conditions as the campaign's step handler.
@@ -66,8 +78,15 @@ consteval auto build_chapter_triggers() {
                         .switch_entry = hit.switch_entry}});
     }
 
-    for (const auto& trigger : kChildhoodTriggers) add(trigger);
-    for (const auto& trigger : kAdulthoodTriggers) add(trigger);
+    add_all(kChildhoodTriggers);
+    add_all(kScena08Triggers);
+    add_all(kScena09Triggers);
+    add_all(kScena10Triggers);
+    add_all(kScena11Triggers);
+    add_all(kScena12Triggers);
+    add_all(kScena13Triggers);
+    add_all(kScena14Triggers);
+    add_all(kScena15Triggers);
     // SCENA16..19 have no step or arrival triggers.
     return list;
 }
