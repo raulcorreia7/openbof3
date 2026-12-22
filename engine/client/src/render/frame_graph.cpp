@@ -19,6 +19,91 @@ namespace {
     return a.width == b.width && a.height == b.height && a.format == b.format && a.mip_levels == b.mip_levels;
 }
 
+struct LifetimeInterval {
+    rhi::TextureDesc desc{};
+    u32 first_pass = ~0u;
+    u32 last_pass = 0;
+    u32 physical_slot = ~0u;
+};
+
+[[nodiscard]] std::vector<std::vector<u32>> build_producers(const std::vector<FGPassDesc>& passes, u32 num_res) {
+    const u32 num_passes = static_cast<u32>(passes.size());
+    std::vector<std::vector<u32>> producers(num_passes);
+    std::vector<u32> last_writer(num_res, ~0u);
+
+    for (u32 p = 0; p < num_passes; ++p) {
+        for (const auto& [res, access] : passes[p].accesses) {
+            if (!res.valid() || res.index >= num_res) continue;
+            const bool reads = access == FGAccess::Read || access == FGAccess::ReadWrite;
+            if (reads && last_writer[res.index] != ~0u && last_writer[res.index] != p) {
+                producers[p].push_back(last_writer[res.index]);
+            }
+            if (access == FGAccess::Write || access == FGAccess::ReadWrite) {
+                last_writer[res.index] = p;
+            }
+        }
+    }
+    return producers;
+}
+
+void cull_dead_passes(const std::vector<FGPassDesc>& passes, const std::vector<std::vector<u32>>& producers,
+                      std::vector<u32>& execution_order, u32& culled_passes) {
+    const u32 num_passes = static_cast<u32>(passes.size());
+    std::vector<bool> alive(num_passes, false);
+    std::queue<u32> q;
+    for (u32 p = 0; p < num_passes; ++p) {
+        if (passes[p].side_effect) {
+            alive[p] = true;
+            q.push(p);
+        }
+    }
+    while (!q.empty()) {
+        const u32 cur = q.front();
+        q.pop();
+        for (const u32 prod : producers[cur]) {
+            if (!alive[prod]) {
+                alive[prod] = true;
+                q.push(prod);
+            }
+        }
+    }
+
+    for (u32 p = 0; p < num_passes; ++p) {
+        if (alive[p]) {
+            execution_order.push_back(p);
+        } else {
+            ++culled_passes;
+        }
+    }
+}
+
+void assign_physical_slots(std::vector<LifetimeInterval>& intervals, u32& aliased_resources) {
+    struct PhysicalSlot {
+        rhi::TextureDesc desc;
+        u32 free_after_pass = 0;
+    };
+    std::vector<PhysicalSlot> slots;
+
+    for (LifetimeInterval& iv : intervals) {
+        if (iv.first_pass == ~0u) continue; // unused resource
+
+        u32 chosen_slot = ~0u;
+        for (u32 s = 0; s < static_cast<u32>(slots.size()); ++s) {
+            if (slots[s].free_after_pass < iv.first_pass && formats_compatible(slots[s].desc, iv.desc)) {
+                chosen_slot = s;
+                slots[s].free_after_pass = iv.last_pass;
+                ++aliased_resources;
+                break;
+            }
+        }
+        if (chosen_slot == ~0u) {
+            chosen_slot = static_cast<u32>(slots.size());
+            slots.push_back(PhysicalSlot{iv.desc, iv.last_pass});
+        }
+        iv.physical_slot = chosen_slot;
+    }
+}
+
 } // namespace
 
 FGResourceHandle FrameGraph::create_texture(const rhi::TextureDesc& desc) {
@@ -37,57 +122,17 @@ FGCompileResult FrameGraph::compile() {
     compiled_ = FGCompileResult{};
     barriers_.clear();
 
-    const u32 num_passes = static_cast<u32>(passes_.size());
     const u32 num_res = static_cast<u32>(resources_.size());
-    if (num_passes == 0) {
+    if (passes_.empty()) {
         is_compiled_ = true;
         return compiled_;
     }
 
     // 1. Track latest writer for each resource to build producer -> consumer dependency edges.
-    std::vector<std::vector<u32>> producers(num_passes);
-    std::vector<u32> last_writer(num_res, ~0u);
-
-    for (u32 p = 0; p < num_passes; ++p) {
-        for (const auto& [res, access] : passes_[p].accesses) {
-            if (!res.valid() || res.index >= num_res) continue;
-            if ((access == FGAccess::Read || access == FGAccess::ReadWrite) && last_writer[res.index] != ~0u &&
-                last_writer[res.index] != p) {
-                producers[p].push_back(last_writer[res.index]);
-            }
-            if (access == FGAccess::Write || access == FGAccess::ReadWrite) {
-                last_writer[res.index] = p;
-            }
-        }
-    }
+    const auto producers = build_producers(passes_, num_res);
 
     // 2. Dead-pass culling via backward reachability from side-effect passes.
-    std::vector<bool> alive(num_passes, false);
-    std::queue<u32> q;
-    for (u32 p = 0; p < num_passes; ++p) {
-        if (passes_[p].side_effect) {
-            alive[p] = true;
-            q.push(p);
-        }
-    }
-    while (!q.empty()) {
-        const u32 cur = q.front();
-        q.pop();
-        for (const u32 prod : producers[cur]) {
-            if (!alive[prod]) {
-                alive[prod] = true;
-                q.push(prod);
-            }
-        }
-    }
-
-    for (u32 p = 0; p < num_passes; ++p) {
-        if (alive[p]) {
-            compiled_.execution_order.push_back(p);
-        } else {
-            ++compiled_.culled_passes;
-        }
-    }
+    cull_dead_passes(passes_, producers, compiled_.execution_order, compiled_.culled_passes);
 
     // 3. Compute resource lifetimes [first_pass, last_pass] and derive automatic barriers.
     for (ResourceNode& r : resources_) {
@@ -115,30 +160,14 @@ FGCompileResult FrameGraph::compile() {
     }
 
     // 4. Lifetime interval aliasing for non-overlapping transient textures with matching descriptors.
-    struct PhysicalSlot {
-        rhi::TextureDesc desc;
-        u32 free_after_pass = 0;
-    };
-    std::vector<PhysicalSlot> slots;
-
+    std::vector<LifetimeInterval> intervals;
+    intervals.reserve(num_res);
+    for (const ResourceNode& node : resources_) {
+        intervals.push_back(LifetimeInterval{node.desc, node.first_pass, node.last_pass, ~0u});
+    }
+    assign_physical_slots(intervals, compiled_.aliased_resources);
     for (u32 r = 0; r < num_res; ++r) {
-        ResourceNode& node = resources_[r];
-        if (node.first_pass == ~0u) continue; // unused resource
-
-        u32 chosen_slot = ~0u;
-        for (u32 s = 0; s < static_cast<u32>(slots.size()); ++s) {
-            if (slots[s].free_after_pass < node.first_pass && formats_compatible(slots[s].desc, node.desc)) {
-                chosen_slot = s;
-                slots[s].free_after_pass = node.last_pass;
-                ++compiled_.aliased_resources;
-                break;
-            }
-        }
-        if (chosen_slot == ~0u) {
-            chosen_slot = static_cast<u32>(slots.size());
-            slots.push_back(PhysicalSlot{node.desc, node.last_pass});
-        }
-        node.physical_slot = chosen_slot;
+        resources_[r].physical_slot = intervals[r].physical_slot;
     }
 
     is_compiled_ = true;

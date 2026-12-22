@@ -32,6 +32,8 @@ struct Media::Movie {
 
     static void mix(void* user, float* output, u32 count, u32 channels, u32);
     [[nodiscard]] bool pull_input_frame(u32 ch, Vec2& out);
+    void pump_passthrough(u32 ch);
+    void pump_resampled(u32 ch, f64 step);
     void pump_audio();
     bool open(cstr path, AudioEngine& engine);
     bool step(f64 dt);
@@ -80,6 +82,11 @@ struct Media::Playlist {
     bool video = false;
 
     bool open(const core::DynLib& adapter, cstr source, std::vector<Str>& names);
+    bool load_audio_assets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
+                           std::vector<Str>* catalog);
+    bool open_disc_intro(const core::DynLib& adapter, u32& opening_skip_mask);
+    bool open_configured_movie(const core::DynLib& adapter, cstr movie_path, std::unique_ptr<Movie>& movie_out,
+                               AudioEngine& audio, u32& opening_skip_mask);
     static Track decode(Select load, void* catalog, u32 id);
     void update(const sim::RenderFrameOutput& frame);
     static void mix(void* user, float* output, u32 count, u32 channels, u32);

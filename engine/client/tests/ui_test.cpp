@@ -181,11 +181,16 @@ TEST_CASE("ui_test: test_debug_hud_and_gamepads") {
     (void)pads;
 }
 
-TEST_CASE("ui_test: test_browse_never_mutates_and_select_to_edit_lifecycle") {
+UiSelectToEditController make_sample_option_controller() {
     UiSelectToEditController ctrl;
     ctrl.rows.push_back(UiOptionRow{"opt.volume"_id, "Master Volume", 80, 0, 100, 10, 80, false, true, false});
     ctrl.rows.push_back(UiOptionRow{"opt.mode"_id, "Display Mode", 0, 0, 3, 1, 0, true, true, false});
     ctrl.rows.push_back(UiOptionRow{"opt.readonly"_id, "Build Version", 1, 0, 1, 1, 1, false, false, false});
+    return ctrl;
+}
+
+TEST_CASE("ui_test: test_browse_never_mutates_and_cancel_reverts") {
+    auto ctrl = make_sample_option_controller();
 
     // Horizontal input in Browse mode must never mutate option values.
     REQUIRE_MESSAGE(!ctrl.is_editing(), "controller must start in Browse mode");
@@ -210,6 +215,10 @@ TEST_CASE("ui_test: test_browse_never_mutates_and_select_to_edit_lifecycle") {
     REQUIRE_MESSAGE(ctrl.cancel(), "Cancel in Editing must return true");
     REQUIRE_MESSAGE((!ctrl.is_editing() && !ctrl.rows[0].active_edit_indicator), "Cancel did not exit Editing");
     REQUIRE_MESSAGE((ctrl.rows[0].value == 80 && ctrl.rows[0].draft_value == 80), "Cancel did not revert draft");
+}
+
+TEST_CASE("ui_test: test_select_to_edit_commit_wrap_and_readonly") {
+    auto ctrl = make_sample_option_controller();
 
     (void)ctrl.confirm();
     REQUIRE_MESSAGE(ctrl.adjust_horizontal(1), "Right in Editing failed");
