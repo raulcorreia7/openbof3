@@ -10,6 +10,7 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/world/relations.cpp
 	src/world/reflection.cpp
 	src/world/reflection_json.cpp
+	src/world/reflection_json_read.cpp
 	src/world/dynamic_pod_storage.cpp
 	src/world/prefab.cpp
 	src/events/events.cpp
@@ -22,6 +23,7 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/snapshot/replay.cpp
 	src/snapshot/replay_codec.cpp
 	src/module/mod_options.cpp
+	src/module/mod_options_validation.cpp
 	src/module/mod_profile.cpp
 	src/module/game_host.cpp
 	src/module/game_host_callbacks.cpp
@@ -45,6 +47,7 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/physics/physics_character.cpp
 	src/physics/spatial_hash.cpp
 	src/physics/nav.cpp
+	src/physics/nav_build.cpp
 	src/anim/anim.cpp
 )
 add_library(engine::sim ALIAS engine_sim)
