@@ -12,6 +12,7 @@ ignores:
   - "engine/base/include/engine/base/platform/**"
   - "engine/base/src/platform/**"
   - "engine/base/src/diagnostics/crash_report.cpp"
+  - "engine/base/src/diagnostics/log_emscripten.cpp"
   - "engine/base/src/dynlib_*.cpp"
   - "engine/base/src/dynlib/*.cpp"
   - "sdk/modding/src/host/package_host.cpp"
