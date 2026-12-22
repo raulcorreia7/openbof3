@@ -83,15 +83,6 @@
       }
     },
     {
-      "name": "linux-static-game",
-      "displayName": "Linux Debug Static Game (Ninja)",
-      "inherits": "linux-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ENGINE_STATIC_GAME": "ON"
-      }
-    },
-    {
       "name": "linux-sdl-gpu",
       "displayName": "Linux Debug SDL_GPU Backend (Ninja)",
       "inherits": "linux-base",
@@ -151,17 +142,16 @@
       "configurePreset": "linux-tsan"
     },
     {
-      "name": "linux-static-game",
-      "configurePreset": "linux-static-game"
-    },
-    {
       "name": "linux-sdl-gpu",
       "configurePreset": "linux-sdl-gpu"
     },
     {
       "name": "linux-game",
       "configurePreset": "linux-game",
-      "targets": ["openbof3_campaign", "openbof3_comparison"]
+      "targets": [
+        "openbof3_campaign",
+        "openbof3_comparison"
+      ]
     },
     {
       "name": "linux-sandbox",
@@ -227,11 +217,6 @@
       }
     },
     {
-      "name": "linux-static-game",
-      "inherits": "linux-test-base",
-      "configurePreset": "linux-static-game"
-    },
-    {
       "name": "linux-sdl-gpu",
       "inherits": "linux-test-base",
       "configurePreset": "linux-sdl-gpu",
@@ -244,49 +229,86 @@
     {
       "name": "linux-debug",
       "steps": [
-        { "type": "configure", "name": "linux-debug" },
-        { "type": "build", "name": "linux-debug" },
-        { "type": "test", "name": "linux-debug" }
+        {
+          "type": "configure",
+          "name": "linux-debug"
+        },
+        {
+          "type": "build",
+          "name": "linux-debug"
+        },
+        {
+          "type": "test",
+          "name": "linux-debug"
+        }
       ]
     },
     {
       "name": "linux-release",
       "steps": [
-        { "type": "configure", "name": "linux-release" },
-        { "type": "build", "name": "linux-release" },
-        { "type": "test", "name": "linux-release" }
+        {
+          "type": "configure",
+          "name": "linux-release"
+        },
+        {
+          "type": "build",
+          "name": "linux-release"
+        },
+        {
+          "type": "test",
+          "name": "linux-release"
+        }
       ]
     },
     {
       "name": "linux-asan",
       "steps": [
-        { "type": "configure", "name": "linux-asan" },
-        { "type": "build", "name": "linux-asan" },
-        { "type": "test", "name": "linux-asan" }
+        {
+          "type": "configure",
+          "name": "linux-asan"
+        },
+        {
+          "type": "build",
+          "name": "linux-asan"
+        },
+        {
+          "type": "test",
+          "name": "linux-asan"
+        }
       ]
     },
     {
       "name": "linux-tsan",
       "steps": [
-        { "type": "configure", "name": "linux-tsan" },
-        { "type": "build", "name": "linux-tsan" },
-        { "type": "test", "name": "linux-tsan" }
-      ]
-    },
-    {
-      "name": "linux-static-game",
-      "steps": [
-        { "type": "configure", "name": "linux-static-game" },
-        { "type": "build", "name": "linux-static-game" },
-        { "type": "test", "name": "linux-static-game" }
+        {
+          "type": "configure",
+          "name": "linux-tsan"
+        },
+        {
+          "type": "build",
+          "name": "linux-tsan"
+        },
+        {
+          "type": "test",
+          "name": "linux-tsan"
+        }
       ]
     },
     {
       "name": "linux-sdl-gpu",
       "steps": [
-        { "type": "configure", "name": "linux-sdl-gpu" },
-        { "type": "build", "name": "linux-sdl-gpu" },
-        { "type": "test", "name": "linux-sdl-gpu" }
+        {
+          "type": "configure",
+          "name": "linux-sdl-gpu"
+        },
+        {
+          "type": "build",
+          "name": "linux-sdl-gpu"
+        },
+        {
+          "type": "test",
+          "name": "linux-sdl-gpu"
+        }
       ]
     }
   ]

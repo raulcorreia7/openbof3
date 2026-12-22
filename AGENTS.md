@@ -100,7 +100,7 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RH
 ## Build, test, format, and lint
 
 - **Presets (`CMakePresets.json`):** `linux-sdk`, `linux-dev`, `linux-debug`, `linux-release`,
-  `linux-asan`, `linux-tsan`, `linux-static-game`, `linux-sdl-gpu`, `linux-game`, `linux-sandbox`.
+  `linux-asan`, `linux-tsan`, `linux-sdl-gpu`, `linux-game`, `linux-sandbox`.
 - **Toolchain PATH:** Prepend `PATH="$HOME/.local/share/mise/shims:$PATH"` so `tools/format.py` and
   `tools/lint.py` resolve the pinned `clang-format` and `clang-tidy` versions.
 - **Explicit disc env vars (no auto-discovery):** set `BOF3_DISC` to the USA `.cue` sheet (for

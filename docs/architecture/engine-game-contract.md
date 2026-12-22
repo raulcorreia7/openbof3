@@ -118,7 +118,7 @@ Platform loader calls stay isolated inside [`engine/core/include/engine/core/dyn
 
 - **Why shadow copies are mandatory:** On Windows, `LoadLibraryW` locks the mapped `.dll` (and `.pdb`), blocking rebuilds while the game runs. On POSIX, overwriting an active `.so`/`.dylib` in place risks `SIGBUS` or `dlopen` returning the cached handle for an identical path. Copying to `<private_dir>/<stem>_shadow_g<gen>_<seq><ext>` guarantees a fresh inode/path every generation.
 - **Why `-fno-gnu-unique` is mandatory on Linux:** GCC can emit `STB_GNU_UNIQUE` for template static variables inside shared libraries, which prevents `dlclose()` from ever unmapping the DSO. [`engine/sim/CMakeLists.txt`](../../engine/sim/CMakeLists.txt) and [`games/bof3/CMakeLists.txt`](../../games/bof3/CMakeLists.txt) pass `-fno-gnu-unique` so `dlclose()` reliably drops refcount to zero.
-- **Static parity (`ENGINE_STATIC_GAME=ON`):** `GameHost::load_static(&openbof3_game_get_api)` binds the identical `GameApi` table directly for consoles, single-binary builds, or static sanitizer runs.
+- **Always dynamic engine and game boundary:** Production builds always load `game.so`/`game.dylib`/`game.dll` dynamically via `GameHost::load_dynamic`. `GameHost::load_static` remains solely as an in-process binding helper for contract unit tests.
 
 ## Arena Memory Tiers & Cross-Boundary Ownership
 

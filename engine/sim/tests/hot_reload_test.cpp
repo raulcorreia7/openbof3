@@ -16,10 +16,6 @@ static_assert(sizeof(entt::id_type) == sizeof(engine::u64), "EnTT targets must s
   #error "EnTT targets must define ENTT_USE_ATOMIC"
 #endif
 
-#if defined(ENGINE_STATIC_GAME)
-extern "C" const GameApi* engine_game_get_api(void);
-#endif
-
 namespace hot_reload_test_types {
 
 struct ThreadOnlyTagA {
@@ -39,7 +35,6 @@ using hot_reload_test_types::ThreadOnlyTagA;
 using hot_reload_test_types::ThreadOnlyTagB;
 using Clock = std::chrono::steady_clock;
 
-#if !defined(ENGINE_STATIC_GAME)
 const entt::sparse_set* find_stats_pool(SimWorld& world) {
     for (auto&& [id, pool] : world.registry().storage()) {
         if (id != entt::type_hash<entt::entity>::value() && id != entt::type_hash<Transform>::value() &&
@@ -290,28 +285,5 @@ TEST_CASE("hot_reload_test: independent_worlds_and_meta_contexts") {
     t2.join();
     CHECK(id_a != id_b);
 }
-#else
-TEST_CASE("hot_reload_test: test_static_game_mode") {
-    SimWorld world;
-    GameHost host{world};
-
-    REQUIRE_MESSAGE(host.load_static(&engine_game_get_api), "failed to load static game module");
-    REQUIRE_MESSAGE((host.is_loaded() && host.is_static()), "GameHost state mismatch in static mode");
-    REQUIRE_MESSAGE(StrView{host.game_api()->game_id} == "test_game_v1", "static game_id mismatch");
-
-    for (int t = 0; t < 3; ++t) {
-        host.tick(1.0 / 60.0);
-    }
-
-    auto tr_view = world.registry().view<const Transform>();
-    REQUIRE_MESSAGE(tr_view.size() == 500u, "expected 500 live entities in static mode");
-
-    const SchemaDesc* v1_schema = world.reflection().find("TestStats"_id);
-    REQUIRE_MESSAGE(v1_schema != nullptr, "static mode TestStats schema missing");
-
-    host.unload();
-    REQUIRE_MESSAGE(!host.is_loaded(), "static GameHost still loaded after unload()");
-}
-#endif
 
 } // namespace
