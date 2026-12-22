@@ -82,6 +82,53 @@ void write_commands(Buffer& out, const std::vector<MapCommand>& list) {
     }
 }
 
+void mark_offset(std::array<u16, 24>& header, u32 pos, usize size) {
+    header[pos / 2] = static_cast<u16>((size + header_size) / 4);
+}
+
+void write_tiles(Buffer& out, std::array<u16, 24>& header, const MapLayout& map) {
+    for (const auto& tile : map.tiles)
+        for (auto h : tile.corners) out.push_back(static_cast<std::byte>(h));
+    mark_offset(header, 20, out.size());
+    for (const auto& tile : map.tiles) out.push_back(std::byte{tile.code});
+    append(out, map.code_padding);
+    mark_offset(header, 2, out.size());
+    for (const auto& tile : map.tiles) put16(out, tile.grid);
+    append(out, map.grid_padding);
+    for (auto word : map.descriptors) put32(out, word);
+}
+
+void write_banks(Buffer& out, std::array<u16, 24>& header, const MapLayout& map) {
+    for (u32 i = 0; i < 4; ++i) {
+        mark_offset(header, 4 + 4 * i, out.size());
+        for (auto r : map.banks[i].rectangles)
+            out.insert(out.end(), {std::byte{r.dv}, std::byte{r.du}, std::byte{r.v}, std::byte{r.u}});
+        mark_offset(header, 6 + 4 * i, out.size());
+        for (auto quad : map.banks[i].quads)
+            for (auto j : {1, 0, 3, 2}) out.insert(out.end(), {std::byte{quad[j].v}, std::byte{quad[j].u}});
+    }
+}
+
+void write_objects(Buffer& out, const std::vector<MapObject>& objects) {
+    for (const auto& object : objects) {
+        put16(out, object.tag);
+        put16(out, object.words.size());
+        for (auto word : object.words) put32(out, word);
+    }
+    put32(out, 0);
+}
+
+void write_cells(Buffer& out, const std::vector<MapCell>& cells) {
+    for (const auto& cell : cells) {
+        out.insert(out.end(), {std::byte{cell.y}, std::byte{cell.x}});
+        usize size = 1;
+        for (const auto& command : cell.commands) size += 1 + command.operands.size();
+        put16(out, size);
+        write_commands(out, cell.commands);
+    }
+    put32(out, 0);
+}
+
 } // namespace
 
 AreaMap parse_area(wire::Bytes bytes) {
@@ -127,7 +174,6 @@ wire::Buffer encode_area(const AreaMap& area) {
     const auto& map = area.layout();
     Buffer out;
     std::array<u16, 24> header{};
-    auto mark = [&](u32 pos) { header[pos / 2] = (out.size() + header_size) / 4; };
     header[0] = map.width | (map.height << 8);
     header[13] = map.colors[0];
     header[14] = map.colors[1];
@@ -135,45 +181,18 @@ wire::Buffer encode_area(const AreaMap& area) {
     constexpr u32 reserved[]{11, 12, 19, 22, 23};
     for (u32 i = 0; i < map.reserved.size(); ++i) header[reserved[i]] = map.reserved[i];
 
-    for (const auto& tile : map.tiles)
-        for (auto h : tile.corners) out.push_back(static_cast<std::byte>(h));
-    mark(20);
-    for (const auto& tile : map.tiles) out.push_back(std::byte{tile.code});
-    append(out, map.code_padding);
-    mark(2);
-    for (const auto& tile : map.tiles) put16(out, tile.grid);
-    append(out, map.grid_padding);
-    for (auto word : map.descriptors) put32(out, word);
-    for (u32 i = 0; i < 4; ++i) {
-        mark(4 + 4 * i);
-        for (auto r : map.banks[i].rectangles)
-            out.insert(out.end(), {std::byte{r.dv}, std::byte{r.du}, std::byte{r.v}, std::byte{r.u}});
-        mark(6 + 4 * i);
-        for (auto quad : map.banks[i].quads)
-            for (auto j : {1, 0, 3, 2}) out.insert(out.end(), {std::byte{quad[j].v}, std::byte{quad[j].u}});
-    }
+    write_tiles(out, header, map);
+    write_banks(out, header, map);
     for (u32 i = 0; i < 2; ++i) {
-        mark(32 + 2 * i);
+        mark_offset(header, 32 + 2 * i, out.size());
         write_commands(out, map.lists[i]);
         put32(out, 0);
     }
-    mark(40);
-    for (const auto& object : map.objects) {
-        put16(out, object.tag);
-        put16(out, object.words.size());
-        for (auto word : object.words) put32(out, word);
-    }
-    put32(out, 0);
-    mark(36);
-    for (const auto& cell : map.cells) {
-        out.insert(out.end(), {std::byte{cell.y}, std::byte{cell.x}});
-        usize size = 1;
-        for (const auto& command : cell.commands) size += 1 + command.operands.size();
-        put16(out, size);
-        write_commands(out, cell.commands);
-    }
-    put32(out, 0);
-    mark(42);
+    mark_offset(header, 40, out.size());
+    write_objects(out, map.objects);
+    mark_offset(header, 36, out.size());
+    write_cells(out, map.cells);
+    mark_offset(header, 42, out.size());
     append(out, map.heights);
     Buffer result;
     for (auto word : header) put16(result, word);
