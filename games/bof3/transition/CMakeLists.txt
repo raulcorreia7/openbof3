@@ -21,42 +21,72 @@ find_package(Git REQUIRED)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 set(COMPAT_DECOMP_DIR "" CACHE PATH "Local Git repository containing the pinned enhanced Decomp source")
 set(BOF3_ENHANCED_DIR "" CACHE PATH "Local Enhanced repository with its PsyZ submodule")
+option(BOF3_TRANSITION_LIVE_PORT "Use live working trees for decomp/enhanced transition sources instead of pinned git archive snapshots" OFF)
 set(pin "${CMAKE_CURRENT_SOURCE_DIR}/../compat/revision.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pin}")
 file(STRINGS "${pin}" revision LIMIT_COUNT 1)
 set(host_revision 445d615539b114844cdbc71526a2d10182429591)
 
-# Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
-function(snapshot dir repo commit)
-	if(NOT IS_DIRECTORY "${repo}")
-		message(FATAL_ERROR "Missing local repository at '${repo}'. Set COMPAT_DECOMP_DIR and BOF3_ENHANCED_DIR.")
+if(BOF3_TRANSITION_LIVE_PORT)
+	if(NOT COMPAT_DECOMP_DIR OR NOT IS_DIRECTORY "${COMPAT_DECOMP_DIR}")
+		message(FATAL_ERROR "BOF3_TRANSITION_LIVE_PORT=ON requires an existing COMPAT_DECOMP_DIR directory (got '${COMPAT_DECOMP_DIR}').")
 	endif()
-	string(SHA256 key "${commit};${ARGN}")
-	if(NOT EXISTS "${dir}/.ready-${key}")
-		file(MAKE_DIRECTORY "${dir}")
-		execute_process(
-			COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${repo}" archive
-				--output=${dir}/source.tar "${commit}" -- ${ARGN}
-			COMMAND_ERROR_IS_FATAL ANY
-		)
-		file(ARCHIVE_EXTRACT INPUT "${dir}/source.tar" DESTINATION "${dir}")
-		file(REMOVE "${dir}/source.tar")
-		file(TOUCH "${dir}/.ready-${key}")
+	if(NOT BOF3_ENHANCED_DIR OR NOT IS_DIRECTORY "${BOF3_ENHANCED_DIR}")
+		message(FATAL_ERROR "BOF3_TRANSITION_LIVE_PORT=ON requires an existing BOF3_ENHANCED_DIR directory (got '${BOF3_ENHANCED_DIR}').")
 	endif()
-endfunction()
+	if(NOT IS_DIRECTORY "${BOF3_ENHANCED_DIR}/third_party/psyz")
+		message(FATAL_ERROR "BOF3_TRANSITION_LIVE_PORT=ON requires PsyZ at '${BOF3_ENHANCED_DIR}/third_party/psyz'.")
+	endif()
+	cmake_path(ABSOLUTE_PATH COMPAT_DECOMP_DIR NORMALIZE OUTPUT_VARIABLE _bof3_decomp_resolved)
+	cmake_path(ABSOLUTE_PATH BOF3_ENHANCED_DIR NORMALIZE OUTPUT_VARIABLE enhanced)
+	execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_bof3_decomp_resolved}" rev-parse HEAD
+		OUTPUT_VARIABLE _live_decomp_rev OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE _live_decomp_rc ERROR_QUIET)
+	if(_live_decomp_rc EQUAL 0 AND _live_decomp_rev)
+		set(revision "${_live_decomp_rev}")
+	else()
+		set(revision "live")
+	endif()
+	execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${enhanced}" rev-parse HEAD
+		OUTPUT_VARIABLE _live_host_rev OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE _live_host_rc ERROR_QUIET)
+	if(_live_host_rc EQUAL 0 AND _live_host_rev)
+		set(host_revision "${_live_host_rev}")
+	else()
+		set(host_revision "live")
+	endif()
+	message(STATUS "Bof3Transition using live working trees: decomp=${_bof3_decomp_resolved} (${revision}), enhanced=${enhanced} (${host_revision})")
+else()
+	# Generators run in private snapshots. Neither checkout needs to be on the pinned branch.
+	function(snapshot dir repo commit)
+		if(NOT IS_DIRECTORY "${repo}")
+			message(FATAL_ERROR "Missing local repository at '${repo}'. Set COMPAT_DECOMP_DIR and BOF3_ENHANCED_DIR.")
+		endif()
+		string(SHA256 key "${commit};${ARGN}")
+		if(NOT EXISTS "${dir}/.ready-${key}")
+			file(MAKE_DIRECTORY "${dir}")
+			execute_process(
+				COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${repo}" archive
+					--output=${dir}/source.tar "${commit}" -- ${ARGN}
+				COMMAND_ERROR_IS_FATAL ANY
+			)
+			file(ARCHIVE_EXTRACT INPUT "${dir}/source.tar" DESTINATION "${dir}")
+			file(REMOVE "${dir}/source.tar")
+			file(TOUCH "${dir}/.ready-${key}")
+		endif()
+	endfunction()
 
-set(_bof3_decomp_resolved "${CMAKE_CURRENT_BINARY_DIR}/decomp-${revision}")
-set(enhanced "${CMAKE_CURRENT_BINARY_DIR}/enhanced-${host_revision}")
-snapshot("${_bof3_decomp_resolved}" "${COMPAT_DECOMP_DIR}" "${revision}"
-	CMakeLists.txt asm cmake config include src tools LICENSE NOTICE)
-snapshot("${enhanced}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
-	src/api src/base src/console src/game src/runtime tools
-	third_party/CMakeLists.txt third_party/minicoro third_party/sha1 LICENSE NOTICE)
-execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_ENHANCED_DIR}"
-	rev-parse "${host_revision}:third_party/psyz"
-	OUTPUT_VARIABLE provider_revision OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" "${provider_revision}"
-	decomp psyz LICENSE)
+	set(_bof3_decomp_resolved "${CMAKE_CURRENT_BINARY_DIR}/decomp-${revision}")
+	set(enhanced "${CMAKE_CURRENT_BINARY_DIR}/enhanced-${host_revision}")
+	snapshot("${_bof3_decomp_resolved}" "${COMPAT_DECOMP_DIR}" "${revision}"
+		CMakeLists.txt asm cmake config include src tools LICENSE NOTICE)
+	snapshot("${enhanced}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
+		src/api src/base src/console src/game src/runtime tools
+		third_party/CMakeLists.txt third_party/minicoro third_party/sha1 LICENSE NOTICE)
+	execute_process(COMMAND "${GIT_EXECUTABLE}" --no-replace-objects -C "${BOF3_ENHANCED_DIR}"
+		rev-parse "${host_revision}:third_party/psyz"
+		OUTPUT_VARIABLE provider_revision OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+	snapshot("${enhanced}/third_party/psyz" "${BOF3_ENHANCED_DIR}/third_party/psyz" "${provider_revision}"
+		decomp psyz LICENSE)
+endif()
 
 # Package notices are copied from the pinned snapshots above.
 set(notice_dir "${CMAKE_CURRENT_BINARY_DIR}/notices")
@@ -90,9 +120,13 @@ file(GLOB projection_inputs LIST_DIRECTORIES false CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/*.inc.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/controls.py" ${projection_inputs})
+if(BOF3_TRANSITION_LIVE_PORT)
+	set(_controls_args --live "${_bof3_decomp_resolved}" "${revision}" "${enhanced}" "${host_revision}")
+else()
+	set(_controls_args "${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}")
+endif()
 execute_process(
-	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/controls.py"
-		"${COMPAT_DECOMP_DIR}" "${revision}" "${BOF3_ENHANCED_DIR}" "${host_revision}"
+	COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/controls.py" ${_controls_args}
 	WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 	COMMAND_ERROR_IS_FATAL ANY
 )
