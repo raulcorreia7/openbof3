@@ -204,6 +204,8 @@ set(session_adapters
 	area_queries.cpp message_dispatch.cpp party_equip.cpp
 	item_catalog.cpp ui_message_flow.cpp
 	area_action_ops.cpp area_map_ops.cpp
+||||||| 18cf8e4
+	actor_ops.cpp ui_message_ops.cpp ui_text_ops.cpp
 	ability.cpp collision.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp schedule.cpp shop.cpp walk.cpp)
 set(adapter_includes "${CMAKE_CURRENT_SOURCE_DIR}/../include;${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/foundation/include")
 target_sources(bof3_machine PRIVATE ${session_adapters})
