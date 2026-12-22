@@ -27,6 +27,83 @@ namespace {
     return false;
 }
 
+[[nodiscard]] bool field_matches_value(const TriggerContext& ctx, StrView field, const PrototypeValue& expected) {
+    const auto it = ctx.data.find(field);
+    return it != ctx.data.end() && values_equal(it->second, expected);
+}
+
+[[nodiscard]] bool field_meets_threshold(const TriggerContext& ctx, StrView field, f64 threshold, bool at_least) {
+    const auto it = ctx.data.find(field);
+    if (it == ctx.data.end()) return false;
+    const auto num = extract_numeric(it->second);
+    if (!num.has_value()) return false;
+    return at_least ? (*num >= threshold) : (*num <= threshold);
+}
+
+[[nodiscard]] bool evaluate_all_of(const std::vector<TriggerCondition>& children, const TriggerContext& ctx) {
+    return std::ranges::all_of(children, [&](const TriggerCondition& child) { return child.evaluate(ctx); });
+}
+
+[[nodiscard]] bool evaluate_any_of(const std::vector<TriggerCondition>& children, const TriggerContext& ctx) {
+    return std::ranges::any_of(children, [&](const TriggerCondition& child) { return child.evaluate(ctx); });
+}
+
+[[nodiscard]] bool evaluate_not(const std::vector<TriggerCondition>& children, const TriggerContext& ctx) {
+    return !children.empty() && !children.front().evaluate(ctx);
+}
+
+[[nodiscard]] bool evaluate_custom(const TriggerCondition::PredicateFn& fn, const TriggerContext& ctx) {
+    return fn && fn(ctx);
+}
+
+template <class EntryT> [[nodiscard]] bool is_entry_eligible(const EntryT& entry, u64 tick) noexcept {
+    if (!entry.alive || !entry.spec.enabled) return false;
+    if (entry.spec.once && entry.fired_once) return false;
+    if (entry.spec.cooldown_ticks > 0 && entry.last_fired_tick.has_value() && tick >= *entry.last_fired_tick &&
+        (tick - *entry.last_fired_tick) < static_cast<u64>(entry.spec.cooldown_ticks)) {
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]] Opt<bool> try_evaluate_condition(const TriggerCondition& condition,
+                                               const TriggerContext& ctx,
+                                               Str& error_out) {
+    try {
+        return condition.evaluate(ctx);
+    } catch (const std::exception& ex) {
+        error_out = Str{"condition threw: "} + ex.what();
+    } catch (...) {
+        error_out = "condition threw unknown exception";
+    }
+    return std::nullopt;
+}
+
+template <class ActionT>
+[[nodiscard]] bool try_run_action(const ActionT& action, TriggerContext& ctx, Str& error_out) {
+    try {
+        auto res = action(ctx);
+        if (res) return true;
+        error_out = std::move(res.error());
+    } catch (const std::exception& ex) {
+        error_out = Str{"action threw: "} + ex.what();
+    } catch (...) {
+        error_out = "action threw unknown exception";
+    }
+    return false;
+}
+
+template <class EntryT>
+void record_trigger_failure(const TriggerRegistry::ErrorSink& error_sink,
+                            TriggerReport& report,
+                            const EntryT& entry,
+                            StrView event_name,
+                            StrView message) {
+    TriggerFailure fail{entry.spec.id, entry.spec.mod_id, Str(event_name), Str(message)};
+    if (error_sink) error_sink(fail);
+    report.failures.push_back(std::move(fail));
+}
+
 } // namespace
 
 TriggerCondition TriggerCondition::always() {
@@ -77,40 +154,22 @@ bool TriggerCondition::evaluate(const TriggerContext& ctx) const {
         return true;
     case Kind::FieldExists:
         return ctx.data.contains(field);
-    case Kind::FieldEquals: {
-        const auto it = ctx.data.find(field);
-        return it != ctx.data.end() && values_equal(it->second, expected);
-    }
-    case Kind::FieldNotEquals: {
-        const auto it = ctx.data.find(field);
-        return it == ctx.data.end() || !values_equal(it->second, expected);
-    }
-    case Kind::FieldGte: {
-        const auto it = ctx.data.find(field);
-        if (it == ctx.data.end()) return false;
-        const auto num = extract_numeric(it->second);
-        return num.has_value() && *num >= threshold;
-    }
-    case Kind::FieldLte: {
-        const auto it = ctx.data.find(field);
-        if (it == ctx.data.end()) return false;
-        const auto num = extract_numeric(it->second);
-        return num.has_value() && *num <= threshold;
-    }
+    case Kind::FieldEquals:
+        return field_matches_value(ctx, field, expected);
+    case Kind::FieldNotEquals:
+        return !field_matches_value(ctx, field, expected);
+    case Kind::FieldGte:
+        return field_meets_threshold(ctx, field, threshold, true);
+    case Kind::FieldLte:
+        return field_meets_threshold(ctx, field, threshold, false);
     case Kind::AllOf:
-        for (const TriggerCondition& child : children) {
-            if (!child.evaluate(ctx)) return false;
-        }
-        return true;
+        return evaluate_all_of(children, ctx);
     case Kind::AnyOf:
-        for (const TriggerCondition& child : children) {
-            if (child.evaluate(ctx)) return true;
-        }
-        return false;
+        return evaluate_any_of(children, ctx);
     case Kind::Not:
-        return !children.empty() && !children.front().evaluate(ctx);
+        return evaluate_not(children, ctx);
     case Kind::Custom:
-        return custom_fn && custom_fn(ctx);
+        return evaluate_custom(custom_fn, ctx);
     }
     return false;
 }
@@ -244,56 +303,20 @@ TriggerReport TriggerRegistry::fire(TriggerContext& ctx) {
         EventBucket& bucket = it->second;
         ensure_sorted(bucket);
 
-        auto record_failure = [&](const Entry& entry, StrView message) {
-            TriggerFailure fail{entry.spec.id, entry.spec.mod_id, ctx.event_name, Str(message)};
-            if (error_sink_) error_sink_(fail);
-            report.failures.push_back(std::move(fail));
-        };
-
         for (Entry& entry : bucket.entries) {
-            if (!entry.alive || !entry.spec.enabled) continue;
-            if (entry.spec.once && entry.fired_once) continue;
-            if (entry.spec.cooldown_ticks > 0 && entry.last_fired_tick.has_value() &&
-                ctx.tick >= *entry.last_fired_tick &&
-                (ctx.tick - *entry.last_fired_tick) < static_cast<u64>(entry.spec.cooldown_ticks)) {
-                continue;
-            }
+            if (!is_entry_eligible(entry, ctx.tick)) continue;
 
             ++report.evaluated_count;
-            bool matched = false;
-            bool condition_ok = false;
-            Str condition_error;
-            try {
-                matched = entry.condition.evaluate(ctx);
-                condition_ok = true;
-            } catch (const std::exception& ex) {
-                condition_error = Str{"condition threw: "} + ex.what();
-            } catch (...) {
-                condition_error = "condition threw unknown exception";
-            }
-            if (!condition_ok) {
-                record_failure(entry, condition_error);
+            Str error_message;
+            const auto matched = try_evaluate_condition(entry.condition, ctx, error_message);
+            if (!matched.has_value()) {
+                record_trigger_failure(error_sink_, report, entry, ctx.event_name, error_message);
                 continue;
             }
+            if (!*matched || !entry.alive) continue;
 
-            if (!matched || !entry.alive) continue;
-
-            bool acted = false;
-            Str action_error;
-            try {
-                auto res = entry.action(ctx);
-                if (res) {
-                    acted = true;
-                } else {
-                    action_error = std::move(res.error());
-                }
-            } catch (const std::exception& ex) {
-                action_error = Str{"action threw: "} + ex.what();
-            } catch (...) {
-                action_error = "action threw unknown exception";
-            }
-            if (!acted) {
-                record_failure(entry, action_error);
+            if (!try_run_action(entry.action, ctx, error_message)) {
+                record_trigger_failure(error_sink_, report, entry, ctx.event_name, error_message);
                 continue;
             }
 

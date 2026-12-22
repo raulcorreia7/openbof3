@@ -107,6 +107,49 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     return blob;
 }
 
+[[nodiscard]] Opt<std::vector<byte>> read_disk_cache(StrView cache_dir, u64 hash) {
+    if (cache_dir.empty()) return std::nullopt;
+    const std::filesystem::path pso_path = std::filesystem::path(cache_dir) / (hash_to_hex(hash) + ".pso");
+    std::error_code ec;
+    if (!std::filesystem::exists(pso_path, ec)) return std::nullopt;
+
+    std::ifstream ifs(pso_path, std::ios::binary | std::ios::ate);
+    if (!ifs) return std::nullopt;
+    const auto file_size = ifs.tellg();
+    if (file_size <= 0) return std::nullopt;
+
+    ifs.seekg(0, std::ios::beg);
+    std::vector<byte> blob(static_cast<usize>(file_size));
+    if (!ifs.read(reinterpret_cast<char*>(blob.data()), file_size)) return std::nullopt;
+    return blob;
+}
+
+void write_disk_cache_atomic(StrView cache_dir, u64 hash, const std::vector<byte>& blob) {
+    if (cache_dir.empty()) return;
+    const Str hex = hash_to_hex(hash);
+    const std::filesystem::path pso_path = std::filesystem::path(cache_dir) / (hex + ".pso");
+    const u64 seq = g_tmp_counter.fetch_add(1u, std::memory_order_relaxed);
+    const std::filesystem::path tmp_path = std::filesystem::path(cache_dir) / (hex + ".pso.tmp." + std::to_string(seq));
+    bool wrote = false;
+    {
+        std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
+        if (ofs) {
+            ofs.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
+            ofs.flush();
+            wrote = static_cast<bool>(ofs);
+        }
+    }
+    std::error_code ec;
+    if (wrote) {
+        std::filesystem::rename(tmp_path, pso_path, ec);
+        if (ec) {
+            std::filesystem::remove(tmp_path, ec);
+        }
+    } else {
+        std::filesystem::remove(tmp_path, ec);
+    }
+}
+
 } // namespace
 
 struct ShaderCache::CompilerState {
@@ -162,28 +205,14 @@ Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRe
     }
 
     // 2. Disk cache hit (zero compile hitch across cold process restarts!)
-    if (!cache_dir_.empty()) {
-        const std::filesystem::path pso_path = std::filesystem::path(cache_dir_) / (hash_to_hex(hash) + ".pso");
-        std::error_code ec;
-        if (std::filesystem::exists(pso_path, ec)) {
-            std::ifstream ifs(pso_path, std::ios::binary | std::ios::ate);
-            if (ifs) {
-                const auto file_size = ifs.tellg();
-                if (file_size > 0) {
-                    ifs.seekg(0, std::ios::beg);
-                    std::vector<byte> blob(static_cast<usize>(file_size));
-                    if (ifs.read(reinterpret_cast<char*>(blob.data()), file_size)) {
-                        ++cache_hit_count_;
-                        CompiledShader out{req.shader_id, hash, req.target, std::move(blob), true};
-                        memory_cache_.emplace(hash, out);
-                        if (!req.source_path.empty()) {
-                            hashes_by_path_[req.source_path].push_back(hash);
-                        }
-                        return out;
-                    }
-                }
-            }
+    if (auto disk_blob = read_disk_cache(cache_dir_, hash)) {
+        ++cache_hit_count_;
+        CompiledShader out{req.shader_id, hash, req.target, std::move(*disk_blob), true};
+        memory_cache_.emplace(hash, out);
+        if (!req.source_path.empty()) {
+            hashes_by_path_[req.source_path].push_back(hash);
         }
+        return out;
     }
 
     // 3. Cache miss -> compile requested target and persist atomically to disk cache
@@ -202,31 +231,7 @@ Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRe
     }
     ++compile_count_;
 
-    if (!cache_dir_.empty()) {
-        const Str hex = hash_to_hex(hash);
-        const std::filesystem::path pso_path = std::filesystem::path(cache_dir_) / (hex + ".pso");
-        const u64 seq = g_tmp_counter.fetch_add(1u, std::memory_order_relaxed);
-        const std::filesystem::path tmp_path =
-            std::filesystem::path(cache_dir_) / (hex + ".pso.tmp." + std::to_string(seq));
-        bool wrote = false;
-        {
-            std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
-            if (ofs) {
-                ofs.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
-                ofs.flush();
-                wrote = static_cast<bool>(ofs);
-            }
-        }
-        std::error_code ec;
-        if (wrote) {
-            std::filesystem::rename(tmp_path, pso_path, ec);
-            if (ec) {
-                std::filesystem::remove(tmp_path, ec);
-            }
-        } else {
-            std::filesystem::remove(tmp_path, ec);
-        }
-    }
+    write_disk_cache_atomic(cache_dir_, hash, blob);
 
     CompiledShader out{req.shader_id, hash, req.target, std::move(blob), false};
     memory_cache_.emplace(hash, out);
