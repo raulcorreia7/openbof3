@@ -18,12 +18,15 @@ add_subdirectory(compat)
 add_library(bof3_story STATIC
 	src/sys/flags.cpp
 	src/ui/canvas.cpp
+	src/ui/canvas_windows.cpp
 	src/sys/save/party_save.cpp
 	src/sys/dialogue/story_save.cpp
+	src/sys/dialogue/story_save_codec.cpp
 	src/sys/dialogue/dialogue_state.cpp
 	src/sys/dialogue/dialogue_rules_parse.cpp
 	src/sys/dialogue/dialogue_data.cpp
 	src/sys/dialogue/dialogue_bundle.cpp
+	src/sys/dialogue/dialogue_bundle_ops.cpp
 	src/sys/dialogue/dialogue_session.cpp
 	src/sys/dialogue/dialogue_pack.cpp
 	src/sys/dialogue/dialogue_preview.cpp
@@ -56,7 +59,9 @@ add_library(bof3_slice STATIC
 	src/menu/config_window.cpp
 	src/camera/camera.cpp
 	src/area/area_renderer.cpp
+	src/area/area_model_renderer.cpp
 	src/runtime.cpp
+	src/runtime_reload.cpp
 )
 add_library(bof3::slice ALIAS bof3_slice)
 target_compile_features(bof3_slice PUBLIC cxx_std_23)
@@ -122,9 +127,11 @@ if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY OR BUILD_TESTING)
 		src/sys/campaign_catalog.cpp
 		src/sys/campaign_catalog_readers.cpp
 		src/sys/campaign_data.cpp
+		src/sys/campaign_mount.cpp
 		src/sys/campaign_control.cpp
 		src/sys/campaign_mods.cpp
 		src/sys/texture_pack.cpp
+		src/sys/texture_pack_codec.cpp
 	)
 	target_include_directories(bof3_campaign_data PUBLIC include PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
 	target_link_libraries(bof3_campaign_data

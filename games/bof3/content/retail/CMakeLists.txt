@@ -14,6 +14,7 @@ add_library(bof3_retail STATIC
 	src/map/area.cpp
 	src/map/cells.cpp
 	src/memcard.cpp
+	src/memcard_saves.cpp
 	src/registry.cpp
 	src/script/script.cpp
 	src/tables/abilities.cpp
