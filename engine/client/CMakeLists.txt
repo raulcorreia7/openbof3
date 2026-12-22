@@ -2,6 +2,7 @@ add_library(engine_client STATIC
 	src/render/frame_graph.cpp
 	src/render/brightmap.cpp
 	src/render/interpolation.cpp
+	src/render/particles.cpp
 	src/platform/platform.cpp
 	src/platform/file_watcher.cpp
 	src/platform/input_map.cpp
@@ -36,6 +37,7 @@ target_sources(engine_client PUBLIC
 		include/engine/client/frame_graph.hpp
 		include/engine/client/brightmap.hpp
 		include/engine/client/interpolation.hpp
+		include/engine/client/particles.hpp
 		include/engine/client/platform.hpp
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
@@ -163,4 +165,8 @@ if(BUILD_TESTING)
 	add_executable(engine_client_audio_tests tests/audio_test.cpp)
 	target_link_libraries(engine_client_audio_tests PRIVATE engine::client engine::test_main engine::warnings)
 	add_test(NAME engine_client_audio COMMAND engine_client_audio_tests)
+
+	add_executable(engine_client_particles_tests tests/particles_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
+	target_link_libraries(engine_client_particles_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
+	add_test(NAME engine_client_particles COMMAND engine_client_particles_tests)
 endif()
