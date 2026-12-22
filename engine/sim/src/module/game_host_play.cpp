@@ -24,6 +24,23 @@ bool valid_quad(const EngineQuad& quad) noexcept {
            std::isfinite(quad.x + quad.w) && std::isfinite(quad.y + quad.h) && valid_color(quad.color);
 }
 
+bool valid_point(EnginePoint2D p) noexcept {
+    return std::isfinite(p.x) && std::isfinite(p.y);
+}
+
+bool valid_triangle(const EngineTriangle2D& tri) noexcept {
+    return valid_point(tri.a) && valid_point(tri.b) && valid_point(tri.c) && valid_color(tri.color);
+}
+
+bool valid_label(const EngineLabel2D& label) noexcept {
+    return std::isfinite(label.x) && std::isfinite(label.y) && std::isfinite(label.height) && label.height >= 0.0f &&
+           label.text != nullptr && valid_color(label.color);
+}
+
+bool valid_counter(const EngineCounter& counter) noexcept {
+    return counter.name != nullptr;
+}
+
 } // namespace
 
 void* GameHost::cb_instance_storage(void* host, usize size, usize alignment) noexcept {
@@ -77,6 +94,78 @@ bool GameHost::cb_draw_2d(void* host, const EngineDrawList* frame) noexcept {
     for (usize i = 0; i < frame->quad_count; ++i) {
         const auto& q = frame->quads[i];
         output.quads[i] = {q.x, q.y, q.w, q.h, rgba(q.color), 0.0f, q.layer, BlendMode::Alpha};
+    }
+    return true;
+}
+
+bool GameHost::cb_submit_hud(void* host, const EngineFrameHud* hud) noexcept {
+    if (!host || !hud) return false;
+    if ((hud->triangle_count && !hud->triangles) || (hud->label_count && !hud->labels) ||
+        (hud->counter_count && !hud->counters)) {
+        return false;
+    }
+    if (!std::isfinite(hud->pos_x) || !std::isfinite(hud->pos_y) || !std::isfinite(hud->pos_z)) return false;
+
+    auto& self = *static_cast<GameHost*>(host);
+    if (!self.module_active_) return false;
+    auto* bridge = self.world_.registry().ctx().find<HostBridge>();
+    if (!bridge || !bridge->width || !bridge->height) return false;
+
+    auto& output = bridge->frame;
+    if (hud->triangle_count > output.triangles.max_size() || hud->label_count > output.labels.max_size() ||
+        hud->counter_count > output.counters.max_size()) {
+        return false;
+    }
+
+    for (usize i = 0; i < hud->triangle_count; ++i) {
+        if (!valid_triangle(hud->triangles[i])) return false;
+    }
+    for (usize i = 0; i < hud->label_count; ++i) {
+        if (!valid_label(hud->labels[i])) return false;
+    }
+    for (usize i = 0; i < hud->counter_count; ++i) {
+        if (!valid_counter(hud->counters[i])) return false;
+    }
+
+    try {
+        output.triangles.resize(hud->triangle_count);
+        for (usize i = 0; i < hud->triangle_count; ++i) {
+            const auto& src = hud->triangles[i];
+            RenderTriangle tri{};
+            tri.a = Vec2{src.a.x, src.a.y};
+            tri.b = Vec2{src.b.x, src.b.y};
+            tri.c = Vec2{src.c.x, src.c.y};
+            tri.rgba = rgba(src.color);
+            tri.layer = src.layer;
+            output.triangles[i] = tri;
+        }
+
+        // Reuse existing String/vector capacity to avoid steady-state heap traffic.
+        output.labels.resize(hud->label_count);
+        for (usize i = 0; i < hud->label_count; ++i) {
+            const auto& src = hud->labels[i];
+            auto& dst = output.labels[i];
+            dst.x = src.x;
+            dst.y = src.y;
+            dst.height = src.height;
+            dst.text.assign(src.text);
+            dst.rgba = rgba(src.color);
+            dst.layer = src.layer;
+        }
+
+        output.counters.resize(hud->counter_count);
+        for (usize i = 0; i < hud->counter_count; ++i) {
+            const auto& src = hud->counters[i];
+            output.counters[i].first.assign(src.name);
+            output.counters[i].second = src.value;
+        }
+
+        output.active_mode.assign(hud->active_mode ? hud->active_mode : "");
+        output.status_banner.assign(hud->status_banner ? hud->status_banner : "");
+        output.location.assign(hud->location ? hud->location : "");
+        output.position = Vec3{hud->pos_x, hud->pos_y, hud->pos_z};
+    } catch (const std::bad_alloc&) {
+        return false;
     }
     return true;
 }

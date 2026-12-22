@@ -30,7 +30,8 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* ass
     services_.capability_flags = ENGINE_SERVICE_CAP_LOGGING | ENGINE_SERVICE_CAP_ARENA_TLSF |
                                  ENGINE_SERVICE_CAP_POD_EVENTS | ENGINE_SERVICE_CAP_STATE_HANDOVER |
                                  ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT |
-                                 ENGINE_SERVICE_CAP_DRAW_2D;
+                                 ENGINE_SERVICE_CAP_DRAW_2D | ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION |
+                                 ENGINE_SERVICE_CAP_FRAME_HUD;
     services_.reserved = 0u;
     services_.host = this;
     services_.heap_alloc = &core::engine_alloc;
@@ -54,6 +55,8 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* ass
     services_.instance_storage = &GameHost::cb_instance_storage;
     services_.read_input = &GameHost::cb_read_input;
     services_.draw_2d = &GameHost::cb_draw_2d;
+    services_.register_system = &GameHost::cb_register_module_system;
+    services_.submit_hud = &GameHost::cb_submit_hud;
 
     // Create the shared render channel in the engine before any reloadable module can subscribe.
     world_.events().reserve<RenderExtractEvent>(0);

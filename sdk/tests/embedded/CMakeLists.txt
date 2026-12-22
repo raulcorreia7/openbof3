@@ -18,7 +18,6 @@ openbof_add_game(embedded_sandbox
 	"${OPENBOF_SOURCE_DIR}/games/sandbox/src/sandbox_game.cpp"
 	PACK "${OPENBOF_SOURCE_DIR}/games/sandbox"
 )
-target_link_libraries(embedded_sandbox PRIVATE openbof3::sdk_api)
 
 openbof_add_game(embedded_c_example
 	"${external_example_dir}/game.c"
