@@ -103,8 +103,29 @@ struct Hd2dSceneSubmission {
     u32 target_height = 1080;
 };
 
-// AgX HDR tone-mapping curve (smooth desaturation & highlight roll-off).
+enum class TonemapOperator : u8 {
+    AgX = 0,
+    ACES,
+    None,
+};
+
+struct TonemapParams {
+    TonemapOperator op = TonemapOperator::AgX;
+    f32 exposure = 1.0f;
+    f32 paper_white_nits = 203.0f;
+    f32 max_luminance_nits = 1000.0f;
+    bool hdr_output = false;
+};
+
+// AgX HDR tone-mapping curve (smooth desaturation & highlight roll-off in [0, 1]).
 [[nodiscard]] Vec3 agx_tonemap(Vec3 hdr_rgb) noexcept;
+
+// Fitted ACES filmic tone-mapping curve (monotonic, non-finite safe, [0, 1] SDR output).
+[[nodiscard]] Vec3 aces_tonemap(Vec3 hdr_rgb) noexcept;
+
+// Applies exposure and the selected tone-mapping operator.
+// Handles non-finite/negative inputs safely and scales HDR extended-linear headroom when hdr_output is true.
+[[nodiscard]] Vec3 apply_tonemap(Vec3 hdr_rgb, const TonemapParams& params) noexcept;
 
 // Builds the baseline HD-2D FrameGraph (3D terrain -> depth-sorted billboards -> AgX HDR -> offscreen capture).
 void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene);

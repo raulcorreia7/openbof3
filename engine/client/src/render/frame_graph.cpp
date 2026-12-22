@@ -239,18 +239,96 @@ void FrameGraph::reset() {
     is_compiled_ = false;
 }
 
+namespace {
+
+constexpr f32 kMaxFiniteHdrChannel = 65504.0f; // Max finite IEEE 754 binary16 value (RGBA16Float).
+constexpr f32 kInvSrgbGamma = 1.0f / 2.2f;
+constexpr f32 kDefaultPaperWhiteNits = 203.0f;
+constexpr f32 kDefaultMaxLuminanceNits = 1000.0f;
+constexpr f32 kAcesA = 2.51f;
+constexpr f32 kAcesB = 0.03f;
+constexpr f32 kAcesC = 2.43f;
+constexpr f32 kAcesD = 0.59f;
+constexpr f32 kAcesE = 0.14f;
+
+[[nodiscard]] f32 sanitize_hdr_channel(f32 v) noexcept {
+    if (std::isnan(v) || v <= 0.0f) return 0.0f;
+    if (!std::isfinite(v)) return kMaxFiniteHdrChannel;
+    return v;
+}
+
+[[nodiscard]] Vec3 sanitize_hdr(Vec3 rgb) noexcept {
+    return Vec3{sanitize_hdr_channel(rgb.x), sanitize_hdr_channel(rgb.y), sanitize_hdr_channel(rgb.z)};
+}
+
+[[nodiscard]] f32 aces_channel(f32 x) noexcept {
+    const f32 num = x * (kAcesA * x + kAcesB);
+    const f32 den = x * (kAcesC * x + kAcesD) + kAcesE;
+    return std::clamp(num / den, 0.0f, 1.0f);
+}
+
+[[nodiscard]] Vec3 agx_inset_rolloff(Vec3 safe_rgb, f32 peak_scale) noexcept {
+    const f32 luma = 0.2126f * safe_rgb.x + 0.7152f * safe_rgb.y + 0.0722f * safe_rgb.z;
+    const f32 desat = std::clamp(luma / (luma + 2.5f * peak_scale), 0.0f, 0.35f);
+    const Vec3 inset = glm::mix(safe_rgb, Vec3{luma}, desat);
+    return Vec3{
+        std::clamp((inset.x / (inset.x + peak_scale)) * peak_scale, 0.0f, peak_scale),
+        std::clamp((inset.y / (inset.y + peak_scale)) * peak_scale, 0.0f, peak_scale),
+        std::clamp((inset.z / (inset.z + peak_scale)) * peak_scale, 0.0f, peak_scale),
+    };
+}
+
+} // namespace
+
 Vec3 agx_tonemap(Vec3 hdr_rgb) noexcept {
     // AgX-inspired smooth highlight roll-off with gentle highlight desaturation in [0, 1].
-    const Vec3 clamped = glm::max(hdr_rgb, Vec3{0.0f});
-    const f32 luma = 0.2126f * clamped.x + 0.7152f * clamped.y + 0.0722f * clamped.z;
-    const f32 desat = std::clamp(luma / (luma + 2.5f), 0.0f, 0.35f);
-    const Vec3 inset = glm::mix(clamped, Vec3{luma}, desat);
-    const Vec3 mapped = inset / (inset + Vec3{1.0f});
+    const Vec3 mapped = agx_inset_rolloff(sanitize_hdr(hdr_rgb), 1.0f);
     return Vec3{
-        std::pow(std::clamp(mapped.x, 0.0f, 1.0f), 1.0f / 2.2f),
-        std::pow(std::clamp(mapped.y, 0.0f, 1.0f), 1.0f / 2.2f),
-        std::pow(std::clamp(mapped.z, 0.0f, 1.0f), 1.0f / 2.2f),
+        std::pow(mapped.x, kInvSrgbGamma),
+        std::pow(mapped.y, kInvSrgbGamma),
+        std::pow(mapped.z, kInvSrgbGamma),
     };
+}
+
+Vec3 aces_tonemap(Vec3 hdr_rgb) noexcept {
+    const Vec3 safe = sanitize_hdr(hdr_rgb);
+    return Vec3{aces_channel(safe.x), aces_channel(safe.y), aces_channel(safe.z)};
+}
+
+Vec3 apply_tonemap(Vec3 hdr_rgb, const TonemapParams& params) noexcept {
+    const f32 exposure = (std::isfinite(params.exposure) && params.exposure > 0.0f) ? params.exposure : 0.0f;
+    const Vec3 exposed = sanitize_hdr(sanitize_hdr(hdr_rgb) * exposure);
+
+    if (params.hdr_output) {
+        const f32 paper_white = (std::isfinite(params.paper_white_nits) && params.paper_white_nits > 0.0f)
+                                    ? params.paper_white_nits
+                                    : kDefaultPaperWhiteNits;
+        const f32 raw_max = (std::isfinite(params.max_luminance_nits) && params.max_luminance_nits > 0.0f)
+                                ? params.max_luminance_nits
+                                : kDefaultMaxLuminanceNits;
+        const f32 peak_scale = std::max(raw_max, paper_white) / paper_white;
+        switch (params.op) {
+        case TonemapOperator::AgX:
+            return agx_inset_rolloff(exposed, peak_scale);
+        case TonemapOperator::ACES:
+            return aces_tonemap(exposed / peak_scale) * peak_scale;
+        case TonemapOperator::None:
+            return Vec3{std::clamp(exposed.x, 0.0f, peak_scale), std::clamp(exposed.y, 0.0f, peak_scale),
+                        std::clamp(exposed.z, 0.0f, peak_scale)};
+        }
+        return Vec3{0.0f};
+    }
+
+    switch (params.op) {
+    case TonemapOperator::AgX:
+        return agx_tonemap(exposed);
+    case TonemapOperator::ACES:
+        return aces_tonemap(exposed);
+    case TonemapOperator::None:
+        return Vec3{std::clamp(exposed.x, 0.0f, 1.0f), std::clamp(exposed.y, 0.0f, 1.0f),
+                    std::clamp(exposed.z, 0.0f, 1.0f)};
+    }
+    return Vec3{0.0f};
 }
 
 void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {

@@ -11,6 +11,7 @@
 
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
+#include <engine/client/brightmap.hpp>
 #include <engine/client/frame_graph.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/slang/shader_compiler.hpp>
@@ -48,6 +49,9 @@ struct PointLight {
 [[nodiscard]] Vec4 shade_hd2d_sprite_pixel(const Hd2dSpriteMaterial& mat, Vec4 palette_rgba, Vec3 world_pos,
                                            Vec3 view_dir, Vec3 sun_dir, Vec3 sun_color,
                                            Span<const PointLight> local_lights, Vec3 gi_irradiance) noexcept;
+
+// Applies extracted brightmap emissive tint and intensity to an HD-2D sprite material.
+void apply_brightmap_emissive(Hd2dSpriteMaterial& mat, const BrightmapImage& img, f32 intensity_scale = 1.0f) noexcept;
 
 // --- 2. Clustered Forward+ Light Culling (Uncapped Dynamic Lights) ---
 

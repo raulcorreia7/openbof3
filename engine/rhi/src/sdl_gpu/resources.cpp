@@ -40,6 +40,8 @@ SDL_GPUTextureFormat detail::to_sdl_texture_format(TextureFormat fmt) noexcept {
         return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     case TextureFormat::RGBA16Float:
         return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+    case TextureFormat::RGB10A2Unorm:
+        return SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM;
     case TextureFormat::D32Float:
         return SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     case TextureFormat::R32Uint:
