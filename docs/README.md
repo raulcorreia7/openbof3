@@ -13,6 +13,7 @@ Developer and modder branch, worktree, and folder rules live in [`docs/AGENTS.md
 
 | Document                                                                                           | Scope                                                                                    |
 | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [`architecture/cleanroom-architecture.md`](architecture/cleanroom-architecture.md)                 | Seven-tier pyramid, determinism, registries, `.pk4` v2, saves, and modding contracts.    |
 | [`architecture/engine-game-contract.md`](architecture/engine-game-contract.md)                     | Engine services, game module interfaces, registry ownership, and reload.                 |
 | [`architecture/subsystems.md`](architecture/subsystems.md)                                         | Dependencies and boundaries between simulation, platform services, rendering, and audio. |
 | [`architecture/modding-and-assets.md`](architecture/modding-and-assets.md)                         | Pack ordering, data and control scripts, supported overrides, and current limits.        |

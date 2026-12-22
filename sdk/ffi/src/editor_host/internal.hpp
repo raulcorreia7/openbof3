@@ -31,6 +31,19 @@ struct DrawItem {
     core::usize index = 0u;
 };
 
+struct SubsystemSlot {
+    core::Str kind;
+    core::Str active;
+    std::vector<core::Str> available;
+};
+
+struct FeedbackCueRecord {
+    core::Str cue_name;
+    core::f32 intensity = 0.0f;
+    core::u32 duration_ms = 0u;
+    core::u64 sequence = 0u;
+};
+
 template <typename Fn> openbof_editor_status_t guard(Fn&& fn) noexcept {
     try {
         return fn();
@@ -44,10 +57,15 @@ template <typename Fn> openbof_editor_status_t guard(Fn&& fn) noexcept {
 
 [[nodiscard]] core::StrView mode_name(openbof_editor_mode_t mode) noexcept;
 
+[[nodiscard]] core::Str json_escape(core::StrView text);
 [[nodiscard]] sim::SchemaDesc make_transform_schema();
 [[nodiscard]] core::usize live_entity_count(const sim::SimWorld& world) noexcept;
 [[nodiscard]] core::Str format_single_entity_json(const sim::SimWorld& world, entt::entity e,
                                                   const sim::SchemaDesc& transform_schema);
+[[nodiscard]] openbof_editor_status_t apply_component_json(sim::SimWorld& world,
+                                                           const sim::SchemaDesc& transform_schema, core::u64 entity_id,
+                                                           core::StrView component_name, core::StrView component_json);
+void init_default_subsystems(openbof_editor_host& host);
 
 } // namespace openbof::editor_detail
 
@@ -80,6 +98,10 @@ struct openbof_editor_host {
     core::u64 asset_reloads = 0u;
     core::u64 shader_reloads = 0u;
     core::u64 last_drained_log_seq = 0u;
+    std::vector<openbof::editor_detail::SubsystemSlot> subsystems;
+    openbof::editor_detail::FeedbackCueRecord last_feedback_cue{};
+    core::u64 feedback_cue_count = 0u;
+    core::Str last_reloaded_asset;
 
     openbof_editor_host(const openbof_editor_config_t& config, core::f64 resolved_dt);
     ~openbof_editor_host();

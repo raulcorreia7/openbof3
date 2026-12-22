@@ -104,6 +104,7 @@ openbof_editor_host::openbof_editor_host(const openbof_editor_config_t& config, 
     if ((config.flags & OPENBOF_EDITOR_CONFIG_FLAG_NO_LOG_SINK) == 0u) {
         console.attach_log_sink();
     }
+    openbof::editor_detail::init_default_subsystems(*this);
     register_commands();
 }
 
