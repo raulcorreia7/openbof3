@@ -120,6 +120,7 @@ if(ENABLE_BENCHMARKS)
 endif()
 
 if(BUILD_TESTING)
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	add_subdirectory(tests/properties)
 	add_test(NAME openbof_system_packages COMMAND ${CMAKE_COMMAND}
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/system_packages.cmake)
@@ -130,6 +131,8 @@ if(BUILD_TESTING)
 	add_test(NAME openbof3_layer_hygiene_fixtures COMMAND ${CMAKE_COMMAND}
 		-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/layer_hygiene_test
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/layer_hygiene.cmake)
+	add_test(NAME test_scaffold COMMAND ${Python3_EXECUTABLE} -B
+		${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_scaffold.py)
 endif()
 
 if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")

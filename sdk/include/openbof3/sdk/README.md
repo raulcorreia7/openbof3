@@ -2,6 +2,22 @@
 
 The engine owns the clock, world, assets, devices and module lifetime. A game supplies rules and presentation. Choose the installed SDK for independent modules or embed the source tree to access the host’s EnTT registry.
 
+## Scaffold a mod or game in one command
+
+Generate a ready-to-load, F6-hot-reloadable 2-stage strict Luau mod pack or a standalone, F7-hot-reloadable flat C11 `GameModuleApi` game project with [`tools/scaffold.py`](../../../../tools/scaffold.py):
+
+```sh
+# 2-stage strict Luau mod pack under mods/my-mod (F6 hot-reload)
+python3 tools/scaffold.py mod my-mod --author "Your Name"
+# or: just new-mod my-mod
+
+# Standalone flat C11 GameModuleApi game under games/my-game (F7 hot-reload)
+python3 tools/scaffold.py game my-game
+# or: just new-game my-game
+```
+
+Pass `--out <dir>` to place generated files elsewhere and `--force` to overwrite an existing directory.
+
 ## Build a C or C++ module
 
 From the checkout root, install the Linux host and SDK to a movable directory. Build the [external example](../../../tests/external) against that directory.
@@ -50,19 +66,22 @@ Call `engine_validate_services_abi` before using the original service table. Cal
 | `instance_storage` | One zero-filled allocation per activation. Request the same nonzero size and power-of-two alignment each time. Construct C++ objects in `on_load` and destroy nontrivial ones in `on_unload`. The host frees storage after unload. |
 | `read_input` | Copies the held and newly pressed action masks, analog axes and viewport dimensions. It returns false without a host bridge. Both dimensions are zero in the headless host. |
 | `draw_2d` | Submit a clear color and a readable array of quads from `on_tick` or `on_render_extract`. Positions use a normalized top-left origin. Colors use straight alpha with each component in [0, 1]. The host copies a valid list and preserves the previous frame on rejection. No graphics device is needed to simulate the game. |
+| `register_system` | Optional extension probed with `engine_supports_system_registration`. Registers a flat C callback (`EngineSimSystemFn`) into the host `PhaseScheduler` under the given `ENGINE_SIM_PHASE_*` phase and priority. Registered systems are automatically removed before module unload. |
+| `submit_hud` | Optional extension probed with `engine_supports_frame_hud`. Submits triangles, HUD text labels, mode/location banners, and named telemetry counters (`EngineFrameHud`) after `draw_2d`. The host copies all arrays and strings and preserves the previous HUD data on failure. |
 
 Set `ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE` to opt in to F7. The example uses a versioned state writer and reader to move only simulation data. A failed activation restores the previous module. A reload always creates fresh storage. Never serialize host pointers or borrowed memory addresses.
 
-## Use the shared world
+## Build in-tree or use the shared world
 
-The [embedded example](../../../tests/embedded) builds the [sandbox](../../../../games/sandbox) inside a parent CMake project. This path requires matching C++23, EnTT and compiler layouts. The legacy `engine_game_get_api` entry point shares the host registry and gives modules access to the [host bridge](host_bridge.hpp), including input and drawing. Use this path for typed UI, sprites, audio and direct EnTT access. The portable drawing service currently supports solid quads.
+The [embedded example](../../../tests/embedded) builds the [sandbox](../../../../games/sandbox) and the C/C++ external examples inside a parent CMake project. The [sandbox](../../../../games/sandbox/src/sandbox_game.cpp) now exports **only** the pure flat C11 `GameModuleApi` entry point (`engine_game_module_get_api`), including `register_system` and `submit_hud`, with zero EnTT coupling and no legacy `engine_game_get_api` or `openbof3_game_get_api` symbols.
 
 ```cmake
 set(BUILD_TESTING OFF)
 add_subdirectory(vendor/openbof EXCLUDE_FROM_ALL)
 openbof_add_game(my_game src/game.cpp PACK pack)
-target_link_libraries(my_game PRIVATE openbof3::sdk_api)
 ```
+
+For modules that explicitly need direct EnTT registry access inside a matching C++23 build, link `openbof3::sdk_api` and export the legacy `engine_game_get_api` entry point. That shared-registry path grants access to the [host bridge](host_bridge.hpp) but requires matching C++23, EnTT, and compiler layouts on both sides.
 
 An embedded build leaves the campaign, example, presentation libraries and importers off by default. Enable `OPENBOF_BUILD_CLIENT` and select `ENGINE_RHI_BACKEND=sdl_gpu` for the graphical host. For stand-alone gameplay rules, set `OPENBOF_BUILD_GAMEPLAY` before adding the subdirectory and link `bof3::gameplay`. The [gameplay consumer](../../../../games/bof3/tests/gameplay_consumer) exercises extended parties, vitals and wide effect slots without loading a disc or the campaign.
 
