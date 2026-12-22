@@ -271,10 +271,10 @@ inline void area_set_x_fixed(u8* self, u8* entity, const u8* sys_thread0, Height
                                                  kActorInteractionMoving);
                         write_at<u8>(entity, kActorInteractionFlagsOffset, iflags);
                     }
-                    const u8 ctx = (read_at<u8>(entity, kActorInteractionFlagsOffset) &
-                                    kActorInteractionScriptRunning) == 0u
-                                       ? (read_at<u16>(self, kActorScriptPcOffset) < 8u ? 6u : 0u)
-                                       : 0xFFu;
+                    const u8 ctx =
+                        (read_at<u8>(entity, kActorInteractionFlagsOffset) & kActorInteractionScriptRunning) == 0u
+                            ? (read_at<u16>(self, kActorScriptPcOffset) < 8u ? 6u : 0u)
+                            : 0xFFu;
                     write_at<u8>(entity, kActorSelectorContextOffset, ctx);
                 }
             }

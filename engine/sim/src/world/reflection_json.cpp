@@ -1,7 +1,7 @@
 #include <engine/sim/reflection.hpp>
 
+#include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <cstring>
 #include <iomanip>
 #include <limits>
@@ -156,10 +156,10 @@ void serialize_field_value(std::ostringstream& oss, const FieldDesc& f, const by
 }
 
 template <class T> [[nodiscard]] bool read_signed(simdjson::dom::element val, byte* dst) noexcept {
-    int64_t raw = 0;
+    i64 raw = 0;
     if (val.get_int64().get(raw) != simdjson::SUCCESS) return false;
-    if (raw < static_cast<int64_t>(std::numeric_limits<T>::min()) ||
-        raw > static_cast<int64_t>(std::numeric_limits<T>::max())) {
+    if (raw < static_cast<i64>(std::numeric_limits<T>::min()) ||
+        raw > static_cast<i64>(std::numeric_limits<T>::max())) {
         return false;
     }
     const T v = static_cast<T>(raw);
@@ -168,9 +168,9 @@ template <class T> [[nodiscard]] bool read_signed(simdjson::dom::element val, by
 }
 
 template <class T> [[nodiscard]] bool read_unsigned(simdjson::dom::element val, byte* dst) noexcept {
-    uint64_t raw = 0;
+    u64 raw = 0;
     if (val.get_uint64().get(raw) != simdjson::SUCCESS) return false;
-    if (raw > static_cast<uint64_t>(std::numeric_limits<T>::max())) return false;
+    if (raw > static_cast<u64>(std::numeric_limits<T>::max())) return false;
     const T v = static_cast<T>(raw);
     std::memcpy(dst, &v, sizeof(v));
     return true;
@@ -194,7 +194,7 @@ template <class T> [[nodiscard]] bool read_float(simdjson::dom::element val, byt
 }
 
 [[nodiscard]] bool read_entity(simdjson::dom::element val, byte* dst) noexcept {
-    uint64_t raw = 0;
+    u64 raw = 0;
     if (val.get_uint64().get(raw) != simdjson::SUCCESS) return false;
     const auto e = static_cast<entt::entity>(raw);
     std::memcpy(dst, &e, sizeof(e));
@@ -298,12 +298,11 @@ bool ReflectionCatalog::deserialize_json(const SchemaDesc& schema, StrView json,
     if (root.get_object().get(obj) != simdjson::SUCCESS) return false;
 
     auto* raw = static_cast<byte*>(instance);
-    for (auto [key, val] : obj) {
-        const FieldDesc* field = find_schema_field(schema, key);
+    return std::ranges::all_of(obj, [&](auto entry) {
+        const FieldDesc* field = find_schema_field(schema, entry.key);
         if (field == nullptr || field->offset > schema.size || field->size > schema.size - field->offset) return false;
-        if (!deserialize_field_value(*field, val, raw + field->offset)) return false;
-    }
-    return true;
+        return deserialize_field_value(*field, entry.value, raw + field->offset);
+    });
 }
 
 } // namespace engine::sim

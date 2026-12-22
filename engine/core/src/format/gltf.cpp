@@ -163,20 +163,18 @@ bool validate_gltf_buffers(const cgltf_data& data) {
 }
 
 bool validate_gltf_images(const cgltf_data& data) {
-    for (const auto& image : std::span(data.images, data.images_count)) {
-        if (image.uri ? image.buffer_view || !is_valid_gltf_uri(image.uri) : !image.buffer_view || !image.mime_type)
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(std::span(data.images, data.images_count), [](const auto& image) {
+        return image.uri ? (!image.buffer_view && is_valid_gltf_uri(image.uri))
+                         : (image.buffer_view != nullptr && image.mime_type != nullptr);
+    });
 }
 
 bool validate_gltf_textures(const cgltf_data& data) {
-    for (const auto& texture : std::span(data.textures, data.textures_count)) {
-        if ((texture.has_webp && !texture.webp_image) || (texture.has_basisu && !texture.basisu_image) ||
-            (!texture.image && !texture.webp_image && !texture.basisu_image))
-            return false;
-    }
-    return true;
+    return std::ranges::all_of(std::span(data.textures, data.textures_count), [](const auto& texture) {
+        return (!texture.has_webp || texture.webp_image != nullptr) &&
+               (!texture.has_basisu || texture.basisu_image != nullptr) &&
+               (texture.image != nullptr || texture.webp_image != nullptr || texture.basisu_image != nullptr);
+    });
 }
 
 bool validate_gltf_resources(const cgltf_data& data) {
@@ -233,7 +231,7 @@ Expected<std::vector<byte>, AssetError> read_gltf_uri(StrView uri, const GltfRea
 }
 
 Expected<ByteSpan, AssetError> read_gltf_image_bytes(const cgltf_data& data, const cgltf_image& image,
-                                                      const GltfRead& read, std::vector<byte>& owned) {
+                                                     const GltfRead& read, std::vector<byte>& owned) {
     if (image.uri) {
         auto contents = read_gltf_uri(image.uri, read);
         if (!contents) return std::unexpected(contents.error());

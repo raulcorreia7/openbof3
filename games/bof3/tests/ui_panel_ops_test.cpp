@@ -99,8 +99,7 @@ TEST_CASE("ui_panel_ops: message start, run area, wait effect, and master menu s
 
     std::array<bof3::u8, 4 * kSysThreadStride> threads{};
     g_wait_calls = 0;
-    wait_window_effect(
-        0u, threads.data(), [](bof3::i32) { ++g_wait_calls; }, []() { ++g_frame_calls; });
+    wait_window_effect(0u, threads.data(), [](bof3::i32) { ++g_wait_calls; }, []() { ++g_frame_calls; });
     CHECK(g_wait_calls == 2);
     CHECK(g_frame_calls == 0);
 

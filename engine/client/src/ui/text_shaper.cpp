@@ -7,7 +7,7 @@
 #include <hb-ft.h>
 #include <hb.h>
 #if defined(ENGINE_HAS_SDL3)
-#include <SDL3/SDL_stdinc.h>
+  #include <SDL3/SDL_stdinc.h>
 #endif
 
 namespace engine::client {
@@ -64,7 +64,7 @@ struct ScriptRun {
 #if defined(ENGINE_HAS_SDL3)
     const char* cursor = text.data();
     const char* const base = cursor;
-    size_t remaining = text.size();
+    usize remaining = text.size();
     while (remaining > 0u) {
         const char* prev = cursor;
         const u32 cp = static_cast<u32>(SDL_StepUTF8(&cursor, &remaining));
@@ -163,8 +163,8 @@ void resolve_neutral_direction(const std::vector<u8>& cp_rtl, Opt<usize> prev_id
 }
 
 [[nodiscard]] std::vector<ScriptRun> build_script_runs(const std::vector<DecodedCodepoint>& cps,
-                                                       const std::vector<u32>& cp_font,
-                                                       const std::vector<u8>& cp_rtl, bool base_rtl) {
+                                                       const std::vector<u32>& cp_font, const std::vector<u8>& cp_rtl,
+                                                       bool base_rtl) {
     std::vector<ScriptRun> runs;
     for (usize i = 0; i < cps.size(); ++i) {
         const u32 font_idx = cp_font[i];

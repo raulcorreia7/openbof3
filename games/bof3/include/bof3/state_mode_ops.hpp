@@ -163,8 +163,7 @@ inline void fade_update_white(u8* self, u8* current_actor, u8* fades, FreeFadeFn
     if (r + g + b == 0) {
         free_fade(slot);
         const u8 flags = read_at<u8>(current_actor, kActorInteractionFlagsOffset);
-        write_at<u8>(current_actor, kActorInteractionFlagsOffset,
-                     static_cast<u8>(flags & ~kActorInteractionFadeWhite));
+        write_at<u8>(current_actor, kActorInteractionFlagsOffset, static_cast<u8>(flags & ~kActorInteractionFadeWhite));
         write_at<u8>(self, kActorModeOffset, read_at<u8>(self, kActorVars0Offset));
         write_at<u8>(self, kActorVars1Offset, kFadeStepStart);
     }
@@ -420,10 +419,8 @@ inline void world_map_run_fairy_entry(const FairyEntryContext& ctx) {
             for (i32 bit = 0xFF; bit >= 246; --bit, --seed) {
                 if (ctx.test_flag(event_flags, bit) != 0) break;
             }
-            write_at<i32>(ctx.save_data, kSaveReturnPointXOffset,
-                          read_at<i32>(ctx.game_state, kGameMember0PosXOffset));
-            write_at<i32>(ctx.save_data, kSaveReturnPointYOffset,
-                          read_at<i32>(ctx.game_state, kGameMember0PosYOffset));
+            write_at<i32>(ctx.save_data, kSaveReturnPointXOffset, read_at<i32>(ctx.game_state, kGameMember0PosXOffset));
+            write_at<i32>(ctx.save_data, kSaveReturnPointYOffset, read_at<i32>(ctx.game_state, kGameMember0PosYOffset));
             write_at<u16>(ctx.save_data, kSaveReturnPointAreaIdOffset, read_at<u16>(ctx.game_area, 0u));
             ctx.request_area_change(seed & 0xFFFF, 67 << 16, 22 << 16, kFacingDownRight);
             *ctx.area_walk_flags = static_cast<u16>(*ctx.area_walk_flags | kAreaWalkEntryPending);
