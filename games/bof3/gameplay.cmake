@@ -124,6 +124,9 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/ui_panel_msg_ops.hpp
 		include/bof3/world_data_ops.hpp
 		include/bof3/actor_world_ops.hpp
+		include/bof3/area_overlay_ops.hpp
+		include/bof3/menu_bmagic_overlay_ops.hpp
+		include/bof3/area_scene_extra_ops.hpp
 )
 
 install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets

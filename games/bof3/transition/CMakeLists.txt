@@ -232,6 +232,7 @@ set(session_adapters
 	ui_panel_ops.cpp state_mode_ops.cpp actor_task_ops.cpp
 	actor_script_ops.cpp area_scene_ops.cpp ui_palette_ops.cpp
 	gfx_ui_ops.cpp ui_panel_msg_ops.cpp world_data_ops.cpp actor_world_ops.cpp
+	area_overlay_ops.cpp menu_bmagic_overlay_ops.cpp area_scene_extra_ops.cpp
 	ability.cpp collision.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp schedule.cpp shop.cpp walk.cpp)
 set(adapter_includes "${CMAKE_CURRENT_SOURCE_DIR}/../include;${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/base/include")
 target_sources(bof3_machine PRIVATE ${session_adapters})
