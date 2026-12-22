@@ -10,6 +10,7 @@
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include "../dev_overlay.hpp"
 #include "../media.hpp"
 #include "../mod_overlay.hpp"
 #include "../renderer.hpp"
@@ -17,6 +18,7 @@
 #include "command.hpp"
 #include "options.hpp"
 
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <vector>
@@ -52,6 +54,8 @@ private:
     void open_stream_and_media();
     void handle_host_commands(Command& cmd);
     void present_frame_with_overlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg);
+    void present_single_frame(const Command& cmd, bool last, bool snapshot,
+                              std::chrono::steady_clock::time_point start);
     void run_single_frame(Command& cmd, bool last, bool fast, bool snapshot);
     void run_command_frames(Command& cmd, bool fast, bool snapshot);
     void process_playback_stream(bool fast);
@@ -62,7 +66,10 @@ private:
     bool step_offscreen_command(Str& line);
     void step_paced_frame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
                           bool decoupled_present, f64& elapsed_out);
-    void draw_mod_overlay();
+    void draw_overlays();
+    void reclaim_overlays() noexcept;
+    void handle_dev_command(Command& cmd);
+    void sync_dev_console_input();
     void reset_input_bindings();
     void load_input_bindings();
     void save_input_bindings();
@@ -77,6 +84,7 @@ private:
     SimWorld world;
     Media media;
     ModOverlay mod_overlay;
+    DevOverlay dev_overlay;
     const Options& options;
     HostBridge& bridge;
     GameHost host;
@@ -88,7 +96,10 @@ private:
     std::ofstream pcm;
     f64 tick_seconds = FrameSchedule::seconds;
     u64 shares = 0;
+    u32 pending_dev_steps = 0;
     bool paused = false;
+    bool dev_console_was_open = false;
+    bool dev_mod_reload_pending = false;
 };
 
 } // namespace engine::client::app

@@ -44,20 +44,8 @@ bool try_parse_info_flag(StrView arg, Options& opts) noexcept {
     return false;
 }
 
-bool try_parse_toggle_flag(StrView arg, Options& opts) {
-    if (arg == "--fullscreen") {
-        opts.fullscreen = true;
-    } else if (arg == "--windowed") {
-        opts.fullscreen = false;
-    } else if (arg == "--verbose" || arg == "-v") {
-        opts.verbose = true;
-        opts.quiet = false;
-        opts.log_level = "debug";
-    } else if (arg == "--quiet" || arg == "-q") {
-        opts.quiet = true;
-        opts.verbose = false;
-        opts.log_level = "error";
-    } else if (arg == "--mute-audio") {
+bool try_parse_mode_flag(StrView arg, Options& opts) {
+    if (arg == "--mute-audio") {
         opts.mute_audio = true;
     } else if (arg == "--capture-only") {
         opts.capture_only = true;
@@ -73,6 +61,29 @@ bool try_parse_toggle_flag(StrView arg, Options& opts) {
         opts.fluid = false;
     } else {
         return false;
+    }
+    return true;
+}
+
+bool try_parse_toggle_flag(StrView arg, Options& opts) {
+    if (arg == "--fullscreen") {
+        opts.fullscreen = true;
+    } else if (arg == "--windowed") {
+        opts.fullscreen = false;
+    } else if (arg == "--verbose" || arg == "-v") {
+        opts.verbose = true;
+        opts.quiet = false;
+        opts.log_level = "debug";
+        opts.log_level_explicit = true;
+    } else if (arg == "--quiet" || arg == "-q") {
+        opts.quiet = true;
+        opts.verbose = false;
+        opts.log_level = "error";
+        opts.log_level_explicit = true;
+    } else if (arg == "--dev-mode") {
+        opts.dev_mode = true;
+    } else {
+        return try_parse_mode_flag(arg, opts);
     }
     return true;
 }
@@ -125,7 +136,7 @@ UVec2 parse_size(const char* value) {
 
 Str require_non_empty(const char* value, StrView flag) {
     if (!value || !*value) throw std::invalid_argument("missing value for " + Str(flag));
-    return Str(value);
+    return {value};
 }
 
 void apply_numeric_or_log_option(StrView arg, const char* value, Options& opts, bool& handled) {
@@ -138,11 +149,31 @@ void apply_numeric_or_log_option(StrView arg, const char* value, Options& opts, 
         opts.size = parse_size(value);
     } else if (arg == "--log-level") {
         opts.log_level = validate_log_level(value);
+        opts.log_level_explicit = true;
     } else if (arg == "--filter") {
         opts.filter = presentation_filter(value);
     } else {
         handled = false;
     }
+}
+
+bool try_apply_extra_path_option(StrView arg, const char* value, Options& opts) {
+    if (arg == "--profile") {
+        opts.profile = value;
+    } else if (arg == "--mod") {
+        opts.mods.push_back(require_non_empty(value, arg));
+    } else if (arg == "--shader-dir") {
+        opts.shader_dir = require_non_empty(value, arg);
+    } else if (arg == "--asset-dir") {
+        opts.asset_dirs.push_back(require_non_empty(value, arg));
+    } else if (arg == "--movie") {
+        opts.movie = value;
+    } else if (arg == "--font") {
+        opts.font = value;
+    } else {
+        return false;
+    }
+    return true;
 }
 
 void apply_path_option(StrView arg, const char* value, Options& opts) {
@@ -163,15 +194,7 @@ void apply_path_option(StrView arg, const char* value, Options& opts) {
     } else if (arg == "--adapter") {
         opts.adapter = require_non_empty(value, arg);
         opts.adapter_explicit = true;
-    } else if (arg == "--profile") {
-        opts.profile = value;
-    } else if (arg == "--mod") {
-        opts.mods.push_back(require_non_empty(value, arg));
-    } else if (arg == "--movie") {
-        opts.movie = value;
-    } else if (arg == "--font") {
-        opts.font = value;
-    } else {
+    } else if (!try_apply_extra_path_option(arg, value, opts)) {
         throw std::invalid_argument("unknown option " + Str(arg));
     }
 }
@@ -233,6 +256,12 @@ void finalize_options(Options& opts, StrView argv0) {
         validate_standalone_options(opts);
     } else {
         validate_disc_options(opts);
+    }
+    if (opts.dev_mode && opts.vanilla) {
+        throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
+    }
+    if (opts.dev_mode && !opts.log_level_explicit) {
+        opts.log_level = "debug";
     }
     if (!opts.core.empty() && (!opts.movie.empty() || !opts.mods.empty()))
         throw std::invalid_argument("--core is incompatible with --movie and --mod");

@@ -11,6 +11,8 @@ add_library(engine_client STATIC
 	src/ui/ui.cpp
 	src/ui/text_shaper.cpp
 	src/diagnostics/crash_share.cpp
+	src/dev/dev_inspector.cpp
+	src/dev/dev_console.cpp
 	src/mod/mod_menu.cpp
 	src/mod/mod_menu/model.cpp
 	src/mod/mod_menu_input.cpp
@@ -33,6 +35,8 @@ target_sources(engine_client PUBLIC
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
 		include/engine/client/crash_share.hpp
+		include/engine/client/dev_inspector.hpp
+		include/engine/client/dev_console.hpp
 		include/engine/client/mod_menu.hpp
 		include/engine/client/mod_menu_input.hpp
 		include/engine/client/mod_menu_view.hpp
@@ -90,7 +94,7 @@ endif()
 if(BUILD_TESTING)
 	add_executable(engine_client_tests)
 	target_link_libraries(engine_client_tests PRIVATE engine::client engine::test_main engine::warnings)
-	set(client_test_names interpolation ui crash_share platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names interpolation ui crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)

@@ -16,13 +16,35 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	media/playlist.cpp
 	retro.cpp
 	mod_overlay.cpp
+	dev_overlay.cpp
 )
 target_link_libraries(${ENGINE_CLIENT_TARGET} PRIVATE foundation::host foundation::paths engine::client engine::warnings)
 set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
 )
 if(BUILD_TESTING)
-	add_executable(engine_hosts_client_tests mod_overlay.cpp)
+	add_executable(engine_hosts_client_tests
+		mod_overlay.cpp
+		dev_overlay.cpp
+		app/options.cpp
+		app/command.cpp
+		renderer.cpp
+		renderer/glyph_atlas.cpp
+		renderer/scene.cpp
+		renderer/shaders.cpp
+		renderer/texture.cpp
+	)
+	target_compile_definitions(engine_hosts_client_tests PRIVATE
+		DEFAULT_GAME_PATH=""
+		DEFAULT_ADAPTER_PATH=""
+		DEFAULT_PROFILE_NAME="openbof"
+	)
 	target_link_libraries(engine_hosts_client_tests PRIVATE engine::client engine::sim engine::core foundation::host foundation::paths engine::test_main engine::warnings)
 	add_doctest_source(engine_hosts_client_tests engine_hosts_client_mod_overlay tests/mod_overlay_test.cpp)
+	add_doctest_source(engine_hosts_client_tests engine_hosts_client_dev_overlay tests/dev_overlay_test.cpp)
+
+	add_test(NAME openbof_dev_mode_help COMMAND $<TARGET_FILE:${ENGINE_CLIENT_TARGET}> --help-all)
+	set_tests_properties(openbof_dev_mode_help PROPERTIES PASS_REGULAR_EXPRESSION "--dev-mode.*--shader-dir.*--asset-dir")
+	add_test(NAME openbof_dev_mode_vanilla_conflict COMMAND $<TARGET_FILE:${ENGINE_CLIENT_TARGET}> --dev-mode --vanilla --standalone --game dummy)
+	set_tests_properties(openbof_dev_mode_vanilla_conflict PROPERTIES WILL_FAIL TRUE)
 endif()

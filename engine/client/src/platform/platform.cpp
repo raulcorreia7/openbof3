@@ -70,11 +70,18 @@ struct PollState {
     Vec2& analog_move;
     u8* key_down;
     usize key_down_size;
+    bool& text_input_enabled;
+    Str& text_input_buffer;
+    std::vector<u32>& pressed_scancodes;
 };
 
 void handle_key_event(const SDL_Event& ev, PollState& state) {
     const auto sc = static_cast<usize>(ev.key.scancode);
-    if (!state.has_focus || sc >= state.key_down_size || ev.key.repeat) return;
+    if (!state.has_focus || sc >= state.key_down_size) return;
+    if (ev.key.down && (!ev.key.repeat || state.text_input_enabled)) {
+        state.pressed_scancodes.push_back(static_cast<u32>(sc));
+    }
+    if (ev.key.repeat) return;
     state.key_down[sc] = ev.key.down ? 1u : 0u;
     if (!ev.key.down) return;
     state.last_pressed_scancode = static_cast<u32>(sc);
@@ -118,30 +125,44 @@ bool handle_gamepad_event(const SDL_Event& ev, PollState& state) {
     }
 }
 
-void handle_sdl_event(const SDL_Event& ev, PollState& state) {
-    if (handle_gamepad_event(ev, state)) return;
+bool handle_window_event(const SDL_Event& ev, PollState& state) {
     switch (ev.type) {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         state.should_close = true;
-        break;
+        return true;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         if (ev.window.data1 > 0 && ev.window.data2 > 0) {
             state.size = UVec2{static_cast<u32>(ev.window.data1), static_cast<u32>(ev.window.data2)};
         }
-        break;
+        return true;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         state.has_focus = false;
         std::fill_n(state.key_down, state.key_down_size, static_cast<u8>(0u));
         state.mouse_mask = state.pressed_mask = InputKeyNone;
         state.analog_move = Vec2{0.0f, 0.0f};
-        break;
+        state.text_input_buffer.clear();
+        state.pressed_scancodes.clear();
+        return true;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         state.has_focus = true;
-        break;
+        return true;
+    default:
+        return false;
+    }
+}
+
+void handle_sdl_event(const SDL_Event& ev, PollState& state) {
+    if (handle_gamepad_event(ev, state) || handle_window_event(ev, state)) return;
+    switch (ev.type) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         handle_key_event(ev, state);
+        break;
+    case SDL_EVENT_TEXT_INPUT:
+        if (state.has_focus && state.text_input_enabled && ev.text.text != nullptr) {
+            state.text_input_buffer += ev.text.text;
+        }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -295,9 +316,13 @@ void SdlWindowPlatform::poll_events() {
 #if defined(ENGINE_HAS_SDL3)
     pressed_mask_ = InputKeyNone;
     last_pressed_scancode_ = 0u;
-    PollState state{should_close_, size_,         has_focus_,       gamepads_,
-                    action_map_,   pressed_mask_, mouse_mask_,      last_pressed_scancode_,
-                    analog_move_,  key_down_.data(), key_down_.size()};
+    PollState state{should_close_,      size_,
+                    has_focus_,         gamepads_,
+                    action_map_,        pressed_mask_,
+                    mouse_mask_,        last_pressed_scancode_,
+                    analog_move_,       key_down_.data(),
+                    key_down_.size(),   text_input_enabled_,
+                    text_input_buffer_, pressed_scancodes_};
     SDL_Event ev{};
     while (SDL_PollEvent(&ev)) handle_sdl_event(ev, state);
 
@@ -307,6 +332,32 @@ void SdlWindowPlatform::poll_events() {
     pressed_mask_ |= held & ~input_mask_;
     input_mask_ = held;
 #endif
+}
+
+void SdlWindowPlatform::set_text_input_enabled(bool enabled) noexcept {
+    text_input_enabled_ = enabled;
+    if (!enabled) text_input_buffer_.clear();
+#if defined(ENGINE_HAS_SDL3)
+    if (window_ == nullptr) return;
+    auto* win = static_cast<SDL_Window*>(window_);
+    if (enabled) {
+        (void)SDL_StartTextInput(win);
+    } else {
+        (void)SDL_StopTextInput(win);
+    }
+#endif
+}
+
+Str SdlWindowPlatform::take_text_input() {
+    Str out;
+    out.swap(text_input_buffer_);
+    return out;
+}
+
+std::vector<u32> SdlWindowPlatform::drain_pressed_scancodes() {
+    std::vector<u32> out;
+    out.swap(pressed_scancodes_);
+    return out;
 }
 
 void SdlWindowPlatform::rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
@@ -329,6 +380,7 @@ void SdlWindowPlatform::shutdown() {
     for (auto* pad : gamepads_) SDL_CloseGamepad(static_cast<SDL_Gamepad*>(pad));
     gamepads_.clear();
     if (window_ != nullptr) {
+        if (text_input_enabled_) (void)SDL_StopTextInput(static_cast<SDL_Window*>(window_));
         SDL_DestroyWindow(static_cast<SDL_Window*>(window_));
         window_ = nullptr;
     }
@@ -342,9 +394,12 @@ void SdlWindowPlatform::shutdown() {
     }
 #endif
     should_close_ = true;
+    text_input_enabled_ = false;
     mouse_mask_ = pressed_mask_ = input_mask_ = last_pressed_scancode_ = InputKeyNone;
     analog_move_ = Vec2{0.0f, 0.0f};
     key_down_.fill(0u);
+    text_input_buffer_.clear();
+    pressed_scancodes_.clear();
 }
 
 bool SdlWindowPlatform::is_key_down(u32 scancode) const noexcept {

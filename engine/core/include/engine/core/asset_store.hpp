@@ -94,8 +94,18 @@ public:
     // Returns true if the asset_id was resident and reload was scheduled.
     bool invalidate(StrId asset_id);
 
+    // Triggers asynchronous reloads for resident assets whose vfs_path matches
+    // the exact path or a path-boundary-aligned relative suffix of vfs_path.
+    // Returns the number of resident assets scheduled for reload.
+    usize invalidate_path(StrView vfs_path);
+
+    // Triggers asynchronous reloads for all resident assets.
+    // Returns the number of resident assets scheduled for reload.
+    usize invalidate_all();
+
     [[nodiscard]] usize resident_count() const;
     [[nodiscard]] u64 dispatch_count() const noexcept;
+    [[nodiscard]] u64 invalidation_count() const noexcept;
 
 private:
     struct Entry {
@@ -112,6 +122,7 @@ private:
     };
 
     void dispatch_load_locked(u32 slot_index, u32 generation, u64 epoch, const Str& vfs_path, StrId format);
+    void invalidate_slot_locked(u32 slot_index);
     [[nodiscard]] static constexpr u32 next_generation(u32 gen) noexcept {
         return gen == std::numeric_limits<u32>::max() ? 1u : gen + 1u;
     }
@@ -126,6 +137,7 @@ private:
     ankerl::unordered_dense::map<StrId, u32> by_id_;
     u64 in_flight_ = 0;
     std::atomic<u64> dispatch_count_{0};
+    std::atomic<u64> invalidation_count_{0};
 };
 
 } // namespace engine::core

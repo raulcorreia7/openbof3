@@ -1,9 +1,41 @@
 #include <engine/core/asset_store.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
 namespace engine::core {
+
+namespace {
+
+[[nodiscard]] Str normalize_match_path(StrView raw) {
+    Str out;
+    out.reserve(raw.size());
+    for (const char ch : raw) {
+        const char norm = (ch == '\\') ? '/' : ch;
+        if (norm == '/' && !out.empty() && out.back() == '/') continue;
+        out.push_back(norm);
+    }
+    while (!out.empty() && out.front() == '/') out.erase(out.begin());
+    while (!out.empty() && out.back() == '/') out.pop_back();
+    return out;
+}
+
+[[nodiscard]] bool paths_match_exact_or_suffix(StrView entry_path, StrView query_path) {
+    if (entry_path.empty() || query_path.empty()) return false;
+    if (entry_path == query_path) return true;
+    if (entry_path.size() > query_path.size() && entry_path.ends_with(query_path) &&
+        entry_path[entry_path.size() - query_path.size() - 1u] == '/') {
+        return true;
+    }
+    if (query_path.size() > entry_path.size() && query_path.ends_with(entry_path) &&
+        query_path[query_path.size() - entry_path.size() - 1u] == '/') {
+        return true;
+    }
+    return false;
+}
+
+} // namespace
 
 FormatAdapterRegistry::FormatAdapterRegistry() {
     register_adapter(kFormatRaw, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
@@ -205,21 +237,53 @@ void AssetStore::release(AssetHandle handle) {
     }
 }
 
+void AssetStore::invalidate_slot_locked(u32 slot_index) {
+    Entry& e = slots_[slot_index];
+    e.state = AssetState::Pending;
+    e.error = AssetError::None;
+    e.payload.reset();
+    ++e.load_epoch;
+    invalidation_count_.fetch_add(1u, std::memory_order_relaxed);
+    dispatch_load_locked(slot_index, e.generation, e.load_epoch, e.vfs_path, e.format);
+}
+
 bool AssetStore::invalidate(StrId asset_id) {
     std::scoped_lock lock(mtx_);
     const auto it = by_id_.find(asset_id);
     if (it == by_id_.end()) return false;
 
     const u32 idx = it->second;
-    Entry& e = slots_[idx];
-    if (!e.occupied) return false;
-
-    e.state = AssetState::Pending;
-    e.error = AssetError::None;
-    e.payload.reset();
-    ++e.load_epoch;
-    dispatch_load_locked(idx, e.generation, e.load_epoch, e.vfs_path, e.format);
+    if (!slots_[idx].occupied) return false;
+    invalidate_slot_locked(idx);
     return true;
+}
+
+usize AssetStore::invalidate_path(StrView vfs_path) {
+    const Str query = normalize_match_path(vfs_path);
+    if (query.empty()) return 0u;
+
+    std::scoped_lock lock(mtx_);
+    usize reloaded = 0u;
+    for (u32 idx = 0u; idx < static_cast<u32>(slots_.size()); ++idx) {
+        const Entry& e = slots_[idx];
+        if (!e.occupied) continue;
+        if (paths_match_exact_or_suffix(normalize_match_path(e.vfs_path), query)) {
+            invalidate_slot_locked(idx);
+            ++reloaded;
+        }
+    }
+    return reloaded;
+}
+
+usize AssetStore::invalidate_all() {
+    std::scoped_lock lock(mtx_);
+    usize reloaded = 0u;
+    for (u32 idx = 0u; idx < static_cast<u32>(slots_.size()); ++idx) {
+        if (!slots_[idx].occupied) continue;
+        invalidate_slot_locked(idx);
+        ++reloaded;
+    }
+    return reloaded;
 }
 
 usize AssetStore::resident_count() const {
@@ -229,6 +293,10 @@ usize AssetStore::resident_count() const {
 
 u64 AssetStore::dispatch_count() const noexcept {
     return dispatch_count_.load(std::memory_order_relaxed);
+}
+
+u64 AssetStore::invalidation_count() const noexcept {
+    return invalidation_count_.load(std::memory_order_relaxed);
 }
 
 } // namespace engine::core

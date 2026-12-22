@@ -51,6 +51,8 @@ enum InputKeyBits : u32 {
     InputKeyFastForward = 1u << 27u,
     InputKeyScreenshot = 1u << 28u,
     InputKeyMods = 1u << 29u,
+    InputKeyDevOverlay = 1u << 30u,
+    InputKeyDevConsole = 1u << 31u,
 };
 
 [[nodiscard]] bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);
@@ -152,6 +154,13 @@ public:
     [[nodiscard]] Vec2 analog_move() const noexcept { return analog_move_; }
     // Most recent non-repeat keyboard scancode pressed during the last poll (0 if none).
     [[nodiscard]] u32 last_pressed_scancode() const noexcept { return last_pressed_scancode_; }
+    // Enables or disables OS text input events for developer consoles without exposing SDL headers.
+    void set_text_input_enabled(bool enabled) noexcept;
+    [[nodiscard]] bool text_input_enabled() const noexcept { return text_input_enabled_; }
+    // Drains accumulated UTF-8 text input received during poll_events().
+    [[nodiscard]] Str take_text_input();
+    // Drains scancodes pressed during poll_events() (includes key repeats while text input is enabled).
+    [[nodiscard]] std::vector<u32> drain_pressed_scancodes();
     // Triggers controller rumble on all connected gamepads (frequencies in [0, 1]).
     void rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept;
 
@@ -167,6 +176,7 @@ private:
     bool has_focus_ = true;
     bool video_inited_ = false;
     bool gamepad_inited_ = false;
+    bool text_input_enabled_ = false;
     std::vector<void*> gamepads_;
     InputActionMap action_map_{};
     u32 input_mask_ = InputKeyNone;
@@ -175,6 +185,8 @@ private:
     u32 last_pressed_scancode_ = 0u;
     Vec2 analog_move_{0.0f, 0.0f};
     std::array<u8, kMaxScancodes> key_down_{};
+    Str text_input_buffer_;
+    std::vector<u32> pressed_scancodes_;
 };
 
 // Portable recursive directory polling watcher implementing core::IFileWatcher for mod/asset hot reload.
