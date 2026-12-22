@@ -29,15 +29,38 @@ using foundation::paths::path_to_utf8;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
+f64 resolve_tick_seconds(const PlaybackStream* stream, f64 fallback) {
+    if (!stream) return fallback;
+    if (!std::isfinite(stream->tick_rate) || stream->tick_rate < 1 || stream->tick_rate > 1000)
+        throw std::runtime_error("invalid stream tick rate");
+    return 1.0 / stream->tick_rate;
+}
+
+void open_pcm_capture(const Str& pcm_out, bool has_stream, std::ofstream& pcm) {
+    if (pcm_out.empty()) return;
+    if (!has_stream) throw std::invalid_argument("this game does not supply continuous PCM");
+    pcm.open(path_from_utf8(pcm_out), std::ios::binary | std::ios::noreplace);
+    if (!pcm) throw std::runtime_error("cannot create new PCM capture");
+}
+
+std::chrono::nanoseconds compute_frame_period(const Opt<Retro>& retro, f64 tick_seconds) {
+    if (!retro) return std::chrono::nanoseconds{std::llround(1e9 * tick_seconds)};
+    const auto rate = retro->fps();
+    if (!std::isfinite(rate) || rate < 1 || rate > 1000) throw std::runtime_error("invalid core frame rate");
+    return std::chrono::nanoseconds{std::llround(1e9 / rate)};
+}
+
+bool should_present_frame(bool capture_only, bool offscreen, bool has_retro, bool last, const Str& capture) noexcept {
+    if (capture_only) return last && !capture.empty();
+    return last || (offscreen && !has_retro);
+}
+
 } // namespace
 
 Client::Client(const Options& opts)
     : options(opts), bridge(world.registry().ctx().emplace<HostBridge>()), host(world, &jobs, &assets, nullptr, &rng) {}
 
-void Client::open() {
-    if (options.capture_only && !options.offscreen)
-        throw std::invalid_argument("capture-only mode requires offscreen commands");
-    fs::create_directories(path_from_utf8(options.profile));
+void Client::configure_bridge_and_perf() {
     bridge.width = options.size.x;
     bridge.height = options.size.y;
     bridge.profile_dir = options.profile;
@@ -60,14 +83,37 @@ void Client::open() {
             if (watcher->watch_directory(path)) mod_watchers.push_back(std::move(watcher));
         }
     }
-    if (!options.pcm_out.empty() && (!options.offscreen || !options.core.empty()))
-        throw std::invalid_argument("stream capture requires an offscreen game module");
+}
+
+void Client::open_runtime_module() {
     if (options.standalone) {
         if (!host.load_dynamic(options.game))
             throw std::runtime_error("cannot start game module " + options.game + ": " + bridge.frame.status_banner);
     } else if (options.core.empty()) {
         open_game();
     }
+}
+
+void Client::open_stream_and_media() {
+    const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
+    const auto* stream = world.registry().ctx().find<PlaybackStream>();
+    if (options.standalone && !stream && options.pcm_out.empty()) return;
+    tick_seconds = resolve_tick_seconds(stream, tick_seconds);
+    open_pcm_capture(options.pcm_out, stream != nullptr, pcm);
+    const u32 stream_rate = stream ? stream->sample_rate : 0u;
+    if (!media.open(adapter, options.disc.c_str(), *movie ? movie : nullptr, &bridge.media_names, options.mute_audio,
+                    stream_rate))
+        throw std::runtime_error("media initialization failed");
+}
+
+void Client::open() {
+    if (options.capture_only && !options.offscreen)
+        throw std::invalid_argument("capture-only mode requires offscreen commands");
+    fs::create_directories(path_from_utf8(options.profile));
+    configure_bridge_and_perf();
+    if (!options.pcm_out.empty() && (!options.offscreen || !options.core.empty()))
+        throw std::invalid_argument("stream capture requires an offscreen game module");
+    open_runtime_module();
     if (!window.initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false, options.fullscreen}))
         throw std::runtime_error("window creation failed");
     load_input_bindings();
@@ -78,22 +124,7 @@ void Client::open() {
         retro.emplace().open(options.core, options.disc, options.profile);
         return;
     }
-    const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
-    const auto* stream = world.registry().ctx().find<PlaybackStream>();
-    if (options.standalone && !stream && options.pcm_out.empty()) return;
-    if (stream) {
-        if (!std::isfinite(stream->tick_rate) || stream->tick_rate < 1 || stream->tick_rate > 1000)
-            throw std::runtime_error("invalid stream tick rate");
-        tick_seconds = 1.0 / stream->tick_rate;
-    }
-    if (!options.pcm_out.empty()) {
-        if (!stream) throw std::invalid_argument("this game does not supply continuous PCM");
-        pcm.open(path_from_utf8(options.pcm_out), std::ios::binary | std::ios::noreplace);
-        if (!pcm) throw std::runtime_error("cannot create new PCM capture");
-    }
-    if (!media.open(adapter, options.disc.c_str(), *movie ? movie : nullptr, &bridge.media_names, options.mute_audio,
-                    stream ? stream->sample_rate : 0u))
-        throw std::runtime_error("media initialization failed");
+    open_stream_and_media();
 }
 
 void Client::open_game() {
@@ -151,8 +182,7 @@ void Client::screenshot() const try {
     std::cerr << "Screenshot failed: " << e.what() << '\n';
 }
 
-void Client::step(Command cmd) {
-    mod_overlay.reclaim(bridge.frame);
+void Client::handle_host_commands(Command& cmd) {
     const auto* module = host.game_module_api();
     const bool reloadable =
         module ? (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) != 0 : bridge.frame.reload_safe;
@@ -171,12 +201,55 @@ void Client::step(Command cmd) {
     }
     if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
     if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
+}
+
+void Client::present_frame_with_overlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg) {
+    if (extract_game && !retro && !media.playing_movie()) host.render_extract(bridge.present_alpha);
+    if (take_screenshot) screenshot();
+    draw_mod_overlay();
+    if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
+                       cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
+        throw std::runtime_error(error_msg);
+}
+
+void Client::run_single_frame(Command& cmd, bool last, bool fast, bool snapshot) {
+    ENGINE_PROFILE_ZONE_NAMED("client_frame");
+    const bool present = should_present_frame(options.capture_only, options.offscreen, retro.has_value(), last,
+                                              cmd.capture);
+    const bool extract = present || (snapshot && last);
+    mod_overlay.reclaim(bridge.frame);
+    if (cmd.input.pressed_mask & InputKeyReload) mod_overlay.invalidate();
+    if (media.should_skip(cmd.input)) {
+        media.skip_movie();
+        cmd.input = {};
+    }
+    if (!media.present_opening(bridge.frame, tick_seconds, bridge.width, bridge.height)) {
+        tick_game(cmd.input, tick_seconds, fast, extract);
+    }
+    cmd.input.pressed_mask = 0;
+    // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
+    if (bridge.request_quit || !extract) return;
+    if (snapshot && last) screenshot();
+    if (!present) return;
+    draw_mod_overlay();
+    const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;
+    if (!renderer.draw(bridge.frame, bridge.width, bridge.height, capture_path))
+        throw std::runtime_error("GPU draw or capture failed");
+    ENGINE_PROFILE_FRAME_MARK();
+}
+
+void Client::run_command_frames(Command& cmd, bool fast, bool snapshot) {
+    for (u32 i = 0; i < cmd.frames; ++i) {
+        run_single_frame(cmd, i + 1 == cmd.frames, fast, snapshot);
+        if (bridge.request_quit) break;
+    }
+}
+
+void Client::step(Command cmd) {
+    mod_overlay.reclaim(bridge.frame);
+    handle_host_commands(cmd);
     if (mod_overlay.consume(cmd.input, world.registry().ctx().find<ModOptions>())) {
-        if (!retro && !media.playing_movie()) host.render_extract(bridge.present_alpha);
-        draw_mod_overlay();
-        if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
-                           cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
-            throw std::runtime_error("mod overlay presentation failed");
+        present_frame_with_overlay(cmd, true, false, "mod overlay presentation failed");
         return;
     }
     if (cmd.input.pressed_mask & InputKeyPause) paused = !paused;
@@ -189,44 +262,32 @@ void Client::step(Command cmd) {
     cmd.input.held_mask &= ~host_keys;
     cmd.input.pressed_mask &= ~host_keys;
     if (paused && !single) {
-        if (!retro && !media.playing_movie()) host.render_extract(bridge.present_alpha);
-        if (snapshot) screenshot();
-        draw_mod_overlay();
-        if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
-                           cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
-            throw std::runtime_error("paused frame presentation failed");
+        present_frame_with_overlay(cmd, true, snapshot, "paused frame presentation failed");
         return;
     }
     if (single) cmd.frames = 1;
     if (fast) cmd.frames *= options.fast_forward;
-    const f64 dt = tick_seconds;
-    for (u32 i = 0; i < cmd.frames; ++i) {
-        ENGINE_PROFILE_ZONE_NAMED("client_frame");
-        const bool last = i + 1 == cmd.frames;
-        const bool present =
-            options.capture_only ? last && !cmd.capture.empty() : last || (options.offscreen && !retro);
-        const bool extract = present || (snapshot && last);
-        mod_overlay.reclaim(bridge.frame);
-        if (cmd.input.pressed_mask & InputKeyReload) mod_overlay.invalidate();
-        if (media.should_skip(cmd.input)) {
-            media.skip_movie();
-            cmd.input = {};
-        }
-        if (!media.present_opening(bridge.frame, dt, bridge.width, bridge.height)) {
-            tick_game(cmd.input, dt, fast, extract);
-        }
-        cmd.input.pressed_mask = 0;
-        // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
-        if (bridge.request_quit) break;
-        if (!extract) continue;
-        if (snapshot && last) screenshot();
-        if (!present) continue;
-        draw_mod_overlay();
-        if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
-                           i + 1 == cmd.frames && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr))
-            throw std::runtime_error("GPU draw or capture failed");
-        ENGINE_PROFILE_FRAME_MARK();
+    run_command_frames(cmd, fast, snapshot);
+}
+
+void Client::process_playback_stream(bool fast) {
+    auto* stream = world.registry().ctx().find<PlaybackStream>();
+    if (!stream) return;
+    if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
+    if (pcm.is_open()) {
+        const auto samples = stream->stereo;
+        if (!samples.empty())
+            pcm.write(reinterpret_cast<const char*>(samples.data()),
+                      static_cast<std::streamsize>(samples.size_bytes()));
+        if (!pcm) throw std::runtime_error("PCM capture write failed");
+        bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
     }
+    // Record every source sample above. Do not queue accelerated PCM at normal device speed.
+    if (!fast) {
+        const auto mode = options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
+        media.submit(stream->stereo, bridge.frame, mode);
+    }
+    stream->stereo = {};
 }
 
 void Client::tick_game(const InputSnapshot& input, f64 dt, bool fast, bool extract) {
@@ -236,25 +297,8 @@ void Client::tick_game(const InputSnapshot& input, f64 dt, bool fast, bool extra
         retro->tick(bridge);
     } else {
         host.tick(dt);
-        auto* stream = world.registry().ctx().find<PlaybackStream>();
-        const bool update_media = !options.standalone || stream;
-        if (stream) {
-            if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
-            if (pcm.is_open()) {
-                const auto samples = stream->stereo;
-                if (!samples.empty())
-                    pcm.write(reinterpret_cast<const char*>(samples.data()),
-                              static_cast<std::streamsize>(samples.size_bytes()));
-                if (!pcm) throw std::runtime_error("PCM capture write failed");
-                bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
-            }
-            // Record every source sample above. Do not queue accelerated PCM at normal device speed.
-            if (!fast) {
-                const auto mode = options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
-                media.submit(stream->stereo, bridge.frame, mode);
-            }
-            stream->stereo = {};
-        }
+        const bool update_media = !options.standalone || world.registry().ctx().find<PlaybackStream>() != nullptr;
+        process_playback_stream(fast);
         // End the audio borrow before another game callback. Movies own the display while playing.
         if (extract && !media.playing_movie()) host.render_extract(bridge.present_alpha);
         if (update_media) media.update(bridge.frame, dt, bridge.width, bridge.height);
@@ -293,13 +337,99 @@ void Client::close() {
         throw std::runtime_error("Could not save mod data. Check the profile and concurrent edits.");
 }
 
-void Client::run() {
-    auto period = std::chrono::nanoseconds{std::llround(1e9 * tick_seconds)};
-    if (retro) {
-        const auto rate = retro->fps();
-        if (!std::isfinite(rate) || rate < 1 || rate > 1000) throw std::runtime_error("invalid core frame rate");
-        period = std::chrono::nanoseconds{std::llround(1e9 / rate)};
+void Client::apply_reset_bindings() {
+    if (!bridge.reset_bindings) return;
+    bridge.reset_bindings = false;
+    reset_input_bindings();
+    save_input_bindings();
+    bridge.last_rebind_status = "Controls reset to defaults";
+    mod_overlay.reclaim(bridge.frame);
+    mod_overlay.invalidate();
+    late_input.clear();
+}
+
+void Client::handle_rebinding() {
+    if (bridge.rebind_action_bit == 0u) return;
+    const u32 sc = window.last_pressed_scancode();
+    if (sc == 0u) return;
+    constexpr u32 kEscapeScancode = 41u;
+    if (sc == kEscapeScancode) {
+        bridge.last_rebind_status = "Rebind cancelled";
+    } else {
+        window.action_map().rebind_primary_key(bridge.rebind_action_bit, sc);
+        save_input_bindings();
+        bridge.last_rebind_status = "Bound to " + InputActionMap::scancode_name(sc);
     }
+    bridge.rebind_action_bit = 0u;
+    mod_overlay.reclaim(bridge.frame);
+    mod_overlay.invalidate();
+    late_input.clear();
+}
+
+void Client::poll_live_input(bool mod_live_reload, u32& suppressed) {
+    const bool rebinding = bridge.rebind_action_bit != 0u;
+    if (rebinding || !window.has_focus()) late_input.clear();
+    suppressed &= window.input_mask();
+    if (rebinding) suppressed |= window.input_mask() | window.pressed_mask();
+    const Vec2 stick = rebinding ? Vec2{} : window.analog_move();
+    const u32 live_held = window.input_mask() & ~suppressed;
+    u32 live_pressed = window.pressed_mask() & ~suppressed;
+    if (mod_live_reload) {
+        for (auto& watcher : mod_watchers) {
+            if (!watcher->poll_changes().empty()) live_pressed |= InputKeyReload;
+        }
+    }
+    // Keep short taps until a simulation tick consumes them, including high refresh frames.
+    late_input.publish(live_held, live_pressed, stick.x, stick.y);
+}
+
+void Client::present_decoupled_frame(FixedTimestepClock& fixed_clock, f64 elapsed) {
+    const auto res = fixed_clock.advance(elapsed);
+    bridge.present_alpha = res.alpha;
+    if (res.sim_ticks > 0u) {
+        const auto latched = late_input.latch(true, {});
+        step({latched, res.sim_ticks, {}});
+        return;
+    }
+    mod_overlay.reclaim(bridge.frame);
+    if (!media.playing_movie()) host.render_extract(bridge.present_alpha);
+    draw_mod_overlay();
+    if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
+        throw std::runtime_error("GPU draw failed");
+    }
+}
+
+bool Client::step_offscreen_command(Str& line) {
+    if (!std::getline(std::cin, line)) return false;
+    step(parse_command(line));
+    apply_reset_bindings();
+    if (pcm.is_open() && !pcm.flush()) throw std::runtime_error("PCM capture flush failed");
+    print_frame();
+    return true;
+}
+
+void Client::step_paced_frame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
+                              bool decoupled_present, f64& elapsed) {
+    if (decoupled_present) {
+        present_decoupled_frame(fixed_clock, elapsed);
+        (void)present_schedule.advance(Clock::now());
+        if (present_schedule.sleep_duration(Clock::now()).count() > 0) {
+            std::this_thread::sleep_until(present_schedule.deadline());
+        }
+        return;
+    }
+    const auto ticks = schedule.advance(Clock::now());
+    if (ticks) {
+        const auto latched = late_input.latch(true, {});
+        step({latched, ticks, {}});
+    }
+    if (schedule.sleep_duration(Clock::now()).count() > 0) {
+        std::this_thread::sleep_until(schedule.deadline());
+    }
+}
+
+void Client::run() {
+    const auto period = compute_frame_period(retro, tick_seconds);
     FrameSchedule schedule(Clock::now(), period);
     const auto effective_perf = bridge.perf.effective();
     const bool decoupled_present =
@@ -316,96 +446,14 @@ void Client::run() {
     while (!bridge.request_quit && !window.should_close()) {
         window.poll_events();
         if (options.offscreen) {
-            if (!std::getline(std::cin, line)) break;
-            step(parse_command(line));
-            if (bridge.reset_bindings) {
-                bridge.reset_bindings = false;
-                reset_input_bindings();
-                save_input_bindings();
-                bridge.last_rebind_status = "Controls reset to defaults";
-                mod_overlay.reclaim(bridge.frame);
-                mod_overlay.invalidate();
-                late_input.clear();
-            }
-            if (pcm.is_open() && !pcm.flush()) throw std::runtime_error("PCM capture flush failed");
-            print_frame();
+            if (!step_offscreen_command(line)) break;
             continue;
         }
-        if (bridge.reset_bindings) {
-            bridge.reset_bindings = false;
-            reset_input_bindings();
-            save_input_bindings();
-            bridge.last_rebind_status = "Controls reset to defaults";
-            mod_overlay.reclaim(bridge.frame);
-            mod_overlay.invalidate();
-            late_input.clear();
-        }
-        const bool rebinding = bridge.rebind_action_bit != 0u;
-        if (rebinding) {
-            if (const u32 sc = window.last_pressed_scancode(); sc != 0u) {
-                constexpr u32 kEscapeScancode = 41u;
-                if (sc == kEscapeScancode) {
-                    bridge.last_rebind_status = "Rebind cancelled";
-                } else {
-                    window.action_map().rebind_primary_key(bridge.rebind_action_bit, sc);
-                    save_input_bindings();
-                    bridge.last_rebind_status = "Bound to " + InputActionMap::scancode_name(sc);
-                }
-                bridge.rebind_action_bit = 0u;
-                mod_overlay.reclaim(bridge.frame);
-                mod_overlay.invalidate();
-                late_input.clear();
-            }
-        }
-        if (rebinding || !window.has_focus()) late_input.clear();
-        suppressed &= window.input_mask();
-        if (rebinding) suppressed |= window.input_mask() | window.pressed_mask();
-        const Vec2 stick = rebinding ? Vec2{} : window.analog_move();
-        const u32 live_held = window.input_mask() & ~suppressed;
-        u32 live_pressed = window.pressed_mask() & ~suppressed;
-        if (effective_perf.mod_live_reload) {
-            for (auto& watcher : mod_watchers) {
-                if (!watcher->poll_changes().empty()) live_pressed |= InputKeyReload;
-            }
-        }
-        // Keep short taps until a simulation tick consumes them, including high refresh frames.
-        late_input.publish(live_held, live_pressed, stick.x, stick.y);
+        apply_reset_bindings();
+        handle_rebinding();
+        poll_live_input(effective_perf.mod_live_reload, suppressed);
         const auto size = window.framebuffer_size();
-        if (size.x && size.y) {
-            bridge.width = size.x;
-            bridge.height = size.y;
-            if (decoupled_present) {
-                const auto now = Clock::now();
-                const f64 elapsed = std::chrono::duration<f64>(now - last_present).count();
-                last_present = now;
-                const auto res = fixed_clock.advance(elapsed);
-                bridge.present_alpha = res.alpha;
-                if (res.sim_ticks > 0u) {
-                    const auto latched = late_input.latch(true, {});
-                    step({latched, res.sim_ticks, {}});
-                } else {
-                    mod_overlay.reclaim(bridge.frame);
-                    if (!media.playing_movie()) host.render_extract(bridge.present_alpha);
-                    draw_mod_overlay();
-                    if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
-                        throw std::runtime_error("GPU draw failed");
-                    }
-                }
-                (void)present_schedule.advance(Clock::now());
-                if (present_schedule.sleep_duration(Clock::now()).count() > 0) {
-                    std::this_thread::sleep_until(present_schedule.deadline());
-                }
-                continue;
-            }
-            const auto ticks = schedule.advance(Clock::now());
-            if (ticks) {
-                const auto latched = late_input.latch(true, {});
-                step({latched, ticks, {}});
-            }
-            if (schedule.sleep_duration(Clock::now()).count() > 0) {
-                std::this_thread::sleep_until(schedule.deadline());
-            }
-        } else {
+        if (!size.x || !size.y) {
             // Power-efficient OS-blocking wait while minimized/occluded (zero spin-wait).
             window.wait_event_timeout_ms(100);
             const auto after_wait = Clock::now();
@@ -413,7 +461,14 @@ void Client::run() {
             present_schedule = FrameSchedule(after_wait + present_period, present_period);
             fixed_clock.reset();
             last_present = after_wait;
+            continue;
         }
+        bridge.width = size.x;
+        bridge.height = size.y;
+        const auto now = Clock::now();
+        f64 elapsed = std::chrono::duration<f64>(now - last_present).count();
+        if (decoupled_present) last_present = now;
+        step_paced_frame(schedule, present_schedule, fixed_clock, decoupled_present, elapsed);
     }
 }
 

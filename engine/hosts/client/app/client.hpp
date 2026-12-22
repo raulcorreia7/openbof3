@@ -47,6 +47,21 @@ public:
     void run();
 
 private:
+    void configure_bridge_and_perf();
+    void open_runtime_module();
+    void open_stream_and_media();
+    void handle_host_commands(Command& cmd);
+    void present_frame_with_overlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg);
+    void run_single_frame(Command& cmd, bool last, bool fast, bool snapshot);
+    void run_command_frames(Command& cmd, bool fast, bool snapshot);
+    void process_playback_stream(bool fast);
+    void apply_reset_bindings();
+    void handle_rebinding();
+    void poll_live_input(bool mod_live_reload, u32& suppressed);
+    void present_decoupled_frame(FixedTimestepClock& fixed_clock, f64 elapsed);
+    bool step_offscreen_command(Str& line);
+    void step_paced_frame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
+                          bool decoupled_present, f64& elapsed_out);
     void draw_mod_overlay();
     void reset_input_bindings();
     void load_input_bindings();

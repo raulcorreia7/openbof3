@@ -45,24 +45,24 @@ CodepointStep decode_codepoint(StrView text, usize offset) noexcept {
     return {codepoint, length};
 }
 
+f32 ascii_advance_em(u32 codepoint) noexcept {
+    if (codepoint < 0x20u || codepoint == 0x7Fu) return 0.32f;
+    const char ch = static_cast<char>(codepoint);
+    constexpr StrView kNarrowChars = " ilI.,:;'!|`";
+    constexpr StrView kWideChars = "MWmw@#%&";
+    constexpr StrView kPunctChars = "()[]{}<>/\\+-=_?";
+    if (kNarrowChars.contains(ch)) return 0.32f;
+    if (kWideChars.contains(ch)) return 0.95f;
+    if (ch >= 'A' && ch <= 'Z') return 0.72f;
+    if (ch >= '0' && ch <= '9') return 0.62f;
+    if (kPunctChars.contains(ch)) return 0.45f;
+    return 0.58f;
+}
+
 f32 advance_em(u32 codepoint) noexcept {
     if (codepoint >= 0x1F000u) return 1.10f;
     if (codepoint >= 0x2E80u) return 1.00f;
-    if (codepoint < 0x80u) {
-        if (codepoint < 0x20u || codepoint == 0x7Fu) return 0.32f;
-        const char ch = static_cast<char>(codepoint);
-        if (ch == ' ' || ch == 'i' || ch == 'l' || ch == 'I' || ch == '.' || ch == ',' || ch == ':' || ch == ';' ||
-            ch == '\'' || ch == '!' || ch == '|' || ch == '`')
-            return 0.32f;
-        if (ch == 'M' || ch == 'W' || ch == 'm' || ch == 'w' || ch == '@' || ch == '#' || ch == '%' || ch == '&')
-            return 0.95f;
-        if (ch >= 'A' && ch <= 'Z') return 0.72f;
-        if (ch >= '0' && ch <= '9') return 0.62f;
-        if (ch == '(' || ch == ')' || ch == '[' || ch == ']' || ch == '{' || ch == '}' || ch == '<' || ch == '>' ||
-            ch == '/' || ch == '\\' || ch == '+' || ch == '-' || ch == '=' || ch == '_' || ch == '?')
-            return 0.45f;
-        return 0.58f;
-    }
+    if (codepoint < 0x80u) return ascii_advance_em(codepoint);
     if ((codepoint >= 0x0300u && codepoint <= 0x036Fu) || (codepoint >= 0x200Bu && codepoint <= 0x200Fu)) {
         return 0.0f;
     }
