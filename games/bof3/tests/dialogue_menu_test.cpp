@@ -1,5 +1,5 @@
 #include <bof3/dialogue.hpp>
-#include <bof3/dialogue_menu.hpp>
+#include <bof3/domain/ui/dialogue_menu_controller.hpp>
 
 #include <doctest/doctest.h>
 #include <limits>

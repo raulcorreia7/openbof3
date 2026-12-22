@@ -123,11 +123,20 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/area_overlay_ops.hpp
 		include/bof3/menu_bmagic_overlay_ops.hpp
 		include/bof3/area_scene_extra_ops.hpp
+		include/bof3/domain/area/action_dispatch.hpp
+		include/bof3/domain/area/action_layout.hpp
+		include/bof3/domain/area/action_steps.hpp
 		include/bof3/domain/area/screen_slide.hpp
 		include/bof3/domain/area/floor_quad.hpp
 		include/bof3/domain/battle/battler_slots.hpp
+		include/bof3/domain/battle/damage_number_motion.hpp
+		include/bof3/domain/battle/damage_number_view.hpp
+		include/bof3/domain/battle/damage_numbers_policy.hpp
 		include/bof3/domain/battle/post_battle_progress.hpp
 		include/bof3/domain/battle/return_to_field.hpp
+		include/bof3/domain/field/actor_anim_once.hpp
+		include/bof3/domain/field/actor_effects_policy.hpp
+		include/bof3/domain/field/actor_toss.hpp
 		include/bof3/domain/field/area_triggers.hpp
 		include/bof3/domain/field/camera_motion.hpp
 		include/bof3/domain/field/cell_grid.hpp
@@ -136,15 +145,32 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/party/ability_gate.hpp
 		include/bof3/domain/party/character_stats_rebuild.hpp
 		include/bof3/domain/party/equipment_bonuses.hpp
+		include/bof3/domain/party/field_modes.hpp
 		include/bof3/domain/party/item_filter.hpp
+		include/bof3/domain/party/ladder_climb.hpp
+		include/bof3/domain/party/ladder_policy.hpp
+		include/bof3/domain/party/ladder_transit.hpp
 		include/bof3/domain/party/layout.hpp
+		include/bof3/domain/party/leader_switch.hpp
 		include/bof3/domain/party/level_growth.hpp
+		include/bof3/domain/party/party_modes_policy.hpp
 		include/bof3/domain/state/boot_loader.hpp
 		include/bof3/domain/state/palette_fade.hpp
 		include/bof3/domain/state/record_io.hpp
 		include/bof3/domain/state/scenario_dispatch.hpp
 		include/bof3/domain/state/scene_entries.hpp
 		include/bof3/domain/state/scene_events.hpp
+		include/bof3/domain/sys/flag_bits.hpp
+		include/bof3/domain/sys/gte_math.hpp
+		include/bof3/domain/sys/setup_script.hpp
+		include/bof3/domain/ui/cursor_draw.hpp
+		include/bof3/domain/ui/dialogue_choices.hpp
+		include/bof3/domain/ui/dialogue_menu_controller.hpp
+		include/bof3/domain/ui/dialogue_pagination.hpp
+		include/bof3/domain/ui/gfx_primitives.hpp
+		include/bof3/domain/ui/panel_box.hpp
+		include/bof3/domain/ui/text_stream.hpp
+		include/bof3/domain/ui/vram_transfer.hpp
 		include/bof3/domain/memory_io.hpp
 		include/bof3/domain/bmagic/vitalize_pool.hpp
 		include/bof3/domain/bmagic/evil_eye_spark.hpp
