@@ -135,9 +135,9 @@ Join the group and name with a dot. Names are case sensitive.
 
 | Group                    | Names                                                                                                                                                 | Characters |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: |
-| `command`                | use, sort, drop, equip, option, ability, buy, sell, change, read, vital, quit, formation, button, init, note, fast, pool, ally, gene, type, look, end |        1–4 |
-| `inventory`, `equipment` | item, weapon, armor, option, vital                                                                                                                    |       1–10 |
-| `ability`                | heal, assist, attack, skill                                                                                                                           |       1–10 |
+| `command`                | use, sort, drop, equip, option, ability, buy, sell, change, read, vital, quit, formation, button, init, note, fast, pool, ally, gene, type, look, end |        1-4 |
+| `inventory`, `equipment` | item, weapon, armor, option, vital                                                                                                                    |       1-10 |
+| `ability`                | heal, assist, attack, skill                                                                                                                           |       1-10 |
 
 The classic windows fit ASCII letters, digits and spaces. Include at least one letter or digit. Declare each ID once per category in a TOML file. Use `[[override]]` for an intentional patch. The SDK also accepts the same fields through `data.extend` in a strict Luau data script. Failed reloads keep the last valid settings. Removing a label from a valid pack restores its original text. Launch with `--vanilla` to ignore the whole pack.
 
@@ -176,6 +176,19 @@ The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, rende
 The campaign's [video adapter](../../games/bof3/transition/video_adapter.cpp) owns the console registers and connects the provider to a per-session [drawing surface](../../games/bof3/include/bof3/video/surface.hpp). The game SDK can also draw [directly into memory](../../sdk/include/openbof/sdk/README.md#drawing-without-a-host) with no host or renderer.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
+
+### HDR and companion brightmap status
+
+Currently implemented in code:
+
+- `client::agx_tonemap` in [`frame_graph.hpp`](../../engine/client/include/engine/client/frame_graph.hpp) implements the AgX HDR tone-mapping curve for the baseline HD-2D frame-graph pipeline.
+- `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp) exposes `emissive_color` and `emissive_intensity` fields on the CPU-reference HD-2D sprite shading path.
+- `rhi::Device::swapchain_format` and `rhi::Device::acquire_swapchain_texture` in [`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp) expose the swapchain format and acquire seam without leaking SDL headers into public interfaces.
+
+Planned / target (not yet wired in runtime presentation):
+
+- `SDL_GPU` HDR swapchain selection (`HDR_EXTENDED_LINEAR` / `HDR10_ST2084`) and an ACES tone-mapping option alongside AgX.
+- Automatic companion brightmap sidecar loading (`_e.png`, `_brightmap.png`, `_emissive.png`) for replacement texture packs.
 
 ## Reproduce the evidence
 

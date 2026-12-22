@@ -10,7 +10,7 @@ Read-only retail reference is latest `bof3-decomp` `origin/enhanced` (read via
 ## Architecture and layer DAG
 
 ```text
-engine/foundation -> engine/core -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/bof3
+engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/bof3
 ```
 
 - Thin hosts live in `engine/hosts/client/` (`openbof_client`, output `openbof`) and
@@ -24,10 +24,9 @@ engine/foundation -> engine/core -> engine/sim -> engine/rhi, engine/slang, engi
 - Public C++23 SDK headers live under `sdk/include/openbof/sdk/` (`openbof::sdk`), modding headers
   under `sdk/modding/include/openbof/modding/` (`openbof::sdk::modding`), and the C11 ABI header
   under `sdk/abi/include/openbof/sdk/game_api.h`.
-- OpenBOF's C++23 engine (`engine/`, `sdk/`) and C11 `openbof_ffi` SDK (`sdk/ffi/`,
-  `openbof_ffi.pc`, `OpenBOF::FFI`) are the authoritative native engine and format backend. Rust
-  (`bof3-tools` / `bof3-openbof-ffi`) is strictly an application-level FFI consumer over
-  `openbof_ffi` (never re-own engine logic in Rust or add Rust dependencies to `openbof3`).
+- Rust is allowed at the application/consumer layer (CLIs, Studio, tools); everything below the
+  application layer is C++ exposing a C ABI (for cross-language/FFI/plugin consumers) or C++ ABI
+  (for native C++ consumers). Do not add Rust dependencies to `engine/` or `sdk/`.
 
 ## Shared library isolation
 
@@ -53,7 +52,7 @@ engine/foundation -> engine/core -> engine/sim -> engine/rhi, engine/slang, engi
 Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RHI, `simdjson`,
 `spdlog`, Google Highway (runtime dispatch; never pass `-march`, `-mtune`, or `-mavx*`).
 
-- Use `<foundation/base/scalars.hpp>` for C++ widths, sizes, and pointer differences. Gameplay
+- Use `<engine/base/scalars.hpp>` for C++ widths, sizes, and pointer differences. Gameplay
   imports `<bof3/types.hpp>` and uses `i32`, `u32`, `f32`, `f64`, and related aliases. Preserve C
   types in C headers and the external SDK ABI.
 - **C90 ABI rule in `games/bof3/transition/`:** `bof3-decomp` defines `typedef signed int bool;`
@@ -68,9 +67,9 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RH
   parsing; never use `std::any` or node-based `std::unordered_map` on hot paths.
 - **No hardcoded retail caps:** Keep C++ uncapped (party size, stats, level, gear slots, stacks,
   Zenny). Classic PS1 caps live exclusively in opt-in `games/bof3/packs/vanilla_caps/`.
-- **Deterministic RNG:** Use `Xoshiro256PlusPlus` and `RngHub::split_stream`.
-- **Virtual arenas:** Use `acquire_scratch()`, `FrameArena`, `AreaArena`, `PoolArena`, and
-  `TlsfPool`; avoid per-frame heap churn.
+- **Deterministic RNG:** Use `Xoshiro256PlusPlus` and `RNGHub::split_stream`.
+- **Virtual arenas:** Use `acquire_scratch()`, `FrameArena`, `AreaArena`, `SlotPool<T>`, and
+  `TLSFPool`; avoid per-frame heap churn.
 - **Frame pacing:** Use OS-blocking frame pacing (no busy-wait spin loops).
 - **Permissive license stack:** Wuffs `v0.4` for standard images (guarded `stb_image` fallback for
   exotic formats), `dav1d` + `libopus` for WebM (AV1+Opus), built-in STR/MDEC decoder for disc

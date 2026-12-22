@@ -24,20 +24,20 @@ Profiling and static inspection across `engine/`, `sdk/`, and `games/bof3/` iden
 
 ## 3. Architectural Components & Deterministic Safety
 
-All non-vanilla fluidity and background optimizations are gated behind `engine::core::RuntimePerfConfig` ([perf_config.hpp](../../engine/core/include/engine/core/perf_config.hpp)) and **forced OFF** whenever `deterministic_mode` (`--offscreen`, tests) or `vanilla_mode` (`--vanilla`) is active:
+All non-vanilla fluidity and background optimizations are gated behind `core::RuntimePerfConfig` ([perf_config.hpp](../../engine/base/include/engine/base/perf_config.hpp)) and **forced OFF** whenever `deterministic_mode` (`--offscreen`, tests) or `vanilla_mode` (`--vanilla`) is active:
 
 - **Zero-alloc steady-state hot paths**:
-  - `engine::client::ArenaUiDrawList` backed by `FrameArena` ([ui.hpp](../../engine/client/include/engine/client/ui.hpp)) — **0 heap allocs/frame**.
-  - Transparent `StrView` hashing in `openbof::sdk::modding::HookRegistry` ([hook_registry.hpp](../../sdk/modding/include/openbof/modding/hook_registry.hpp)) — **0 heap allocs per hook dispatch**.
+  - `client::ArenaUIDrawList` backed by `FrameArena` ([ui.hpp](../../engine/client/include/engine/client/ui.hpp)): **0 heap allocs/frame**.
+  - Transparent `StrView` hashing in `openbof::modding::HookRegistry` ([hook_registry.hpp](../../sdk/modding/include/openbof/modding/hook_registry.hpp)): **0 heap allocs per hook dispatch**.
   - `EventQueue::reserve<Event>()` ([events.hpp](../../engine/sim/include/engine/sim/events.hpp)) preserves ping-pong capacity across flushes.
 - **Bounded O(1) LRU + Predictive Prefetch + Off-Thread Wuffs PNG Decode**:
-  - `engine::core::BoundedLruCache<K, V>` ([lru_cache.hpp](../../engine/core/include/engine/core/lru_cache.hpp)) — flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.
-  - `engine::core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/core/include/engine/core/format_adapters.hpp)) — off-thread Wuffs PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
+  - `core::BoundedLRUCache<K, V>` ([lru_cache.hpp](../../engine/base/include/engine/base/lru_cache.hpp)): flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.
+  - `core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/base/include/engine/base/format_adapters.hpp)): off-thread Wuffs PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
   - `bof3::legacy::DiscSource` ([disc_source.hpp](../../games/bof3/legacy/include/bof3/legacy/disc_source.hpp)) pins the image for positional reads, indexes paths and caches whole files in a bounded 16 MiB LRU. Deterministic runs skip background `prefetch_files()` jobs.
 - **Static Area VB Caching + VRAM/0x80-CLUT Deduplication + Coalesced SDL_GPU Staging**:
-  - `engine::rhi::Device::begin_upload_batch()` / `end_upload_batch()` ([rhi.hpp](../../engine/rhi/include/engine/rhi/rhi.hpp), [sdl_gpu/resources.cpp](../../engine/rhi/src/sdl_gpu/resources.cpp)) — single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.
-  - `engine/hosts/client/renderer.cpp` — dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication.
-  - `games/bof3/legacy/src/field_catalog.cpp` — `0x80` CLUT strip content-hash deduplication collapses identical 16-color palette frames into shared atlas slots.
+  - `rhi::Device::begin_upload_batch()` / `end_upload_batch()` ([rhi.hpp](../../engine/rhi/include/engine/rhi/rhi.hpp), [sdl_gpu/resources.cpp](../../engine/rhi/src/sdl_gpu/resources.cpp)): single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.
+  - `engine/hosts/client/renderer.cpp`: dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication.
+  - `games/bof3/legacy/src/field_catalog.cpp`: `0x80` CLUT strip content-hash deduplication collapses identical 16-color palette frames into shared atlas slots.
 - **High-Hz Fluidity, Late-Latch Input, Async Zstd Saves & `/mods/` Live-Reload**:
   - `FixedTimestepClock`, `interpolate_camera()`, and lock-free `LateLatchInput` ([interpolation.hpp](../../engine/client/include/engine/client/interpolation.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../engine/hosts/client/main.cpp).
   - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/include/engine/sim/snapshot.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR` saves and synchronous in deterministic mode.
@@ -48,7 +48,7 @@ All non-vanilla fluidity and background optimizations are gated behind `engine::
 | Workload                                              |           Before (Baseline) |               After (Optimized) |        Speedup / Reduction |
 | ----------------------------------------------------- | --------------------------: | ------------------------------: | -------------------------: |
 | 64 KiB Archive/LZ77 Fetch (16-area working set)       |     `373,254.15 ns` / fetch |  **`2.37 ns`** / fetch (16 MiB) |        **157,491x faster** |
-| 1024 UI Quads / Frame (`ArenaUiDrawList` vs `vector`) |     `983.94 ns` (11 allocs) | **`812.24 ns` (0 heap allocs)** | **1.21x faster, 0 allocs** |
+| 1024 UI Quads / Frame (`ArenaUIDrawList` vs `vector`) |     `983.94 ns` (11 allocs) | **`812.24 ns` (0 heap allocs)** | **1.21x faster, 0 allocs** |
 | Steady-State RHI Upload (256x256 Atlas + 64 KiB VB)   | 2 transfer bufs + 2 submits | **0 staging submits, 0 B sent** | **100% GPU upload elided** |
 | Snapshot Compression Size (256 entities, `SNPZ` Zstd) |              `30,824 B` raw |  **`4,111 B`** (`13.3%` of raw) |  **7.50x smaller (86.7%)** |
 | Snapshot Save Main-Thread Stall (sync vs async Zstd)  |       `22,510.53 ns` / save |      **`5,797.93 ns`** / submit |      **3.88x lower stall** |
@@ -56,3 +56,18 @@ All non-vanilla fluidity and background optimizations are gated behind `engine::
 | 64k float32 Transform Lerp (Highway SIMD vs scalar)   |      `22,716.17 ns` / batch |       **`9,269.10 ns`** / batch |           **2.45x faster** |
 | 16k Stereo Audio Mix-Add (Highway `AVX3_ZEN4`)        |       `6,544.01 ns` / batch |       **`1,357.40 ns`** / batch |           **4.82x faster** |
 | 120 Steady-State Frames (`ZeroFrameAllocations`)      |             `0` heap allocs |             **`0` heap allocs** |    **0 heap allocs/frame** |
+
+## 5. Current Release snapshot (`openbof_benchmarks`)
+
+Measured in `linux-release` with the current `engine/base/` and `SDL3/AVX2` audio runtime dispatch:
+
+| Benchmark                                                     | Measured (`linux-release`)                                               | Notes                 |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------- |
+| `mix_add_stereo_simd` (`SDL3/AVX2`, 512f)                     | `40.51 ns` vs `69.97 ns` scalar                                          | `1.73x` speedup       |
+| `mix_add_stereo_simd` (`SDL3/AVX2`, 16kf)                     | `1,430.85 ns` vs `1,788.99 ns` scalar                                    | `1.25x` speedup       |
+| `AudioEngine::render_audio_frames` (8 stereo voices, 0 xruns) | 256f dry `474.39 ns`, 256f reverb `823.84 ns`, 512f reverb `1,480.18 ns` | Zero RT allocations   |
+| `SimWorld::tick` (256 entities)                               | `555.72 ns` / tick                                                       | Fixed-step ECS tick   |
+| `BasicArena` (`alloc_no_zero` / `alloc` / `free_last`)        | `1.14 ns` / `2.25 ns` / `1.40 ns`                                        | Stack bump arena      |
+| `BasicArena` O(1) `realloc_bytes` vs `malloc+realloc+free`    | `3.38 ns` vs `35.21 ns`                                                  | `10.4x` speedup       |
+| `make test-rpi3` RSS budget                                   | `192.81 MiB` (single-ICD)                                                | Under 256 MiB ceiling |
+| `make test-steamdeck` RSS budget                              | `293.35 MiB` (`GLIBC_MAX_VERSION ?= 2.41`)                               | Under 512 MiB ceiling |

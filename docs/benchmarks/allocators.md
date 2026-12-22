@@ -2,7 +2,20 @@
 
 Measured with `ankerl::nanobench v4.3.11` (`./build/linux-release/benchmarks/openbof3_benchmarks`, GCC 16.2.1, `RelWithDebInfo`).
 
-## 1. Single-Thread Alloc+Free (64 B – 512 B)
+## Current `BasicArena` measurements (`linux-release`)
+
+Measured with `openbof_benchmarks` against the unified `BasicArena<Storage>` implementation in `engine/base/include/engine/base/arena.hpp`:
+
+| Operation                          | Measured (`ns`) | Comparison                                             |
+| ---------------------------------- | --------------: | ------------------------------------------------------ |
+| `BasicArena::alloc_no_zero`        |          `1.14` | Uninitialized bump allocation                          |
+| `BasicArena::alloc`                |          `2.25` | Zero-initialized bump allocation                       |
+| `BasicArena::free_last`            |          `1.40` | LIFO tail rewind                                       |
+| `BasicArena::realloc_bytes` (O(1)) |          `3.38` | `10.4x` faster than `malloc+realloc+free` (`35.21 ns`) |
+
+## Historical allocator comparison
+
+## 1. Single-Thread Alloc+Free (64 B to 512 B)
 
 | Allocator                      | ns/op |   op/s | cyc/op |  IPC | p99 latency (ns) |
 | ------------------------------ | ----: | -----: | -----: | ---: | ---------------: |
@@ -23,7 +36,7 @@ Measured with `ankerl::nanobench v4.3.11` (`./build/linux-release/benchmarks/ope
 
 - `mimalloc` (`mi_collect(true)` via `engine_purge_memory()`):
   - Peak RSS: **56,580 KiB**
-  - Post-purge RSS: **15,588 KiB** (**40,992 KiB reclaimed immediately** for 512 MiB–1 GiB potato-tier targets).
+  - Post-purge RSS: **15,588 KiB** (**40,992 KiB reclaimed immediately** for 512 MiB to 1 GiB potato-tier targets).
 
 ## 4. Choosing an allocator
 
