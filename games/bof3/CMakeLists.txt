@@ -21,6 +21,7 @@ add_library(bof3_story STATIC
 	src/sys/save/party_save.cpp
 	src/sys/dialogue/story_save.cpp
 	src/sys/dialogue/dialogue_state.cpp
+	src/sys/dialogue/dialogue_rules_parse.cpp
 	src/sys/dialogue/dialogue_data.cpp
 	src/sys/dialogue/dialogue_bundle.cpp
 	src/sys/dialogue/dialogue_session.cpp
@@ -111,6 +112,7 @@ configure_file(src/sys/campaign_pack.hpp.in campaign_pack.hpp @ONLY)
 if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY OR BUILD_TESTING)
 	add_library(bof3_campaign_data STATIC
 		src/sys/campaign_catalog.cpp
+		src/sys/campaign_catalog_readers.cpp
 		src/sys/campaign_data.cpp
 		src/sys/campaign_control.cpp
 		src/sys/campaign_mods.cpp
@@ -130,10 +132,15 @@ if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY OR BUILD_TESTING)
 	endif()
 endif()
 
+set(bof3_game_entry_sources
+	src/game.cpp
+	src/campaign_display.cpp
+	src/campaign_packs.cpp
+)
 if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY)
 	include(campaign.cmake)
 	target_link_libraries(bof3_game PRIVATE bof3_campaign_data)
-	target_sources(bof3_game PRIVATE src/game.cpp src/sys/input.cpp)
+	target_sources(bof3_game PRIVATE ${bof3_game_entry_sources} src/sys/input.cpp)
 	set(native_module bof3_legacy)
 else()
 	target_sources(bof3_game PRIVATE src/native_game.cpp)
@@ -196,7 +203,7 @@ if(BUILD_TESTING)
 		endif()
 	else()
 		# Exercise the campaign entry under sanitizers without linking the disc provider.
-		target_sources(bof3_runtime_tests PRIVATE src/game.cpp)
+		target_sources(bof3_runtime_tests PRIVATE ${bof3_game_entry_sources})
 	endif()
 	add_dependencies(bof3_runtime_tests ${native_module})
 	target_link_libraries(bof3_runtime_tests PRIVATE bof3_campaign_data)

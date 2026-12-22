@@ -4,6 +4,8 @@ add_library(bof3_gameplay STATIC
 	src/battle/bmagic_rules.cpp
 	src/battle/boss_rules.cpp
 	src/dialogue.cpp
+	src/dialogue_eval.cpp
+	src/dialogue_validate.cpp
 	src/field/personal_actions.cpp
 )
 add_library(bof3::gameplay ALIAS bof3_gameplay)
