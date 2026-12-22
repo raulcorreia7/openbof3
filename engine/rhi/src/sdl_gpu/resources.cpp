@@ -262,26 +262,13 @@ BufferHandle Device::create_buffer(const BufferDesc& desc) {
 }
 
 void Device::destroy_buffer(BufferHandle h) {
-    const auto raw = core::PoolArena<BufferRecord>::HandleType{h.index, h.generation};
-    if (auto* rec = impl_->buffers.get(raw)) {
-        if (impl_->gpu != nullptr && rec->gpu_buf != nullptr) {
-            SDL_ReleaseGPUBuffer(impl_->gpu, rec->gpu_buf);
-            rec->gpu_buf = nullptr;
-        }
-        const usize idx = rec->live_idx;
-        if (idx < impl_->live_buffers.size()) {
-            const BufferHandle last = impl_->live_buffers.back();
-            impl_->live_buffers[idx] = last;
-            impl_->live_buffers.pop_back();
-            if (idx < impl_->live_buffers.size()) {
-                if (auto* moved =
-                        impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{last.index, last.generation})) {
-                    moved->live_idx = idx;
-                }
-            }
-        }
-    }
-    (void)impl_->buffers.destroy(raw);
+    destroy_tracked_resource(impl_->gpu, impl_->buffers, impl_->live_buffers, h,
+                             [](SDL_GPUDevice* gpu, BufferRecord& rec) {
+                                 if (gpu != nullptr && rec.gpu_buf != nullptr) {
+                                     SDL_ReleaseGPUBuffer(gpu, rec.gpu_buf);
+                                     rec.gpu_buf = nullptr;
+                                 }
+                             });
 }
 
 bool Device::valid(BufferHandle h) const noexcept {
@@ -361,21 +348,12 @@ TextureHandle Device::create_texture(const TextureDesc& desc) {
 void Device::destroy_texture(TextureHandle h) {
     const auto raw = core::PoolArena<TextureRecord>::HandleType{h.index, h.generation};
     if (auto* rec = impl_->textures.get(raw)) {
-        if (impl_->gpu != nullptr && rec->owns_gpu_tex && rec->gpu_tex != nullptr) {
-            SDL_ReleaseGPUTexture(impl_->gpu, rec->gpu_tex);
-            rec->gpu_tex = nullptr;
-        }
-        if (rec->owns_gpu_tex && rec->live_idx < impl_->live_textures.size()) {
-            const usize idx = rec->live_idx;
-            const TextureHandle last = impl_->live_textures.back();
-            impl_->live_textures[idx] = last;
-            impl_->live_textures.pop_back();
-            if (idx < impl_->live_textures.size()) {
-                if (auto* moved =
-                        impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{last.index, last.generation})) {
-                    moved->live_idx = idx;
-                }
+        if (rec->owns_gpu_tex) {
+            if (impl_->gpu != nullptr && rec->gpu_tex != nullptr) {
+                SDL_ReleaseGPUTexture(impl_->gpu, rec->gpu_tex);
+                rec->gpu_tex = nullptr;
             }
+            swap_remove_live_handle(impl_->textures, impl_->live_textures, rec->live_idx);
         }
     }
     (void)impl_->textures.destroy(raw);

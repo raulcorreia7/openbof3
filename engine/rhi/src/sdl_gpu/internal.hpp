@@ -87,6 +87,32 @@ struct CommandListRecord {
 void invalidate_buffer_content(BufferRecord& rec) noexcept;
 void invalidate_texture_content(TextureRecord& rec) noexcept;
 
+template <class HandleT, class RecordT>
+inline void swap_remove_live_handle(core::PoolArena<RecordT>& pool, std::vector<HandleT>& live, usize idx) {
+    using RawHandle = typename core::PoolArena<RecordT>::HandleType;
+    if (idx >= live.size()) return;
+    const HandleT last = live.back();
+    live[idx] = last;
+    live.pop_back();
+    if (idx < live.size()) {
+        if (auto* moved = pool.get(RawHandle{last.index, last.generation})) {
+            moved->live_idx = idx;
+        }
+    }
+}
+
+template <class HandleT, class RecordT, class ReleaseFn>
+inline void destroy_tracked_resource(SDL_GPUDevice* gpu, core::PoolArena<RecordT>& pool, std::vector<HandleT>& live,
+                                     HandleT h, ReleaseFn&& release_gpu) {
+    using RawHandle = typename core::PoolArena<RecordT>::HandleType;
+    const RawHandle raw{h.index, h.generation};
+    if (auto* rec = pool.get(raw)) {
+        release_gpu(gpu, *rec);
+        swap_remove_live_handle(pool, live, rec->live_idx);
+    }
+    (void)pool.destroy(raw);
+}
+
 } // namespace detail
 
 struct Device::Impl {

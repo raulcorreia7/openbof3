@@ -1,4 +1,5 @@
 #include <engine/base/hash.hpp>
+#include <engine/base/quad_geometry.hpp>
 #include <engine/client/platform.hpp>
 
 #include "internal.hpp"
@@ -151,9 +152,9 @@ void append_images(Scene& scene, Span<const sim::RenderImage> frame_images, Span
             scene.batches.push_back({image.layer, images[i].handle, scene.vertices.size(), 3u, false,
                                      sim::BlendMode::Alpha, false, false, false, true,
                                      Vec4{image.x, image.y, image.w, image.h}});
-            scene.vertices.push_back({Vec3{0.0f, 0.0f, 0.0f}, Vec2{0.0f, 0.0f}, Vec4{1.0f}});
-            scene.vertices.push_back({Vec3{2.0f, 0.0f, 0.0f}, Vec2{2.0f, 0.0f}, Vec4{1.0f}});
-            scene.vertices.push_back({Vec3{0.0f, 2.0f, 0.0f}, Vec2{0.0f, 2.0f}, Vec4{1.0f}});
+            for (const auto& v : core::fullscreen_triangle()) {
+                scene.vertices.push_back({Vec3{v.x, v.y, 0.0f}, Vec2{v.u, v.v}, Vec4{1.0f}});
+            }
         } else {
             scene.begin(image.layer, images[i].handle);
             scene.rect({image.x, image.y}, {image.w, image.h}, Vec4{1.0f}, {}, {image.width, image.height});
@@ -179,8 +180,9 @@ void Scene::rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel, Vec2 extent) {
     const Vertex b{Vec3{pos + Vec2{size.x, 0}, 0.0f}, texel + Vec2{extent.x, 0}, color};
     const Vertex c{Vec3{pos + size, 0.0f}, texel + extent, color};
     const Vertex d{Vec3{pos + Vec2{0, size.y}, 0.0f}, texel + Vec2{0, extent.y}, color};
-    vertices.insert(vertices.end(), {a, b, c, a, c, d});
-    batches.back().count += 6;
+    core::append_quad_triangles(vertices, std::array<Vertex, core::kQuadVertexCount>{a, b, c, d},
+                                core::QuadOrder::LoopCCW);
+    batches.back().count += core::kQuadTriangleIndexCount;
 }
 
 bool Scene::label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached) {
@@ -227,7 +229,8 @@ bool Scene::geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     rebuild_static_cache(*this, frame.triangles, images, static_tri_count, static_hash);
     for (const auto& sb : static_batches) batches.push_back(sb);
 
-    vertices.reserve((frame.triangles.size() - static_tri_count) * 3 + frame.quads.size() * 6);
+    vertices.reserve((frame.triangles.size() - static_tri_count) * 3 +
+                     frame.quads.size() * core::kQuadTriangleIndexCount);
     append_dynamic_triangles(*this, frame.triangles, images);
     for (const auto& quad : frame.quads) {
         begin(quad.layer, {}, quad.blend);
