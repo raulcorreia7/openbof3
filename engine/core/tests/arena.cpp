@@ -610,4 +610,309 @@ TEST_CASE("arena: slot_pool_direct_and_const_access") {
     CHECK(cpool.alive_count() == 1u);
 }
 
+TEST_CASE("arena: zero_init_default_and_no_zero_opt_in") {
+    alignas(64) std::array<byte, 512> storage{};
+    storage.fill(byte{0xA5});
+    LinearArena arena{MutByteSpan{storage}};
+
+    auto* raw_nz = static_cast<u8*>(arena.alloc_bytes_no_zero(32, 16));
+    REQUIRE(raw_nz != nullptr);
+    CHECK(raw_nz[0] == 0xA5u);
+    CHECK(raw_nz[31] == 0xA5u);
+
+    auto* typed_nz = arena.alloc_no_zero<u32>(4);
+    REQUIRE(typed_nz != nullptr);
+    CHECK(typed_nz[0] == 0xA5A5A5A5u);
+
+    const MutSpan<u16> span_nz = arena.alloc_span_no_zero<u16>(4);
+    REQUIRE(span_nz.size() == 4u);
+    CHECK(span_nz[0] == 0xA5A5u);
+
+    arena.reset();
+
+    auto* raw_z = static_cast<u8*>(arena.alloc_bytes(32, 16));
+    REQUIRE(raw_z != nullptr);
+    for (usize i = 0; i < 32; ++i) CHECK(raw_z[i] == 0u);
+
+    auto* typed_z = arena.alloc<u32>(4);
+    REQUIRE(typed_z != nullptr);
+    for (usize i = 0; i < 4; ++i) CHECK(typed_z[i] == 0u);
+
+    const MutSpan<u16> span_z = arena.alloc_span<u16>(4);
+    REQUIRE(span_z.size() == 4u);
+    for (u16 v : span_z) CHECK(v == 0u);
+
+    // Dirty reused region after reset must still be zero-initialized by default.
+    std::memset(raw_z, 0xCC, 32);
+    arena.reset();
+    auto* reused_z = static_cast<u8*>(arena.alloc_bytes(32, 16));
+    REQUIRE(reused_z == raw_z);
+    for (usize i = 0; i < 32; ++i) CHECK(reused_z[i] == 0u);
+}
+
+TEST_CASE("arena: calloc_and_free_last") {
+    alignas(64) std::array<byte, 512> storage{};
+    storage.fill(byte{0x7E});
+    LinearArena arena{MutByteSpan{storage}};
+
+    auto* zeroed = static_cast<u32*>(arena.calloc(8, sizeof(u32), 16));
+    REQUIRE(zeroed != nullptr);
+    for (usize i = 0; i < 8; ++i) CHECK(zeroed[i] == 0u);
+    CHECK(arena.calloc(std::numeric_limits<usize>::max() / 4u + 1u, 4u) == nullptr);
+    CHECK(arena.calloc(std::numeric_limits<usize>::max(), 2u, 16) == nullptr);
+
+    // Non-last pointer and nullptr are safe no-ops.
+    auto* second = arena.alloc<u32>(4);
+    REQUIRE(second != nullptr);
+    const usize used_with_two = arena.used();
+    CHECK_FALSE(arena.free_last(nullptr));
+    CHECK_FALSE(arena.free_last(zeroed));
+    CHECK(arena.used() == used_with_two);
+
+    // LIFO free_last rewinds and ASan-poisons.
+    CHECK(arena.free_last(second));
+    CHECK(arena.used() == 32u);
+#if defined(ENGINE_CORE_HAS_ASAN)
+    CHECK(asan_address_is_poisoned(second));
+#endif
+    // Double free_last is a safe no-op.
+    CHECK_FALSE(arena.free_last(second));
+    CHECK(arena.used() == 32u);
+
+    // Rewind and reset invalidate last_alloc.
+    const ArenaMark m = arena.mark();
+    auto* temp = arena.alloc<u32>(4);
+    REQUIRE(temp != nullptr);
+    arena.rewind(m);
+    CHECK_FALSE(arena.free_last(temp));
+
+    auto* before_reset = arena.alloc<u32>(4);
+    REQUIRE(before_reset != nullptr);
+    arena.reset();
+    CHECK_FALSE(arena.free_last(before_reset));
+}
+
+TEST_CASE("arena: realloc_in_place_fallback_and_zero_size") {
+    alignas(64) std::array<byte, 512> storage{};
+    storage.fill(byte{0xEE});
+    LinearArena arena{MutByteSpan{storage}};
+
+    // nullptr realloc delegates to fresh allocation; new_size == 0 returns nullptr.
+    CHECK(arena.realloc_bytes(nullptr, 0, 0) == nullptr);
+    CHECK(arena.used() == 0u);
+    auto* p = static_cast<u32*>(arena.realloc_bytes(nullptr, 0, 4 * sizeof(u32), alignof(u32)));
+    REQUIRE(p != nullptr);
+    for (u32 i = 0; i < 4; ++i) CHECK(p[i] == 0u);
+    for (u32 i = 0; i < 4; ++i) p[i] = 10u + i;
+    CHECK(arena.used() == 16u);
+
+    // Invalid alignment is rejected without disturbing existing allocation.
+    CHECK(arena.realloc_bytes(p, 16, 32, 3) == nullptr);
+    CHECK(arena.used() == 16u);
+
+    // O(1) in-place grow preserves prefix, zeroes tail, updates used().
+    auto* grown = arena.realloc<u32>(p, 4, 8);
+    REQUIRE(grown == p);
+    CHECK(arena.used() == 32u);
+    for (u32 i = 0; i < 4; ++i) CHECK(grown[i] == 10u + i);
+    for (u32 i = 4; i < 8; ++i) CHECK(grown[i] == 0u);
+
+    // Fill grown tail so subsequent shrink + re-grow proves re-grow zeroes tail.
+    for (u32 i = 4; i < 8; ++i) grown[i] = 999u;
+
+    // O(1) in-place shrink keeps pointer, lowers used(), ASan-poisons tail.
+    auto* shrunk = arena.realloc<u32>(grown, 8, 4);
+    REQUIRE(shrunk == p);
+    CHECK(arena.used() == 16u);
+#if defined(ENGINE_CORE_HAS_ASAN)
+    CHECK(asan_address_is_poisoned(shrunk + 4));
+#endif
+
+    // Subsequent in-place re-grow unpoisons cleanly and zeroes tail.
+    auto* regrown = arena.realloc<u32>(shrunk, 4, 6);
+    REQUIRE(regrown == p);
+    CHECK(arena.used() == 24u);
+#if defined(ENGINE_CORE_HAS_ASAN)
+    CHECK_FALSE(asan_address_is_poisoned(regrown + 4));
+#endif
+    for (u32 i = 0; i < 4; ++i) CHECK(regrown[i] == 10u + i);
+    CHECK(regrown[4] == 0u);
+    CHECK(regrown[5] == 0u);
+
+    // Typed overflow and OOM leave original allocation intact.
+    CHECK(arena.realloc<u32>(regrown, 6, std::numeric_limits<usize>::max() / sizeof(u32) + 1u) == nullptr);
+    CHECK(arena.realloc_bytes(regrown, 24, 1024, alignof(u32)) == nullptr);
+    CHECK(arena.used() == 24u);
+    CHECK(regrown[3] == 13u);
+
+    // Non-zero no_zero grow keeps pointer and expands used().
+    auto* nz_grown = arena.realloc_no_zero<u32>(regrown, 6, 8);
+    REQUIRE(nz_grown == p);
+    CHECK(arena.used() == 32u);
+
+    // Intervening allocation forces fallback path.
+    auto* blocker = arena.alloc<u32>(2);
+    REQUIRE(blocker != nullptr);
+    const usize used_before_fallback = arena.used();
+    // Fallback shrink when already aligned returns original pointer O(1).
+    CHECK(arena.realloc<u32>(nz_grown, 8, 4) == nz_grown);
+    CHECK(arena.used() == used_before_fallback);
+    // Fallback grow copies data and zeroes tail.
+    auto* moved = arena.realloc<u32>(nz_grown, 8, 12);
+    REQUIRE(moved != nullptr);
+    CHECK(moved != nz_grown);
+    for (u32 i = 0; i < 4; ++i) CHECK(moved[i] == 10u + i);
+    for (u32 i = 8; i < 12; ++i) CHECK(moved[i] == 0u);
+
+    // new_size == 0 on non-last pointer is safe no-op returning nullptr.
+    const usize used_before_non_last_zero = arena.used();
+    CHECK(arena.realloc<u32>(nz_grown, 8, 0) == nullptr);
+    CHECK(arena.used() == used_before_non_last_zero);
+
+    // new_size == 0 on last pointer calls free_last and returns nullptr.
+    const usize used_before_free = arena.used();
+    CHECK(arena.realloc<u32>(moved, 12, 0) == nullptr);
+    CHECK(arena.used() < used_before_free);
+#if defined(ENGINE_CORE_HAS_ASAN)
+    CHECK(asan_address_is_poisoned(moved));
+#endif
+
+    // Stricter alignment fallback when last alloc is misaligned for new alignment.
+    arena.reset();
+    auto* pad = arena.alloc<u8>(1);
+    REQUIRE(pad != nullptr);
+    auto* misalign = arena.alloc<u8>(8);
+    REQUIRE(misalign != nullptr);
+    misalign[0] = 0x5Au;
+    misalign[7] = 0xC3u;
+    auto* realigned = static_cast<u8*>(arena.realloc_bytes(misalign, 8, 16, 64));
+    REQUIRE(realigned != nullptr);
+    CHECK(realigned != misalign);
+    CHECK((reinterpret_cast<uptr>(realigned) % 64u) == 0u);
+    CHECK(realigned[0] == 0x5Au);
+    CHECK(realigned[7] == 0xC3u);
+    for (usize i = 8; i < 16; ++i) CHECK(realigned[i] == 0u);
+}
+
+TEST_CASE("arena: realloc_move_transfers_last_alloc") {
+    VirtualArena source{VirtualArenaConfig{usize{1024} * 1024, usize{64} * 1024, "move_src", MemTag::General}};
+    auto* p = source.alloc<u32>(4);
+    REQUIRE(p != nullptr);
+    p[0] = 42u;
+    VirtualArena target{VirtualArenaConfig{usize{1024} * 1024, usize{64} * 1024, "move_dst", MemTag::General}};
+    std::swap(target, source);
+    CHECK_FALSE(source.free_last(p));
+    auto* grown = target.realloc<u32>(p, 4, 8);
+    REQUIRE(grown == p);
+    CHECK(grown[0] == 42u);
+    CHECK(grown[7] == 0u);
+    CHECK(target.free_last(grown));
+    CHECK(target.used() == 0u);
+}
+
+TEST_CASE("arena: make_and_clone") {
+    struct Custom {
+        u32 a;
+        u32 b;
+        Custom(u32 x, u32 y) noexcept : a(x), b(x + y) {}
+    };
+    struct alignas(64) Aligned {
+        u64 tag;
+        explicit Aligned(u64 t) noexcept : tag(t) {}
+    };
+
+    alignas(64) std::array<byte, 256> storage{};
+    LinearArena arena{MutByteSpan{storage}};
+
+    auto* c = arena.make<Custom>(3u, 7u);
+    REQUIRE(c != nullptr);
+    CHECK((c->a == 3u && c->b == 10u));
+
+    auto* al = arena.make<Aligned>(0xDEADBEEFULL);
+    REQUIRE(al != nullptr);
+    CHECK((reinterpret_cast<uptr>(al) % 64u) == 0u);
+    CHECK(al->tag == 0xDEADBEEFULL);
+
+    const std::array<u32, 4> src_vals{1u, 2u, 3u, 4u};
+    const MutSpan<u32> c1 = arena.clone(Span<const u32>{src_vals});
+    REQUIRE(c1.size() == 4u);
+    CHECK(c1[0] == 1u);
+    CHECK(c1[3] == 4u);
+    c1[0] = 99u;
+    CHECK(src_vals[0] == 1u);
+
+    const MutSpan<u32> c2 = arena.clone(c1);
+    REQUIRE(c2.size() == 4u);
+    CHECK(c2.data() != c1.data());
+    CHECK(c2[0] == 99u);
+
+    const MutSpan<u32> empty = arena.clone(Span<const u32>{});
+    CHECK(empty.empty());
+    CHECK(empty.data() == nullptr);
+
+    // OOM returns nullptr / empty span.
+    CHECK(arena.make<std::array<byte, 512>>() == nullptr);
+    std::array<byte, 512> big{};
+    CHECK(arena.clone(Span<const byte>{big}).empty());
+}
+
+TEST_CASE("arena: arena_ref_forwards_all_modern_operations") {
+    alignas(64) std::array<byte, 512> storage{};
+    storage.fill(byte{0xD5});
+    LinearArena arena{MutByteSpan{storage}};
+    ArenaRef ref{arena};
+
+    auto* raw_nz = static_cast<u8*>(ref.alloc_bytes_no_zero(8, 8));
+    REQUIRE(raw_nz != nullptr);
+    CHECK(raw_nz[0] == 0xD5u);
+
+    auto* raw_z = static_cast<u8*>(ref.alloc_bytes(8, 8));
+    REQUIRE(raw_z != nullptr);
+    CHECK(raw_z[0] == 0u);
+
+    auto* cal = static_cast<u32*>(ref.calloc(4, sizeof(u32), 16));
+    REQUIRE(cal != nullptr);
+    CHECK(cal[3] == 0u);
+    CHECK(ref.calloc(std::numeric_limits<usize>::max(), 2u) == nullptr);
+
+    auto* nz_arr = ref.alloc_no_zero<u32>(2);
+    REQUIRE(nz_arr != nullptr);
+    CHECK(nz_arr[0] == 0xD5D5D5D5u);
+
+    const MutSpan<u16> nz_span = ref.alloc_span_no_zero<u16>(2);
+    REQUIRE(nz_span.size() == 2u);
+    CHECK(nz_span[0] == 0xD5D5u);
+
+    auto* z_arr = ref.alloc<u32>(4);
+    REQUIRE(z_arr != nullptr);
+    z_arr[0] = 77u;
+    auto* z_grown = ref.realloc<u32>(z_arr, 4, 8);
+    REQUIRE(z_grown == z_arr);
+    CHECK(z_grown[0] == 77u);
+    CHECK(z_grown[7] == 0u);
+
+    auto* nz_grown = ref.realloc_no_zero<u32>(z_grown, 8, 10);
+    REQUIRE(nz_grown == z_arr);
+    CHECK(ref.realloc_bytes(nz_grown, 40, 0) == nullptr);
+    CHECK_FALSE(ref.free_last(nz_grown));
+
+    struct Pair {
+        u32 x;
+        u32 y;
+        Pair(u32 a, u32 b) noexcept : x(a), y(b) {}
+    };
+    auto* pair = ref.make<Pair>(5u, 6u);
+    REQUIRE(pair != nullptr);
+    CHECK((pair->x == 5u && pair->y == 6u));
+    CHECK(ref.free_last(pair));
+
+    const std::array<u16, 3> src{10u, 20u, 30u};
+    const MutSpan<u16> cloned = ref.clone(Span<const u16>{src});
+    REQUIRE(cloned.size() == 3u);
+    CHECK(cloned[2] == 30u);
+
+    const ZStrView str = ref.dup_string("ref_modern");
+    CHECK(str == "ref_modern");
+}
+
 } // namespace
