@@ -1,0 +1,69 @@
+/* Named design tokens for Breath of Fire III RmlUi themes. */
+:root {
+    --space-xs: 4dp;
+    --space-sm: 8dp;
+    --space-md: 12dp;
+    --space-lg: 16dp;
+    --space-xl: 24dp;
+
+    --touch-min-size: 48dp;
+
+    --radius-none: 0dp;
+    --radius-sm: 4dp;
+    --radius-md: 8dp;
+    --radius-pill: 24dp;
+
+    --border-thin: 1dp;
+    --border-bevel: 2dp;
+    --border-focus: 3dp;
+
+    --font-family-base: "OpenBOF Sans", sans-serif;
+    --font-size-xs: 12dp;
+    --font-size-sm: 14dp;
+    --font-size-md: 16dp;
+    --font-size-lg: 20dp;
+    --font-size-xl: 28dp;
+
+    --layer-hud: 10;
+    --layer-menu: 40;
+    --layer-dialogue: 60;
+    --layer-modal: 80;
+    --layer-toast: 100;
+
+    --bar-height: 12dp;
+    --boss-bar-height: 18dp;
+    --portrait-size: 64dp;
+    --wheel-min-width: 240dp;
+    --toast-width: 320dp;
+    --modal-width: 420dp;
+    --panel-min-width: 180dp;
+
+    --color-bg-backdrop: #0b1020cc;
+    --color-surface: #141a2be6;
+    --color-surface-alt: #1c2438f0;
+    --color-border-outer: #d4af37ff;
+    --color-border-inner: #2e3b5eff;
+    --color-text: #f4f6fbff;
+    --color-text-muted: #b3bed6ff;
+    --color-accent: #e5b84bff;
+    --color-focus: #ffe066ff;
+
+    --color-hp: #3ec46dff;
+    --color-hp-low: #e04f4fff;
+    --color-ap: #4f9cf9ff;
+    --color-boss: #c93b5bff;
+    --color-boss-phase: #ff9c3eff;
+
+    --color-info: #4da3ffff;
+    --color-success: #45c47cff;
+    --color-warning: #f0b429ff;
+    --color-error: #e85050ff;
+    --color-achievement: #d9a441ff;
+    --color-fallback: #8f9bb3ff;
+    --color-affix: #9b59b6ff;
+    --color-diff: #2ec4b6ff;
+    --color-disabled: #5c6678ff;
+
+    --opacity-dim: 0.65;
+    --opacity-full: 1.0;
+}

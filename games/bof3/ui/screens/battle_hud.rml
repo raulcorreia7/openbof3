@@ -1,0 +1,72 @@
+<rml>
+<head>
+    <title>Battle HUD</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/theme_classic.rcss" />
+    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+    <link type="text/template" href="../components/portrait_card.rml" />
+    <link type="text/template" href="../components/stat_bar.rml" />
+    <link type="text/template" href="../components/command_wheel.rml" />
+    <link type="text/template" href="../components/toast_stack.rml" />
+</head>
+<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+    <div id="battle-boss-panel" class="ui-boss-bar" data-if="battle.boss.active">
+        <div class="ui-panel-header">{{battle.boss.name}} (Phase {{battle.boss.phase}} / {{battle.boss.phase_total}})</div>
+        <div class="ui-boss-bar-track">
+            <div class="ui-boss-bar-fill" data-style-width="battle.boss.hp_percent + '%'"></div>
+        </div>
+        <span class="ui-muted">{{battle.boss.hp}} / {{battle.boss.max_hp}}</span>
+    </div>
+
+    <div id="battle-enemy-roster" class="ui-roster-grid">
+        <button data-for="enemy : battle.enemies" class="ui-panel ui-touch-target" nav-up="battle-boss-panel" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">
+            <div>{{enemy.name}}</div>
+            <div class="ui-stat-bar-track">
+                <div class="ui-stat-bar-fill-hp" data-style-width="enemy.hp_percent + '%'"></div>
+            </div>
+            <span class="ui-muted">{{enemy.hp}} / {{enemy.max_hp}}</span>
+            <div class="ui-roster-grid">
+                <span data-for="affix : enemy.affixes" class="ui-badge ui-affix-badge">{{affix}}</span>
+            </div>
+        </button>
+    </div>
+
+    <div id="battle-party-roster" class="ui-roster-grid">
+        <div data-for="member : party" class="ui-portrait-card">
+            <div class="ui-portrait-frame">
+                <span>{{member.portrait_tag}}</span>
+            </div>
+            <div class="ui-stat-bar">
+                <span>{{member.name}}</span>
+                <span class="ui-muted">HP {{member.hp}} / {{member.max_hp}} | AP {{member.ap}} / {{member.max_ap}}</span>
+                <div class="ui-stat-bar-track">
+                    <div class="ui-stat-bar-fill-hp" data-style-width="member.hp_percent + '%'"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="battle-dragon-genes" class="ui-panel">
+        <div class="ui-panel-header">Dragon Gene Splicing</div>
+        <div class="ui-roster-grid">
+            <button data-for="gene : battle.dragon_genes" class="ui-badge ui-touch-target" nav-up="battle-party-roster" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
+        </div>
+    </div>
+
+    <div id="battle-command-wheel" class="ui-command-wheel">
+        <button id="battle-cmd-attack" class="ui-touch-target" nav-up="battle-enemy-roster" nav-down="battle-cmd-ability" nav-left="battle-dragon-genes" nav-right="battle-cmd-gene">Attack</button>
+        <button id="battle-cmd-ability" class="ui-touch-target" nav-up="battle-cmd-attack" nav-down="battle-cmd-item" nav-left="battle-dragon-genes" nav-right="battle-cmd-defend">Ability</button>
+        <button id="battle-cmd-item" class="ui-touch-target" nav-up="battle-cmd-ability" nav-down="battle-cmd-gene" nav-left="battle-dragon-genes" nav-right="battle-cmd-defend">Item</button>
+        <button id="battle-cmd-gene" class="ui-touch-target" nav-up="battle-cmd-item" nav-down="battle-cmd-defend" nav-left="battle-dragon-genes" nav-right="battle-cmd-attack">Splice Gene</button>
+        <button id="battle-cmd-defend" class="ui-touch-target" nav-up="battle-cmd-gene" nav-down="battle-cmd-attack" nav-left="battle-dragon-genes" nav-right="battle-cmd-ability">Defend</button>
+    </div>
+
+    <div id="battle-toasts" class="ui-toast-stack">
+        <div data-for="toast : notifications" class="ui-toast">
+            <div class="ui-badge">{{toast.severity}}</div>
+            <div>{{toast.title}}</div>
+        </div>
+    </div>
+</body>
+</rml>

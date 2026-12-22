@@ -1,0 +1,16 @@
+<rml>
+<head>
+    <title>Command Wheel Component</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+</head>
+<body data-model="bof3_ui">
+    <div id="component-command-wheel" class="ui-command-wheel">
+        <button id="cmd-attack" class="ui-touch-target" nav-up="cmd-defend" nav-down="cmd-ability" nav-left="cmd-item" nav-right="cmd-gene">Attack</button>
+        <button id="cmd-ability" class="ui-touch-target" nav-up="cmd-attack" nav-down="cmd-item" nav-left="cmd-gene" nav-right="cmd-defend">Ability</button>
+        <button id="cmd-item" class="ui-touch-target" nav-up="cmd-ability" nav-down="cmd-gene" nav-left="cmd-defend" nav-right="cmd-attack">Item</button>
+        <button id="cmd-gene" class="ui-touch-target" nav-up="cmd-item" nav-down="cmd-defend" nav-left="cmd-attack" nav-right="cmd-ability">Dragon Gene</button>
+        <button id="cmd-defend" class="ui-touch-target" nav-up="cmd-gene" nav-down="cmd-attack" nav-left="cmd-ability" nav-right="cmd-item">Defend</button>
+    </div>
+</body>
+</rml>

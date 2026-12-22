@@ -1,0 +1,15 @@
+<rml>
+<head>
+    <title>Stat Bar Component</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+</head>
+<body data-model="bof3_ui">
+    <div id="component-stat-bar" class="ui-stat-bar" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
+        <span class="ui-muted">{{stat_label}}: {{stat_current}} / {{stat_max}}</span>
+        <div class="ui-stat-bar-track">
+            <div class="ui-stat-bar-fill-hp" data-style-width="stat_percent + '%'"></div>
+        </div>
+    </div>
+</body>
+</rml>

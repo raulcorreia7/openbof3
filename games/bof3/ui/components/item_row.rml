@@ -1,0 +1,14 @@
+<rml>
+<head>
+    <title>Item Row Component</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+</head>
+<body data-model="bof3_ui">
+    <button id="component-item-row" class="ui-item-row ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
+        <span>{{item.name}}</span>
+        <span class="ui-muted">x{{item.count}}</span>
+        <span class="ui-badge">{{item.price}}</span>
+    </button>
+</body>
+</rml>
