@@ -26,6 +26,8 @@ if(count EQUAL 0)
 	message(FATAL_ERROR "layer-hygiene: no sources found under ${ROOT}")
 endif()
 
+set(glm_include "#[ \t]*include[ \t]*[<\"]glm/")
+set(container_math_include "#[ \t]*include[ \t]*[<\"](engine/base/math([.]hpp|/)|math[.]hpp)")
 set(forbidden_engine_names
 	"bof3"
 	"openbof3"
@@ -89,14 +91,23 @@ foreach(file IN LISTS files)
 		endif()
 	endif()
 
-	# 1. engine/ must remain 100% game-agnostic
+	# 1. engine/ must remain 100% game-agnostic; GLM is encapsulated strictly in engine/base/include/engine/base/math/
 	if(path MATCHES "^engine/")
+		if(NOT path MATCHES "^engine/base/include/engine/base/math/" AND text MATCHES "${glm_include}")
+			message(STATUS "layer-hygiene: forbidden GLM include outside engine/base/include/engine/base/math/ in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
 		foreach(name IN LISTS forbidden_engine_names)
 			if(text MATCHES "${name}" OR lower_path MATCHES "${name}")
 				message(STATUS "layer-hygiene: forbidden game/retail token '${CMAKE_MATCH_0}' in ${path}")
 				math(EXPR violations "${violations} + 1")
 			endif()
 		endforeach()
+	endif()
+
+	if(path MATCHES "^engine/base/include/engine/base/containers/" AND text MATCHES "${container_math_include}")
+		message(STATUS "layer-hygiene: forbidden math include in container header ${path}")
+		math(EXPR violations "${violations} + 1")
 	endif()
 
 	# The SDK owns the openbof namespace and legacy C entry points. Game

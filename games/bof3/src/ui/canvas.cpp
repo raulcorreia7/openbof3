@@ -141,11 +141,11 @@ void apply_menu_font(RenderFrameOutput& frame, Span<const RenderImage> art, u32 
         const f32 pitch = std::round(requested * 8.0f / 12.0f);
         const Vec2 size = Vec2{pitch, std::round(requested)} / viewport;
         if (line.x + size.x * static_cast<f32>(cells.size()) > 0.99f) return false;
-        const bool dark = std::max({line.rgba.r, line.rgba.g, line.rgba.b}) < 0.35f;
-        const Vec4 ink = dark ? Vec4{0.75f, 0.75f, 0.75f, line.rgba.a} : line.rgba * Vec4{1.22f, 1.22f, 1.22f, 1.0f};
+        const bool dark = std::max({line.rgba.x, line.rgba.y, line.rgba.z}) < 0.35f;
+        const Vec4 ink = dark ? Vec4{0.75f, 0.75f, 0.75f, line.rgba.w} : line.rgba * Vec4{1.22f, 1.22f, 1.22f, 1.0f};
 
         if (font == 0u) font = bind_art(frame, latin);
-        Vec2 pos = glm::round(Vec2{line.x, line.y} * viewport) / viewport;
+        Vec2 pos = math::round(Vec2{line.x, line.y} * viewport) / viewport;
         for (const u32 id : cells) {
             if (id != kBlankGlyph) {
                 const u32 col_x = (id % 31u) * 8u;

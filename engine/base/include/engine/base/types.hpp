@@ -1,8 +1,8 @@
 #pragma once
 
-// Normative C++23 shorthand types contract for core (zero external dependencies).
+// Normative C++23 shorthand types contract (zero external dependencies).
 // Scalar aliases and width invariants live in engine/base/scalars.hpp.
-// GLM math aliases live in engine/base/math.hpp.
+// Zero-dependency math types live in engine/base/math.hpp.
 
 #include <engine/base/scalars.hpp>
 
@@ -11,8 +11,6 @@
 #include <optional>
 #include <span>
 #include <type_traits>
-
-namespace core {
 
 // Non-owning contiguous spans (read-only by default)
 template <class T> using Span = std::span<const T>;
@@ -47,5 +45,15 @@ template <class Tag> struct Handle {
 };
 
 static_assert(sizeof(Handle<struct SampleTag>) == 8 && std::is_trivially_copyable_v<Handle<struct SampleTag>>);
+
+namespace core {
+
+using ::ByteSpan;
+using ::Expected;
+using ::Handle;
+using ::MutByteSpan;
+using ::MutSpan;
+using ::Opt;
+using ::Span;
 
 } // namespace core

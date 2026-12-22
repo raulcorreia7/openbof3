@@ -1,6 +1,5 @@
 #include <engine/sim/hierarchy.hpp>
 
-#include <glm/gtc/matrix_transform.hpp>
 #include <vector>
 
 namespace sim {
@@ -61,11 +60,7 @@ void update_subtree_depths(entt::registry& registry, entt::entity root, u32 root
 }
 
 [[nodiscard]] Mat4 compose_trs(const Transform& t) noexcept {
-    Mat4 m{1.0f};
-    m = glm::translate(m, t.position);
-    m *= glm::mat4_cast(t.rotation);
-    m = glm::scale(m, t.scale);
-    return m;
+    return math::compose_trs(t.position, t.rotation, t.scale);
 }
 
 void unlink_child_siblings(entt::registry& registry, entt::entity child, entt::entity parent, Children& child_links) {

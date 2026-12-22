@@ -4,8 +4,6 @@
 #include <cstdint>
 #include <limits>
 
-namespace core {
-
 using u8 = std::uint8_t;
 using u16 = std::uint16_t;
 using u32 = std::uint32_t;
@@ -42,5 +40,28 @@ static_assert(sizeof(f32) == 4 && std::numeric_limits<f32>::is_iec559);
 static_assert(sizeof(f64) == 8 && std::numeric_limits<f64>::is_iec559);
 static_assert(sizeof(b8) == 1 && sizeof(b32) == 4);
 static_assert(sizeof(byte) == 1 && sizeof(c8) == 1 && sizeof(c32) == 4);
+
+namespace core {
+
+using ::b32;
+using ::b8;
+using ::byte;
+using ::c32;
+using ::c8;
+using ::cstr;
+using ::f32;
+using ::f64;
+using ::i16;
+using ::i32;
+using ::i64;
+using ::i8;
+using ::iptr;
+using ::isize;
+using ::u16;
+using ::u32;
+using ::u64;
+using ::u8;
+using ::uptr;
+using ::usize;
 
 } // namespace core

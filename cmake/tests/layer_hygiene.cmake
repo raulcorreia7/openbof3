@@ -93,6 +93,8 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/src/sys/dialogue/dialo
 	"#include <bof3/dialogue.hpp>\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/src/battle/battle_members.hpp"
 	"#include <bof3/battle_members.hpp>\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/base/include/engine/base/math/vector.hpp"
+	"#pragma once\n#include <glm/vec3.hpp>\n")
 openbof_run_layer(allowed)
 
 openbof_forbidden_fixture(adapter_sim "sdk/modding/src/host/package_host.cpp" "#include <engine/sim/world.hpp>\n")
@@ -134,5 +136,7 @@ openbof_forbidden_fixture(bof3_in_sdk_content "sdk/content/include/content/data/
 openbof_forbidden_fixture(retail_in_sdk_content "sdk/content/src/data/x.cpp" "#include <bof3/content/retail/emi.hpp>\n")
 openbof_forbidden_fixture(retail_in_game_src "games/bof3/src/battle/x.cpp" "#include <bof3/content/retail/emi.hpp>\n")
 openbof_forbidden_fixture(importer_retail_include "games/bof3/importer/src/x.cpp" "#include <content/retail/emi.hpp>\n")
+openbof_forbidden_fixture(glm_in_engine "engine/sim/src/x.cpp" "#include <glm/vec3.hpp>\n")
+openbof_forbidden_fixture(math_in_container "engine/base/include/engine/base/containers/x.hpp" "#include <engine/base/math.hpp>\n")
 
 message(STATUS "layer-hygiene tests passed")
