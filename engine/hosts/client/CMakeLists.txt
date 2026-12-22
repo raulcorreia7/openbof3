@@ -22,6 +22,7 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	retro_callbacks.cpp
 	mod_overlay.cpp
 	dev_overlay.cpp
+	dev_overlay_commands.cpp
 )
 target_link_libraries(${ENGINE_CLIENT_TARGET} PRIVATE engine::platform engine::paths engine::client engine::warnings)
 set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
@@ -31,6 +32,7 @@ if(BUILD_TESTING)
 	add_executable(engine_hosts_client_tests
 		mod_overlay.cpp
 		dev_overlay.cpp
+		dev_overlay_commands.cpp
 		app/options.cpp
 		app/command.cpp
 		renderer.cpp
