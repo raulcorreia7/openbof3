@@ -51,7 +51,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 
 .PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
 .PHONY: asan-game fuzz bench studio-pack
-.PHONY: dev dev-gpu test-dev run-sandbox ffi ffi-sdk new-mod new-game
+.PHONY: dev dev-gpu test-dev test-rpi3 test-steamdeck run-sandbox ffi ffi-sdk new-mod new-game
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -136,6 +136,27 @@ dev-gpu: build/linux-dev-gpu/build.ninja ## Configure and build the fast linux-d
 
 test-dev: dev ## Build and run CTest for the fast linux-dev preset (headless isolated).
 	$(HEADLESS_ENV) ctest --preset linux-dev -j $(JOBS) --output-on-failure
+
+GLIBC_MAX_VERSION ?= 2.41
+RPI3_MAX_RSS_MIB ?= 256
+STEAMDECK_MAX_RSS_MIB ?= 512
+
+test-rpi3: build/linux-dev/build.ninja $(SANDBOX_BUILD_DIR)/build.ninja ## Verify 4-core RPI3 memory budget and core/client tests.
+	cmake --build --preset linux-dev -j 4 --target engine_client_zero_frame_alloc_tests engine_core_tests engine_client_tests
+	cmake --build --preset $(SANDBOX_PRESET) -j 4 --target openbof_client sandbox_game
+	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
+		ctest --preset linux-dev --output-on-failure -R '^(engine_client_zero_frame_alloc|engine_core_arena|engine_core_logging_memory|engine_client_platform)$$'
+	$(HEADLESS_ENV) SDL_VIDEODRIVER=offscreen python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) --stdin $$'none 6\n' -- \
+		./$(SANDBOX_BUILD_DIR)/bin/openbof --standalone --offscreen --capture-only --mute-audio --size 1280x720 --game "$(CURDIR)/$(SANDBOX_BUILD_DIR)/lib/libsandbox_game.so"
+
+test-steamdeck: build/linux-dev/build.ninja $(SANDBOX_BUILD_DIR)/build.ninja ## Verify Steam Deck RSS budget and GLIBC compatibility ceiling.
+	cmake --build --preset linux-dev -j 4 --target engine_client_zero_frame_alloc_tests
+	cmake --build --preset $(SANDBOX_PRESET) -j 4 --target openbof_client sandbox_game
+	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile steamdeck --max-rss-mib $(STEAMDECK_MAX_RSS_MIB) -- \
+		ctest --preset linux-dev --output-on-failure -R '^engine_client_zero_frame_alloc$$'
+	$(HEADLESS_ENV) SDL_VIDEODRIVER=offscreen python3 -B tools/check_target_profile.py --profile steamdeck --max-rss-mib $(STEAMDECK_MAX_RSS_MIB) --stdin $$'none 6\n' -- \
+		./$(SANDBOX_BUILD_DIR)/bin/openbof --standalone --offscreen --capture-only --mute-audio --size 1280x800 --game "$(CURDIR)/$(SANDBOX_BUILD_DIR)/lib/libsandbox_game.so"
+	python3 -B tools/check_target_profile.py --profile steamdeck --max-glibc $(GLIBC_MAX_VERSION) --elf-dir "$(SANDBOX_BUILD_DIR)/bin" --elf-dir "$(SANDBOX_BUILD_DIR)/lib"
 
 ffi: dev ## Build and test the coarse C11 openbof_ffi library.
 	cmake --build --preset linux-dev --target openbof_ffi sdk_ffi_c_test -j $(JOBS)
