@@ -1,4 +1,10 @@
 import {
+  detectArchiveFormat,
+  extractAndMountDisc,
+  resolveDiscMount,
+  sanitizeArchivePath,
+} from "./archive_extractor.mjs";
+import {
   exportSaveFiles,
   fetchWithProgressAndCache,
   importSaveFile,
@@ -114,11 +120,75 @@ function writeAndMountBytes(name, bytes) {
   return ok === 1;
 }
 
+function mountResolvedDisc(mount) {
+  const target = mount.bfsPath || mount.cuePath;
+  const cacheNote = mount.fromExtractedCache ? ", extracted cache hit" : "";
+  if (target && mount.bfsPath) {
+    const ok = Module.ccall("openbof_web_mount_pack_file", "number", ["string"], [mount.bfsPath]);
+    logLine(
+      ok
+        ? `Mounted BFS ${mount.bfsPath} (${mount.totalBytes} bytes${cacheNote})`
+        : `Failed to mount BFS ${mount.bfsPath}`,
+    );
+  } else {
+    logLine(
+      `Staged disc ${target} [${mount.format}, ${mount.tracks.length} track(s), ${mount.totalBytes} bytes${cacheNote}]`,
+    );
+  }
+  updateHud();
+}
+
 async function mountUserFiles(fileList) {
   if (!Module || !fileList?.length) return;
+  const discFiles = [];
   for (const file of fileList) {
     const data = new Uint8Array(await file.arrayBuffer());
-    writeAndMountBytes(file.name, data);
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".pk4") || lower.endsWith(".toml")) {
+      writeAndMountBytes(file.name, data);
+      continue;
+    }
+    const fmt = detectArchiveFormat(file.name, data, "auto");
+    if (fmt === "7z" || fmt === "zip") {
+      try {
+        const mount = await extractAndMountDisc({
+          bytes: data,
+          name: file.name,
+          format: fmt,
+          entryCue: activeConfig?.disc?.entry_cue ?? "",
+          extractorWasmUrl: activeConfig?.disc?.extractor_wasm_url ?? "",
+          cacheMode: activeConfig?.disc?.cache ?? "indexeddb",
+          fs: Module.FS,
+          mountRoot: "/disc",
+          onProgress: (loaded, total) => setProgress(`extract:${file.name}`, loaded, total),
+        });
+        mountResolvedDisc(mount);
+      } catch (err) {
+        logLine(`Archive mount failed (${file.name}): ${err.message}`);
+      }
+      el("progress-wrap").hidden = true;
+      continue;
+    }
+    discFiles.push({ file, data });
+  }
+  if (discFiles.length > 0) {
+    const stagedFiles = [];
+    if (!Module.FS.analyzePath("/disc").exists) Module.FS.mkdir("/disc");
+    for (const item of discFiles) {
+      const rel = sanitizeArchivePath(item.file.name);
+      const target = `/disc/${rel}`;
+      Module.FS.writeFile(target, item.data);
+      stagedFiles.push({ rel, path: target, bytes: item.data.byteLength });
+    }
+    try {
+      const mount = resolveDiscMount(Module.FS, stagedFiles, {
+        mountRoot: "/disc",
+        entryCue: activeConfig?.disc?.entry_cue ?? "",
+      });
+      mountResolvedDisc({ ...mount, format: "local", fromExtractedCache: false });
+    } catch (err) {
+      logLine(`Disc staging failed: ${err.message}`);
+    }
   }
 }
 
@@ -177,6 +247,7 @@ async function loadSourcesToml() {
   logLine(`Loaded sources.toml (schema ${cfg.schema}, renderer=${cfg.runtime.renderer}).`);
 
   if (cfg.disc.url) {
+    const discName = cfg.disc.url.split("?")[0].split("#")[0].split("/").pop() || "disc.bin";
     const res = await fetchWithProgressAndCache({
       url: cfg.disc.url,
       expectedSha256: cfg.disc.sha256,
@@ -184,7 +255,23 @@ async function loadSourcesToml() {
       onProgress: (loaded, total) => setProgress("disc", loaded, total),
     });
     logLine(`Disc fetched (${res.bytes.byteLength} bytes, cache=${res.fromCache}).`);
-    writeAndMountBytes("disc-source.bin", res.bytes);
+    try {
+      const mount = await extractAndMountDisc({
+        bytes: res.bytes,
+        name: discName,
+        format: cfg.disc.format,
+        sha256: cfg.disc.sha256 ?? "",
+        entryCue: cfg.disc.entry_cue ?? "",
+        extractorWasmUrl: cfg.disc.extractor_wasm_url ?? "",
+        cacheMode: cfg.disc.cache,
+        fs: Module.FS,
+        mountRoot: "/disc",
+        onProgress: (loaded, total) => setProgress("extract:disc", loaded, total),
+      });
+      mountResolvedDisc(mount);
+    } catch (err) {
+      logLine(`Disc mount failed: ${err.message}`);
+    }
   }
 
   for (const mod of cfg.mods) {

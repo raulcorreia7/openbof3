@@ -4,10 +4,13 @@ schema = 1
 
 [disc]
 # Optional self-hosted user disc archive or extracted manifest.
-# url = "https://example.invalid/user-disc.bin"
+# url = "https://example.invalid/user-disc.7z"
 # manifest = "https://example.invalid/user-disc-manifest.json"
+format = "auto" # "auto" | "7z" | "zip" | "cue" | "iso" | "bfs" | "manifest"
+entry_cue = ""
+extractor_wasm_url = ""
 # sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
-cache = "indexeddb" # "indexeddb" | "cache-api" | "none"
+cache = "indexeddb" # "indexeddb" | "opfs" | "cache-api" | "none"
 
 # Optional mod packs (.pk4 / .zip) loaded from user-controlled URLs.
 # [[mods]]
