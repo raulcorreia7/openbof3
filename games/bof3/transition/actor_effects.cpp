@@ -1,4 +1,4 @@
-#include <bof3/actor_effects.hpp>
+#include <bof3/domain/field/actor_effects_policy.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/types.hpp>
 

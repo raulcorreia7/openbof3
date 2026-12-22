@@ -1,4 +1,4 @@
-#include <bof3/damage_numbers.hpp>
+#include <bof3/domain/battle/damage_numbers_policy.hpp>
 #include <bof3/types.hpp>
 
 #include <array>

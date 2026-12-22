@@ -71,6 +71,10 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/field_triggers.hpp
 		include/bof3/woods_triggers.hpp
 		include/bof3/cedar_scene.hpp
+		include/bof3/domain/scene/cedar_ambush.hpp
+		include/bof3/domain/scene/cedar_arrival_wake.hpp
+		include/bof3/domain/scene/cedar_scene.hpp
+		include/bof3/domain/scene/cedar_types.hpp
 		include/bof3/map_geometry.hpp
 		include/bof3/rpg_formulas.hpp
 		include/bof3/combat_bindings.hpp
@@ -85,6 +89,10 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/chapter_flow.hpp
 		include/bof3/cage_escape.hpp
 		include/bof3/whelp_scene.hpp
+		include/bof3/domain/scene/whelp_awakening.hpp
+		include/bof3/domain/scene/whelp_escape_train.hpp
+		include/bof3/domain/scene/whelp_scene.hpp
+		include/bof3/domain/scene/whelp_types.hpp
 		include/bof3/ui_art.hpp
 		include/bof3/world_map_content.hpp
 )
