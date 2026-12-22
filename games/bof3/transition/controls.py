@@ -42,14 +42,24 @@ from projection import (
 
 def publish(path: Path, text: str) -> None:
     if not path.exists() or path.read_text() != text:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
 
-def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> None:
-    game = Path(f"decomp-{revision}")
-    host = Path(f"enhanced-{host_revision}")
+def install(
+    decomp: str,
+    revision: str,
+    enhanced: str,
+    host_revision: str,
+    *,
+    live: bool = False,
+) -> None:
+    # In live mode keep projected outputs isolated inside the build tree so live
+    # working trees are never mutated.
+    game = Path("live-decomp") if live else Path(f"decomp-{revision}")
+    host = Path("live-enhanced") if live else Path(f"enhanced-{host_revision}")
     header = "src/console/bus/console.h"
-    provider = Projection(enhanced, host_revision)
+    provider = Projection(enhanced, host_revision, live=live)
     console = provider.source(header)
     anchor = "struct Console\n{"
     if console.count(anchor) != 1:
@@ -68,7 +78,7 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
     for path, text in provider.files.items():
         publish(host / path, text)
 
-    out = Projection(decomp, revision)
+    out = Projection(decomp, revision, live=live)
     menu.title(out)
     menu.fairy_report(out)
     battle.victory(out)
@@ -139,4 +149,9 @@ def install(decomp: str, revision: str, enhanced: str, host_revision: str) -> No
 
 
 if __name__ == "__main__":
-    install(*sys.argv[1:])
+    args = sys.argv[1:]
+    live = False
+    if args and args[0] == "--live":
+        live = True
+        args = args[1:]
+    install(*args, live=live)
