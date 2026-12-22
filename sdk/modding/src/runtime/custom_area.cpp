@@ -55,63 +55,337 @@ constexpr u32 kMaxAreaDim = 256u;
     return src;
 }
 
+struct EntityKindNameEntry {
+    CustomEntityKind kind;
+    StrView name;
+};
+
+struct EntityKindAliasEntry {
+    StrView name;
+    CustomEntityKind kind;
+};
+
+constexpr std::array<EntityKindNameEntry, 16> kEntityKindNames = {{
+    {CustomEntityKind::Actor, "actor"},
+    {CustomEntityKind::Chest, "chest"},
+    {CustomEntityKind::Portal, "portal"},
+    {CustomEntityKind::Shop, "shop"},
+    {CustomEntityKind::Inn, "inn"},
+    {CustomEntityKind::Camp, "camp"},
+    {CustomEntityKind::Master, "master"},
+    {CustomEntityKind::Skills, "skills"},
+    {CustomEntityKind::Party, "party"},
+    {CustomEntityKind::BattleSpawner, "battle_spawner"},
+    {CustomEntityKind::BossSpawner, "boss_spawner"},
+    {CustomEntityKind::ActivityPortal, "activity_portal"},
+    {CustomEntityKind::ChapterPortal, "chapter_portal"},
+    {CustomEntityKind::Gene, "gene"},
+    {CustomEntityKind::Target, "target"},
+    {CustomEntityKind::Decoration, "decoration"},
+}};
+
+constexpr std::array<EntityKindAliasEntry, 27> kEntityKindAliases = {{
+    {"actor", CustomEntityKind::Actor},
+    {"npc", CustomEntityKind::Actor},
+    {"chest", CustomEntityKind::Chest},
+    {"portal", CustomEntityKind::Portal},
+    {"warp", CustomEntityKind::Portal},
+    {"doorway", CustomEntityKind::Portal},
+    {"shop", CustomEntityKind::Shop},
+    {"inn", CustomEntityKind::Inn},
+    {"camp", CustomEntityKind::Camp},
+    {"master", CustomEntityKind::Master},
+    {"skills", CustomEntityKind::Skills},
+    {"skill_ink", CustomEntityKind::Skills},
+    {"party", CustomEntityKind::Party},
+    {"party_station", CustomEntityKind::Party},
+    {"battle_spawner", CustomEntityKind::BattleSpawner},
+    {"battle", CustomEntityKind::BattleSpawner},
+    {"boss_spawner", CustomEntityKind::BossSpawner},
+    {"boss", CustomEntityKind::BossSpawner},
+    {"activity_portal", CustomEntityKind::ActivityPortal},
+    {"activity", CustomEntityKind::ActivityPortal},
+    {"chapter_portal", CustomEntityKind::ChapterPortal},
+    {"chapter", CustomEntityKind::ChapterPortal},
+    {"gene", CustomEntityKind::Gene},
+    {"target", CustomEntityKind::Target},
+    {"obstacle", CustomEntityKind::Target},
+    {"decoration", CustomEntityKind::Decoration},
+    {"prop", CustomEntityKind::Decoration},
+}};
+
+[[nodiscard]] bool is_in_area_bounds(Vec2 pos, u32 width, u32 height) noexcept {
+    return std::isfinite(pos.x) && std::isfinite(pos.y) && pos.x >= 0.0f && pos.y >= 0.0f &&
+           pos.x < static_cast<f32>(width) && pos.y < static_cast<f32>(height);
+}
+
+[[nodiscard]] bool is_valid_trigger_bounds(const CustomAreaTrigger& trig, u32 width, u32 height) noexcept {
+    return std::isfinite(trig.size.x) && std::isfinite(trig.size.y) && trig.size.x > 0.0f && trig.size.y > 0.0f &&
+           is_in_area_bounds(trig.position, width, height);
+}
+
+void validate_area_region(const CustomAreaSpec& spec, const CustomAreaRegion& region,
+                          std::vector<ValidationIssue>& issues) {
+    if (region.w == 0u || region.h == 0u) {
+        issues.push_back({ValidationSeverity::Error, "custom_area_region", region.id, "size",
+                          "region width and height must be positive"});
+        return;
+    }
+    if (region.x >= spec.width || region.y >= spec.height || region.x + region.w > spec.width ||
+        region.y + region.h > spec.height) {
+        issues.push_back({ValidationSeverity::Error, "custom_area_region", region.id, "bounds",
+                          "region exceeds custom area dimensions"});
+    }
+    if (region.height && !std::isfinite(*region.height)) {
+        issues.push_back(
+            {ValidationSeverity::Error, "custom_area_region", region.id, "height", "region height must be finite"});
+    }
+}
+
+void validate_area_entity(const CustomAreaSpec& spec, const CustomAreaEntity& entity,
+                          std::vector<ValidationIssue>& issues) {
+    if (!is_in_area_bounds(entity.position, spec.width, spec.height)) {
+        issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "position",
+                          "entity position is out of custom area bounds"});
+    }
+    if (entity.kind == CustomEntityKind::Portal && entity.target_area.empty()) {
+        issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "target_area",
+                          "portal entity requires non-empty target_area"});
+    }
+    if (entity.kind == CustomEntityKind::ActivityPortal && entity.target_activity.empty()) {
+        issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "target_activity",
+                          "activity_portal entity requires non-empty target_activity"});
+    }
+    if (entity.kind == CustomEntityKind::ChapterPortal && !entity.target_chapter) {
+        issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "target_chapter",
+                          "chapter_portal entity requires target_chapter"});
+    }
+}
+
+void validate_area_trigger(const CustomAreaSpec& spec, const CustomAreaTrigger& trig,
+                           std::vector<ValidationIssue>& issues) {
+    if (!is_valid_trigger_bounds(trig, spec.width, spec.height)) {
+        issues.push_back({ValidationSeverity::Error, "custom_area_trigger", trig.id, "bounds",
+                          "trigger position/size is invalid or out of bounds"});
+    }
+}
+
+using AreaIndexMap = ankerl::unordered_dense::map<Str, usize>;
+
+void extract_area_specs(const engine::sim::PrototypeDb& db, std::vector<CustomAreaSpec>& areas, AreaIndexMap& by_id) {
+    for (const Str& id : db.ids("custom_area")) {
+        const auto* rec = db.find("custom_area", id);
+        if (!rec) continue;
+        CustomAreaSpec spec{};
+        spec.id = id;
+        spec.name = Str(get_str(*rec, "name").value_or(id));
+        spec.atlas_source = Str(get_str(*rec, "atlas_source").value_or(""));
+        spec.width = get_u32(*rec, "width").value_or(0u);
+        spec.height = get_u32(*rec, "height").value_or(0u);
+        spec.spawn = {static_cast<f32>(get_num(*rec, "spawn_x").value_or(static_cast<f64>(spec.width) * 0.5)),
+                      static_cast<f32>(get_num(*rec, "spawn_y").value_or(static_cast<f64>(spec.height) * 0.5))};
+        spec.wall_border = get_bool(*rec, "wall_border").value_or(true);
+        spec.safe_zone = get_bool(*rec, "safe_zone").value_or(true);
+        spec.all_items_shop = get_bool(*rec, "all_items_shop").value_or(false);
+        spec.guaranteed_escape = get_bool(*rec, "guaranteed_escape").value_or(true);
+        spec.unlock_sandbox_kit = get_bool(*rec, "unlock_sandbox_kit").value_or(false);
+        spec.encounter_rate = static_cast<f32>(get_num(*rec, "encounter_rate").value_or(0.0));
+        spec.bgm_area = Str(get_str(*rec, "bgm_area").value_or(""));
+        spec.bgm_track = get_u32(*rec, "bgm_track").value_or(0u);
+        spec.default_floor = read_tile_source(*rec, "floor_tile");
+        spec.default_floor_alt = read_tile_source(*rec, "floor_alt_tile");
+        spec.default_wall = read_tile_source(*rec, "wall_tile");
+
+        by_id.insert_or_assign(spec.id, areas.size());
+        areas.push_back(std::move(spec));
+    }
+}
+
+[[nodiscard]] bool parse_region_cell_code(const engine::sim::PrototypeRecord& rec, const Str& id,
+                                          CustomAreaRegion& region, std::vector<ValidationIssue>& issues) {
+    const auto code = get_u32(rec, "cell_code");
+    if (!code) return true;
+    if (*code > 255u) {
+        issues.push_back(
+            {ValidationSeverity::Error, "custom_area_region", id, "cell_code", "cell_code must be in [0, 255]"});
+        return false;
+    }
+    region.cell_code = static_cast<u8>(*code);
+    return true;
+}
+
+void parse_region_heights(const engine::sim::PrototypeRecord& rec, CustomAreaRegion& region) {
+    if (const auto h = get_num(rec, "height")) region.height = static_cast<f32>(*h);
+    const auto h0 = get_num(rec, "h0");
+    const auto h1 = get_num(rec, "h1");
+    const auto h2 = get_num(rec, "h2");
+    const auto h3 = get_num(rec, "h3");
+    if (h0 || h1 || h2 || h3) {
+        const f32 base = region.height.value_or(0.0f);
+        region.corners = std::array<f32, 4>{static_cast<f32>(h0.value_or(base)), static_cast<f32>(h1.value_or(base)),
+                                            static_cast<f32>(h2.value_or(base)), static_cast<f32>(h3.value_or(base))};
+    }
+}
+
+[[nodiscard]] bool parse_region_ramp(const engine::sim::PrototypeRecord& rec, const Str& id, CustomAreaRegion& region,
+                                     std::vector<ValidationIssue>& issues) {
+    const auto ramp_str = get_str(rec, "ramp_dir");
+    if (!ramp_str) return true;
+    const auto parsed_dir = parse_custom_ramp_dir(*ramp_str);
+    if (!parsed_dir) {
+        issues.push_back({ValidationSeverity::Error, "custom_area_region", id, "ramp_dir",
+                          "unknown ramp_dir '" + Str(*ramp_str) + "'"});
+        return false;
+    }
+    region.ramp_dir = *parsed_dir;
+    region.ramp_start = static_cast<f32>(get_num(rec, "height_start").value_or(0.0));
+    region.ramp_end = static_cast<f32>(get_num(rec, "height_end").value_or(0.0));
+    return true;
+}
+
+[[nodiscard]] Opt<Str> resolve_area_ref(const engine::sim::PrototypeRecord& rec, const AreaIndexMap& by_id,
+                                        StrView category, const Str& id, StrView message,
+                                        std::vector<ValidationIssue>& issues) {
+    const auto area_id = get_str(rec, "area");
+    if (!area_id || !by_id.contains(Str(*area_id))) {
+        issues.push_back({ValidationSeverity::Error, Str(category), id, "area", Str(message)});
+        return std::nullopt;
+    }
+    return Str(*area_id);
+}
+
+void extract_area_regions(const engine::sim::PrototypeDb& db, const AreaIndexMap& by_id,
+                          std::vector<CustomAreaSpec>& areas, std::vector<ValidationIssue>& issues) {
+    struct OrderedRegion {
+        i64 order = 0;
+        Str id;
+        Str area;
+        CustomAreaRegion region;
+    };
+    std::vector<OrderedRegion> ordered_regions;
+    for (const Str& id : db.ids("custom_area_region")) {
+        const auto* rec = db.find("custom_area_region", id);
+        if (!rec) continue;
+        const auto area_id =
+            resolve_area_ref(*rec, by_id, "custom_area_region", id, "region references unknown custom_area", issues);
+        if (!area_id) continue;
+
+        CustomAreaRegion region{};
+        region.id = id;
+        region.x = get_u32(*rec, "x").value_or(0u);
+        region.y = get_u32(*rec, "y").value_or(0u);
+        region.w = get_u32(*rec, "w").value_or(1u);
+        region.h = get_u32(*rec, "h").value_or(1u);
+        if (!parse_region_cell_code(*rec, id, region, issues)) continue;
+        parse_region_heights(*rec, region);
+        if (!parse_region_ramp(*rec, id, region, issues)) continue;
+        region.tile = read_tile_source(*rec, "tile");
+        region.color = get_u32(*rec, "color");
+        region.wall_sides = get_bool(*rec, "wall_sides").value_or(true);
+
+        const auto order = static_cast<i64>(get_num(*rec, "order").value_or(0.0));
+        ordered_regions.push_back({order, id, *area_id, std::move(region)});
+    }
+    std::ranges::stable_sort(ordered_regions, [](const OrderedRegion& a, const OrderedRegion& b) {
+        return (a.order != b.order) ? (a.order < b.order) : (a.id < b.id);
+    });
+    for (auto& item : ordered_regions) {
+        areas[by_id.at(item.area)].regions.push_back(std::move(item.region));
+    }
+}
+
+[[nodiscard]] CustomAreaEntity build_area_entity(const Str& id, CustomEntityKind kind,
+                                                 const engine::sim::PrototypeRecord& rec) {
+    CustomAreaEntity entity{};
+    entity.id = id;
+    entity.kind = kind;
+    entity.position = {static_cast<f32>(get_num(rec, "x").value_or(-1.0)),
+                       static_cast<f32>(get_num(rec, "y").value_or(-1.0))};
+    entity.half_extent = {static_cast<f32>(get_num(rec, "half_x").value_or(0.0)),
+                          static_cast<f32>(get_num(rec, "half_y").value_or(0.0))};
+    entity.label = Str(get_str(rec, "label").value_or(""));
+    entity.dialogue = Str(get_str(rec, "dialogue").value_or(""));
+    entity.sprite_area = Str(get_str(rec, "sprite_area").value_or(""));
+    entity.sprite_kind = Str(get_str(rec, "sprite_kind").value_or(""));
+    entity.sprite_index = get_u32(rec, "sprite_index").value_or(0u);
+    entity.character_sprite = get_u32(rec, "character_sprite");
+    entity.facing_left = get_bool(rec, "facing_left").value_or(true);
+    entity.pace = get_bool(rec, "pace").value_or(false);
+    entity.target_area = Str(get_str(rec, "target_area").value_or(""));
+    if (const auto tx = get_num(rec, "target_x"), ty = get_num(rec, "target_y"); tx && ty) {
+        entity.target_pos = Vec2{static_cast<f32>(*tx), static_cast<f32>(*ty)};
+    }
+    entity.target_activity = Str(get_str(rec, "target_activity").value_or(""));
+    entity.target_chapter = get_u32(rec, "target_chapter");
+    entity.target_sequence = get_u32(rec, "target_sequence").value_or(0u);
+    entity.target_kind = Str(get_str(rec, "target_kind").value_or(""));
+    entity.spawner_mode = Str(get_str(rec, "spawner_mode").value_or(""));
+    entity.value = get_u32(rec, "value").value_or(0u);
+    entity.item_category = get_u32(rec, "item_category").value_or(0u);
+    entity.item_id = get_u32(rec, "item_id").value_or(0u);
+    entity.control_event = Str(get_str(rec, "control_event").value_or(""));
+    entity.control_payload = get_num(rec, "control_payload").value_or(0.0);
+    return entity;
+}
+
+void extract_area_entities(const engine::sim::PrototypeDb& db, const AreaIndexMap& by_id,
+                           std::vector<CustomAreaSpec>& areas, std::vector<ValidationIssue>& issues) {
+    for (const Str& id : db.ids("custom_area_entity")) {
+        const auto* rec = db.find("custom_area_entity", id);
+        if (!rec) continue;
+        const auto area_id =
+            resolve_area_ref(*rec, by_id, "custom_area_entity", id, "entity references unknown custom_area", issues);
+        if (!area_id) continue;
+        const auto kind_str = get_str(*rec, "kind").value_or("actor");
+        const auto parsed_kind = parse_custom_entity_kind(kind_str);
+        if (!parsed_kind) {
+            issues.push_back({ValidationSeverity::Error, "custom_area_entity", id, "kind",
+                              "unknown entity kind '" + Str(kind_str) + "'"});
+            continue;
+        }
+        areas[by_id.at(*area_id)].entities.push_back(build_area_entity(id, *parsed_kind, *rec));
+    }
+}
+
+void extract_area_triggers(const engine::sim::PrototypeDb& db, const AreaIndexMap& by_id,
+                           std::vector<CustomAreaSpec>& areas, std::vector<ValidationIssue>& issues) {
+    for (const Str& id : db.ids("custom_area_trigger")) {
+        const auto* rec = db.find("custom_area_trigger", id);
+        if (!rec) continue;
+        const auto area_id =
+            resolve_area_ref(*rec, by_id, "custom_area_trigger", id, "trigger references unknown custom_area", issues);
+        if (!area_id) continue;
+        CustomAreaTrigger trig{};
+        trig.id = id;
+        trig.position = {static_cast<f32>(get_num(*rec, "x").value_or(-1.0)),
+                         static_cast<f32>(get_num(*rec, "y").value_or(-1.0))};
+        trig.size = {static_cast<f32>(get_num(*rec, "w").value_or(1.0)),
+                     static_cast<f32>(get_num(*rec, "h").value_or(1.0))};
+        trig.once = get_bool(*rec, "once").value_or(false);
+        trig.banner = Str(get_str(*rec, "banner").value_or(""));
+        trig.event_name = Str(get_str(*rec, "event").value_or(""));
+        trig.payload = get_num(*rec, "payload").value_or(0.0);
+        trig.warp_area = Str(get_str(*rec, "warp_area").value_or(""));
+        if (const auto wx = get_num(*rec, "warp_x"), wy = get_num(*rec, "warp_y"); wx && wy) {
+            trig.warp_pos = Vec2{static_cast<f32>(*wx), static_cast<f32>(*wy)};
+        }
+        areas[by_id.at(*area_id)].triggers.push_back(std::move(trig));
+    }
+}
+
 } // namespace
 
 StrView custom_entity_kind_name(CustomEntityKind kind) noexcept {
-    switch (kind) {
-    case CustomEntityKind::Actor:
-        return "actor";
-    case CustomEntityKind::Chest:
-        return "chest";
-    case CustomEntityKind::Portal:
-        return "portal";
-    case CustomEntityKind::Shop:
-        return "shop";
-    case CustomEntityKind::Inn:
-        return "inn";
-    case CustomEntityKind::Camp:
-        return "camp";
-    case CustomEntityKind::Master:
-        return "master";
-    case CustomEntityKind::Skills:
-        return "skills";
-    case CustomEntityKind::Party:
-        return "party";
-    case CustomEntityKind::BattleSpawner:
-        return "battle_spawner";
-    case CustomEntityKind::BossSpawner:
-        return "boss_spawner";
-    case CustomEntityKind::ActivityPortal:
-        return "activity_portal";
-    case CustomEntityKind::ChapterPortal:
-        return "chapter_portal";
-    case CustomEntityKind::Gene:
-        return "gene";
-    case CustomEntityKind::Target:
-        return "target";
-    case CustomEntityKind::Decoration:
-        return "decoration";
+    for (const EntityKindNameEntry& entry : kEntityKindNames) {
+        if (entry.kind == kind) return entry.name;
     }
     return "actor";
 }
 
 Opt<CustomEntityKind> parse_custom_entity_kind(StrView name) noexcept {
-    if (name == "actor" || name == "npc") return CustomEntityKind::Actor;
-    if (name == "chest") return CustomEntityKind::Chest;
-    if (name == "portal" || name == "warp" || name == "doorway") return CustomEntityKind::Portal;
-    if (name == "shop") return CustomEntityKind::Shop;
-    if (name == "inn") return CustomEntityKind::Inn;
-    if (name == "camp") return CustomEntityKind::Camp;
-    if (name == "master") return CustomEntityKind::Master;
-    if (name == "skills" || name == "skill_ink") return CustomEntityKind::Skills;
-    if (name == "party" || name == "party_station") return CustomEntityKind::Party;
-    if (name == "battle_spawner" || name == "battle") return CustomEntityKind::BattleSpawner;
-    if (name == "boss_spawner" || name == "boss") return CustomEntityKind::BossSpawner;
-    if (name == "activity_portal" || name == "activity") return CustomEntityKind::ActivityPortal;
-    if (name == "chapter_portal" || name == "chapter") return CustomEntityKind::ChapterPortal;
-    if (name == "gene") return CustomEntityKind::Gene;
-    if (name == "target" || name == "obstacle") return CustomEntityKind::Target;
-    if (name == "decoration" || name == "prop") return CustomEntityKind::Decoration;
+    for (const EntityKindAliasEntry& entry : kEntityKindAliases) {
+        if (entry.name == name) return entry.kind;
+    }
     return std::nullopt;
 }
 
@@ -179,55 +453,18 @@ std::vector<ValidationIssue> validate_custom_area(const CustomAreaSpec& spec) {
         issues.push_back(
             {ValidationSeverity::Error, "custom_area", spec.id, "height", "custom area height must be in [4, 256]"});
     }
-    if (!std::isfinite(spec.spawn.x) || !std::isfinite(spec.spawn.y) || spec.spawn.x < 0.0f || spec.spawn.y < 0.0f ||
-        spec.spawn.x >= static_cast<f32>(spec.width) || spec.spawn.y >= static_cast<f32>(spec.height)) {
+    if (!is_in_area_bounds(spec.spawn, spec.width, spec.height)) {
         issues.push_back({ValidationSeverity::Error, "custom_area", spec.id, "spawn",
                           "custom area spawn position is out of bounds"});
     }
     for (const CustomAreaRegion& region : spec.regions) {
-        if (region.w == 0u || region.h == 0u) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_region", region.id, "size",
-                              "region width and height must be positive"});
-            continue;
-        }
-        if (region.x >= spec.width || region.y >= spec.height || region.x + region.w > spec.width ||
-            region.y + region.h > spec.height) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_region", region.id, "bounds",
-                              "region exceeds custom area dimensions"});
-        }
-        if (region.height && !std::isfinite(*region.height)) {
-            issues.push_back(
-                {ValidationSeverity::Error, "custom_area_region", region.id, "height", "region height must be finite"});
-        }
+        validate_area_region(spec, region, issues);
     }
     for (const CustomAreaEntity& entity : spec.entities) {
-        if (!std::isfinite(entity.position.x) || !std::isfinite(entity.position.y) || entity.position.x < 0.0f ||
-            entity.position.y < 0.0f || entity.position.x >= static_cast<f32>(spec.width) ||
-            entity.position.y >= static_cast<f32>(spec.height)) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "position",
-                              "entity position is out of custom area bounds"});
-        }
-        if (entity.kind == CustomEntityKind::Portal && entity.target_area.empty()) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "target_area",
-                              "portal entity requires non-empty target_area"});
-        }
-        if (entity.kind == CustomEntityKind::ActivityPortal && entity.target_activity.empty()) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "target_activity",
-                              "activity_portal entity requires non-empty target_activity"});
-        }
-        if (entity.kind == CustomEntityKind::ChapterPortal && !entity.target_chapter) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "target_chapter",
-                              "chapter_portal entity requires target_chapter"});
-        }
+        validate_area_entity(spec, entity, issues);
     }
     for (const CustomAreaTrigger& trig : spec.triggers) {
-        if (!std::isfinite(trig.position.x) || !std::isfinite(trig.position.y) || !std::isfinite(trig.size.x) ||
-            !std::isfinite(trig.size.y) || trig.size.x <= 0.0f || trig.size.y <= 0.0f || trig.position.x < 0.0f ||
-            trig.position.y < 0.0f || trig.position.x >= static_cast<f32>(spec.width) ||
-            trig.position.y >= static_cast<f32>(spec.height)) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_trigger", trig.id, "bounds",
-                              "trigger position/size is invalid or out of bounds"});
-        }
+        validate_area_trigger(spec, trig, issues);
     }
     return issues;
 }
@@ -236,177 +473,12 @@ Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
 extract_custom_areas(const engine::sim::PrototypeDb& db) {
     std::vector<CustomAreaSpec> areas;
     std::vector<ValidationIssue> issues;
-    ankerl::unordered_dense::map<Str, usize> by_id;
+    AreaIndexMap by_id;
 
-    for (const Str& id : db.ids("custom_area")) {
-        const auto* rec = db.find("custom_area", id);
-        if (!rec) continue;
-        CustomAreaSpec spec{};
-        spec.id = id;
-        spec.name = Str(get_str(*rec, "name").value_or(id));
-        spec.atlas_source = Str(get_str(*rec, "atlas_source").value_or(""));
-        spec.width = get_u32(*rec, "width").value_or(0u);
-        spec.height = get_u32(*rec, "height").value_or(0u);
-        spec.spawn = {static_cast<f32>(get_num(*rec, "spawn_x").value_or(static_cast<f64>(spec.width) * 0.5)),
-                      static_cast<f32>(get_num(*rec, "spawn_y").value_or(static_cast<f64>(spec.height) * 0.5))};
-        spec.wall_border = get_bool(*rec, "wall_border").value_or(true);
-        spec.safe_zone = get_bool(*rec, "safe_zone").value_or(true);
-        spec.all_items_shop = get_bool(*rec, "all_items_shop").value_or(false);
-        spec.guaranteed_escape = get_bool(*rec, "guaranteed_escape").value_or(true);
-        spec.unlock_sandbox_kit = get_bool(*rec, "unlock_sandbox_kit").value_or(false);
-        spec.encounter_rate = static_cast<f32>(get_num(*rec, "encounter_rate").value_or(0.0));
-        spec.bgm_area = Str(get_str(*rec, "bgm_area").value_or(""));
-        spec.bgm_track = get_u32(*rec, "bgm_track").value_or(0u);
-        spec.default_floor = read_tile_source(*rec, "floor_tile");
-        spec.default_floor_alt = read_tile_source(*rec, "floor_alt_tile");
-        spec.default_wall = read_tile_source(*rec, "wall_tile");
-
-        by_id.insert_or_assign(spec.id, areas.size());
-        areas.push_back(std::move(spec));
-    }
-
-    // Attach regions in deterministic sorted order (with optional `order` field priority).
-    struct OrderedRegion {
-        i64 order = 0;
-        Str id;
-        Str area;
-        CustomAreaRegion region;
-    };
-    std::vector<OrderedRegion> ordered_regions;
-    for (const Str& id : db.ids("custom_area_region")) {
-        const auto* rec = db.find("custom_area_region", id);
-        if (!rec) continue;
-        const auto area_id = get_str(*rec, "area");
-        if (!area_id || !by_id.contains(Str(*area_id))) {
-            issues.push_back(
-                {ValidationSeverity::Error, "custom_area_region", id, "area", "region references unknown custom_area"});
-            continue;
-        }
-        CustomAreaRegion region{};
-        region.id = id;
-        region.x = get_u32(*rec, "x").value_or(0u);
-        region.y = get_u32(*rec, "y").value_or(0u);
-        region.w = get_u32(*rec, "w").value_or(1u);
-        region.h = get_u32(*rec, "h").value_or(1u);
-        if (const auto code = get_u32(*rec, "cell_code")) {
-            if (*code > 255u) {
-                issues.push_back({ValidationSeverity::Error, "custom_area_region", id, "cell_code",
-                                  "cell_code must be in [0, 255]"});
-                continue;
-            }
-            region.cell_code = static_cast<u8>(*code);
-        }
-        if (const auto h = get_num(*rec, "height")) region.height = static_cast<f32>(*h);
-        if (const auto h0 = get_num(*rec, "h0"), h1 = get_num(*rec, "h1"), h2 = get_num(*rec, "h2"),
-            h3 = get_num(*rec, "h3");
-            h0 || h1 || h2 || h3) {
-            const f32 base = region.height.value_or(0.0f);
-            region.corners =
-                std::array<f32, 4>{static_cast<f32>(h0.value_or(base)), static_cast<f32>(h1.value_or(base)),
-                                   static_cast<f32>(h2.value_or(base)), static_cast<f32>(h3.value_or(base))};
-        }
-        if (const auto ramp_str = get_str(*rec, "ramp_dir")) {
-            const auto parsed_dir = parse_custom_ramp_dir(*ramp_str);
-            if (!parsed_dir) {
-                issues.push_back({ValidationSeverity::Error, "custom_area_region", id, "ramp_dir",
-                                  "unknown ramp_dir '" + Str(*ramp_str) + "'"});
-                continue;
-            }
-            region.ramp_dir = *parsed_dir;
-            region.ramp_start = static_cast<f32>(get_num(*rec, "height_start").value_or(0.0));
-            region.ramp_end = static_cast<f32>(get_num(*rec, "height_end").value_or(0.0));
-        }
-        region.tile = read_tile_source(*rec, "tile");
-        region.color = get_u32(*rec, "color");
-        region.wall_sides = get_bool(*rec, "wall_sides").value_or(true);
-
-        const auto order = static_cast<i64>(get_num(*rec, "order").value_or(0.0));
-        ordered_regions.push_back({order, id, Str(*area_id), std::move(region)});
-    }
-    std::ranges::stable_sort(ordered_regions, [](const OrderedRegion& a, const OrderedRegion& b) {
-        if (a.order != b.order) return a.order < b.order;
-        return a.id < b.id;
-    });
-    for (auto& item : ordered_regions) {
-        areas[by_id.at(item.area)].regions.push_back(std::move(item.region));
-    }
-
-    // Attach entities.
-    for (const Str& id : db.ids("custom_area_entity")) {
-        const auto* rec = db.find("custom_area_entity", id);
-        if (!rec) continue;
-        const auto area_id = get_str(*rec, "area");
-        if (!area_id || !by_id.contains(Str(*area_id))) {
-            issues.push_back(
-                {ValidationSeverity::Error, "custom_area_entity", id, "area", "entity references unknown custom_area"});
-            continue;
-        }
-        const auto kind_str = get_str(*rec, "kind").value_or("actor");
-        const auto parsed_kind = parse_custom_entity_kind(kind_str);
-        if (!parsed_kind) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_entity", id, "kind",
-                              "unknown entity kind '" + Str(kind_str) + "'"});
-            continue;
-        }
-        CustomAreaEntity entity{};
-        entity.id = id;
-        entity.kind = *parsed_kind;
-        entity.position = {static_cast<f32>(get_num(*rec, "x").value_or(-1.0)),
-                           static_cast<f32>(get_num(*rec, "y").value_or(-1.0))};
-        entity.half_extent = {static_cast<f32>(get_num(*rec, "half_x").value_or(0.0)),
-                              static_cast<f32>(get_num(*rec, "half_y").value_or(0.0))};
-        entity.label = Str(get_str(*rec, "label").value_or(""));
-        entity.dialogue = Str(get_str(*rec, "dialogue").value_or(""));
-        entity.sprite_area = Str(get_str(*rec, "sprite_area").value_or(""));
-        entity.sprite_kind = Str(get_str(*rec, "sprite_kind").value_or(""));
-        entity.sprite_index = get_u32(*rec, "sprite_index").value_or(0u);
-        entity.character_sprite = get_u32(*rec, "character_sprite");
-        entity.facing_left = get_bool(*rec, "facing_left").value_or(true);
-        entity.pace = get_bool(*rec, "pace").value_or(false);
-        entity.target_area = Str(get_str(*rec, "target_area").value_or(""));
-        if (const auto tx = get_num(*rec, "target_x"), ty = get_num(*rec, "target_y"); tx && ty) {
-            entity.target_pos = Vec2{static_cast<f32>(*tx), static_cast<f32>(*ty)};
-        }
-        entity.target_activity = Str(get_str(*rec, "target_activity").value_or(""));
-        entity.target_chapter = get_u32(*rec, "target_chapter");
-        entity.target_sequence = get_u32(*rec, "target_sequence").value_or(0u);
-        entity.target_kind = Str(get_str(*rec, "target_kind").value_or(""));
-        entity.spawner_mode = Str(get_str(*rec, "spawner_mode").value_or(""));
-        entity.value = get_u32(*rec, "value").value_or(0u);
-        entity.item_category = get_u32(*rec, "item_category").value_or(0u);
-        entity.item_id = get_u32(*rec, "item_id").value_or(0u);
-        entity.control_event = Str(get_str(*rec, "control_event").value_or(""));
-        entity.control_payload = get_num(*rec, "control_payload").value_or(0.0);
-
-        areas[by_id.at(Str(*area_id))].entities.push_back(std::move(entity));
-    }
-
-    // Attach spatial triggers.
-    for (const Str& id : db.ids("custom_area_trigger")) {
-        const auto* rec = db.find("custom_area_trigger", id);
-        if (!rec) continue;
-        const auto area_id = get_str(*rec, "area");
-        if (!area_id || !by_id.contains(Str(*area_id))) {
-            issues.push_back({ValidationSeverity::Error, "custom_area_trigger", id, "area",
-                              "trigger references unknown custom_area"});
-            continue;
-        }
-        CustomAreaTrigger trig{};
-        trig.id = id;
-        trig.position = {static_cast<f32>(get_num(*rec, "x").value_or(-1.0)),
-                         static_cast<f32>(get_num(*rec, "y").value_or(-1.0))};
-        trig.size = {static_cast<f32>(get_num(*rec, "w").value_or(1.0)),
-                     static_cast<f32>(get_num(*rec, "h").value_or(1.0))};
-        trig.once = get_bool(*rec, "once").value_or(false);
-        trig.banner = Str(get_str(*rec, "banner").value_or(""));
-        trig.event_name = Str(get_str(*rec, "event").value_or(""));
-        trig.payload = get_num(*rec, "payload").value_or(0.0);
-        trig.warp_area = Str(get_str(*rec, "warp_area").value_or(""));
-        if (const auto wx = get_num(*rec, "warp_x"), wy = get_num(*rec, "warp_y"); wx && wy) {
-            trig.warp_pos = Vec2{static_cast<f32>(*wx), static_cast<f32>(*wy)};
-        }
-        areas[by_id.at(Str(*area_id))].triggers.push_back(std::move(trig));
-    }
+    extract_area_specs(db, areas, by_id);
+    extract_area_regions(db, by_id, areas, issues);
+    extract_area_entities(db, by_id, areas, issues);
+    extract_area_triggers(db, by_id, areas, issues);
 
     for (const CustomAreaSpec& area : areas) {
         auto area_issues = validate_custom_area(area);

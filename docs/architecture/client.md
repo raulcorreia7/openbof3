@@ -175,7 +175,7 @@ The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, rende
 
 The campaign's [video adapter](../../games/bof3/transition/video_adapter.cpp) owns the console registers and connects the provider to a per-session [drawing surface](../../games/bof3/include/bof3/video/surface.hpp). The game SDK can also draw [directly into memory](../../sdk/include/openbof3/sdk/README.md#drawing-without-a-host) with no host or renderer.
 
-The default renderer uses SDL_GPU. The optional bgfx backend presents through Vulkan. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
+The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
 ## Reproduce the evidence
 
