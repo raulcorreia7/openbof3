@@ -1,11 +1,9 @@
+#include <engine/base/io/json.hpp>
 #include <engine/sim/snapshot.hpp>
 
 #include "snapshot_format.hpp"
 
 #include <algorithm>
-#include <iomanip>
-#include <simdjson.h>
-#include <sstream>
 
 namespace sim {
 
@@ -47,49 +45,49 @@ Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn
     const WorldSnapshotBinary bin = save_world_binary(registry, dyn, mod_saves);
     const auto* ent_storage = registry.storage<entt::entity>();
     const usize ent_count = ent_storage != nullptr ? ent_storage->free_list() : 0u;
-    std::ostringstream oss;
-    oss << R"({"format":"open_world_snapshot","version":)" << kSnapshotVersion << ",\"entity_count\":" << ent_count
-        << R"(,"saves":{"mods":{)";
+
+    json::Writer writer;
+    writer.begin_object()
+        .key("format")
+        .value("open_world_snapshot")
+        .key("version")
+        .value(kSnapshotVersion)
+        .key("entity_count")
+        .value(ent_count)
+        .key("saves")
+        .begin_object()
+        .key("mods")
+        .begin_object();
 
     if (mod_saves != nullptr) {
         std::vector<Str> keys;
         keys.reserve(mod_saves->blobs.size());
         for (const auto& [k, _] : mod_saves->blobs) keys.push_back(k);
         std::ranges::sort(keys);
-        for (usize i = 0; i < keys.size(); ++i) {
-            if (i > 0) oss << ',';
-            const auto& blob = mod_saves->blobs.at(keys[i]);
-            oss << '"';
-            for (const char c : keys[i]) {
-                if (c == '"' || c == '\\') {
-                    oss << '\\' << c;
-                } else if (static_cast<unsigned char>(c) < 0x20u) {
-                    oss << "\\u00" << std::hex << std::setfill('0') << std::setw(2)
-                        << static_cast<unsigned>(static_cast<unsigned char>(c)) << std::dec;
-                } else {
-                    oss << c;
-                }
-            }
-            oss << "\":\"" << bytes_to_hex(ByteSpan{blob.data(), blob.size()}) << '"';
+        for (const Str& key : keys) {
+            const auto& blob = mod_saves->blobs.at(key);
+            writer.key(key).value(bytes_to_hex(ByteSpan{blob.data(), blob.size()}));
         }
     }
 
-    oss << R"(}},"payload_hex":")" << bytes_to_hex(ByteSpan{bin.bytes.data(), bin.bytes.size()}) << "\"}";
-    return oss.str();
+    writer.end_object()
+        .end_object()
+        .key("payload_hex")
+        .value(bytes_to_hex(ByteSpan{bin.bytes.data(), bin.bytes.size()}));
+    writer.end_object();
+    return writer.take();
 }
 
-bool load_world_json(entt::registry& registry, StrView json, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
-    if (json.empty()) return false;
-    const simdjson::padded_string padded{json};
-    simdjson::dom::parser parser;
-    simdjson::dom::element root;
-    if (parser.parse(padded).get(root) != simdjson::SUCCESS) return false;
-
-    StrView hex;
-    if (root["payload_hex"].get_string().get(hex) != simdjson::SUCCESS) return false;
+bool load_world_json(entt::registry& registry, StrView json_text, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
+    const auto root = json::parse_text(json_text);
+    if (!root) return false;
+    const json::Value* payload = root->find("payload_hex");
+    if (payload == nullptr) return false;
+    const Opt<StrView> hex = payload->as_string();
+    if (!hex) return false;
 
     std::vector<byte> raw;
-    if (!hex_to_bytes(hex, raw)) return false;
+    if (!hex_to_bytes(*hex, raw)) return false;
     return load_world_binary(registry, ByteSpan{raw.data(), raw.size()}, dyn, mod_saves);
 }
 

@@ -1,3 +1,4 @@
+#include <engine/base/io/json.hpp>
 #include <engine/base/log.hpp>
 
 #include "internal.hpp"
@@ -10,7 +11,6 @@
 using namespace core;
 using openbof::editor_detail::apply_component_json;
 using openbof::editor_detail::guard;
-using openbof::editor_detail::json_escape;
 using openbof::editor_detail::SubsystemSlot;
 using openbof::editor_detail::write_string_out;
 
@@ -33,21 +33,18 @@ namespace {
 }
 
 [[nodiscard]] Str format_subsystems_json(const std::vector<SubsystemSlot>& slots) {
-    std::ostringstream oss;
-    oss << '[';
-    for (usize i = 0u; i < slots.size(); ++i) {
-        if (i > 0u) oss << ',';
-        const auto& slot = slots[i];
-        oss << R"({"kind":")" << json_escape(slot.kind) << R"(","active":")" << json_escape(slot.active)
-            << R"(","available":[)";
-        for (usize j = 0u; j < slot.available.size(); ++j) {
-            if (j > 0u) oss << ',';
-            oss << '"' << json_escape(slot.available[j]) << '"';
+    json::Writer writer;
+    writer.begin_array();
+    for (const auto& slot : slots) {
+        writer.begin_object().key("kind").value(slot.kind).key("active").value(slot.active).key("available");
+        writer.begin_array();
+        for (const auto& backend : slot.available) {
+            writer.value(backend);
         }
-        oss << "]}";
+        writer.end_array().end_object();
     }
-    oss << ']';
-    return oss.str();
+    writer.end_array();
+    return writer.take();
 }
 
 } // namespace
