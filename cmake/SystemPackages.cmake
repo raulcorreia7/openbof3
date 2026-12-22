@@ -1,5 +1,9 @@
 # Resolve the selected build's system packages together so a clean machine
 # gets one actionable list. The standalone SDK and engine::base IO do not use this.
+if(EMSCRIPTEN)
+	include("${CMAKE_CURRENT_LIST_DIR}/Emscripten.cmake")
+	return()
+endif()
 set(missing_packages)
 find_package(PkgConfig QUIET)
 find_package(spdlog CONFIG QUIET)

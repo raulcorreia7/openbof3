@@ -33,6 +33,7 @@ enum class RHIBackendKind : u8 {
     SDLGPU,
     Vulkan,
     Dx12,
+    WebGL2,
 };
 
 enum class ResourceState : u8 {
