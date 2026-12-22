@@ -56,8 +56,15 @@ enum class SubsystemError : u8 {
 
 [[nodiscard]] StrView SubsystemErrorName(SubsystemError error) noexcept;
 
-// Returns true for fixed slots and parameterized slots:
+// Returns true for built-in fixed slots and parameterized slots:
 // area.<NNN>, chapter.<NN>, boss.<NNN>, magic.<NNN>.
+[[nodiscard]] bool IsValidBuiltinSubsystemSlot(StrView slot) noexcept;
+
+// Returns true for valid custom/modded dotted slots (e.g. "mod.custom", "combat.affix_engine").
+// Rejects empty strings, malformed built-in prefixes, empty segments, and invalid characters.
+[[nodiscard]] bool IsValidCustomSubsystemSlot(StrView slot) noexcept;
+
+// Returns true for any valid built-in or custom/modded subsystem slot.
 [[nodiscard]] bool IsValidSubsystemSlot(StrView slot) noexcept;
 
 [[nodiscard]] Expected<Str, SubsystemError> FormatAreaSlot(u32 index);
@@ -101,12 +108,29 @@ public:
     // tie-broken by earliest registration order, skipping unavailable impls.
     [[nodiscard]] std::shared_ptr<ISubsystem> Resolve(StrView slot) const;
 
+    // Returns all available implementations for `slot` in deterministic resolution order:
+    // explicit selection first (when registered and available), followed by remaining
+    // available implementations sorted by priority descending, then registration order ascending.
+    [[nodiscard]] std::vector<std::shared_ptr<ISubsystem>> ResolveChain(StrView slot) const;
+
     template <class T>
         requires std::derived_from<T, ISubsystem>
     [[nodiscard]] std::shared_ptr<T> ResolveAs(StrView slot) const {
         auto impl = Resolve(slot);
         if (!impl || impl->TypeTag() != T::kTypeTag) return nullptr;
         return std::static_pointer_cast<T>(std::move(impl));
+    }
+
+    template <class T>
+        requires std::derived_from<T, ISubsystem>
+    [[nodiscard]] std::vector<std::shared_ptr<T>> ResolveChainAs(StrView slot) const {
+        std::vector<std::shared_ptr<T>> out;
+        for (auto& impl : ResolveChain(slot)) {
+            if (impl && impl->TypeTag() == T::kTypeTag) {
+                out.push_back(std::static_pointer_cast<T>(std::move(impl)));
+            }
+        }
+        return out;
     }
 
     // Sorted by priority descending, then registration_order ascending.
