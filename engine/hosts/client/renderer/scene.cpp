@@ -59,6 +59,108 @@ void hash_triangle_fields(u64& hash, const sim::RenderTriangle& tri) noexcept {
     return rgba;
 }
 
+[[nodiscard]] constexpr bool is_static_terrain(const sim::RenderTriangle& tri) noexcept {
+    return tri.layer == 1u && tri.texture != 0u;
+}
+
+[[nodiscard]] bool same_static_batch(const Batch& batch, TextureHandle tex, const sim::RenderTriangle& tri) noexcept {
+    return batch.image == tex && batch.blend == tri.blend && batch.depth_test == tri.depth_test &&
+           batch.depth_write == tri.depth_write && batch.solid_flash == tri.solid_flash;
+}
+
+void push_triangle_vertices(std::vector<Vertex>& out, const sim::RenderTriangle& tri, bool textured) {
+    const Vec4 color_a = apply_blend_color(tri.rgba, tri.blend);
+    const Vec4 color_b = tri.has_vertex_colors ? apply_blend_color(tri.rgba_b, tri.blend) : color_a;
+    const Vec4 color_c = tri.has_vertex_colors ? apply_blend_color(tri.rgba_c, tri.blend) : color_a;
+    out.push_back({Vec3{tri.a, tri.z_a}, textured ? tri.uv_a : white, color_a});
+    out.push_back({Vec3{tri.b, tri.z_b}, textured ? tri.uv_b : white, color_b});
+    out.push_back({Vec3{tri.c, tri.z_c}, textured ? tri.uv_c : white, color_c});
+}
+
+bool scan_static_triangles(Span<const sim::RenderTriangle> triangles, Span<const Texture> images, usize& out_count,
+                           u64& out_hash) noexcept {
+    out_count = 0u;
+    out_hash = foundation::base::fnv1a64_offset_basis;
+    for (const auto& tri : triangles) {
+        if (tri.texture > images.size()) return false;
+        if (!is_static_terrain(tri)) continue;
+        ++out_count;
+        const auto handle = images[tri.texture - 1].handle;
+        out_hash = foundation::base::fnv1a64_mix_u64(
+            out_hash, static_cast<u64>(handle.index) | (static_cast<u64>(handle.generation) << 32u));
+        hash_triangle_fields(out_hash, tri);
+    }
+    return true;
+}
+
+void rebuild_static_cache(Scene& scene, Span<const sim::RenderTriangle> triangles, Span<const Texture> images,
+                          usize static_tri_count, u64 static_hash) {
+    if (static_tri_count == 0u) {
+        scene.static_batches.clear();
+        scene.static_vertices.clear();
+        scene.cached_static_count = 0u;
+        scene.cached_static_hash = 0u;
+        scene.static_vb_dirty = false;
+        return;
+    }
+    if (static_tri_count == scene.cached_static_count && static_hash == scene.cached_static_hash) {
+        scene.static_vb_dirty = false;
+        return;
+    }
+    scene.static_batches.clear();
+    scene.static_vertices.clear();
+    scene.static_vertices.reserve(static_tri_count * 3u);
+    for (const auto& tri : triangles) {
+        if (!is_static_terrain(tri)) continue;
+        const TextureHandle tex = images[tri.texture - 1].handle;
+        if (scene.static_batches.empty() || !same_static_batch(scene.static_batches.back(), tex, tri)) {
+            scene.static_batches.push_back({1u, tex, scene.static_vertices.size(), 0u, true, tri.blend, tri.depth_test,
+                                            tri.depth_write, tri.solid_flash});
+        }
+        push_triangle_vertices(scene.static_vertices, tri, true);
+        scene.static_batches.back().count += 3u;
+    }
+    scene.cached_static_count = static_tri_count;
+    scene.cached_static_hash = static_hash;
+    scene.static_vb_dirty = true;
+}
+
+void append_dynamic_triangles(Scene& scene, Span<const sim::RenderTriangle> triangles, Span<const Texture> images) {
+    for (const auto& tri : triangles) {
+        if (is_static_terrain(tri)) continue;
+        const bool textured = tri.texture != 0u;
+        scene.begin(tri.layer, textured ? images[tri.texture - 1].handle : TextureHandle{}, tri.blend, tri.depth_test,
+                    tri.depth_write, tri.solid_flash);
+        push_triangle_vertices(scene.vertices, tri, textured);
+        scene.batches.back().count += 3;
+    }
+}
+
+[[nodiscard]] bool can_present_fullscreen(usize image_count, const sim::RenderImage& image) noexcept {
+    return image_count == 1 && image.w > 0 && image.h > 0 && image.x >= 0.0f && image.y >= 0.0f &&
+           image.x + image.w <= 1.0f && image.y + image.h <= 1.0f;
+}
+
+void append_images(Scene& scene, Span<const sim::RenderImage> frame_images, Span<const Texture> images) {
+    for (usize i = 0; i < images.size(); ++i) {
+        const auto& image = frame_images[i];
+        if (image.w == 0 || image.h == 0) continue;
+        // A screen image uses one triangle so sampling at texel boundaries is continuous
+        // over the entire viewport. Preserve geometry for layered or clipped images.
+        if (can_present_fullscreen(images.size(), image)) {
+            scene.batches.push_back({image.layer, images[i].handle, scene.vertices.size(), 3u, false,
+                                     sim::BlendMode::Alpha, false, false, false, true,
+                                     Vec4{image.x, image.y, image.w, image.h}});
+            scene.vertices.push_back({Vec3{0.0f, 0.0f, 0.0f}, Vec2{0.0f, 0.0f}, Vec4{1.0f}});
+            scene.vertices.push_back({Vec3{2.0f, 0.0f, 0.0f}, Vec2{2.0f, 0.0f}, Vec4{1.0f}});
+            scene.vertices.push_back({Vec3{0.0f, 2.0f, 0.0f}, Vec2{0.0f, 2.0f}, Vec4{1.0f}});
+        } else {
+            scene.begin(image.layer, images[i].handle);
+            scene.rect({image.x, image.y}, {image.w, image.h}, Vec4{1.0f}, {}, {image.width, image.height});
+        }
+    }
+}
+
 } // namespace
 
 void Scene::begin(u32 layer, TextureHandle image, sim::BlendMode blend, bool depth_test, bool depth_write,
@@ -119,89 +221,19 @@ bool Scene::geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
 
     // Separate static terrain layer (layer == 1, textured) for cached static GPU VB reuse.
     usize static_tri_count = 0u;
-    u64 static_hash = foundation::base::fnv1a64_offset_basis;
-    for (const auto& tri : frame.triangles) {
-        if (tri.texture > images.size()) return false;
-        if (tri.layer == 1u && tri.texture != 0u) {
-            ++static_tri_count;
-            static_hash = foundation::base::fnv1a64_mix_u64(
-                static_hash, static_cast<u64>(images[tri.texture - 1].handle.index) |
-                                 (static_cast<u64>(images[tri.texture - 1].handle.generation) << 32u));
-            hash_triangle_fields(static_hash, tri);
-        }
-    }
+    u64 static_hash = 0u;
+    if (!scan_static_triangles(frame.triangles, images, static_tri_count, static_hash)) return false;
 
-    if (static_tri_count == 0u) {
-        static_batches.clear();
-        static_vertices.clear();
-        cached_static_count = 0u;
-        cached_static_hash = 0u;
-        static_vb_dirty = false;
-    } else if (static_tri_count != cached_static_count || static_hash != cached_static_hash) {
-        static_batches.clear();
-        static_vertices.clear();
-        static_vertices.reserve(static_tri_count * 3u);
-        for (const auto& tri : frame.triangles) {
-            if (tri.layer != 1u || tri.texture == 0u) continue;
-            const TextureHandle tex = images[tri.texture - 1].handle;
-            const Vec4 color_a = apply_blend_color(tri.rgba, tri.blend);
-            const Vec4 color_b = tri.has_vertex_colors ? apply_blend_color(tri.rgba_b, tri.blend) : color_a;
-            const Vec4 color_c = tri.has_vertex_colors ? apply_blend_color(tri.rgba_c, tri.blend) : color_a;
-            if (static_batches.empty() || static_batches.back().image != tex ||
-                static_batches.back().blend != tri.blend || static_batches.back().depth_test != tri.depth_test ||
-                static_batches.back().depth_write != tri.depth_write ||
-                static_batches.back().solid_flash != tri.solid_flash) {
-                static_batches.push_back({1u, tex, static_vertices.size(), 0u, true, tri.blend, tri.depth_test,
-                                          tri.depth_write, tri.solid_flash});
-            }
-            static_vertices.push_back({Vec3{tri.a, tri.z_a}, tri.uv_a, color_a});
-            static_vertices.push_back({Vec3{tri.b, tri.z_b}, tri.uv_b, color_b});
-            static_vertices.push_back({Vec3{tri.c, tri.z_c}, tri.uv_c, color_c});
-            static_batches.back().count += 3u;
-        }
-        cached_static_count = static_tri_count;
-        cached_static_hash = static_hash;
-        static_vb_dirty = true;
-    } else {
-        static_vb_dirty = false;
-    }
-
+    rebuild_static_cache(*this, frame.triangles, images, static_tri_count, static_hash);
     for (const auto& sb : static_batches) batches.push_back(sb);
 
     vertices.reserve((frame.triangles.size() - static_tri_count) * 3 + frame.quads.size() * 6);
-    for (const auto& tri : frame.triangles) {
-        if (tri.layer == 1u && tri.texture != 0u) continue;
-        const Vec4 color_a = apply_blend_color(tri.rgba, tri.blend);
-        const Vec4 color_b = tri.has_vertex_colors ? apply_blend_color(tri.rgba_b, tri.blend) : color_a;
-        const Vec4 color_c = tri.has_vertex_colors ? apply_blend_color(tri.rgba_c, tri.blend) : color_a;
-        begin(tri.layer, tri.texture == 0 ? TextureHandle{} : images[tri.texture - 1].handle, tri.blend, tri.depth_test,
-              tri.depth_write, tri.solid_flash);
-        vertices.push_back({Vec3{tri.a, tri.z_a}, tri.texture == 0 ? white : tri.uv_a, color_a});
-        vertices.push_back({Vec3{tri.b, tri.z_b}, tri.texture == 0 ? white : tri.uv_b, color_b});
-        vertices.push_back({Vec3{tri.c, tri.z_c}, tri.texture == 0 ? white : tri.uv_c, color_c});
-        batches.back().count += 3;
-    }
+    append_dynamic_triangles(*this, frame.triangles, images);
     for (const auto& quad : frame.quads) {
         begin(quad.layer, {}, quad.blend);
         rect({quad.x, quad.y}, {quad.w, quad.h}, apply_blend_color(quad.rgba, quad.blend));
     }
-    for (usize i = 0; i < images.size(); ++i) {
-        const auto& image = frame.images[i];
-        if (image.w == 0 || image.h == 0) continue;
-        // A screen image uses one triangle so sampling at texel boundaries is continuous
-        // over the entire viewport. Preserve geometry for layered or clipped images.
-        if (images.size() == 1 && image.w > 0 && image.h > 0 && image.x >= 0.0f && image.y >= 0.0f &&
-            image.x + image.w <= 1.0f && image.y + image.h <= 1.0f) {
-            batches.push_back({image.layer, images[i].handle, vertices.size(), 3u, false, sim::BlendMode::Alpha, false,
-                               false, false, true, Vec4{image.x, image.y, image.w, image.h}});
-            vertices.push_back({Vec3{0.0f, 0.0f, 0.0f}, Vec2{0.0f, 0.0f}, Vec4{1.0f}});
-            vertices.push_back({Vec3{2.0f, 0.0f, 0.0f}, Vec2{2.0f, 0.0f}, Vec4{1.0f}});
-            vertices.push_back({Vec3{0.0f, 2.0f, 0.0f}, Vec2{0.0f, 2.0f}, Vec4{1.0f}});
-        } else {
-            begin(image.layer, images[i].handle);
-            rect({image.x, image.y}, {image.w, image.h}, Vec4{1.0f}, {}, {image.width, image.height});
-        }
-    }
+    append_images(*this, frame.images, images);
     return true;
 }
 

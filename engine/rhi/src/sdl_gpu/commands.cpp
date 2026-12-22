@@ -33,6 +33,67 @@ namespace {
     }
 }
 
+bool build_color_targets(core::PoolArena<TextureRecord>& textures, const RenderPassDesc& desc,
+                         std::array<SDL_GPUColorTargetInfo, 8>& out, u32& out_count) {
+    out_count = 0u;
+    if (desc.color_targets.size() > out.size()) return false;
+    for (const TextureHandle th : desc.color_targets) {
+        auto* rec = textures.get(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation});
+        if (rec == nullptr || rec->gpu_tex == nullptr || !rec->desc.render_target ||
+            rec->desc.format == TextureFormat::D32Float) {
+            return false;
+        }
+        SDL_GPUColorTargetInfo ci{};
+        ci.texture = rec->gpu_tex;
+        ci.clear_color = SDL_FColor{desc.clear_value.x, desc.clear_value.y, desc.clear_value.z, desc.clear_value.w};
+        ci.load_op = desc.clear_color ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+        ci.store_op = SDL_GPU_STOREOP_STORE;
+        out[out_count++] = ci;
+    }
+    return true;
+}
+
+bool build_depth_target(core::PoolArena<TextureRecord>& textures, const RenderPassDesc& desc,
+                        SDL_GPUDepthStencilTargetInfo& out, TextureRecord*& out_rec) {
+    out_rec = nullptr;
+    if (!desc.depth_target) return true;
+    out_rec = textures.get(
+        core::PoolArena<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
+    if (out_rec == nullptr || out_rec->gpu_tex == nullptr || out_rec->desc.format != TextureFormat::D32Float) {
+        return false;
+    }
+    out.texture = out_rec->gpu_tex;
+    out.clear_depth = desc.clear_depth_value;
+    out.load_op = desc.clear_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+    out.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    out.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    out.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    return true;
+}
+
+void invalidate_pass_targets(core::PoolArena<TextureRecord>& textures, const RenderPassDesc& desc,
+                             TextureRecord* depth_rec) {
+    for (const TextureHandle th : desc.color_targets) {
+        if (auto* rec = textures.get(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation})) {
+            invalidate_texture_content(*rec);
+        }
+    }
+    if (depth_rec != nullptr) {
+        invalidate_texture_content(*depth_rec);
+    }
+}
+
+[[nodiscard]] bool valid_draw_state(const CommandListRecord* cl, u32 index_count, u32 instance_count) noexcept {
+    if (cl == nullptr || !cl->in_pass || index_count == 0u || instance_count == 0u) return false;
+    return !cl->pass_requested_native || cl->render_pass != nullptr;
+}
+
+[[nodiscard]] bool can_draw_gpu_indexed(const CommandListRecord& cl, const PipelineRecord& pso, const BufferRecord& vb,
+                                        const BufferRecord& ib) noexcept {
+    return cl.has_gpu_pipeline_bound && cl.render_pass != nullptr && pso.gpu_pipeline != nullptr &&
+           vb.gpu_buf != nullptr && ib.gpu_buf != nullptr;
+}
+
 } // namespace
 
 bool Device::claim_window(void* sdl_window) {
@@ -127,38 +188,12 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
     if (impl_->gpu == nullptr || desc.color_targets.empty()) return;
 
     std::array<SDL_GPUColorTargetInfo, 8> color_infos{};
-    if (desc.color_targets.size() > color_infos.size()) return;
     u32 color_count = 0u;
-    for (const TextureHandle th : desc.color_targets) {
-        auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation});
-        if (rec == nullptr || rec->gpu_tex == nullptr || !rec->desc.render_target ||
-            rec->desc.format == TextureFormat::D32Float)
-            return;
-        SDL_GPUColorTargetInfo ci{};
-        ci.texture = rec->gpu_tex;
-        ci.clear_color = SDL_FColor{desc.clear_value.x, desc.clear_value.y, desc.clear_value.z, desc.clear_value.w};
-        ci.load_op = desc.clear_color ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
-        ci.store_op = SDL_GPU_STOREOP_STORE;
-        color_infos[color_count++] = ci;
-    }
+    if (!build_color_targets(impl_->textures, desc, color_infos, color_count)) return;
     SDL_GPUDepthStencilTargetInfo depth_info{};
-    const SDL_GPUDepthStencilTargetInfo* depth_ptr = nullptr;
     TextureRecord* depth_rec = nullptr;
-    if (desc.depth_target) {
-        depth_rec = impl_->textures.get(
-            core::PoolArena<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
-        if (depth_rec == nullptr || depth_rec->gpu_tex == nullptr ||
-            depth_rec->desc.format != TextureFormat::D32Float) {
-            return;
-        }
-        depth_info.texture = depth_rec->gpu_tex;
-        depth_info.clear_depth = desc.clear_depth_value;
-        depth_info.load_op = desc.clear_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
-        depth_info.store_op = SDL_GPU_STOREOP_DONT_CARE;
-        depth_info.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-        depth_info.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-        depth_ptr = &depth_info;
-    }
+    if (!build_depth_target(impl_->textures, desc, depth_info, depth_rec)) return;
+    const SDL_GPUDepthStencilTargetInfo* depth_ptr = depth_rec != nullptr ? &depth_info : nullptr;
 
     if (cl->cmd_buf == nullptr) {
         cl->cmd_buf = SDL_AcquireGPUCommandBuffer(impl_->gpu);
@@ -166,14 +201,7 @@ void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
     if (cl->cmd_buf == nullptr) return;
     cl->render_pass = SDL_BeginGPURenderPass(cl->cmd_buf, color_infos.data(), color_count, depth_ptr);
     if (cl->render_pass != nullptr) {
-        for (const TextureHandle th : desc.color_targets) {
-            if (auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation})) {
-                invalidate_texture_content(*rec);
-            }
-        }
-        if (depth_rec != nullptr) {
-            invalidate_texture_content(*depth_rec);
-        }
+        invalidate_pass_targets(impl_->textures, desc, depth_rec);
     }
 }
 
@@ -345,12 +373,7 @@ void Device::cmd_draw(CommandListHandle cmd, u32 vertex_count, u32 instance_coun
 bool Device::cmd_draw_indexed(CommandListHandle cmd, u32 index_count, u32 instance_count, u32 first_index,
                               i32 vertex_offset) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr || !cl->in_pass || index_count == 0u || instance_count == 0u) {
-        return false;
-    }
-    if (cl->pass_requested_native && cl->render_pass == nullptr) {
-        return false;
-    }
+    if (!valid_draw_state(cl, index_count, instance_count)) return false;
     const auto* pso = impl_->pipelines.get(
         core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
     const auto* vb =
@@ -362,10 +385,7 @@ bool Device::cmd_draw_indexed(CommandListHandle cmd, u32 index_count, u32 instan
                                              cl->bound_ib_format, cl->bound_ib_offset, first_index, index_count);
     if (!range) return false;
     if (!pso->is_logical) {
-        if (!cl->has_gpu_pipeline_bound || cl->render_pass == nullptr || pso->gpu_pipeline == nullptr ||
-            vb->gpu_buf == nullptr || ib->gpu_buf == nullptr) {
-            return false;
-        }
+        if (!can_draw_gpu_indexed(*cl, *pso, *vb, *ib)) return false;
         SDL_DrawGPUIndexedPrimitives(cl->render_pass, index_count, instance_count, first_index, vertex_offset, 0u);
     }
 

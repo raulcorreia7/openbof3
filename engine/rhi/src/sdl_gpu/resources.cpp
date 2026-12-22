@@ -154,6 +154,49 @@ void Device::Impl::invalidate_pending_upload_content() noexcept {
     }
 }
 
+void Device::Impl::discard_pending_uploads() noexcept {
+    invalidate_pending_upload_content();
+    pending_uploads.clear();
+    staging_cursor = 0;
+}
+
+void Device::Impl::encode_pending_upload(SDL_GPUCopyPass* copy_pass, const PendingUpload& op) {
+    if (!op.is_texture) {
+        auto* rec = buffers.get(core::PoolArena<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation});
+        if (rec == nullptr || rec->gpu_buf == nullptr) return;
+        SDL_GPUTransferBufferLocation src{staging_buf, op.staging_offset};
+        SDL_GPUBufferRegion dst{rec->gpu_buf, 0u, op.byte_size};
+        SDL_UploadToGPUBuffer(copy_pass, &src, &dst, op.cycle_dst);
+        ++upload_stats.buffer_uploads;
+        upload_stats.bytes_uploaded += op.byte_size;
+        return;
+    }
+    auto* rec = textures.get(core::PoolArena<TextureRecord>::HandleType{op.texture.index, op.texture.generation});
+    if (rec == nullptr || rec->gpu_tex == nullptr) return;
+    SDL_GPUTextureTransferInfo src{};
+    src.transfer_buffer = staging_buf;
+    src.offset = op.staging_offset;
+    src.pixels_per_row = op.width;
+    src.rows_per_layer = op.height;
+    SDL_GPUTextureRegion dst{};
+    dst.texture = rec->gpu_tex;
+    dst.w = op.width;
+    dst.h = op.height;
+    dst.d = 1u;
+    SDL_UploadToGPUTexture(copy_pass, &src, &dst, op.cycle_dst);
+    ++upload_stats.texture_uploads;
+    upload_stats.bytes_uploaded += op.byte_size;
+}
+
+void Device::Impl::maybe_reclaim_staging() noexcept {
+    // Reclaim oversized one-shot loading spikes (> 16 MiB) once submitted.
+    if (staging_cap > kMaxRetainedStagingBytes && staging_buf != nullptr) {
+        SDL_ReleaseGPUTransferBuffer(gpu, staging_buf);
+        staging_buf = nullptr;
+        staging_cap = 0;
+    }
+}
+
 bool Device::Impl::flush_uploads() {
     if (staging_mapped != nullptr && gpu != nullptr && staging_buf != nullptr) {
         SDL_UnmapGPUTransferBuffer(gpu, staging_buf);
@@ -164,54 +207,23 @@ bool Device::Impl::flush_uploads() {
         return true;
     }
     if (gpu == nullptr || staging_buf == nullptr) {
-        invalidate_pending_upload_content();
-        pending_uploads.clear();
-        staging_cursor = 0;
+        discard_pending_uploads();
         return false;
     }
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(gpu);
     if (cmd == nullptr) {
-        invalidate_pending_upload_content();
-        pending_uploads.clear();
-        staging_cursor = 0;
+        discard_pending_uploads();
         return false;
     }
     SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
     if (copy_pass == nullptr) {
         (void)SDL_CancelGPUCommandBuffer(cmd);
-        invalidate_pending_upload_content();
-        pending_uploads.clear();
-        staging_cursor = 0;
+        discard_pending_uploads();
         return false;
     }
     for (const PendingUpload& op : pending_uploads) {
-        if (!op.is_texture) {
-            auto* rec = buffers.get(core::PoolArena<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation});
-            if (rec == nullptr || rec->gpu_buf == nullptr) continue;
-            SDL_GPUTransferBufferLocation src{staging_buf, op.staging_offset};
-            SDL_GPUBufferRegion dst{rec->gpu_buf, 0u, op.byte_size};
-            SDL_UploadToGPUBuffer(copy_pass, &src, &dst, op.cycle_dst);
-            ++upload_stats.buffer_uploads;
-            upload_stats.bytes_uploaded += op.byte_size;
-        } else {
-            auto* rec =
-                textures.get(core::PoolArena<TextureRecord>::HandleType{op.texture.index, op.texture.generation});
-            if (rec == nullptr || rec->gpu_tex == nullptr) continue;
-            SDL_GPUTextureTransferInfo src{};
-            src.transfer_buffer = staging_buf;
-            src.offset = op.staging_offset;
-            src.pixels_per_row = op.width;
-            src.rows_per_layer = op.height;
-            SDL_GPUTextureRegion dst{};
-            dst.texture = rec->gpu_tex;
-            dst.w = op.width;
-            dst.h = op.height;
-            dst.d = 1u;
-            SDL_UploadToGPUTexture(copy_pass, &src, &dst, op.cycle_dst);
-            ++upload_stats.texture_uploads;
-            upload_stats.bytes_uploaded += op.byte_size;
-        }
+        encode_pending_upload(copy_pass, op);
     }
     SDL_EndGPUCopyPass(copy_pass);
     const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
@@ -223,12 +235,7 @@ bool Device::Impl::flush_uploads() {
     pending_uploads.clear();
     staging_cursor = 0;
 
-    // Reclaim oversized one-shot loading spikes (> 16 MiB) once submitted.
-    if (staging_cap > kMaxRetainedStagingBytes && staging_buf != nullptr) {
-        SDL_ReleaseGPUTransferBuffer(gpu, staging_buf);
-        staging_buf = nullptr;
-        staging_cap = 0;
-    }
+    maybe_reclaim_staging();
     return submitted;
 }
 

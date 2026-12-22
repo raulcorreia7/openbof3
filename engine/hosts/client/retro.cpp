@@ -160,6 +160,69 @@ struct Retro::State {
         }
     }
 
+    enum class EnvResult { Unhandled, Ok, Fail };
+
+    static EnvResult environment_query(State& self, u32 command, void* data) {
+        switch (command) {
+        case 3: // Duplicate the last frame on a null video callback.
+            *static_cast<bool*>(data) = true;
+            return EnvResult::Ok;
+        case 9:
+            *static_cast<cstr*>(data) = self.system.c_str();
+            return EnvResult::Ok;
+        case 15: {
+            auto& var = *static_cast<Variable*>(data);
+            const auto it = self.defaults.find(var.key);
+            var.value = it == self.defaults.end() ? nullptr : it->second.c_str();
+            return var.value != nullptr ? EnvResult::Ok : EnvResult::Fail;
+        }
+        case 17:
+            *static_cast<bool*>(data) = false;
+            return EnvResult::Ok;
+        case 19:
+            *static_cast<cstr*>(data) = self.core_path.c_str();
+            return EnvResult::Ok;
+        case 30:
+        case 31:
+            *static_cast<cstr*>(data) = self.directory.c_str();
+            return EnvResult::Ok;
+        case 39: // English
+        case 52: // Legacy option defaults
+            *static_cast<u32*>(data) = 0;
+            return EnvResult::Ok;
+        case 0x1002f:
+            *static_cast<int*>(data) = 3; // Audio and video enabled.
+            return EnvResult::Ok;
+        default:
+            return EnvResult::Unhandled;
+        }
+    }
+
+    static EnvResult environment_configure(State& self, u32 command, void* data) {
+        switch (command) {
+        case 10: {
+            const auto format = pixel<u32>(static_cast<const byte*>(data));
+            if (format > 3) return EnvResult::Fail; // SDR output cannot preserve HDR transfer functions.
+            self.format = format;
+            return EnvResult::Ok;
+        }
+        case 16:
+            self.options(static_cast<const Variable*>(data));
+            return EnvResult::Ok;
+        case 32: {
+            const auto& av = *static_cast<const AVInfo*>(data);
+            if (self.audio && av.rate != self.av.rate) return EnvResult::Fail;
+            self.av = av;
+            return EnvResult::Ok;
+        }
+        case 37:
+            self.av.geometry = *static_cast<const Geometry*>(data);
+            return EnvResult::Ok;
+        default:
+            return EnvResult::Unhandled;
+        }
+    }
+
     static bool environment(u32 command, void* data) noexcept try {
         auto& self = *current;
         if (command == 7) {
@@ -168,58 +231,9 @@ struct Retro::State {
         }
         if (command == 0x10033) return true; // Joypad bitmasks, no destination.
         if (!data) return false;
-        switch (command) {
-        case 3: // Duplicate the last frame on a null video callback.
-            *static_cast<bool*>(data) = true;
-            break;
-        case 9:
-            *static_cast<cstr*>(data) = self.system.c_str();
-            break;
-        case 10: {
-            const auto format = pixel<u32>(static_cast<const byte*>(data));
-            if (format > 3) return false; // SDR output cannot preserve HDR transfer functions.
-            self.format = format;
-            break;
-        }
-        case 15: {
-            auto& var = *static_cast<Variable*>(data);
-            const auto it = self.defaults.find(var.key);
-            var.value = it == self.defaults.end() ? nullptr : it->second.c_str();
-            return var.value != nullptr;
-        }
-        case 16:
-            self.options(static_cast<const Variable*>(data));
-            break;
-        case 17:
-            *static_cast<bool*>(data) = false;
-            break;
-        case 19:
-            *static_cast<cstr*>(data) = self.core_path.c_str();
-            break;
-        case 30:
-        case 31:
-            *static_cast<cstr*>(data) = self.directory.c_str();
-            break;
-        case 32: {
-            const auto& av = *static_cast<const AVInfo*>(data);
-            if (self.audio && av.rate != self.av.rate) return false;
-            self.av = av;
-            break;
-        }
-        case 37:
-            self.av.geometry = *static_cast<const Geometry*>(data);
-            break;
-        case 39: // English
-        case 52: // Legacy option defaults
-            *static_cast<u32*>(data) = 0;
-            break;
-        case 0x1002f:
-            *static_cast<int*>(data) = 3; // Audio and video enabled.
-            break;
-        default:
-            return false;
-        }
-        return true;
+        const EnvResult query = environment_query(self, command, data);
+        if (query != EnvResult::Unhandled) return query == EnvResult::Ok;
+        return environment_configure(self, command, data) == EnvResult::Ok;
     } catch (...) {
         current->failed = true;
         return false;
@@ -337,6 +351,42 @@ struct Retro::State {
         status = "State loaded";
     }
 
+    void bind_symbols() {
+        deinit = symbol<decltype(deinit)>("retro_deinit");
+        unload = symbol<decltype(unload)>("retro_unload_game");
+        run = symbol<decltype(run)>("retro_run");
+        memory_size = symbol<decltype(memory_size)>("retro_get_memory_size");
+        memory_data = symbol<decltype(memory_data)>("retro_get_memory_data");
+        state_size = symbol<decltype(state_size)>("retro_serialize_size");
+        serialize = symbol<decltype(serialize)>("retro_serialize");
+        unserialize = symbol<decltype(unserialize)>("retro_unserialize");
+    }
+
+    void configure_callbacks(SystemInfo& info) {
+        current = this;
+        symbol<void (*)(bool (*)(u32, void*))>("retro_set_environment")(environment);
+        symbol<void (*)(SystemInfo*)>("retro_get_system_info")(&info);
+        symbol<void (*)(void (*)(const void*, u32, u32, usize))>("retro_set_video_refresh")(video);
+        symbol<void (*)(decltype(&sample))>("retro_set_audio_sample")(sample);
+        symbol<void (*)(decltype(&batch))>("retro_set_audio_sample_batch")(batch);
+        symbol<void (*)(void (*)())>("retro_set_input_poll")([] {});
+        symbol<void (*)(decltype(&button))>("retro_set_input_state")(button);
+        symbol<void (*)()>("retro_init")();
+        initialized = true;
+    }
+
+    void init_audio() {
+        if (failed || !std::isfinite(av.rate) || av.rate < 1 || av.rate > 768000 || av.fps <= 0 ||
+            !std::isfinite(av.fps)) {
+            throw std::runtime_error("Invalid core timing or video configuration");
+        }
+        audio = std::make_unique<AudioEngine>(static_cast<u32>(std::lround(av.rate)));
+        if (!audio->attach_synth_node({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "compat", this, mix}) ||
+            !audio->open_sdl_stream()) {
+            throw std::runtime_error("Cannot open compatibility audio");
+        }
+    }
+
     void open(const Str& path, const Str& source, const Str& profile) {
         if (current || path.empty() || source.empty() || profile.empty())
             throw std::runtime_error("Specify a core, source and profile for one compatibility session");
@@ -351,25 +401,9 @@ struct Retro::State {
         const auto stem = fs::path(content_path).stem().string();
         card = fs::path(directory) / (stem + ".srm");
         snapshot = fs::path(directory) / (stem + ".state");
-        deinit = symbol<decltype(deinit)>("retro_deinit");
-        unload = symbol<decltype(unload)>("retro_unload_game");
-        run = symbol<decltype(run)>("retro_run");
-        memory_size = symbol<decltype(memory_size)>("retro_get_memory_size");
-        memory_data = symbol<decltype(memory_data)>("retro_get_memory_data");
-        state_size = symbol<decltype(state_size)>("retro_serialize_size");
-        serialize = symbol<decltype(serialize)>("retro_serialize");
-        unserialize = symbol<decltype(unserialize)>("retro_unserialize");
-        current = this;
-        symbol<void (*)(bool (*)(u32, void*))>("retro_set_environment")(environment);
+        bind_symbols();
         SystemInfo info{};
-        symbol<void (*)(SystemInfo*)>("retro_get_system_info")(&info);
-        symbol<void (*)(void (*)(const void*, u32, u32, usize))>("retro_set_video_refresh")(video);
-        symbol<void (*)(decltype(&sample))>("retro_set_audio_sample")(sample);
-        symbol<void (*)(decltype(&batch))>("retro_set_audio_sample_batch")(batch);
-        symbol<void (*)(void (*)())>("retro_set_input_poll")([] {});
-        symbol<void (*)(decltype(&button))>("retro_set_input_state")(button);
-        symbol<void (*)()>("retro_init")();
-        initialized = true;
+        configure_callbacks(info);
         GameInfo game{content_path.c_str(), nullptr, 0, nullptr};
         if (!info.full_path) {
             content = read_file(content_path, std::numeric_limits<usize>::max());
@@ -381,13 +415,7 @@ struct Retro::State {
         loaded = true;
         symbol<void (*)(u32, u32)>("retro_set_controller_port_device")(0, joypad);
         symbol<void (*)(AVInfo*)>("retro_get_system_av_info")(&av);
-        if (failed || !std::isfinite(av.rate) || av.rate < 1 || av.rate > 768000 || av.fps <= 0 ||
-            !std::isfinite(av.fps))
-            throw std::runtime_error("Invalid core timing or video configuration");
-        audio = std::make_unique<AudioEngine>(static_cast<u32>(std::lround(av.rate)));
-        if (!audio->attach_synth_node({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "compat", this, mix}) ||
-            !audio->open_sdl_stream())
-            throw std::runtime_error("Cannot open compatibility audio");
+        init_audio();
         restore_card();
         status = info.name ? info.name : "Compatibility";
     }
