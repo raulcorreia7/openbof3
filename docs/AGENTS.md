@@ -1,6 +1,6 @@
 # Workspace and boundaries
 
-OpenBOF developer and modder guide. Branch, worktree, upstream and engineering rules live in the [contributor workflow](../README.md#contributing-and-branch-workflow) and the [agent guide](../AGENTS.md#workspace-branches-and-engineering-rules); the [subsystem architecture](architecture/subsystems.md) owns runtime contracts.
+OpenBOF developer and modder guide. Branch, worktree, upstream and engineering rules live in the [contributor workflow](../README.md#contributing-and-branch-workflow) and the [agent guide](../AGENTS.md#workspace-branches-and-engineering-rules); coding style and interface rules live in [coding-style.md](coding-style.md); the [subsystem architecture](architecture/subsystems.md) owns runtime contracts.
 
 ## OpenBOF workspace
 
@@ -31,7 +31,8 @@ OpenBOF developer and modder guide. Branch, worktree, upstream and engineering r
 - Dependencies point one way through the table above. Enforce them with `make hygiene` and the dependency graph; never bypass a check to land a change.
 - Keep modules small and cohesive, with shallow contracts and deep implementations. Reuse existing components, the standard library or one deep implementation instead of pass-through wrappers, duplicate helpers, flag scatter, global mutable state or new files that split one idea. Model lifecycle with explicit state machines and typed state.
 - Use C++23 types internally (`std::span`, `std::string_view`, `std::expected`, `std::optional`, `std::unique_ptr`, `std::function`) and vendor C parsers privately. Keep a C ABI only at real plugin, tool, decomp or platform boundaries. Use the repository scalar aliases (`u32`, `usize`, `bof3/types.hpp`), never raw fixed-width spellings.
-- Name files, folders and symbols by their domain (`vfs`, `input`, `audio`, `formats`, `module`), using simple names a game developer would choose. Keep `openbof3_sdk`/`bof3_` prefixes only where ABI, environment variable or CMake target ownership needs them.
+- OpenBOF's C++23 engine (`engine/`, `sdk/`) and C11 `openbof_ffi` SDK (`sdk/ffi/`, `openbof_ffi.pc`, `OpenBOF::FFI`) are the authoritative native engine and format backend. Rust (`bof3-tools` / `bof3-openbof-ffi`) is strictly an application-level FFI consumer over `openbof_ffi`.
+- Name files, folders and symbols by their domain (`vfs`, `input`, `audio`, `formats`, `module`), using simple names a game developer would choose. Drop `bof3`/`openbof3` prefixes on generic engine, SDK, and CMake infrastructure; keep `bof3_` strictly for `games/bof3/` and preserve external C11 ABI names (`openbof_ffi`, `openbof_game_sdk`).
 - **Boy Scout Rule:** after fixing any game or decomp bug, audit all similar occurrences in the touched path and fix them together with matching parity tests and checks. Leave the touched code cleaner; never expand a fix into a speculative rewrite.
 - Keep tests lean and behavioral; prove observable invariants, edge cases and real-client paths without adding parallel test frameworks or throwaway files. Use portable temporary directories and delete scratch output. Record only verified results.
 

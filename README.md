@@ -35,7 +35,7 @@ Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls.
 | `make legacy`     | Build the comparison client with `game_legacy.so`.                                                                  |
 | `make run-legacy` | Run the native importer, menus and Dauna Mine camera for regression testing. This path stops before field gameplay. |
 | `make extract`    | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                     |
-| `make headless`   | Build `build/linux-debug/bin/openbof3_headless` for standalone simulation and packs                                 |
+| `make headless`   | Build `build/linux-debug/bin/openbof_headless` for standalone simulation and packs                                  |
 
 Use P to pause, Period to step, Left Shift to fast-forward and F12 to save a screenshot. See [the campaign examples](docs/architecture/client.md#adjust-random-encounters) for opt-in rules and [Studio archives](docs/architecture/client.md#replace-textures) for replacement textures.
 
@@ -149,8 +149,8 @@ make test PRESET=linux-sdl-gpu JOBS=4
 | Engine Sim         | `engine/sim/`                                                            | EnTT `v4.0.0` ECS world, `RelationStore`, `PhaseScheduler`, `RulePipeline`, `GameHost` for C++ module reload, `LuauHost` for scripts, deterministic 3D `PhysicsWorld` |
 | Engine RHI & Slang | `engine/rhi/`, `engine/slang/`                                           | SDL GPU with shaderc SPIR-V, offscreen readback and swapchain output. The null backend serves headless tests.                                                         |
 | Engine Client      | `engine/client/`                                                         | `FrameGraph`, 120+ fps interpolation, lock-free SPSC 3D audio (`HWY_DYNAMIC_DISPATCH` SIMD + `SDL_AudioStream`), Flexbox UI + 13-language HarfBuzz/FreeType shaping   |
-| Interactive host   | `engine/hosts/client/`                                                   | `openbof3_client` loads the game and optional adapter, presents frames and plays audio                                                                                |
-| Headless Host      | `engine/hosts/headless/`                                                 | 100% SDL-free `openbof3_headless` runner for CI, servers, and Total Conversions                                                                                       |
+| Interactive host   | `engine/hosts/client/`                                                   | `openbof_client` loads the game and optional adapter, presents frames and plays audio                                                                                 |
+| Headless Host      | `engine/hosts/headless/`                                                 | 100% SDL-free `openbof_headless` runner for CI, servers, and Total Conversions                                                                                        |
 | Public SDK         | [`sdk/include/openbof/sdk/README.md`](sdk/include/openbof/sdk/README.md) | C ABI (`EngineServices` / `GameModuleApi`), C++23 SDK headers, `pack.toml` resolver, and optional `sdk/content/` codecs                                               |
 | Games              | `games/sandbox/`, `games/bof3/`, `games/bof3/legacy/`                    | Standalone non-BOF3 Total Conversion proof (`games/sandbox/`), campaign (`game.so` and `game_session.so`), and native comparison module (`game_legacy.so`)            |
 

@@ -26,7 +26,7 @@ From the checkout root, install the Linux host and SDK to a movable directory. B
 make sdk
 cmake -S sdk/tests/external -B build/example -G Ninja -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
 cmake --build build/example
-build/sdk/bin/openbof3_headless --pack sdk/tests/external --game "$(cat build/example/module.txt)" --ticks 120 --verify-zero-alloc
+build/sdk/bin/openbof_headless --pack sdk/tests/external --game "$(cat build/example/module.txt)" --ticks 120 --verify-zero-alloc
 ```
 
 Use `module_cpp.txt` to run the C++ example. The host checks [GameModuleApi](../../../../sdk/abi/include/engine/sim/game_api_abi.h) and calls the exported `engine_game_module_get_api` function. Keep state private and use the service table. Check both the ABI version and the size before accessing fields. The [examples](../../../tests/external) need only C11 or C++17 and the two installed C headers. The installed package also exports `OpenBOF::Headless` on Linux when built from the root project.
@@ -81,7 +81,7 @@ add_subdirectory(vendor/openbof EXCLUDE_FROM_ALL)
 openbof_add_game(my_game src/game.cpp PACK pack)
 ```
 
-For modules that explicitly need direct EnTT registry access inside a matching C++23 build, link `openbof3::sdk_api` and export the legacy `engine_game_get_api` entry point. That shared-registry path grants access to the [host bridge](host_bridge.hpp) but requires matching C++23, EnTT, and compiler layouts on both sides.
+For modules that explicitly need direct EnTT registry access inside a matching C++23 build, link `openbof::sdk_api` and export the legacy `engine_game_get_api` entry point. That shared-registry path grants access to the [host bridge](host_bridge.hpp) but requires matching C++23, EnTT, and compiler layouts on both sides.
 
 An embedded build leaves the campaign, example, presentation libraries and importers off by default. Enable `OPENBOF_BUILD_CLIENT` and select `ENGINE_RHI_BACKEND=sdl_gpu` for the graphical host. For stand-alone gameplay rules, set `OPENBOF_BUILD_GAMEPLAY` before adding the subdirectory and link `bof3::gameplay`. The [gameplay consumer](../../../../games/bof3/tests/gameplay_consumer) exercises extended parties, vitals and wide effect slots without loading a disc or the campaign.
 
@@ -90,7 +90,7 @@ An embedded build leaves the campaign, example, presentation libraries and impor
 ```sh
 cmake --preset linux-sdk
 cmake --build --preset linux-sdk
-build/linux-sdk/bin/openbof3_headless --pack games/sandbox --game "$PWD/build/linux-sdk/lib/libsandbox_game.so" --ticks 120 --verify-zero-alloc
+build/linux-sdk/bin/openbof_headless --pack games/sandbox --game "$PWD/build/linux-sdk/lib/libsandbox_game.so" --ticks 120 --verify-zero-alloc
 ctest --preset linux-sdk
 ```
 
