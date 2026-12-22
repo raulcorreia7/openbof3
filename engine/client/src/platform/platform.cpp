@@ -1,8 +1,9 @@
 #include <engine/base/paths/utf8.hpp>
 #include <engine/client/platform.hpp>
 
+#include "sdl_events.hpp"
+
 #include <algorithm>
-#include <cmath>
 #include <filesystem>
 #include <limits>
 
@@ -12,185 +13,8 @@
 
 namespace client {
 
-namespace {
-
 using core::path_from_utf8;
 using core::path_to_utf8;
-
-#if defined(ENGINE_HAS_SDL3)
-void open_gamepad(std::vector<void*>& pads, SDL_JoystickID id) {
-    const auto existing = [id](void* value) { return SDL_GetGamepadID(static_cast<SDL_Gamepad*>(value)) == id; };
-    if (std::ranges::any_of(pads, existing)) return;
-    if (auto* pad = SDL_OpenGamepad(id)) pads.push_back(pad);
-}
-
-u32 gamepad_mask(SDL_Gamepad* pad, const InputActionMap& map, Vec2& analog_out) {
-    u32 mask = InputKeyNone;
-    for (const auto& [button, bit] : map.gamepad_bindings()) {
-        if (SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(button))) mask |= bit;
-    }
-    const auto axis = [pad](SDL_GamepadAxis id) {
-        const auto raw = SDL_GetGamepadAxis(pad, id);
-        return static_cast<f32>(raw) / (raw < 0 ? 32768.0f : 32767.0f);
-    };
-    if (axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) >= 0.25f) mask |= InputKeyLeftTrigger;
-    if (axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) >= 0.25f) mask |= InputKeyRightTrigger;
-    const Vec2 stick{axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)};
-    const f32 length = std::hypot(stick.x, stick.y);
-    if (length >= 0.25f) {
-        if (length > std::hypot(analog_out.x, analog_out.y)) analog_out = stick;
-        // A radial dead zone preserves diagonals even near the edge of the dead zone.
-        if (std::abs(stick.x) >= 0.35f * length) mask |= stick.x < 0 ? InputKeyLeft : InputKeyRight;
-        if (std::abs(stick.y) >= 0.35f * length) mask |= stick.y < 0 ? InputKeyUp : InputKeyDown;
-    }
-    const Vec2 camera{axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)};
-    if (std::hypot(camera.x, camera.y) >= 0.35f && std::abs(camera.x) >= std::abs(camera.y))
-        mask |= camera.x < 0 ? InputKeyPrevious : InputKeyNext;
-    return mask;
-}
-
-void remove_gamepad(std::vector<void*>& pads, SDL_JoystickID id) {
-    std::erase_if(pads, [id](void* value) {
-        auto* pad = static_cast<SDL_Gamepad*>(value);
-        if (SDL_GetGamepadID(pad) != id) return false;
-        SDL_CloseGamepad(pad);
-        return true;
-    });
-}
-
-struct PollState {
-    bool& should_close;
-    UVec2& size;
-    bool& has_focus;
-    std::vector<void*>& gamepads;
-    const InputActionMap& action_map;
-    u32& pressed_mask;
-    u32& mouse_mask;
-    u32& last_pressed_scancode;
-    Vec2& analog_move;
-    u8* key_down;
-    usize key_down_size;
-    bool& text_input_enabled;
-    Str& text_input_buffer;
-    std::vector<u32>& pressed_scancodes;
-};
-
-void handle_key_event(const SDL_Event& ev, PollState& state) {
-    const auto sc = static_cast<usize>(ev.key.scancode);
-    if (!state.has_focus || sc >= state.key_down_size) return;
-    if (ev.key.down && (!ev.key.repeat || state.text_input_enabled)) {
-        state.pressed_scancodes.push_back(static_cast<u32>(sc));
-    }
-    if (ev.key.repeat) return;
-    state.key_down[sc] = ev.key.down ? 1u : 0u;
-    if (!ev.key.down) return;
-    state.last_pressed_scancode = static_cast<u32>(sc);
-    state.pressed_mask |= state.action_map.action_mask_for_key(state.last_pressed_scancode);
-}
-
-void handle_mouse_button_event(const SDL_Event& ev, PollState& state) {
-    if (!state.has_focus) return;
-    if (ev.button.button != SDL_BUTTON_LEFT && ev.button.button != SDL_BUTTON_RIGHT) return;
-    const u32 bit = ev.button.button == SDL_BUTTON_LEFT ? InputKeyConfirm : InputKeyCancel;
-    if (ev.button.down) {
-        state.mouse_mask |= bit;
-        state.pressed_mask |= bit;
-    } else {
-        state.mouse_mask &= ~bit;
-    }
-}
-
-void handle_mouse_wheel_event(const SDL_Event& ev, PollState& state) {
-    if (!state.has_focus) return;
-    const auto y = ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev.wheel.y : ev.wheel.y;
-    if (y > 0) state.pressed_mask |= InputKeyUp;
-    if (y < 0) state.pressed_mask |= InputKeyDown;
-}
-
-bool handle_gamepad_event(const SDL_Event& ev, PollState& state) {
-    switch (ev.type) {
-    case SDL_EVENT_GAMEPAD_ADDED:
-        open_gamepad(state.gamepads, ev.gdevice.which);
-        return true;
-    case SDL_EVENT_GAMEPAD_REMOVED:
-        remove_gamepad(state.gamepads, ev.gdevice.which);
-        return true;
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        if (state.has_focus) {
-            state.pressed_mask |= state.action_map.action_mask_for_gamepad_button(static_cast<u32>(ev.gbutton.button));
-        }
-        return true;
-    default:
-        return false;
-    }
-}
-
-bool handle_window_event(const SDL_Event& ev, PollState& state) {
-    switch (ev.type) {
-    case SDL_EVENT_QUIT:
-    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-        state.should_close = true;
-        return true;
-    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-        if (ev.window.data1 > 0 && ev.window.data2 > 0) {
-            state.size = UVec2{static_cast<u32>(ev.window.data1), static_cast<u32>(ev.window.data2)};
-        }
-        return true;
-    case SDL_EVENT_WINDOW_FOCUS_LOST:
-        state.has_focus = false;
-        std::fill_n(state.key_down, state.key_down_size, static_cast<u8>(0u));
-        state.mouse_mask = state.pressed_mask = InputKeyNone;
-        state.analog_move = Vec2{0.0f, 0.0f};
-        state.text_input_buffer.clear();
-        state.pressed_scancodes.clear();
-        return true;
-    case SDL_EVENT_WINDOW_FOCUS_GAINED:
-        state.has_focus = true;
-        return true;
-    default:
-        return false;
-    }
-}
-
-void handle_sdl_event(const SDL_Event& ev, PollState& state) {
-    if (handle_gamepad_event(ev, state) || handle_window_event(ev, state)) return;
-    switch (ev.type) {
-    case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_KEY_UP:
-        handle_key_event(ev, state);
-        break;
-    case SDL_EVENT_TEXT_INPUT:
-        if (state.has_focus && state.text_input_enabled && ev.text.text != nullptr) {
-            state.text_input_buffer += ev.text.text;
-        }
-        break;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    case SDL_EVENT_MOUSE_BUTTON_UP:
-        handle_mouse_button_event(ev, state);
-        break;
-    case SDL_EVENT_MOUSE_WHEEL:
-        handle_mouse_wheel_event(ev, state);
-        break;
-    default:
-        break;
-    }
-}
-
-u32 merge_held_inputs(u32 mouse_mask, const u8* key_down, usize key_down_size, const InputActionMap& action_map,
-                      bool has_focus, const std::vector<void*>& gamepads, Vec2& analog_move) {
-    u32 held = mouse_mask;
-    for (const auto& [key, bit] : action_map.key_bindings()) {
-        if (key < key_down_size && key_down[key] != 0u) held |= bit;
-    }
-    analog_move = Vec2{0.0f, 0.0f};
-    if (has_focus) {
-        for (auto* pad : gamepads) held |= gamepad_mask(static_cast<SDL_Gamepad*>(pad), action_map, analog_move);
-    }
-    return held;
-}
-#endif
-
-} // namespace
 
 bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
 #if defined(ENGINE_HAS_SDL3)
@@ -278,12 +102,7 @@ bool SDLWindowPlatform::initialize(const WindowDesc& desc) {
     }
 
     window_ = win;
-    if (gamepad_inited_) {
-        int count = 0;
-        auto* ids = SDL_GetGamepads(&count);
-        for (int i = 0; i < count; ++i) open_gamepad(gamepads_, ids[i]);
-        SDL_free(ids);
-    }
+    if (gamepad_inited_) detail::open_connected_gamepads(gamepads_);
     int px_w = w;
     int px_h = h;
     if (SDL_GetWindowSizeInPixels(win, &px_w, &px_h) && px_w > 0 && px_h > 0) {
@@ -313,25 +132,14 @@ void SDLWindowPlatform::wait_event_timeout_ms(i32 timeout_ms) {
 }
 
 void SDLWindowPlatform::poll_events() {
-#if defined(ENGINE_HAS_SDL3)
-    pressed_mask_ = InputKeyNone;
-    last_pressed_scancode_ = 0u;
-    PollState state{should_close_,      size_,
-                    has_focus_,         gamepads_,
-                    action_map_,        pressed_mask_,
-                    mouse_mask_,        last_pressed_scancode_,
-                    analog_move_,       key_down_.data(),
-                    key_down_.size(),   text_input_enabled_,
-                    text_input_buffer_, pressed_scancodes_};
-    SDL_Event ev{};
-    while (SDL_PollEvent(&ev)) handle_sdl_event(ev, state);
-
-    // Merge devices after processing releases. Two controls can hold the same action.
-    const u32 held = merge_held_inputs(mouse_mask_, key_down_.data(), key_down_.size(), action_map_, has_focus_,
-                                       gamepads_, analog_move_);
-    pressed_mask_ |= held & ~input_mask_;
-    input_mask_ = held;
-#endif
+    detail::PollState state{should_close_,      size_,
+                            has_focus_,         gamepads_,
+                            action_map_,        pressed_mask_,
+                            mouse_mask_,        last_pressed_scancode_,
+                            analog_move_,       key_down_.data(),
+                            key_down_.size(),   text_input_enabled_,
+                            text_input_buffer_, pressed_scancodes_};
+    detail::poll_sdl_events(state, input_mask_);
 }
 
 void SDLWindowPlatform::set_text_input_enabled(bool enabled) noexcept {
@@ -361,24 +169,12 @@ std::vector<u32> SDLWindowPlatform::drain_pressed_scancodes() {
 }
 
 void SDLWindowPlatform::rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
-#if defined(ENGINE_HAS_SDL3)
-    if (duration_ms == 0u || gamepads_.empty()) return;
-    const auto low = static_cast<u16>(std::clamp(low_frequency, 0.0f, 1.0f) * 65535.0f);
-    const auto high = static_cast<u16>(std::clamp(high_frequency, 0.0f, 1.0f) * 65535.0f);
-    for (auto* pad : gamepads_) {
-        (void)SDL_RumbleGamepad(static_cast<SDL_Gamepad*>(pad), low, high, duration_ms);
-    }
-#else
-    (void)low_frequency;
-    (void)high_frequency;
-    (void)duration_ms;
-#endif
+    detail::rumble_gamepads(gamepads_, low_frequency, high_frequency, duration_ms);
 }
 
 void SDLWindowPlatform::shutdown() {
+    detail::close_all_gamepads(gamepads_);
 #if defined(ENGINE_HAS_SDL3)
-    for (auto* pad : gamepads_) SDL_CloseGamepad(static_cast<SDL_Gamepad*>(pad));
-    gamepads_.clear();
     if (window_ != nullptr) {
         if (text_input_enabled_) (void)SDL_StopTextInput(static_cast<SDL_Window*>(window_));
         SDL_DestroyWindow(static_cast<SDL_Window*>(window_));

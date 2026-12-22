@@ -53,8 +53,11 @@ elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	target_sources(engine_rhi PRIVATE
 		src/sdl_gpu/device.cpp
 		src/sdl_gpu/resources.cpp
+		src/sdl_gpu/transfers.cpp
 		src/sdl_gpu/pipelines.cpp
+		src/sdl_gpu/swapchain.cpp
 		src/sdl_gpu/commands.cpp
+		src/sdl_gpu/draw_commands.cpp
 	)
 elseif(ENGINE_RHI_BACKEND STREQUAL "webgl2")
 	if(NOT EMSCRIPTEN)
