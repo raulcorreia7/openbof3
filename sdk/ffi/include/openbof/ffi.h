@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define OPENBOF_FFI_ABI_VERSION UINT32_C(1)
+#define OPENBOF_FFI_ABI_VERSION UINT32_C(2)
 
 #define OPENBOF_MEMCARD_SIZE ((size_t)131072)
 #define OPENBOF_MEMCARD_FRAME_SIZE ((size_t)128)
@@ -42,7 +42,8 @@ typedef enum openbof_status {
     OPENBOF_STATUS_INVALID_ARGUMENT = 1,
     OPENBOF_STATUS_INVALID_FORMAT = 2,
     OPENBOF_STATUS_OUT_OF_RANGE = 3,
-    OPENBOF_STATUS_INTERNAL_ERROR = 4
+    OPENBOF_STATUS_INTERNAL_ERROR = 4,
+    OPENBOF_STATUS_BUFFER_TOO_SMALL = 5
 } openbof_status_t;
 
 typedef struct openbof_memcard_slot_info {
@@ -141,12 +142,46 @@ OPENBOF_FFI_API openbof_status_t openbof_emi_inspect(const uint8_t* bytes, size_
 OPENBOF_FFI_API openbof_status_t openbof_emi_entry_info(const uint8_t* bytes, size_t len, uint32_t index,
                                                         openbof_emi_entry_info_t* out_entry);
 
+/**
+ * Extracts the raw payload of 0-based EMI entry index.
+ * Pass out_buf == NULL and buf_cap == 0 to query required size in out_written.
+ * Returns OPENBOF_STATUS_BUFFER_TOO_SMALL (and writes required size) if buf_cap is insufficient.
+ */
+OPENBOF_FFI_API openbof_status_t openbof_emi_extract_entry(const uint8_t* bytes, size_t len, uint32_t index,
+                                                           uint8_t* out_buf, size_t buf_cap, size_t* out_written);
+
 /** Decodes and summarizes a TIM texture image. */
 OPENBOF_FFI_API openbof_status_t openbof_tim_inspect(const uint8_t* bytes, size_t len, openbof_tim_info_t* out_info);
+
+/**
+ * Decodes a 4bpp, 8bpp, 15bpp, or 24bpp TIM image to RGBA8888 using the given 0-based CLUT row.
+ * Alpha encoding for 15-bit words: 0x0000 -> 0x00, STP bit set -> 0x80, otherwise 0xFF.
+ * 24bpp pixels are emitted with opaque alpha 0xFF.
+ * Pass out_rgba == NULL and rgba_cap == 0 to query out_width/out_height.
+ * Returns OPENBOF_STATUS_BUFFER_TOO_SMALL (and writes dimensions) if rgba_cap is insufficient.
+ */
+OPENBOF_FFI_API openbof_status_t openbof_tim_decode_rgba8(const uint8_t* bytes, size_t len, uint32_t clut_row,
+                                                          uint8_t* out_rgba, size_t rgba_cap, uint32_t* out_width,
+                                                          uint32_t* out_height);
 
 /** Parses and validates a VAB header/body pair (.vh + .vb) and writes summary info. */
 OPENBOF_FFI_API openbof_status_t openbof_vab_inspect(const uint8_t* vh_bytes, size_t vh_len, const uint8_t* vb_bytes,
                                                      size_t vb_len, openbof_vab_info_t* out_info);
+
+/** Resolves the byte offset and length in vb_bytes for 1-based VAB sample_index [1..sample_count]. */
+OPENBOF_FFI_API openbof_status_t openbof_vab_sample_info(const uint8_t* vh_bytes, size_t vh_len,
+                                                         const uint8_t* vb_bytes, size_t vb_len, uint32_t sample_index,
+                                                         uint64_t* out_offset, uint32_t* out_bytes);
+
+/**
+ * Decodes 1-based VAB sample_index [1..sample_count] from SPU ADPCM blocks into mono PCM16 samples.
+ * Pass out_pcm == NULL and pcm_cap_samples == 0 to query required sample count in out_samples.
+ * Returns OPENBOF_STATUS_BUFFER_TOO_SMALL (and writes required count) if pcm_cap_samples is insufficient.
+ */
+OPENBOF_FFI_API openbof_status_t openbof_vab_decode_sample_pcm16(const uint8_t* vh_bytes, size_t vh_len,
+                                                                 const uint8_t* vb_bytes, size_t vb_len,
+                                                                 uint32_t sample_index, int16_t* out_pcm,
+                                                                 size_t pcm_cap_samples, size_t* out_samples);
 
 #ifdef __cplusplus
 }

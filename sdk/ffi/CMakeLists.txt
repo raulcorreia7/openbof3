@@ -31,7 +31,7 @@ target_link_options(openbof_ffi PRIVATE
 	$<$<AND:$<PLATFORM_ID:Linux>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wl,--exclude-libs,ALL>
 )
 
-set(OPENBOF_FFI_VERSION "1.0.0")
+set(OPENBOF_FFI_VERSION "2.0.0")
 file(RELATIVE_PATH OPENBOF_FFI_PC_PREFIX_REL "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")
 string(REGEX REPLACE "/+$" "" OPENBOF_FFI_PC_PREFIX_REL "${OPENBOF_FFI_PC_PREFIX_REL}")
 configure_file(
