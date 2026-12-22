@@ -1,11 +1,17 @@
-#include <bof3/actor_world_ops.hpp>
+#include <bof3/domain/actor/actor_navigation.hpp>
+#include <bof3/domain/actor/actor_pool.hpp>
+#include <bof3/domain/actor/actor_render.hpp>
+#include <bof3/domain/actor/actor_script_selector.hpp>
+#include <bof3/domain/actor/script_appearance_ops.hpp>
+#include <bof3/domain/actor/script_control_ops.hpp>
+#include <bof3/domain/actor/script_motion_ops.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
 
-using namespace bof3::actor_world_ops;
+using namespace bof3::domain::actor;
 
-TEST_CASE("actor_world_ops: owner, spawn slots, turn step, script ops, and screen sprite") {
+TEST_CASE("domain::actor: owner, spawn slots, turn step, script ops, and screen sprite") {
     std::array<bof3::u8, kActorStride * kActorFieldCount> actors{};
     std::array<bof3::u8, kSpawnedStride * 4> spawned{};
     std::array<bof3::u8, kPartyMemberStride * 3> members{};
@@ -40,10 +46,9 @@ TEST_CASE("actor_world_ops: owner, spawn slots, turn step, script ops, and scree
     CHECK(spawned[2 * kSpawnedStride + kSpawnedTypeOffset] == 0x19u);
     CHECK(read_at<bof3::i32>(spawned.data() + 2 * kSpawnedStride, kSpawnedPosZOffset) == 30);
 
-    CHECK(get_turn_step(1u, 3) == 1);
-    CHECK(get_turn_step(4u, 2) == -1);
+    CHECK(compute_turn_step(1u, 3) == 1);
+    CHECK(compute_turn_step(4u, 2) == -1);
 
-    // Control, appearance, and motion script opcodes.
     std::array<bof3::u8, 0x10> st{};
     std::array<bof3::u8, 0x10> scratch{};
     std::array<bof3::u8, 0x20> fades{};
@@ -52,44 +57,51 @@ TEST_CASE("actor_world_ops: owner, spawn slots, turn step, script ops, and scree
     bof3::u8 scenario_step = 0u;
     bof3::i16 cam_speed = 4;
     bof3::i16 cam_hd = 1;
-    ScriptOpsContext ctx{
+
+    const ControlOpsContext ctrl_ctx{
+        .self = actors.data(),
+        .scratchpad = scratch.data(),
+        .game_flags = &game_flags,
+    };
+    const AppearanceOpsContext app_ctx{
         .self = actors.data(),
         .current_actor = actors.data(),
         .current_member = members.data(),
+        .palette_fades = fades.data(),
+    };
+    const MotionOpsContext mot_ctx{
+        .self = actors.data(),
         .scratchpad = scratch.data(),
         .scroll_actor = scroll.data(),
-        .palette_fades = fades.data(),
-        .game_flags = &game_flags,
         .game_request = &game_req,
         .scenario_step = &scenario_step,
         .cam_speed = &cam_speed,
         .cam_height_delta = &cam_hd,
     };
 
-    const std::array<bof3::u8, 4> ctrl_wait{0xE2u, 0x01u, 0x23u, 0u};
-    CHECK(ops_run_control(ctx, st.data(), ctrl_wait.data(), 7u) == 7u);
+    const std::array<bof3::u8, 4> ctrl_wait{kControlOpSetMessageID, 0x01u, 0x23u, 0u};
+    CHECK(run_control_opcode(ctrl_ctx, st.data(), ctrl_wait.data(), 7u) == 7u);
     CHECK(read_at<bof3::u16>(st.data(), kScriptMessageIdOffset) == 0x0123u);
 
     write_at<bof3::u16>(st.data(), kScriptCursorOffset, 0u);
-    const std::array<bof3::u8, 2> ctrl_end{0xE5u, 0u};
+    const std::array<bof3::u8, 2> ctrl_end{kControlOpEndScript, 0u};
     actors[kActorVarsOffset] = 4u;
-    ops_run_control(ctx, st.data(), ctrl_end.data(), 0u);
+    run_control_opcode(ctrl_ctx, st.data(), ctrl_end.data(), 0u);
     CHECK((game_flags & kGameFlagScriptActive) == 0u);
     CHECK(actors[kActorModeOffset] == 4u);
 
     write_at<bof3::u16>(st.data(), kScriptCursorOffset, 0u);
-    const std::array<bof3::u8, 6> app_tint{0xC6u, 10u, 20u, 30u, 0u, 0u};
-    ops_run_appearance(ctx, st.data(), app_tint.data(), 0u);
+    const std::array<bof3::u8, 6> app_tint{kAppearanceOpAddTint, 10u, 20u, 30u, 0u, 0u};
+    run_appearance_opcode(app_ctx, st.data(), app_tint.data(), 0u);
     CHECK(actors[kActorTintROffset] == 10u);
     CHECK(actors[kActorTintGOffset] == 20u);
     CHECK(actors[kActorTintBOffset] == 30u);
 
     write_at<bof3::u16>(st.data(), kScriptCursorOffset, 0u);
-    const std::array<bof3::u8, 4> mot_step{0xF6u, 9u, 0u, 0u};
-    ops_run_motion(ctx, st.data(), mot_step.data(), 0u);
+    const std::array<bof3::u8, 4> mot_step{kMotionOpSetScenarioStep, 9u, 0u, 0u};
+    run_motion_opcode(mot_ctx, st.data(), mot_step.data(), 0u);
     CHECK(scenario_step == 9u);
 
-    // Screen sprite start + fade.
     std::array<bof3::u8, kActorStride> spr{};
     spr[kActorVarsOffset + 3u] = 3u;
     write_at<bof3::i16>(spr.data(), kActorScreenXOffset, 100);
@@ -98,13 +110,13 @@ TEST_CASE("actor_world_ops: owner, spawn slots, turn step, script ops, and scree
     write_at<bof3::i32>(spr.data(), kActorVelYOffset, 3);
     const std::array<bof3::u8, 8> scripts{0u, 1u, 2u, 4u, 0u, 0u, 0u, 0u};
     static bof3::i32 selected_script = -1;
-    screen_sprite_start(
+    start_screen_sprite(
         spr.data(), scripts.data(), [](bof3::i32) -> bof3::i32 { return 0; },
         [](bof3::i32 id) { selected_script = id; });
     CHECK(read_at<bof3::i16>(spr.data(), kActorScreenXOffset) == 105);
     CHECK(read_at<bof3::i16>(spr.data(), kActorScreenYOffset) == 77);
     CHECK(spr[kActorTimerOffset] == 20u);
     CHECK(selected_script == 4);
-    screen_sprite_fade(spr.data(), []() {}, []() {}, []() {});
+    fade_screen_sprite(spr.data(), []() {}, []() {}, []() {});
     CHECK(spr[kActorTimerOffset] == 19u);
 }

@@ -1,8 +1,9 @@
-#include <bof3/ui_message_ops.hpp>
-
-#include <cstdint>
+#include <bof3/domain/ui/choice_motion.hpp>
+#include <bof3/domain/ui/message_lifecycle.hpp>
 
 namespace {
+
+namespace ui = bof3::domain::ui;
 
 extern "C" {
 bof3::i64 Port_HookValue(int id, bof3::i64 value, ...);
@@ -22,13 +23,13 @@ extern bof3::u8* g_AreaLoads[];
 } // extern "C"
 
 bof3::i8 hook_choice_selection(bof3::i8 selection, bof3::u8 step_id, bof3::i8 last_row) {
-    return static_cast<bof3::i8>(Port_HookValue(bof3::ui_message_ops::kHookChoiceSelection,
-                                                static_cast<bof3::i64>(selection), static_cast<unsigned>(step_id),
-                                                static_cast<int>(last_row)));
+    return static_cast<bof3::i8>(Port_HookValue(ui::kHookChoiceSelection, static_cast<bof3::i64>(selection),
+                                                static_cast<unsigned>(step_id), static_cast<int>(last_row)));
 }
 
 bof3::u8* const* hooked_area_loads() {
-    return static_cast<bof3::u8* const*>(Port_HookTableBase("area_loads", g_AreaLoads));
+    return static_cast<bof3::u8* const*>(
+        Port_HookTableBase("area_loads", static_cast<const volatile void*>(g_AreaLoads)));
 }
 
 } // namespace
@@ -36,66 +37,66 @@ bof3::u8* const* hooked_area_loads() {
 extern "C" {
 
 void UI_MessageClosePanel(void) {
-    bof3::ui_message_ops::close_panel(g_UIMessageState, g_UIPanelTasks, &UI_PanelOpenTask);
+    ui::close_message_panel(g_UIMessageState, g_UIPanelTasks, &UI_PanelOpenTask);
 }
 
 void UI_MessageOpenChoice(void) {
-    bof3::ui_message_ops::open_choice(g_UIMessageState, g_UIPanelTasks, &UI_PanelOpenTask);
+    ui::open_message_choice(g_UIMessageState, g_UIPanelTasks, &UI_PanelOpenTask);
 }
 
 void UI_MessageEndAfterChoice(void) {
-    bof3::ui_message_ops::end_after_choice(g_UIMessageState, g_UIPanelTasks);
+    ui::end_message_after_choice(g_UIMessageState, g_UIPanelTasks);
 }
 
 void UI_MessageNextChoice(void) {
-    bof3::ui_message_ops::next_choice(g_UIMessageState);
+    ui::step_choice_down(g_UIMessageState);
 }
 
 void UI_MessagePrevChoice(void) {
-    bof3::ui_message_ops::prev_choice(g_UIMessageState);
+    ui::step_choice_up(g_UIMessageState);
 }
 
 void UI_MessageTickChoiceTimer(void) {
-    bof3::ui_message_ops::tick_choice_timer(g_UIMessageState);
+    ui::tick_choice_timer(g_UIMessageState);
 }
 
 void UI_MessageTickBoxEnd(void) {
-    bof3::ui_message_ops::tick_box_end(g_UIMessageState, g_UIPanelTasks);
+    ui::tick_box_end(g_UIMessageState, g_UIPanelTasks);
 }
 
 void UI_MessageUpdateChoice(void) {
-    bof3::ui_message_ops::update_choice(g_UIMessageState, &UI_MessageNextChoice, &UI_MessagePrevChoice);
+    ui::update_choice_motion(g_UIMessageState, &UI_MessageNextChoice, &UI_MessagePrevChoice);
 }
 
 bof3::i32 UI_MessageUpdateLayout(void) {
-    return bof3::ui_message_ops::update_layout(g_UIMessageState, g_UIPanelTasks, &UI_MessageDispatchState,
-                                               &UI_MessageDispatchChoiceMode, &UI_MessageDrawScript);
+    return ui::update_message_layout(g_UIMessageState, g_UIPanelTasks, &UI_MessageDispatchState,
+                                     &UI_MessageDispatchChoiceMode, &UI_MessageDrawScript);
 }
 
 void UI_MessageDispatchAnswerStep(void) {
-    bof3::ui_message_ops::dispatch_answer_step(g_UIMessageState, g_UIPanelTasks, g_GameArea, &hook_choice_selection,
-                                               &hooked_area_loads, &UI_MessageDispatchStep);
+    ui::dispatch_answer_step(g_UIMessageState, g_UIPanelTasks, g_GameArea, &hook_choice_selection, &hooked_area_loads,
+                             &UI_MessageDispatchStep);
 }
 
 void UI_MessageUpdateStepCloseChoice(void) {
-    bof3::ui_message_ops::update_step_close_choice(g_UIMessageState, g_UIPanelTasks, g_GameArea, &hook_choice_selection,
-                                                   &hooked_area_loads, &UI_MessageDispatchStep);
+    ui::close_choice_after_step(g_UIMessageState, g_UIPanelTasks, g_GameArea, &hook_choice_selection,
+                                &hooked_area_loads, &UI_MessageDispatchStep);
 }
 
 void UI_MessageWaitEndInput(void) {
-    bof3::ui_message_ops::wait_end_input(g_UIMessageState, g_UIPanelTasks, g_PadStates);
+    ui::wait_message_end_input(g_UIMessageState, g_UIPanelTasks, g_PadStates);
 }
 
 void UI_MessageConfirmWhenClosed(void) {
-    bof3::ui_message_ops::confirm_when_closed(g_UIMessageState, g_UIPanelTasks);
+    ui::confirm_message_closed(g_UIMessageState, g_UIPanelTasks);
 }
 
 void UI_MessageUpdateEnd(void) {
-    bof3::ui_message_ops::update_end(g_UIMessageState, &UI_MessageWaitEndInput, &UI_MessageConfirmWhenClosed);
+    ui::update_message_end(g_UIMessageState, &UI_MessageWaitEndInput, &UI_MessageConfirmWhenClosed);
 }
 
 void UI_MessageReset(void) {
-    bof3::ui_message_ops::reset_message(g_UIMessageState, g_UIPanelTasks, &UI_PanelOpenTask);
+    ui::reset_message(g_UIMessageState, g_UIPanelTasks, &UI_PanelOpenTask);
 }
 
 } // extern "C"

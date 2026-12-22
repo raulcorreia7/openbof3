@@ -1,4 +1,7 @@
-#include <bof3/actor_ops.hpp>
+#include <bof3/domain/actor/actor_pool.hpp>
+#include <bof3/domain/actor/actor_render.hpp>
+#include <bof3/domain/actor/actor_script_selector.hpp>
+#include <bof3/domain/actor/actor_spawn.hpp>
 
 #include <array>
 #include <cstring>
@@ -12,7 +15,7 @@ using bof3::i8;
 using bof3::u16;
 using bof3::u32;
 using bof3::u8;
-using namespace bof3::actor_ops;
+using namespace bof3::domain::actor;
 
 u8* g_test_self = nullptr;
 
@@ -20,20 +23,20 @@ u8* test_get_self() noexcept {
     return g_test_self;
 }
 
-void test_set_self(u8* actor) noexcept {
-    g_test_self = actor;
+void test_set_self(u8* target) noexcept {
+    g_test_self = target;
 }
 
-TEST_CASE("actor_ops read_actor_value picks slot lookup or overlapping actor") {
+TEST_CASE("domain::actor read_actor_value picks slot lookup or overlapping actor") {
     std::array<u8, 4 * kActorStride> actors{};
     std::array<u8, 0xB0> self{};
     g_test_self = self.data();
 
-    write_u16(actors.data() + (1u * kActorStride) + kActorSortKeyOffset, 0x1234u);
-    write_u16(actors.data() + (2u * kActorStride) + kActorSortKeyOffset, 0x5678u);
+    write_at<u16>(actors.data(), (1u * kActorStride) + kActorSortKeyOffset, 0x1234u);
+    write_at<u16>(actors.data(), (2u * kActorStride) + kActorSortKeyOffset, 0x5678u);
 
     self[kActorActiveFlagsOffset] = kActorActiveFlagReadSlot;
-    self[kActorArg0Offset] = 9u;
+    self[kActorArgs0Offset] = 9u;
     read_actor_value(
         &test_get_self, actors.data(),
         [](i32 code) -> i8 {
@@ -41,40 +44,40 @@ TEST_CASE("actor_ops read_actor_value picks slot lookup or overlapping actor") {
             return 1;
         },
         []() -> i8 { return -1; });
-    CHECK(read_u16(self.data() + kActorSortKeyOffset) == 0x1234u);
+    CHECK(read_at<u16>(self.data(), kActorSortKeyOffset) == 0x1234u);
 
     self[kActorActiveFlagsOffset] = 0u;
     read_actor_value(&test_get_self, actors.data(), [](i32) -> i8 { return 0; }, []() -> i8 { return -1; });
-    CHECK(read_u16(self.data() + kActorSortKeyOffset) == 0x1234u);
+    CHECK(read_at<u16>(self.data(), kActorSortKeyOffset) == 0x1234u);
 
     read_actor_value(&test_get_self, actors.data(), [](i32) -> i8 { return 0; }, []() -> i8 { return 2; });
-    CHECK(read_u16(self.data() + kActorSortKeyOffset) == 0x5678u);
+    CHECK(read_at<u16>(self.data(), kActorSortKeyOffset) == 0x5678u);
 }
 
-TEST_CASE("actor_ops dispatch_all_spawned invokes active slots with self set") {
+TEST_CASE("domain::actor dispatch_all_spawned invokes active slots with self set") {
     static int calls = 0;
     static bof3::usize last_slot = 999u;
     static u8* base_ptr = nullptr;
-    std::array<u8, kSpawnedActorCount * kSpawnedActorStride> spawned{};
+    std::array<u8, kSpawnedSlotCount * kSpawnedStride> spawned{};
     base_ptr = spawned.data();
     calls = 0;
     last_slot = 999u;
 
-    spawned[(2u * kSpawnedActorStride) + kActorFlagsOffset] = 1u;
-    spawned[(2u * kSpawnedActorStride) + kSpawnedActorTypeOffset] = 1u;
-    spawned[(7u * kSpawnedActorStride) + kActorFlagsOffset] = 1u;
-    spawned[(7u * kSpawnedActorStride) + kSpawnedActorTypeOffset] = 2u;
+    spawned[(2u * kSpawnedStride) + kActorFlagsOffset] = 1u;
+    spawned[(2u * kSpawnedStride) + kSpawnedTypeOffset] = 1u;
+    spawned[(7u * kSpawnedStride) + kActorFlagsOffset] = 1u;
+    spawned[(7u * kSpawnedStride) + kSpawnedTypeOffset] = 2u;
 
-    const std::array<CallbackFn, 3u> types{
+    const std::array<VoidFn, 3u> types{
         []() { CHECK(false); },
         []() {
             ++calls;
-            CHECK(g_test_self == base_ptr + (2u * kSpawnedActorStride));
+            CHECK(g_test_self == base_ptr + (2u * kSpawnedStride));
         },
         []() {
             ++calls;
             last_slot = 7u;
-            CHECK(g_test_self == base_ptr + (7u * kSpawnedActorStride));
+            CHECK(g_test_self == base_ptr + (7u * kSpawnedStride));
         },
     };
     dispatch_all_spawned(spawned.data(), types.data(), &test_set_self);
@@ -82,7 +85,7 @@ TEST_CASE("actor_ops dispatch_all_spawned invokes active slots with self set") {
     CHECK(last_slot == 7u);
 }
 
-TEST_CASE("actor_ops build_transform_matrix translates and rotates using LP64 offsets") {
+TEST_CASE("domain::actor build_transform_matrix translates and rotates using LP64 offsets") {
     static ShortVector seen_vertex{};
     static ShortVector seen_rotation{};
     static void* seen_t = nullptr;
@@ -97,8 +100,8 @@ TEST_CASE("actor_ops build_transform_matrix translates and rotates using LP64 of
     const i32 ax = 0x10020;
     const i32 ay = 0x0040;
     const i32 az = 0x0080;
-    std::memcpy(self.data() + kActorPosXFixedOffset, &px, sizeof(px));
-    std::memcpy(self.data() + kActorPosYFixedOffset, &py, sizeof(py));
+    std::memcpy(self.data() + kActorPosXOffset, &px, sizeof(px));
+    std::memcpy(self.data() + kActorPosYOffset, &py, sizeof(py));
     std::memcpy(self.data() + kActorPosZIntOffset, &pz, sizeof(pz));
     std::memcpy(self.data() + kActorAngleXOffset, &ax, sizeof(ax));
     std::memcpy(self.data() + kActorAngleYOffset, &ay, sizeof(ay));
@@ -126,13 +129,13 @@ TEST_CASE("actor_ops build_transform_matrix translates and rotates using LP64 of
     CHECK(seen_m == matrix.data());
 }
 
-TEST_CASE("actor_ops project_for_draw selects draw layer before projecting") {
+TEST_CASE("domain::actor project_for_draw selects draw layer before projecting") {
     static u8 seen_layer = 0u;
     static u8* self_ptr = nullptr;
     std::array<u8, 0x80> self{};
     std::array<u8, 8> range{};
     self_ptr = self.data();
-    write_ptr(self.data() + kActorRange54Offset, range.data());
+    write_at<u8*>(self.data(), kActorRange54TableOffset, range.data());
 
     auto cb = []() { seen_layer = self_ptr[kActorDrawLayerOffset]; };
 
@@ -150,7 +153,7 @@ TEST_CASE("actor_ops project_for_draw selects draw layer before projecting") {
     CHECK(seen_layer == 3u);
 }
 
-TEST_CASE("actor_ops set_semi_transparent marks 31 palette entries and clears entry 31") {
+TEST_CASE("domain::actor set_semi_transparent marks 31 palette entries and clears entry 31") {
     std::array<u16, 128> palette{};
     palette.fill(0x0123u);
     std::array<u8, 0x20> self{};
@@ -168,7 +171,7 @@ TEST_CASE("actor_ops set_semi_transparent marks 31 palette entries and clears en
     CHECK(palette[0] == 0x0123u);
 }
 
-TEST_CASE("actor_ops select_sprite queues transfer and updates mirror and script pointer") {
+TEST_CASE("domain::actor select_sprite queues transfer and updates mirror and script pointer") {
     std::array<u8, 0x80> bank{};
     const i32 off0 = 0x10;
     const i32 off8 = 0x20;
@@ -180,13 +183,12 @@ TEST_CASE("actor_ops select_sprite queues transfer and updates mirror and script
     std::memcpy(bank.data() + 0x10, &sprite_off, sizeof(sprite_off));
     const u16 script_off = 0x0Cu;
     std::memcpy(bank.data() + 0x20 + 2u, &script_off, sizeof(script_off));
-    // Entry 1: sheet=0, anim=1, mirror=1.
     bank[0x33] = 0u;
     bank[0x34] = 1u;
     bank[0x35] = 1u;
 
     std::array<u8, 0x80> self{};
-    write_ptr(self.data() + kActorSpriteSectionOffset, bank.data());
+    write_at<u8*>(self.data(), kActorSpriteSectionOffset, bank.data());
     self[kActorSheetPageOffset] = 0x12u;
     self[kActorSheetRowOffset] = 0x05u;
     g_test_self = self.data();
@@ -207,10 +209,10 @@ TEST_CASE("actor_ops select_sprite queues transfer and updates mirror and script
     CHECK(dest_params[0] == static_cast<u16>(2u << 6u));
     CHECK(dest_params[kGfxTransferDestYOffset] == 0x0105u);
     CHECK(self[kActorMirrorOffset] == 1u);
-    CHECK(read_ptr(self.data() + kActorScriptPtrOffset) == bank.data() + 0x2C);
+    CHECK(read_at<u8*>(self.data(), kActorScriptOffset) == bank.data() + 0x2C);
 }
 
-TEST_CASE("actor_ops read_script_value covers all selector IDs") {
+TEST_CASE("domain::actor read_script_value covers all selector IDs") {
     std::array<u8, 0x20> scene{};
     scene[kSceneRecordOffset] = static_cast<u8>(-5);
     scene[kSceneFlags01Offset] = 0xFEu;
@@ -221,7 +223,7 @@ TEST_CASE("actor_ops read_script_value covers all selector IDs") {
     scene[kSceneScriptVarsOffset + 3] = 44u;
 
     std::array<u8, 0x10> area{};
-    write_u16(area.data() + kGameAreaIdOffset, 0x0123u);
+    write_at<u16>(area.data(), kGameAreaIdOffset, 0x0123u);
     area[kGameAreaCellTypeOffset] = 7u;
 
     const i32 flags_word = 0x13579BDF;
@@ -235,7 +237,7 @@ TEST_CASE("actor_ops read_script_value covers all selector IDs") {
     std::memcpy(save.data() + kSaveEventFlagsOffset, &event_flags, sizeof(event_flags));
 
     std::array<u8, 0x80> self{};
-    write_u16(self.data() + kActorScriptPcOffset, 0x4567u);
+    write_at<u16>(self.data(), kActorScriptPcOffset, 0x4567u);
     g_test_self = self.data();
 
     const ScriptReadEnv env{
@@ -247,25 +249,25 @@ TEST_CASE("actor_ops read_script_value covers all selector IDs") {
         .get_self = &test_get_self,
     };
 
-    CHECK(read_script_value(kScriptTestSceneRecord, env) == -5);
-    CHECK(read_script_value(kScriptTestSceneRecordAtMost, env) == -5);
-    CHECK(read_script_value(kScriptTestAreaId, env) == 0x0123);
-    CHECK(read_script_value(kScriptTestSceneFlag, env) == flags_word);
-    CHECK(read_script_value(kScriptTestVar0, env) == 11);
-    CHECK(read_script_value(kScriptTestVar1, env) == 22);
-    CHECK(read_script_value(kScriptTestVar2, env) == 33);
-    CHECK(read_script_value(kScriptTestVar3, env) == 44);
-    CHECK(read_script_value(kScriptTestScenarioState, env) == -2);
-    CHECK(read_script_value(kScriptTestCellType, env) == 7);
-    CHECK(read_script_value(kScriptTestScenarioFlag, env) == 0);
-    CHECK(read_script_value(kScriptTestScriptPc, env) == 0x4567);
-    CHECK(read_script_value(kScriptTestLeader, env) == 4);
-    CHECK(read_script_value(kScriptTestEventFlag, env) == event_flags);
-    CHECK(read_script_value(kScriptTestVitalItem, env) == 1);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::SceneRecord), env) == -5);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::SceneRecordAtMost), env) == -5);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::AreaID), env) == 0x0123);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::SceneFlag), env) == flags_word);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::Var0), env) == 11);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::Var1), env) == 22);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::Var2), env) == 33);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::Var3), env) == 44);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::ScenarioState), env) == -2);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::CellType), env) == 7);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::ScenarioFlag), env) == 0);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::ScriptPC), env) == 0x4567);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::Leader), env) == 4);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::EventFlag), env) == event_flags);
+    CHECK(read_script_value(static_cast<u32>(ScriptTestKind::VitalItem), env) == 1);
     CHECK(read_script_value(15u, env) == 0xFF);
 }
 
-TEST_CASE("actor_ops dispatch_selector and facing/option helpers") {
+TEST_CASE("domain::actor dispatch_selector and facing/option helpers") {
     static int requested = -1;
     static int selected = -1;
     static int began_id = -1;
@@ -330,7 +332,7 @@ TEST_CASE("actor_ops dispatch_selector and facing/option helpers") {
 
     current[kActorInteractionFlagsOffset] = 0xFFu;
     current[kActorMoveModeOffset] = 2u;
-    const u8 opt_script = static_cast<u8>(kActorOptHiddenOnSpawn | kActorOptClearScriptPending | kActorOptNoScale);
+    const u8 opt_script = static_cast<u8>(kActorOptHiddenOnSpawn | kActorOptNoScriptStart | kActorOptNoScale);
     set_option_flags(&test_get_self, current.data(), speed_scale.data(), &opt_script);
     CHECK((self[kActorFlagsOffset] & kActorFlagHidden) != 0u);
     CHECK((current[kActorInteractionFlagsOffset] & kActorInteractionScriptPending) == 0u);

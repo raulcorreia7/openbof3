@@ -1,11 +1,17 @@
-#include <bof3/actor_script_ops.hpp>
+#include <bof3/domain/actor/actor_navigation.hpp>
+#include <bof3/domain/actor/actor_spawn.hpp>
+#include <bof3/domain/actor/actor_tint_fade.hpp>
+#include <bof3/domain/actor/script_sound_ops.hpp>
+#include <bof3/domain/actor/script_stage_ops.hpp>
 
 #include "session_scene_frame.h"
 
 namespace {
 
+namespace actor = bof3::domain::actor;
+
 constexpr bof3::u32 kScratchpadBaseAddr = 0x1F800000u;
-constexpr bof3::usize kScratchSelfOffset = bof3::actor_script_ops::kScratchSelfOffset;
+constexpr bof3::usize kScratchSelfOffset = actor::kScratchSelfOffset;
 constexpr bof3::usize kAreaCameraScrollXOffset = 0x30u;
 constexpr bof3::usize kAreaCameraScrollYOffset = 0x34u;
 constexpr bof3::usize kAreaCameraHeightOffset = 0x40u;
@@ -14,11 +20,11 @@ constexpr bof3::usize kAreaCameraHeightDeltaOffset = 0x08u;
 constexpr bof3::usize kAreaCameraMovingOffset = 0x0Au;
 constexpr bof3::usize kGameAreaIdOffset = 0x00u;
 constexpr bof3::usize kGameAreaRequestFlagsOffset = 0x02u;
-constexpr bof3::usize kPartyActorsOffset = 30u * bof3::actor_script_ops::kActorStride;
+constexpr bof3::usize kPartyActorsOffset = 30u * actor::kActorStride;
 constexpr bof3::usize kSaveSearchSpotFlagsOffset = 0x6ECu;
 
 static_assert(kScratchSelfOffset == 0x48u);
-static_assert(bof3::actor_script_ops::kActorStride == 0xA8u);
+static_assert(actor::kActorStride == 0xA8u);
 
 extern "C" {
 void* psx_host_ptr(bof3::u32 address);
@@ -55,7 +61,7 @@ void GFX_PaletteFreeFade(bof3::u8 slot);
 void Actor_ResetMotion(void);
 void SYS_InitScratchpad(bof3::u8* panel);
 void Actor_TurnRampClear(bof3::i32 slot);
-void Actor_SetOptionFlags(bof3::u8* flags);
+void Actor_SetOptionFlags(const bof3::u8* flags);
 void Area_CellSetCode(bof3::i32 x, bof3::i32 y, bof3::i32 code);
 bof3::i32 Area_SceneSelectRecord(bof3::i32 wanted_id);
 void Script_Select(bof3::i32 index);
@@ -71,12 +77,12 @@ extern bof3::u8 g_AreaCameraMotion[];
 extern bof3::u8* const g_AreaLoads[];
 extern const bof3::u8 g_CharSlot[];
 extern const bof3::i8 g_CharIndicatorHeights[];
-extern const bof3::actor_script_ops::FacingOffset32 g_FacingStepOffsets[];
-extern const bof3::actor_script_ops::FacingCellStep g_FacingCellSteps[];
+extern const actor::FacingOffset32 g_FacingStepOffsets[];
+extern const actor::FacingCellStep g_FacingCellSteps[];
 extern const bof3::u8 g_RouteSpeedScale[];
 extern const bof3::u8 s_RouteStepScratch[];
-extern bof3::actor_script_ops::VoidFn g_ScriptTintLightenStepHandlers[];
-extern bof3::actor_script_ops::VoidFn g_ScriptTintDarkenStepHandlers[];
+extern actor::VoidFn g_ScriptTintLightenStepHandlers[];
+extern actor::VoidFn g_ScriptTintDarkenStepHandlers[];
 } // extern "C"
 
 bof3::u8* scratchpad() noexcept {
@@ -84,19 +90,17 @@ bof3::u8* scratchpad() noexcept {
 }
 
 bof3::u8* get_self() noexcept {
-    bof3::u8* ptr = nullptr;
-    std::memcpy(static_cast<void*>(&ptr), scratchpad() + kScratchSelfOffset, sizeof(ptr));
-    return ptr;
+    return actor::read_at<bof3::u8*>(scratchpad(), kScratchSelfOffset);
 }
 
 void set_self(bof3::u8* ptr) noexcept {
-    std::memcpy(scratchpad() + kScratchSelfOffset, static_cast<const void*>(&ptr), sizeof(ptr));
+    actor::write_at<bof3::u8*>(scratchpad(), kScratchSelfOffset, ptr);
 }
 
 const bof3::u8* current_area_load() noexcept {
     const auto* const* loads = static_cast<const bof3::u8* const*>(
         Port_HookTableBase("area_loads", static_cast<const volatile void*>(g_AreaLoads)));
-    const auto area_id = bof3::actor_script_ops::read_at<bof3::u16>(g_GameArea, kGameAreaIdOffset);
+    const auto area_id = actor::read_at<bof3::u16>(g_GameArea, kGameAreaIdOffset);
     return loads[area_id];
 }
 
@@ -104,8 +108,8 @@ bof3::u32 pack_addr_adapter(bof3::usize raw_ptr) {
     return psx_guest_addr(reinterpret_cast<const void*>(raw_ptr));
 }
 
-bof3::actor_script_ops::SpawnContext spawn_context() noexcept {
-    return bof3::actor_script_ops::SpawnContext{
+actor::SpawnContext spawn_context() noexcept {
+    return actor::SpawnContext{
         .scratchpad = scratchpad(),
         .actors = g_Actors,
         .party_actors = g_Actors + kPartyActorsOffset,
@@ -130,7 +134,7 @@ bof3::actor_script_ops::SpawnContext spawn_context() noexcept {
 extern "C" {
 
 void Script_OpsRunSound(bof3::u8* state, const bof3::u8* base) {
-    const bof3::actor_script_ops::SoundOpsContext ctx{
+    const actor::SoundOpsContext ctx{
         .se_play = &SND_SEPlay,
         .bgm_play = &SND_BGMPlay,
         .bgm_fade_out = &SND_BGMFadeOut,
@@ -142,14 +146,14 @@ void Script_OpsRunSound(bof3::u8* state, const bof3::u8* base) {
         .se_queue_volume = &SND_SEQueueVolume,
         .play_cue_by_distance = &Actor_PlayCueByDistance,
     };
-    bof3::actor_script_ops::run_sound_opcode(state, base, ctx);
+    actor::run_sound_opcode(state, base, ctx);
 }
 
 bof3::u8 Script_OpsRunStage(bof3::u8* state, const bof3::u8* table, bof3::u8 value) {
-    const bof3::actor_script_ops::StageOpsContext ctx{
+    const actor::StageOpsContext ctx{
         .self = get_self(),
         .game = g_Game,
-        .game_state = bof3::actor_script_ops::read_at<bof3::u8*>(g_Game, 0x3F0u),
+        .game_state = actor::read_at<bof3::u8*>(g_Game, 0x3F0u),
         .area_load = current_area_load(),
         .scroll_target_x = reinterpret_cast<bof3::i32*>(g_AreaCamera + kAreaCameraScrollXOffset),
         .scroll_target_y = reinterpret_cast<bof3::i32*>(g_AreaCamera + kAreaCameraScrollYOffset),
@@ -166,14 +170,12 @@ bof3::u8 Script_OpsRunStage(bof3::u8* state, const bof3::u8* table, bof3::u8 val
         .pack_addr = &pack_addr_adapter,
         .tint_dark =
             []() {
-                const auto step = bof3::actor_script_ops::read_at<bof3::u8>(
-                    get_self(), bof3::actor_script_ops::kActorVarsOffset + 1u);
+                const auto step = actor::read_at<bof3::u8>(get_self(), actor::kActorVarsOffset + 1u);
                 g_ScriptTintDarkenStepHandlers[step]();
             },
         .tint_light =
             []() {
-                const auto step = bof3::actor_script_ops::read_at<bof3::u8>(
-                    get_self(), bof3::actor_script_ops::kActorVarsOffset + 1u);
+                const auto step = actor::read_at<bof3::u8>(get_self(), actor::kActorVarsOffset + 1u);
                 g_ScriptTintLightenStepHandlers[step]();
             },
         .xa_start = &SND_XAStartStream,
@@ -181,91 +183,87 @@ bof3::u8 Script_OpsRunStage(bof3::u8* state, const bof3::u8* table, bof3::u8 val
         .xa_is_idle = &SND_XAIsIdle,
         .spawn_at = &Actor_SpawnAt,
     };
-    return bof3::actor_script_ops::run_stage_opcode(state, table, value, ctx);
+    return actor::run_stage_opcode(state, table, value, ctx);
 }
 
 bof3::i32 Actor_IsAheadOccupied(bof3::u8* record) {
-    return bof3::actor_script_ops::is_ahead_occupied(get_self(), record, g_FacingStepOffsets, &Actor_FindInRange,
-                                                     &Game_FindPartyMemberAt);
+    return actor::is_ahead_occupied(get_self(), record, g_FacingStepOffsets, &Actor_FindInRange,
+                                    &Game_FindPartyMemberAt);
 }
 
 void Actor_RunTurn(bof3::u8* entity) {
-    bof3::actor_script_ops::run_actor_turn(get_self(), entity, &Actor_IsAheadBlocked, &Area_MoveActorRoute);
+    actor::step_actor_turn(get_self(), entity, &Actor_IsAheadBlocked, &Area_MoveActorRoute);
 }
 
 void Actor_RequestRoute(bof3::u8 route_index) {
-    const bof3::u16 flags = bof3::actor_script_ops::read_at<bof3::u8>(g_GameArea, kGameAreaRequestFlagsOffset);
-    bof3::actor_script_ops::request_actor_route(get_self(), route_index, flags, s_RouteStepScratch, &Script_Request);
+    const bof3::u16 flags = actor::read_at<bof3::u8>(g_GameArea, kGameAreaRequestFlagsOffset);
+    actor::request_actor_route(get_self(), route_index, flags, s_RouteStepScratch, &Script_Request);
 }
 
 void* Actor_FindExamineRecord(void) {
-    return bof3::actor_script_ops::find_examine_record(get_self(), current_area_load(), g_FacingCellSteps);
+    return actor::find_examine_record(get_self(), current_area_load(), g_FacingCellSteps);
 }
 
 void Script_TintLightenDispatch(void) {
-    const auto step =
-        bof3::actor_script_ops::read_at<bof3::u8>(get_self(), bof3::actor_script_ops::kActorVarsOffset + 1u);
+    const auto step = actor::read_at<bof3::u8>(get_self(), actor::kActorVarsOffset + 1u);
     g_ScriptTintLightenStepHandlers[step]();
 }
 
 void Script_TintLightenStart(void) {
-    bof3::actor_script_ops::tint_lighten_start(
-        get_self(), g_CurrentActor, [](bof3::u8* target, bof3::i32 r, bof3::i32 g, bof3::i32 b, bof3::i32 mode) {
-            return static_cast<bof3::u8>(GFX_PaletteAllocFade(target, r, g, b, mode));
-        });
+    actor::start_tint_lighten(get_self(), g_CurrentActor,
+                              [](bof3::u8* target, bof3::i32 r, bof3::i32 g, bof3::i32 b, bof3::i32 mode) {
+                                  return static_cast<bof3::u8>(GFX_PaletteAllocFade(target, r, g, b, mode));
+                              });
 }
 
 void Script_TintLightenStep(void) {
-    bof3::actor_script_ops::tint_lighten_step(get_self(), g_CurrentActor, &GFX_PaletteFreeFade);
+    actor::step_tint_lighten(get_self(), g_CurrentActor, &GFX_PaletteFreeFade);
 }
 
 void Script_TintDarkenDispatch(void) {
-    const auto step =
-        bof3::actor_script_ops::read_at<bof3::u8>(get_self(), bof3::actor_script_ops::kActorVarsOffset + 1u);
+    const auto step = actor::read_at<bof3::u8>(get_self(), actor::kActorVarsOffset + 1u);
     g_ScriptTintDarkenStepHandlers[step]();
 }
 
 void Script_TintDarkenStart(void) {
-    bof3::actor_script_ops::tint_darken_start(
-        get_self(), g_CurrentActor, [](bof3::u8* target, bof3::i32 r, bof3::i32 g, bof3::i32 b, bof3::i32 mode) {
-            return static_cast<bof3::u8>(GFX_PaletteAllocFade(target, r, g, b, mode));
-        });
+    actor::start_tint_darken(get_self(), g_CurrentActor,
+                             [](bof3::u8* target, bof3::i32 r, bof3::i32 g, bof3::i32 b, bof3::i32 mode) {
+                                 return static_cast<bof3::u8>(GFX_PaletteAllocFade(target, r, g, b, mode));
+                             });
 }
 
 void Script_TintDarkenStep(void) {
-    bof3::actor_script_ops::tint_darken_step(get_self(), g_CurrentActor, &GFX_PaletteFreeFade);
+    actor::step_tint_darken(get_self(), g_CurrentActor, &GFX_PaletteFreeFade);
 }
 
 bof3::i8 Actor_StepScroll(void* entry, bof3::i8 /*dir_x*/, bof3::i8 /*dir_y*/, bof3::i16 /*vz_start*/,
                           bof3::i16 vz_delta, bof3::u8 /*landing_script*/, bof3::u8 flags) {
-    const auto party_z =
-        bof3::actor_script_ops::read_at<bof3::i16>(g_Game, bof3::actor_script_ops::kActorPosZIntOffset);
-    const auto target_x = bof3::actor_script_ops::read_at<bof3::i32>(g_AreaCamera, kAreaCameraScrollXOffset);
-    const auto target_y = bof3::actor_script_ops::read_at<bof3::i32>(g_AreaCamera, kAreaCameraScrollYOffset);
-    return bof3::actor_script_ops::actor_step_scroll(get_self(), static_cast<const bof3::u8*>(entry), vz_delta, flags,
-                                                     party_z, target_x, target_y, g_RouteSpeedScale, &Area_HeightSample,
-                                                     &Area_ScrollAdvance);
+    const auto party_z = actor::read_at<bof3::i16>(g_Game, actor::kActorPosZIntOffset);
+    const auto target_x = actor::read_at<bof3::i32>(g_AreaCamera, kAreaCameraScrollXOffset);
+    const auto target_y = actor::read_at<bof3::i32>(g_AreaCamera, kAreaCameraScrollYOffset);
+    return actor::step_actor_scroll(get_self(), static_cast<const bof3::u8*>(entry), vz_delta, flags, party_z, target_x,
+                                    target_y, g_RouteSpeedScale, &Area_HeightSample, &Area_ScrollAdvance);
 }
 
 bof3::i8 Actor_RiseToGround(void* /*entry*/, bof3::i8 /*dir_x*/, bof3::i8 /*dir_y*/, bof3::i16 /*vz_start*/,
                             bof3::i16 vz_delta, bof3::u8 /*landing_script*/, bof3::u8 /*flags*/) {
-    return bof3::actor_script_ops::actor_rise_to_ground(get_self(), vz_delta, &Area_HeightSample);
+    return actor::rise_actor_to_ground(get_self(), vz_delta, &Area_HeightSample);
 }
 
 void Actor_SpawnFromDefRow(bof3::u8* script) {
-    bof3::actor_script_ops::spawn_from_def_row(script, spawn_context());
+    actor::spawn_from_def_row(script, spawn_context());
 }
 
 void Actor_SpawnSearchSpot(const volatile bof3::u8* data) {
-    bof3::actor_script_ops::spawn_search_spot(const_cast<const bof3::u8*>(data), spawn_context());
+    actor::spawn_search_spot(const_cast<const bof3::u8*>(data), spawn_context());
 }
 
 void Actor_SpawnPartyFromDefRow(bof3::u8* record) {
-    bof3::actor_script_ops::spawn_party_from_def_row(record, spawn_context());
+    actor::spawn_party_from_def_row(record, spawn_context());
 }
 
 void Actor_SpawnAttachedFixedFlags(bof3::u8* script) {
-    bof3::actor_script_ops::spawn_attached_fixed_flags(script, spawn_context());
+    actor::spawn_attached_fixed_flags(script, spawn_context());
 }
 
 } // extern "C"
