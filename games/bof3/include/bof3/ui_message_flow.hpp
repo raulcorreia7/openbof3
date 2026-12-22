@@ -9,19 +9,19 @@
 namespace bof3::message_flow {
 
 // Fixed offsets in MessageState verified against decomp include/menu/gameui.h and LP64 objdump -dr.
-inline constexpr std::size_t kMessageStateByteOffset = 0x00u;
-inline constexpr std::size_t kMessageStepByteOffset = 0x01u;
-inline constexpr std::size_t kMessageChoiceModeOffset = 0x02u;
-inline constexpr std::size_t kMessageFlagsOffset = 0x04u;
-inline constexpr std::size_t kMessageCountOffset = 0x06u;
-inline constexpr std::size_t kMessageRequestOffset = 0x08u;
-inline constexpr std::size_t kMessageWindowStepIdOffset = 0x34u;
+inline constexpr usize kMessageStateByteOffset = 0x00u;
+inline constexpr usize kMessageStepByteOffset = 0x01u;
+inline constexpr usize kMessageChoiceModeOffset = 0x02u;
+inline constexpr usize kMessageFlagsOffset = 0x04u;
+inline constexpr usize kMessageCountOffset = 0x06u;
+inline constexpr usize kMessageRequestOffset = 0x08u;
+inline constexpr usize kMessageWindowStepIdOffset = 0x34u;
 
 // Fixed offsets in MenuPanelTask[0..1] (LP64 stride 0x28, state at +0x03).
-inline constexpr std::size_t kPanelTaskStride = 0x28u;
-inline constexpr std::size_t kPanelTaskStateOffset = 0x03u;
-inline constexpr std::size_t kMessagePanelStateOffset = kPanelTaskStateOffset;
-inline constexpr std::size_t kChoicePanelStateOffset = kPanelTaskStride + kPanelTaskStateOffset;
+inline constexpr usize kPanelTaskStride = 0x28u;
+inline constexpr usize kPanelTaskStateOffset = 0x03u;
+inline constexpr usize kMessagePanelStateOffset = kPanelTaskStateOffset;
+inline constexpr usize kChoicePanelStateOffset = kPanelTaskStride + kPanelTaskStateOffset;
 
 inline constexpr u8 kPanelStateOpen = 2u;
 inline constexpr u8 kPanelStateClosed = 4u;
@@ -31,11 +31,11 @@ inline constexpr u16 kMessageNone = 0xFFFFu;
 inline constexpr u8 kMessageRestartCount = 0x10u;
 inline constexpr u8 kMessageStepIdBase = 0x80u;
 
-inline constexpr std::size_t kChoiceModeHandlerCount = 6u;
-inline constexpr std::size_t kStepHandlerCount = 16u;
-inline constexpr std::size_t kChoiceStateStepHandlerCount = 8u;
-inline constexpr std::size_t kScrollStateStepHandlerCount = 6u;
-inline constexpr std::size_t kBoxEndStepHandlerCount = 2u;
+inline constexpr usize kChoiceModeHandlerCount = 6u;
+inline constexpr usize kStepHandlerCount = 16u;
+inline constexpr usize kChoiceStateStepHandlerCount = 8u;
+inline constexpr usize kScrollStateStepHandlerCount = 6u;
+inline constexpr usize kBoxEndStepHandlerCount = 2u;
 
 using CallbackFn = void (*)(void);
 
@@ -50,35 +50,34 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
 }
 
 // Snapshots the selected entry before invoking it (safe against handler-table mutation).
-template <std::size_t N>
-inline void dispatch_from_table(const std::array<CallbackFn, N>& handlers, std::ptrdiff_t index) {
-    const CallbackFn fn = handlers[static_cast<std::size_t>(index)];
+template <usize N> inline void dispatch_from_table(const std::array<CallbackFn, N>& handlers, isize index) {
+    const CallbackFn fn = handlers[static_cast<usize>(index)];
     fn();
 }
 
 inline void dispatch_choice_mode(const std::array<CallbackFn, kChoiceModeHandlerCount>& handlers,
                                  const u8* message_state) {
-    dispatch_from_table(handlers, static_cast<std::ptrdiff_t>(message_state[kMessageChoiceModeOffset]));
+    dispatch_from_table(handlers, static_cast<isize>(message_state[kMessageChoiceModeOffset]));
 }
 
 inline void dispatch_step(const std::array<CallbackFn, kStepHandlerCount>& handlers, const u8* message_state) {
-    const auto index = static_cast<std::ptrdiff_t>(static_cast<i32>(message_state[kMessageWindowStepIdOffset]) -
-                                                   static_cast<i32>(kMessageStepIdBase));
+    const auto index = static_cast<isize>(static_cast<i32>(message_state[kMessageWindowStepIdOffset]) -
+                                          static_cast<i32>(kMessageStepIdBase));
     dispatch_from_table(handlers, index);
 }
 
 inline void run_choice(const std::array<CallbackFn, kChoiceStateStepHandlerCount>& handlers, const u8* message_state) {
-    dispatch_from_table(handlers, static_cast<std::ptrdiff_t>(message_state[kMessageStepByteOffset]));
+    dispatch_from_table(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
 }
 
 inline void run_scroll_choice(const std::array<CallbackFn, kScrollStateStepHandlerCount>& handlers,
                               const u8* message_state) {
-    dispatch_from_table(handlers, static_cast<std::ptrdiff_t>(message_state[kMessageStepByteOffset]));
+    dispatch_from_table(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
 }
 
 inline void run_box_end(CallbackFn tick_box_end, CallbackFn confirm_when_closed, const u8* message_state) {
     const std::array<CallbackFn, kBoxEndStepHandlerCount> handlers{tick_box_end, confirm_when_closed};
-    dispatch_from_table(handlers, static_cast<std::ptrdiff_t>(message_state[kMessageStepByteOffset]));
+    dispatch_from_table(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
 }
 
 // Steps message_state.step once the choice panel task reaches state 2 (open).

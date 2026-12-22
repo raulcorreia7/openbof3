@@ -41,7 +41,7 @@ extern "C" {
 
 void UI_ModeDispatchLocal(void) {
     std::array<bof3::ui_text_ops::CallbackFn, bof3::ui_text_ops::kUIModeLocalCount> table{};
-    for (std::size_t i = 0u; i < table.size(); ++i) {
+    for (bof3::usize i = 0u; i < table.size(); ++i) {
         table[i] = g_UIModeLocals[i];
     }
     bof3::ui_text_ops::mode_dispatch_local(table, g_SysThreads);
@@ -70,7 +70,7 @@ void UI_SpriteDrawRun(bof3::i16 base_x, bof3::i16 base_y, const bof3::ui_text_op
 
 void UI_IconDrawCell(bof3::u8 index, bof3::u16 x, bof3::u16 y, bof3::u8 width, bof3::u8 height, bof3::u8 shade) {
     std::array<bof3::u8, bof3::ui_text_ops::kIconCount> clut_columns{};
-    for (std::size_t i = 0u; i < clut_columns.size(); ++i) {
+    for (bof3::usize i = 0u; i < clut_columns.size(); ++i) {
         clut_columns[i] = g_UIIconClutColumns[i];
     }
     bof3::ui_text_ops::icon_draw_cell(clut_columns, index, x, y, width, height, shade, gfx_callbacks());

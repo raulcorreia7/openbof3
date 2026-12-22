@@ -10,13 +10,12 @@ import os
 import re
 import struct
 import tempfile
+import tomllib
 import unicodedata
 import zipfile
 from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
-
-import tomllib
 
 # SessionDisc and the SDK impose these same limits on archives and documents.
 ARCHIVE_BUDGET = 256 * 1024 * 1024

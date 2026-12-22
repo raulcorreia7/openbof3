@@ -10,45 +10,45 @@
 namespace bof3::actor_ops {
 
 // Fixed LP64 offsets verified against decomp headers and `objdump -dr` of native_game objects.
-inline constexpr std::size_t kScratchSelfOffset = 0x48u;
+inline constexpr usize kScratchSelfOffset = 0x48u;
 inline constexpr u32 kScratchpadBaseAddr = 0x1F800000u;
 inline constexpr u32 kPaletteMirrorAddr = 0x80039600u;
 
 // Actor offsets (LP64).
-inline constexpr std::size_t kActorStride = 0xA8u;
-inline constexpr std::size_t kActorFlagsOffset = 0x00u;
-inline constexpr std::size_t kActorSlotVar2Offset = 0x05u;
-inline constexpr std::size_t kActorModeVar3Offset = 0x06u;
-inline constexpr std::size_t kActorOptionFlagsOffset = 0x07u;
-inline constexpr std::size_t kActorDirectionOffset = 0x08u;
-inline constexpr std::size_t kActorCounterOffset = 0x0Au;
-inline constexpr std::size_t kActorArg0Offset = 0x18u;
-inline constexpr std::size_t kActorActiveFlagsOffset = 0x24u;
-inline constexpr std::size_t kActorSheetPageOffset = 0x25u;
-inline constexpr std::size_t kActorSheetRowOffset = 0x26u;
-inline constexpr std::size_t kActorDrawLayerOffset = 0x29u;
-inline constexpr std::size_t kActorMirrorOffset = 0x2Au;
-inline constexpr std::size_t kActorSortKeyOffset = 0x32u;
-inline constexpr std::size_t kActorPosXFixedOffset = 0x34u;
-inline constexpr std::size_t kActorPosYFixedOffset = 0x38u;
-inline constexpr std::size_t kActorPosZIntOffset = 0x3Eu;
-inline constexpr std::size_t kActorScaleFlagOffset = 0x48u;
-inline constexpr std::size_t kActorScriptRecordOffset = 0x4Bu;
-inline constexpr std::size_t kActorSpriteSectionOffset = 0x50u;
-inline constexpr std::size_t kActorScriptPtrOffset = 0x58u;
-inline constexpr std::size_t kActorRange54Offset = 0x60u;
-inline constexpr std::size_t kActorScriptPcOffset = 0x68u;
-inline constexpr std::size_t kActorAngleXOffset = 0x74u;
-inline constexpr std::size_t kActorAngleYOffset = 0x78u;
-inline constexpr std::size_t kActorAngleZOffset = 0x7Cu;
-inline constexpr std::size_t kActorInteractionFlagsOffset = 0x84u;
-inline constexpr std::size_t kActorMoveModeOffset = 0x88u;
-inline constexpr std::size_t kActorSelectorContextOffset = 0xA5u;
+inline constexpr usize kActorStride = 0xA8u;
+inline constexpr usize kActorFlagsOffset = 0x00u;
+inline constexpr usize kActorSlotVar2Offset = 0x05u;
+inline constexpr usize kActorModeVar3Offset = 0x06u;
+inline constexpr usize kActorOptionFlagsOffset = 0x07u;
+inline constexpr usize kActorDirectionOffset = 0x08u;
+inline constexpr usize kActorCounterOffset = 0x0Au;
+inline constexpr usize kActorArg0Offset = 0x18u;
+inline constexpr usize kActorActiveFlagsOffset = 0x24u;
+inline constexpr usize kActorSheetPageOffset = 0x25u;
+inline constexpr usize kActorSheetRowOffset = 0x26u;
+inline constexpr usize kActorDrawLayerOffset = 0x29u;
+inline constexpr usize kActorMirrorOffset = 0x2Au;
+inline constexpr usize kActorSortKeyOffset = 0x32u;
+inline constexpr usize kActorPosXFixedOffset = 0x34u;
+inline constexpr usize kActorPosYFixedOffset = 0x38u;
+inline constexpr usize kActorPosZIntOffset = 0x3Eu;
+inline constexpr usize kActorScaleFlagOffset = 0x48u;
+inline constexpr usize kActorScriptRecordOffset = 0x4Bu;
+inline constexpr usize kActorSpriteSectionOffset = 0x50u;
+inline constexpr usize kActorScriptPtrOffset = 0x58u;
+inline constexpr usize kActorRange54Offset = 0x60u;
+inline constexpr usize kActorScriptPcOffset = 0x68u;
+inline constexpr usize kActorAngleXOffset = 0x74u;
+inline constexpr usize kActorAngleYOffset = 0x78u;
+inline constexpr usize kActorAngleZOffset = 0x7Cu;
+inline constexpr usize kActorInteractionFlagsOffset = 0x84u;
+inline constexpr usize kActorMoveModeOffset = 0x88u;
+inline constexpr usize kActorSelectorContextOffset = 0xA5u;
 
 // SpawnedActor array layout (LP64).
-inline constexpr std::size_t kSpawnedActorStride = 0x88u;
-inline constexpr std::size_t kSpawnedActorCount = 20u;
-inline constexpr std::size_t kSpawnedActorTypeOffset = 0x05u;
+inline constexpr usize kSpawnedActorStride = 0x88u;
+inline constexpr usize kSpawnedActorCount = 20u;
+inline constexpr usize kSpawnedActorTypeOffset = 0x05u;
 
 // Flags and constants.
 inline constexpr u8 kActorFlagSkipPaletteStage = 0x02u;
@@ -64,22 +64,22 @@ inline constexpr u8 kActorOptNoScale = 0x40u;
 inline constexpr u8 kActorInteractionScriptPending = 0x20u;
 inline constexpr u8 kGameNone = 0xFFu;
 inline constexpr i16 kAreaCellOrigin = 0x4000;
-inline constexpr std::size_t kPaletteSemiTransEntries = 31u;
-inline constexpr std::size_t kPaletteRowShift = 5u;
-inline constexpr std::size_t kPaletteClearIndex = 0x1Fu;
+inline constexpr usize kPaletteSemiTransEntries = 31u;
+inline constexpr usize kPaletteRowShift = 5u;
+inline constexpr usize kPaletteClearIndex = 0x1Fu;
 inline constexpr u16 kPsxColorStpBit = 0x8000u;
 inline constexpr u8 kGfxTransferCapacity = 20u;
-inline constexpr std::size_t kGfxTransferDestYOffset = 20u;
+inline constexpr usize kGfxTransferDestYOffset = 20u;
 inline constexpr u8 kSheetPageSplitThreshold = 16u;
-inline constexpr std::size_t kGameLeaderCharIdOffset = 0x89u;
-inline constexpr std::size_t kSaveEventFlagsOffset = 0x650u;
-inline constexpr std::size_t kGameAreaIdOffset = 0x00u;
-inline constexpr std::size_t kGameAreaCellTypeOffset = 0x03u;
-inline constexpr std::size_t kSceneRecordOffset = 0x00u;
-inline constexpr std::size_t kSceneFlags01Offset = 0x01u;
-inline constexpr std::size_t kSceneScenarioStateOffset = 0x04u;
-inline constexpr std::size_t kSceneScriptVarsOffset = 0x10u;
-inline constexpr std::size_t kMatrixTranslationOffset = 0x14u;
+inline constexpr usize kGameLeaderCharIdOffset = 0x89u;
+inline constexpr usize kSaveEventFlagsOffset = 0x650u;
+inline constexpr usize kGameAreaIdOffset = 0x00u;
+inline constexpr usize kGameAreaCellTypeOffset = 0x03u;
+inline constexpr usize kSceneRecordOffset = 0x00u;
+inline constexpr usize kSceneFlags01Offset = 0x01u;
+inline constexpr usize kSceneScenarioStateOffset = 0x04u;
+inline constexpr usize kSceneScriptVarsOffset = 0x10u;
+inline constexpr usize kMatrixTranslationOffset = 0x14u;
 inline constexpr i32 kHookScriptReadValue = 0x16;
 
 // Script test selector IDs (decomp include/game/script.h).
@@ -170,12 +170,12 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
 
 [[nodiscard]] inline u8* read_ptr(const u8* ptr) noexcept {
     u8* value = nullptr;
-    std::memcpy(&value, ptr, sizeof(value));
+    std::memcpy(static_cast<void*>(&value), ptr, sizeof(value));
     return value;
 }
 
 inline void write_ptr(u8* ptr, u8* value) noexcept {
-    std::memcpy(ptr, &value, sizeof(value));
+    std::memcpy(ptr, static_cast<const void*>(&value), sizeof(value));
 }
 
 // Actor_ReadValue: copies sort_key from the actor selected by Script_FindSlot or Area_FindOverlappingActor.
@@ -185,21 +185,21 @@ inline void read_actor_value(SelfPtrFn get_self, const u8* actors_base, FindSlot
     if ((self[kActorActiveFlagsOffset] & kActorActiveFlagReadSlot) != 0u) {
         const i8 index = find_slot(static_cast<i32>(get_self()[kActorArg0Offset]));
         u8* dst = get_self();
-        const u8* src = actors_base + (static_cast<std::ptrdiff_t>(index) * static_cast<std::ptrdiff_t>(kActorStride));
+        const u8* src = actors_base + (static_cast<isize>(index) * static_cast<isize>(kActorStride));
         write_u16(dst + kActorSortKeyOffset, read_u16(src + kActorSortKeyOffset));
         return;
     }
     const i8 index = find_overlapping();
     if (index != static_cast<i8>(-1)) {
         u8* dst = get_self();
-        const u8* src = actors_base + (static_cast<std::ptrdiff_t>(index) * static_cast<std::ptrdiff_t>(kActorStride));
+        const u8* src = actors_base + (static_cast<isize>(index) * static_cast<isize>(kActorStride));
         write_u16(dst + kActorSortKeyOffset, read_u16(src + kActorSortKeyOffset));
     }
 }
 
 // Actor_DispatchAll: runs g_ActorTypes[slot->type]() for each in-use spawned actor slot.
 inline void dispatch_all_spawned(u8* spawned_base, const CallbackFn* actor_types, SetSelfFn set_self) {
-    for (std::size_t i = 0u; i < kSpawnedActorCount; ++i) {
+    for (usize i = 0u; i < kSpawnedActorCount; ++i) {
         u8* slot = spawned_base + (i * kSpawnedActorStride);
         if (slot[kActorFlagsOffset] != 0u) {
             set_self(slot);
@@ -241,14 +241,14 @@ inline void project_for_draw(u8* self, u8 area_draw_mode, CallbackFn project_vis
 // Actor_SetSemiTransparent: sets STP bit on entries 0..30 of the actor's palette row and clears entry 31.
 inline void set_semi_transparent(u16* palette_mirror, SelfPtrFn get_self, u8* palette_pending) noexcept {
     const u8* self = get_self();
-    const std::size_t row = static_cast<std::size_t>(self[kActorSlotVar2Offset]);
-    for (std::size_t i = 0u; i < kPaletteSemiTransEntries; ++i) {
-        const std::size_t idx = (row << kPaletteRowShift) + i;
+    const auto row = static_cast<usize>(self[kActorSlotVar2Offset]);
+    for (usize i = 0u; i < kPaletteSemiTransEntries; ++i) {
+        const usize idx = (row << kPaletteRowShift) + i;
         palette_mirror[idx] = static_cast<u16>(palette_mirror[idx] | kPsxColorStpBit);
     }
     u8* updated_self = get_self();
     updated_self[kActorFlagsOffset] = static_cast<u8>(updated_self[kActorFlagsOffset] | kActorFlagSemiTransparent);
-    const std::size_t clear_row = static_cast<std::size_t>(get_self()[kActorSlotVar2Offset]);
+    const auto clear_row = static_cast<usize>(get_self()[kActorSlotVar2Offset]);
     *palette_pending = 1u;
     palette_mirror[(clear_row << kPaletteRowShift) + kPaletteClearIndex] = 0u;
 }
@@ -259,10 +259,10 @@ inline void select_sprite(SelfPtrFn get_self, u32 record_index, const TransferSt
     u8* header = read_ptr(self + kActorSpriteSectionOffset);
     u8* base0 = header + read_i32(header + 0x00u);
     u8* base8 = header + read_i32(header + 0x08u);
-    const u8* entry = header + read_i32(header + 0x0Cu) + (static_cast<std::size_t>(record_index & 0xFFu) * 3u);
+    const u8* entry = header + read_i32(header + 0x0Cu) + (static_cast<usize>(record_index & 0xFFu) * 3u);
 
     if ((self[kActorFlagsOffset] & kActorFlagSkipPaletteStage) == 0u && *transfer.count < kGfxTransferCapacity) {
-        const std::size_t idx = static_cast<std::size_t>(*transfer.count);
+        const auto idx = static_cast<usize>(*transfer.count);
         const u8 level = self[kActorSheetPageOffset];
         if (level > kSheetPageSplitThreshold) {
             transfer.dest_params[idx] = static_cast<u16>((level - 0x10u) << 6u);
@@ -271,48 +271,48 @@ inline void select_sprite(SelfPtrFn get_self, u32 record_index, const TransferSt
             transfer.dest_params[idx] = static_cast<u16>(level << 6u);
             transfer.dest_params[kGfxTransferDestYOffset + idx] = static_cast<u16>(self[kActorSheetRowOffset]);
         }
-        const u32 src_offset = read_u32(base0 + (static_cast<std::size_t>(entry[0]) * sizeof(u32)));
+        const u32 src_offset = read_u32(base0 + (static_cast<usize>(entry[0]) * sizeof(u32)));
         transfer.sources[idx] = transfer.guest_addr(base0 + src_offset);
         *transfer.count = static_cast<u8>(idx + 1u);
     }
 
     get_self()[kActorMirrorOffset] = entry[2];
-    const u16 script_offset = read_u16(base8 + (static_cast<std::size_t>(entry[1]) * sizeof(u16)));
+    const u16 script_offset = read_u16(base8 + (static_cast<usize>(entry[1]) * sizeof(u16)));
     write_ptr(get_self() + kActorScriptPtrOffset, base8 + script_offset);
 }
 
 // Script_ReadValue: evaluates the script test selector ID (0..14), returning 0xFF otherwise.
 [[nodiscard]] inline i32 read_script_value(u32 type, const ScriptReadEnv& env) {
     switch (static_cast<u8>(type & 0xFFu)) {
-        case kScriptTestSceneRecord:
-        case kScriptTestSceneRecordAtMost:
-            return static_cast<i8>(env.scene_frame[kSceneRecordOffset]);
-        case kScriptTestAreaId:
-            return static_cast<i32>(read_u16(env.game_area + kGameAreaIdOffset));
-        case kScriptTestSceneFlag:
-            return **env.scene_flags;
-        case kScriptTestVar0:
-        case kScriptTestVar1:
-        case kScriptTestVar2:
-        case kScriptTestVar3:
-            return static_cast<i32>(
-                env.scene_frame[kSceneScriptVarsOffset + static_cast<std::size_t>((type & 0xFFu) - kScriptTestVar0)]);
-        case kScriptTestScenarioState:
-            return static_cast<i8>(env.scene_frame[kSceneScenarioStateOffset]);
-        case kScriptTestCellType:
-            return static_cast<i32>(env.game_area[kGameAreaCellTypeOffset]);
-        case kScriptTestScenarioFlag:
-            return static_cast<i32>(env.scene_frame[kSceneFlags01Offset] & 0x1u);
-        case kScriptTestScriptPc:
-            return static_cast<i32>(read_u16(env.get_self() + kActorScriptPcOffset));
-        case kScriptTestLeader:
-            return static_cast<i32>(env.game[kGameLeaderCharIdOffset]);
-        case kScriptTestEventFlag:
-            return read_i32(env.save_data + kSaveEventFlagsOffset);
-        case kScriptTestVitalItem:
-            return 1;
-        default:
-            return 0xFF;
+    case kScriptTestSceneRecord:
+    case kScriptTestSceneRecordAtMost:
+        return static_cast<i8>(env.scene_frame[kSceneRecordOffset]);
+    case kScriptTestAreaId:
+        return static_cast<i32>(read_u16(env.game_area + kGameAreaIdOffset));
+    case kScriptTestSceneFlag:
+        return **env.scene_flags;
+    case kScriptTestVar0:
+    case kScriptTestVar1:
+    case kScriptTestVar2:
+    case kScriptTestVar3:
+        return static_cast<i32>(
+            env.scene_frame[kSceneScriptVarsOffset + static_cast<usize>((type & 0xFFu) - kScriptTestVar0)]);
+    case kScriptTestScenarioState:
+        return static_cast<i8>(env.scene_frame[kSceneScenarioStateOffset]);
+    case kScriptTestCellType:
+        return static_cast<i32>(env.game_area[kGameAreaCellTypeOffset]);
+    case kScriptTestScenarioFlag:
+        return static_cast<i32>(env.scene_frame[kSceneFlags01Offset] & 0x1u);
+    case kScriptTestScriptPc:
+        return static_cast<i32>(read_u16(env.get_self() + kActorScriptPcOffset));
+    case kScriptTestLeader:
+        return static_cast<i32>(env.game[kGameLeaderCharIdOffset]);
+    case kScriptTestEventFlag:
+        return read_i32(env.save_data + kSaveEventFlagsOffset);
+    case kScriptTestVitalItem:
+        return 1;
+    default:
+        return 0xFF;
     }
 }
 
@@ -328,7 +328,7 @@ inline void dispatch_selector(SelfPtrFn get_self, const u8* current_actor, const
         (void)cb.request(selector);
         return;
     }
-    const std::size_t spec_offset = static_cast<std::size_t>(selector) * 2u;
+    const usize spec_offset = static_cast<usize>(selector) * 2u;
     self[kActorMirrorOffset] = selector_specs[spec_offset + 1u];
     const u8 context = current_actor[kActorSelectorContextOffset];
     if (context == kGameNone) {

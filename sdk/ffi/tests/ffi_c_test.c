@@ -5,23 +5,75 @@
 #include <string.h>
 
 #ifndef OPENBOF_GOLDEN_DIR_ENV
-#define OPENBOF_GOLDEN_DIR_ENV "OPENBOF_GOLDEN_DIR"
+  #define OPENBOF_GOLDEN_DIR_ENV "OPENBOF_GOLDEN_DIR"
 #endif
+
+static void zero_bytes(void* dst, size_t n) {
+    unsigned char* p = (unsigned char*)dst;
+    for (size_t i = 0; i < n; ++i) {
+        p[i] = 0;
+    }
+}
+
+static void copy_bytes(void* dst, const void* src, size_t n) {
+    unsigned char* d = (unsigned char*)dst;
+    const unsigned char* s = (const unsigned char*)src;
+    for (size_t i = 0; i < n; ++i) {
+        d[i] = s[i];
+    }
+}
+
+static void write_int_stderr(int value) {
+    char digits[32];
+    size_t pos = sizeof(digits);
+    unsigned int u = (value < 0) ? (unsigned int)(-(value + 1)) + 1U : (unsigned int)value;
+    do {
+        digits[--pos] = (char)('0' + (u % 10U));
+        u /= 10U;
+    } while (u != 0U);
+    if (value < 0) {
+        digits[--pos] = '-';
+    }
+    (void)fwrite(digits + pos, 1, sizeof(digits) - pos, stderr);
+}
+
+static int report_failure(const char* file, int line, const char* expr) {
+    (void)fputs("FAIL ", stderr);
+    (void)fputs(file, stderr);
+    (void)fputc(':', stderr);
+    write_int_stderr(line);
+    (void)fputs(": ", stderr);
+    (void)fputs(expr, stderr);
+    (void)fputc('\n', stderr);
+    return 1;
+}
 
 #define CHECK(expr)                                                                                                    \
     do {                                                                                                               \
         if (!(expr)) {                                                                                                 \
-            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr);                                            \
-            return 1;                                                                                                  \
+            return report_failure(__FILE__, __LINE__, #expr);                                                          \
+        }                                                                                                              \
+    } while (0)
+
+#define CHECK_FAIL(expr)                                                                                               \
+    do {                                                                                                               \
+        if (!(expr)) {                                                                                                 \
+            (void)report_failure(__FILE__, __LINE__, #expr);                                                           \
+            goto fail;                                                                                                 \
         }                                                                                                              \
     } while (0)
 
 static uint8_t* read_all(const char* dir, const char* name, size_t* out_len) {
     char path[1024];
-    int written = snprintf(path, sizeof(path), "%s/%s", dir, name);
-    if (written <= 0 || (size_t)written >= sizeof(path)) {
+    const size_t dir_len = strlen(dir);
+    const size_t name_len = strlen(name);
+    if (dir_len >= sizeof(path) || name_len >= sizeof(path) - dir_len - 1U) {
         return NULL;
     }
+    copy_bytes(path, dir, dir_len);
+    path[dir_len] = '/';
+    copy_bytes(path + dir_len + 1U, name, name_len);
+    path[dir_len + 1U + name_len] = '\0';
     FILE* file = fopen(path, "rb");
     if (!file) {
         return NULL;
@@ -106,62 +158,66 @@ static int test_abi_and_memcard_roundtrip(void) {
     CHECK(OPENBOF_FFI_ABI_VERSION == UINT32_C(2));
     CHECK(openbof_ffi_abi_version() == OPENBOF_FFI_ABI_VERSION);
 
+    int rc = 1;
     uint8_t* card = (uint8_t*)malloc(OPENBOF_MEMCARD_SIZE);
     uint8_t* payload = (uint8_t*)calloc(OPENBOF_MEMCARD_BLOCK_SIZE, 1);
     uint8_t* read_back = (uint8_t*)calloc(OPENBOF_MEMCARD_BLOCK_SIZE, 1);
-    CHECK(card != NULL && payload != NULL && read_back != NULL);
+    CHECK_FAIL(card != NULL && payload != NULL && read_back != NULL);
 
-    CHECK(openbof_memcard_format_blank(card, OPENBOF_MEMCARD_SIZE) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(openbof_memcard_format_blank(card, OPENBOF_MEMCARD_SIZE) == OPENBOF_STATUS_OK);
 
     uint8_t valid = 0;
-    CHECK(openbof_memcard_validate(card, OPENBOF_MEMCARD_SIZE, &valid) == OPENBOF_STATUS_OK);
-    CHECK(valid == 1);
+    CHECK_FAIL(openbof_memcard_validate(card, OPENBOF_MEMCARD_SIZE, &valid) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(valid == 1);
 
     uint8_t csum = 0;
-    CHECK(openbof_memcard_frame_checksum(card, OPENBOF_MEMCARD_FRAME_SIZE, &csum) == OPENBOF_STATUS_OK);
-    CHECK(csum == 14);
-    CHECK(openbof_memcard_frame_checksum(card + OPENBOF_MEMCARD_FRAME_SIZE, OPENBOF_MEMCARD_FRAME_SIZE, &csum) ==
-          OPENBOF_STATUS_OK);
-    CHECK(csum == 160);
+    CHECK_FAIL(openbof_memcard_frame_checksum(card, OPENBOF_MEMCARD_FRAME_SIZE, &csum) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(csum == 14);
+    CHECK_FAIL(openbof_memcard_frame_checksum(card + OPENBOF_MEMCARD_FRAME_SIZE, OPENBOF_MEMCARD_FRAME_SIZE, &csum) ==
+               OPENBOF_STATUS_OK);
+    CHECK_FAIL(csum == 160);
 
     payload[0] = 0x53;
     payload[OPENBOF_MEMCARD_BLOCK_SIZE - 1] = 0xA5;
-    CHECK(openbof_memcard_write_slot(card, OPENBOF_MEMCARD_SIZE, 1, "BASLUS-00422TEST", payload,
-                                     OPENBOF_MEMCARD_BLOCK_SIZE) == OPENBOF_STATUS_OK);
-    CHECK(openbof_memcard_validate(card, OPENBOF_MEMCARD_SIZE, &valid) == OPENBOF_STATUS_OK);
-    CHECK(valid == 1);
+    CHECK_FAIL(openbof_memcard_write_slot(card, OPENBOF_MEMCARD_SIZE, 1, "BASLUS-00422TEST", payload,
+                                          OPENBOF_MEMCARD_BLOCK_SIZE) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(openbof_memcard_validate(card, OPENBOF_MEMCARD_SIZE, &valid) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(valid == 1);
 
     openbof_memcard_slot_info_t info;
-    CHECK(openbof_memcard_read_slot(card, OPENBOF_MEMCARD_SIZE, 1, &info, read_back, OPENBOF_MEMCARD_BLOCK_SIZE) ==
-          OPENBOF_STATUS_OK);
-    CHECK(info.occupied == 1);
-    CHECK(info.size == OPENBOF_MEMCARD_BLOCK_SIZE);
-    CHECK(info.next_block == UINT16_C(0xFFFF));
-    CHECK(strcmp(info.filename, "BASLUS-00422TEST") == 0);
-    CHECK(memcmp(read_back, payload, OPENBOF_MEMCARD_BLOCK_SIZE) == 0);
+    CHECK_FAIL(openbof_memcard_read_slot(card, OPENBOF_MEMCARD_SIZE, 1, &info, read_back, OPENBOF_MEMCARD_BLOCK_SIZE) ==
+               OPENBOF_STATUS_OK);
+    CHECK_FAIL(info.occupied == 1);
+    CHECK_FAIL(info.size == OPENBOF_MEMCARD_BLOCK_SIZE);
+    CHECK_FAIL(info.next_block == UINT16_C(0xFFFF));
+    CHECK_FAIL(strcmp(info.filename, "BASLUS-00422TEST") == 0);
+    CHECK_FAIL(memcmp(read_back, payload, OPENBOF_MEMCARD_BLOCK_SIZE) == 0);
 
     /* Error mapping checks. */
-    CHECK(openbof_memcard_read_slot(card, OPENBOF_MEMCARD_SIZE, 0, &info, NULL, 0) == OPENBOF_STATUS_OUT_OF_RANGE);
-    CHECK(openbof_memcard_read_slot(card, OPENBOF_MEMCARD_SIZE, 16, &info, NULL, 0) == OPENBOF_STATUS_OUT_OF_RANGE);
-    CHECK(openbof_memcard_format_blank(card, 128) == OPENBOF_STATUS_INVALID_ARGUMENT);
-    CHECK(openbof_tim_inspect(card, 4, NULL) == OPENBOF_STATUS_INVALID_ARGUMENT);
+    CHECK_FAIL(openbof_memcard_read_slot(card, OPENBOF_MEMCARD_SIZE, 0, &info, NULL, 0) == OPENBOF_STATUS_OUT_OF_RANGE);
+    CHECK_FAIL(openbof_memcard_read_slot(card, OPENBOF_MEMCARD_SIZE, 16, &info, NULL, 0) ==
+               OPENBOF_STATUS_OUT_OF_RANGE);
+    CHECK_FAIL(openbof_memcard_format_blank(card, 128) == OPENBOF_STATUS_INVALID_ARGUMENT);
+    CHECK_FAIL(openbof_tim_inspect(card, 4, NULL) == OPENBOF_STATUS_INVALID_ARGUMENT);
 
     card[0] = 'X';
-    CHECK(openbof_memcard_validate(card, OPENBOF_MEMCARD_SIZE, &valid) == OPENBOF_STATUS_OK);
-    CHECK(valid == 0);
+    CHECK_FAIL(openbof_memcard_validate(card, OPENBOF_MEMCARD_SIZE, &valid) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(valid == 0);
+    rc = 0;
 
+fail:
     free(read_back);
     free(payload);
     free(card);
-    return 0;
+    return rc;
 }
 
 static int test_synthetic_emi_extract(void) {
     uint8_t emi[4096];
-    memset(emi, 0, sizeof(emi));
+    zero_bytes(emi, sizeof(emi));
     write_u32_le(emi, 2);
     write_u32_le(emi + 4, 0);
-    memcpy(emi + 8, "MATH_TBL", 8);
+    copy_bytes(emi + 8, "MATH_TBL", 8);
     /* Entry 0: 16 bytes; Entry 1: 0 bytes. */
     write_u32_le(emi + 16, 16);
     write_u32_le(emi + 20, UINT32_C(0x80010000));
@@ -177,7 +233,7 @@ static int test_synthetic_emi_extract(void) {
     CHECK(written == 16);
 
     uint8_t out[16];
-    memset(out, 0, sizeof(out));
+    zero_bytes(out, sizeof(out));
     CHECK(openbof_emi_extract_entry(emi, sizeof(emi), 0, out, 15, &written) == OPENBOF_STATUS_BUFFER_TOO_SMALL);
     CHECK(written == 16);
     CHECK(openbof_emi_extract_entry(emi, sizeof(emi), 0, out, sizeof(out), &written) == OPENBOF_STATUS_OK);
@@ -194,7 +250,7 @@ static int test_synthetic_emi_extract(void) {
 
 static int test_synthetic_tim_4bpp(void) {
     uint16_t clut[32];
-    memset(clut, 0, sizeof(clut));
+    zero_bytes(clut, sizeof(clut));
     clut[0] = UINT16_C(0x0000);
     clut[1] = UINT16_C(0x8000);
     clut[2] = UINT16_C(0x001F);
@@ -207,7 +263,8 @@ static int test_synthetic_tim_4bpp(void) {
     uint8_t tim[128];
     size_t len = build_tim(tim, 8U, clut, 16, 2, img, 1, 1);
 
-    uint32_t w = 0, h = 0;
+    uint32_t w = 0;
+    uint32_t h = 0;
     uint8_t rgba[16];
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, NULL, 1, &w, &h) == OPENBOF_STATUS_INVALID_ARGUMENT);
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, NULL, 0, &w, &h) == OPENBOF_STATUS_OK);
@@ -233,7 +290,8 @@ static int test_synthetic_tim_4bpp(void) {
 static int test_synthetic_tim_other_modes(void) {
     uint8_t tim[128];
     uint8_t rgba[16];
-    uint32_t w = 0, h = 0;
+    uint32_t w = 0;
+    uint32_t h = 0;
 
     /* 8bpp valid + out-of-bounds CLUT index. */
     const uint16_t clut8[4] = {UINT16_C(0x0000), UINT16_C(0x001F), UINT16_C(0x83E0), UINT16_C(0x7C00)};
@@ -271,12 +329,12 @@ static int test_synthetic_vab_decode(void) {
     /* 0-program VAB header: 32 + 128*16 + 256*2 = 2592 bytes. */
     uint8_t vh[2592];
     uint8_t vb[48];
-    memset(vh, 0, sizeof(vh));
-    memset(vb, 0, sizeof(vb));
-    memcpy(vh, "pBAV", 4);
+    zero_bytes(vh, sizeof(vh));
+    zero_bytes(vb, sizeof(vb));
+    copy_bytes(vh, "pBAV", 4);
     write_u32_le(vh + 4, 7);
     write_u32_le(vh + 12, (uint32_t)(sizeof(vh) + sizeof(vb)));
-    write_u16_le(vh + 22, 2); /* sample_count */
+    write_u16_le(vh + 22, 2);       /* sample_count */
     write_u16_le(vh + 2080 + 2, 2); /* sample 1: 16 bytes (1 block) */
     write_u16_le(vh + 2080 + 4, 4); /* sample 2: 32 bytes (2 blocks) */
 
@@ -329,148 +387,168 @@ static int test_synthetic_codecs(void) {
 }
 
 static int test_golden_memcard(const char* dir) {
+    int rc = 1;
     size_t len = 0;
     uint8_t* blank = read_all(dir, "memcard_blank.mcr", &len);
-    CHECK(blank != NULL);
-    CHECK(len == OPENBOF_MEMCARD_SIZE);
+    uint8_t* one_slot = NULL;
+    CHECK_FAIL(blank != NULL);
+    CHECK_FAIL(len == OPENBOF_MEMCARD_SIZE);
     uint8_t valid = 0;
-    CHECK(openbof_memcard_validate(blank, len, &valid) == OPENBOF_STATUS_OK);
-    CHECK(valid == 1);
+    CHECK_FAIL(openbof_memcard_validate(blank, len, &valid) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(valid == 1);
     free(blank);
+    blank = NULL;
 
-    uint8_t* one_slot = read_all(dir, "memcard_one_slot.mcr", &len);
-    CHECK(one_slot != NULL);
-    CHECK(len == OPENBOF_MEMCARD_SIZE);
-    CHECK(openbof_memcard_validate(one_slot, len, &valid) == OPENBOF_STATUS_OK);
-    CHECK(valid == 1);
+    one_slot = read_all(dir, "memcard_one_slot.mcr", &len);
+    CHECK_FAIL(one_slot != NULL);
+    CHECK_FAIL(len == OPENBOF_MEMCARD_SIZE);
+    CHECK_FAIL(openbof_memcard_validate(one_slot, len, &valid) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(valid == 1);
     uint8_t frame1_csum = 0;
-    CHECK(openbof_memcard_frame_checksum(one_slot + OPENBOF_MEMCARD_FRAME_SIZE, OPENBOF_MEMCARD_FRAME_SIZE,
-                                         &frame1_csum) == OPENBOF_STATUS_OK);
-    CHECK(frame1_csum == 100);
+    CHECK_FAIL(openbof_memcard_frame_checksum(one_slot + OPENBOF_MEMCARD_FRAME_SIZE, OPENBOF_MEMCARD_FRAME_SIZE,
+                                              &frame1_csum) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(frame1_csum == 100);
     openbof_memcard_slot_info_t slot_info;
-    CHECK(openbof_memcard_read_slot(one_slot, len, 1, &slot_info, NULL, 0) == OPENBOF_STATUS_OK);
-    CHECK(slot_info.occupied == 1);
-    CHECK(strcmp(slot_info.filename, "BASLUS-00422TEST") == 0);
+    CHECK_FAIL(openbof_memcard_read_slot(one_slot, len, 1, &slot_info, NULL, 0) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(slot_info.occupied == 1);
+    CHECK_FAIL(strcmp(slot_info.filename, "BASLUS-00422TEST") == 0);
+    rc = 0;
+
+fail:
     free(one_slot);
-    return 0;
+    free(blank);
+    return rc;
 }
 
 static int test_golden_emi(const char* dir) {
+    int rc = 1;
     size_t len = 0;
     uint8_t* emi = read_all(dir, "synthetic.emi", &len);
-    CHECK(emi != NULL);
-    CHECK(len == 6144);
+    uint8_t* tim = NULL;
+    CHECK_FAIL(emi != NULL);
+    CHECK_FAIL(len == 6144);
     openbof_emi_info_t emi_info;
-    CHECK(openbof_emi_inspect(emi, len, &emi_info) == OPENBOF_STATUS_OK);
-    CHECK(emi_info.version == 0);
-    CHECK(emi_info.entry_count == 2);
-    CHECK(emi_info.sector_size == 2048);
-    CHECK(strcmp(emi_info.magic, "MATH_TBL") == 0);
+    CHECK_FAIL(openbof_emi_inspect(emi, len, &emi_info) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(emi_info.version == 0);
+    CHECK_FAIL(emi_info.entry_count == 2);
+    CHECK_FAIL(emi_info.sector_size == 2048);
+    CHECK_FAIL(strcmp(emi_info.magic, "MATH_TBL") == 0);
     openbof_emi_entry_info_t e0;
     openbof_emi_entry_info_t e1;
-    CHECK(openbof_emi_entry_info(emi, len, 0, &e0) == OPENBOF_STATUS_OK);
-    CHECK(openbof_emi_entry_info(emi, len, 1, &e1) == OPENBOF_STATUS_OK);
-    CHECK(e0.size == 192 && e0.ram_ptr == UINT32_C(0x80010000) && e0.file_type == 0);
-    CHECK(e1.size == 256 && e1.ram_ptr == UINT32_C(0x80020000) && e1.file_type == 0);
-    CHECK(openbof_emi_entry_info(emi, len, 2, &e0) == OPENBOF_STATUS_OUT_OF_RANGE);
+    CHECK_FAIL(openbof_emi_entry_info(emi, len, 0, &e0) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(openbof_emi_entry_info(emi, len, 1, &e1) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(e0.size == 192 && e0.ram_ptr == UINT32_C(0x80010000) && e0.file_type == 0);
+    CHECK_FAIL(e1.size == 256 && e1.ram_ptr == UINT32_C(0x80020000) && e1.file_type == 0);
+    CHECK_FAIL(openbof_emi_entry_info(emi, len, 2, &e0) == OPENBOF_STATUS_OUT_OF_RANGE);
 
     /* Extract entry 0 and verify it matches synthetic.tim byte-for-byte. */
     size_t tim_len = 0;
-    uint8_t* tim = read_all(dir, "synthetic.tim", &tim_len);
-    CHECK(tim != NULL && tim_len == 192);
+    tim = read_all(dir, "synthetic.tim", &tim_len);
+    CHECK_FAIL(tim != NULL && tim_len == 192);
     size_t written = 0;
-    CHECK(openbof_emi_extract_entry(emi, len, 0, NULL, 0, &written) == OPENBOF_STATUS_OK && written == 192);
+    CHECK_FAIL(openbof_emi_extract_entry(emi, len, 0, NULL, 0, &written) == OPENBOF_STATUS_OK && written == 192);
     uint8_t extracted[256];
-    CHECK(openbof_emi_extract_entry(emi, len, 0, extracted, 191, &written) == OPENBOF_STATUS_BUFFER_TOO_SMALL &&
-          written == 192);
-    CHECK(openbof_emi_extract_entry(emi, len, 0, extracted, 192, &written) == OPENBOF_STATUS_OK && written == 192);
-    CHECK(memcmp(extracted, tim, tim_len) == 0);
-    CHECK(openbof_emi_extract_entry(emi, len, 1, extracted, sizeof(extracted), &written) == OPENBOF_STATUS_OK &&
-          written == 256);
-    CHECK(extracted[0] == 0x07 && extracted[1] == 0x14 && extracted[2] == 0x21 && extracted[3] == 0x2E);
-    CHECK(openbof_emi_extract_entry(emi, len, 2, extracted, sizeof(extracted), &written) == OPENBOF_STATUS_OUT_OF_RANGE);
+    CHECK_FAIL(openbof_emi_extract_entry(emi, len, 0, extracted, 191, &written) == OPENBOF_STATUS_BUFFER_TOO_SMALL &&
+               written == 192);
+    CHECK_FAIL(openbof_emi_extract_entry(emi, len, 0, extracted, 192, &written) == OPENBOF_STATUS_OK && written == 192);
+    CHECK_FAIL(memcmp(extracted, tim, tim_len) == 0);
+    CHECK_FAIL(openbof_emi_extract_entry(emi, len, 1, extracted, sizeof(extracted), &written) == OPENBOF_STATUS_OK &&
+               written == 256);
+    CHECK_FAIL(extracted[0] == 0x07 && extracted[1] == 0x14 && extracted[2] == 0x21 && extracted[3] == 0x2E);
+    CHECK_FAIL(openbof_emi_extract_entry(emi, len, 2, extracted, sizeof(extracted), &written) ==
+               OPENBOF_STATUS_OUT_OF_RANGE);
+    rc = 0;
 
+fail:
     free(tim);
     free(emi);
-    return 0;
+    return rc;
 }
 
 static int test_golden_tim(const char* dir) {
+    int rc = 1;
     size_t len = 0;
     uint8_t* tim = read_all(dir, "synthetic.tim", &len);
-    CHECK(tim != NULL);
-    CHECK(len == 192);
+    CHECK_FAIL(tim != NULL);
+    CHECK_FAIL(len == 192);
     openbof_tim_info_t tim_info;
-    CHECK(openbof_tim_inspect(tim, len, &tim_info) == OPENBOF_STATUS_OK);
-    CHECK(tim_info.mode == OPENBOF_TIM_MODE_INDEXED4);
-    CHECK(tim_info.flags == 8);
-    CHECK(tim_info.has_clut == 1);
-    CHECK(tim_info.clut_width_words == 16 && tim_info.clut_height == 1);
-    CHECK(tim_info.image_width_words == 4 && tim_info.image_height == 16);
-    CHECK(tim_info.pixel_width == 16 && tim_info.pixel_height == 16);
+    CHECK_FAIL(openbof_tim_inspect(tim, len, &tim_info) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(tim_info.mode == OPENBOF_TIM_MODE_INDEXED4);
+    CHECK_FAIL(tim_info.flags == 8);
+    CHECK_FAIL(tim_info.has_clut == 1);
+    CHECK_FAIL(tim_info.clut_width_words == 16 && tim_info.clut_height == 1);
+    CHECK_FAIL(tim_info.image_width_words == 4 && tim_info.image_height == 16);
+    CHECK_FAIL(tim_info.pixel_width == 16 && tim_info.pixel_height == 16);
 
-    uint32_t w = 0, h = 0;
+    uint32_t w = 0;
+    uint32_t h = 0;
     uint8_t rgba[16 * 16 * 4];
-    CHECK(openbof_tim_decode_rgba8(tim, len, 0, NULL, 0, &w, &h) == OPENBOF_STATUS_OK);
-    CHECK(w == 16 && h == 16);
-    CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba) - 1, &w, &h) == OPENBOF_STATUS_BUFFER_TOO_SMALL);
-    CHECK(openbof_tim_decode_rgba8(tim, len, 1, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OUT_OF_RANGE);
-    CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(openbof_tim_decode_rgba8(tim, len, 0, NULL, 0, &w, &h) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(w == 16 && h == 16);
+    CHECK_FAIL(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba) - 1, &w, &h) ==
+               OPENBOF_STATUS_BUFFER_TOO_SMALL);
+    CHECK_FAIL(openbof_tim_decode_rgba8(tim, len, 1, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OUT_OF_RANGE);
+    CHECK_FAIL(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OK);
 
     /* Verify every pixel matches the 4bpp TIM CLUT words (0x8000..0x800F, STP set -> alpha 0x80). */
     for (size_t i = 0; i < 16U * 16U; ++i) {
         uint8_t packed = tim[64U + i / 2U];
         uint8_t idx = (i % 2U == 0U) ? (packed & 0x0FU) : (uint8_t)(packed >> 4U);
         uint8_t expected_r = (uint8_t)((idx << 3U) | (idx >> 2U));
-        CHECK(rgba[i * 4U] == expected_r && rgba[i * 4U + 1U] == 0 && rgba[i * 4U + 2U] == 0 &&
-              rgba[i * 4U + 3U] == 0x80);
+        CHECK_FAIL(rgba[i * 4U] == expected_r && rgba[i * 4U + 1U] == 0 && rgba[i * 4U + 2U] == 0 &&
+                   rgba[i * 4U + 3U] == 0x80);
     }
+    rc = 0;
 
+fail:
     free(tim);
-    return 0;
+    return rc;
 }
 
 static int test_golden_vab(const char* dir) {
+    int rc = 1;
     size_t vh_len = 0;
     size_t vb_len = 0;
     uint8_t* vh = read_all(dir, "synthetic.vh", &vh_len);
     uint8_t* vb = read_all(dir, "synthetic.vb", &vb_len);
-    CHECK(vh != NULL && vh_len == 3104);
-    CHECK(vb != NULL && vb_len == 32);
+    CHECK_FAIL(vh != NULL && vh_len == 3104);
+    CHECK_FAIL(vb != NULL && vb_len == 32);
     openbof_vab_info_t vab_info;
-    CHECK(openbof_vab_inspect(vh, vh_len, vb, vb_len, &vab_info) == OPENBOF_STATUS_OK);
-    CHECK(vab_info.version == 7);
-    CHECK(vab_info.header_bytes == 3104);
-    CHECK(vab_info.body_bytes == 32);
-    CHECK(vab_info.program_blocks == 1);
-    CHECK(vab_info.tone_count == 1);
-    CHECK(vab_info.sample_count == 1);
-    CHECK(vab_info.adpcm_frames == 2);
-    CHECK(openbof_vab_inspect(vh, vh_len, vb, 16, &vab_info) == OPENBOF_STATUS_INVALID_FORMAT);
+    CHECK_FAIL(openbof_vab_inspect(vh, vh_len, vb, vb_len, &vab_info) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(vab_info.version == 7);
+    CHECK_FAIL(vab_info.header_bytes == 3104);
+    CHECK_FAIL(vab_info.body_bytes == 32);
+    CHECK_FAIL(vab_info.program_blocks == 1);
+    CHECK_FAIL(vab_info.tone_count == 1);
+    CHECK_FAIL(vab_info.sample_count == 1);
+    CHECK_FAIL(vab_info.adpcm_frames == 2);
+    CHECK_FAIL(openbof_vab_inspect(vh, vh_len, vb, 16, &vab_info) == OPENBOF_STATUS_INVALID_FORMAT);
 
     uint64_t offset = 1;
     uint32_t bytes = 0;
-    CHECK(openbof_vab_sample_info(vh, vh_len, vb, vb_len, 0, &offset, &bytes) == OPENBOF_STATUS_OUT_OF_RANGE);
-    CHECK(openbof_vab_sample_info(vh, vh_len, vb, vb_len, 2, &offset, &bytes) == OPENBOF_STATUS_OUT_OF_RANGE);
-    CHECK(openbof_vab_sample_info(vh, vh_len, vb, 16, 1, &offset, &bytes) == OPENBOF_STATUS_INVALID_FORMAT);
-    CHECK(openbof_vab_sample_info(vh, vh_len, vb, vb_len, 1, &offset, &bytes) == OPENBOF_STATUS_OK);
-    CHECK(offset == 0 && bytes == 32);
+    CHECK_FAIL(openbof_vab_sample_info(vh, vh_len, vb, vb_len, 0, &offset, &bytes) == OPENBOF_STATUS_OUT_OF_RANGE);
+    CHECK_FAIL(openbof_vab_sample_info(vh, vh_len, vb, vb_len, 2, &offset, &bytes) == OPENBOF_STATUS_OUT_OF_RANGE);
+    CHECK_FAIL(openbof_vab_sample_info(vh, vh_len, vb, 16, 1, &offset, &bytes) == OPENBOF_STATUS_INVALID_FORMAT);
+    CHECK_FAIL(openbof_vab_sample_info(vh, vh_len, vb, vb_len, 1, &offset, &bytes) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(offset == 0 && bytes == 32);
 
     size_t sample_count = 0;
     int16_t pcm[56];
-    CHECK(openbof_vab_decode_sample_pcm16(vh, vh_len, vb, vb_len, 1, NULL, 0, &sample_count) == OPENBOF_STATUS_OK);
-    CHECK(sample_count == 56);
-    CHECK(openbof_vab_decode_sample_pcm16(vh, vh_len, vb, vb_len, 1, pcm, 55, &sample_count) ==
-          OPENBOF_STATUS_BUFFER_TOO_SMALL);
-    CHECK(openbof_vab_decode_sample_pcm16(vh, vh_len, vb, vb_len, 1, pcm, 56, &sample_count) == OPENBOF_STATUS_OK);
-    CHECK(sample_count == 56);
+    CHECK_FAIL(openbof_vab_decode_sample_pcm16(vh, vh_len, vb, vb_len, 1, NULL, 0, &sample_count) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(sample_count == 56);
+    CHECK_FAIL(openbof_vab_decode_sample_pcm16(vh, vh_len, vb, vb_len, 1, pcm, 55, &sample_count) ==
+               OPENBOF_STATUS_BUFFER_TOO_SMALL);
+    CHECK_FAIL(openbof_vab_decode_sample_pcm16(vh, vh_len, vb, vb_len, 1, pcm, 56, &sample_count) == OPENBOF_STATUS_OK);
+    CHECK_FAIL(sample_count == 56);
     for (size_t i = 0; i < 56; ++i) {
-        CHECK(pcm[i] == 0);
+        CHECK_FAIL(pcm[i] == 0);
     }
+    rc = 0;
 
+fail:
     free(vh);
     free(vb);
-    return 0;
+    return rc;
 }
 
 static int test_golden_fixtures(const char* dir) {

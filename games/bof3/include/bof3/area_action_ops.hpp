@@ -11,27 +11,27 @@ namespace bof3::area_action {
 
 // Fixed LP64 offsets verified against decomp headers and objdump -dr on emi+etc+game+00.
 inline constexpr u32 kScratchpadBaseAddr = 0x1F800000u;
-inline constexpr std::size_t kScratchpadSelfOffset = 0x48u;
+inline constexpr usize kScratchpadSelfOffset = 0x48u;
 
-inline constexpr std::size_t kActorStride = 0xA8u;
-inline constexpr std::size_t kActorStepVarOffset = 0x04u;       // vars[1]
-inline constexpr std::size_t kActorOptionFlagsOffset = 0x07u;   // option_flags
-inline constexpr std::size_t kActorDirectionOffset = 0x08u;     // direction
-inline constexpr std::size_t kActorParamSlotOffset = 0x0Bu;     // param.actor_slot
-inline constexpr std::size_t kActorTintROffset = 0x6Du;         // tint.rgb.r / tint.delta.r
-inline constexpr std::size_t kActorTintGOffset = 0x6Eu;         // tint.rgb.g
-inline constexpr std::size_t kActorTintBOffset = 0x6Fu;         // tint.rgb.b
-inline constexpr std::size_t kActorInteractionOffset = 0x84u;   // interaction_flags
-inline constexpr std::size_t kActorActionIndexOffset = 0xA4u;   // action_index
+inline constexpr usize kActorStride = 0xA8u;
+inline constexpr usize kActorStepVarOffset = 0x04u;     // vars[1]
+inline constexpr usize kActorOptionFlagsOffset = 0x07u; // option_flags
+inline constexpr usize kActorDirectionOffset = 0x08u;   // direction
+inline constexpr usize kActorParamSlotOffset = 0x0Bu;   // param.actor_slot
+inline constexpr usize kActorTintROffset = 0x6Du;       // tint.rgb.r / tint.delta.r
+inline constexpr usize kActorTintGOffset = 0x6Eu;       // tint.rgb.g
+inline constexpr usize kActorTintBOffset = 0x6Fu;       // tint.rgb.b
+inline constexpr usize kActorInteractionOffset = 0x84u; // interaction_flags
+inline constexpr usize kActorActionIndexOffset = 0xA4u; // action_index
 
-inline constexpr std::size_t kGameLeaderFacingOffset = 0x08u;   // g_Game.members[0].facing
-inline constexpr std::size_t kGameFlagsOffset = 0x3FCu;         // g_Game.flags (u16)
-inline constexpr std::size_t kGameAreaIdOffset = 0x00u;         // g_GameArea.area_id (u16)
-inline constexpr std::size_t kAreaLoadScriptsOffset = 0x78u;    // AreaLoad::area_scripts (LP64 ptr)
-inline constexpr std::size_t kAreaRuntimeDefsOffset = 0x08u;    // AreaRuntimePointers::scene_actor_defs (LP64 ptr)
-inline constexpr std::size_t kSceneActorDefStride = 0x08u;      // SceneActorDef stride
-inline constexpr std::size_t kSysThreadRequestOffset = 0x80u;   // g_SysThreads[0].tail.game_entry.request
-inline constexpr std::size_t kSpawnedActorStride = 0x88u;       // SpawnedActor stride
+inline constexpr usize kGameLeaderFacingOffset = 0x08u; // g_Game.members[0].facing
+inline constexpr usize kGameFlagsOffset = 0x3FCu;       // g_Game.flags (u16)
+inline constexpr usize kGameAreaIdOffset = 0x00u;       // g_GameArea.area_id (u16)
+inline constexpr usize kAreaLoadScriptsOffset = 0x78u;  // AreaLoad::area_scripts (LP64 ptr)
+inline constexpr usize kAreaRuntimeDefsOffset = 0x08u;  // AreaRuntimePointers::scene_actor_defs (LP64 ptr)
+inline constexpr usize kSceneActorDefStride = 0x08u;    // SceneActorDef stride
+inline constexpr usize kSysThreadRequestOffset = 0x80u; // g_SysThreads[0].tail.game_entry.request
+inline constexpr usize kSpawnedActorStride = 0x88u;     // SpawnedActor stride
 
 inline constexpr u8 kActorOptRouteLocked = 0x08u;
 inline constexpr u8 kActorInteractionPending = 0x01u;
@@ -60,15 +60,15 @@ inline constexpr u8 kFadeStepRoll = 3u;
 inline constexpr i32 kHookZennyGain = 1;
 inline constexpr i32 kHookZennyRollSource = 2;
 
-inline constexpr std::size_t kActionStepHandlerCount = 5u;
-inline constexpr std::size_t kActionFadeStepHandlerCount = 6u;
-inline constexpr std::size_t kReactHandlerCount = 2u;
+inline constexpr usize kActionStepHandlerCount = 5u;
+inline constexpr usize kActionFadeStepHandlerCount = 6u;
+inline constexpr usize kReactHandlerCount = 2u;
 
 using VoidFn = void (*)(void);
 using AreaActionFn = void (*)(i32 step_index, i32 action_index);
 using GetSelfFn = u8* (*)(void);
 using HookTableBaseFn = void* (*)(const char* name, const volatile void* default_base);
-using HookValueFn = std::int64_t (*)(i32 id, std::int64_t value, i32 source);
+using HookValueFn = i64 (*)(i32 id, i64 value, i32 source);
 using RandFn = i32 (*)(void);
 using DispatchSelectorFn = void (*)(i32 selector);
 using SpawnSceneActorFn = void (*)(i32 slot);
@@ -145,26 +145,24 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
     std::memcpy(ptr, &value, sizeof(value));
 }
 
-template <typename T>
-[[nodiscard]] inline T read_ptr(const u8* ptr) noexcept {
+template <typename T> [[nodiscard]] inline T read_ptr(const u8* ptr) noexcept {
     T value = nullptr;
-    std::memcpy(&value, ptr, sizeof(value));
+    std::memcpy(static_cast<void*>(&value), ptr, sizeof(value));
     return value;
 }
 
-template <std::size_t N>
-inline void dispatch_step(const std::array<VoidFn, N>& handlers, const u8* self) {
+template <usize N> inline void dispatch_step(const std::array<VoidFn, N>& handlers, const u8* self) {
     const VoidFn fn = handlers[self[kActorStepVarOffset]];
     fn();
 }
 
-inline void run_action(i32 step_index, const u8* current_actor, const u8* game_area,
-                       const void* const* area_loads, const AreaActionFn* area_actions,
-                       HookTableBaseFn hook_table_base) {
+inline void run_action(i32 step_index, const u8* current_actor, const u8* game_area, const void* const* area_loads,
+                       const AreaActionFn* area_actions, HookTableBaseFn hook_table_base) {
     const i32 index = static_cast<i32>(current_actor[kActorActionIndexOffset] & kActionIndexMask);
     AreaActionFn handler = nullptr;
     if (index != kActionIndexBuiltin) {
-        const auto* loads = static_cast<const u8* const*>(hook_table_base("area_loads", area_loads));
+        const auto* loads =
+            static_cast<const u8* const*>(hook_table_base("area_loads", static_cast<const volatile void*>(area_loads)));
         const u16 area_id = read_u16(game_area + kGameAreaIdOffset);
         const u8* area = loads[area_id];
         if (area == nullptr) {
@@ -185,7 +183,7 @@ inline void run_action(i32 step_index, const u8* current_actor, const u8* game_a
 
 [[nodiscard]] inline i32 get_scene_actor_def_id(i32 index, const u8* area_runtime) noexcept {
     const u8* defs = read_ptr<const u8*>(area_runtime + kAreaRuntimeDefsOffset);
-    return static_cast<i32>(read_u16(defs + static_cast<std::size_t>(static_cast<u16>(index)) * kSceneActorDefStride));
+    return static_cast<i32>(read_u16(defs + static_cast<usize>(static_cast<u16>(index)) * kSceneActorDefStride));
 }
 
 inline void clear_pending(u8* current_actor) noexcept {
@@ -211,7 +209,7 @@ inline void show_zenny_message(const ActionEnv& env, u8 message_id) {
 }
 
 [[nodiscard]] inline bool spawned_actor_in_use(const u8* spawned_actors, const u8* self) noexcept {
-    const std::size_t slot = self[kActorParamSlotOffset];
+    const usize slot = self[kActorParamSlotOffset];
     return (spawned_actors[slot * kSpawnedActorStride] & kActorInUseFlag) != 0u;
 }
 
@@ -286,8 +284,8 @@ inline void award_roll_zenny(const ActionEnv& env, i32 amount) {
     env.spawn_scene_actor(1);
     const auto hooked = static_cast<i32>(env.hook_value(kHookZennyGain, amount, kHookZennyRollSource));
     env.add_zenny(hooked, 0);
-    const std::ptrdiff_t offset = env.current_actor - env.actors_base;
-    const auto actor_index = static_cast<u8>(offset / static_cast<std::ptrdiff_t>(kActorStride));
+    const isize offset = env.current_actor - env.actors_base;
+    const auto actor_index = static_cast<u8>(offset / static_cast<isize>(kActorStride));
     env.spawn_toss(static_cast<i32>(actor_index));
 }
 

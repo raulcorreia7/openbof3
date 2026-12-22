@@ -449,7 +449,9 @@ class PackageLinuxTest(unittest.TestCase):
                 encoding="utf-8",
             )
             src_lib = Path(temp) / "sample_lib.c"
-            src_lib.write_text("int add_two(int x) { return x + 2; }\n", encoding="utf-8")
+            src_lib.write_text(
+                "int add_two(int x) { return x + 2; }\n", encoding="utf-8"
+            )
 
             exe = stage / "bin/sample_app"
             lib = stage / "lib/libsample.so"

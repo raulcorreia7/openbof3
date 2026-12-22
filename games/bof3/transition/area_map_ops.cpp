@@ -117,8 +117,8 @@ void Area_SetEntityCallback(void* selector) {
 }
 
 void Area_SetFacingOffsetX(bof3::u8 route_index) {
-    bof3::area_map::set_facing_offset_x(route_index, g_ScrollActor, g_AreaCamera, g_AreaCameraMotion,
-                                        g_RouteSpeedScale, g_FacingOffsets, &Area_HeightSample);
+    bof3::area_map::set_facing_offset_x(route_index, g_ScrollActor, g_AreaCamera, g_AreaCameraMotion, g_RouteSpeedScale,
+                                        g_FacingOffsets, &Area_HeightSample);
 }
 
 bof3::u8 Camera_StepX(bof3::i16 target, bof3::i8 step) {
@@ -128,8 +128,8 @@ bof3::u8 Camera_StepX(bof3::i16 target, bof3::i8 step) {
 }
 
 bof3::i32 Camera_TurnX(bof3::i16 target_degrees, bof3::i8 step_degrees) {
-    const auto target = static_cast<bof3::i16>(bof3::area_map::deg_to_angle(target_degrees) &
-                                                bof3::area_map::kAngleMask);
+    const auto target =
+        static_cast<bof3::i16>(bof3::area_map::deg_to_angle(target_degrees) & bof3::area_map::kAngleMask);
     const auto step = static_cast<bof3::i8>(bof3::area_map::deg_to_angle(step_degrees));
     return static_cast<bof3::i32>(Camera_StepX(target, step));
 }
@@ -140,8 +140,8 @@ bof3::u8 Camera_StepY(bof3::i16 target, bof3::i8 step) {
 }
 
 bof3::i32 Camera_TurnY(bof3::i16 target_degrees, bof3::i8 step_degrees) {
-    const auto target = static_cast<bof3::i16>(bof3::area_map::deg_to_angle(target_degrees) &
-                                                bof3::area_map::kAngleMask);
+    const auto target =
+        static_cast<bof3::i16>(bof3::area_map::deg_to_angle(target_degrees) & bof3::area_map::kAngleMask);
     const auto step = static_cast<bof3::i8>(bof3::area_map::deg_to_angle(step_degrees));
     return static_cast<bof3::i32>(Camera_StepY(target, step));
 }
@@ -153,8 +153,8 @@ bof3::u8 Camera_StepZ(bof3::i16 target, bof3::i8 step) {
 }
 
 bof3::i32 Camera_TurnZ(bof3::i16 target_degrees, bof3::i8 step_degrees) {
-    const auto target = static_cast<bof3::i16>(bof3::area_map::deg_to_angle(target_degrees) &
-                                                bof3::area_map::kAngleMask);
+    const auto target =
+        static_cast<bof3::i16>(bof3::area_map::deg_to_angle(target_degrees) & bof3::area_map::kAngleMask);
     const auto step = static_cast<bof3::i8>(bof3::area_map::deg_to_angle(step_degrees));
     return static_cast<bof3::i32>(Camera_StepZ(target, step));
 }

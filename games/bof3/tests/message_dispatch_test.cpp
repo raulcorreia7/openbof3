@@ -38,8 +38,9 @@ TEST_CASE("message_dispatch request_message resolves handle, stores fields and r
     u8* stored_entry = nullptr;
     u8* stored_cursor = nullptr;
     std::memcpy(&stored_req, msg_state.data() + bof3::message::kMessageRequestOffset, sizeof(u16));
-    std::memcpy(&stored_entry, msg_state.data() + bof3::message::kMessageEntryOffset, sizeof(u8*));
-    std::memcpy(&stored_cursor, msg_state.data() + bof3::message::kMessageCursorOffset, sizeof(u8*));
+    std::memcpy(static_cast<void*>(&stored_entry), msg_state.data() + bof3::message::kMessageEntryOffset, sizeof(u8*));
+    std::memcpy(static_cast<void*>(&stored_cursor), msg_state.data() + bof3::message::kMessageCursorOffset,
+                sizeof(u8*));
     CHECK(stored_req == 0x5678u);
     CHECK(stored_entry == &sentinel);
     CHECK(stored_cursor == &sentinel);
@@ -64,14 +65,8 @@ TEST_CASE("message_dispatch dispatch_state snapshots table before invoking selec
     static int invoked = -1;
 
     table = {
-        []() { invoked = 0; },
-        []() { invoked = 1; },
-        []() { invoked = 2; },
-        []() { invoked = 3; },
-        []() { invoked = 4; },
-        []() { invoked = 5; },
-        []() { invoked = 6; },
-        []() { invoked = 7; },
+        []() { invoked = 0; }, []() { invoked = 1; }, []() { invoked = 2; }, []() { invoked = 3; },
+        []() { invoked = 4; }, []() { invoked = 5; }, []() { invoked = 6; }, []() { invoked = 7; },
     };
 
     std::array<u8, 8> msg_state{};

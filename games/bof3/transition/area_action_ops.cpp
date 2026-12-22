@@ -8,7 +8,7 @@ extern "C" {
 
 void* psx_host_ptr(bof3::u32 address);
 void* Port_HookTableBase(const char* name, const volatile void* default_base);
-std::int64_t Port_HookValue(int id, std::int64_t value, ...);
+bof3::i64 Port_HookValue(int id, bof3::i64 value, ...);
 bof3::i32 PsxBackend_Rand(void);
 void Script_DispatchSelector(bof3::i32 selector);
 void Actor_SpawnSceneActor(bof3::i32 slot);
@@ -43,18 +43,18 @@ bof3::u8* get_self() {
     return bof3::area_action::read_ptr<bof3::u8*>(spad + bof3::area_action::kScratchpadSelfOffset);
 }
 
-std::int64_t hook_zenny(bof3::i32 id, std::int64_t value, bof3::i32 source) {
-    return static_cast<std::int64_t>(Port_HookValue(id, value, source));
+bof3::i64 hook_zenny(bof3::i32 id, bof3::i64 value, bof3::i32 source) {
+    return static_cast<bof3::i64>(Port_HookValue(id, value, source));
 }
 
 void format_find(bof3::u8 message_id) {
     std::sprintf(g_TextVariables, g_AreaActionFindFormat, message_id);
 }
 
-template <std::size_t N>
+template <bof3::usize N>
 std::array<bof3::area_action::VoidFn, N> copy_handlers(const bof3::area_action::VoidFn (&src)[N]) noexcept {
     std::array<bof3::area_action::VoidFn, N> out{};
-    for (std::size_t i = 0u; i < N; ++i) {
+    for (bof3::usize i = 0u; i < N; ++i) {
         out[i] = src[i];
     }
     return out;

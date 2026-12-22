@@ -29,8 +29,7 @@ public:
     CampaignControl(const CampaignControl&) = delete;
     CampaignControl& operator=(const CampaignControl&) = delete;
 
-    void bind(openbof::sdk::modding::ModRuntime& runtime, CombatFormulas& combat,
-              EncounterPacing& encounters) noexcept;
+    void bind(openbof::sdk::modding::ModRuntime& runtime, CombatFormulas& combat, EncounterPacing& encounters) noexcept;
     void unbind_combat() noexcept;
     void unbind_encounter() noexcept;
     void unbind() noexcept;

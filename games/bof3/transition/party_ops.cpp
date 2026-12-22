@@ -8,8 +8,8 @@
 extern "C" {
 
 void* Port_HookTableBase(const char* name, const volatile void* default_base);
-std::int64_t Port_HookCap(const char* name, std::int64_t default_cap);
-std::int64_t Port_HookValue(int id, std::int64_t value, ...);
+bof3::i64 Port_HookCap(const char* name, bof3::i64 default_cap);
+bof3::i64 Port_HookValue(int id, bof3::i64 value, ...);
 int Port_HookFuncCall(int id, void* result, ...);
 
 bof3::u32 Item_GetFlags(bof3::u32 category, bof3::u32 item_id);
@@ -47,15 +47,15 @@ bof3::i32 hook_func_can_use(bof3::i32 id, bof3::i32* out_result, bof3::i32 categ
 }
 
 bof3::i64 hook_cap(const char* name, bof3::i64 default_cap) {
-    return static_cast<bof3::i64>(Port_HookCap(name, static_cast<std::int64_t>(default_cap)));
+    return static_cast<bof3::i64>(Port_HookCap(name, static_cast<bof3::i64>(default_cap)));
 }
 
 bof3::i64 hook_cap_value(bof3::i32 id, bof3::i64 value) {
-    return static_cast<bof3::i64>(Port_HookValue(id, static_cast<std::int64_t>(value)));
+    return static_cast<bof3::i64>(Port_HookValue(id, static_cast<bof3::i64>(value)));
 }
 
 bof3::i64 hook_gain_value(bof3::i32 id, bof3::i64 value, bof3::i32 char_id, bof3::i32 level, bof3::i32 stat_idx) {
-    return static_cast<bof3::i64>(Port_HookValue(id, static_cast<std::int64_t>(value), char_id, level, stat_idx));
+    return static_cast<bof3::i64>(Port_HookValue(id, static_cast<bof3::i64>(value), char_id, level, stat_idx));
 }
 
 bof3::party_ops::StatModOps stat_mod_ops() noexcept {
@@ -103,17 +103,18 @@ bof3::i32 Party_MemberAdd(bof3::u8 character_id) {
     if (character_id >= bof3::party_ops::kCharSlotCount || party_size > bof3::party_ops::kPartyMemberSlotCount) {
         return 0;
     }
-    const std::size_t char_off =
-        bof3::party_ops::kSaveCharactersOffset + (static_cast<std::size_t>(g_CharSlot[character_id]) * bof3::party_ops::kCharacterStride);
+    const bof3::usize char_off =
+        bof3::party_ops::kSaveCharactersOffset +
+        (static_cast<bof3::usize>(g_CharSlot[character_id]) * bof3::party_ops::kCharacterStride);
     g_SaveData[char_off + bof3::party_ops::kCharPartyFlagsOffset] |= 0x03u;
     bof3::u8 locked[bof3::party_ops::kPartyMemberSlotCount] = {0u, 0u, 0u};
-    for (std::size_t i = 0; i < party_size; ++i) {
+    for (bof3::usize i = 0; i < party_size; ++i) {
         const bof3::u8 id = g_SaveData[bof3::party_ops::kSaveFieldOrderOffset + i];
         if (id >= bof3::party_ops::kCharSlotCount) {
             locked[i] = 1u;
         } else {
-            const std::size_t slot_off =
-                bof3::party_ops::kSaveCharactersOffset + (static_cast<std::size_t>(g_CharSlot[id]) * bof3::party_ops::kCharacterStride);
+            const bof3::usize slot_off = bof3::party_ops::kSaveCharactersOffset +
+                                         (static_cast<bof3::usize>(g_CharSlot[id]) * bof3::party_ops::kCharacterStride);
             locked[i] = (g_SaveData[slot_off + bof3::party_ops::kCharPartyFlagsOffset] & 0x02u) != 0u ? 1u : 0u;
         }
     }
@@ -163,6 +164,7 @@ void Char_ApplyLevelUps(bof3::i32 char_id) {
         .gain_stat = &session_progression_gain_stat,
         .add_ability = &Char_AbilityAdd,
         .rebuild_stats = &Char_RebuildStats,
+        .default_stat_cap = 999,
     };
     bof3::party_ops::apply_level_ups(char_id, g_SaveData, ops);
 }

@@ -45,9 +45,7 @@ def _should_exclude(rel: Path) -> bool:
         return True
     if rel.name.endswith(".bak"):
         return True
-    if ".git" in rel.parts:
-        return True
-    return False
+    return ".git" in rel.parts
 
 
 def compute_content_digest(
@@ -67,7 +65,9 @@ def compute_content_digest(
     files.sort(key=lambda item: item[0])
 
     for rel_posix, path in files:
-        data = override_map[rel_posix] if rel_posix in override_map else path.read_bytes()
+        data = (
+            override_map[rel_posix] if rel_posix in override_map else path.read_bytes()
+        )
         digest.update(rel_posix.encode("utf-8"))
         digest.update(b"\0")
         digest.update(str(len(data)).encode("ascii"))
@@ -113,7 +113,7 @@ def update_pack_toml(
     """Update pack.toml to format_version = 2 while preserving existing tables and comments."""
     parsed = tomllib.loads(text)
     if not isinstance(parsed, dict):
-        raise ValueError("pack.toml root must be a TOML table")
+        raise TypeError("pack.toml root must be a TOML table")
 
     lines = text.splitlines(keepends=True)
     newline = "\n"
@@ -131,7 +131,8 @@ def update_pack_toml(
     # Remove any conflicting root-level format_version when [pack] holds it.
     if has_pack_table:
         first_header = next(
-            (i for i, line in enumerate(lines) if TABLE_HEADER_RE.match(line)), len(lines)
+            (i for i, line in enumerate(lines) if TABLE_HEADER_RE.match(line)),
+            len(lines),
         )
         new_lines: list[str] = []
         removed = 0
@@ -144,9 +145,7 @@ def update_pack_toml(
         start -= removed
         end -= removed
 
-    key_pattern = {
-        key: re.compile(rf"^\s*{re.escape(key)}\s*=") for key in updates
-    }
+    key_pattern = {key: re.compile(rf"^\s*{re.escape(key)}\s*=") for key in updates}
     seen_keys: set[str] = set()
     for i in range(start, end):
         for key, pattern in key_pattern.items():
@@ -195,13 +194,17 @@ def _validate_cook_entries(entries: Any) -> list[str]:
         for key, value in entries.items():
             if isinstance(value, str):
                 if not SHA256_HEX_RE.match(value):
-                    errors.append(f"cook_manifest.json entries['{key}'] has invalid sha256")
+                    errors.append(
+                        f"cook_manifest.json entries['{key}'] has invalid sha256"
+                    )
             elif isinstance(value, dict):
                 if "sha256" in value and (
                     not isinstance(value["sha256"], str)
                     or not SHA256_HEX_RE.match(value["sha256"])
                 ):
-                    errors.append(f"cook_manifest.json entries['{key}'] has invalid sha256")
+                    errors.append(
+                        f"cook_manifest.json entries['{key}'] has invalid sha256"
+                    )
             else:
                 errors.append(
                     f"cook_manifest.json entries['{key}'] must be a string or object"
@@ -217,7 +220,7 @@ def _prepare_cook_manifest(path: Path) -> tuple[bytes, bool] | None:
     raw = path.read_bytes()
     data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict):
-        raise ValueError("cook_manifest.json root must be a JSON object")
+        raise TypeError("cook_manifest.json root must be a JSON object")
     version = data.get("format_version")
     if not _is_exact_int(version) or version not in (1, 2):
         raise ValueError(
@@ -239,7 +242,9 @@ def _prepare_cook_manifest(path: Path) -> tuple[bytes, bool] | None:
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -278,7 +283,9 @@ def validate_pack(pack_dir: Path) -> list[str]:
         val = section.get(required)
         if not isinstance(val, str) or not val:
             errors.append(f"pack.toml missing non-empty string '{required}'")
-    if not isinstance(section.get("sdk_api_version") or section.get("requires_sdk"), str):
+    if not isinstance(
+        section.get("sdk_api_version") or section.get("requires_sdk"), str
+    ):
         errors.append("pack.toml missing 'sdk_api_version' or 'requires_sdk'")
     if not isinstance(section.get("kind") or section.get("type"), str):
         errors.append("pack.toml missing 'kind' or 'type'")
@@ -294,12 +301,20 @@ def validate_pack(pack_dir: Path) -> list[str]:
                 errors.append(str(exc))
 
     digest = section.get("content_digest")
-    if not isinstance(digest, str) or not digest.startswith(DIGEST_PREFIX) or not SHA256_HEX_RE.match(digest[len(DIGEST_PREFIX):]):
-        errors.append("pack.toml 'content_digest' must be 'sha256:' followed by 64 lowercase hex chars")
+    if (
+        not isinstance(digest, str)
+        or not digest.startswith(DIGEST_PREFIX)
+        or not SHA256_HEX_RE.match(digest[len(DIGEST_PREFIX) :])
+    ):
+        errors.append(
+            "pack.toml 'content_digest' must be 'sha256:' followed by 64 lowercase hex chars"
+        )
     else:
         expected = compute_content_digest(pack_dir)
         if digest != expected:
-            errors.append(f"content_digest mismatch: manifest has {digest}, computed {expected}")
+            errors.append(
+                f"content_digest mismatch: manifest has {digest}, computed {expected}"
+            )
 
     cook_path = pack_dir / "cook_manifest.json"
     if cook_path.is_file():
@@ -324,13 +339,20 @@ def validate_pack(pack_dir: Path) -> list[str]:
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--pack-dir", type=Path, required=True, help="pack directory containing pack.toml"
+        "--pack-dir",
+        type=Path,
+        required=True,
+        help="pack directory containing pack.toml",
     )
     parser.add_argument(
-        "--dry-run", action="store_true", help="print planned changes without modifying files"
+        "--dry-run",
+        action="store_true",
+        help="print planned changes without modifying files",
     )
     parser.add_argument(
-        "--validate", action="store_true", help="validate a Pack v2 directory without modifying files"
+        "--validate",
+        action="store_true",
+        help="validate a Pack v2 directory without modifying files",
     )
     parser.add_argument(
         "--capabilities",
@@ -381,7 +403,14 @@ def main(argv: list[str] | None = None) -> int:
             content_digest=content_digest,
             capabilities=capabilities,
         )
-    except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+    except (
+        OSError,
+        TypeError,
+        UnicodeDecodeError,
+        ValueError,
+        json.JSONDecodeError,
+        tomllib.TOMLDecodeError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

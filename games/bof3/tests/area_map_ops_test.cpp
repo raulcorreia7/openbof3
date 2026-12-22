@@ -20,7 +20,7 @@ TEST_CASE("area_map_ops cell_get_code and scroll_advance use exact LP64 offsets"
     codes[3 * 8 + 5] = 0xABu;
     std::array<u8, 16> area_map{};
     u8* ptr = codes.data();
-    std::memcpy(area_map.data(), &ptr, sizeof(ptr));
+    std::memcpy(area_map.data(), static_cast<const void*>(&ptr), sizeof(ptr));
     std::array<u8, 0x20> bundle{};
     bundle[kMapBundleWidthOffset] = 8u;
 
@@ -50,8 +50,8 @@ TEST_CASE("area_map_ops cell_reset_packet_lists resets two banks per row") {
     cell_reset_packet_lists(lists.data(), 1u);
 
     for (i32 row = 0; row < kAreaCellGridRows; ++row) {
-        const std::size_t row_off = static_cast<std::size_t>(row) * kPacketListRowStride;
-        for (std::size_t col : {1u, 3u}) {
+        const bof3::usize row_off = static_cast<bof3::usize>(row) * kPacketListRowStride;
+        for (bof3::usize col : {1u, 3u}) {
             u8* entry = lists.data() + row_off + col * kPacketListStride;
             CHECK(read_u8_ptr(entry) == nullptr);
             CHECK(read_u8_ptr(entry + kPacketListTailOffset) == entry);
@@ -189,11 +189,11 @@ TEST_CASE("area_map_ops project_position, entity callback, scroll, and camera he
     std::array<u8, 0x10> orbit{};
     write_u16(camera.data() + kCameraAngleXOffset, 100u);
     write_u16(bias.data() + kCameraAngleXOffset, 10u);
-    CHECK(camera_step_axis(camera.data(), bias.data(), orbit.data(), kCameraAngleXOffset, kCameraOrbitBiasXOffset,
-                           150, 20) == 1u);
+    CHECK(camera_step_axis(camera.data(), bias.data(), orbit.data(), kCameraAngleXOffset, kCameraOrbitBiasXOffset, 150,
+                           20) == 1u);
     CHECK(read_u16(camera.data() + kCameraAngleXOffset) == 120u);
-    CHECK(camera_step_axis(camera.data(), bias.data(), orbit.data(), kCameraAngleXOffset, kCameraOrbitBiasXOffset,
-                           150, 40) == 0u);
+    CHECK(camera_step_axis(camera.data(), bias.data(), orbit.data(), kCameraAngleXOffset, kCameraOrbitBiasXOffset, 150,
+                           40) == 0u);
     CHECK(read_u16(camera.data() + kCameraAngleXOffset) == 150u);
     CHECK(read_u16(orbit.data() + kCameraAngleXOffset) == static_cast<u16>(150 + 10 + kCameraOrbitBiasXOffset));
 

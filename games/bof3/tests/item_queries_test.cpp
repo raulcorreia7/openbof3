@@ -66,9 +66,9 @@ TEST_CASE("item_queries has_vital_item forwards **cursor and masks result to u8"
 TEST_CASE("item_queries has_party_flag and is_gene_found address fixed SaveData offsets") {
     std::array<u8, 0xD00> save{};
 
-    const std::size_t char0_flag = bof3::item::kSaveCharactersOffset + bof3::item::kCharacterPartyFlagsOffset;
-    const std::size_t char3_flag =
-        bof3::item::kSaveCharactersOffset + (3u * bof3::item::kCharacterStride) + bof3::item::kCharacterPartyFlagsOffset;
+    const bof3::usize char0_flag = bof3::item::kSaveCharactersOffset + bof3::item::kCharacterPartyFlagsOffset;
+    const bof3::usize char3_flag = bof3::item::kSaveCharactersOffset + (3u * bof3::item::kCharacterStride) +
+                                   bof3::item::kCharacterPartyFlagsOffset;
     CHECK(char0_flag == 0x97u);
     CHECK(char3_flag == 0x97u + 3u * 0xA4u);
 

@@ -34,10 +34,13 @@ TEST_CASE("actor_ops read_actor_value picks slot lookup or overlapping actor") {
 
     self[kActorActiveFlagsOffset] = kActorActiveFlagReadSlot;
     self[kActorArg0Offset] = 9u;
-    read_actor_value(&test_get_self, actors.data(), [](i32 code) -> i8 {
-        CHECK(code == 9);
-        return 1;
-    }, []() -> i8 { return -1; });
+    read_actor_value(
+        &test_get_self, actors.data(),
+        [](i32 code) -> i8 {
+            CHECK(code == 9);
+            return 1;
+        },
+        []() -> i8 { return -1; });
     CHECK(read_u16(self.data() + kActorSortKeyOffset) == 0x1234u);
 
     self[kActorActiveFlagsOffset] = 0u;
@@ -50,7 +53,7 @@ TEST_CASE("actor_ops read_actor_value picks slot lookup or overlapping actor") {
 
 TEST_CASE("actor_ops dispatch_all_spawned invokes active slots with self set") {
     static int calls = 0;
-    static std::size_t last_slot = 999u;
+    static bof3::usize last_slot = 999u;
     static u8* base_ptr = nullptr;
     std::array<u8, kSpawnedActorCount * kSpawnedActorStride> spawned{};
     base_ptr = spawned.data();
@@ -158,7 +161,7 @@ TEST_CASE("actor_ops set_semi_transparent marks 31 palette entries and clears en
     set_semi_transparent(palette.data(), &test_get_self, &pending);
     CHECK(pending == 1u);
     CHECK((self[kActorFlagsOffset] & kActorFlagSemiTransparent) != 0u);
-    for (std::size_t i = 0u; i < 31u; ++i) {
+    for (bof3::usize i = 0u; i < 31u; ++i) {
         CHECK(palette[(2u << 5u) + i] == 0x8123u);
     }
     CHECK(palette[(2u << 5u) + 31u] == 0u);
@@ -196,7 +199,7 @@ TEST_CASE("actor_ops select_sprite queues transfer and updates mirror and script
         .dest_params = dest_params.data(),
         .sources = sources.data(),
         .guest_addr = [](const void* ptr) -> u32 {
-            return static_cast<u32>(reinterpret_cast<std::uintptr_t>(ptr) & 0xFFFFu);
+            return static_cast<u32>(reinterpret_cast<bof3::uptr>(ptr) & 0xFFFFu);
         },
     };
     select_sprite(&test_get_self, 1u, transfer);
@@ -281,10 +284,11 @@ TEST_CASE("actor_ops dispatch_selector and facing/option helpers") {
             return 0u;
         },
         .select = [](u8 id) { selected = id; },
-        .begin = [](i32 id, i32 ctx) {
-            began_id = id;
-            began_ctx = ctx;
-        },
+        .begin =
+            [](i32 id, i32 ctx) {
+                began_id = id;
+                began_ctx = ctx;
+            },
     };
 
     self[kActorModeVar3Offset] = 8u;

@@ -14,8 +14,8 @@ extern bof3::u8 g_TextVariables[];
 extern bof3::u16 g_GameArea;
 
 void UI_TextClearFormatBuffer(void) {
-    bof3::ui::clear_format_buffer(std::span<bof3::u8, bof3::ui::kTextFormatBufferBytes>{
-        g_UITextFormatBuffer, bof3::ui::kTextFormatBufferBytes});
+    bof3::ui::clear_format_buffer(
+        std::span<bof3::u8, bof3::ui::kTextFormatBufferBytes>{g_UITextFormatBuffer, bof3::ui::kTextFormatBufferBytes});
 }
 
 void UI_MessageSetVariable(bof3::u8 slot, bof3::u8 length, const bof3::u8* text) {
@@ -23,8 +23,8 @@ void UI_MessageSetVariable(bof3::u8 slot, bof3::u8 length, const bof3::u8* text)
 }
 
 bof3::u8* UI_MessageGetText(bof3::u32 resource_id) {
-    auto* base = static_cast<bof3::u8*>(
-        Port_HookTableBase("shared_messages", psx_host_ptr(bof3::ui::kResourceTableBase)));
+    auto* base =
+        static_cast<bof3::u8*>(Port_HookTableBase("shared_messages", psx_host_ptr(bof3::ui::kResourceTableBase)));
     const bof3::ui::SharedMessageEntry entry = bof3::ui::resolve_shared_message(base, resource_id);
     (void)Port_HookEvent(bof3::ui::kHookTextGet, entry.text, bof3::ui::kHookTextShared, entry.group, entry.index,
                          static_cast<unsigned>(g_GameArea));

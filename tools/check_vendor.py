@@ -9,12 +9,11 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
-
-import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = Path("third_party/vendor.toml")

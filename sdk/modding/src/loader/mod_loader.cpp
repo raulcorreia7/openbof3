@@ -52,8 +52,8 @@ Expected<void, ModLoadError> run_stage1_luau_phase(const std::vector<ModPackage>
         if (source.empty()) continue;
         const Str chunk = pkg.manifest.id + "/" + Str(phase_name);
         if (auto r = data.eval_mod_chunk(pkg.manifest.id, chunk, source); !r) {
-            return std::unexpected(ModLoadError{
-                ModLoaderStage::Planned, pkg.manifest.id, "Stage 1 Luau error: " + r.error().message, {}});
+            return std::unexpected(
+                ModLoadError{ModLoaderStage::Planned, pkg.manifest.id, "Stage 1 Luau error: " + r.error().message, {}});
         }
     }
     return {};
@@ -131,14 +131,12 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
 
     if (auto r = load_stage1_toml(ordered_packages_, staged, report, locale_layers); !r)
         return std::unexpected(std::move(r.error()));
-    if (auto r = merge_stage1_locales(locale_layers, locales, report); !r)
-        return std::unexpected(std::move(r.error()));
+    if (auto r = merge_stage1_locales(locale_layers, locales, report); !r) return std::unexpected(std::move(r.error()));
 
     // Export TOML prototypes into Luau PrototypeDb so Stage 1 scripts can patch/extend them.
     export_to_luau_db(staged, data.prototypes());
 
-    if (auto r = run_stage1_luau_phases(ordered_packages_, data); !r)
-        return std::unexpected(std::move(r.error()));
+    if (auto r = run_stage1_luau_phases(ordered_packages_, data); !r) return std::unexpected(std::move(r.error()));
 
     auto imported = import_from_luau_db(staged, data.prototypes(), "luau_stage1", true);
     if (!imported)

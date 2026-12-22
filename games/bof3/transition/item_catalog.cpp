@@ -5,7 +5,7 @@
 extern "C" {
 
 void* Port_HookTableBase(const char* name, const volatile void* default_base);
-std::int64_t Port_HookValue(int id, std::int64_t value, ...);
+bof3::i64 Port_HookValue(int id, bof3::i64 value, ...);
 
 extern const bof3::u8 g_Items[];
 extern const bof3::u8 g_Weapons[];

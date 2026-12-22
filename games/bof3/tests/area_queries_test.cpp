@@ -134,11 +134,7 @@ TEST_CASE("area_queries run_setup_if_chain evaluates first matching branch and s
 
     // Lead 0: ELSE_IF(arg=1, dummy, body=0x11), ELSE_IF(arg=2, dummy, body=0x22), ELSE(body=0x33), END
     std::array<u8, 12> stream{
-        0x00u,
-        0xF6u, 1u, 0u, 0x11u,
-        0xF6u, 2u, 0u, 0x22u,
-        0xF7u, 0x33u,
-        0xF5u,
+        0x00u, 0xF6u, 1u, 0u, 0x11u, 0xF6u, 2u, 0u, 0x22u, 0xF7u, 0x33u, 0xF5u,
     };
     calls_test = 0;
     ran.clear();
@@ -151,10 +147,7 @@ TEST_CASE("area_queries run_setup_if_chain evaluates first matching branch and s
 
     // No ELSE_IF matches -> runs ELSE branch.
     std::array<u8, 8> else_stream{
-        0x00u,
-        0xF6u, 9u, 0u, 0x44u,
-        0xF7u, 0x55u,
-        0xF5u,
+        0x00u, 0xF6u, 9u, 0u, 0x44u, 0xF7u, 0x55u, 0xF5u,
     };
     calls_test = 0;
     ran.clear();
@@ -171,21 +164,81 @@ TEST_CASE("area_queries run_setup_record dispatches all 16 high nibbles and adva
     static u8* last_script = nullptr;
 
     const bof3::area::SetupRecordHandlers handlers{
-        .spawn_from_record = [](u8* s) { last_id = 0; last_script = s; },
-        .spawn_no_route = [](u8* s) { last_id = 1; last_script = s; },
-        .spawn_attached = [](u8* s) { last_id = 2; last_script = s; },
-        .spawn_voiced = [](u8* s) { last_id = 3; last_script = s; },
-        .spawn_with_action = [](u8* s) { last_id = 4; last_script = s; },
-        .spawn_attached_fixed_flags = [](u8* s) { last_id = 5; last_script = s; },
-        .spawn_party_from_record = [](u8* s) { last_id = 6; last_script = s; },
-        .spawn_battle_entry = [](u8* s) { last_id = 7; last_script = s; },
-        .spawn_blocker = [](u8* s) { last_id = 8; last_script = s; },
-        .spawn_search_spot = [](u8* s) { last_id = 9; last_script = s; },
-        .spawn_from_def_row = [](u8* s) { last_id = 10; last_script = s; },
-        .spawn_party_from_def_row = [](u8* s) { last_id = 11; last_script = s; },
-        .scroll_init_route = [](u8* s) { last_id = 12; last_script = s; },
-        .set_entity_callback = [](u8* s) { last_id = 13; last_script = s; },
-        .create_actor = [](u8* s) { last_id = 14; last_script = s; },
+        .spawn_from_record =
+            [](u8* s) {
+                last_id = 0;
+                last_script = s;
+            },
+        .spawn_no_route =
+            [](u8* s) {
+                last_id = 1;
+                last_script = s;
+            },
+        .spawn_attached =
+            [](u8* s) {
+                last_id = 2;
+                last_script = s;
+            },
+        .spawn_voiced =
+            [](u8* s) {
+                last_id = 3;
+                last_script = s;
+            },
+        .spawn_with_action =
+            [](u8* s) {
+                last_id = 4;
+                last_script = s;
+            },
+        .spawn_attached_fixed_flags =
+            [](u8* s) {
+                last_id = 5;
+                last_script = s;
+            },
+        .spawn_party_from_record =
+            [](u8* s) {
+                last_id = 6;
+                last_script = s;
+            },
+        .spawn_battle_entry =
+            [](u8* s) {
+                last_id = 7;
+                last_script = s;
+            },
+        .spawn_blocker =
+            [](u8* s) {
+                last_id = 8;
+                last_script = s;
+            },
+        .spawn_search_spot =
+            [](u8* s) {
+                last_id = 9;
+                last_script = s;
+            },
+        .spawn_from_def_row =
+            [](u8* s) {
+                last_id = 10;
+                last_script = s;
+            },
+        .spawn_party_from_def_row =
+            [](u8* s) {
+                last_id = 11;
+                last_script = s;
+            },
+        .scroll_init_route =
+            [](u8* s) {
+                last_id = 12;
+                last_script = s;
+            },
+        .set_entity_callback =
+            [](u8* s) {
+                last_id = 13;
+                last_script = s;
+            },
+        .create_actor =
+            [](u8* s) {
+                last_id = 14;
+                last_script = s;
+            },
     };
 
     const std::array<u8, 16> lengths{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};

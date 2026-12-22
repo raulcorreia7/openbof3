@@ -10,33 +10,33 @@
 namespace bof3::ui_text_ops {
 
 // Fixed LP64 offsets verified against `objdump -dr` of native_game objects.
-inline constexpr std::size_t kSysThread2StateOffset = 0x120u;
-inline constexpr std::size_t kSysThread2ModeOffset = 0x180u;
-inline constexpr std::size_t kUIModeLocalCount = 21u;
+inline constexpr usize kSysThread2StateOffset = 0x120u;
+inline constexpr usize kSysThread2ModeOffset = 0x180u;
+inline constexpr usize kUIModeLocalCount = 21u;
 inline constexpr u32 kUiThreadSlot = 2u;
 
 // PSX GPU primitive offsets and constants verified against `objdump -dr`.
-inline constexpr std::size_t kPrimRgb0Offset = 0x08u;
-inline constexpr std::size_t kPrimX0Offset = 0x0Cu;
-inline constexpr std::size_t kPrimY0Offset = 0x0Eu;
-inline constexpr std::size_t kPrimU0Offset = 0x10u;
-inline constexpr std::size_t kPrimV0Offset = 0x11u;
-inline constexpr std::size_t kPrimClutOffset = 0x12u;
-inline constexpr std::size_t kSprtWOffset = 0x14u;
-inline constexpr std::size_t kSprtHOffset = 0x16u;
-inline constexpr std::size_t kPolyX1Offset = 0x14u;
-inline constexpr std::size_t kPolyY1Offset = 0x16u;
-inline constexpr std::size_t kPolyU1Offset = 0x18u;
-inline constexpr std::size_t kPolyV1Offset = 0x19u;
-inline constexpr std::size_t kPolyTPageOffset = 0x1Au;
-inline constexpr std::size_t kPolyX2Offset = 0x1Cu;
-inline constexpr std::size_t kPolyY2Offset = 0x1Eu;
-inline constexpr std::size_t kPolyU2Offset = 0x20u;
-inline constexpr std::size_t kPolyV2Offset = 0x21u;
-inline constexpr std::size_t kPolyX3Offset = 0x24u;
-inline constexpr std::size_t kPolyY3Offset = 0x26u;
-inline constexpr std::size_t kPolyU3Offset = 0x28u;
-inline constexpr std::size_t kPolyV3Offset = 0x29u;
+inline constexpr usize kPrimRgb0Offset = 0x08u;
+inline constexpr usize kPrimX0Offset = 0x0Cu;
+inline constexpr usize kPrimY0Offset = 0x0Eu;
+inline constexpr usize kPrimU0Offset = 0x10u;
+inline constexpr usize kPrimV0Offset = 0x11u;
+inline constexpr usize kPrimClutOffset = 0x12u;
+inline constexpr usize kSprtWOffset = 0x14u;
+inline constexpr usize kSprtHOffset = 0x16u;
+inline constexpr usize kPolyX1Offset = 0x14u;
+inline constexpr usize kPolyY1Offset = 0x16u;
+inline constexpr usize kPolyU1Offset = 0x18u;
+inline constexpr usize kPolyV1Offset = 0x19u;
+inline constexpr usize kPolyTPageOffset = 0x1Au;
+inline constexpr usize kPolyX2Offset = 0x1Cu;
+inline constexpr usize kPolyY2Offset = 0x1Eu;
+inline constexpr usize kPolyU2Offset = 0x20u;
+inline constexpr usize kPolyV2Offset = 0x21u;
+inline constexpr usize kPolyX3Offset = 0x24u;
+inline constexpr usize kPolyY3Offset = 0x26u;
+inline constexpr usize kPolyU3Offset = 0x28u;
+inline constexpr usize kPolyV3Offset = 0x29u;
 
 inline constexpr i32 kGfxLayerUi = 1;
 inline constexpr i32 kSizeDrMode = 0x10;
@@ -52,7 +52,7 @@ inline constexpr u8 kSpriteRunEnd = 0xFFu;
 
 inline constexpr u8 kIconSecondPageFirst = 12u;
 inline constexpr u8 kIconLast = 20u;
-inline constexpr std::size_t kIconCount = 21u;
+inline constexpr usize kIconCount = 21u;
 inline constexpr u8 kIconCellSize = 16u;
 inline constexpr u8 kIconClutColumnMask = 0x3Fu;
 inline constexpr u16 kIconClutBase = 0x7800u;
@@ -196,8 +196,7 @@ inline void icon_draw_cell(const std::array<u8, kIconCount>& clut_columns, u8 in
         cell_w = kIconCellSize;
         cell_h = kIconCellSize;
     } else if (index < kIconLast) {
-        u = static_cast<u8>(
-            0x78u + (static_cast<u32>(index - kIconSecondPageFirst) * static_cast<u32>(kIconCellSize)));
+        u = static_cast<u8>(0x78u + (static_cast<u32>(index - kIconSecondPageFirst) * static_cast<u32>(kIconCellSize)));
         v = 0xD0u;
         cell_w = kIconCellSize;
         cell_h = kIconCellSize;

@@ -57,8 +57,8 @@ bool build_depth_target(core::PoolArena<TextureRecord>& textures, const RenderPa
                         SDL_GPUDepthStencilTargetInfo& out, TextureRecord*& out_rec) {
     out_rec = nullptr;
     if (!desc.depth_target) return true;
-    out_rec = textures.get(
-        core::PoolArena<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
+    out_rec =
+        textures.get(core::PoolArena<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
     if (out_rec == nullptr || out_rec->gpu_tex == nullptr || out_rec->desc.format != TextureFormat::D32Float) {
         return false;
     }

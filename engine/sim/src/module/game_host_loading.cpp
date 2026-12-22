@@ -91,8 +91,8 @@ template <typename HandoverT>
         mod_api->deserialize_state == nullptr) {
         return true;
     }
-    const EngineStateView view{handover->schema_version, 0u,
-                               handover->bytes.empty() ? nullptr : handover->bytes.data(), handover->bytes.size()};
+    const EngineStateView view{handover->schema_version, 0u, handover->bytes.empty() ? nullptr : handover->bytes.data(),
+                               handover->bytes.size()};
     return mod_api->deserialize_state(&services, &view);
 }
 

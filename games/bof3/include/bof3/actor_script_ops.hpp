@@ -158,7 +158,7 @@ struct FacingCellStep {
 
 template <class T> [[nodiscard]] inline T read_at(const u8* base, usize offset) noexcept {
     T value{};
-    std::memcpy(&value, base + offset, sizeof(value));
+    std::memcpy(static_cast<void*>(&value), base + offset, sizeof(value));
     return value;
 }
 
@@ -463,7 +463,8 @@ struct ExamineProbe {
     if (runs == nullptr) {
         return nullptr;
     }
-    const i32 last = read_at<i8>(area_load, kAreaLoadLastRunOffset);
+    const auto raw_last = read_at<u8>(area_load, kAreaLoadLastRunOffset);
+    const i32 last = (raw_last >= 0x80u) ? (static_cast<i32>(raw_last) - 256) : static_cast<i32>(raw_last);
     if (last < 0) {
         return nullptr;
     }

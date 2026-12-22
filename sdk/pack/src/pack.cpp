@@ -154,15 +154,14 @@ parse_dependencies(const toml::table& root, const toml::table& section) {
     return std::unexpected(PackError{"'dependencies' must be a table or array of tables"});
 }
 
-[[nodiscard]] Expected<StrView, PackError>
-read_string_with_fallback(const toml::table& section, StrView primary, StrView fallback, StrView error_msg) {
+[[nodiscard]] Expected<StrView, PackError> read_string_with_fallback(const toml::table& section, StrView primary,
+                                                                     StrView fallback, StrView error_msg) {
     if (const auto value = section[primary].value<StrView>()) return *value;
     if (const auto value = section[fallback].value<StrView>()) return *value;
     return std::unexpected(PackError{Str(error_msg)});
 }
 
-[[nodiscard]] Expected<foundation::io::version, PackError>
-parse_required_sdk_version(const toml::table& section) {
+[[nodiscard]] Expected<foundation::io::version, PackError> parse_required_sdk_version(const toml::table& section) {
     auto sdk_ver_str = read_string_with_fallback(section, "sdk_api_version", "requires_sdk",
                                                  "pack manifest missing required 'sdk_api_version' / 'requires_sdk'");
     if (!sdk_ver_str) return std::unexpected(sdk_ver_str.error());
@@ -537,9 +536,8 @@ constexpr usize kMaxCookJsonDepth = 64u;
     }
     if (entries.is_object()) {
         for (const auto field : entries.get_object().value()) {
-            const bool ok =
-                (field.value.is_string() && is_sha256_hex(field.value.get_string().value())) ||
-                (field.value.is_object() && valid_cook_entry_sha256(field.value.get_object().value()));
+            const bool ok = (field.value.is_string() && is_sha256_hex(field.value.get_string().value())) ||
+                            (field.value.is_object() && valid_cook_entry_sha256(field.value.get_object().value()));
             if (!ok) {
                 return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
             }

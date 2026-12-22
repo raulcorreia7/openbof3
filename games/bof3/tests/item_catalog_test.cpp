@@ -23,7 +23,7 @@ struct Fixture {
     std::array<u8, 4 * kVitalItemStride> vital_items{};
 
     Fixture() {
-        auto put_u16 = [](u8* base, std::size_t off, u16 v) { std::memcpy(base + off, &v, sizeof(v)); };
+        auto put_u16 = [](u8* base, bof3::usize off, u16 v) { std::memcpy(base + off, &v, sizeof(v)); };
 
         items[2 * kItemStride + kItemFlagsOffset] = 0x11u;
         items[2 * kItemStride + kItemTypeOffset] = 0xA3u;

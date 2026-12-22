@@ -10,39 +10,39 @@
 namespace bof3::ui_message_ops {
 
 // Fixed LP64 offsets verified against decomp include/menu/gameui.h and `objdump -dr`.
-inline constexpr std::size_t kMessageStateOffset = 0x00u;
-inline constexpr std::size_t kMessageStepOffset = 0x01u;
-inline constexpr std::size_t kMessageChoiceModeOffset = 0x02u;
-inline constexpr std::size_t kMessageChoiceStepOffset = 0x03u;
-inline constexpr std::size_t kMessageFlagsOffset = 0x04u;
-inline constexpr std::size_t kMessageCountOffset = 0x06u;
-inline constexpr std::size_t kMessageRequestOffset = 0x08u;
-inline constexpr std::size_t kMessageChoiceTimerOffset = 0x0Au;
-inline constexpr std::size_t kMessageCursorOffset = 0x18u;
-inline constexpr std::size_t kMessagePhaseOffset = 0x28u;
-inline constexpr std::size_t kMessageIndexOffset = 0x29u;
-inline constexpr std::size_t kMessageChoiceBobOffset = 0x2Au;
-inline constexpr std::size_t kMessageChoiceBlinkOffset = 0x2Bu;
-inline constexpr std::size_t kMessageOriginXOffset = 0x30u;
-inline constexpr std::size_t kMessageOriginYOffset = 0x32u;
-inline constexpr std::size_t kMessageStepIdOffset = 0x34u;
-inline constexpr std::size_t kMessageLastRowOffset = 0x36u;
-inline constexpr std::size_t kMessageSelectionIndexOffset = 0x37u;
-inline constexpr std::size_t kMessageCueCounterOffset = 0x38u;
-inline constexpr std::size_t kMessagePanelPlacementOffset = 0x3Eu;
+inline constexpr usize kMessageStateOffset = 0x00u;
+inline constexpr usize kMessageStepOffset = 0x01u;
+inline constexpr usize kMessageChoiceModeOffset = 0x02u;
+inline constexpr usize kMessageChoiceStepOffset = 0x03u;
+inline constexpr usize kMessageFlagsOffset = 0x04u;
+inline constexpr usize kMessageCountOffset = 0x06u;
+inline constexpr usize kMessageRequestOffset = 0x08u;
+inline constexpr usize kMessageChoiceTimerOffset = 0x0Au;
+inline constexpr usize kMessageCursorOffset = 0x18u;
+inline constexpr usize kMessagePhaseOffset = 0x28u;
+inline constexpr usize kMessageIndexOffset = 0x29u;
+inline constexpr usize kMessageChoiceBobOffset = 0x2Au;
+inline constexpr usize kMessageChoiceBlinkOffset = 0x2Bu;
+inline constexpr usize kMessageOriginXOffset = 0x30u;
+inline constexpr usize kMessageOriginYOffset = 0x32u;
+inline constexpr usize kMessageStepIdOffset = 0x34u;
+inline constexpr usize kMessageLastRowOffset = 0x36u;
+inline constexpr usize kMessageSelectionIndexOffset = 0x37u;
+inline constexpr usize kMessageCueCounterOffset = 0x38u;
+inline constexpr usize kMessagePanelPlacementOffset = 0x3Eu;
 
 // MenuPanelTask[0..1] (LP64 stride 0x28).
-inline constexpr std::size_t kPanelTaskStride = 0x28u;
-inline constexpr std::size_t kPanelModeOffset = 0x02u;
-inline constexpr std::size_t kPanelStateOffset = 0x03u;
-inline constexpr std::size_t kPanelPosXOffset = 0x04u;
-inline constexpr std::size_t kPanelPosYOffset = 0x06u;
-inline constexpr std::size_t kPanelLayerOffset = 0x0Fu;
+inline constexpr usize kPanelTaskStride = 0x28u;
+inline constexpr usize kPanelModeOffset = 0x02u;
+inline constexpr usize kPanelStateOffset = 0x03u;
+inline constexpr usize kPanelPosXOffset = 0x04u;
+inline constexpr usize kPanelPosYOffset = 0x06u;
+inline constexpr usize kPanelLayerOffset = 0x0Fu;
 
 // PadState[0].pressed (u16 at +0x04) and GameAreaState.area_id (u16 at +0x00).
-inline constexpr std::size_t kPadPressedOffset = 0x04u;
-inline constexpr std::size_t kGameAreaIdOffset = 0x00u;
-inline constexpr std::size_t kAreaLoadStepsOffset = 0x68u;
+inline constexpr usize kPadPressedOffset = 0x04u;
+inline constexpr usize kGameAreaIdOffset = 0x00u;
+inline constexpr usize kAreaLoadStepsOffset = 0x68u;
 
 inline constexpr u16 kFrontendFlagConfirm = 0x0002u;
 inline constexpr u16 kFrontendFlagSelection = 0x0004u;
@@ -80,12 +80,12 @@ inline void write_i16(u8* ptr, i16 value) noexcept {
 
 [[nodiscard]] inline u8* read_ptr(const u8* ptr) noexcept {
     u8* value = nullptr;
-    std::memcpy(&value, ptr, sizeof(value));
+    std::memcpy(static_cast<void*>(&value), ptr, sizeof(value));
     return value;
 }
 
 inline void write_ptr(u8* ptr, u8* value) noexcept {
-    std::memcpy(ptr, &value, sizeof(value));
+    std::memcpy(ptr, static_cast<const void*>(&value), sizeof(value));
 }
 
 // UI_MessageClosePanel: clears selection, opens task 1, sets its mode to 2, and increments step.
@@ -100,7 +100,8 @@ inline void close_panel(u8* msg, u8* panels, OpenTaskFn open_task) {
 inline void open_choice(u8* msg, u8* panels, OpenTaskFn open_task) {
     msg[kMessageSelectionIndexOffset] = 0u;
     open_task(1u, 0u);
-    write_u16(msg + kMessageFlagsOffset, static_cast<u16>(read_u16(msg + kMessageFlagsOffset) | kFrontendFlagSelection));
+    write_u16(msg + kMessageFlagsOffset,
+              static_cast<u16>(read_u16(msg + kMessageFlagsOffset) | kFrontendFlagSelection));
     msg[kMessageStepOffset] = static_cast<u8>(msg[kMessageStepOffset] + 1u);
     panels[kPanelTaskStride + kPanelModeOffset] = 1u;
     panels[kPanelStateOffset] = 3u;
@@ -114,7 +115,8 @@ inline void end_after_choice(u8* msg, u8* panels) noexcept {
     panels[kPanelStateOffset] = kPanelStateClosed;
     msg[kMessageStateOffset] = 2u;
     msg[kMessageStepOffset] = 1u;
-    write_u16(msg + kMessageFlagsOffset, static_cast<u16>(read_u16(msg + kMessageFlagsOffset) | kFrontendFlagModeLatch));
+    write_u16(msg + kMessageFlagsOffset,
+              static_cast<u16>(read_u16(msg + kMessageFlagsOffset) | kFrontendFlagModeLatch));
 }
 
 // UI_MessageNextChoice: steps bob offset down by 2 until -2, then increments choice_step.
@@ -198,7 +200,8 @@ inline void invoke_step_handler(u8* msg, const u8* game_area, HookSelectionFn ho
         const u8* load = loads[area_id];
         const u8* steps_raw = read_ptr(load + kAreaLoadStepsOffset);
         CallbackFn fn = nullptr;
-        std::memcpy(&fn, steps_raw + (static_cast<std::size_t>(step_id) * sizeof(CallbackFn)), sizeof(fn));
+        std::memcpy(static_cast<void*>(&fn), steps_raw + (static_cast<usize>(step_id) * sizeof(CallbackFn)),
+                    sizeof(fn));
         fn();
     } else {
         dispatch_step();

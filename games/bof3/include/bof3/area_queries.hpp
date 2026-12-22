@@ -9,11 +9,11 @@ namespace bof3::area {
 // Fixed PSX addresses verified against decomp include/area/area.h and objdump -dr.
 inline constexpr u32 kAreaMapBundleAddr = 0x80104000u;
 inline constexpr u32 kAreaHeightArenaAddr = 0x80032000u;
-inline constexpr std::size_t kAreaCameraMatrixOffset = 0x10u;
+inline constexpr usize kAreaCameraMatrixOffset = 0x10u;
 
 // Verified LP64 Actor layout for Script_FindSlot (30 field actor rows, stride 0xA8, vars[3] at 0x06).
-inline constexpr std::size_t kActorStride = 0xA8u;
-inline constexpr std::size_t kActorVars3Offset = 0x06u;
+inline constexpr usize kActorStride = 0xA8u;
+inline constexpr usize kActorVars3Offset = 0x06u;
 inline constexpr u32 kFieldActorCount = 30u;
 inline constexpr u8 kActorScriptSlotMode = 10u;
 
@@ -62,10 +62,10 @@ using MatrixSetFn = void (*)(void* m);
         return 0u;
     }
     const i32 row_s16 = static_cast<i16>(static_cast<u16>(row));
-    const i32 index = static_cast<i32>(static_cast<u32>(map_column) +
-                                       static_cast<u32>(static_cast<i32>(bundle_width) * row_s16));
+    const i32 index =
+        static_cast<i32>(static_cast<u32>(map_column) + static_cast<u32>(static_cast<i32>(bundle_width) * row_s16));
     const auto tile = static_cast<u16>(static_cast<u32>(index) & 0xFFFFu);
-    const std::size_t offset = static_cast<std::size_t>(tile >> 1u);
+    const auto offset = static_cast<usize>(tile >> 1u);
     const u8 packed = height_arena[offset];
     if ((tile & 1u) != 0u) {
         return static_cast<u32>(packed & 0x0Fu);
@@ -126,8 +126,8 @@ using MatrixSetFn = void (*)(void* m);
 inline void cell_set_code(u8* cell_codes, u8 bundle_width, i32 column, i32 row, i32 code) noexcept {
     const i32 row_s16 = static_cast<i16>(static_cast<u16>(static_cast<u32>(row) & 0xFFFFu));
     const i32 col_s16 = static_cast<i16>(static_cast<u16>(static_cast<u32>(column) & 0xFFFFu));
-    const std::ptrdiff_t row_offset = static_cast<std::ptrdiff_t>(row_s16 * static_cast<i32>(bundle_width));
-    cell_codes[row_offset + static_cast<std::ptrdiff_t>(col_s16)] = static_cast<u8>(static_cast<u32>(code) & 0xFFu);
+    const auto row_offset = static_cast<isize>(row_s16) * static_cast<isize>(bundle_width);
+    cell_codes[row_offset + static_cast<isize>(col_s16)] = static_cast<u8>(static_cast<u32>(code) & 0xFFu);
 }
 
 // Runs the first holding branch of a 0xF4 setup if-chain and returns the byte past 0xF5.
@@ -177,38 +177,67 @@ inline void cell_set_code(u8* cell_codes, u8 bundle_width, i32 column, i32 row, 
 [[nodiscard]] inline u8* run_setup_record(u8* script, const u8* opcode_lengths, const SetupRecordHandlers& handlers) {
     const u32 kind = static_cast<u32>(script[0] >> 4u);
     switch (kind) {
-        case 0xEu: handlers.create_actor(script); break;
-        case 0xDu: handlers.set_entity_callback(script); break;
-        case 0xCu: handlers.scroll_init_route(script); break;
-        case 0x5u: handlers.spawn_attached_fixed_flags(script); break;
-        case 0xBu: handlers.spawn_party_from_def_row(script); break;
-        case 0xAu: handlers.spawn_from_def_row(script); break;
-        case 0x6u: handlers.spawn_party_from_record(script); break;
-        case 0x7u: handlers.spawn_battle_entry(script); break;
-        case 0x9u: handlers.spawn_search_spot(script); break;
-        case 0x4u: handlers.spawn_with_action(script); break;
-        case 0x3u: handlers.spawn_voiced(script); break;
-        case 0x2u: handlers.spawn_attached(script); break;
-        case 0x8u: handlers.spawn_blocker(script); break;
-        case 0x1u: handlers.spawn_no_route(script); break;
-        case 0x0u:
-        default: handlers.spawn_from_record(script); break;
+    case 0xEu:
+        handlers.create_actor(script);
+        break;
+    case 0xDu:
+        handlers.set_entity_callback(script);
+        break;
+    case 0xCu:
+        handlers.scroll_init_route(script);
+        break;
+    case 0x5u:
+        handlers.spawn_attached_fixed_flags(script);
+        break;
+    case 0xBu:
+        handlers.spawn_party_from_def_row(script);
+        break;
+    case 0xAu:
+        handlers.spawn_from_def_row(script);
+        break;
+    case 0x6u:
+        handlers.spawn_party_from_record(script);
+        break;
+    case 0x7u:
+        handlers.spawn_battle_entry(script);
+        break;
+    case 0x9u:
+        handlers.spawn_search_spot(script);
+        break;
+    case 0x4u:
+        handlers.spawn_with_action(script);
+        break;
+    case 0x3u:
+        handlers.spawn_voiced(script);
+        break;
+    case 0x2u:
+        handlers.spawn_attached(script);
+        break;
+    case 0x8u:
+        handlers.spawn_blocker(script);
+        break;
+    case 0x1u:
+        handlers.spawn_no_route(script);
+        break;
+    case 0x0u:
+    default:
+        handlers.spawn_from_record(script);
+        break;
     }
     return script + opcode_lengths[script[0] >> 4u];
 }
 
 // Resolves a script actor slot code: low 6 bits + 0x1E when bit 0x80 is clear; otherwise scans the
 // first 30 actor rows for matching vars[3] == 10 and returns the match count (or raw key if absent).
-[[nodiscard]] constexpr i8 script_find_slot(i32 code, const u8* actors,
-                                            std::size_t actor_stride = kActorStride,
-                                            std::size_t vars3_offset = kActorVars3Offset) noexcept {
+[[nodiscard]] constexpr i8 script_find_slot(i32 code, const u8* actors, usize actor_stride = kActorStride,
+                                            usize vars3_offset = kActorVars3Offset) noexcept {
     u8 result = static_cast<u8>(static_cast<u32>(code) & 0x3Fu);
     if ((static_cast<u32>(code) & 0x80u) == 0u) {
         return static_cast<i8>(result + 0x1Eu);
     }
     u32 count = 0u;
     for (u32 index = 0u; index < kFieldActorCount; ++index) {
-        if (actors[(static_cast<std::size_t>(index) * actor_stride) + vars3_offset] == kActorScriptSlotMode) {
+        if (actors[(static_cast<usize>(index) * actor_stride) + vars3_offset] == kActorScriptSlotMode) {
             if ((count & 0xFFu) == static_cast<u32>(result)) {
                 return static_cast<i8>(count & 0xFFu);
             }
@@ -219,8 +248,8 @@ inline void cell_set_code(u8* cell_codes, u8 bundle_width, i32 column, i32 row, 
 }
 
 // Composes matrix with camera_matrix in place and binds it as the GTE rotation and translation matrix.
-inline void apply_camera_matrix(void* camera_matrix, void* matrix, MatrixMul2Fn mul_matrix2,
-                                MatrixSetFn set_rot_matrix, MatrixSetFn set_trans_matrix) {
+inline void apply_camera_matrix(void* camera_matrix, void* matrix, MatrixMul2Fn mul_matrix2, MatrixSetFn set_rot_matrix,
+                                MatrixSetFn set_trans_matrix) {
     (void)mul_matrix2(camera_matrix, matrix);
     set_rot_matrix(matrix);
     set_trans_matrix(matrix);

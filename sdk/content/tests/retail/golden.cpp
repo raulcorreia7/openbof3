@@ -3,9 +3,8 @@
 #include <content/retail/texture.hpp>
 #include <content/retail/vab.hpp>
 
-#include <doctest/doctest.h>
-
 #include <cstdlib>
+#include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -13,7 +12,7 @@
 #include <vector>
 
 #ifndef OPENBOF_GOLDEN_DIR_ENV
-#define OPENBOF_GOLDEN_DIR_ENV "OPENBOF_GOLDEN_DIR"
+  #define OPENBOF_GOLDEN_DIR_ENV "OPENBOF_GOLDEN_DIR"
 #endif
 
 namespace {
@@ -55,9 +54,8 @@ TEST_CASE("sdk_content_retail_golden" * doctest::skip(golden_dir() == nullptr)) 
     CHECK(blank == make_blank_memcard());
     CHECK(memcard_frame_checksum(std::span<const std::byte, memcard_frame_size>(blank.data(), memcard_frame_size)) ==
           14U);
-    CHECK(memcard_frame_checksum(
-              std::span<const std::byte, memcard_frame_size>(blank.data() + memcard_frame_size, memcard_frame_size)) ==
-          160U);
+    CHECK(memcard_frame_checksum(std::span<const std::byte, memcard_frame_size>(blank.data() + memcard_frame_size,
+                                                                                memcard_frame_size)) == 160U);
 
     const auto one_slot = read_file(root / "memcard_one_slot.mcr");
     REQUIRE(one_slot.size() == memcard_size);
@@ -67,8 +65,8 @@ TEST_CASE("sdk_content_retail_golden" * doctest::skip(golden_dir() == nullptr)) 
     CHECK(slot1.info.filename == "BASLUS-00422TEST");
     CHECK(slot1.info.size == memcard_block_size);
     CHECK(slot1.info.next_block == memcard_next_block_end);
-    CHECK(memcard_frame_checksum(std::span<const std::byte, memcard_frame_size>(
-              one_slot.data() + memcard_frame_size, memcard_frame_size)) == 100U);
+    CHECK(memcard_frame_checksum(std::span<const std::byte, memcard_frame_size>(one_slot.data() + memcard_frame_size,
+                                                                                memcard_frame_size)) == 100U);
 
     auto recreated = make_blank_memcard();
     write_memcard_slot(recreated, 1U, "BASLUS-00422TEST");

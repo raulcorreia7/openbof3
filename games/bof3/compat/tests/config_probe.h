@@ -16,5 +16,4 @@ typedef struct ConfigProbe {
 #ifdef __cplusplus
 extern "C"
 #endif
-    void
-    compat_config_pick(ConfigProbe* frame);
+    void compat_config_pick(ConfigProbe* frame);
