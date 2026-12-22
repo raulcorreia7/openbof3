@@ -100,8 +100,8 @@ The planner checks SDK versions, dependencies and conflicts. The campaign honors
 
 Link the smallest target that supplies the operations your tool needs.
 
-| CMake target                    | Entry point                                                                         | Use                                                                   |
-| ------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| CMake target                    | Entry point                                                                        | Use                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `openbof3::sdk_modding_data`    | [PrototypeRegistry](../sdk/modding/include/openbof/modding/prototype_registry.hpp) | Validate and apply TOML prototype edits in memory.                    |
 | `openbof3::sdk_modding_package` | [mount_package](../sdk/modding/include/openbof/modding/package.hpp)                | Read a VFS mount and retain the same asset aliases for later lookups. |
 | `openbof3::sdk_modding_host`    | [mount_package_from_path](../sdk/modding/include/openbof/modding/package_host.hpp) | Open a host folder or ZIP archive and run the same package reader.    |
