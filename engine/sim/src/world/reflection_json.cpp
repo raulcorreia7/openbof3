@@ -113,6 +113,190 @@ template <class T> [[nodiscard]] bool parse_number(StrView tok, T& out) noexcept
     return ec == std::errc{} && ptr == tok.data() + tok.size();
 }
 
+template <class T> void write_json_scalar(std::ostringstream& oss, const byte* ptr) {
+    T v{};
+    std::memcpy(&v, ptr, sizeof(v));
+    oss << v;
+}
+
+void serialize_scalar_field(std::ostringstream& oss, FieldKind kind, const byte* ptr) {
+    switch (kind) {
+    case FieldKind::Bool: {
+        u8 v = 0;
+        std::memcpy(&v, ptr, 1);
+        oss << (v != 0 ? "true" : "false");
+        return;
+    }
+    case FieldKind::I32:
+        write_json_scalar<i32>(oss, ptr);
+        return;
+    case FieldKind::I64:
+        write_json_scalar<i64>(oss, ptr);
+        return;
+    case FieldKind::U32:
+        write_json_scalar<u32>(oss, ptr);
+        return;
+    case FieldKind::U64:
+    case FieldKind::StrId:
+    case FieldKind::TextId:
+        write_json_scalar<u64>(oss, ptr);
+        return;
+    case FieldKind::F32:
+        write_json_scalar<f32>(oss, ptr);
+        return;
+    case FieldKind::F64:
+        write_json_scalar<f64>(oss, ptr);
+        return;
+    case FieldKind::Entity:
+    case FieldKind::Vec3:
+    case FieldKind::Quat:
+    case FieldKind::Bytes:
+        return;
+    }
+}
+
+void serialize_field_value(std::ostringstream& oss, const FieldDesc& f, const byte* ptr) {
+    switch (f.kind) {
+    case FieldKind::Entity: {
+        entt::entity e = entt::null;
+        std::memcpy(&e, ptr, sizeof(e));
+        oss << static_cast<u64>(entt::to_integral(e));
+        return;
+    }
+    case FieldKind::Vec3: {
+        Vec3 v{};
+        std::memcpy(&v, ptr, sizeof(v));
+        oss << '[' << v.x << ',' << v.y << ',' << v.z << ']';
+        return;
+    }
+    case FieldKind::Quat: {
+        Quat q{};
+        std::memcpy(&q, ptr, sizeof(q));
+        oss << '[' << q.w << ',' << q.x << ',' << q.y << ',' << q.z << ']';
+        return;
+    }
+    case FieldKind::Bytes:
+        oss << '"' << bytes_to_hex(ByteSpan{ptr, f.size}) << '"';
+        return;
+    default:
+        serialize_scalar_field(oss, f.kind, ptr);
+        return;
+    }
+}
+
+[[nodiscard]] const FieldDesc* find_schema_field(const SchemaDesc& schema, StrView name) noexcept {
+    for (const FieldDesc& f : schema.fields) {
+        if (f.name == name) return &f;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] bool parse_object_key(StrView json, usize& pos, Str& out_key) {
+    auto key = parse_json_string(json, pos);
+    if (!key) return false;
+    skip_ws(json, pos);
+    if (pos >= json.size() || json[pos] != ':') return false;
+    ++pos;
+    out_key = std::move(*key);
+    return true;
+}
+
+template <class T> [[nodiscard]] bool read_json_number(StrView json, usize& pos, byte* dst) noexcept {
+    auto tok = parse_json_token(json, pos);
+    T v{};
+    if (!tok || !parse_number(*tok, v)) return false;
+    std::memcpy(dst, &v, sizeof(v));
+    return true;
+}
+
+[[nodiscard]] bool read_json_bool(StrView json, usize& pos, byte* dst) noexcept {
+    auto tok = parse_json_token(json, pos);
+    if (!tok) return false;
+    const u8 v = (*tok == "true") ? 1u : 0u;
+    std::memcpy(dst, &v, 1);
+    return true;
+}
+
+[[nodiscard]] bool read_json_entity(StrView json, usize& pos, byte* dst) noexcept {
+    auto tok = parse_json_token(json, pos);
+    u64 v = 0;
+    if (!tok || !parse_number(*tok, v)) return false;
+    const auto e = static_cast<entt::entity>(v);
+    std::memcpy(dst, &e, sizeof(e));
+    return true;
+}
+
+template <usize N> [[nodiscard]] bool read_json_float_array(StrView json, usize& pos, f32 (&vals)[N]) noexcept {
+    skip_ws(json, pos);
+    if (pos >= json.size() || json[pos] != '[') return false;
+    ++pos;
+    for (usize c = 0; c < N; ++c) {
+        auto tok = parse_json_token(json, pos);
+        if (!tok || !parse_number(*tok, vals[c])) return false;
+        skip_ws(json, pos);
+        if (c + 1 < N) {
+            if (pos >= json.size() || json[pos] != ',') return false;
+            ++pos;
+        }
+    }
+    if (pos >= json.size() || json[pos] != ']') return false;
+    ++pos;
+    return true;
+}
+
+[[nodiscard]] bool deserialize_scalar_field(FieldKind kind, StrView json, usize& pos, byte* dst) noexcept {
+    switch (kind) {
+    case FieldKind::Bool:
+        return read_json_bool(json, pos, dst);
+    case FieldKind::I32:
+        return read_json_number<i32>(json, pos, dst);
+    case FieldKind::I64:
+        return read_json_number<i64>(json, pos, dst);
+    case FieldKind::U32:
+        return read_json_number<u32>(json, pos, dst);
+    case FieldKind::U64:
+    case FieldKind::StrId:
+    case FieldKind::TextId:
+        return read_json_number<u64>(json, pos, dst);
+    case FieldKind::Entity:
+        return read_json_entity(json, pos, dst);
+    case FieldKind::F32:
+        return read_json_number<f32>(json, pos, dst);
+    case FieldKind::F64:
+        return read_json_number<f64>(json, pos, dst);
+    case FieldKind::Vec3:
+    case FieldKind::Quat:
+    case FieldKind::Bytes:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] bool deserialize_field_value(const FieldDesc& field, StrView json, usize& pos, byte* dst) {
+    switch (field.kind) {
+    case FieldKind::Vec3: {
+        f32 vals[3] = {};
+        if (!read_json_float_array(json, pos, vals)) return false;
+        const Vec3 v{vals[0], vals[1], vals[2]};
+        std::memcpy(dst, &v, sizeof(v));
+        return true;
+    }
+    case FieldKind::Quat: {
+        f32 vals[4] = {};
+        if (!read_json_float_array(json, pos, vals)) return false;
+        const Quat q{vals[0], vals[1], vals[2], vals[3]};
+        std::memcpy(dst, &q, sizeof(q));
+        return true;
+    }
+    case FieldKind::Bytes: {
+        auto hex = parse_json_string(json, pos);
+        return hex.has_value() && hex_to_bytes(*hex, MutByteSpan{dst, field.size});
+    }
+    default:
+        return deserialize_scalar_field(field.kind, json, pos, dst);
+    }
+}
+
 } // namespace
 
 Str ReflectionCatalog::serialize_json(const SchemaDesc& schema, const void* instance) {
@@ -127,76 +311,7 @@ Str ReflectionCatalog::serialize_json(const SchemaDesc& schema, const void* inst
         if (emitted > 0u) oss << ',';
         ++emitted;
         oss << '"' << json_escape_str(f.name) << "\":";
-
-        const byte* ptr = raw + f.offset;
-        switch (f.kind) {
-        case FieldKind::Bool: {
-            u8 v = 0;
-            std::memcpy(&v, ptr, 1);
-            oss << (v != 0 ? "true" : "false");
-            break;
-        }
-        case FieldKind::I32: {
-            i32 v = 0;
-            std::memcpy(&v, ptr, sizeof(v));
-            oss << v;
-            break;
-        }
-        case FieldKind::I64: {
-            i64 v = 0;
-            std::memcpy(&v, ptr, sizeof(v));
-            oss << v;
-            break;
-        }
-        case FieldKind::U32: {
-            u32 v = 0;
-            std::memcpy(&v, ptr, sizeof(v));
-            oss << v;
-            break;
-        }
-        case FieldKind::U64:
-        case FieldKind::StrId:
-        case FieldKind::TextId: {
-            u64 v = 0;
-            std::memcpy(&v, ptr, sizeof(v));
-            oss << v;
-            break;
-        }
-        case FieldKind::Entity: {
-            entt::entity e = entt::null;
-            std::memcpy(&e, ptr, sizeof(e));
-            oss << static_cast<u64>(entt::to_integral(e));
-            break;
-        }
-        case FieldKind::F32: {
-            f32 v = 0.0f;
-            std::memcpy(&v, ptr, sizeof(v));
-            oss << v;
-            break;
-        }
-        case FieldKind::F64: {
-            f64 v = 0.0;
-            std::memcpy(&v, ptr, sizeof(v));
-            oss << v;
-            break;
-        }
-        case FieldKind::Vec3: {
-            Vec3 v{};
-            std::memcpy(&v, ptr, sizeof(v));
-            oss << '[' << v.x << ',' << v.y << ',' << v.z << ']';
-            break;
-        }
-        case FieldKind::Quat: {
-            Quat q{};
-            std::memcpy(&q, ptr, sizeof(q));
-            oss << '[' << q.w << ',' << q.x << ',' << q.y << ',' << q.z << ']';
-            break;
-        }
-        case FieldKind::Bytes: {
-            oss << '"' << bytes_to_hex(ByteSpan{ptr, f.size}) << '"';
-            break;
-        }
-        }
+        serialize_field_value(oss, f, raw + f.offset);
     }
     oss << '}';
     return oss.str();
@@ -210,131 +325,15 @@ bool ReflectionCatalog::deserialize_json(const SchemaDesc& schema, StrView json,
     ++pos;
 
     auto* raw = static_cast<byte*>(instance);
+    Str key;
     while (pos < json.size()) {
         skip_ws(json, pos);
         if (pos < json.size() && json[pos] == '}') return true;
+        if (!parse_object_key(json, pos, key)) return false;
 
-        auto key = parse_json_string(json, pos);
-        if (!key) return false;
-        skip_ws(json, pos);
-        if (pos >= json.size() || json[pos] != ':') return false;
-        ++pos;
-
-        const FieldDesc* field = nullptr;
-        for (const FieldDesc& f : schema.fields) {
-            if (f.name == *key) {
-                field = &f;
-                break;
-            }
-        }
+        const FieldDesc* field = find_schema_field(schema, key);
         if (field == nullptr || field->offset + field->size > schema.size) return false;
-
-        byte* dst = raw + field->offset;
-        switch (field->kind) {
-        case FieldKind::Bool: {
-            auto tok = parse_json_token(json, pos);
-            if (!tok) return false;
-            const u8 v = (*tok == "true") ? 1u : 0u;
-            std::memcpy(dst, &v, 1);
-            break;
-        }
-        case FieldKind::I32: {
-            auto tok = parse_json_token(json, pos);
-            i32 v = 0;
-            if (!tok || !parse_number(*tok, v)) return false;
-            std::memcpy(dst, &v, sizeof(v));
-            break;
-        }
-        case FieldKind::I64: {
-            auto tok = parse_json_token(json, pos);
-            i64 v = 0;
-            if (!tok || !parse_number(*tok, v)) return false;
-            std::memcpy(dst, &v, sizeof(v));
-            break;
-        }
-        case FieldKind::U32: {
-            auto tok = parse_json_token(json, pos);
-            u32 v = 0;
-            if (!tok || !parse_number(*tok, v)) return false;
-            std::memcpy(dst, &v, sizeof(v));
-            break;
-        }
-        case FieldKind::U64:
-        case FieldKind::StrId:
-        case FieldKind::TextId: {
-            auto tok = parse_json_token(json, pos);
-            u64 v = 0;
-            if (!tok || !parse_number(*tok, v)) return false;
-            std::memcpy(dst, &v, sizeof(v));
-            break;
-        }
-        case FieldKind::Entity: {
-            auto tok = parse_json_token(json, pos);
-            u64 v = 0;
-            if (!tok || !parse_number(*tok, v)) return false;
-            const auto e = static_cast<entt::entity>(v);
-            std::memcpy(dst, &e, sizeof(e));
-            break;
-        }
-        case FieldKind::F32: {
-            auto tok = parse_json_token(json, pos);
-            f32 v = 0.0f;
-            if (!tok || !parse_number(*tok, v)) return false;
-            std::memcpy(dst, &v, sizeof(v));
-            break;
-        }
-        case FieldKind::F64: {
-            auto tok = parse_json_token(json, pos);
-            f64 v = 0.0;
-            if (!tok || !parse_number(*tok, v)) return false;
-            std::memcpy(dst, &v, sizeof(v));
-            break;
-        }
-        case FieldKind::Vec3: {
-            skip_ws(json, pos);
-            if (pos >= json.size() || json[pos] != '[') return false;
-            ++pos;
-            Vec3 v{};
-            for (int c = 0; c < 3; ++c) {
-                auto tok = parse_json_token(json, pos);
-                if (!tok || !parse_number(*tok, v[c])) return false;
-                skip_ws(json, pos);
-                if (c < 2) {
-                    if (pos >= json.size() || json[pos] != ',') return false;
-                    ++pos;
-                }
-            }
-            if (pos >= json.size() || json[pos] != ']') return false;
-            ++pos;
-            std::memcpy(dst, &v, sizeof(v));
-            break;
-        }
-        case FieldKind::Quat: {
-            skip_ws(json, pos);
-            if (pos >= json.size() || json[pos] != '[') return false;
-            ++pos;
-            f32 vals[4] = {};
-            for (int c = 0; c < 4; ++c) {
-                auto tok = parse_json_token(json, pos);
-                if (!tok || !parse_number(*tok, vals[c])) return false;
-                skip_ws(json, pos);
-                if (c < 3) {
-                    if (pos >= json.size() || json[pos] != ',') return false;
-                    ++pos;
-                }
-            }
-            if (pos >= json.size() || json[pos] != ']') return false;
-            ++pos;
-            const Quat q{vals[0], vals[1], vals[2], vals[3]};
-            std::memcpy(dst, &q, sizeof(q));
-            break;
-        }
-        case FieldKind::Bytes: {
-            auto hex = parse_json_string(json, pos);
-            if (!hex || !hex_to_bytes(*hex, MutByteSpan{dst, field->size})) return false;
-            break;
-        }
-        }
+        if (!deserialize_field_value(*field, json, pos, raw + field->offset)) return false;
 
         skip_ws(json, pos);
         if (pos < json.size() && json[pos] == ',') {
