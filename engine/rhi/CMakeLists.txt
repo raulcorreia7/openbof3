@@ -26,6 +26,8 @@ function(engine_configure_rhi_archive target)
 		FILES
 			include/engine/rhi.hpp
 			include/engine/rhi/rhi.hpp
+			include/engine/rhi/types.hpp
+			include/engine/rhi/descriptors.hpp
 	)
 	target_link_libraries(${target}
 		PUBLIC

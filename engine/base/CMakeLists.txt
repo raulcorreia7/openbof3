@@ -157,11 +157,13 @@ if(BASE_BUILD_RUNTIME)
 		src/random/rng_block.cpp
 		src/io/async_vfs.cpp
 		src/assets/asset_store.cpp
+		src/assets/format_registry.cpp
 		src/format/format_adapters.cpp
 		src/format/image.cpp
 		src/format/sha256.cpp
 		src/format/ktx2.cpp
 		src/format/gltf.cpp
+		src/format/gltf_uri.cpp
 		src/format/markdown.cpp
 		src/format/markdown_emit.cpp
 		src/format/markdown_text.cpp
@@ -181,6 +183,7 @@ if(BASE_BUILD_RUNTIME)
 			src/diagnostics/log.cpp
 			src/diagnostics/log_filter.cpp
 			src/jobs/jobs.cpp
+			src/jobs/jobs_dispatch.cpp
 			src/format/webm.cpp
 			src/format/webm_demux.cpp
 			src/io/zstd_codec.cpp
@@ -209,6 +212,7 @@ if(BASE_BUILD_RUNTIME)
 			include/engine/base/slot_pool.hpp
 			include/engine/base/spsc_ring.hpp
 			include/engine/base/lru_cache.hpp
+			include/engine/base/lru_cache_detail.hpp
 			include/engine/base/memory_context.hpp
 			include/engine/base/perf_config.hpp
 			include/engine/base/tlsf_pool.hpp

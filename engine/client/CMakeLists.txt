@@ -29,12 +29,14 @@ add_library(engine_client STATIC
 	src/dev/dev_inspector.cpp
 	src/dev/dev_inspector_view.cpp
 	src/dev/dev_console.cpp
+	src/dev/dev_console_view.cpp
 	src/mod/mod_menu.cpp
 	src/mod/mod_menu/model.cpp
 	src/mod/mod_menu/edit.cpp
 	src/mod/mod_menu_input.cpp
 	src/mod/mod_menu_view.cpp
 	src/mod/mod_menu_view/draw.cpp
+	src/mod/mod_menu_view/rows.cpp
 	src/mod/mod_menu_view/metrics.cpp
 	src/mod/mod_menu_view/text.cpp
 	src/mod/mod_storage.cpp
