@@ -18,7 +18,6 @@ constexpr u8 kTileBlendAbrMask = 3u;
 constexpr f32 kAtlasUvInsetPx = 0.01f;
 constexpr u32 kOpaqueTerrainLayer = 1u;
 constexpr u32 kSemiTerrainLayer = 3u;
-constexpr usize kTrianglesPerQuad = 2u;
 
 [[nodiscard]] bool AnimationGateOpen(const TileAnimation& anim, const FieldStory& story) noexcept {
     switch (anim.gate_kind) {
@@ -99,11 +98,19 @@ struct TerrainContext {
 void EmitTerrainQuad(TerrainContext& ctx, const std::array<Vec3, 4>& verts, u32 raw_slot, bool default_semi,
                      u8 default_abr) {
     if (raw_slot == 0u || raw_slot >= ctx.total_slots) return;
-    ProjectedQuad pq{};
-    if (!ProjectQuad(ctx.camera, ctx.canvas, verts, pq)) return;
-
     u32 slot = raw_slot < ctx.slot_remap.size() ? ctx.slot_remap[raw_slot] : raw_slot;
     if (slot >= ctx.total_slots) return;
+
+    const u32 col = slot % ctx.atlas_cols;
+    const u32 row = slot / ctx.atlas_cols;
+    const f32 u0 = static_cast<f32>(col * kTilePixels) + kAtlasUvInsetPx;
+    const f32 v0 = static_cast<f32>(row * kTilePixels) + kAtlasUvInsetPx;
+    const f32 u1 = static_cast<f32>((col + 1u) * kTilePixels) - kAtlasUvInsetPx;
+    const f32 v1 = static_cast<f32>((row + 1u) * kTilePixels) - kAtlasUvInsetPx;
+    const std::array<Vec2, 4> uvs{Vec2{u0, v0}, Vec2{u1, v0}, Vec2{u0, v1}, Vec2{u1, v1}};
+
+    ProjectedQuad pq{};
+    if (!ProjectQuad(ctx.camera, ctx.canvas, verts, uvs, pq)) return;
 
     bool semi = default_semi;
     u8 abr = default_abr;
@@ -112,15 +119,8 @@ void EmitTerrainQuad(TerrainContext& ctx, const std::array<Vec3, 4>& verts, u32 
         semi = (tb & kTileBlendSemiMask) != 0u;
         abr = static_cast<u8>((tb >> kTileBlendAbrShift) & kTileBlendAbrMask);
     }
-    const u32 col = slot % ctx.atlas_cols;
-    const u32 row = slot / ctx.atlas_cols;
-    const f32 u0 = static_cast<f32>(col * kTilePixels) + kAtlasUvInsetPx;
-    const f32 v0 = static_cast<f32>(row * kTilePixels) + kAtlasUvInsetPx;
-    const f32 u1 = static_cast<f32>((col + 1u) * kTilePixels) - kAtlasUvInsetPx;
-    const f32 v1 = static_cast<f32>((row + 1u) * kTilePixels) - kAtlasUvInsetPx;
-    const std::array<Vec2, 4> uvs{Vec2{u0, v0}, Vec2{u1, v0}, Vec2{u0, v1}, Vec2{u1, v1}};
     constexpr Vec4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
-    EmitQuadTriangles(ctx.frame, ctx.semi_quads, pq, uvs, kWhite, semi ? kSemiTerrainLayer : kOpaqueTerrainLayer,
+    EmitQuadTriangles(ctx.frame, ctx.semi_quads, pq, kWhite, semi ? kSemiTerrainLayer : kOpaqueTerrainLayer,
                       ctx.atlas_tex, BlendFromAbr(semi, abr), semi);
     ++ctx.emitted_quads;
 }
@@ -147,10 +147,11 @@ void FlushSemiQuads(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_q
     if (semi_quads.empty()) return;
     std::ranges::stable_sort(semi_quads,
                              [](const SemiQuad& a, const SemiQuad& b) { return a.mean_cam_z > b.mean_cam_z; });
-    frame.triangles.reserve(frame.triangles.size() + semi_quads.size() * kTrianglesPerQuad);
+    frame.triangles.reserve(frame.triangles.size() + semi_quads.size() * kMaxClippedTriangles);
     for (const auto& sq : semi_quads) {
-        frame.triangles.push_back(sq.t0);
-        frame.triangles.push_back(sq.t1);
+        for (usize i = 0u; i < sq.tri_count; ++i) {
+            frame.triangles.push_back(sq.tris[i]);
+        }
     }
 }
 

@@ -54,8 +54,20 @@ TEST_CASE("subsystem_registry validates fixed and parameterized slots") {
     CHECK(IsValidSubsystemSlot("boss.007"));
     CHECK(IsValidSubsystemSlot("magic.999"));
 
+    CHECK_FALSE(IsValidBuiltinSubsystemSlot("unknown.slot"));
+    CHECK(IsValidCustomSubsystemSlot("mod.custom_slot"));
+    CHECK(IsValidCustomSubsystemSlot("combat.affix_engine.v2"));
+    CHECK(IsValidSubsystemSlot("mod.custom_slot"));
+    CHECK_FALSE(IsValidCustomSubsystemSlot(subsystem_slots::kBattleRules));
+    CHECK_FALSE(IsValidCustomSubsystemSlot("area.12"));
+    CHECK_FALSE(IsValidCustomSubsystemSlot("noslot"));
+    CHECK_FALSE(IsValidCustomSubsystemSlot(".leading"));
+    CHECK_FALSE(IsValidCustomSubsystemSlot("trailing."));
+    CHECK_FALSE(IsValidCustomSubsystemSlot("bad..slot"));
+    CHECK_FALSE(IsValidCustomSubsystemSlot("Bad.Slot"));
+
     CHECK_FALSE(IsValidSubsystemSlot(""));
-    CHECK_FALSE(IsValidSubsystemSlot("unknown.slot"));
+    CHECK_FALSE(IsValidSubsystemSlot("bad..slot"));
     CHECK_FALSE(IsValidSubsystemSlot("area.12"));
     CHECK_FALSE(IsValidSubsystemSlot("area.1234"));
     CHECK_FALSE(IsValidSubsystemSlot("area.01a"));
@@ -150,7 +162,7 @@ TEST_CASE("subsystem_registry rejects errors and checks type tags safely") {
     SubsystemRegistry reg;
     auto rules = std::make_shared<FakeRules>("rules", 99);
 
-    CHECK(reg.RegisterImpl("bad.slot", "rules", rules) == std::unexpected(SubsystemError::InvalidSlot));
+    CHECK(reg.RegisterImpl("bad..slot", "rules", rules) == std::unexpected(SubsystemError::InvalidSlot));
     CHECK(reg.RegisterImpl(subsystem_slots::kGameMode, "", rules) == std::unexpected(SubsystemError::EmptyImplID));
     CHECK(reg.RegisterImpl(subsystem_slots::kGameMode, "null", nullptr) ==
           std::unexpected(SubsystemError::Unavailable));
@@ -159,7 +171,7 @@ TEST_CASE("subsystem_registry rejects errors and checks type tags safely") {
           std::unexpected(SubsystemError::DuplicateImpl));
 
     CHECK(reg.Select(subsystem_slots::kGameMode, "missing") == std::unexpected(SubsystemError::NotFound));
-    CHECK(reg.Select("bad.slot", "rules") == std::unexpected(SubsystemError::InvalidSlot));
+    CHECK(reg.Select("bad..slot", "rules") == std::unexpected(SubsystemError::InvalidSlot));
 
     // Type mismatch returns nullptr instead of unsafe cast.
     CHECK(reg.ResolveAs<FakeAudio>(subsystem_slots::kGameMode) == nullptr);
@@ -171,4 +183,46 @@ TEST_CASE("subsystem_registry rejects errors and checks type tags safely") {
     REQUIRE(reg.RegisterImpl("area.010", "a", std::make_shared<FakeAudio>("a")).has_value());
     const std::vector<Str> expected_slots{"area.010", "boss.001", "game.mode"};
     CHECK(reg.ListSlots() == expected_slots);
+}
+
+TEST_CASE("subsystem_registry supports open custom slots and deterministic ResolveChain") {
+    SubsystemRegistry reg;
+    constexpr StrView kSlot = "mod.ai.planner";
+    auto base = std::make_shared<FakeRules>("base", 1, true);
+    auto mid_a = std::make_shared<FakeRules>("mid_a", 2, true);
+    auto mid_b = std::make_shared<FakeRules>("mid_b", 3, true);
+    auto disabled = std::make_shared<FakeRules>("disabled", 4, false);
+    auto override_low = std::make_shared<FakeRules>("override_low", 5, true);
+
+    REQUIRE(reg.RegisterImpl(kSlot, "base", base, 0).has_value());
+    REQUIRE(reg.RegisterImpl(kSlot, "mid_a", mid_a, 10).has_value());
+    REQUIRE(reg.RegisterImpl(kSlot, "mid_b", mid_b, 10).has_value());
+    REQUIRE(reg.RegisterImpl(kSlot, "disabled", disabled, 50).has_value());
+    REQUIRE(reg.RegisterImpl(kSlot, "override_low", override_low, -5).has_value());
+    REQUIRE(reg.RegisterImpl(kSlot, "audio_other", std::make_shared<FakeAudio>("audio"), 100).has_value());
+
+    REQUIRE(reg.Select(kSlot, "override_low").has_value());
+
+    const auto chain = reg.ResolveChain(kSlot);
+    REQUIRE(chain.size() == 5u);
+    CHECK(chain[0]->ImplId() == "override_low");
+    CHECK(chain[1]->ImplId() == "audio");
+    CHECK(chain[2]->ImplId() == "mid_a");
+    CHECK(chain[3]->ImplId() == "mid_b");
+    CHECK(chain[4]->ImplId() == "base");
+
+    const auto typed_chain = reg.ResolveChainAs<FakeRules>(kSlot);
+    REQUIRE(typed_chain.size() == 4u);
+    CHECK(typed_chain[0]->id == "override_low");
+    CHECK(typed_chain[1]->id == "mid_a");
+    CHECK(typed_chain[2]->id == "mid_b");
+    CHECK(typed_chain[3]->id == "base");
+
+    // Disable selected override: falls through in exact priority/registration order.
+    override_low->is_available = false;
+    const auto fallback_chain = reg.ResolveChainAs<FakeRules>(kSlot);
+    REQUIRE(fallback_chain.size() == 3u);
+    CHECK(fallback_chain[0]->id == "mid_a");
+    CHECK(fallback_chain[1]->id == "mid_b");
+    CHECK(fallback_chain[2]->id == "base");
 }

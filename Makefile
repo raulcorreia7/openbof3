@@ -225,11 +225,10 @@ fuzz: build/linux-asan/build.ninja ## Run reproducible property tests with optio
 	cmake --build --preset linux-asan --target property_tests -j $(JOBS)
 	$(HEADLESS_ENV) $(SANITIZER_ENV) build/linux-asan/tests/property_tests --trials "$$TRIALS" --seed "$$SEED" $${DOMAIN:+--domain "$$DOMAIN"}
 
-bench: ## Measure release hot paths and optionally read ARCHIVE with READERS threads.
+bench: ## Measure release hot paths.
 	cmake --preset linux-release -B build/bench -DENABLE_BENCHMARKS=ON
-	cmake --build build/bench --target openbof_benchmarks archive_bench -j $(JOBS)
+	cmake --build build/bench --target openbof_benchmarks -j $(JOBS)
 	$(HEADLESS_ENV) build/bench/benchmarks/openbof_benchmarks
-	@if [[ -n "$$ARCHIVE" ]]; then build/bench/benchmarks/archive_bench "$$ARCHIVE" 9 "$$READERS"; fi
 
 tsan: build/linux-tsan/build.ninja ## Configure, build, and test concurrency suite with TSan (headless isolated).
 	cmake --build --preset linux-tsan -j $(JOBS) --target base_io_tests engine_base_tests engine_sim_tests engine_client_audio_tests

@@ -62,6 +62,8 @@ add_library(bof3_slice STATIC
 	src/systems/battle.cpp
 	src/systems/battle_phases.cpp
 	src/systems/battle_rules.cpp
+	src/systems/enemy_scaling.cpp
+	src/systems/enemy_scaling_reactive.cpp
 	src/systems/ui_contracts.cpp
 	src/systems/area_registry.cpp
 )
@@ -105,6 +107,9 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/systems/party.hpp
 		include/bof3/systems/inventory.hpp
 		include/bof3/systems/battle.hpp
+		include/bof3/systems/enemy_scaling.hpp
+		include/bof3/systems/post_battle_recovery.hpp
+		include/bof3/systems/world_tier.hpp
 		include/bof3/systems/ui_contracts.hpp
 		include/bof3/systems/area_registry.hpp
 )
@@ -213,6 +218,8 @@ if(BUILD_TESTING)
 		add_doctest_source(bof3_runtime_tests bof3_${rule} tests/${rule}_test.cpp)
 	endforeach()
 	add_doctest_source(bof3_runtime_tests bof3_area_collision tests/area_collision_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_area_clipping tests/area_clipping_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_enemy_scaling tests/enemy_scaling_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_bmagic_rules tests/bmagic_rules_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_boss_rules tests/boss_rules_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_personal_actions tests/personal_actions_test.cpp)
@@ -235,6 +242,7 @@ if(BUILD_TESTING)
 	endforeach()
 
 	add_executable(bof3_scenario_tests)
+	target_include_directories(bof3_scenario_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(bof3_scenario_tests
 		PRIVATE
 			bof3::slice
@@ -251,7 +259,8 @@ if(BUILD_TESTING)
 		multi_region_battles
 		boss_affix_roguelike
 		live_swap_and_save_v2
-		cleanroom_wiring)
+		cleanroom_wiring
+		ship_of_theseus)
 		add_doctest_source(bof3_scenario_tests bof3_scenario_${suite} tests/scenarios/${suite}_test.cpp)
 	endforeach()
 endif()
