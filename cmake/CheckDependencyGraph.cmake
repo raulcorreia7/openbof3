@@ -90,7 +90,7 @@ function(openbof_check_dependency_graph)
 	set(layer_provider bof3_transition)
 	set(layer_game bof3_slice bof3_story bof3_campaign_data bof3_game sandbox_game)
 	set(layer_adapters bof3_compat compat_native_mine bof3_emi bof3_legacy bof3_session)
-	set(layer_hosts openbof_headless openbof_client)
+	set(layer_hosts openbof_headless openbof_client openbof_editor_host)
 
 	# Siblings cannot rely on each other merely because one is listed first.
 	set(allowed_foundation foundation)
