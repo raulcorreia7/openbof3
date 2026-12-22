@@ -1,18 +1,10 @@
-#include <engine/base/bytes.hpp>
-#include <engine/base/hash.hpp>
-#include <engine/base/io/save_archive.hpp>
+#include "save_archive_internal.hpp"
 
 #include <algorithm>
-#include <cstring>
-#include <limits>
 #include <unordered_set>
 
 namespace io {
 namespace {
-
-constexpr usize kHeaderBytes = 16U;
-constexpr u32 kArchiveFlagsNone = 0U;
-constexpr u16 kSectionReservedNone = 0U;
 
 const SaveSection* find_section_impl(const std::vector<SaveSection>& sections, std::string_view ns,
                                      SectionKind kind) noexcept {
@@ -40,49 +32,9 @@ bool remove_section_impl(std::vector<SaveSection>& sections, std::string_view ns
     return true;
 }
 
-void append_bytes(std::vector<byte>& out, ByteSpan data) {
-    out.insert(out.end(), data.begin(), data.end());
-}
+} // namespace
 
-void append_string(std::vector<byte>& out, std::string_view text) {
-    core::append_le(out, static_cast<u32>(text.size()));
-    const auto raw = std::as_bytes(std::span{text.data(), text.size()});
-    append_bytes(out, raw);
-}
-
-Expected<void, SaveArchiveError> encode_sections(std::vector<byte>& out, const std::vector<SaveSection>& sections) {
-    if (sections.size() > std::numeric_limits<u32>::max()) {
-        return std::unexpected(SaveArchiveError::SizeLimitExceeded);
-    }
-    core::append_le(out, static_cast<u32>(sections.size()));
-    for (const SaveSection& section : sections) {
-        if (section.namespace_id.empty() || section.namespace_id.size() > std::numeric_limits<u32>::max()) {
-            return std::unexpected(SaveArchiveError::InvalidSection);
-        }
-        core::append_le(out, static_cast<u16>(section.kind));
-        core::append_le(out, kSectionReservedNone);
-        core::append_le(out, section.schema_version);
-        append_string(out, section.namespace_id);
-        core::append_le(out, static_cast<u64>(section.data.size()));
-        append_bytes(out, section.data);
-    }
-    return {};
-}
-
-Expected<void, SaveArchiveError> encode_slot(std::vector<byte>& out, const SaveSlotRecord& slot) {
-    if (slot.id.empty() || slot.id.size() > std::numeric_limits<u32>::max() ||
-        slot.title.size() > std::numeric_limits<u32>::max()) {
-        return std::unexpected(SaveArchiveError::InvalidSection);
-    }
-    append_string(out, slot.id);
-    append_string(out, slot.title);
-    core::append_le(out, slot.format_version);
-    core::append_le(out, slot.updated_epoch_s);
-    core::append_le(out, slot.playtime_ms);
-    core::append_le(out, static_cast<u64>(slot.payload.size()));
-    append_bytes(out, slot.payload);
-    return encode_sections(out, slot.sections);
-}
+namespace detail {
 
 Expected<void, SaveArchiveError> validate_slot_uniqueness(const std::vector<SaveSlotRecord>& slots) {
     std::unordered_set<std::string_view> seen;
@@ -94,75 +46,7 @@ Expected<void, SaveArchiveError> validate_slot_uniqueness(const std::vector<Save
     return {};
 }
 
-Expected<std::string, SaveArchiveError> read_string(core::byte_reader& reader) {
-    const auto len = reader.le<u32>();
-    if (!len) return std::unexpected(SaveArchiveError::Truncated);
-    const auto bytes = reader.take(static_cast<usize>(*len));
-    if (!bytes) return std::unexpected(SaveArchiveError::Truncated);
-    return std::string{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
-}
-
-Expected<std::vector<byte>, SaveArchiveError> read_blob(core::byte_reader& reader) {
-    const auto len = reader.le<u64>();
-    if (!len || *len > static_cast<u64>(std::numeric_limits<usize>::max())) {
-        return std::unexpected(SaveArchiveError::Truncated);
-    }
-    const auto bytes = reader.take(static_cast<usize>(*len));
-    if (!bytes) return std::unexpected(SaveArchiveError::Truncated);
-    return std::vector<byte>{bytes->begin(), bytes->end()};
-}
-
-Expected<std::vector<SaveSection>, SaveArchiveError> read_sections(core::byte_reader& reader) {
-    const auto count = reader.le<u32>();
-    if (!count) return std::unexpected(SaveArchiveError::Truncated);
-    std::vector<SaveSection> sections;
-    sections.reserve(std::min<usize>(static_cast<usize>(*count), 64U));
-    for (u32 i = 0; i < *count; ++i) {
-        const auto kind = reader.le<u16>();
-        const auto reserved = reader.le<u16>();
-        const auto schema = reader.le<u32>();
-        if (!kind || !reserved || !schema) return std::unexpected(SaveArchiveError::Truncated);
-        auto ns = read_string(reader);
-        if (!ns) return std::unexpected(ns.error());
-        if (ns->empty()) return std::unexpected(SaveArchiveError::InvalidSection);
-        auto data = read_blob(reader);
-        if (!data) return std::unexpected(data.error());
-        sections.push_back(SaveSection{
-            .kind = static_cast<SectionKind>(*kind),
-            .schema_version = *schema,
-            .namespace_id = std::move(*ns),
-            .data = std::move(*data),
-        });
-    }
-    return sections;
-}
-
-Expected<SaveSlotRecord, SaveArchiveError> read_slot(core::byte_reader& reader) {
-    auto id = read_string(reader);
-    if (!id) return std::unexpected(id.error());
-    if (id->empty()) return std::unexpected(SaveArchiveError::InvalidSection);
-    auto title = read_string(reader);
-    if (!title) return std::unexpected(title.error());
-    const auto format_version = reader.le<u32>();
-    const auto updated_epoch_s = reader.le<u64>();
-    const auto playtime_ms = reader.le<u64>();
-    if (!format_version || !updated_epoch_s || !playtime_ms) return std::unexpected(SaveArchiveError::Truncated);
-    auto payload = read_blob(reader);
-    if (!payload) return std::unexpected(payload.error());
-    auto sections = read_sections(reader);
-    if (!sections) return std::unexpected(sections.error());
-    return SaveSlotRecord{
-        .id = std::move(*id),
-        .title = std::move(*title),
-        .format_version = *format_version,
-        .updated_epoch_s = *updated_epoch_s,
-        .playtime_ms = *playtime_ms,
-        .payload = std::move(*payload),
-        .sections = std::move(*sections),
-    };
-}
-
-} // namespace
+} // namespace detail
 
 const SaveSection* SaveSlotRecord::find_section(std::string_view ns, SectionKind kind) const noexcept {
     return find_section_impl(sections, ns, kind);
@@ -233,95 +117,6 @@ std::string_view save_archive_error_name(SaveArchiveError err) noexcept {
     return "Unknown";
 }
 
-Expected<std::vector<byte>, SaveArchiveError> encode_save_archive(const SaveArchive& archive) {
-    if (archive.schema_version != kSaveArchiveSchemaVersion) {
-        return std::unexpected(SaveArchiveError::UnsupportedSchema);
-    }
-    if (archive.profile_id.size() > std::numeric_limits<u32>::max() ||
-        archive.slots.size() > std::numeric_limits<u32>::max()) {
-        return std::unexpected(SaveArchiveError::SizeLimitExceeded);
-    }
-    if (const auto valid = validate_slot_uniqueness(archive.slots); !valid) {
-        return std::unexpected(valid.error());
-    }
-
-    std::vector<byte> body;
-    append_string(body, archive.profile_id);
-    if (const auto res = encode_sections(body, archive.archive_sections); !res) {
-        return std::unexpected(res.error());
-    }
-    core::append_le(body, static_cast<u32>(archive.slots.size()));
-    for (const SaveSlotRecord& slot : archive.slots) {
-        if (const auto res = encode_slot(body, slot); !res) {
-            return std::unexpected(res.error());
-        }
-    }
-
-    std::vector<byte> out;
-    out.reserve(kHeaderBytes + body.size());
-    append_bytes(out, kSaveArchiveMagic);
-    core::append_le(out, archive.schema_version);
-    core::append_le(out, kArchiveFlagsNone);
-    core::append_le(out, core::crc32(ByteSpan{body}));
-    append_bytes(out, body);
-    return out;
-}
-
-Expected<ByteSpan, SaveArchiveError> parse_archive_header(ByteSpan encoded, SaveArchiveLimits limits, u32& schema_out) {
-    if (static_cast<u64>(encoded.size()) > limits.max_archive_bytes) {
-        return std::unexpected(SaveArchiveError::SizeLimitExceeded);
-    }
-    if (encoded.size() < kHeaderBytes) return std::unexpected(SaveArchiveError::Truncated);
-    if (std::memcmp(encoded.data(), kSaveArchiveMagic.data(), kSaveArchiveMagic.size()) != 0) {
-        return std::unexpected(SaveArchiveError::InvalidMagic);
-    }
-    core::byte_reader header{encoded.first(kHeaderBytes)};
-    (void)header.take(kSaveArchiveMagic.size());
-    const auto schema = header.le<u32>();
-    const auto flags = header.le<u32>();
-    const auto expected_crc = header.le<u32>();
-    if (!schema || !flags || !expected_crc) return std::unexpected(SaveArchiveError::Truncated);
-    if (*schema != kSaveArchiveSchemaVersion) return std::unexpected(SaveArchiveError::UnsupportedSchema);
-    const ByteSpan body = encoded.subspan(kHeaderBytes);
-    if (core::crc32(body) != *expected_crc) {
-        return std::unexpected(SaveArchiveError::ChecksumMismatch);
-    }
-    schema_out = *schema;
-    return body;
-}
-
-Expected<SaveArchive, SaveArchiveError> decode_save_archive(ByteSpan encoded, SaveArchiveLimits limits) {
-    u32 schema = 0U;
-    const auto body = parse_archive_header(encoded, limits, schema);
-    if (!body) return std::unexpected(body.error());
-
-    core::byte_reader reader{*body};
-    auto profile_id = read_string(reader);
-    if (!profile_id) return std::unexpected(profile_id.error());
-    auto archive_sections = read_sections(reader);
-    if (!archive_sections) return std::unexpected(archive_sections.error());
-    const auto slot_count = reader.le<u32>();
-    if (!slot_count) return std::unexpected(SaveArchiveError::Truncated);
-
-    SaveArchive archive{
-        .schema_version = schema,
-        .profile_id = std::move(*profile_id),
-        .slots = {},
-        .archive_sections = std::move(*archive_sections),
-    };
-    archive.slots.reserve(std::min<usize>(static_cast<usize>(*slot_count), 64U));
-    for (u32 i = 0; i < *slot_count; ++i) {
-        auto slot = read_slot(reader);
-        if (!slot) return std::unexpected(slot.error());
-        archive.slots.push_back(std::move(*slot));
-    }
-    if (reader.remaining() != 0U) return std::unexpected(SaveArchiveError::Truncated);
-    if (const auto valid = validate_slot_uniqueness(archive.slots); !valid) {
-        return std::unexpected(valid.error());
-    }
-    return archive;
-}
-
 MemorySaveSlotStore::MemorySaveSlotStore(std::string profile_id) {
     archive_.profile_id = std::move(profile_id);
 }
@@ -355,7 +150,7 @@ Expected<void, SaveArchiveError> MemorySaveSlotStore::import_archive(const SaveA
     if (archive.schema_version != kSaveArchiveSchemaVersion) {
         return std::unexpected(SaveArchiveError::UnsupportedSchema);
     }
-    if (const auto valid = validate_slot_uniqueness(archive.slots); !valid) {
+    if (const auto valid = detail::validate_slot_uniqueness(archive.slots); !valid) {
         return std::unexpected(valid.error());
     }
     archive_ = archive;

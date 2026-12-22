@@ -1,11 +1,7 @@
 #include <engine/base/asset_store.hpp>
-#include <engine/base/clock.hpp>
 #include <engine/base/format_adapters.hpp>
 #include <engine/base/io/async_vfs.hpp>
-#include <engine/base/io/vfs.hpp>
 #include <engine/base/jobs.hpp>
-#include <engine/base/paths/utf8.hpp>
-#include <engine/base/platform/directory_mount.hpp>
 #include <engine/base/rng.hpp>
 #include <engine/base/strings.hpp>
 #include <engine/rhi/rhi.hpp>
@@ -15,18 +11,14 @@
 #include <engine/sim/physics.hpp>
 #include <engine/sim/world.hpp>
 
+#include "options.hpp"
+
 #include <array>
 #include <atomic>
-#include <charconv>
 #include <cstdlib>
-#include <cstring>
 #include <iostream>
-#include <memory>
 #include <new>
-#include <string>
-#include <toml++/toml.hpp>
 #include <utility>
-#include <vector>
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 namespace {
@@ -59,123 +51,11 @@ HEADLESS_NOINLINE void operator delete(void* ptr, core::usize) noexcept {
 namespace {
 
 using namespace core;
-using core::Str;
-using core::StrView;
+using headless::HostOptions;
+using headless::MountedPack;
 
 constexpr u64 kDefaultRngSeed = 0xC0FFEE42ULL;
 constexpr u64 kDummyPipelineHash = 0x1234ULL;
-
-struct HostOptions {
-    Str pack_dir;
-    Str game_lib;
-    u32 ticks = 120;
-    bool verify_zero_alloc = false;
-    bool verify_formats = false;
-    bool physics = false;
-};
-
-struct MountedPack {
-    std::shared_ptr<const io::mount> mount;
-    Str pack_id;
-    Str pack_kind;
-};
-
-bool match_value_arg(int argc, char** argv, int& index, StrView flag, StrView& out_value) noexcept {
-    if (StrView(argv[index]) != flag || index + 1 >= argc) return false;
-    out_value = argv[++index];
-    return true;
-}
-
-void print_usage(cstr program) {
-    std::cout << "Usage: " << program
-              << " --pack <dir> [--game <lib.so>] [--ticks N] [--physics] [--verify-zero-alloc] [--verify-formats]\n";
-}
-
-bool parse_single_flag(StrView arg, HostOptions& opts) noexcept {
-    if (arg == "--verify-zero-alloc") {
-        opts.verify_zero_alloc = true;
-        return true;
-    }
-    if (arg == "--physics") {
-        opts.physics = true;
-        return true;
-    }
-    if (arg == "--verify-formats") {
-        opts.verify_formats = true;
-        return true;
-    }
-    return false;
-}
-
-Opt<int> parse_host_options(int argc, char** argv, HostOptions& opts) {
-    for (int i = 1; i < argc; ++i) {
-        const StrView arg(argv[i]);
-        StrView value{};
-        if (match_value_arg(argc, argv, i, "--pack", value)) {
-            opts.pack_dir = Str(value);
-        } else if (match_value_arg(argc, argv, i, "--game", value)) {
-            opts.game_lib = Str(value);
-        } else if (match_value_arg(argc, argv, i, "--ticks", value)) {
-            u32 parsed_ticks = 0u;
-            const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_ticks);
-            if (ec == std::errc{} && ptr == value.data() + value.size()) opts.ticks = parsed_ticks;
-        } else if (parse_single_flag(arg, opts)) {
-            continue;
-        } else if (arg == "--help" || arg == "-h") {
-            print_usage(argc > 0 ? argv[0] : "headless");
-            return 0;
-        }
-    }
-
-    if (opts.pack_dir.empty()) {
-        std::cerr << "headless: --pack <dir> is required\n";
-        return 2;
-    }
-    return std::nullopt;
-}
-
-bool parse_pack_manifest(const io::mount& mount, StrView pack_dir, Str& pack_id, Str& pack_kind) {
-    try {
-        constexpr usize kMaxManifestBytes = 16u << 20;
-        const auto manifest = io::read_text(mount, "pack.toml", kMaxManifestBytes);
-        if (!manifest && manifest.error() != io::vfs_error::not_found) {
-            std::cerr << "headless: failed to read pack.toml: " << io::vfs_error_name(manifest.error()) << '\n';
-            return false;
-        }
-        if (!manifest || manifest->empty()) {
-            std::cerr << "headless: missing or empty pack.toml in " << pack_dir << '\n';
-            return false;
-        }
-        toml::table root = toml::parse(*manifest);
-        const toml::table* sec = root["pack"].as_table();
-        if (!sec) sec = &root;
-        pack_id = Str((*sec)["id"].value_or(StrView{}));
-        pack_kind = Str((*sec)["type"].value_or((*sec)["kind"].value_or(StrView{})));
-        if (pack_id.empty() || pack_kind.empty()) {
-            std::cerr << "headless: pack.toml missing id or type/kind\n";
-            return false;
-        }
-        return true;
-    } catch (const toml::parse_error& err) {
-        std::cerr << "headless: failed to parse pack.toml: " << err.description() << '\n';
-        return false;
-    }
-}
-
-Opt<MountedPack> mount_pack_dirs(StrView pack_dir) {
-    const auto mount = platform::make_directory_mount(core::path_from_utf8(pack_dir));
-    if (!mount) {
-        std::cerr << "headless: failed to mount pack directory: " << io::vfs_error_name(mount.error()) << '\n';
-        return std::nullopt;
-    }
-
-    MountedPack packed{};
-    if (!parse_pack_manifest(**mount, pack_dir, packed.pack_id, packed.pack_kind)) {
-        return std::nullopt;
-    }
-    packed.mount = *mount;
-    return packed;
-}
 
 u32 configure_game_world(sim::SimWorld& world, bool enable_physics) {
     if (!enable_physics) return 0;
@@ -188,24 +68,6 @@ u32 configure_game_world(sim::SimWorld& world, bool enable_physics) {
     sim::CharacterBody body{};
     body.position = Vec3{4.0f, 1.0f, 4.0f};
     return physics.create_character(body);
-}
-
-bool load_mod_scripts(const io::mount& mount, const Str& pack_id, usize max_script_bytes,
-                      sim::ModScriptSet& mod_scripts) {
-    mod_scripts.mod_id = pack_id;
-    for (const auto& [path, destination] : {std::pair{"data.luau", &mod_scripts.data_luau},
-                                            std::pair{"data-updates.luau", &mod_scripts.data_updates_luau},
-                                            std::pair{"data-final-fixes.luau", &mod_scripts.data_final_fixes_luau},
-                                            std::pair{"control.luau", &mod_scripts.control_luau}}) {
-        auto script = io::read_text(mount, path, max_script_bytes);
-        if (!script) {
-            if (script.error() == io::vfs_error::not_found) continue;
-            std::cerr << "headless: failed to read " << path << ": " << io::vfs_error_name(script.error()) << '\n';
-            return false;
-        }
-        *destination = std::move(*script);
-    }
-    return true;
 }
 
 sim::PhysicsWorld* find_physics(sim::SimWorld& world, bool enable_physics) noexcept {
@@ -262,10 +124,8 @@ void print_telemetry(const MountedPack& packed, const HostOptions& opts, const s
               << '\n';
 }
 
-bool verify_standard_formats(core::FormatAdapterRegistry& registry);
-
 int run_headless_host(const HostOptions& opts) {
-    const auto packed = mount_pack_dirs(opts.pack_dir);
+    const auto packed = headless::mount_pack_dirs(opts.pack_dir);
     if (!packed) return 2;
 
     core::JobSystem jobs(2);
@@ -277,7 +137,7 @@ int run_headless_host(const HostOptions& opts) {
     core::register_standard_format_adapters(adapters);
     core::register_standard_format_adapters(assets);
 
-    if (opts.verify_formats && !verify_standard_formats(adapters)) {
+    if (opts.verify_formats && !headless::verify_standard_formats(adapters)) {
         std::cerr << "headless: standard format adapter verification failed\n";
         return 3;
     }
@@ -290,7 +150,7 @@ int run_headless_host(const HostOptions& opts) {
     sim::LuauHost luau(world, quotas);
     std::array<sim::ModScriptSet, 1> ordered_mods{};
     auto& mod_scripts = ordered_mods.front();
-    if (!load_mod_scripts(*packed->mount, packed->pack_id, quotas.max_script_bytes, mod_scripts)) return 4;
+    if (!headless::load_mod_scripts(*packed->mount, packed->pack_id, quotas.max_script_bytes, mod_scripts)) return 4;
     if (auto s1 = luau.run_stage1_data(ordered_mods); !s1) {
         std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
         return 4;
@@ -334,54 +194,11 @@ int run_headless_host(const HostOptions& opts) {
     return 0;
 }
 
-bool verify_standard_formats(core::FormatAdapterRegistry& registry) {
-    using namespace core;
-    const StrID required[] = {kFormatPng, kFormatKtx2, kFormatGltf, kFormatWebm, kFormatToml, kFormatJson, kFormatCsv};
-    for (StrID fmt : required) {
-        if (!registry.has_adapter(fmt)) {
-            std::cerr << "headless: missing registered standard format adapter\n";
-            return false;
-        }
-    }
-
-    // Exercise TOML, JSON, CSV, PNG, and glTF 2.0 decoders through FormatAdapterRegistry
-    const Str sample_toml = "title = \"sandbox\"\nversion = 1\n";
-    auto toml_res =
-        registry.decode(kFormatToml, ByteSpan{reinterpret_cast<const byte*>(sample_toml.data()), sample_toml.size()});
-    if (!toml_res) return false;
-
-    const Str sample_json = "{\"ok\":true}";
-    auto json_res =
-        registry.decode(kFormatJson, ByteSpan{reinterpret_cast<const byte*>(sample_json.data()), sample_json.size()});
-    if (!json_res) return false;
-
-    const Str sample_csv = "id,value\nrover,42\n";
-    auto csv_res =
-        registry.decode(kFormatCsv, ByteSpan{reinterpret_cast<const byte*>(sample_csv.data()), sample_csv.size()});
-    if (!csv_res) return false;
-
-    // Minimal valid 1x1 RGBA PNG image (69 bytes)
-    static constexpr u8 png_bytes[] = {
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
-        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-        0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF,
-        0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-    };
-    auto png_res = registry.decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(png_bytes), sizeof(png_bytes)});
-    if (!png_res) return false;
-
-    // Minimal valid glTF 2.0 JSON
-    const Str sample_gltf = R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"name":"root"}]})";
-    auto gltf_res =
-        registry.decode(kFormatGltf, ByteSpan{reinterpret_cast<const byte*>(sample_gltf.data()), sample_gltf.size()});
-    return static_cast<bool>(gltf_res);
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
     HostOptions opts{};
-    if (const auto exit_code = parse_host_options(argc, argv, opts)) {
+    if (const auto exit_code = headless::parse_host_options(argc, argv, opts)) {
         return *exit_code;
     }
     return run_headless_host(opts);
