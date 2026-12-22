@@ -38,10 +38,13 @@ test("validates full disc, mods, catalogs, saves, and runtime sections", () => {
   const cfg = parseAndValidateSourcesToml(`
 schema = 1
 [disc]
-url = "https://example.invalid/disc.bin"
+url = "https://example.invalid/disc.7z"
 manifest = "https://example.invalid/manifest.json"
+format = "7z"
+entry_cue = "Sub/Game.cue"
+extractor_wasm_url = "https://example.invalid/7zz.js"
 sha256 = "${validHash}"
-cache = "cache-api"
+cache = "opfs"
 
 [[mods]]
 id = "hd-ui"
@@ -65,7 +68,10 @@ dev_mode = true
 vanilla = true
 locale = "ja"
 `);
-  assert.equal(cfg.disc.cache, "cache-api");
+  assert.equal(cfg.disc.cache, "opfs");
+  assert.equal(cfg.disc.format, "7z");
+  assert.equal(cfg.disc.entry_cue, "Sub/Game.cue");
+  assert.equal(cfg.disc.extractor_wasm_url, "https://example.invalid/7zz.js");
   assert.equal(cfg.mods.length, 1);
   assert.equal(cfg.catalogs.length, 1);
   assert.equal(cfg.runtime.threads, 4);

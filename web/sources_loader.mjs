@@ -3,7 +3,8 @@
 // Works identically in browsers and Node.js with zero external dependencies.
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
-const ALLOWED_CACHE_MODES = new Set(["indexeddb", "cache-api", "none"]);
+const ALLOWED_CACHE_MODES = new Set(["indexeddb", "opfs", "cache-api", "none"]);
+const ALLOWED_DISC_FORMATS = new Set(["auto", "7z", "zip", "cue", "iso", "bfs", "manifest"]);
 const ALLOWED_SAVE_BACKENDS = new Set(["idbfs", "memfs"]);
 const ALLOWED_SAVE_FORMATS = new Set(["mcr", "mcd", "srm", "modern"]);
 const ALLOWED_RENDERERS = new Set(["webgl2", "webgpu", "null"]);
@@ -128,10 +129,31 @@ export function parseAndValidateSourcesToml(text) {
   }
   if (discRaw.url !== undefined) assertSafeUrl(discRaw.url, "disc.url");
   if (discRaw.manifest !== undefined) assertSafeUrl(discRaw.manifest, "disc.manifest");
+  if (discRaw.extractor_wasm_url !== undefined && discRaw.extractor_wasm_url !== "") {
+    assertSafeUrl(discRaw.extractor_wasm_url, "disc.extractor_wasm_url");
+  }
   assertOptionalSha256(discRaw.sha256, "disc.sha256");
+  const discFormat = discRaw.format ?? "auto";
+  if (!ALLOWED_DISC_FORMATS.has(discFormat)) {
+    throw new Error(
+      `disc.format must be one of auto, 7z, zip, cue, iso, bfs, manifest (got ${discFormat})`,
+    );
+  }
+  const entryCue = discRaw.entry_cue ?? "";
+  if (typeof entryCue !== "string") {
+    throw new Error("disc.entry_cue must be a string");
+  }
+  if (
+    entryCue !== "" &&
+    (entryCue.startsWith("/") || entryCue.startsWith("\\") || entryCue.includes(".."))
+  ) {
+    throw new Error("disc.entry_cue must be a safe relative path");
+  }
   const cacheMode = discRaw.cache ?? "indexeddb";
   if (!ALLOWED_CACHE_MODES.has(cacheMode)) {
-    throw new Error(`disc.cache must be one of indexeddb, cache-api, none (got ${cacheMode})`);
+    throw new Error(
+      `disc.cache must be one of indexeddb, opfs, cache-api, none (got ${cacheMode})`,
+    );
   }
 
   const mods = [];
@@ -211,6 +233,9 @@ export function parseAndValidateSourcesToml(text) {
     disc: {
       url: discRaw.url ?? null,
       manifest: discRaw.manifest ?? null,
+      format: discFormat,
+      entry_cue: entryCue,
+      extractor_wasm_url: discRaw.extractor_wasm_url || null,
       sha256: discRaw.sha256 ?? null,
       cache: cacheMode,
     },
@@ -279,6 +304,37 @@ async function idbPut(url, bytes) {
   });
 }
 
+async function opfsKeyForUrl(url) {
+  const hash = await sha256Hex(new TextEncoder().encode(url));
+  return `src-${hash}`;
+}
+
+async function opfsGet(url) {
+  if (!globalThis.navigator?.storage?.getDirectory) return null;
+  try {
+    const rootDir = await globalThis.navigator.storage.getDirectory();
+    const dir = await rootDir.getDirectoryHandle("openbof-source-cache", { create: false });
+    const fh = await dir.getFileHandle(await opfsKeyForUrl(url), { create: false });
+    return new Uint8Array(await (await fh.getFile()).arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+async function opfsPut(url, bytes) {
+  if (!globalThis.navigator?.storage?.getDirectory) return;
+  try {
+    const rootDir = await globalThis.navigator.storage.getDirectory();
+    const dir = await rootDir.getDirectoryHandle("openbof-source-cache", { create: true });
+    const fh = await dir.getFileHandle(await opfsKeyForUrl(url), { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(bytes);
+    await writable.close();
+  } catch {
+    // Ignore quota or unavailable OPFS errors.
+  }
+}
+
 export async function fetchWithProgressAndCache({
   url,
   expectedSha256 = null,
@@ -287,7 +343,13 @@ export async function fetchWithProgressAndCache({
   cachesImpl = globalThis.caches,
   onProgress = null,
 }) {
-  if (cacheMode === "cache-api" && cachesImpl) {
+  if (cacheMode === "opfs") {
+    const hit = await opfsGet(url);
+    if (hit && (!expectedSha256 || (await sha256Hex(hit)) === expectedSha256)) {
+      if (onProgress) onProgress(hit.byteLength, hit.byteLength, true);
+      return { bytes: hit, fromCache: true };
+    }
+  } else if (cacheMode === "cache-api" && cachesImpl) {
     const cache = await cachesImpl.open("openbof-sources-v1");
     const hit = await cache.match(url);
     if (hit) {
@@ -338,7 +400,9 @@ export async function fetchWithProgressAndCache({
     }
   }
 
-  if (cacheMode === "cache-api" && cachesImpl) {
+  if (cacheMode === "opfs") {
+    await opfsPut(url, bytes);
+  } else if (cacheMode === "cache-api" && cachesImpl) {
     const cache = await cachesImpl.open("openbof-sources-v1");
     await cache.put(url, new Response(bytes, { headers: { "content-type": "application/octet-stream" } }));
   } else if (cacheMode === "indexeddb") {
