@@ -6,6 +6,7 @@ import io
 import re
 import subprocess
 import tarfile
+from pathlib import Path
 
 from . import PARTY, Projection, bridge, replace_handler
 
@@ -32,6 +33,14 @@ def project_header(source: str) -> str:
 def overlay_headers(out: Projection) -> None:
     # Native slot generation treats even an unused writable ID as snapshot state.
     # The disc supplies it in both the EMI table and the original payload.
+    if out.live:
+        root = Path(out.repo)
+        for path in sorted((root / "src").rglob("overlay_header.c")):
+            rel = path.relative_to(root).as_posix()
+            if rel in out.files:
+                continue
+            out.files[rel] = project_header(path.read_text())
+        return
     archive = subprocess.check_output(
         [
             "git",
@@ -58,14 +67,22 @@ def plchar(out: Projection) -> None:
     """Replace personal action handlers at their two GAME entry points."""
     # The slot generator discovers writable dispatch tables by reading the
     # individual units. Drop those definitions before it emits snapshot spans.
-    paths = out.git(
-        "ls-tree", "-r", "--name-only", out.revision, "--", "src/overlays/plchar"
-    )
-    units = [
-        path
-        for path in paths.splitlines()
-        if "/00/plchar" in path and path.endswith(".c")
-    ]
+    if out.live:
+        root = Path(out.repo)
+        units = [
+            path.relative_to(root).as_posix()
+            for path in sorted((root / "src/overlays/plchar").rglob("*.c"))
+            if "/00/plchar" in path.relative_to(root).as_posix()
+        ]
+    else:
+        paths = out.git(
+            "ls-tree", "-r", "--name-only", out.revision, "--", "src/overlays/plchar"
+        )
+        units = [
+            path
+            for path in paths.splitlines()
+            if "/00/plchar" in path and path.endswith(".c")
+        ]
     if len(units) != 143:
         raise ValueError(
             "review the changed personal action sources against the pinned oracle"
