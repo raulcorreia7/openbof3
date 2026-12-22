@@ -178,6 +178,7 @@ if(BASE_BUILD_RUNTIME)
 			src/diagnostics/log.cpp
 			src/jobs/jobs.cpp
 			src/format/webm.cpp
+			src/format/webm_demux.cpp
 			src/io/zstd_codec.cpp
 		)
 	endif()
