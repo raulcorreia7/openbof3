@@ -1,12 +1,15 @@
 // Modular Emscripten .7z / .zip -> VFS -> .cue -> disc / .bfs extraction pipeline.
 // Works identically in browsers and Node.js with zero external dependencies.
 
+import { assertSafeUrl, fetchWithProgressAndCache } from "./sources_loader.mjs";
+
 export const SEVEN_ZIP_MAGIC = new Uint8Array([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
 const ZIP_LOCAL_SIG = 0x04034b50;
 const ZIP_CENTRAL_SIG = 0x02014b50;
 const ZIP_EOCD_SIG = 0x06054b50;
-const ALLOWED_FORMATS = new Set(["auto", "7z", "zip", "cue", "iso", "bfs", "manifest"]);
+const ALLOWED_FORMATS = new Set(["auto", "7z", "zip", "cue", "iso", "bfs", "folder", "manifest"]);
 const TRACK_EXTS = new Set([".bin", ".img", ".iso", ".bfs", ".raw"]);
+const PS1_EXE_RE = /^(?:slus|sces|slps|sles|scps|scus)_\d{3}\.\d{2}$/i;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const IDB_NAME = "openbof-extracted-cache";
 const IDB_STORE = "bundles";
@@ -197,6 +200,37 @@ function readVFSRecursive(fs, dir, baseDir) {
   return out;
 }
 
+async function defaultLoad7zWasm(extractorWasmUrl) {
+  assertSafeUrl(extractorWasmUrl, "extractor_wasm_url");
+  let mod = null;
+  try {
+    mod = await import(extractorWasmUrl);
+  } catch {
+    if (typeof document === "undefined") {
+      throw new Error(`Failed to import 7z-wasm module: ${extractorWasmUrl}`);
+    }
+  }
+  if (mod) {
+    if (typeof mod.extract === "function") return mod;
+    const factory = mod.default ?? mod.SevenZip;
+    if (typeof factory === "function") return { createModule: factory };
+  }
+  if (typeof document !== "undefined") {
+    await new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = extractorWasmUrl;
+      script.async = true;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error(`Failed to load 7z-wasm script: ${extractorWasmUrl}`));
+      document.head.appendChild(script);
+    });
+    if (typeof globalThis.SevenZip === "function") {
+      return { createModule: globalThis.SevenZip };
+    }
+  }
+  throw new Error(`7z-wasm loader at ${extractorWasmUrl} did not expose extract() or SevenZip()`);
+}
+
 export async function extract7zEntries(rawBytes, options = {}) {
   const bytes = toUint8(rawBytes);
   if (!hasMagic(bytes, SEVEN_ZIP_MAGIC)) {
@@ -204,8 +238,9 @@ export async function extract7zEntries(rawBytes, options = {}) {
   }
 
   let adapter = options.adapter ?? null;
-  if (!adapter && options.load7zWasm && options.extractorWasmUrl) {
-    adapter = await options.load7zWasm(options.extractorWasmUrl);
+  if (!adapter && options.extractorWasmUrl) {
+    const loader = options.load7zWasm ?? defaultLoad7zWasm;
+    adapter = await loader(options.extractorWasmUrl);
   }
   if (!adapter && typeof globalThis.SevenZip === "function") {
     adapter = { createModule: globalThis.SevenZip };
@@ -416,6 +451,37 @@ function parseCueFileLines(text) {
   return { lines, refs };
 }
 
+export function parseCueReferences(cueText) {
+  return parseCueFileLines(cueText).refs.map((ref) => ({
+    name: ref.refName,
+    type: ref.suffix.trim(),
+  }));
+}
+
+function commonWrapperRoot(sortedFiles, rootDir) {
+  if (sortedFiles.length === 0) return rootDir;
+  const firstParts = sortedFiles[0].rel.split("/");
+  if (firstParts.length < 2) return rootDir;
+  const prefix = `${firstParts[0]}/`;
+  const allWrapped = sortedFiles.every((f) => f.rel.startsWith(prefix));
+  return allWrapped ? `${rootDir}/${firstParts[0]}` : rootDir;
+}
+
+function looksLikeExtractedFolder(sortedFiles) {
+  return sortedFiles.some((f) => {
+    const lower = f.rel.toLowerCase();
+    const base = lower.slice(lower.lastIndexOf("/") + 1);
+    return (
+      extOf(base) === ".emi" ||
+      lower.startsWith("bin/") ||
+      lower.includes("/bin/") ||
+      PS1_EXE_RE.test(base) ||
+      base === "pack.toml" ||
+      base === "data.luau"
+    );
+  });
+}
+
 function findCaseInsensitiveMatch(targetRel, byLowerRel, byLowerBase) {
   const clean = targetRel.replace(/\\/g, "/").replace(/^\.\//, "");
   const exact = byLowerRel.get(clean.toLowerCase());
@@ -442,6 +508,7 @@ export function resolveDiscMount(fs, stagedFiles, options = {}) {
     totalBytes += file.bytes;
   }
 
+  const fileCount = sorted.length;
   const bfsCandidate = sorted.find((f) => extOf(f.rel) === ".bfs") || null;
   const bfsPath = bfsCandidate ? bfsCandidate.path : null;
 
@@ -478,7 +545,8 @@ export function resolveDiscMount(fs, stagedFiles, options = {}) {
       tracks.push({ name: expectedFile, path: matched.path, type: ref.suffix.trim(), bytes: matched.bytes });
     }
     if (changed) fs.writeFile(cueFile.path, new TextEncoder().encode(lines.join("\n")));
-    return { cuePath: cueFile.path, bfsPath, tracks, totalBytes };
+    const cueDir = dirname(cueFile.path) || rootDir;
+    return { kind: "cue", cuePath: cueFile.path, bfsPath, folderPath: cueDir, tracks, fileCount, totalBytes };
   }
 
   const rawTrack = sorted.find((f) => {
@@ -490,23 +558,235 @@ export function resolveDiscMount(fs, stagedFiles, options = {}) {
     const cueBody = `FILE "${rawTrack.rel}" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n`;
     fs.writeFile(synthPath, new TextEncoder().encode(cueBody));
     return {
+      kind: "cue",
       cuePath: synthPath,
       bfsPath,
+      folderPath: rootDir,
       tracks: [{ name: rawTrack.rel, path: rawTrack.path, type: "BINARY", bytes: rawTrack.bytes }],
+      fileCount,
       totalBytes,
     };
   }
 
   if (bfsPath) {
     return {
+      kind: "bfs",
       cuePath: null,
       bfsPath,
+      folderPath: dirname(bfsPath) || rootDir,
       tracks: [{ name: bfsCandidate.rel, path: bfsPath, type: "BFS", bytes: bfsCandidate.bytes }],
+      fileCount,
       totalBytes,
     };
   }
 
-  throw new Error("No mountable .cue, .bin, .iso, .img, or .bfs file found in source");
+  if (looksLikeExtractedFolder(sorted)) {
+    return {
+      kind: "folder",
+      cuePath: null,
+      bfsPath: null,
+      folderPath: commonWrapperRoot(sorted, rootDir),
+      tracks: [],
+      fileCount,
+      totalBytes,
+    };
+  }
+
+  throw new Error("No mountable .cue, .bin, .iso, .img, .bfs, or extracted disc/pack folder found in source");
+}
+
+function urlBasename(url, fallback = "disc.bin") {
+  const clean = String(url || "").split("?")[0].split("#")[0];
+  const base = clean.slice(clean.lastIndexOf("/") + 1);
+  return base || fallback;
+}
+
+function normalizeBaseUrl(rawUrl) {
+  if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  const origin = globalThis.location?.href || "http://localhost/";
+  return new URL(rawUrl, origin).href;
+}
+
+function resolveSiblingUrl(baseUrl, relPath) {
+  const safe = sanitizeArchivePath(relPath);
+  if (/^https?:\/\//i.test(baseUrl)) {
+    return new URL(safe, baseUrl).href;
+  }
+  const normalizedBase = normalizeBaseUrl(baseUrl);
+  const resolved = new URL(safe, normalizedBase).href;
+  assertSafeUrl(resolved, "resolved url");
+  return resolved;
+}
+
+export async function fetchDiscSourceFromUrl({
+  url,
+  format = "auto",
+  sha256 = "",
+  entryCue = "",
+  extractorWasmUrl = "",
+  cacheMode = "indexeddb",
+  fetchImpl = globalThis.fetch,
+  cachesImpl = globalThis.caches,
+  cacheStore = null,
+  adapter = null,
+  load7zWasm = null,
+  fs,
+  mountRoot = "/disc",
+  onProgress = null,
+}) {
+  assertSafeUrl(url, "disc.url");
+  const name = urlBasename(url);
+  const firstRes = await fetchWithProgressAndCache({
+    url,
+    expectedSha256: sha256 || null,
+    cacheMode,
+    fetchImpl,
+    cachesImpl,
+    onProgress: onProgress ? (loaded, total) => onProgress(name, loaded, total) : null,
+  });
+  const resolvedFormat = detectArchiveFormat(name, firstRes.bytes, format);
+
+  if (resolvedFormat === "cue") {
+    const cueName = sanitizeArchivePath(name);
+    const cueText = new TextDecoder().decode(firstRes.bytes);
+    const refs = parseCueReferences(cueText);
+    const entries = [{ path: cueName, data: firstRes.bytes }];
+    for (const ref of refs) {
+      const trackRel = sanitizeArchivePath(ref.name);
+      const trackUrl = resolveSiblingUrl(url, trackRel);
+      const trackRes = await fetchWithProgressAndCache({
+        url: trackUrl,
+        expectedSha256: null,
+        cacheMode,
+        fetchImpl,
+        cachesImpl,
+        onProgress: onProgress ? (loaded, total) => onProgress(trackRel, loaded, total) : null,
+      });
+      entries.push({ path: trackRel, data: trackRes.bytes });
+    }
+    const { stagedFiles } = stageEntriesToVFS(fs, entries, mountRoot);
+    const resolved = resolveDiscMount(fs, stagedFiles, { mountRoot, entryCue: entryCue || cueName });
+    return {
+      ...resolved,
+      format: "cue",
+      sha256: await verifySHA256(firstRes.bytes, sha256),
+      fromExtractedCache: false,
+      stagedFiles,
+    };
+  }
+
+  if (resolvedFormat === "manifest") {
+    const parsed = JSON.parse(new TextDecoder().decode(firstRes.bytes));
+    const fileList = Array.isArray(parsed) ? parsed : parsed?.files;
+    if (!Array.isArray(fileList) || fileList.length === 0) {
+      throw new Error("Folder manifest JSON must contain a non-empty 'files' array");
+    }
+    const rawBase = !Array.isArray(parsed) && typeof parsed.base === "string" && parsed.base
+      ? parsed.base
+      : url;
+    const baseHref = normalizeBaseUrl(rawBase.endsWith("/") || rawBase === url ? rawBase : `${rawBase}/`);
+    const entries = [];
+    for (const item of fileList) {
+      const rawPath = typeof item === "string" ? item : item?.path;
+      const itemSha = typeof item === "object" && item ? item.sha256 ?? null : null;
+      const safeRel = sanitizeArchivePath(rawPath);
+      const fileUrl = new URL(safeRel, baseHref).href;
+      assertSafeUrl(fileUrl, `manifest entry ${safeRel}`);
+      const fileRes = await fetchWithProgressAndCache({
+        url: fileUrl,
+        expectedSha256: itemSha,
+        cacheMode,
+        fetchImpl,
+        cachesImpl,
+        onProgress: onProgress ? (loaded, total) => onProgress(safeRel, loaded, total) : null,
+      });
+      entries.push({ path: safeRel, data: fileRes.bytes });
+    }
+    const { stagedFiles } = stageEntriesToVFS(fs, entries, mountRoot);
+    const resolved = resolveDiscMount(fs, stagedFiles, { mountRoot, entryCue });
+    return {
+      ...resolved,
+      format: "manifest",
+      sha256: await verifySHA256(firstRes.bytes, sha256),
+      fromExtractedCache: false,
+      stagedFiles,
+    };
+  }
+
+  return extractAndMountDisc({
+    bytes: firstRes.bytes,
+    name,
+    format: resolvedFormat,
+    sha256,
+    entryCue,
+    extractorWasmUrl,
+    cacheMode,
+    cacheStore,
+    adapter,
+    load7zWasm,
+    fs,
+    mountRoot,
+    onProgress: onProgress ? (loaded, total) => onProgress(`extract:${name}`, loaded, total) : null,
+  });
+}
+
+export async function collectEntriesFromFiles(fileList) {
+  const entries = [];
+  for (const file of Array.from(fileList || [])) {
+    const rawRel = file.webkitRelativePath && file.webkitRelativePath.length > 0
+      ? file.webkitRelativePath
+      : file.name;
+    const data = new Uint8Array(await file.arrayBuffer());
+    entries.push({ path: sanitizeArchivePath(rawRel), data });
+  }
+  return entries;
+}
+
+function readDirectoryBatch(reader) {
+  return new Promise((resolve, reject) => {
+    reader.readEntries(resolve, reject);
+  });
+}
+
+function readFileEntry(entry) {
+  return new Promise((resolve, reject) => {
+    entry.file(resolve, reject);
+  });
+}
+
+async function walkFileSystemEntry(entry, prefix, out) {
+  const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+  if (entry.isFile) {
+    const file = await readFileEntry(entry);
+    out.push({ path: sanitizeArchivePath(rel), data: new Uint8Array(await file.arrayBuffer()) });
+    return;
+  }
+  if (entry.isDirectory) {
+    const reader = entry.createReader();
+    while (true) {
+      const batch = await readDirectoryBatch(reader);
+      if (!batch.length) break;
+      for (const child of batch) {
+        await walkFileSystemEntry(child, rel, out);
+      }
+    }
+  }
+}
+
+export async function collectEntriesFromDataTransfer(dataTransfer) {
+  if (!dataTransfer) return [];
+  const items = Array.from(dataTransfer.items || []);
+  const entries = [];
+  let usedEntryApi = false;
+  for (const item of items) {
+    const fsEntry = typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null;
+    if (fsEntry) {
+      usedEntryApi = true;
+      await walkFileSystemEntry(fsEntry, "", entries);
+    }
+  }
+  if (usedEntryApi) return entries;
+  return collectEntriesFromFiles(dataTransfer.files);
 }
 
 export async function extractAndMountDisc({

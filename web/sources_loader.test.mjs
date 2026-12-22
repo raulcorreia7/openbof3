@@ -7,6 +7,7 @@ import {
   fetchWithProgressAndCache,
   importSaveFile,
   parseAndValidateSourcesToml,
+  parseSourceQueryParams,
   sha256Hex,
 } from "./sources_loader.mjs";
 
@@ -218,4 +219,20 @@ test("save import and export support .mcr, .mcd, .srm, and modern saves", () => 
   const exported = exportSaveFiles(fsMock);
   assert.deepEqual(Object.keys(exported).sort(), ["card1.mcr", "modern.json", "retro.srm", "slot2.mcd"]);
   assert.deepEqual(exported["card1.mcr"], [1, 2, 3]);
+});
+
+test("supports folder format and validates source query parameters", () => {
+  const cfg = parseAndValidateSourcesToml('schema = 1\n[disc]\nformat = "folder"\n');
+  assert.equal(cfg.disc.format, "folder");
+
+  assert.deepEqual(parseSourceQueryParams("?source=https://example.invalid/disc.7z"), {
+    sourcesUrl: null,
+    sourceUrl: "https://example.invalid/disc.7z",
+  });
+  assert.deepEqual(parseSourceQueryParams("?disc=./user/game.cue&sources=./sources.toml"), {
+    sourcesUrl: "./sources.toml",
+    sourceUrl: "./user/game.cue",
+  });
+  assert.throws(() => parseSourceQueryParams("?source=javascript:alert(1)"), /disallowed scheme/);
+  assert.throws(() => parseSourceQueryParams("?sources=file:///etc/passwd"), /disallowed scheme/);
 });

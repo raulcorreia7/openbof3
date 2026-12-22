@@ -62,6 +62,25 @@ h1 {
   background: #0b101b;
 }
 
+.source-url-row {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-top: 1px solid #1e283b;
+  background: #0f1522;
+}
+
+.source-url-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #354969;
+  border-radius: 6px;
+  background: #080c13;
+  color: #e6ecf5;
+  font-size: 0.86rem;
+}
+
 .dropzone {
   display: flex;
   flex-wrap: wrap;
